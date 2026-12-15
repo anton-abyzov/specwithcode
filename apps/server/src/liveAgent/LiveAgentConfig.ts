@@ -11,6 +11,13 @@
  * The OpenAI Decisions check has its own key slot, bound to OpenAI, so a non-OpenAI planner and
  * the Decisions check can both have a key. A key write that is followed by a failed config write
  * is rolled back, so a refused save never changes which key a running session uses.
+ *
+ * A save is one transition under one lock, and it cannot be interrupted part way: the key slots
+ * and the config file change together. Every read, key reads included, takes the same lock, so no
+ * reader sees a new key beside the old config. A key is handed out only for the config version
+ * that is published now, so a turn that passed its check on the old version never gets a key
+ * saved after it. A rollback that itself fails leaves the slots unknown: no key is handed out
+ * until a later save succeeds.
  */
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
@@ -160,6 +167,8 @@ const make = Effect.gen(function* () {
   const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
   const lock = yield* Semaphore.make(1);
   let cached: Stored | null = null;
+  /** A failed save could not put the old keys back: the slots are not known to match the config. */
+  let unrestored = false;
 
   const load = Effect.gen(function* () {
     if (cached !== null) return cached;
@@ -223,59 +232,92 @@ const make = Effect.gen(function* () {
     });
 
   const save = (patch: LiveAgentConfigPatch) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* load;
+          const next = applyPatch(current, patch);
+          if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
+          const writes: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
+          if (patch.apiKey !== undefined)
+            writes.push({
+              name: LIVE_AGENT_KEY_SECRET,
+              value:
+                patch.apiKey === ""
+                  ? null
+                  : encode({ provider: next.provider, origin: keyOrigin(next), key: patch.apiKey }),
+            });
+          if (patch.decisionsApiKey !== undefined)
+            writes.push({
+              name: LIVE_AGENT_DECISIONS_KEY_SECRET,
+              value:
+                patch.decisionsApiKey === ""
+                  ? null
+                  : encode({
+                      provider: "openai",
+                      origin: OPENAI_ORIGIN,
+                      key: patch.decisionsApiKey,
+                    }),
+            });
+          // What each slot held before, so a failed save can put it back.
+          const before: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
+          const restore = Effect.forEach(
+            before,
+            ({ name, value }) =>
+              (value === null ? secrets.remove(name) : secrets.set(name, value)).pipe(
+                Effect.catch(() =>
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      unrestored = true;
+                    }),
+                    Effect.logError("live-agent key rollback failed").pipe(
+                      Effect.annotateLogs({ stage: "config" }),
+                    ),
+                  ),
+                ),
+              ),
+            { discard: true },
+          );
+          const failed = (cause: unknown) =>
+            Effect.andThen(restore, new LiveAgentConfigError({ reason: "persist", cause }));
+          for (const write of writes) {
+            const old = yield* secrets.get(write.name).pipe(Effect.option);
+            if (Option.isNone(old)) return yield* failed(undefined);
+            before.push({ name: write.name, value: Option.getOrNull(old.value) });
+            yield* (
+              write.value === null
+                ? secrets.remove(write.name)
+                : secrets.set(write.name, write.value)
+            ).pipe(Effect.catch((cause) => failed(cause)));
+          }
+          yield* persist(next).pipe(Effect.catch((cause) => failed(cause)));
+          cached = next;
+          unrestored = false;
+          return yield* redact(next);
+        }),
+      )
+      .pipe(Effect.uninterruptible);
+
+  /** The key for `config` only while it is the published version and the slots are known. */
+  const published = (
+    config: LiveAgentConfig,
+    read: (stored: Stored) => Effect.Effect<string | null>,
+  ) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* load;
-        const next = applyPatch(current, patch);
-        if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
-        const writes: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
-        if (patch.apiKey !== undefined)
-          writes.push({
-            name: LIVE_AGENT_KEY_SECRET,
-            value:
-              patch.apiKey === ""
-                ? null
-                : encode({ provider: next.provider, origin: keyOrigin(next), key: patch.apiKey }),
-          });
-        if (patch.decisionsApiKey !== undefined)
-          writes.push({
-            name: LIVE_AGENT_DECISIONS_KEY_SECRET,
-            value:
-              patch.decisionsApiKey === ""
-                ? null
-                : encode({ provider: "openai", origin: OPENAI_ORIGIN, key: patch.decisionsApiKey }),
-          });
-        // What each slot held before, so a failed save can put it back.
-        const before: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
-        const restore = Effect.forEach(
-          before,
-          ({ name, value }) =>
-            (value === null ? secrets.remove(name) : secrets.set(name, value)).pipe(Effect.ignore),
-          { discard: true },
-        );
-        const failed = (cause: unknown) =>
-          Effect.andThen(restore, new LiveAgentConfigError({ reason: "persist", cause }));
-        for (const write of writes) {
-          const old = yield* secrets.get(write.name).pipe(Effect.option);
-          if (Option.isNone(old)) return yield* failed(undefined);
-          before.push({ name: write.name, value: Option.getOrNull(old.value) });
-          yield* (
-            write.value === null ? secrets.remove(write.name) : secrets.set(write.name, write.value)
-          ).pipe(Effect.catch((cause) => failed(cause)));
-        }
-        yield* persist(next).pipe(Effect.catch((cause) => failed(cause)));
-        cached = next;
-        return yield* redact(next);
+        if (unrestored || current.version !== config.version) return null;
+        const key = yield* read(current);
+        return key === null ? null : Redacted.make(key);
       }),
     );
 
   return LiveAgentConfigStore.of({
-    read: Effect.flatMap(load, redact),
+    read: lock.withPermits(1)(Effect.flatMap(load, redact)),
     save,
-    apiKey: (config) =>
-      Effect.map(keyFor(config), (key) => (key === null ? null : Redacted.make(key))),
-    decisionsKey: (config) =>
-      Effect.map(decisionsKeyFor(config), (key) => (key === null ? null : Redacted.make(key))),
+    // The key of the published config itself, so the provider, origin and version agree.
+    apiKey: (config) => published(config, (stored) => keyFor(stored)),
+    decisionsKey: (config) => published(config, (stored) => decisionsKeyFor(stored)),
   });
 });
 

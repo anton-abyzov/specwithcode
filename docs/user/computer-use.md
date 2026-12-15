@@ -145,21 +145,33 @@ another machine cannot.
 2. Choose the planner, the model that sees the screen and plans each step:
    - **OpenAI key**: your own OpenAI API key. OpenAI bills your API account.
    - **OpenAI-compatible server**: a server you choose. Use `https`, or
-     `http` only for a server on this Mac.
-   - **Your ChatGPT plan (signed-in Codex CLI)**: uses your plan limits and
-     is slower. Sign in to the Codex CLI on this Mac first. Each person uses
-     their own plan or key. Nothing is shared.
+     `http` only for a server on this Mac. A server on the internet must
+     resolve only to public addresses; a name that leads to a private,
+     local or cloud metadata address is refused before the key or screen is
+     sent.
+   - **Your ChatGPT plan (signed-in Codex CLI)** is listed but cannot be
+     picked in this version. Persi has not yet shown that the Codex CLI keeps
+     your screen off disk and runs no tools. Each person uses their own key.
+     Nothing is shared.
 3. Enter the model name. The model must accept images.
 4. Add the API key. It stays in this Mac's secret store. Settings shows
    **Saved** and never shows the key again. **Replace** sets a new one.
 5. For a paid model, enter the input and output prices per million tokens
-   from your provider's price page. A paid model without prices is refused,
-   so the spend cap can hold. For a free server on this Mac, enter 0 and 0.
+   from your provider's price page. A paid model without both prices is
+   refused, so the spend cap can hold. A server on the internet needs both
+   prices above 0. For a free server on this Mac, enter 0 and 0.
    Changing the planner, server or model clears the prices, so enter the new
    model's prices again.
 6. Set the spend cap per session, from $0.10 to $50. The default is $2.
-   Persi reserves the cost of each call before it is made, and a session
-   stops when it reaches the cap.
+   Before each call Persi reserves a ceiling on its cost: the screen picture
+   at the highest image rate a provider publishes (including a mini model's
+   high-detail rate), the text and the full answer. A call that would not fit
+   in what is left of the cap is not made, and a session stops when it
+   reaches the cap. With high prices and a small cap, no call may fit. The
+   real charge is known only after a call: a model that bills pictures above
+   every published rate can pass the cap by what its calls in flight cost
+   (at most two turns at once; a risk check sends no picture), and the
+   session then stops.
 7. Read **Who receives your screen** and choose **Agree and allow**.
 
 Start a session with **File → Persi Hands…**, the shortcut
@@ -167,6 +179,7 @@ Start a session with **File → Persi Hands…**, the shortcut
 settings. A second start brings the running session to the front. A shortcut
 that another feature or app already uses is not saved, and the old one keeps
 working. You can also type a request in the panel instead of speaking.
+Saving any Persi Hands setting ends a running session; start it again.
 
 ### Three modes
 
@@ -201,8 +214,9 @@ request to the company named for it in settings: the planner's company,
 OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. OpenAI
 Decisions beside another planner needs its own OpenAI key, which settings asks
 for. Every check counts toward the spend cap. If the check is on but gives no
-answer, the pill asks you instead. Instant commands such as "scroll down" make
-no network request at all.
+answer, the pill asks you instead. Instant commands such as "scroll down" call
+no model and send nothing off this Mac. Before each step they ask this Mac's
+Persi service that the session is still allowed.
 
 The panel names who receives the screen while a session shares it. Before
 the first start, and again whenever that list of companies changes, settings
@@ -214,7 +228,8 @@ asks you to agree.
 - Persi's own windows and the windows of apps Persi Hands never acts in,
   such as password managers. They are left out before the picture is made.
 - Password fields. No picture is taken while secure input is on, and
-  password fields never appear in the list of controls.
+  password fields never appear in the list of controls. A field whose
+  surroundings cannot be read is treated as a password field.
 - Anything while the Mac is locked.
 
 No picture, audio or transcript is written to disk or to a log.
@@ -226,7 +241,10 @@ signing in, a password or card number, text with more than one line,
 Return or Space on a control that can submit, Delete outside a text field,
 and a click on an unnamed target in mail, messages or payments. Only a click
 on the pill's button approves it. Speech, a model and the Return key cannot.
-The pill names the step, its target, the app and the exact text to type. It
+The pill names the step, its target, the app and the exact text to type. For
+a click it names the button and the count, such as "Right-click twice"; for a
+key it names the field that has focus. Each key typed into a password or card
+field asks, and pasting into one is refused. It
 cancels after 8 seconds or when you press Esc, and a click after the countdown
 does not count. One approval covers one step on one target.
 
@@ -235,16 +253,22 @@ dangerous shell command, and never acts in Persi, in a password field or
 while secure input is on. If the target changed after the pointer arrived,
 the step is refused. It never types into a button or another control that
 does not take text, and a key press is refused if keyboard focus moved while
-it planned. A step whose result is unclear is reported as unknown and never
-retried, and Persi Hands takes no further step for that request: check the
-screen and ask again. It says a task is done only after the screen changed;
+it planned. A click on an icon or label is judged as a click on the control
+around it, and a step whose click could reach a control nobody judged is
+refused. When the helper refuses a step for safety, or the screen changes
+between the parts of one step, the request ends. A step whose result is
+unclear is reported as unknown and never retried, and Persi Hands takes no
+further step for that request: check the screen and ask again. It says a task is done only after the screen changed;
 otherwise it says it could not confirm that it worked.
 
 For a harder request Persi Hands can offer to pass it to the Persi
 assistant. The panel shows the exact message, which starts as your own
 request and which you can edit, and where it goes. Only your click on its
 send button sends it, exactly as shown, without a picture, history or screen
-text. A message over 2,000 characters is not cut: shorten it first. The
+text. It is never changed on the way: a message with a character that cannot
+be sent as shown, such as a line separator or an invisible joiner, is not
+sent, and the panel says why. A message over 2,000 characters is not cut:
+shorten it first. The
 answer is shown and spoken once.
 
 ### Stop
@@ -252,10 +276,14 @@ answer is shown and spoken once.
 Press **Esc** twice within one second, click **Stop**, or say "stop",
 "cancel", "no" or "wait". Locking the Mac, sleep, switching users and
 quitting Persi also end the session. Persi Hands lets go of every key and
-button it pressed.
+button it pressed. If it cannot prove that it did, Persi says so, and Live
+Control, remote control and computer controls stay blocked. Press and release
+the key or button, then start Live Control or Persi Hands again: the first
+try repeats the warning and the next one starts.
 
-If you move the pointer, click, scroll or type, Persi Hands pauses. It looks
-at the screen again 1.5 seconds after you stop, before it acts. A session
+If you move the pointer, click, scroll or type, Persi Hands pauses, also in
+the middle of a step. It looks at the screen again and acts only after 1.5
+seconds without your input. A session
 ends after 2 minutes without a request.
 
 ### Permissions
@@ -284,7 +312,8 @@ states under **Permissions**.
 - macOS 14 or later.
 - Spoken commands are in English.
 - It never acts on partial speech. It may point and draw while you speak and
-  acts only after you finish.
+  acts only after you finish. If part of what you said could not be
+  recognized, the whole request is dropped; say it again.
 - It does not drag or hold keys down.
 - One session at a time. It does not start while another device controls or
   views this Mac, while this Mac shows another machine's screen, or while

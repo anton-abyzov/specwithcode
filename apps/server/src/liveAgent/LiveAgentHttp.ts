@@ -55,6 +55,7 @@ const STATUS: Record<LiveAgentRouteError, number> = {
   rules_hold: 403,
   budget: 402,
   busy: 429,
+  codex_unavailable: 409,
   internal: 500,
 };
 
@@ -142,6 +143,10 @@ export const routeLayer = HttpRouter.use((router) =>
           if ("error" in read) return refuse(read.error);
           const patch = parseConfigPatch(read.value);
           if (patch === null) return refuse("bad_request");
+          // The plan planner ships off until the installed client is shown isolated and to keep
+          // frames off disk (H-02): it cannot be chosen, not only refused at start.
+          if (patch.provider === "codex-plan" && !(yield* models.codexAvailable))
+            return refuse("codex_unavailable");
           const saved = yield* store.save(patch).pipe(Effect.result);
           if (Result.isFailure(saved)) {
             // A failed write was rolled back, but a key may have changed for a moment: end every

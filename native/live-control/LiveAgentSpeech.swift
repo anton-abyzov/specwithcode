@@ -82,7 +82,7 @@ struct SpeechEndpoint {
 /// One logical utterance across recognition segments. A rollover or an early recognizer end
 /// starts a new segment under the same utterance number; partials carry the stitched text, and
 /// exactly one final comes at the true endpoint, once every segment has ended. A segment that
-/// fails after it heard words makes that final a cancel. Pure; AgentTests drives both
+/// fails, or ends empty after words, makes that final a cancel. Pure; AgentTests drives both
 /// callback orders.
 struct SpeechUtterances {
   enum Action: Equatable {
@@ -100,6 +100,8 @@ struct SpeechUtterances {
     let generation: Int
     var text = ""
     var done = false
+    /// Round 3, H9: the segment ever reported words, even if a later partial cleared them.
+    var heard = false
   }
 
   private struct Logical {
@@ -178,7 +180,13 @@ struct SpeechUtterances {
   mutating func result(_ generation: Int, text: String, isFinal: Bool) -> [Action] {
     guard let (number, index) = owner(generation), var logical = open[number],
           !logical.segments[index].done else { return [] }
-    if !text.isEmpty { logical.segments[index].text = text }
+    // Round 2, H9: the recognizer's latest word for this segment stands, empty included. An empty
+    // final after words means the words were never resolved: the whole utterance is a cancel.
+    // Round 3: "heard", not the latest text, decides: an empty partial before the empty final
+    // never turns words that were heard into silence.
+    if !text.isEmpty { logical.segments[index].heard = true }
+    if isFinal && text.isEmpty && logical.segments[index].heard { logical.broken = true }
+    logical.segments[index].text = text
     var actions: [Action] = []
     let wasLive = logical.live == generation
     if isFinal {
@@ -186,7 +194,7 @@ struct SpeechUtterances {
       if logical.live == generation { logical.live = nil }
     }
     let stitched = logical.text
-    if !logical.ended, !stitched.isEmpty, stitched != logical.sent {
+    if !logical.ended, !logical.broken, !stitched.isEmpty, stitched != logical.sent {
       logical.revision += 1
       logical.sent = stitched
       actions.append(.partial(utterance: number, revision: logical.revision, text: stitched))
@@ -201,8 +209,9 @@ struct SpeechUtterances {
     guard let (number, index) = owner(generation), var logical = open[number],
           !logical.segments[index].done else { return [] }
     logical.segments[index].done = true
-    // Words already heard may be cut short: never act on them.
-    if !logical.segments[index].text.isEmpty { logical.broken = true }
+    // Round 2, H9: every segment carries speech. A failed one may have held the words that
+    // changed the request ("press space, no wait"), so the whole utterance is a cancel.
+    logical.broken = true
     let wasLive = logical.live == generation
     if wasLive { logical.live = nil }
     open[number] = logical

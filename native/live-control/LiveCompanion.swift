@@ -714,8 +714,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     send.clicked = { [weak self] in
       guard !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
       // Sent exactly as shown, or not at all: a cut could drop a restriction at its end.
+      // Never rewritten either: a character the wire would drop is named, not removed (round 2, M1).
       guard let edited = AgentRules.handoffText(editor.string) else {
-        note.stringValue = "This message is too long. Shorten it to 2,000 characters, then Send."
+        note.stringValue = AgentRules.handoffProblem(editor.string) == "unsupported"
+          ? "This message has a character that cannot be sent, such as a line separator. Remove it, then Send."
+          : "This message is too long. Shorten it to 2,000 characters, then Send."
         return
       }
       self?.answerHandoff("send", edited)

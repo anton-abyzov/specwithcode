@@ -5,11 +5,14 @@
  * must be a ChatGPT sign-in, tools, MCP servers and the shell environment are off, and every turn
  * runs on its own read-only ephemeral thread. Only the transport is kept warm.
  *
- * Deltas are forwarded only when they carry this turn's thread and turn ids and belong to an
- * answer item, never commentary. An item streams live only when it starts as `final_answer`; an
- * item whose phase is unknown is held, within the output bound, until it completes, and forwarded
- * only when it completes as an answer. Phases that disagree refuse the turn. Any other item (a command, a file change, a tool call) or any
- * request from the server (an approval) refuses the turn and interrupts it. The screenshot goes in
+ * Deltas are kept only when they carry this turn's thread and turn ids and belong to an answer
+ * item, never commentary. No text is released while its item is still open: every item is held,
+ * within the output bound, until `item/completed` names it an answer, and then forwarded whole. A
+ * start that says answer is not enough, since the completion can still call it commentary. Phases
+ * that disagree, a completion with no phase, text after completion, and a turn that completes
+ * with an item still open or text bound to no started item all refuse the turn. Any other item (a
+ * command, a file change, a tool call) or any request from the server (an approval) refuses the
+ * turn and interrupts it. The screenshot goes in
  * as a data URL, so nothing is written to disk. Plan limits apply; there is no spend meter.
  *
  * A cancel or the deadline rejects every pending request at once and is checked after each await,
@@ -369,10 +372,10 @@ export class CodexPlanClient {
         throw new CodexRefused("provider_unavailable");
       threadId = thread;
       /**
-       * Each agent message by id: `live` streams (it started as the final answer), `held` waits
-       * for its completion (phase unknown or partial), `dropped` is commentary.
+       * Each agent message by id: `held` waits for its completion, `dropped` is commentary and
+       * `done` has completed (its text was forwarded or dropped). Nothing streams before `done`.
        */
-      const items = new Map<string, { kind: "live" | "held" | "dropped"; phase: unknown }>();
+      const items = new Map<string, { kind: "held" | "dropped" | "done"; phase: unknown }>();
       const held = new Map<string, string[]>();
       const early = new Map<string, string[]>();
       const limit = call.maxOutputTokens * CHARS_PER_TOKEN;
@@ -411,6 +414,7 @@ export class CodexPlanClient {
         for (const text of list) buffered -= text.length;
         return list;
       };
+      const answerish = (p: unknown) => p === "final_answer" || p === "partial_answer";
       this.sinks.set(thread, {
         push,
         refuse,
@@ -432,21 +436,17 @@ export class CodexPlanClient {
             const known = items.get(item.id);
             if (method === "item/started") {
               if (known !== undefined) return;
-              const kind =
-                phase === "final_answer" ? "live" : phase === "commentary" ? "dropped" : "held";
+              const kind = phase === "commentary" ? "dropped" : "held";
               items.set(item.id, { kind, phase });
               const before = take(early, item.id);
-              if (kind === "live") for (const text of before) forward(text);
-              else if (kind === "held") for (const text of before) hold(held, item.id, text);
+              if (kind === "held") for (const text of before) hold(held, item.id, text);
               return;
             }
-            // item/completed: the last word on the phase. A known phase that disagrees with the
-            // one it started with refuses; streamed text cannot be taken back.
+            // item/completed: the last word on the phase, and the only point text is released.
+            if (known?.kind === "done") return refuse();
             const startPhase = known?.phase ?? null;
-            if (phase !== null && startPhase !== null && phase !== startPhase) {
-              const answerish = (p: unknown) => p === "final_answer" || p === "partial_answer";
-              if (answerish(phase) !== answerish(startPhase)) return refuse();
-            }
+            if (phase !== null && startPhase !== null && answerish(phase) !== answerish(startPhase))
+              return refuse();
             const text =
               known === undefined
                 ? take(early, item.id)
@@ -454,13 +454,13 @@ export class CodexPlanClient {
                   ? take(held, item.id)
                   : [];
             const kind = known?.kind ?? "held";
-            items.set(item.id, { kind: kind === "held" ? "dropped" : kind, phase });
-            // A held item counts as an answer only when it ends as one. A message that never names
-            // a phase may be commentary: text in it refuses the turn rather than become input.
-            if (kind === "held" && phase === null && startPhase === null && text.length > 0)
-              return refuse();
-            if (kind === "held" && (phase === "final_answer" || phase === "partial_answer"))
-              for (const each of text) forward(each);
+            items.set(item.id, { kind: "done", phase });
+            if (kind !== "held") return;
+            const words = text.some((each) => each !== "");
+            // Released only when the completion itself names an answer. A completion with no
+            // phase may be commentary: text in it refuses the turn rather than become input.
+            if (!answerish(phase)) return words && phase === null ? refuse() : undefined;
+            for (const each of text) forward(each);
             return;
           }
           if (method === "item/agentMessage/delta") {
@@ -468,8 +468,9 @@ export class CodexPlanClient {
             if (typeof params.delta !== "string") return refuse();
             const known = items.get(params.itemId);
             if (known === undefined) hold(early, params.itemId, params.delta);
-            else if (known.kind === "live") forward(params.delta);
             else if (known.kind === "held") hold(held, params.itemId, params.delta);
+            // Text for an item that already completed was never classified: refuse it.
+            else if (known.kind === "done" && params.delta !== "") return refuse();
             return;
           }
           if (method === "thread/tokenUsage/updated") {
@@ -488,8 +489,11 @@ export class CodexPlanClient {
             const turn = rec(params.turn);
             if (turn?.id !== turnId) return;
             completed = true;
-            // Text still held never completed as an answer: the answer is not whole.
-            if ([...held.values()].some((list) => list.some((text) => text !== ""))) {
+            // An item still open, or text bound to no started item, never completed as an answer:
+            // the answer is not whole, and none of it was released.
+            const open = [...items.values()].some((item) => item.kind === "held");
+            const unbound = [...early.values()].some((list) => list.some((text) => text !== ""));
+            if (open || unbound) {
               push({ type: "end", reason: "error", code: "provider_bad_output" });
               return;
             }

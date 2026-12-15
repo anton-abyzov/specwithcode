@@ -35,10 +35,18 @@ struct TakeoverMachine {
     anchor = pointer
   }
 
-  /// The tap missed events (a timeout): whatever happened then counts as the person's input.
-  mutating func gap() {
-    inputs &+= 1
-    presses &+= 1
+  /// The tap missed events (a timeout): whatever happened then counts as the person's input, and
+  /// it pauses work in flight at once, like a key would (round 2, H2).
+  mutating func gap(at t: Double) -> [Output] { person(at: t) }
+
+  /// Round 2, H2: 1.5 s without the person's input, working or not, before a new act may post.
+  func quiet(at t: Double) -> Bool { !paused && t - lastInput >= Self.idleAfter }
+
+  /// The person's input so far was on a pill or panel of this helper (a typed request, an
+  /// Approve): it starts no quiet interval. Counts are kept; a pause is never lifted here.
+  mutating func forgive() {
+    guard !paused else { return }
+    lastInput = -.infinity
   }
 
   private mutating func person(at t: Double, press: Bool = true) -> [Output] {
@@ -124,6 +132,9 @@ final class LiveTakeover {
 
   var running: Bool { locked { tap != nil } }
   var paused: Bool { locked { machine.paused } }
+  /// 1.5 s since the person's last input, and not paused.
+  var quiet: Bool { locked { machine.quiet(at: ProcessInfo.processInfo.systemUptime) } }
+  func forgive() { locked { machine.forgive() } }
   /// The person's input count and press count, for binding an act to the frame it was planned on.
   var inputs: (all: UInt64, presses: UInt64) { locked { (machine.inputs, machine.presses) } }
   /// The newest tagged sequence the tap saw pass.
@@ -222,13 +233,15 @@ final class LiveTakeover {
       loseTap()
       return
     case .tapDisabledByTimeout:
-      let again = locked { () -> Bool in
+      let (again, outputs) = locked { () -> (Bool, [TakeoverMachine.Output]) in
         timeouts = timeouts.filter { now - $0 < 10 } + [now]
-        // Events were missed: any step planned before this is refused.
-        machine.gap()
+        // Events were missed: any step planned before this is refused, and a step in flight
+        // pauses before its next event (the input queue reads `paused`).
+        let outputs = machine.gap(at: now)
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-        return timeouts.count >= 3
+        return (timeouts.count >= 3, outputs)
       }
+      emit(outputs)
       if again { loseTap() }
       return
     default: break

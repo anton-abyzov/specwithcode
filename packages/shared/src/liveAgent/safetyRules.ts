@@ -16,7 +16,7 @@
  *
  * A decision score can only add a confirmation (`mergeRisk`); it never removes a deny or confirm.
  */
-import type { LineResult } from "./commandLines.ts";
+import { MODIFIER_KEYS as MODIFIER_LIST, type LineResult } from "./commandLines.ts";
 import { LIVE_AGENT_RISK_CONFIRM, type AgentCommand } from "./protocol.ts";
 
 export type Verdict = "allow" | "confirm" | "deny" | "hold";
@@ -55,6 +55,55 @@ export interface SafetyContext {
   readonly typedSoFar?: string;
   /** The task still rests on a partial transcript. */
   readonly speculative: boolean;
+  /**
+   * Every other element the gesture can land on (`reachableElements`): for a click, the controls
+   * around the point that would handle it; for an element command, also anything inside the
+   * element where the helper would click it. A rule that judges the target judges these too.
+   */
+  readonly reachable?: readonly SafetyTarget[];
+}
+
+/** A rectangle the helper listed, in frame pixels. */
+interface Box extends SafetyTarget {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Containers whose names are window or document titles, never the control a click presses. Every
+ * other element around a point may handle the click, so it is judged with the target.
+ */
+const LAYOUT_ROLE =
+  /^(?:AXWindow|AXApplication|AXScrollArea|AXWebArea|AXSplitGroup|AXSplitter|AXLayoutArea)$/;
+
+const inside = (box: Box, x: number, y: number) =>
+  x >= box.x && y >= box.y && x < box.x + box.w && y < box.y + box.h;
+
+/**
+ * The elements other than `target` that a gesture at (x, y) can reach (C1). `around`: the
+ * elements that contain the point, whatever their size (a button around an icon handles its
+ * click). `within`: only those smaller than the target (a Send button inside a message field gets
+ * a fallback click meant for the field). Layout containers are left out.
+ */
+export function reachableElements(
+  elements: readonly Box[],
+  x: number,
+  y: number,
+  target: Box | undefined,
+  which: "around" | "within",
+): readonly SafetyTarget[] {
+  const area = target ? target.w * target.h : Number.POSITIVE_INFINITY;
+  return elements
+    .filter(
+      (element) =>
+        element !== target &&
+        inside(element, x, y) &&
+        !LAYOUT_ROLE.test(element.role) &&
+        (which === "around" || element.w * element.h < area),
+    )
+    .map((element) => ({ role: element.role, name: element.name }));
 }
 
 export interface Assessment {
@@ -482,6 +531,55 @@ interface Confirm {
   readonly text: string;
 }
 
+/** The name of a credential field the text may land in, among the focus and the aimed target. */
+function credentialField(fields: readonly (SafetyTarget | null)[]): string | null {
+  return fields.map(nameOf).find((name) => CREDENTIAL_FIELD.test(lower(name))) ?? null;
+}
+
+/** A paste: Cmd+V, also with Shift or Option ("paste and match style"). */
+const isPaste = (keys: readonly string[]) => keys.includes("cmd") && keys.includes("v");
+
+/**
+ * Cmd or Ctrl chords that only select or move the caret. Every other Cmd or Ctrl chord on a
+ * character may put in text nobody can review: a paste, a yank (Ctrl+Y), undo or redo.
+ */
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(MODIFIER_LIST);
+
+const CARET_CHORDS = new Set(["cmd+a", "ctrl+a", "ctrl+e", "ctrl+b", "ctrl+f", "ctrl+n", "ctrl+p"]);
+
+/**
+ * A chord whose text cannot be shown on a pill (round 3, C5): a paste, or any Cmd or Ctrl chord on
+ * a character key outside the caret moves.
+ */
+const insertsUnseen = (keys: readonly string[]) => {
+  if (isPaste(keys)) return true;
+  const modifier = keys.includes("cmd") ? "cmd" : keys.includes("ctrl") ? "ctrl" : null;
+  if (!modifier) return false;
+  const main = keys.filter((key) => !MODIFIER_KEYS.has(key));
+  if (main.length !== 1 || [...main[0]!].length !== 1) return false;
+  return keys.length !== 2 || !CARET_CHORDS.has(`${modifier}+${main[0]}`);
+};
+
+/** A control that pastes: an in-window Paste button or menu item. */
+const isPasteControl = (element: SafetyTarget | null | undefined) =>
+  /\bpaste\b/i.test(nameOf(element));
+
+/**
+ * A chord that puts text into the field: one printable key or Space, with no Cmd or Ctrl. Shift
+ * and Option still type a character. A paste puts text in too.
+ */
+const producesText = (keys: readonly string[]) =>
+  isPaste(keys) ||
+  (!keys.includes("cmd") &&
+    !keys.includes("ctrl") &&
+    keys.some((key) => key === "space" || [...key].length === 1));
+
+/** "Press <chord>", with the control the keys land on when it is known (M3). */
+function keyText(chord: string, ctx: SafetyContext): string {
+  const name = nameOf(ctx.focused ?? ctx.target);
+  return name ? `Press ${chord} in ${quoteName(name)}` : `Press ${chord}`;
+}
+
 function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | null {
   const has = (key: string) => keys.includes(key);
   const app = lower(ctx.app.bundleId);
@@ -489,12 +587,17 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   const focused = ctx.focused;
   const control: SafetyTarget | null = focused ?? ctx.target;
   const chord = keys.join("+");
+  // A key at a time is typing too (C5): a PIN entered digit by digit gets the same pill as typed.
+  const credential = producesText(keys) ? credentialField([focused, ctx.target]) : null;
+  if (credential)
+    return { reason: "credential field", text: `Press ${chord} in ${quoteName(credential)}` };
   if (has("delete") || has("backspace")) {
-    if (!focused?.isTextField) return { reason: "deletes the selection", text: `Press ${chord}` };
+    if (!focused?.isTextField)
+      return { reason: "deletes the selection", text: keyText(chord, ctx) };
     return null;
   }
-  if (has("cmd") && has("v") && !focused?.isTextField)
-    return { reason: "pastes outside a text field", text: "Paste here" };
+  if (isPaste(keys) && !focused?.isTextField)
+    return { reason: "pastes outside a text field", text: keyText(chord, ctx) };
   if (chord === "cmd+shift+d") {
     const hit = MAIL_BUNDLE_IDS.has(app) ? "send" : elementCategory(control, ctx.task);
     return hit ? { reason: `${hit} shortcut`, text: `Press ${chord} to ${hit}` } : null;
@@ -526,6 +629,28 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   return null;
 }
 
+/**
+ * The button and count of a click in words, or null for one left click (M3): a double click and
+ * two right clicks on the same button never share a pill.
+ */
+function clickWords(command: AgentCommand): string | null {
+  if (command.verb !== "click" || (command.button === "left" && command.count === 1)) return null;
+  const button =
+    command.button === "right"
+      ? "Right-click"
+      : command.button === "middle"
+        ? "Middle-click"
+        : "Click";
+  const times = command.count === 2 ? " twice" : command.count === 3 ? " three times" : "";
+  return `${button}${times}`;
+}
+
+/** "Press <name>" for one left click or an element press, otherwise the exact click on it. */
+function pressText(command: AgentCommand, name: string): string {
+  const words = clickWords(command);
+  return words ? `${words} on ${quoteName(name)}` : `Press ${quoteName(name)}`;
+}
+
 /** The confirm-class reason and pill text for the effective gesture, or null. */
 function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null {
   const sensitive = isSubmitSensitiveApp(ctx.app.bundleId);
@@ -534,7 +659,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
     case "typeElement": {
       // Either the field focus is on or the one an earlier line aimed at may get the text.
       const fields = command.verb === "typeElement" ? [ctx.target] : [ctx.focused, ctx.target];
-      const credential = fields.map(nameOf).find((name) => CREDENTIAL_FIELD.test(lower(name)));
+      const credential = credentialField(fields);
       if (credential)
         return {
           reason: "credential field",
@@ -569,10 +694,16 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
       if (hit)
         return {
           reason: `${hit} action`,
-          text: name ? `Press ${quoteName(name)}` : `Click to ${hit}`,
+          text: name ? pressText(command, name) : `${clickWords(command) ?? "Click"} to ${hit}`,
         };
+      // The control that handles the click may be around the named element, or inside it where
+      // the helper clicks (C1): an icon in a Send button sends as surely as the button.
+      for (const other of ctx.reachable ?? []) {
+        const around = category(nameOf(other));
+        if (around) return { reason: `${around} action`, text: pressText(command, nameOf(other)) };
+      }
       if (sensitive && !name)
-        return { reason: "unnamed target in a messaging app", text: "Click here" };
+        return { reason: "unnamed target in a messaging app", text: describeAction(command, ctx) };
       return null;
     }
     default:
@@ -593,7 +724,8 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
   if (command.verb !== "wait" && isDeniedApp(ctx.app.bundleId))
     return deny("never acts in this app");
   if (command.verb === "open" && isDeniedAppName(command.name)) return deny("never opens this app");
-  if (isMutating(command) && secureRole(ctx.target)) return deny("never acts on a secure field");
+  if (isMutating(command) && (secureRole(ctx.target) || (ctx.reachable ?? []).some(secureRole)))
+    return deny("never acts on a secure field");
   if (TYPES_OR_PRESSES.has(command.verb)) {
     if (ctx.focused?.isSecure) return deny("never acts on a secure field");
     if (isTerminalApp(ctx.app.bundleId)) return deny("never types or presses keys in a terminal");
@@ -605,9 +737,37 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
       if (!ctx.focused) return deny("cannot tell whether a terminal has focus");
     }
   }
+  // What a paste puts in cannot be shown on a pill, so it never goes into a credential (C5). A
+  // yank, an undo or an in-window Paste button puts unseen text in as surely as Cmd+V (round 3).
+  if (
+    command.verb === "press" &&
+    insertsUnseen(command.keys) &&
+    credentialField([ctx.focused, ctx.target]) !== null
+  )
+    return deny("never pastes into a credential field");
+  if (
+    (command.verb === "click" ||
+      command.verb === "pressElement" ||
+      command.verb === "focusElement") &&
+    credentialField([ctx.focused]) !== null &&
+    (isPasteControl(ctx.target) || (ctx.reachable ?? []).some(isPasteControl))
+  )
+    return deny("never pastes into a credential field");
   // Typing goes into a field only. Text "typed" at a button presses it (Space) or is lost.
   if (command.verb === "typeElement" && !isEditableTarget(ctx.target))
     return deny("types only into a text field");
+  // The helper may click a field to focus it: a control inside the field, where that click lands,
+  // would be pressed instead (C1). A plain label inside a field is only text.
+  if (
+    (command.verb === "typeElement" || command.verb === "focusElement") &&
+    isEditableTarget(ctx.target) &&
+    (ctx.reachable ?? []).some(
+      (other) =>
+        !isEditableTarget(other) &&
+        (other.role !== "AXStaticText" || category(nameOf(other)) !== null),
+    )
+  )
+    return deny("another control is where the field would be clicked");
   if (command.verb === "type") {
     if (ctx.focused && !ctx.focused.isTextField) return deny("focus is not on a text field");
     if (!ctx.focused && ctx.target && !isEditableTarget(ctx.target))
@@ -651,8 +811,11 @@ export function describeAction(command: AgentCommand, ctx: SafetyContext): strin
   const on = target ? ` ${quoteName(target)}` : "";
   switch (command.verb) {
     case "click":
-    case "pressElement":
+    case "pressElement": {
+      const words = clickWords(command);
+      if (words) return target ? `${words} on${on}` : `${words} here`;
       return target ? `Press${on}` : "Click here";
+    }
     case "focusElement":
       return target ? `Focus${on}` : "Focus this control";
     case "type":
@@ -667,7 +830,8 @@ export function describeAction(command: AgentCommand, ctx: SafetyContext): strin
         : `Type “${preview(command.text, 80)}”${into}`;
     }
     case "press":
-      return `Press ${command.keys.join("+")}${on ? ` on${on}` : ""}`;
+      // Keys land on the focus, which the rules read again before a key goes in (M3).
+      return keyText(command.keys.join("+"), ctx);
     case "scroll":
       return "Scroll here";
     case "move":

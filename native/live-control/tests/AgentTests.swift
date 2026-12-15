@@ -258,6 +258,20 @@ struct AgentTests {
     expect(tsNumber(protocolText, "LIVE_AGENT_MAX_ROLE") == AgentWire.maxRole, "role")
     expect(tsNumber(protocolText, "LIVE_AGENT_MAX_RECIPIENTS") == AgentWire.maxRecipients, "recipients")
 
+    // Round 2, C5: the helper's credential words are the desktop's, so the native gate holds the
+    // same line when the desktop rule is bypassed.
+    let rules = source(folder, "safetyRules.ts")
+    if let start = rules.range(of: "const CREDENTIAL_FIELD"),
+       let open = rules.range(of: "(?:", range: start.upperBound..<rules.endIndex),
+       let close = rules.range(of: ")", range: open.upperBound..<rules.endIndex) {
+      let words = rules[open.upperBound..<close.lowerBound].split(separator: "|").map(String.init)
+      expect(words == AgentRules.credentialWords, "credential words mirror safetyRules.ts CREDENTIAL_FIELD")
+    } else {
+      expect(false, "safetyRules.ts declares CREDENTIAL_FIELD")
+    }
+    expect(AgentRules.isCredentialName("Card number") && AgentRules.isCredentialName("Enter PIN")
+      && !AgentRules.isCredentialName("Spin") && !AgentRules.isCredentialName("Search"), "credential names")
+
     let host = AgentExclusions.hostAppURL(
       executable: "/Users/example/Applications/Persi.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper")
     expect(host?.path == "/Users/example/Applications/Persi.app", "the outermost app is the host")
@@ -442,8 +456,29 @@ struct AgentTests {
     expect(machine.presses == before.1 + 3, "a click without a move and a wheel scroll count")
     _ = machine.feed(.move(CGPoint(x: 400, y: 400)), at: 1.5)
     expect(machine.inputs == before.0 + 4 && machine.presses == before.1 + 3, "a move counts, not as a press")
-    machine.gap()
+    _ = machine.gap(at: 1.6)
     expect(machine.inputs == before.0 + 5 && machine.presses == before.1 + 4, "a tap timeout counts as both")
+
+    // Round 2, H2 "a tap gap pauses work in flight": the first timeout pauses like a key does,
+    // and a running act reads `paused` before its next event.
+    machine = TakeoverMachine()
+    machine.setWorking(true, pointer: CGPoint(x: 100, y: 100))
+    expect(machine.gap(at: 5) == [.takeover] && machine.paused, "the first tap gap pauses a working session")
+    expect(machine.tick(at: 6) == nil && machine.tick(at: 6.6) == .idle, "and resumes only after 1.5 s quiet")
+    // Round 2, H2 "quiet after input while thinking": input while not working starts the quiet interval.
+    machine = TakeoverMachine()
+    machine.setWorking(false, pointer: CGPoint(x: 100, y: 100))
+    expect(machine.quiet(at: 1), "quiet with no input")
+    _ = machine.feed(.key(0), at: 2)
+    expect(!machine.quiet(at: 3) && machine.quiet(at: 3.6), "a key while thinking needs 1.5 s quiet before an act")
+    _ = machine.gap(at: 4)
+    expect(!machine.quiet(at: 5), "a tap gap while thinking too")
+    machine.forgive()
+    expect(machine.quiet(at: 4.1), "a typed request or Approve on the panel starts no quiet interval")
+    machine.setWorking(true, pointer: CGPoint(x: 100, y: 100))
+    _ = machine.feed(.click, at: 10)
+    machine.forgive()
+    expect(machine.paused && !machine.quiet(at: 30), "forgiving never lifts a pause")
   }
 
   static func capture() {
@@ -503,6 +538,33 @@ struct AgentTests {
     store.add(AgentFrame(image: image, t: 3, map: tiny), grid: grid(10), admitted: true)
     store.flush()
     expect(store.newest == nil && store.recent.isEmpty, "a withheld observe flushes the cache")
+
+    // Round 2, C3 "a transient protected app never survives in a cached frame": a password manager
+    // opens and quits between looks. The running set is the same again, but the sample captured
+    // while it was open carries the old epoch and is refused once continuity was lost.
+    store = FrameStore()
+    let captured = store.epoch
+    store.add(AgentFrame(image: image, t: 4, map: tiny), grid: grid(10), admitted: true, epoch: captured)
+    expect(store.newest?.t == 4, "a sample of the current epoch is kept")
+    let lateSample = store.epoch
+    store.invalidate()
+    store.add(AgentFrame(image: image, t: 5, map: tiny), grid: grid(10), admitted: true, epoch: lateSample)
+    expect(store.newest == nil && store.recent.isEmpty, "a sample captured before the change is never kept")
+    store.add(AgentFrame(image: image, t: 6, map: tiny), grid: grid(10), admitted: true, epoch: store.epoch)
+    expect(store.newest?.t == 6, "a fresh sample after the rebuild is")
+    let opened = AgentExclusions.make(apps: safe + [(41, "com.1password.1password", "/Applications/1Password.app")],
+                                      own: [1, 2], root: "/Applications/Persi.app")
+    expect(before != opened && before == AgentExclusions.make(apps: safe, own: [1, 2], root: "/Applications/Persi.app"),
+           "the set changes and changes back: equality alone cannot prove continuity")
+    // Round 3, C3 "a window the filter never saw refuses the sample": read from the window server,
+    // not from launch notices that may not have run yet.
+    let known: Set<pid_t> = [10, 11, 1, 2]
+    expect(CaptureOwners.admit(now: [10, 11], known: known, excluded: [1, 2]), "only owners the filter saw")
+    expect(!CaptureOwners.admit(now: [10, 11, 41], known: known, excluded: [1, 2]),
+           "a password manager's window before its launch notice ran")
+    expect(CaptureOwners.admit(now: [10, 41], known: known, excluded: [1, 2, 41]), "an excluded owner is fine")
+    expect(!CaptureOwners.admit(now: nil, known: known, excluded: []), "no window list: unknown refuses")
+    expect(!CaptureOwners.admit(now: [10], known: nil, excluded: []), "no list at build: unknown refuses")
   }
 
   static func speech() {
@@ -597,6 +659,46 @@ struct AgentTests {
     _ = log.speechEnded()
     expect(log.expire(1) == [.cancelSegment(1), .final(utterance: 1, revision: 1, text: "")], "a silent segment expires")
     expect(log.expire(1).isEmpty, "only once")
+
+    // Round 2, H9 "an empty final never authorizes a partial": a partial then an empty final.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "scroll down", isFinal: false)
+    _ = log.speechEnded()
+    expect(log.result(1, text: "", isFinal: true) == [.final(utterance: 1, revision: 1, text: "")],
+           "an empty final after words is a cancel")
+    // A later segment that fails before words still cancels the words before it.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "press space", isFinal: false)
+    _ = log.rollover()
+    _ = log.result(1, text: "press space", isFinal: true)
+    expect(log.failed(2).isEmpty, "a failed second segment starts nothing")
+    expect(log.speechEnded() == [.final(utterance: 1, revision: 1, text: "")],
+           "and the utterance ends as a cancel, never as the first segment's words")
+    // A recognizer revision to nothing drops the words it had.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "send", isFinal: false)
+    _ = log.result(1, text: "", isFinal: false)
+    _ = log.speechEnded()
+    expect(log.result(1, text: "", isFinal: true).last == .final(utterance: 1, revision: 1, text: ""),
+           "a partial revised to nothing is not acted on")
+    // Round 3, H9: an empty partial in a later segment never hides the words it heard.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "click Archive", isFinal: false)
+    _ = log.rollover()
+    _ = log.result(1, text: "click Archive", isFinal: true)
+    _ = log.result(2, text: "no the second one", isFinal: false)
+    _ = log.result(2, text: "", isFinal: false)
+    _ = log.speechEnded()
+    let lost = log.result(2, text: "", isFinal: true).last
+    if case let .final(utterance, _, text)? = lost {
+      expect(utterance == 1 && text.isEmpty, "words heard in a later segment and then lost make the utterance a cancel")
+    } else {
+      expect(false, "the utterance ends with one final")
+    }
 
     // Finding 19: a replaced line's late callback never resumes listening during the new one.
     var turns = VoiceTurns()
@@ -754,15 +856,88 @@ struct AgentTests {
                false, .unknown) == "stale", "press after focus left the app")
     expect(key(["a"], secret, false, .unknown) == "secure_field", "press into a secure field")
     expect(key(["return"], shell, true, .bound(matches: true)) == "terminal", "press into an integrated terminal")
-    expect(key(["return"], shell, false, .unknown) == nil, "a terminal name outside an editor is only text")
+    expect(key(["return"], shell, false, .bound(matches: true)) == nil, "a terminal name outside an editor is only text")
     expect(key(["return"], nil, true, .unknown) == "terminal", "unknown focus in an editor")
     // Finding 2: missing focus no longer passes, and a sheet that moved focus to Send is stale.
     expect(key(["space"], nil, false, .unknown) == "stale", "unknown focus elsewhere is stale")
     expect(key(["space"], send, false, .bound(matches: false)) == "stale", "focus moved off the judged field")
-    expect(key(["space"], send, false, .unknown) == "submit_control", "Space never presses an unjudged button")
-    expect(key(["return"], send, false, .unknown) == "submit_control", "nor does Return")
+    // Round 2, C2 "keys never go to an unnamed focus": after a step that may have moved focus,
+    // nothing is posted until a look names the focus.
+    expect(key(["space"], send, false, .unknown) == "stale", "Space never presses an unjudged button")
+    expect(key(["return"], send, false, .unknown) == "stale", "nor does Return")
     expect(key(["space"], send, false, .bound(matches: true)) == nil, "the judged button itself may be pressed")
-    expect(key(["cmd", "a"], send, false, .unknown) == nil, "a shortcut is not an activation")
+    expect(key(["cmd", "a"], send, false, .unknown) == "stale", "not even a shortcut")
+    let card = AgentFocusFacts(pid: 7, role: "AXTextField", name: "Card number", secure: false, editable: true)
+    expect(text(card, .unknown) == "stale", "typing after a click is never bound to whatever has focus now")
+    // The facts must be the judged ones too, read from the same AX object as the identity.
+    expect(AgentRules.sameFacts(now: field, assessed: ("AXTextField", "Search"), exact: true), "same field, same facts")
+    expect(!AgentRules.sameFacts(now: send, assessed: ("AXTextField", "Search"), exact: true),
+           "the judged Search field is not the Send button that has focus now")
+    expect(!AgentRules.sameFacts(now: field, assessed: nil, exact: true), "no judged facts: never bound")
+    expect(AgentRules.sameFacts(now: field, assessed: ("AXComboBox", "To"), exact: false),
+           "a field inside its combo box")
+    expect(!AgentRules.sameFacts(now: field, assessed: ("AXTextField", "PIN"), exact: true), "a renamed field is not")
+    // Round 2, C2 "the newly assessed focus is passed to the act": a newer look binds its focus
+    // only while nothing posted since and the app is the same.
+    let look = { (pid: pid_t, created: TimeInterval, acts: Int, stale: Bool) in
+      AgentRules.focusSource(obs: "o1", focusObs: "o2", focusLook: (pid, created, acts, stale),
+                             observed: (pid: 7, created: 10), actsPosted: 3)
+    }
+    expect(look(7, 11, 3, false) == .look, "a newer look of the same app names the focus")
+    expect(look(7, 11, 2, false) == .refuse, "an act posted since that look")
+    expect(look(7, 11, -1, false) == .refuse, "a look taken while an act was in flight")
+    expect(look(8, 11, 3, false) == .refuse, "another app")
+    expect(look(7, 9, 3, false) == .refuse, "an older look")
+    expect(look(7, 11, 3, true) == .refuse, "a stale look")
+    expect(AgentRules.focusSource(obs: "o1", focusObs: "o9", focusLook: nil, observed: (7, 10), actsPosted: 3) == .refuse,
+           "an unknown look")
+    expect(AgentRules.focusSource(obs: "o1", focusObs: nil, focusLook: nil, observed: (7, 10), actsPosted: 3,
+                                  observedActs: 3) == .observation, "no look named: the act's own observation")
+    expect(AgentRules.focusSource(obs: "o1", focusObs: nil, focusLook: nil, observed: (7, 10), actsPosted: 4,
+                                  observedActs: 3) == .unnamed, "an act posted since that look leaves focus unnamed")
+    expect(AgentRules.focusSource(obs: "o1", focusObs: nil, focusLook: nil, observed: (7, 10), actsPosted: 4,
+                                  tracked: true, observedActs: 3) == .tracked,
+           "unless this helper tracked the focus on that look itself")
+    expect(AgentRules.focusSource(obs: "o1", focusObs: nil, focusLook: nil, observed: (7, 10), actsPosted: 0,
+                                  observedActs: -1) == .unnamed, "a look taken while an act was in flight")
+
+    // Round 2, C5 "every text-producing gesture into a credential field needs approval".
+    let pin = ["PIN"]
+    expect(AgentRules.credentialGate(typing: false, keys: ["4"], names: pin, approved: false) == "credential_field",
+           "a digit key into a PIN field")
+    expect(AgentRules.credentialGate(typing: false, keys: ["cmd", "v"], names: ["Card number"], approved: true)
+      == "credential_paste", "a paste into a card field, even approved")
+    expect(AgentRules.credentialGate(typing: true, keys: [], names: ["Card number"], approved: false)
+      == "credential_field", "typing into a card field")
+    expect(AgentRules.credentialGate(typing: true, keys: [], names: ["Card number"], approved: true) == nil,
+           "the approved step itself")
+    expect(AgentRules.credentialGate(typing: false, keys: ["shift", "a"], names: ["Password hint"], approved: false)
+      == "credential_field", "a shifted letter types too")
+    expect(AgentRules.credentialGate(typing: false, keys: ["tab"], names: pin, approved: false) == nil,
+           "Tab types nothing")
+    expect(AgentRules.credentialGate(typing: false, keys: ["cmd", "a"], names: pin, approved: false) == nil,
+           "select-all types nothing")
+    // Round 3, C5 "a yank, an undo or a Paste button into a credential field".
+    for keys in [["ctrl", "y"], ["cmd", "z"], ["cmd", "shift", "z"], ["ctrl", "t"]] {
+      expect(AgentRules.credentialGate(typing: false, keys: keys, names: ["Card number"], approved: true)
+        == "credential_paste", "\(keys.joined(separator: "+")) puts unseen text into a card field")
+    }
+    expect(AgentRules.credentialGate(typing: false, keys: ["ctrl", "y"], names: ["Notes"], approved: false) == nil,
+           "a yank into an ordinary field")
+    expect(AgentRules.credentialGate(typing: false, keys: ["ctrl", "e"], names: ["Card number"], approved: false) == nil,
+           "a caret move")
+    expect(AgentRules.pasteClickRefusal(focusName: "Card number", focusSecure: false, controlNames: ["", "Paste"])
+      == "credential_paste", "a Paste button while a card field has focus")
+    expect(AgentRules.pasteClickRefusal(focusName: "", focusSecure: true, controlNames: ["Paste"]) == "credential_paste",
+           "a Paste button while a secure field has focus")
+    expect(AgentRules.pasteClickRefusal(focusName: "Notes", focusSecure: false, controlNames: ["Paste"]) == nil,
+           "a Paste button into notes")
+    expect(AgentRules.pasteClickRefusal(focusName: "PIN", focusSecure: false, controlNames: ["Toothpaste"]) == nil,
+           "whole words only")
+    expect(AgentRules.credentialGate(typing: true, keys: [], names: ["Spinner"], approved: false) == nil,
+           "whole words only")
+    expect(AgentRules.credentialGate(typing: false, keys: ["space"], names: ["Search", "One-time code"],
+                                     approved: false) == "credential_field", "any judged name counts")
     expect(text(field, .bound(matches: false)) == "stale", "text after focus moved to another field")
     expect(!AgentRules.sameFocus(exact: false, nested: true, role: "AXButton"),
            "a button inside a focused web area is not that web area")
@@ -770,7 +945,7 @@ struct AgentTests {
     expect(AgentRules.sameFocus(exact: true, nested: false, role: "AXButton"), "the same button")
     // Finding 1: text never goes to a button, whatever focus it has.
     expect(text(send, .bound(matches: true)) == "not_editable", "typing at a button is refused")
-    expect(text(field, .unknown) == nil, "typing into an editable field")
+    expect(text(field, .bound(matches: true)) == nil, "typing into the judged editable field")
     // Second review H-02: `type` reads the live focus like `press`, so an integrated terminal is refused.
     expect(AgentRules.keyFocus(typing: true, keys: [], focus: shell, pid: 7, terminalHost: true,
                                binding: .bound(matches: true)) == "terminal", "typing into an integrated terminal")
@@ -906,6 +1081,12 @@ struct AgentTests {
            "a longer hand-off is refused, never cut")
     expect(AgentRules.handoffText("Do this\nbut not that") == "Do this\nbut not that", "breaks stay")
     expect(AgentRules.handoffText("  \n") == nil, "an empty hand-off is refused")
+    // Round 2, M1 "a hand-off is never rewritten": a character the wire drops refuses Send instead.
+    expect(AgentRules.handoffText("12\u{2028}34") == nil && AgentRules.handoffProblem("12\u{2028}34") == "unsupported",
+           "a line separator is never joined away")
+    expect(AgentRules.handoffText("family \u{1F468}\u{200D}\u{1F469}") == nil, "a zero-width joiner is never removed")
+    expect(AgentRules.handoffText("a\r\nb") == nil, "a CR is never dropped")
+    expect(AgentRules.handoffProblem(String(repeating: "a", count: AgentWire.maxHandoffText + 1)) == "too_long", "too long")
 
     let preview = AgentRules.preview(.pressElement(3), target: (role: "AXButton", name: "Send"), app: "Mail")
     expect(preview == "Press button \u{201c}Send\u{201d} in Mail", "the pill names the action, target and app")
@@ -935,6 +1116,37 @@ struct AgentTests {
            "keys")
     expect(AgentRules.preview(.pressElement(1), target: nil, app: "Mail")
       != AgentRules.preview(.press(["return"]), target: nil, app: "Mail"), "two actions never share one prompt")
+    // Round 2, M3 "button and count are shown independently".
+    let sendTarget = (role: "AXButton", name: "Send")
+    let double = AgentRules.preview(.click(x: 0, y: 0, button: .left, count: 2), target: sendTarget, app: "Mail")
+    let rightTwice = AgentRules.preview(.click(x: 0, y: 0, button: .right, count: 2), target: sendTarget, app: "Mail")
+    expect(double != rightTwice && rightTwice.hasPrefix("Right-click twice") && rightTwice.contains("Send"),
+           "a left double-click and a right click twice never share a pill")
+    expect(AgentRules.clickVerb(.middle, 3) == "Middle-click 3 times" && AgentRules.clickVerb(.left, 3) == "Triple-click",
+           "three clicks")
+    expect(AgentRules.preview(.press(["space"]), target: sendTarget, app: "Mail") == "Press space on button \u{201c}Send\u{201d} in Mail",
+           "a key names the focus it goes to")
+    expect(AgentRules.preview(.type("1234"), target: (role: "AXTextField", name: "PIN"), app: "Bank")
+      .contains("into textfield \u{201c}PIN\u{201d}"), "text names its field")
+
+    // Round 2, H3 "a failed release is terminal and names what is held": the up is built before
+    // its down and used when a new one cannot be made; the stop names what stays down.
+    var posts = 0
+    let prebuilt = AgentInputLedger(latch: AgentStopLatch(), poster: { _ in posts += 1 }, release: { _ in nil })
+    expect(prebuilt.post(CGEvent(source: nil)!, down: .key(55), releasing: CGEvent(source: nil)!),
+           "a down with its prebuilt up")
+    expect(prebuilt.post(CGEvent(source: nil)!, down: .button(.left)), "a down without one (ledger tests only)")
+    posts = 0
+    expect(!prebuilt.releaseAll() && prebuilt.holding == [.button(.left)] && posts == 1,
+           "the prebuilt up releases even when no new up can be made")
+    expect(AgentStopReport.held(prebuilt.holding) == ["button:left"], "the stop names the held button")
+    expect(AgentWire.encode(["event": "stop", "reason": "error", "released": false, "held": ["key:55", "button:left"]])
+      != nil, "a stop with what is held")
+    expect(AgentWire.encode(["event": "stop", "reason": "error", "released": false, "held": ["key:999"]]) == nil,
+           "never a code outside a key")
+    // Round 2, M4: an act reply carries its own post and acknowledgement times.
+    expect(AgentWire.encode(["id": 1, "op": "act", "outcome": "done", "t": 9.5, "postT": 8.1, "ackT": 9.0]) != nil,
+           "per-act post and acknowledgement times")
     expect(CompanionConfirm.answer(clickedAt: 9.9, deadline: 10) == "approve", "a click in time approves")
     expect(CompanionConfirm.answer(clickedAt: 10, deadline: 10) == "timeout", "a click past the countdown times out")
     expect(CompanionConfirm.remaining(now: 7.2, deadline: 10) == 3 && CompanionConfirm.remaining(now: 11, deadline: 10) == 0,
@@ -949,11 +1161,116 @@ struct AgentTests {
     let latch = AgentStopLatch()
     var ran: [Int] = []
     let stepped = LiveInput.steps([{ ran.append(1); latch.trip("escape"); return .success },
-                                   { ran.append(2); return .success }], live: { !latch.tripped })
+                                   { ran.append(2); return .success }], live: { _ in !latch.tripped })
     expect(stepped == ("stopped", true) && ran == [1], "a stop during focus skips the text write")
-    expect(LiveInput.steps([{ .success }, { .failure }], live: { true }) == ("unknown_effect", true),
+    expect(LiveInput.steps([{ .success }, { .failure }], live: { _ in true }) == ("unknown_effect", true),
            "a failed later step is uncertain")
-    expect(LiveInput.steps([{ .success }, { .success }], live: { true }) == ("done", true), "both steps")
+    expect(LiveInput.steps([{ .success }, { .success }], live: { _ in true }) == ("done", true), "both steps")
+    // Round 2, H1 "secure input between AX steps": the focus setter turns secure input on; the
+    // text write never runs, and the act is uncertain because focus already moved.
+    var secure = false
+    ran = []
+    let guarded = LiveInput.steps([{ ran.append(1); secure = true; return .success },
+                                   { ran.append(2); return .success }], live: { _ in !secure })
+    expect(guarded == ("stopped", true) && ran == [1], "secure input after the focus step stops the write")
+    // Round 3, H1 "a field that moves focus on its own gets nothing more": the next run of typed
+    // text waits for proof that the last one all landed in the bound field.
+    expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 16, typed: 16),
+           "every unit is in the field")
+    expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 4, typed: 16),
+           "a four-digit box that moved focus after four, while AX still names it")
+    expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 3, now: 23, typed: 16),
+           "a field that formats what it holds (spaces in a card number) still grew enough")
+    expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: 16, typed: 16)
+      && !AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: nil, typed: 16),
+           "a field that does not show its text cannot prove it")
+    expect(!AgentRules.mayContinueTyping(acked: false, sameFocus: true, before: 0, now: 16, typed: 16),
+           "events the tap never saw")
+    expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: false, before: 0, now: 16, typed: 16),
+           "focus moved")
+    // Round 3 "the live check and the mark are one step": a cancel that wins the claim stops the
+    // press before it runs; one that loses it finds the mark set.
+    ran = []
+    var claims = 0
+    let lostClaim = LiveInput.steps([{ ran.append(1); return .success }], live: { _ in true },
+                                    claim: { claims += 1; return false })
+    expect(lostClaim == ("stopped", false) && ran.isEmpty && claims == 1, "a cancel before the claim posts nothing")
+    let wonClaim = LiveInput.steps([{ ran.append(1); return .success }], live: { _ in true },
+                                   claim: { claims += 1; return true })
+    expect(wonClaim == ("done", true) && ran == [1] && claims == 2, "every step is claimed before it runs")
+
+    // Round 2, C4 "takeover never lets a dispatched act repeat": a stop after anything was tried
+    // is uncertain; a stop before anything posted stays a stop.
+    expect(LiveInput.settle(("stopped", "user_input"), attempted: true, simulate: false) == ("unknown_effect", "user_input"),
+           "a takeover after mouse-down is an uncertain effect")
+    expect(LiveInput.settle(("stopped", nil), attempted: true, simulate: false) == ("unknown_effect", "cancelled"),
+           "so is a cancel")
+    expect(LiveInput.settle(("stopped", "user_input"), attempted: false, simulate: false) == ("stopped", "user_input"),
+           "nothing tried: a plain stop")
+    expect(LiveInput.settle(("stopped", nil), attempted: true, simulate: true) == ("stopped", nil), "a dry run never is")
+    expect(LiveInput.settle(("done", nil), attempted: true, simulate: false) == ("done", nil), "done stays done")
+
+    // Round 2, C1 "a child never hides the control that handles the click".
+    let image = AgentHitFacts(roleControl: false, pressable: false, secure: false, isTarget: false)
+    let sendButton = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: false, name: "Send")
+    let window = AgentHitFacts(roleControl: false, pressable: false, secure: false, isTarget: false)
+    let judged = { (facts: AgentHitFacts) in
+      AgentHitFacts(roleControl: facts.roleControl, pressable: facts.pressable, secure: facts.secure, isTarget: true,
+                    name: facts.name)
+    }
+    let hitRule = { (chain: [AgentHitFacts]?, click: Bool, name: String) in
+      AgentRules.pointerHit(chain, click: click, scroll: false, listed: true, targetName: name)
+    }
+    expect(hitRule([judged(image), sendButton, window], true, "Paper airplane") == "unjudged_control",
+           "a click on an image inside Send is a click on Send, which nobody judged")
+    expect(hitRule([image, judged(sendButton), window], true, "Send") == nil, "Send judged, hit on its image")
+    let row = AgentHitFacts(roleControl: false, pressable: false, secure: false, isTarget: true)
+    expect(hitRule([sendButton, row, window], true, "") == "unjudged_control", "a control inside the judged row")
+    let tile = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false)
+    expect(hitRule([judged(image), tile, window], true, "Inbox") == nil,
+           "an unnamed pressable container whose click the judged label describes")
+    let namedCard = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false, name: "Delete")
+    expect(hitRule([judged(image), namedCard, window], true, "Inbox") == "unjudged_control",
+           "a container named differently from the judged label")
+    // Round 3, C1 "every pressable ancestor passes, not only the nearest".
+    let sendGroup = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false, name: "Send")
+    expect(hitRule([judged(image), tile, sendGroup, window], true, "Paper airplane") == "unjudged_control",
+           "an unnamed wrapper never hides a Send group above it")
+    expect(hitRule([judged(image), tile, sendButton, window], true, "Paper airplane") == "unjudged_control",
+           "nor a Send button above it")
+    expect(hitRule([judged(image), tile, tile, window], true, "Inbox") == nil, "two unnamed wrappers pass")
+    expect(AgentRules.elementClickPath([judged(image), tile, sendGroup, window], targetName: "Paper airplane")
+      == "unjudged_control", "press #N on a label inside a Send group never clicks Send")
+    expect(AgentRules.elementClickPath([judged(sendButton), sendGroup, window], targetName: "Send") == nil,
+           "a judged control takes its own press")
+    // Round 3 "a control named only by its label keeps that name".
+    expect(LiveElements.namedByChildren(role: "AXButton") && !LiveElements.namedByChildren(role: "AXTextField")
+      && !LiveElements.namedByChildren(role: "AXStaticText"), "only controls read a name from their labels")
+    expect(LiveElements.joinLabels(["", " Delete account ", "\n"]) == "Delete account",
+           "a button's only label becomes its name")
+    expect(hitRule([judged(image), sendButton, window], false, "Paper airplane") == nil, "a move clicks nothing")
+    expect(hitRule([image, window], true, "x") == "stale_target", "the judged element is not under the pixel")
+    expect(AgentRules.pointerHit([image, sendButton, window], click: true, scroll: false, listed: false, targetName: "")
+      == "stale_target", "an unlisted pixel inside Send")
+    expect(AgentRules.elementClickPath([sendButton, judged(AgentHitFacts(roleControl: false, pressable: false,
+                                                                          secure: false, isTarget: false)), window])
+      == "unjudged_control", "type #N into a field never clicks the Send button at its centre")
+    expect(AgentRules.elementClickPath([image, judged(sendButton), window]) == nil, "press #N on Send, hit on its image")
+    expect(LiveElements.listsElement(role: "AXImage", insideControl: true) == false
+      && LiveElements.listsElement(role: "AXImage", insideControl: false)
+      && LiveElements.listsElement(role: "AXButton", insideControl: true),
+      "a label inside a control is not listed, so the pixel picks the control")
+
+    // Round 2, H12 "unknown ancestry withholds input": a path that cannot be read to the window,
+    // and a secure field anywhere on it, refuse.
+    expect(hitRule(nil, true, "x") == "unknown_target", "a click on a path that cannot be read")
+    expect(AgentRules.pointerHit(nil, click: false, scroll: true, listed: true, targetName: "") == "unknown_target",
+           "a scroll too")
+    expect(AgentRules.pointerHit(nil, click: false, scroll: false, listed: true, targetName: "") == nil,
+           "a pointer move posts nothing that acts")
+    let secureAncestor = AgentHitFacts(roleControl: false, pressable: false, secure: true, isTarget: false)
+    expect(hitRule([judged(image), secureAncestor, window], true, "x") == "secure_field", "a secure field seven levels up")
+    expect(AgentRules.elementClickPath(nil) == "unknown_target", "an element click on an unknown path")
   }
 
   static func keys() {

@@ -17,7 +17,7 @@ import type { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { screenControlled } from "../screenShare/screenControl.logic.ts";
 import { screenViewing } from "../screenShare/screenViewing.logic.ts";
-import { liveControlGate } from "./liveControlGate.ts";
+import { HELD_WARNING, liveControlGate } from "./liveControlGate.ts";
 import { attachSelectionPipe, type SelectControl } from "./LiveSelectionPipe.ts";
 
 type Host = Pick<
@@ -126,6 +126,14 @@ export interface AgentOverlay {
   closed: () => void;
   /** A plain reason for a failure after the gate was taken. */
   notify: (reason: string) => void;
+  /**
+   * Read once the helper exited: what may still be held (`key:<code>`, `button:<name>`; empty
+   * when unknown), or null when every key and button is known released. Non-null keeps control
+   * blocked after the gate is given back, until the person here starts something again (H3).
+   */
+  mayBeHeld?: () => readonly string[] | null;
+  /** A settings permission check, not the person starting a session: it never clears the record. */
+  probe?: boolean;
 }
 
 export function openAgentOverlay(host: Host, agent: AgentOverlay) {
@@ -149,6 +157,14 @@ async function openOverlay(
     if (agent.signal.aborted) return agent.closed();
     const reason = agentUnavailable();
     if (reason) return agent.refused(reason);
+    // The person was told to press and release a key the last session may have left down: this
+    // start says it once more and the next one runs.
+    if (liveControlGate.releasePending) {
+      if (agent.probe) return agent.refused("gate_busy");
+      liveControlGate.acknowledgeRelease();
+      agent.notify(HELD_WARNING);
+      return agent.refused("gate_busy");
+    }
     // Synchronous with the checks above: no viewer or controller can slip in between.
     if (!liveControlGate.begin("agent")) return agent.refused("gate_busy");
   } else {
@@ -158,6 +174,7 @@ async function openOverlay(
     }
     const blocked = unavailable();
     if (blocked) return notify(blocked);
+    if (liveControlGate.acknowledgeRelease()) return notify(HELD_WARNING);
     if (!liveControlGate.begin(mode.kind)) {
       if (liveControlGate.displayingCall)
         return notify("End the project call before opening Live Control.");
@@ -215,7 +232,7 @@ async function openOverlay(
     Electron.powerMonitor.removeListener("suspend", stop);
     Electron.powerMonitor.removeListener("user-did-resign-active", stop);
     Electron.app.removeListener("before-quit", stop);
-    liveControlGate.end();
+    liveControlGate.end(agent?.mayBeHeld?.() ?? null);
     owner?.signal.removeEventListener("abort", stop);
     owner?.closed();
   };

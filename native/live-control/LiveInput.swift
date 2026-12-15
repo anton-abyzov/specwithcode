@@ -9,11 +9,20 @@ final class AgentInputLedger {
   enum Entry: Hashable {
     case key(CGKeyCode)
     case button(AgentButton)
+
+    /// As a stop event names it: `key:55`, `button:left`.
+    var label: String {
+      switch self {
+      case .key(let code): return "key:\(code)"
+      case .button(let button): return "button:\(button.rawValue)"
+      }
+    }
   }
 
   static let shared = AgentInputLedger()
   private let lock = NSLock()
-  private var held: [Entry] = []
+  /// Each down with the up built for it before the down posted (round 2, H3).
+  private var held: [(entry: Entry, up: CGEvent?)] = []
   let latch: AgentStopLatch
   var poster: (CGEvent) -> Void
   var release: (Entry) -> CGEvent?
@@ -28,29 +37,31 @@ final class AgentInputLedger {
   var holding: [Entry] {
     lock.lock()
     defer { lock.unlock() }
-    return held
+    return held.map(\.entry)
   }
 
-  /// Posts one event while the stop latch is clear and `allowed` holds; records a down, clears an up.
-  func post(_ event: CGEvent, down: Entry? = nil, up: Entry? = nil, allowed: () -> Bool = { true }) -> Bool {
+  /// Posts one event while the stop latch is clear and `allowed` holds; records a down with its
+  /// prebuilt up, clears an up.
+  func post(_ event: CGEvent, down: Entry? = nil, releasing upEvent: CGEvent? = nil, up: Entry? = nil,
+            allowed: () -> Bool = { true }) -> Bool {
     lock.lock()
     defer { lock.unlock() }
     guard !latch.tripped, allowed() else { return false }
-    if let down { held.append(down) }
+    if let down { held.append((down, upEvent)) }
     poster(event)
-    if let up, let index = held.lastIndex(of: up) { held.remove(at: index) }
+    if let up, let index = held.lastIndex(where: { $0.entry == up }) { held.remove(at: index) }
     return true
   }
 
-  /// Releases every held entry, newest first, even after a stop. An entry leaves the ledger only
-  /// once its up was made and posted; one that could not be made stays for the next try. True
-  /// when nothing stays held.
+  /// Releases every held entry, newest first, even after a stop: the up built before its down,
+  /// or a new one. An entry leaves the ledger only once an up was posted; one that could not be
+  /// made stays for the next try. True when nothing stays held.
   @discardableResult func releaseAll() -> Bool {
     lock.lock()
     defer { lock.unlock() }
-    var kept: [Entry] = []
-    for entry in held.reversed() {
-      if let event = release(entry) { poster(event) } else { kept.append(entry) }
+    var kept: [(entry: Entry, up: CGEvent?)] = []
+    for item in held.reversed() {
+      if let event = item.up ?? release(item.entry) { poster(event) } else { kept.append(item) }
     }
     held = kept.reversed()
     return held.isEmpty
@@ -152,6 +163,21 @@ enum AgentKeys {
   }
 }
 
+/// What the desktop judged about the element keys and text must go to: the element itself, its
+/// facts, and the window it was seen in.
+struct AgentExpectedFocus {
+  let element: AXUIElement
+  let role: String
+  let name: String
+  let window: UInt32?
+}
+
+/// When an act's first event was posted and when the tap saw its last one pass, on the uptime clock.
+struct AgentInputTimes {
+  var posted: TimeInterval?
+  var acked: TimeInterval?
+}
+
 /// Act only: the desktop and the controller already refused Guide. Dry run reports what it
 /// would post. One delivery is chosen before the attempt and nothing is retried.
 final class LiveInput {
@@ -167,9 +193,43 @@ final class LiveInput {
   private var layout: AgentKeys.Layout = [:]
   private var sequence: UInt32 = 0
   private var last: UInt32 = 0
+  /// Round 2, C4: whether the act now running tried to post anything (an event or an AX write).
+  private var touched = false
+  /// Round 2, C4: set after an act whose effect is uncertain; nothing posts until a new request.
+  private var latched = false
+  private var running = 0
+  private var times = AgentInputTimes()
 
   private enum Delivery: String {
     case axPress = "ax_press", axFocus = "ax_focus", axInsert = "ax_insert", events
+  }
+
+  /// How a run of events ended.
+  private enum Posted { case ok, stopped, changed, failed }
+
+  private func locked<T>(_ work: () -> T) -> T {
+    lock.lock()
+    defer { lock.unlock() }
+    return work()
+  }
+
+  /// The act now running has tried to post something; read after a cancel.
+  var attempted: Bool { locked { touched } }
+  /// No input until the person makes a new request.
+  var uncertain: Bool { locked { latched } }
+  /// Acts handed to the queue and not yet answered.
+  var inFlight: Int { locked { running } }
+  func clearUncertain() { locked { latched = false } }
+  private func touch() { locked { touched = true } }
+
+  /// Round 3: the live check and the "tried to post" mark in one critical section, so a cancel
+  /// either sees the mark (and answers uncertain) or this step sees the cancel and never runs.
+  private func claim(_ token: Int) -> Bool {
+    locked {
+      guard generation == token, !paused(), !AgentStopLatch.shared.tripped else { return false }
+      touched = true
+      return true
+    }
   }
 
   static func releaseEvent(_ entry: AgentInputLedger.Entry) -> CGEvent? {
@@ -226,59 +286,93 @@ final class LiveInput {
 
   func afterCurrent(_ work: @escaping () -> Void) { queue.async(execute: work) }
 
-  private var token: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return generation
+  private var token: Int { locked { generation } }
+
+  /// The outcome an act reports, from what its run returned and whether it tried to post. A stop
+  /// after anything was tried is uncertain: a click may complete when its button is released.
+  static func settle(_ result: (String, String?), attempted: Bool, simulate: Bool) -> (String, String?) {
+    guard !simulate, attempted, result.0 == "stopped" else { return result }
+    return ("unknown_effect", result.1 ?? "cancelled")
   }
 
-  /// `focus` is the element keys and text must still go to, or nil when an earlier step may
-  /// have moved focus somewhere this helper cannot name.
-  func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, focus: AXUIElement?,
-               terminalHost: Bool, completion: @escaping (String, String?) -> Void) {
+  /// `focus` is what keys and text must still go to, or nil when an earlier step may have moved
+  /// focus somewhere this helper cannot name. `approved` is true for the one step a physical
+  /// Approve allowed.
+  func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, focus: AgentExpectedFocus?,
+               terminalHost: Bool, approved: Bool, completion: @escaping (String, String?, AgentInputTimes) -> Void) {
     let token = self.token
+    // The controller hands over one act at a time, so nothing else is running now.
+    locked {
+      running += 1
+      touched = false
+    }
     queue.async { [self] in
-      let result = run(command, observation, simulate: simulate, token: token, focus: focus,
-                       terminalHost: terminalHost)
+      let blocked = locked { () -> Bool in
+        touched = false
+        times = AgentInputTimes()
+        return latched
+      }
+      var result = blocked && !simulate ? ("refused", "uncertain_effect")
+        : run(command, observation, simulate: simulate, token: token, focus: focus, terminalHost: terminalHost,
+              approved: approved)
+      result = Self.settle(result, attempted: attempted, simulate: simulate)
       if result.0 != "done" && result.0 != "refused" && result.0 != "stale_target",
          !AgentInputLedger.shared.releaseAll(tries: 3, pause: 0.02) {
         // A key or button may still be down: the effect is uncertain and the reason says why.
-        completion(result.0 == "stopped" ? "stopped" : "unknown_effect", "release_failed")
-        return
+        result = ("unknown_effect", "release_failed")
       }
-      completion(result.0, result.1)
+      let final = locked { () -> AgentInputTimes in
+        if !simulate && result.0 == "unknown_effect" { latched = true }
+        running -= 1
+        return times
+      }
+      completion(result.0, result.1, final)
     }
   }
 
   private func live(_ token: Int) -> Bool { self.token == token && !paused() && !AgentStopLatch.shared.tripped }
 
-  /// Steps that each block on another app, with the stop latch and takeover checked before every
-  /// one. After the first step was dispatched any error is uncertain: the app may already have acted.
-  static func steps(_ work: [() -> AXError], live: () -> Bool) -> (outcome: String, posted: Bool) {
+  /// Steps that each block on another app, with `live` checked before every one (it reads the
+  /// stop latch, takeover and secure input again). After the first step was dispatched any error
+  /// is uncertain: the app may already have acted.
+  /// `claim` marks the step as tried only if the act is still live, atomically with a cancel.
+  static func steps(_ work: [() -> AXError], live: (Int) -> Bool, claim: () -> Bool = { true })
+    -> (outcome: String, posted: Bool) {
     for (index, step) in work.enumerated() {
-      guard live() else { return ("stopped", index > 0) }
+      guard live(index), claim() else { return ("stopped", index > 0) }
       if step() != .success { return ("unknown_effect", true) }
     }
     return ("done", !work.isEmpty)
   }
 
-  /// Key and text facts the input queue reads again just before posting.
-  private func keyGate(typing: Bool, keys: [String], _ observation: AgentObservation, focus: AXUIElement?,
-                       terminalHost: Bool, _ ax: AgentAX) -> (refusal: (String, String?)?, element: AXUIElement?) {
+  /// Key and text facts the input queue reads again just before posting, from one AX object.
+  private func keyGate(typing: Bool, keys: [String], _ observation: AgentObservation, focus: AgentExpectedFocus?,
+                       terminalHost: Bool, approved: Bool, _ ax: AgentAX)
+    -> (refusal: (String, String?)?, element: AXUIElement?) {
+    if IsSecureEventInputEnabled() { return (("refused", "secure_input"), nil) }
     let actual = LiveElements.systemFocus(ax)
     if let actual, host(actual.facts.pid) { return (("refused", "persi_target"), nil) }
     let binding: AgentFocusBinding = focus.map { expected in
       .bound(matches: actual.map { now in
-        AgentRules.sameFocus(exact: CFEqual(now.element, expected), nested: LiveElements.same(now.element, expected, ax),
-                             role: now.facts.role)
+        let exact = CFEqual(now.element, expected.element)
+        let nested = LiveElements.same(now.element, expected.element, ax)
+        // Nested is never proof alone: the window it sits in must be the judged one too.
+        let window = exact || (expected.window.map { LiveElements.windowID(of: now.element, ax) == $0 } ?? false)
+        return AgentRules.sameFocus(exact: exact, nested: nested, role: now.facts.role) && window
+          && AgentRules.sameFacts(now: now.facts, assessed: (expected.role, expected.name), exact: exact)
       } ?? false)
     } ?? .unknown
     switch AgentRules.keyFocus(typing: typing, keys: keys, focus: actual?.facts, pid: observation.pid,
                                terminalHost: terminalHost, binding: binding) {
     case "stale": return (("stale_target", nil), nil)
     case let reason?: return (("refused", reason), nil)
-    case nil: return (nil, actual?.element)
+    case nil: break
     }
+    let names = [actual?.facts.name, focus?.name].compactMap { $0 }
+    if let reason = AgentRules.credentialGate(typing: typing, keys: keys, names: names, approved: approved) {
+      return (("refused", reason), nil)
+    }
+    return (nil, actual?.element)
   }
 
   /// The focused element, the app and secure input are still as they were before this segment.
@@ -298,15 +392,75 @@ final class LiveInput {
     ("stopped", AgentStopLatch.shared.tripped ? nil : (paused() ? "user_input" : "cancelled"))
   }
 
+  /// A rule's answer as an outcome: `stale_target` stays stale, anything else is a refusal.
+  private static func refusal(_ reason: String) -> (String, String?) {
+    reason == "stale_target" ? ("stale_target", nil) : ("refused", reason)
+  }
+
+  private func outcome(_ posted: Posted, _ token: Int, changed: String) -> (String, String?) {
+    switch posted {
+    case .ok: return confirmed()
+    case .stopped: return stopped(token)
+    case .changed: return ("unknown_effect", changed)
+    case .failed: return attempted ? ("unknown_effect", "event_failed") : ("refused", "event_failed")
+    }
+  }
+
+  /// Why a pointer act may not post at this pixel now, or nil. Read before the first event and
+  /// again before every further button down.
+  private func pointerRefusal(_ command: AgentCommand, point: CGPoint, x: Int, y: Int,
+                              _ observation: AgentObservation, _ ax: AgentAX) -> (String, String?)? {
+    guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
+    if host(pid) { return ("refused", "persi_target") }
+    var isClick = false
+    var isScroll = false
+    if case .click = command { isClick = true }
+    if case .scroll = command { isScroll = true }
+    // The element the desktop judged at this pixel, picked the way it picks it.
+    let under = AgentRules.elementAt(observation.elements.map(\.pixels), x: x, y: y).map { observation.elements[$0] }
+    if let under {
+      guard LiveElements.covers(hit, target: under.element, ax), let reading = LiveElements.read(under.element, ax),
+            LiveElements.matches(reading, role: under.role, name: under.name, frame: under.frame, pid: under.pid)
+      else { return ("stale_target", nil) }
+    } else {
+      // No listed element: bound to the observed window.
+      let sameWindow = observation.window.map { LiveElements.windowID(of: hit, ax) == $0 } ?? false
+      if let refusal = AgentRules.unlistedHit(samePid: pid == observation.pid, sameWindow: sameWindow,
+                                              insideControl: false, click: isClick) {
+        return (refusal, nil)
+      }
+    }
+    // The whole path to the window: the control that handles the click, and no secure field.
+    let chain = LiveElements.hitChain(hit, target: under?.element, AgentAX(budget: 0.5))
+    if let reason = AgentRules.pointerHit(chain, click: isClick, scroll: isScroll, listed: under != nil,
+                                          targetName: under?.name ?? "") {
+      return Self.refusal(reason)
+    }
+    if isClick, let reason = pasteRefusal(names: (chain ?? []).map(\.name) + [under?.name ?? ""]) {
+      return ("refused", reason)
+    }
+    return nil
+  }
+
+  /// Round 3, C5: never a click on a Paste control while a credential or secure field has focus.
+  private func pasteRefusal(names: [String]) -> String? {
+    let focus = LiveElements.systemFocus(AgentAX(budget: 0.3))?.facts
+    return AgentRules.pasteClickRefusal(focusName: focus?.name, focusSecure: focus?.secure ?? false,
+                                        controlNames: names)
+  }
+
   private func run(_ command: AgentCommand, _ observation: AgentObservation, simulate: Bool,
-                   token: Int, focus: AXUIElement?, terminalHost: Bool) -> (String, String?) {
+                   token: Int, focus: AgentExpectedFocus?, terminalHost: Bool, approved: Bool) -> (String, String?) {
     guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
     let ax = AgentAX(budget: 0.6)
     switch command {
     case .pressElement(let n), .focusElement(let n), .typeElement(let n, _):
       guard let element = observation.element(n) else { return ("refused", "no_element") }
       guard let reading = LiveElements.read(element.element, ax) else { return ("stale_target", nil) }
-      if reading.secure { return ("refused", "secure_field") }
+      // Round 2, H12: the element and every ancestor to its window, read to the end.
+      if reading.secure || LiveElements.insideSecure(element.element, AgentAX(budget: 0.4)) {
+        return ("refused", "secure_field")
+      }
       if host(reading.pid) { return ("refused", "persi_target") }
       guard LiveElements.matches(reading, role: element.role, name: element.name, frame: element.frame,
                                  pid: element.pid) else { return ("stale_target", nil) }
@@ -317,6 +471,10 @@ final class LiveInput {
             let hit = LiveElements.hit(at: centre, ax), LiveElements.covers(hit, target: element.element, ax) else {
         return ("stale_target", nil)
       }
+      if case .typeElement = command,
+         let reason = AgentRules.credentialGate(typing: true, keys: [], names: [element.name], approved: approved) {
+        return ("refused", reason)
+      }
       let choice = AgentRules.elementDelivery(
         command, role: reading.role, subrole: ax.string(element.element, kAXSubroleAttribute),
         canPress: ax.actions(element.element).contains(kAXPressAction),
@@ -325,70 +483,77 @@ final class LiveInput {
       guard let raw = choice.delivery, let delivery = Delivery(rawValue: raw) else {
         return ("refused", choice.refusal ?? "bad_request")
       }
+      // Round 2, C1: a click lands on the element itself, never on a control nested inside it.
+      let clickCheck = { () -> (String, String?)? in
+        let check = AgentAX(budget: 0.4)
+        guard let now = LiveElements.hit(at: centre, check) else { return ("stale_target", nil) }
+        return AgentRules.elementClickPath(LiveElements.hitChain(now, target: element.element, check),
+                                             targetName: element.name)
+          .map(Self.refusal)
+      }
+      if delivery == .events, let refusal = clickCheck() { return refusal }
+      if command.verb == "pressElement" || command.verb == "focusElement",
+         let reason = pasteRefusal(names: [element.name]) { return ("refused", reason) }
       if simulate { return ("done", "would_" + delivery.rawValue) }
+      // Round 2, H1: secure input and the app are read again before every blocking AX step.
+      let pid = reading.pid
+      let axLive = { [self] (index: Int) -> Bool in
+        guard live(token), !IsSecureEventInputEnabled() else { return false }
+        return index == 0 || LiveElements.systemFocus(AgentAX(budget: 0.3))?.facts.pid == pid
+      }
       switch (command, delivery) {
       case (.pressElement, .axPress):
-        return dispatchAX(token, element.element, [{
+        return dispatchAX(token, element.element, axLive, [{
           AXUIElementPerformAction(element.element, kAXPressAction as CFString)
         }])
       case (.focusElement, .axFocus):
-        return dispatchAX(token, element.element, [{
+        return dispatchAX(token, element.element, axLive, [{
           AXUIElementSetAttributeValue(element.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         }])
       case (.typeElement(_, let text), .axInsert):
-        return dispatchAX(token, element.element, [
+        return dispatchAX(token, element.element, axLive, [
           { AXUIElementSetAttributeValue(element.element, kAXFocusedAttribute as CFString, kCFBooleanTrue) },
           { AXUIElementSetAttributeValue(element.element, kAXSelectedTextAttribute as CFString, text as CFString) },
         ])
       case (.typeElement(_, let text), _):
         // Only an editable field gets here: the click focuses it, then the text goes only if it did.
-        guard click(centre, .left, 1, token) else { return stopped(token) }
+        let clicked = click(centre, .left, 1, token) { clickCheck() == nil }
+        guard clicked == .ok else { return outcome(clicked, token, changed: "target_changed") }
         guard confirmed().0 == "done" else { return ("unknown_effect", nil) }
         let after = AgentAX(budget: 0.3)
         guard let now = LiveElements.systemFocus(after), now.facts.pid == reading.pid, now.facts.editable,
               LiveElements.same(now.element, element.element, after) else { return ("unknown_effect", "focus_not_target") }
+        if let reason = AgentRules.credentialGate(typing: true, keys: [], names: [now.facts.name], approved: approved) {
+          return ("unknown_effect", reason)
+        }
         return type(text, token, focused: now.element, pid: reading.pid)
       default:
-        return click(centre, .left, 1, token) ? confirmed() : stopped(token)
+        return outcome(click(centre, .left, 1, token) { clickCheck() == nil }, token, changed: "target_changed")
       }
     case .click(let x, let y, _, _), .move(let x, let y), .scroll(let x, let y, _, _):
       let point = observation.map.quartz(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5))
-      guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
-      if host(pid) { return ("refused", "persi_target") }
-      if case .click = command, LiveElements.insideSecure(hit, ax) { return ("refused", "secure_field") }
-      // The element the desktop judged at this pixel, picked the way it picks it.
-      let under = AgentRules.elementAt(observation.elements.map(\.pixels), x: x, y: y).map { observation.elements[$0] }
-      if let under {
-        guard LiveElements.covers(hit, target: under.element, ax), let reading = LiveElements.read(under.element, ax),
-              LiveElements.matches(reading, role: under.role, name: under.name, frame: under.frame, pid: under.pid)
-        else { return ("stale_target", nil) }
-      } else {
-        // No listed element: bound to the observed window, and never onto a control nobody judged.
-        let sameWindow = observation.window.map { LiveElements.windowID(of: hit, ax) == $0 } ?? false
-        var isClick = false
-        if case .click = command { isClick = true }
-        let control = isClick && pid == observation.pid && sameWindow && LiveElements.insideControl(hit, ax)
-        if let refusal = AgentRules.unlistedHit(samePid: pid == observation.pid, sameWindow: sameWindow,
-                                                insideControl: control, click: isClick) {
-          return (refusal, nil)
-        }
-      }
+      if let refusal = pointerRefusal(command, point: point, x: x, y: y, observation, ax) { return refusal }
       if simulate { return ("done", "would_events") }
+      // Round 2, H1: every further button down reads the pixel again; a sheet the first click
+      // dismissed may have put another control there.
+      let recheck = { [self] in pointerRefusal(command, point: point, x: x, y: y, observation, AgentAX(budget: 0.6)) == nil }
       switch command {
-      case .click(_, _, let button, let count): return click(point, button, count, token) ? confirmed() : stopped(token)
+      case .click(_, _, let button, let count):
+        return outcome(click(point, button, count, token, recheck: recheck), token, changed: "target_changed")
       case .move: return move(point, token) ? confirmed() : stopped(token)
       case .scroll(_, _, let dx, let dy): return scroll(point, dx, dy, token) ? confirmed() : stopped(token)
       default: return ("refused", "bad_request")
       }
     case .type(let text):
-      let gate = keyGate(typing: true, keys: [], observation, focus: focus, terminalHost: terminalHost, ax)
+      let gate = keyGate(typing: true, keys: [], observation, focus: focus, terminalHost: terminalHost,
+                         approved: approved, ax)
       if let refusal = gate.refusal { return refusal }
       guard let focused = gate.element else { return ("stale_target", nil) }
       let insert = ax.settable(focused, kAXSelectedTextAttribute)
       if let reason = AgentRules.typedText(text, events: !insert) { return ("refused", reason) }
       if simulate { return ("done", insert ? "would_ax_insert" : "would_events") }
       if insert {
-        return dispatchAX(token, focused, [{
+        return dispatchAX(token, focused, { [self] _ in live(token) && !IsSecureEventInputEnabled() }, [{
           AXUIElementSetAttributeValue(focused, kAXSelectedTextAttribute as CFString, text as CFString)
         }])
       }
@@ -398,10 +563,15 @@ final class LiveInput {
       let current = layout
       lock.unlock()
       guard let stroke = AgentKeys.chord(keys, layout: current) else { return ("refused", "unknown_key") }
-      let gate = keyGate(typing: false, keys: keys, observation, focus: focus, terminalHost: terminalHost, ax)
+      let gate = keyGate(typing: false, keys: keys, observation, focus: focus, terminalHost: terminalHost,
+                         approved: approved, ax)
       if let refusal = gate.refusal { return refusal }
       if simulate { return ("done", "would_events") }
-      return press(stroke, token) ? confirmed() : stopped(token)
+      let element = gate.element
+      let pid = observation.pid
+      // The main key goes only if the focus is still the one judged after the modifiers went down.
+      let still = { [self] in stroke.modifiers.isEmpty || stillFocused(element, pid: pid) }
+      return outcome(press(stroke, token, before: still), token, changed: "focus_changed")
     case .open(let name):
       if AgentPolicy.isDeniedName(name) { return ("refused", "denied_app") }
       guard let url = Self.resolveApp(name), let bundle = Bundle(url: url)?.bundleIdentifier else {
@@ -409,7 +579,7 @@ final class LiveInput {
       }
       if AgentPolicy.isDenied(bundle) || AgentPolicy.isTerminal(bundle) { return ("refused", "denied_app") }
       if simulate { return ("done", "would_open_app") }
-      guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
+      guard claim(token) else { return stopped(token) }
       let done = DispatchSemaphore(value: 0)
       var failed = true
       NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
@@ -426,12 +596,20 @@ final class LiveInput {
   // MARK: Delivery
 
   /// Reads stay on the short system-wide timeout; an action waits up to 1 s for the app to finish.
-  private func dispatchAX(_ token: Int, _ target: AXUIElement, _ work: [() -> AXError]) -> (String, String?) {
+  private func dispatchAX(_ token: Int, _ target: AXUIElement, _ live: (Int) -> Bool,
+                          _ work: [() -> AXError]) -> (String, String?) {
     _ = AXUIElementSetMessagingTimeout(target, 1)
     defer { _ = AXUIElementSetMessagingTimeout(target, 0) }
-    let result = Self.steps(work, live: { live(token) })
-    return result.outcome == "stopped" ? stopped(token) : (result.outcome, nil)
+    let result = Self.steps(work, live: live, claim: { claim(token) })
+    if result.outcome == "stopped" {
+      // Stopped after a step went: the app may have acted (focus moved, secure input started).
+      return result.posted ? ("unknown_effect", "changed_between_steps") : stopped(token)
+    }
+    if result.posted, result.outcome == "done" { locked { if times.posted == nil { times.posted = now } } }
+    return (result.outcome, nil)
   }
+
+  private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
   private func source() -> CGEventSource? {
     let source = CGEventSource(stateID: .privateState)
@@ -439,18 +617,31 @@ final class LiveInput {
     return source
   }
 
+  /// One event. A down or any other new input posts only while the act is live; an up that
+  /// releases what this act pressed always goes (round 2, H1), and the ledger keeps it out only
+  /// after a stop, when `releaseAll` posts it instead. A down never posts without its up built.
   private func send(_ event: CGEvent?, _ token: Int, down: AgentInputLedger.Entry? = nil,
-                    up: AgentInputLedger.Entry? = nil) -> Bool {
+                    releasing upEvent: CGEvent? = nil, up: AgentInputLedger.Entry? = nil) -> Bool {
     guard let event else { return false }
+    if down != nil && upEvent == nil { return false }
     sequence &+= 1
     let stamp = sequence
     event.setIntegerValueField(.eventSourceUserData, value: Self.tag(stamp))
     let keyboard = event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged
-    // Secure input can switch on between two keys; nothing more is typed once it does.
-    let posted = AgentInputLedger.shared.post(event, down: down, up: up) {
-      live(token) && !(keyboard && IsSecureEventInputEnabled())
+    touch()
+    let posted: Bool
+    if up != nil {
+      posted = AgentInputLedger.shared.post(event, up: up)
+    } else {
+      // Secure input can switch on between two keys; nothing more is typed once it does.
+      posted = AgentInputLedger.shared.post(event, down: down, releasing: upEvent) {
+        live(token) && !(keyboard && IsSecureEventInputEnabled())
+      }
     }
-    if posted { last = stamp }
+    if posted {
+      last = stamp
+      locked { if times.posted == nil { times.posted = now } }
+    }
     return posted
   }
 
@@ -458,32 +649,46 @@ final class LiveInput {
   private func confirmed() -> (String, String?) {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.4
     while ProcessInfo.processInfo.systemUptime < deadline {
-      if acknowledged() >= last { return ("done", nil) }
+      if acknowledged() >= last {
+        locked { times.acked = now }
+        return ("done", nil)
+      }
       usleep(4000)
     }
     return ("unknown_effect", nil)
   }
+
+  /// How long the app gets to handle one run of typed text before focus and the field are read.
+  static let typingSettleMicros: useconds_t = 60_000
 
   private func move(_ point: CGPoint, _ token: Int) -> Bool {
     send(CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left),
          token)
   }
 
-  private func click(_ point: CGPoint, _ button: AgentButton, _ count: Int, _ token: Int) -> Bool {
-    guard move(point, token) else { return false }
+  /// `recheck` runs before every button down after the first.
+  private func click(_ point: CGPoint, _ button: AgentButton, _ count: Int, _ token: Int,
+                     recheck: () -> Bool) -> Posted {
+    guard move(point, token) else { return .stopped }
     for index in 1...count {
+      if index > 1 {
+        guard live(token) else { return .stopped }
+        guard recheck() else { return .changed }
+      }
       let down = CGEvent(mouseEventSource: source(), mouseType: Self.downType(button), mouseCursorPosition: point,
                          mouseButton: Self.cgButton(button))
       let up = CGEvent(mouseEventSource: source(), mouseType: Self.upType(button), mouseCursorPosition: point,
                        mouseButton: Self.cgButton(button))
-      down?.setIntegerValueField(.mouseEventClickState, value: Int64(index))
-      up?.setIntegerValueField(.mouseEventClickState, value: Int64(index))
-      guard send(down, token, down: .button(button)) else { return false }
+      guard let down, let up else { return .failed }
+      down.setIntegerValueField(.mouseEventClickState, value: Int64(index))
+      up.setIntegerValueField(.mouseEventClickState, value: Int64(index))
+      up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+      guard send(down, token, down: .button(button), releasing: up) else { return .stopped }
       usleep(25_000)
-      guard send(up, token, up: .button(button)) else { return false }
+      guard send(up, token, up: .button(button)) else { return .stopped }
       if index < count { usleep(45_000) }
     }
-    return true
+    return .ok
   }
 
   private func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int, _ token: Int) -> Bool {
@@ -504,69 +709,123 @@ final class LiveInput {
     return true
   }
 
-  private func press(_ stroke: AgentKeys.Stroke, _ token: Int) -> Bool {
+  /// Every up is built before the first down posts; `before` runs just before the main key.
+  private func press(_ stroke: AgentKeys.Stroke, _ token: Int, before: () -> Bool = { true }) -> Posted {
     var flags: CGEventFlags = []
-    // On an abort the caller releases the ledger, which holds every modifier pressed here.
-    var down: [CGKeyCode] = []
+    var downs: [(code: CGKeyCode, down: CGEvent, up: CGEvent)] = []
     for code in stroke.modifiers {
       if let flag = AgentKeys.modifiers.values.first(where: { $0.code == code })?.flag { flags.insert(flag) }
-      let event = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: true)
-      event?.flags = flags
-      guard send(event, token, down: .key(code)) else { return false }
-      down.append(code)
+      guard let down = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: true),
+            let up = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: false) else { return .failed }
+      down.flags = flags
+      downs.append((code, down, up))
+    }
+    // Each modifier's up carries the flags still held after it lifts.
+    var lifting = flags
+    for index in downs.indices.reversed() {
+      if let flag = AgentKeys.modifiers.values.first(where: { $0.code == downs[index].code })?.flag {
+        lifting.remove(flag)
+      }
+      downs[index].up.flags = lifting
+      downs[index].up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+    }
+    guard let keyDown = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: true),
+          let keyUp = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: false) else {
+      return .failed
+    }
+    keyDown.flags = stroke.flags
+    keyUp.flags = stroke.flags
+    keyUp.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+    // On an abort the caller releases the ledger, which holds every modifier pressed here.
+    var pressed = 0
+    for item in downs {
+      guard send(item.down, token, down: .key(item.code), releasing: item.up) else { return .stopped }
+      pressed += 1
       usleep(4000)
     }
-    let keyDown = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: true)
-    let keyUp = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: false)
-    keyDown?.flags = stroke.flags
-    keyUp?.flags = stroke.flags
-    guard send(keyDown, token, down: .key(stroke.code)) else { return false }
+    guard live(token) else { return .stopped }
+    guard before() else { return .changed }
+    guard send(keyDown, token, down: .key(stroke.code), releasing: keyUp) else { return .stopped }
     usleep(8000)
-    guard send(keyUp, token, up: .key(stroke.code)) else { return false }
-    for code in down.reversed() {
-      if let flag = AgentKeys.modifiers.values.first(where: { $0.code == code })?.flag { flags.remove(flag) }
-      let event = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: false)
-      event?.flags = flags
-      guard send(event, token, up: .key(code)) else { return false }
-      down.removeLast()
+    guard send(keyUp, token, up: .key(stroke.code)) else { return .stopped }
+    for item in downs.prefix(pressed).reversed() {
+      guard send(item.up, token, up: .key(item.code)) else { return .stopped }
       usleep(4000)
     }
-    return true
+    return .ok
   }
 
   /// Unicode events in short runs; newlines as Return. A Tab was refused before anything posted.
-  /// After each Return the same field must still have focus in the same app, or typing stops.
+  /// Before every run after the first, and after each Return, the same field must still have
+  /// focus in the same app with secure input off, or typing stops (round 2, H1).
+  /// The focused field's text length minus its selection (what typing replaces), or nil when
+  /// the field does not say.
+  private func fieldLength(_ element: AXUIElement?) -> Int? {
+    guard let element else { return nil }
+    let ax = AgentAX(budget: 0.2)
+    guard let value = ax.string(element, kAXValueAttribute) else { return nil }
+    var selected = 0
+    if let raw = ax.value(element, kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() {
+      var range = CFRange()
+      if AXValueGetValue(raw as! AXValue, .cfRange, &range) { selected = max(0, range.length) }
+    }
+    return max(0, value.utf16.count - selected)
+  }
+
   private func type(_ text: String, _ token: Int, focused: AXUIElement?, pid: pid_t) -> (String, String?) {
     if let reason = AgentRules.typedText(text, events: true) { return ("refused", reason) }
     var run = ""
-    let flush = { [self] (piece: String) -> Bool in
+    var sent = false
+    var typedUnits = 0
+    let baseline = fieldLength(focused)
+    let flush = { [self] (piece: String) -> Posted in
       let units = Array(piece.utf16)
-      guard !units.isEmpty else { return true }
-      let down = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: true)
-      let up = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: false)
-      down?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-      up?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-      guard send(down, token, down: .key(0)) else { return false }
+      guard !units.isEmpty else { return .ok }
+      // Round 3, H1: a field that moves focus on its own (a code field after N digits) gets
+      // nothing more. Before each further run the earlier events must have passed the tap, the
+      // app gets a moment to handle them, focus must still be the field, and the field must hold
+      // every unit sent so far. A field that cannot show that ends the act as uncertain.
+      if sent {
+        let acked = confirmed().0 == "done"
+        if acked { usleep(Self.typingSettleMicros) }
+        guard AgentRules.mayContinueTyping(acked: acked, sameFocus: acked && stillFocused(focused, pid: pid),
+                                           before: baseline, now: fieldLength(focused), typed: typedUnits)
+        else { return .changed }
+      }
+      guard let down = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: true),
+            let up = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: false) else { return .failed }
+      down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+      up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+      up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+      guard send(down, token, down: .key(0), releasing: up) else { return .stopped }
       usleep(3000)
-      guard send(up, token, up: .key(0)) else { return false }
+      guard send(up, token, up: .key(0)) else { return .stopped }
+      sent = true
+      typedUnits += units.count
       usleep(5000)
-      return true
+      return .ok
     }
     for character in text {
       if character == "\n" || character == "\r\n" || character == "\t" {
-        guard flush(run) else { return stopped(token) }
+        let flushed = flush(run)
+        guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
         run = ""
-        guard press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token) else { return stopped(token) }
+        if sent, !stillFocused(focused, pid: pid) { return ("unknown_effect", "focus_changed") }
+        let pressed = press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token)
+        guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
+        sent = true
         guard confirmed().0 == "done", stillFocused(focused, pid: pid) else { return ("unknown_effect", "focus_changed") }
         continue
       }
       if run.utf16.count + String(character).utf16.count > 16 {
-        guard flush(run) else { return stopped(token) }
+        let flushed = flush(run)
+        guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
         run = ""
       }
       run.append(character)
     }
-    guard flush(run) else { return stopped(token) }
+    let flushed = flush(run)
+    guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
     return confirmed()
   }
 

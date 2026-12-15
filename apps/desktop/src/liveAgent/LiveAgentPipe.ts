@@ -132,6 +132,11 @@ export class LiveAgentPipe {
     return this.#closed;
   }
 
+  /** An act is unanswered: a key or button the helper pressed for it may still be down. */
+  get actOpen(): boolean {
+    return [...this.#waiting.values()].some((item) => item.op === "act");
+  }
+
   /** One request and its one reply. Rejects with `PipeClosedError` when the pipe closes first. */
   request<R extends Exclude<HelperRequestBody, { readonly op: "state" }>>(
     body: R,

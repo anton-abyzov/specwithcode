@@ -242,6 +242,9 @@ function fakeHelper(socket: NodeNet.Socket) {
   let confirm: ((answer: ConfirmAnswer) => void) | null = null;
   let buffer = "";
   let t = 1_000;
+  /** Where focus is: the learner moving it is a step that really happened. */
+  let focused: { role: string; name: string; isTextField: boolean; isSecure: boolean } | null =
+    null;
   const write = (message: HelperReply | HelperEvent) => {
     const line = encodeHelperMessage(message);
     if (line === null)
@@ -273,7 +276,7 @@ function fakeHelper(socket: NodeNet.Socket) {
           cursor: { x: 10, y: 10 },
           app: { name: "Fixture", bundleId: "com.example.fixture", pid: 4242 },
           window: { id: 7, title: "Fixture" },
-          focused: null,
+          focused,
           elements: [
             { n: 1, role: "AXTextField", name: "Find", x: 100, y: 100, w: 300, h: 30 },
             { n: 2, role: "AXButton", name: "Search", x: 420, y: 100, w: 80, h: 30 },
@@ -332,6 +335,10 @@ function fakeHelper(socket: NodeNet.Socket) {
     next: (op: HelperRequest["op"]) =>
       new Promise<HelperRequest>((resolve) => waiters.push({ op, resolve })),
     emit: (event: HelperEvent) => write(event),
+    /** The learner moves focus, as clicking the field a step showed does. */
+    focus: (next: typeof focused) => {
+      focused = next;
+    },
     approve: () => confirm?.("approve"),
     get confirming() {
       return confirm !== null;
@@ -544,6 +551,8 @@ describe("Persi Hands end to end on this Mac", () => {
     stream.push('point #2 "Search"\nsay "Click Search."\nclick 460 115\npress #2\ndone\n');
     stream.finish();
     expect(await drawn).toMatchObject({ shape: "point", geometry: { x: 460, y: 115 } });
+    // The learner does the step: focus moves to the search field, a fact the next look shows.
+    helper.focus({ role: "AXTextField", name: "Find", isTextField: true, isSecure: false });
     // `done` after a shown step still waits for the learner; the screen changed, so the planner
     // looks again before it calls the lesson done.
     const check = await second;

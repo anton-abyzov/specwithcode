@@ -64,6 +64,7 @@ import {
   isDeniedAppName,
   isTerminalApp,
   mergeRisk,
+  reachableElements,
   untrustedBlock,
   type Assessment,
   type SafetyContext,
@@ -1036,5 +1037,175 @@ describe("review round 2 fixes in the shared rules", () => {
       "http://router.example/v1",
     ])
       expect(isAllowedBaseUrl(bad), bad).toBe(false);
+  });
+});
+
+describe("code review 2 fixes in the shared rules", () => {
+  const mail: SafetyContext = {
+    task: "tidy the draft",
+    app: { name: "Mail", bundleId: "com.apple.mail" },
+    target: null,
+    focused: null,
+    typedSinceFocus: false,
+    speculative: false,
+  };
+  const click = (x: number, y: number): AgentCommand => ({
+    verb: "click",
+    x,
+    y,
+    button: "left",
+    count: 1,
+  });
+
+  it("judges the control around an icon and the control inside a field (C1)", () => {
+    const send = { n: 1, role: "AXButton", name: "Send", x: 0, y: 0, w: 30, h: 30 };
+    const plane = { n: 2, role: "AXImage", name: "Paper airplane", x: 5, y: 5, w: 20, h: 20 };
+    const window = {
+      n: 3,
+      role: "AXWindow",
+      name: "Order confirmation",
+      x: 0,
+      y: 0,
+      w: 900,
+      h: 900,
+    };
+    const elements = [send, plane, window];
+    // The smallest element under the point is the icon; the button around it handles the click.
+    const around = reachableElements(elements, 11, 11, plane, "around");
+    expect(around).toEqual([{ role: "AXButton", name: "Send" }]);
+    const onIcon = assessCommand(click(11, 11), {
+      ...mail,
+      target: { role: "AXImage", name: "Paper airplane" },
+      reachable: around,
+    });
+    expect(onIcon).toMatchObject({
+      verdict: "confirm",
+      confirmText: "Press \u201cSend\u201d in Mail",
+    });
+    // A Send button inside a message field: a fallback click to focus the field presses it.
+    const field = { n: 4, role: "AXTextArea", name: "Message", x: 0, y: 0, w: 300, h: 60 };
+    const button = { n: 5, role: "AXButton", name: "Send", x: 140, y: 20, w: 20, h: 20 };
+    const within = reachableElements([field, button], 150, 30, field, "within");
+    for (const command of [
+      { verb: "typeElement", n: 4, text: "x" },
+      { verb: "focusElement", n: 4 },
+    ] as const)
+      expect(
+        assessCommand(command, {
+          ...mail,
+          target: { role: "AXTextArea", name: "Message" },
+          reachable: within,
+        }).verdict,
+        command.verb,
+      ).toBe("deny");
+    // A placeholder label inside a field is only text.
+    const label = {
+      n: 6,
+      role: "AXStaticText",
+      name: "Write a message",
+      x: 140,
+      y: 20,
+      w: 20,
+      h: 20,
+    };
+    expect(
+      assessCommand(
+        { verb: "typeElement", n: 4, text: "x" },
+        {
+          ...mail,
+          target: { role: "AXTextArea", name: "Message" },
+          reachable: reachableElements([field, label], 150, 30, field, "within"),
+        },
+      ).verdict,
+    ).toBe("allow");
+    // A secure field around the point is never acted on.
+    expect(
+      assessCommand(click(1, 1), {
+        ...mail,
+        target: { role: "AXStaticText", name: "dots" },
+        reachable: [{ role: "AXSecureTextField", name: "" }],
+      }).verdict,
+    ).toBe("deny");
+  });
+
+  it("asks before each key into a credential field and never pastes into one (C5)", () => {
+    const pin = { role: "AXTextField", name: "PIN", isTextField: true, isSecure: false };
+    const card = { ...pin, name: "Card number" };
+    for (const keys of [["4"], ["shift+a".split("+")].flat(), ["space"]])
+      expect(
+        assessCommand({ verb: "press", keys }, { ...mail, focused: pin }).verdict,
+        keys.join("+"),
+      ).toBe("confirm");
+    for (const keys of [
+      ["cmd", "v"],
+      ["cmd", "shift", "alt", "v"],
+    ])
+      expect(assessCommand({ verb: "press", keys }, { ...mail, focused: card }).verdict).toBe(
+        "deny",
+      );
+    // Navigation is not text: Tab and an arrow move on without a pill.
+    expect(assessCommand({ verb: "press", keys: ["tab"] }, { ...mail, focused: pin }).verdict).toBe(
+      "allow",
+    );
+    expect(
+      assessCommand({ verb: "press", keys: ["left"] }, { ...mail, focused: pin }).verdict,
+    ).toBe("allow");
+  });
+
+  it("never yanks, undoes or clicks Paste into a credential field (round 3, C5)", () => {
+    const card = { role: "AXTextField", name: "Card number", isTextField: true, isSecure: false };
+    for (const keys of [
+      ["ctrl", "y"],
+      ["cmd", "z"],
+      ["cmd", "shift", "z"],
+      ["ctrl", "t"],
+    ])
+      expect(
+        assessCommand({ verb: "press", keys }, { ...mail, focused: card }).verdict,
+        keys.join("+"),
+      ).toBe("deny");
+    // Caret moves and select-all put nothing in.
+    for (const keys of [
+      ["cmd", "a"],
+      ["ctrl", "e"],
+    ])
+      expect(
+        assessCommand({ verb: "press", keys }, { ...mail, focused: card }).verdict,
+        keys.join("+"),
+      ).not.toBe("deny");
+    const paste = { role: "AXButton", name: "Paste" };
+    const click: AgentCommand = { verb: "click", x: 0, y: 0, button: "left", count: 1 };
+    expect(assessCommand(click, { ...mail, focused: card, target: paste }).verdict).toBe("deny");
+    expect(
+      assessCommand(
+        { verb: "pressElement", n: 1 },
+        {
+          ...mail,
+          focused: card,
+          target: { role: "AXImage", name: "Clipboard" },
+          reachable: [paste],
+        },
+      ).verdict,
+    ).toBe("deny");
+    // The same Paste button with an ordinary field focused is an ordinary click.
+    const notes = { ...card, name: "Notes" };
+    expect(assessCommand(click, { ...mail, focused: notes, target: paste }).verdict).not.toBe(
+      "deny",
+    );
+  });
+
+  it("names the button, the count and the key's target on the pill (M3)", () => {
+    const send = { role: "AXButton", name: "Send" };
+    const double: AgentCommand = { verb: "click", x: 0, y: 0, button: "left", count: 2 };
+    const rightTwice: AgentCommand = { verb: "click", x: 0, y: 0, button: "right", count: 2 };
+    const a = assessCommand(double, { ...mail, target: send }).confirmText;
+    const b = assessCommand(rightTwice, { ...mail, target: send }).confirmText;
+    expect(a).toBe("Click twice on \u201cSend\u201d in Mail");
+    expect(b).toBe("Right-click twice on \u201cSend\u201d in Mail");
+    expect(describeAction(rightTwice, { ...mail, target: null })).toBe("Right-click twice here");
+    const focused = { role: "AXTextField", name: "Notes", isTextField: false, isSecure: false };
+    expect(describeAction({ verb: "press", keys: ["cmd", "v"] }, { ...mail, focused })).toBe(
+      "Press cmd+v in \u201cNotes\u201d",
+    );
   });
 });

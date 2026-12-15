@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off globalFetch:off -- real loopback socket, fake provider fetch.
 import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -40,6 +41,12 @@ import { TeamRules } from "../teamRules/TeamRules.ts";
 import { CodexPlanClient, type CodexOpen } from "./adapters/codexPlan.ts";
 import { openaiResponses } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
+import {
+  checkedAddresses,
+  isPublicAddress,
+  pinnedConnect,
+  type ResolvedAddress,
+} from "./adapters/endpointAddress.ts";
 import { sseData, type PlannerEvent } from "./adapters/stream.ts";
 import { LiveAgentAsk, makeAsk, type AskPort } from "./LiveAgentAsk.ts";
 import * as LiveAgentConfig from "./LiveAgentConfig.ts";
@@ -125,6 +132,14 @@ function harness(
 ) {
   const provider = fakeProvider();
   const rules = options.rules ?? { state: { status: "none" } as TeamRulesState };
+  /** What every compatible host name resolves to; a public documentation address by default. */
+  const dns: { answer: (host: string) => readonly ResolvedAddress[]; asked: string[] } = {
+    answer: (host) =>
+      host === "localhost"
+        ? [{ address: "127.0.0.1", family: 4 }]
+        : [{ address: "203.0.113.10", family: 4 }],
+    asked: [],
+  };
   const logs: string[] = [];
   const sends: string[] = [];
   const texts: string[] = [];
@@ -157,6 +172,14 @@ function harness(
     Layer.provideMerge(LiveAgentModels.layer),
     Layer.provideMerge(Layer.mergeAll(LiveAgentConfig.layer, LiveAgentSpend.layer)),
     Layer.provide(Layer.succeed(LiveAgentModels.LiveAgentFetch, provider.send)),
+    // Offline: names resolve from the fixture, and a checked connection reaches the fake provider.
+    Layer.provide(
+      Layer.succeed(LiveAgentModels.LiveAgentResolve, async (host) => {
+        dns.asked.push(host);
+        return dns.answer(host);
+      }),
+    ),
+    Layer.provide(Layer.succeed(LiveAgentModels.LiveAgentConnect, () => provider.send)),
     Layer.provide(
       Layer.succeed(TeamRules, {
         current: Effect.sync(() => rules.state),
@@ -235,7 +258,7 @@ function harness(
       );
     return { call, json, main, readOnly: "Bearer " + readOnly.token };
   });
-  return { provider, socket, client, logs, sends, texts, rules };
+  return { provider, socket, client, logs, sends, texts, rules, dns };
 }
 
 const READY = {
@@ -710,7 +733,7 @@ const planCall = () => ({
   signal: new AbortController().signal,
 });
 
-it("streams only this turn's answer deltas from an isolated ephemeral thread per turn", async () => {
+it("forwards only this turn's completed answer from an isolated ephemeral thread per turn", async () => {
   const stub = stubAppServer((turn, thread) => [
     {
       method: "item/started",
@@ -747,6 +770,14 @@ it("streams only this turn's answer deltas from an isolated ephemeral thread per
     {
       method: "item/agentMessage/delta",
       params: { threadId: thread, turnId: turn, itemId: "a1", delta: "done\n" },
+    },
+    {
+      method: "item/completed",
+      params: {
+        threadId: thread,
+        turnId: turn,
+        item: { type: "agentMessage", id: "a1", phase: "final_answer", text: "" },
+      },
     },
     {
       method: "thread/tokenUsage/updated",
@@ -1473,8 +1504,10 @@ it.effect("review 2 H-04: a paid server elsewhere with prices of 0 and 0 is refu
       consent: { recipients: ["router.example"], version: 1 },
     });
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
-    // One paid side is enough for the meter to count.
+    // One paid side is not enough (round 5 L-01): the other side would run unmetered.
     yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 0.5, outputPerM: 0 } });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 0.5, outputPerM: 1 } });
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.ready).toBe(true);
     expect(h.provider.calls).toHaveLength(0);
   }).pipe(Effect.provide(h.socket));
@@ -1576,4 +1609,374 @@ it("review 2 H-06: a plan turn the reader leaves early is interrupted on the app
   expect(
     stub.seen.filter((rpc) => rpc.method === "turn/interrupt").map((rpc) => rpc.params),
   ).toEqual([{ threadId: "th-1", turnId: "tu-1" }]);
+});
+
+// Third outside review (server and settings) -------------------------------------------------
+
+it.effect(
+  "round 3 H6: a mode change naming a revoked, unknown or idle grant gets no new allowance",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const first = yield* startGrant(json);
+      const spend = yield* LiveAgentSpend.LiveAgentSpend;
+      expect(yield* spend.reserve(first, 1.5)).not.toBeNull();
+      // A settings save revokes the grant and closes its meter: its id carries nothing any more.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { speak: false });
+      const after = yield* json("POST", LIVE_AGENT_ROUTES.session, {
+        action: "start",
+        mode: "guide",
+        previous: first,
+      });
+      expect(after.body).toEqual({ error: "grant_revoked" });
+      expect(
+        (yield* json("POST", LIVE_AGENT_ROUTES.session, {
+          action: "start",
+          mode: "guide",
+          previous: "hands-unknown",
+        })).body,
+      ).toEqual({ error: "grant_expired" });
+      // A grant idle past its expiry is not a predecessor either.
+      const idle = yield* startGrant(json);
+      yield* TestClock.adjust(LiveAgentModels.LIVE_AGENT_GRANT_IDLE_MS + 1);
+      expect(
+        (yield* json("POST", LIVE_AGENT_ROUTES.session, {
+          action: "start",
+          mode: "guide",
+          previous: idle,
+        })).body,
+      ).toEqual({ error: "grant_expired" });
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+/** The start of a baseline JPEG that declares this size: SOI and one SOF0 header. */
+const jpegHeader = (width: number, height: number) =>
+  btoa(
+    String.fromCharCode(
+      0xff,
+      0xd8,
+      0xff,
+      0xc0,
+      0x00,
+      0x11,
+      0x08,
+      height >> 8,
+      height & 0xff,
+      width >> 8,
+      width & 0xff,
+      0x03,
+      0x01,
+      0x22,
+      0x00,
+      0x02,
+      0x11,
+      0x01,
+      0x03,
+      0x11,
+      0x01,
+    ),
+  );
+
+it("round 3 H7: prices an image at a ceiling no known vision model passes, by its own header", () => {
+  // Four 560 px tiles at 1601 tokens is the largest known scheme for a 1280 px frame.
+  expect(LiveAgentSpend.imageTokens(1280, 800)).toBeGreaterThanOrEqual(4 * 1601);
+  expect(LiveAgentSpend.imageTokens(1280, 1280)).toBeGreaterThanOrEqual(Math.ceil(1280 / 14) ** 2);
+  // Round 3: a mini model's high-detail rate (2833 plus 5667 per tile after the provider scales
+  // the short side to 768 px) is under the ceiling too: 1280 x 720 becomes 6 tiles.
+  expect(LiveAgentSpend.highDetailTiles(1280, 720)).toBe(6);
+  expect(LiveAgentSpend.imageTokens(1280, 720)).toBeGreaterThanOrEqual(2833 + 6 * 5667);
+  for (const [w, h] of [
+    [1280, 1280],
+    [1280, 200],
+    [300, 1280],
+    [1, 1],
+  ] as const)
+    expect(LiveAgentSpend.imageTokens(w, h), `${w}x${h}`).toBeGreaterThanOrEqual(
+      2833 + LiveAgentSpend.highDetailTiles(w, h) * 5667,
+    );
+  expect(LiveAgentSpend.jpegSize(jpegHeader(1280, 800))).toEqual({ width: 1280, height: 800 });
+  expect(LiveAgentSpend.jpegSize("AAAA")).toBeNull();
+  // Every message carries template overhead on top of its bytes.
+  expect(LiveAgentSpend.textTokens("", "")).toBe(2 * LiveAgentSpend.MESSAGE_OVERHEAD_TOKENS);
+});
+
+it.effect("round 3 H7: a turn whose worst case does not fit the cap is never sent", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    // At USD 10 per million, the image ceiling alone passes the smallest cap of USD 0.10.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...READY,
+      prices: { inputPerM: 10, outputPerM: 10 },
+      capUsd: 0.1,
+    });
+    const session = yield* startGrant(json, "guide");
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).body).toEqual({
+      error: "budget",
+    });
+    // A frame whose JPEG is larger than any capture is refused, whatever size it claims.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { capUsd: 50 });
+    const next = yield* startGrant(json, "guide");
+    const big = turnBody(next);
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.turn, {
+        ...big,
+        frame: { ...big.frame, jpeg: jpegHeader(8000, 8000) },
+      })).body,
+    ).toEqual({ error: "bad_request" });
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("round 3 H7: a turn reserves the whole output cap and the image ceiling up front", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    const models = yield* LiveAgentModels.LiveAgentModels;
+    expect((yield* models.turn(parseTurnRequest(turnBody(session))!)).ok).toBe(true);
+    const reserved = (yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd as number;
+    // Bytes that are no JPEG this reader follows are priced as the largest frame.
+    const floor = LiveAgentSpend.costOf(
+      READY.prices,
+      LiveAgentSpend.imageTokens(1280, 1280),
+      LiveAgentModels.LIVE_AGENT_TURN_OUTPUT_TOKENS,
+    );
+    expect(reserved).toBeGreaterThan(floor);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it("round 3 H8: no plan text leaves before its item completes as the answer", async () => {
+  const run = (script: (turn: string, thread: string) => readonly unknown[]) => {
+    const stub = stubAppServer(script);
+    return collect(new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()));
+  };
+  const texts = (events: readonly PlannerEvent[]) => events.filter((e) => e.type === "text");
+  // Started as the answer, a complete command line, then completed as commentary.
+  const reversed = await run((turn, thread) => [
+    agentItem("item/started", turn, thread, "final_answer"),
+    agentDelta(turn, thread, "click 3 4\n"),
+    agentItem("item/completed", turn, thread, "commentary"),
+    turnDone(turn, thread),
+  ]);
+  expect(texts(reversed)).toEqual([]);
+  expect(reversed.at(-1)).toMatchObject({ reason: "refused" });
+  // A started answer that never completes before the turn does.
+  const open = await run((turn, thread) => [
+    agentItem("item/started", turn, thread, "final_answer"),
+    agentDelta(turn, thread, "click 3 4\n"),
+    turnDone(turn, thread),
+  ]);
+  expect(texts(open)).toEqual([]);
+  expect(open.at(-1)).toEqual({ type: "end", reason: "error", code: "provider_bad_output" });
+  // An answer that completes, beside a delta bound to no started item.
+  const unbound = await run((turn, thread) => [
+    agentItem("item/started", turn, thread, "final_answer"),
+    agentDelta(turn, thread, "click 3 4\n"),
+    agentItem("item/completed", turn, thread, "final_answer"),
+    {
+      method: "item/agentMessage/delta",
+      params: { threadId: thread, turnId: turn, itemId: "m2", delta: "press return\n" },
+    },
+    turnDone(turn, thread),
+  ]);
+  expect(unbound.at(-1)).toEqual({ type: "end", reason: "error", code: "provider_bad_output" });
+  // An answer start with a completion that names no phase is not known to be the answer.
+  const unnamed = await run((turn, thread) => [
+    agentItem("item/started", turn, thread, "final_answer"),
+    agentDelta(turn, thread, "click 3 4\n"),
+    agentItem("item/completed", turn, thread, null),
+    turnDone(turn, thread),
+  ]);
+  expect(texts(unnamed)).toEqual([]);
+  expect(unnamed.at(-1)).toMatchObject({ reason: "refused" });
+  // Text after the completion was never classified.
+  const late = await run((turn, thread) => [
+    agentItem("item/started", turn, thread, "final_answer"),
+    agentItem("item/completed", turn, thread, "final_answer"),
+    agentDelta(turn, thread, "click 3 4\n"),
+    turnDone(turn, thread),
+  ]);
+  expect(texts(late)).toEqual([]);
+  expect(late.at(-1)).toMatchObject({ reason: "refused" });
+  // The installed client stays off until its isolation and no-disk handling are shown.
+  expect(LiveAgentModels.CODEX_PLAN_INSTALLED_ENABLED).toBe(false);
+});
+
+it("round 3 M5: a host is used only when every address it resolves to may be", async () => {
+  const fixed =
+    (...addresses: ResolvedAddress[]) =>
+    async () =>
+      addresses;
+  const v4 = (address: string): ResolvedAddress => ({ address, family: 4 });
+  const v6 = (address: string): ResolvedAddress => ({ address, family: 6 });
+  for (const bad of [
+    "10.1.2.3",
+    "127.0.0.1",
+    "169.254.169.254",
+    "192.168.1.1",
+    "100.64.0.1",
+    "0.0.0.0",
+  ])
+    expect(await checkedAddresses("api.example.com", false, fixed(v4(bad))), bad).toBeNull();
+  for (const bad of [
+    "::1",
+    "fe80::1%en0",
+    "fd00::1",
+    "::ffff:10.0.0.1",
+    "2002:0a00:0001::1",
+    "2001:0:1::1",
+  ])
+    expect(await checkedAddresses("api.example.com", false, fixed(v6(bad))), bad).toBeNull();
+  // One bad address among good ones refuses the name.
+  expect(
+    await checkedAddresses("api.example.com", false, fixed(v4("203.0.113.10"), v4("10.0.0.1"))),
+  ).toBeNull();
+  expect(await checkedAddresses("api.example.com", false, fixed())).toBeNull();
+  expect(
+    await checkedAddresses("metadata.google.internal", false, fixed(v4("203.0.113.10"))),
+  ).toBeNull();
+  expect(await checkedAddresses("api.example.com", false, fixed(v4("203.0.113.10")))).toEqual([
+    v4("203.0.113.10"),
+  ]);
+  expect(isPublicAddress("2606:4700::1111")).toBe(true);
+  // Round 3: a private IPv4 inside a translator prefix is that private address; anything
+  // outside global unicast is refused; a public IPv4 behind the well-known NAT64 prefix is fine.
+  for (const bad of [
+    "64:ff9b:1::a00:1",
+    "::ffff:0:a00:1",
+    "64:ff9b::a00:1",
+    "64:ff9b::7f00:1",
+    "100::1",
+    "3fff::1",
+    "ff02::1",
+  ])
+    expect(isPublicAddress(bad), bad).toBe(false);
+  expect(isPublicAddress("64:ff9b::cb00:710a")).toBe(true);
+  // The configured server on this Mac must resolve to loopback and nothing else.
+  expect(
+    await checkedAddresses("localhost", true, fixed(v4("127.0.0.1"), v6("::1"))),
+  ).not.toBeNull();
+  expect(await checkedAddresses("localhost", true, fixed(v4("192.168.1.20")))).toBeNull();
+  expect(await checkedAddresses("[::1]", true, fixed())).toEqual([v6("::1")]);
+});
+
+it("round 3 M5: the real connection goes only to the checked address, never to a lookup", async () => {
+  // A loopback server stands in for the checked address; the name never resolves anywhere.
+  const seen: string[] = [];
+  const server = NodeHttp.createServer((request, response) => {
+    seen.push(`${request.headers.host} ${request.url}`);
+    response.end("pinned");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as NodeNet.AddressInfo;
+    const fetchPinned = pinnedConnect([{ address: "127.0.0.1", family: 4 }]);
+    const response = await fetchPinned(`http://pinned.invalid:${port}/v1/models`, {
+      method: "GET",
+    });
+    expect(await response.text()).toBe("pinned");
+    expect(seen).toEqual([`pinned.invalid:${port} /v1/models`]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+it.effect(
+  "round 3 M5: a compatible name that resolves to a private address gets no key or screen",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { call, json, main } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        enabled: true,
+        provider: "openai-compatible",
+        baseUrl: "https://router.example/v1",
+        model: "vision-test",
+        apiKey: `sk-${CANARY}-router`,
+        prices: { inputPerM: 1, outputPerM: 1 },
+        decider: "planner",
+        consent: { recipients: ["router.example"], version: 1 },
+      });
+      const session = yield* startGrant(json, "guide");
+      h.dns.answer = () => [{ address: "10.0.0.7", family: 4 }];
+      const text = yield* Effect.promise(async () => {
+        const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main);
+        return r.text();
+      });
+      expect(text).toContain('"code":"provider_unavailable"');
+      expect(h.dns.asked).toContain("router.example");
+      expect(h.provider.calls).toHaveLength(0);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect("round 3 H11: a key is handed out only for the config version published now", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const store = yield* LiveAgentConfig.LiveAgentConfigStore;
+    const checked = yield* store.read;
+    expect(Redacted.value((yield* store.apiKey(checked))!)).toBe(`sk-${CANARY}-key`);
+    // A replacement is saved after a turn passed its check on the old version.
+    yield* store.save({ apiKey: "sk-replacement-key" });
+    expect(yield* store.apiKey(checked)).toBeNull();
+    expect(yield* store.decisionsKey(checked)).toBeNull();
+    expect(Redacted.value((yield* store.apiKey(yield* store.read))!)).toBe("sk-replacement-key");
+  }).pipe(Effect.provide(h.socket));
+});
+
+it("round 5 L-01: a server away from this Mac needs both prices, not one", () => {
+  const remote = {
+    version: 1,
+    enabled: true,
+    provider: "openai-compatible",
+    model: "vision-test",
+    baseUrl: "https://api.example.com/v1",
+    hasKey: true,
+    decider: "planner",
+    mode: "guide",
+    speak: false,
+    capUsd: 1,
+    confirmSeconds: 10,
+    shortcut: "",
+    consent: null,
+  } as const;
+  // Image input is most of a vision turn: an input price of 0 would leave it unmetered.
+  for (const prices of [
+    { inputPerM: 0, outputPerM: 1 },
+    { inputPerM: 1, outputPerM: 0 },
+    { inputPerM: 0, outputPerM: 0 },
+  ])
+    expect(LiveAgentModels.configReason({ ...remote, prices }, false)).toBe("no_price");
+  expect(
+    LiveAgentModels.configReason({ ...remote, prices: { inputPerM: 1, outputPerM: 2 } }, false),
+  ).toBeNull();
+  // A server on this Mac may still be free.
+  expect(
+    LiveAgentModels.configReason(
+      { ...remote, baseUrl: "http://127.0.0.1:8080/v1", prices: { inputPerM: 0, outputPerM: 0 } },
+      false,
+    ),
+  ).toBeNull();
+});
+
+it.effect("round 5 H-02: the plan planner cannot be chosen while the Codex CLI is unproven", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const chosen = yield* json("PUT", LIVE_AGENT_ROUTES.config, { provider: "codex-plan" });
+    expect(chosen).toEqual({ status: 409, body: { error: "codex_unavailable" } });
+    const read = yield* json("GET", LIVE_AGENT_ROUTES.config);
+    expect(read.body.provider).toBe("openai");
+    // Other changes still save.
+    const other = yield* json("PUT", LIVE_AGENT_ROUTES.config, { model: "gpt-other" });
+    expect(other.status).toBe(200);
+  }).pipe(Effect.provide(h.socket));
 });

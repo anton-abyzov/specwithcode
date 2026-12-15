@@ -197,6 +197,16 @@
       "valid": false
     },
     {
+      "name": "act with the focus of a newer look",
+      "line": "{\"id\":5,\"op\":\"act\",\"obs\":\"o1\",\"command\":{\"verb\":\"type\",\"text\":\"hi\"},\"dryRun\":false,\"actId\":\"t3-s3\",\"focusObs\":\"o2\"}",
+      "valid": true
+    },
+    {
+      "name": "act with a free-text focus look",
+      "line": "{\"id\":5,\"op\":\"act\",\"obs\":\"o1\",\"command\":{\"verb\":\"type\",\"text\":\"hi\"},\"dryRun\":false,\"focusObs\":\"the field\"}",
+      "valid": false
+    },
+    {
       "name": "wait change",
       "line": "{\"id\":6,\"op\":\"waitChange\",\"after\":12.5,\"timeoutMs\":1500}",
       "valid": true
@@ -454,6 +464,16 @@
       "type": "reply"
     },
     {
+      "name": "act with its post and acknowledgement times",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":20.5,\"postT\":12.1,\"ackT\":14.9}",
+      "type": "reply"
+    },
+    {
+      "name": "act with a post time that is not a number",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":20.5,\"postT\":\"soon\"}",
+      "type": null
+    },
+    {
       "name": "wait change reply",
       "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":true,\"t\":30}",
       "type": "reply"
@@ -567,6 +587,16 @@
       "name": "stop that could not release a key",
       "line": "{\"event\":\"stop\",\"reason\":\"escape\",\"released\":false}",
       "type": "event"
+    },
+    {
+      "name": "stop that names what may still be held",
+      "line": "{\"event\":\"stop\",\"reason\":\"error\",\"released\":false,\"held\":[\"key:55\",\"button:left\"]}",
+      "type": "event"
+    },
+    {
+      "name": "stop with a held entry that is not a key or button",
+      "line": "{\"event\":\"stop\",\"reason\":\"error\",\"released\":false,\"held\":[\"mouse\"]}",
+      "type": null
     },
     {
       "name": "stop with a released that is not a boolean",

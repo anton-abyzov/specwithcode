@@ -1,9 +1,11 @@
 /**
- * The Persi Hands spend meter. Before each paid call the worst case (image, input, the output cap
- * and the decision) is reserved against the session cap in one step, so parallel calls can never
- * each see the same balance. A finished call commits its reported usage; a call that ends without
- * usage (aborted, broken) keeps its whole reservation. A call billed above its reservation is
- * recorded in full and ends paid calls for the session, since its estimate cannot be trusted. A grant that replaces another in the same
+ * The Persi Hands spend meter. Before each paid call the worst case (a conservative image ceiling,
+ * every input byte with template overhead, and the whole output cap) is reserved against the
+ * session cap in one step, so parallel calls can never each see the same balance, and a call whose
+ * worst case does not fit is never sent. A finished call commits its reported usage; a call that
+ * ends without usage (aborted, broken) keeps its whole reservation. The cap holds as long as the
+ * entered prices are the provider's: a call billed above its reservation is recorded in full and
+ * ends paid calls for the session, since its prices cannot be trusted. A grant that replaces another in the same
  * panel session (a mode change) takes over its meter, so the cap holds for the whole panel
  * session, and a call still running on the old grant commits to the same meter. Sessions live in
  * memory; the month's total is kept in `<stateDir>/live-agent-spend.json` (0600).
@@ -30,20 +32,86 @@ export function costOf(prices: LiveAgentPrices, inputTokens: number, outputToken
 }
 
 /**
- * An upper bound on the tokens an image of this size costs. Tiles of 512 px at 170 tokens plus 85
- * for the whole picture, or one token per 32x32 patch, whichever is more, with a quarter extra.
+ * How many 512 px tiles a high-detail image becomes after the provider's own scaling: fit inside
+ * 2048 px, then the shortest side set to 768 px (up or down, whichever bills more), and never
+ * fewer than the tiles of the image as sent.
  */
-export function imageTokens(width: number, height: number): number {
-  const tiles = Math.ceil(width / 512) * Math.ceil(height / 512) * 170 + 85;
-  const patches = Math.ceil(width / 32) * Math.ceil(height / 32);
-  return Math.ceil(Math.max(tiles, patches) * 1.25);
+export function highDetailTiles(width: number, height: number): number {
+  const fit = Math.min(1, 2048 / Math.max(width, height));
+  const w = width * fit;
+  const h = height * fit;
+  const toShort = 768 / Math.min(w, h);
+  const scaled = Math.ceil((w * toShort) / 512) * Math.ceil((h * toShort) / 512);
+  return Math.max(scaled, Math.ceil(width / 512) * Math.ceil(height / 512));
 }
 
-/** A byte-level tokenizer never makes more tokens than UTF-8 bytes. */
+/**
+ * A conservative ceiling on the tokens one image of this size can cost on any vision model this
+ * feature may reach, with a quarter extra: the largest of high-detail 512 px tiles at the highest
+ * published per-tile rate (5667 tokens per tile plus 2833, which a mini model bills at its lower
+ * per-token price, round 3), 32 px patches at the highest published multiplier (2.5), one token
+ * per 14 px patch (the finest patch open models use) and four 560 px tiles at 1601 tokens each.
+ * The model is not trusted to be the one that was priced, so no per-model rule makes the bound
+ * smaller. A provider that publishes a higher rate than these can still pass it: the docs say so.
+ */
+export function imageTokens(width: number, height: number): number {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const tiles = highDetailTiles(w, h) * 5667 + 2833;
+  const patches = Math.ceil(w / 32) * Math.ceil(h / 32) * 2.5;
+  const fine = Math.ceil(w / 14) * Math.ceil(h / 14);
+  const fourTiles = 4 * 1601;
+  return Math.ceil(Math.max(tiles, patches, fine, fourTiles) * 1.25);
+}
+
+/** Tokens a chat template may add around each message (role markers, separators). */
+export const MESSAGE_OVERHEAD_TOKENS = 64;
+
+/**
+ * A byte-level tokenizer never makes more tokens than UTF-8 bytes; each part is one message, so
+ * its template overhead is added too.
+ */
 export function textTokens(...parts: readonly string[]): number {
   let bytes = 0;
-  for (const part of parts) bytes += new TextEncoder().encode(part).length;
+  for (const part of parts)
+    bytes += new TextEncoder().encode(part).length + MESSAGE_OVERHEAD_TOKENS;
   return bytes;
+}
+
+/**
+ * The width and height a baseline or progressive JPEG declares in its first frame header, or null
+ * when the bytes are not a JPEG this reader can follow. Only the header is decoded.
+ */
+export function jpegSize(base64: string): { width: number; height: number } | null {
+  let bytes: Uint8Array;
+  try {
+    // The first 64 KiB: a multiple of four base64 characters, so the slice stays valid.
+    bytes = Uint8Array.from(atob(base64.slice(0, 87_384)), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let at = 2;
+  while (at + 4 <= bytes.length) {
+    if (bytes[at] !== 0xff) return null;
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    if (length < 2) return null;
+    // SOF0 to SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (at + 9 > bytes.length) return null;
+      const height = (bytes[at + 5]! << 8) | bytes[at + 6]!;
+      const width = (bytes[at + 7]! << 8) | bytes[at + 8]!;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (marker === 0xda || marker === 0xd9) return null;
+    at += 2 + length;
+  }
+  return null;
 }
 
 export interface Reservation {

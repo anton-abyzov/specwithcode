@@ -64,6 +64,7 @@ const PROVIDERS: ReadonlyArray<{
   readonly value: LiveAgentProvider;
   readonly label: string;
   readonly hint: string;
+  readonly disabled?: boolean;
 }> = [
   {
     value: "openai",
@@ -78,7 +79,10 @@ const PROVIDERS: ReadonlyArray<{
   {
     value: "codex-plan",
     label: "Your ChatGPT plan (signed-in Codex CLI)",
-    hint: "Uses your plan limits and is slower.",
+    // Off until the installed client is shown isolated and keeping frames off disk (H-02): the
+    // server refuses it as well, so this only says why it cannot be picked.
+    hint: "Not available in this version. Persi has not yet shown that the Codex CLI keeps your screen off disk and runs no tools.",
+    disabled: true,
   },
 ];
 
@@ -178,7 +182,11 @@ function statusReasonText(
     case "rules_hold":
       return tx("Your team's rules hold {name} on this Mac.", { name });
     case "codex_unavailable":
-      return tx("Sign in to the Codex CLI on this Mac to use your ChatGPT plan.");
+      // The server keeps the installed Codex CLI off until its isolation is shown (H8), so a
+      // sign-in alone does not make this choice work.
+      return tx(
+        "Your ChatGPT plan is not available as a planner in this version. Choose an OpenAI key or a compatible server.",
+      );
     case "unsupported_os":
       return tx("{name} needs macOS 14 or later.", { name });
   }
@@ -231,6 +239,10 @@ export function liveAgentErrorText(error: string, tx: Tx): string {
     case "gate_busy":
       return tx(
         "Live Control, a project call or an agent's computer action is running. Wait for it to end.",
+      );
+    case "codex_unavailable":
+      return tx(
+        "Your ChatGPT plan is not available as a planner in this version. Choose an OpenAI key or a compatible server.",
       );
     case "shortcut_taken":
       return tx(
@@ -520,13 +532,16 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         onChange={(decider) => void save({ decider })}
       />
 
-      {config.decider === "openai-decisions" && config.provider !== "openai" ? (
+      {/* Shown whenever the slot holds a key, in every mode: a saved key is used first, so it
+          must stay visible and removable even when the planner's own OpenAI key could serve. */}
+      {(config.decider === "openai-decisions" && config.provider !== "openai") ||
+      config.hasDecisionsKey === true ? (
         <KeyRow
           id="live-agent-decisions-key"
           title={tx("OpenAI key for checks")}
-          description={tx(
+          description={`${tx(
             "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
-          )}
+          )} ${decisionsKeySource(config, tx)}`}
           hasKey={config.hasDecisionsKey === true}
           disabled={busy}
           onSave={(decisionsApiKey) => save({ decisionsApiKey })}
@@ -657,11 +672,13 @@ function ChoiceRow<Value extends string>(props: {
     readonly value: Value;
     readonly label: string;
     readonly hint: string;
+    readonly disabled?: boolean;
   }>;
   readonly disabled: boolean;
   readonly onChange: (value: Value) => void;
 }) {
   const tx = useTx();
+  const blocked = new Set(props.options.filter((o) => o.disabled === true).map((o) => o.value));
   return (
     <SettingsRow id={props.id} title={props.title} literal description={props.description}>
       <div className="pb-2">
@@ -670,15 +687,25 @@ function ChoiceRow<Value extends string>(props: {
           value={props.value}
           disabled={props.disabled}
           onValueChange={(next) => {
-            if (typeof next === "string" && next !== props.value) props.onChange(next as Value);
+            if (typeof next !== "string" || next === props.value) return;
+            if (blocked.has(next as Value)) return;
+            props.onChange(next as Value);
           }}
         >
           {props.options.map((option) => (
             <label
               key={option.value}
-              className="flex cursor-pointer items-start gap-3 rounded-md border border-border/60 px-3 py-2"
+              className={
+                option.disabled === true
+                  ? "flex cursor-not-allowed items-start gap-3 rounded-md border border-border/60 px-3 py-2 opacity-60"
+                  : "flex cursor-pointer items-start gap-3 rounded-md border border-border/60 px-3 py-2"
+              }
             >
-              <Radio value={option.value} className="mt-0.5" />
+              <Radio
+                value={option.value}
+                disabled={props.disabled || option.disabled === true}
+                className="mt-0.5"
+              />
               <span className="grid gap-0.5">
                 <span className="text-sm font-medium">{tx(option.label)}</span>
                 <span className="text-xs text-muted-foreground">{tx(option.hint)}</span>
@@ -750,6 +777,27 @@ function TextRow(props: {
       }
     />
   );
+}
+
+/** Which key the OpenAI Decisions checks use with this config, in one sentence. */
+export function decisionsKeySource(
+  config: Pick<LiveAgentConfig, "decider" | "provider" | "hasKey" | "hasDecisionsKey">,
+  tx: ReturnType<typeof useTx>,
+): string {
+  const own = config.hasDecisionsKey === true;
+  if (config.decider !== "openai-decisions")
+    return own
+      ? tx(
+          "Not used now: checks are not set to OpenAI Decisions. Remove it if you no longer need it.",
+        )
+      : tx("Not used now.");
+  if (own)
+    return config.provider === "openai"
+      ? tx("Checks use this key, not the planner's key.")
+      : tx("Checks use this key.");
+  return config.provider === "openai" && config.hasKey
+    ? tx("Checks use the planner's OpenAI key.")
+    : tx("No key for checks yet.");
 }
 
 function KeyRow(props: {

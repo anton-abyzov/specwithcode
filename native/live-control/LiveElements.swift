@@ -140,7 +140,40 @@ enum LiveElements {
     if raw.isEmpty { raw = ax.string(element, kAXDescriptionAttribute) ?? "" }
     if raw.isEmpty && textRoles.contains(role) { raw = ax.string(element, kAXPlaceholderValueAttribute) ?? "" }
     if raw.isEmpty && role == "AXStaticText" { raw = ax.string(element, kAXValueAttribute) ?? "" }
+    // Round 3: a control named only by the label inside it takes that label, because the
+    // snapshot no longer lists the label on its own (a "Delete account" text inside a button).
+    if raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element) }
     return AgentText.line(raw, max: AgentWire.maxElementName)
+  }
+
+  /// A control that reads its name from its labels: anything a click acts on, never a field.
+  static func namedByChildren(role: String) -> Bool {
+    (actionable.contains(role) || controlRoles.contains(role)) && !textRoles.contains(role)
+  }
+
+  /// The labels a few levels below a control, in scan order: static text by its value, an image
+  /// by its description. Bounded so a large container never stalls a read.
+  static func childLabel(_ ax: AgentAX, _ element: AXUIElement) -> String {
+    var labels: [String] = []
+    var queue: [(AXUIElement, Int)] = ax.children(element, limit: 12).map { ($0, 1) }
+    var index = 0
+    while index < queue.count, index < 24, labels.count < 3, !ax.expired {
+      let (item, depth) = queue[index]
+      index += 1
+      let role = ax.string(item, kAXRoleAttribute) ?? ""
+      if role == "AXStaticText" {
+        labels.append(ax.string(item, kAXValueAttribute) ?? ax.string(item, kAXTitleAttribute) ?? "")
+      } else if role == "AXImage" {
+        labels.append(ax.string(item, kAXDescriptionAttribute) ?? ax.string(item, kAXTitleAttribute) ?? "")
+      }
+      if depth < 3 { queue.append(contentsOf: ax.children(item, limit: 12).map { ($0, depth + 1) }) }
+    }
+    return joinLabels(labels)
+  }
+
+  /// Non-empty labels joined by a space, as one name.
+  static func joinLabels(_ labels: [String]) -> String {
+    labels.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
   }
 
   static func pixels(_ frame: CGRect, map: AgentDisplayMap) -> CGRect {
@@ -150,14 +183,17 @@ enum LiveElements {
                   width: clamp(max(0, rect.width.rounded())), height: clamp(max(0, rect.height.rounded())))
   }
 
-  static func focused(_ ax: AgentAX, _ application: AXUIElement) -> AgentFocused? {
+  /// The focus as one AX object: the element and the facts read from that same element, so a
+  /// second read can never describe one control while binding another (round 2, C2).
+  static func focused(_ ax: AgentAX, _ application: AXUIElement) -> (report: AgentFocused, element: AXUIElement)? {
     guard let element = ax.element(application, kAXFocusedUIElementAttribute),
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
     let subrole = ax.string(element, kAXSubroleAttribute)
     // A focus nested inside a secure field is secure too, as `systemFocus` reads it.
-    return focusReport(role: role, subrole: subrole, nestedSecure: insideSecure(element, ax)) {
+    let report = focusReport(role: role, subrole: subrole, nestedSecure: insideSecure(element, ax)) {
       name(ax, element, role: role)
     }
+    return (report, element)
   }
 
   /// The focus as `observe` reports it. A secure focus, or one inside a secure field, has no name.
@@ -187,8 +223,9 @@ enum LiveElements {
   static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval) -> AgentSnapshot {
     let ax = AgentAX(budget: budget)
     let application = AXUIElementCreateApplication(pid)
-    let focus = focused(ax, application)
-    let focusElement = focus == nil ? nil : ax.element(application, kAXFocusedUIElementAttribute)
+    let read = focused(ax, application)
+    let focus = read?.report
+    let focusElement = read?.element
     guard let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
     else { return AgentSnapshot(window: nil, focused: focus, elements: [], focusElement: focusElement) }
     let windowFrame = ax.frame(window)
@@ -199,24 +236,32 @@ enum LiveElements {
     }
     let display = CGRect(origin: map.origin, size: map.size)
     var found: [(role: String, name: String, frame: CGRect, element: AXUIElement, actionable: Bool)] = []
-    var queue: [AXUIElement] = [window]
+    // Each queued element carries whether a listed control sits above it.
+    var queue: [(element: AXUIElement, inControl: Bool)] = [(window, false)]
     var index = 0
     var visited = 0
     while index < queue.count, visited < 2500, found.count < 400, !ax.expired {
-      let element = queue[index]
+      let (element, inControl) = queue[index]
       index += 1
       visited += 1
       guard let role = ax.string(element, kAXRoleAttribute) else { continue }
       if isSecure(role: role, subrole: ax.string(element, kAXSubroleAttribute)) { continue }
       let act = actionable.contains(role)
-      if act || readable.contains(role), let frame = ax.frame(element), frame.width >= 1, frame.height >= 1,
-         frame.intersects(display) {
+      var listed = false
+      // A label or image inside a control is never listed on its own: a pixel on it picks the
+      // control that handles the click, so the desktop judges that control (round 2, C1).
+      if listsElement(role: role, insideControl: inControl), let frame = ax.frame(element), frame.width >= 1,
+         frame.height >= 1, frame.intersects(display) {
         let label = name(ax, element, role: role)
         if act || !label.isEmpty {
           found.append((AgentText.line(role, max: AgentWire.maxRole), label, frame, element, act))
+          listed = act
         }
       }
-      if queue.count < 4000 { queue.append(contentsOf: ax.children(element)) }
+      if queue.count < 4000 {
+        let below = inControl || listed
+        queue.append(contentsOf: ax.children(element).map { ($0, below) })
+      }
     }
     let chosen = prioritise(found, limit: AgentWire.maxElements) { $0.actionable }
     let list = chosen.enumerated().map { offset, item in
@@ -257,6 +302,45 @@ enum LiveElements {
           AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
             == .success else { return nil }
     return hit
+  }
+
+  /// Whether the snapshot lists an element: a control always, a readable label or image only when
+  /// no listed control sits above it.
+  static func listsElement(role: String, insideControl: Bool) -> Bool {
+    actionable.contains(role) || (readable.contains(role) && !insideControl)
+  }
+
+  /// The hit and every ancestor up to its window, nearest first. Nil when the walk cannot prove
+  /// the whole path: a parent that cannot be read, too many levels or the AX deadline. Callers
+  /// treat nil as unknown and withhold input and names (round 2, H12).
+  static func chain(from hit: AXUIElement, _ ax: AgentAX, levels: Int = 64) -> [AXUIElement]? {
+    var path: [AXUIElement] = []
+    var item = hit
+    for _ in 0..<levels {
+      guard !ax.expired, let role = ax.string(item, kAXRoleAttribute) else { return nil }
+      path.append(item)
+      if role == kAXWindowRole as String || role == kAXApplicationRole as String { return path }
+      guard let parent = ax.element(item, kAXParentAttribute) else { return nil }
+      item = parent
+    }
+    return nil
+  }
+
+  /// The facts the pointer rules need about one element of a chain.
+  static func hitFacts(_ element: AXUIElement, target: AXUIElement?, _ ax: AgentAX) -> AgentHitFacts {
+    let role = ax.string(element, kAXRoleAttribute)
+    let subrole = ax.string(element, kAXSubroleAttribute)
+    let byRole = role.map { controlRoles.contains($0) } ?? false
+    let pressable = byRole || ax.actions(element).contains(kAXPressAction as String)
+    return AgentHitFacts(roleControl: byRole, pressable: pressable,
+                         secure: role.map { isSecure(role: $0, subrole: subrole) } ?? false,
+                         isTarget: target.map { CFEqual(element, $0) } ?? false,
+                         name: pressable ? name(ax, element, role: role ?? "") : "")
+  }
+
+  /// The hit's chain as facts, or nil when it cannot be read to the window.
+  static func hitChain(_ hit: AXUIElement, target: AXUIElement?, _ ax: AgentAX) -> [AgentHitFacts]? {
+    chain(from: hit, ax)?.map { hitFacts($0, target: target, ax) }
   }
 
   /// The hit is the target or sits inside it, a few levels down at most.
@@ -302,26 +386,26 @@ enum LiveElements {
     return actions.contains(kAXPressAction as String)
   }
 
-  /// The hit or one of its ancestors is a button, link, other control or pressable element.
-  static func insideControl(_ hit: AXUIElement, _ ax: AgentAX, levels: Int = 4) -> Bool {
-    var item: AXUIElement? = hit
-    for _ in 0..<levels {
-      guard let current = item else { return false }
-      if isControl(role: ax.string(current, kAXRoleAttribute), actions: ax.actions(current)) { return true }
-      item = ax.element(current, kAXParentAttribute)
+  /// The hit or one of its ancestors is a secure field, or the path to its window cannot be read.
+  /// Unknown counts as secure: a name is withheld and input refused (round 2, H12).
+  static func insideSecure(_ hit: AXUIElement, _ ax: AgentAX) -> Bool {
+    guard let path = chain(from: hit, ax) else { return true }
+    return path.contains { element in
+      ax.string(element, kAXRoleAttribute).map { isSecure(role: $0, subrole: ax.string(element, kAXSubroleAttribute)) }
+        ?? true
     }
-    return false
   }
+}
 
-  /// The hit or one of its ancestors is a secure field.
-  static func insideSecure(_ hit: AXUIElement, _ ax: AgentAX, levels: Int = 6) -> Bool {
-    var item: AXUIElement? = hit
-    for _ in 0..<levels {
-      guard let current = item else { return false }
-      if let role = ax.string(current, kAXRoleAttribute),
-         isSecure(role: role, subrole: ax.string(current, kAXSubroleAttribute)) { return true }
-      item = ax.element(current, kAXParentAttribute)
-    }
-    return false
-  }
+/// One element on the path from a pointer hit to its window, as the pointer rules read it.
+struct AgentHitFacts: Equatable {
+  /// A button, link or other control by its role.
+  let roleControl: Bool
+  /// A control by role, or anything that offers a press.
+  let pressable: Bool
+  let secure: Bool
+  /// The element the desktop judged.
+  let isTarget: Bool
+  /// The visible name, read only for pressable elements.
+  var name: String = ""
 }

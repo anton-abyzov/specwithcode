@@ -12,6 +12,36 @@ import {
 
 export const LIVE_AGENT_SHORTCUT_OWNER = "live-agent";
 
+type ShortcutConfig = Pick<LiveAgentConfig, "enabled" | "shortcut">;
+
+/**
+ * The chord a settings patch would leave active: its own `enabled` and `shortcut`, the current
+ * config's for what it leaves out. Undefined when the patch leaves something out and the current
+ * config is unknown.
+ */
+export function shortcutAfter(
+  patch: unknown,
+  current: ShortcutConfig | null,
+): string | null | undefined {
+  const fields =
+    typeof patch === "object" && patch !== null ? (patch as Record<string, unknown>) : {};
+  const enabled = typeof fields.enabled === "boolean" ? fields.enabled : current?.enabled;
+  const shortcut = typeof fields.shortcut === "string" ? fields.shortcut : current?.shortcut;
+  if (enabled === false) return null;
+  if (enabled === undefined || shortcut === undefined) return undefined;
+  return shortcut;
+}
+
+/** A chord taken while its settings save runs (L1): kept when the save holds, let go if not. */
+export interface ShortcutReservation {
+  /** False when the chord could not be taken: nothing is saved. */
+  readonly ok: boolean;
+  /** The save held: follow the saved config. False when its chord is not the active one. */
+  readonly commit: (saved: ShortcutConfig) => boolean;
+  /** The save failed: let go of the reserved chord; the old one keeps working. */
+  readonly rollback: () => void;
+}
+
 export interface LiveAgentShortcut {
   /** The chord that starts a session now, or null. */
   readonly active: () => string | null;
@@ -20,8 +50,13 @@ export interface LiveAgentShortcut {
    * without a shortcut, or with the one already held, always may.
    */
   readonly admits: (patch: unknown) => boolean;
+  /**
+   * Takes the chord a save would make active before the save runs, so no other app can claim it
+   * between a check and the save. `wanted` is `shortcutAfter` of the patch.
+   */
+  readonly reserve: (wanted: string | null) => ShortcutReservation;
   /** Follows a saved config. False when its shortcut could not be taken; the old one stays. */
-  readonly sync: (config: Pick<LiveAgentConfig, "enabled" | "shortcut">) => boolean;
+  readonly sync: (config: ShortcutConfig) => boolean;
   readonly release: () => void;
 }
 
@@ -31,6 +66,29 @@ export function makeLiveAgentShortcut(
   platform: NodeJS.Platform,
 ): LiveAgentShortcut {
   let held: string | null = null;
+  const same = (a: string | null, b: string | null) =>
+    a !== null &&
+    b !== null &&
+    canonicalAccelerator(a, platform) === canonicalAccelerator(b, platform);
+  const sync = (config: ShortcutConfig): boolean => {
+    const wanted = config.enabled ? config.shortcut : null;
+    const shortcuts = registry();
+    // The registry can lose a chord (another app took it during shortcut recording): then the
+    // same config takes it again rather than trusting the remembered one (L-02).
+    if (held !== null && shortcuts.ownerOf(held) !== LIVE_AGENT_SHORTCUT_OWNER) held = null;
+    if (wanted === held) return true;
+    if (wanted === null) {
+      shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER);
+      held = null;
+      return true;
+    }
+    // Take the new chord first: if it is refused, the old one keeps working.
+    if (!shortcuts.register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok) return false;
+    if (held !== null && !same(held, wanted)) shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
+    held = wanted;
+    return true;
+  };
+  const owned = (chord: string) => registry().ownerOf(chord) === LIVE_AGENT_SHORTCUT_OWNER;
   return {
     active: () => held,
     admits: (patch) => {
@@ -40,27 +98,38 @@ export function makeLiveAgentShortcut(
       if (wanted === held && registry().ownerOf(wanted) === LIVE_AGENT_SHORTCUT_OWNER) return true;
       return registry().probe(LIVE_AGENT_SHORTCUT_OWNER, wanted).ok;
     },
-    sync: (config) => {
-      const wanted = config.enabled ? config.shortcut : null;
-      const shortcuts = registry();
-      // The registry can lose a chord (another app took it during shortcut recording): then the
-      // same config takes it again rather than trusting the remembered one (L-02).
-      if (held !== null && shortcuts.ownerOf(held) !== LIVE_AGENT_SHORTCUT_OWNER) held = null;
-      if (wanted === held) return true;
-      if (wanted === null) {
-        shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER);
-        held = null;
-        return true;
-      }
-      // Take the new chord first: if it is refused, the old one keeps working.
-      if (!shortcuts.register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok) return false;
-      const same =
-        held !== null &&
-        canonicalAccelerator(held, platform) === canonicalAccelerator(wanted, platform);
-      if (held !== null && !same) shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
-      held = wanted;
-      return true;
+    reserve: (wanted) => {
+      const settle: ShortcutReservation = { ok: true, commit: sync, rollback: () => undefined };
+      if (wanted === null || (held !== null && same(held, wanted) && owned(held))) return settle;
+      // Already ours (taken earlier and never let go): nothing to take, nothing to give back.
+      if (owned(wanted)) return settle;
+      if (!registry().register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok)
+        return { ok: false, commit: () => false, rollback: () => undefined };
+      let pending = true;
+      const rollback = () => {
+        if (!pending) return;
+        pending = false;
+        registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, wanted);
+      };
+      return {
+        ok: true,
+        commit: (saved) => {
+          if (!pending) return sync(saved);
+          pending = false;
+          if (!saved.enabled || !same(saved.shortcut, wanted)) {
+            // The service saved something else: give the reserved chord back, follow the save.
+            registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, wanted);
+            return sync(saved);
+          }
+          if (held !== null && !same(held, wanted))
+            registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
+          held = wanted;
+          return true;
+        },
+        rollback,
+      };
     },
+    sync,
     release: () => {
       if (held !== null) registry().unregister(LIVE_AGENT_SHORTCUT_OWNER);
       held = null;

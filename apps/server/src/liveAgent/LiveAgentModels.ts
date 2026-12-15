@@ -8,6 +8,7 @@
  * keys or provider bodies.
  */
 import { ProviderInstanceId } from "@specweave-studio/contracts";
+import { LIVE_AGENT_MAX_FRAME_EDGE } from "@specweave-studio/shared/liveAgent/limits";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   consentCovers,
@@ -56,6 +57,13 @@ import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { Capacity } from "../studio/Capacity.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
 import { CodexPlanClient, spawnCodex, type CodexOpen } from "./adapters/codexPlan.ts";
+import {
+  checkedFetch,
+  pinnedConnect,
+  systemResolve,
+  type Connect,
+  type Resolve,
+} from "./adapters/endpointAddress.ts";
 import { openaiCompatible } from "./adapters/openaiCompatible.ts";
 import { openaiResponses } from "./adapters/openaiResponses.ts";
 import type { PlannerAdapter, PlannerEvent } from "./adapters/stream.ts";
@@ -91,6 +99,28 @@ export class LiveAgentFetch extends Context.Reference<typeof fetch>(
   "specweave-studio/liveAgent/LiveAgentFetch",
   { defaultValue: () => globalThis.fetch },
 ) {}
+
+/** How a compatible endpoint's host name is resolved. Tests provide a fake; nothing else does. */
+export class LiveAgentResolve extends Context.Reference<Resolve>(
+  "specweave-studio/liveAgent/LiveAgentResolve",
+  { defaultValue: () => systemResolve },
+) {}
+
+/**
+ * How a compatible endpoint is reached once its addresses are checked. Null is the real pinned
+ * connection; tests provide one that answers from their fake provider.
+ */
+export class LiveAgentConnect extends Context.Reference<Connect | null>(
+  "specweave-studio/liveAgent/LiveAgentConnect",
+  { defaultValue: () => null },
+) {}
+
+/**
+ * Whether the installed Codex CLI may plan. Off: the spec ships the plan adapter disabled until
+ * its thread isolation and no-disk image handling are shown on the installed client, so the plan
+ * choice reports `codex_unavailable` unless a transport is injected (tests only).
+ */
+export const CODEX_PLAN_INSTALLED_ENABLED = false;
 
 /** The plan transport. Null means the installed Codex CLI; tests provide a stub app-server. */
 export class LiveAgentCodexOpen extends Context.Reference<CodexOpen | null>(
@@ -144,8 +174,9 @@ export function configReason(
   // entered like any other, and 0 and 0 is the explicit choice of a free server.
   if (!isLocal(config) && !config.hasKey) return "no_key";
   if (config.prices === null) return "no_price";
-  // Away from this Mac, 0 and 0 would let a paid server run past every cap: the meter needs a price.
-  if (!isLocal(config) && config.prices.inputPerM <= 0 && config.prices.outputPerM <= 0)
+  // Away from this Mac, a zero price would let a paid server run past every cap: the meter needs
+  // both. Image input is most of a vision turn, so a zero input price alone leaves it unmetered.
+  if (!isLocal(config) && (config.prices.inputPerM <= 0 || config.prices.outputPerM <= 0))
     return "no_price";
   return decisionPriceReason(config);
 }
@@ -324,6 +355,8 @@ export class LiveAgentModels extends Context.Service<
     readonly turn: (request: LiveAgentTurnRequest) => Effect.Effect<TurnResult>;
     /** The planner of this config, for the decision model. */
     readonly planner: (config: LiveAgentConfig) => Effect.Effect<PlannerSetup>;
+    /** Whether the plan planner may be chosen and used on this Mac now. */
+    readonly codexAvailable: Effect.Effect<boolean>;
   }
 >()("specweave-studio/liveAgent/LiveAgentModels") {}
 
@@ -341,6 +374,8 @@ const make = Effect.gen(function* () {
   const teamRules = yield* TeamRules;
   const send = yield* LiveAgentFetch;
   const injectedCodex = yield* LiveAgentCodexOpen;
+  const resolve = yield* LiveAgentResolve;
+  const connect = (yield* LiveAgentConnect) ?? pinnedConnect;
   const grants = new Map<string, GrantState>();
   let codex: CodexPlanClient | null = null;
 
@@ -380,7 +415,7 @@ const make = Effect.gen(function* () {
 
   const codexAvailable = Effect.gen(function* () {
     if (injectedCodex !== null) return true;
-    if (Option.isNone(installation)) return false;
+    if (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)) return false;
     const read = yield* readSettings;
     return !(Option.isSome(read) && read.value.providers.codex?.enabled === false);
   });
@@ -483,15 +518,27 @@ const make = Effect.gen(function* () {
       const recipients = recipientsOf(config, labelOf(jev));
       if (!consentCovers(config, recipients))
         return { ok: false, error: "consent_required" } as const;
-      // A mode change in the same panel keeps its spend: the cap is per panel session.
-      const carried =
-        previous !== undefined && grants.get(previous)?.revoked === false ? previous : undefined;
+      // A mode change in the same panel keeps its spend: the cap is per panel session. A named
+      // predecessor that is gone, revoked or idle past its expiry has lost its meter, so it is
+      // refused rather than replaced by a full new allowance: the panel ends and starts again.
+      const now = yield* Clock.currentTimeMillis;
+      let carried: string | undefined;
+      if (previous !== undefined) {
+        const prior = grants.get(previous);
+        if (prior === undefined) return { ok: false, error: "grant_expired" } as const;
+        if (prior.revoked) return { ok: false, error: "grant_revoked" } as const;
+        if (now - prior.lastUsedMs > LIVE_AGENT_GRANT_IDLE_MS) {
+          yield* endState(prior);
+          grants.delete(previous);
+          return { ok: false, error: "grant_expired" } as const;
+        }
+        carried = previous;
+      }
       const session = yield* sessionId;
       yield* spend.open(session, config.capUsd, carried);
       // One session at a time: a new start ends the previous grant.
       yield* revokeAll;
       grants.clear();
-      const now = yield* Clock.currentTimeMillis;
       const grant: LiveAgentGrant = {
         session,
         expiresAtMs: now + LIVE_AGENT_GRANT_IDLE_MS,
@@ -556,7 +603,7 @@ const make = Effect.gen(function* () {
     let open: CodexOpen;
     if (injectedCodex !== null) open = injectedCodex;
     else {
-      if (Option.isNone(installation)) return null;
+      if (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)) return null;
       const binary = yield* installation.value.resolve();
       const read = yield* readSettings;
       const home = Option.isSome(read) ? read.value.providers.codex?.homePath : undefined;
@@ -588,7 +635,9 @@ const make = Effect.gen(function* () {
       }
       if (!isLocal(config) && key === null) return { ok: false, code: "no_key" };
       if (prices === null) return { ok: false, code: "no_price" };
-      return { ok: true, adapter: openaiCompatible(config.baseUrl, key, send), prices };
+      // The host is resolved and checked at connect time, and only checked addresses are used.
+      const reach = checkedFetch(isLocal(config), resolve, connect);
+      return { ok: true, adapter: openaiCompatible(config.baseUrl, key, reach), prices };
     });
 
   const turn = (request: LiveAgentTurnRequest) =>
@@ -605,13 +654,28 @@ const make = Effect.gen(function* () {
       const system = systemText(request.mode);
       const context = contextText(request);
       const prices = setup.prices;
+      // The provider bills the image it decodes, not the size the request claims: the JPEG's own
+      // header decides, a larger frame than any capture is refused, and bytes this reader cannot
+      // follow are priced as the largest frame there is.
+      const declared = LiveAgentSpend.jpegSize(request.frame.jpeg);
+      if (
+        declared !== null &&
+        (declared.width > LIVE_AGENT_MAX_FRAME_EDGE || declared.height > LIVE_AGENT_MAX_FRAME_EDGE)
+      )
+        return { ok: false, error: "bad_request" };
+      const billed = declared ?? {
+        width: LIVE_AGENT_MAX_FRAME_EDGE,
+        height: LIVE_AGENT_MAX_FRAME_EDGE,
+      };
       const worst =
         prices === null
           ? 0
           : LiveAgentSpend.costOf(
               prices,
-              LiveAgentSpend.imageTokens(request.frame.width, request.frame.height) +
-                LiveAgentSpend.textTokens(system, context),
+              LiveAgentSpend.imageTokens(
+                Math.max(billed.width, request.frame.width),
+                Math.max(billed.height, request.frame.height),
+              ) + LiveAgentSpend.textTokens(system, context),
               LIVE_AGENT_TURN_OUTPUT_TOKENS,
             );
       // The slot and the reservation are taken together, after the last await, and released by
@@ -684,7 +748,16 @@ const make = Effect.gen(function* () {
       return { ok: true, lines };
     });
 
-  return LiveAgentModels.of({ status, start, end, revokeAll, check, turn, planner });
+  return LiveAgentModels.of({
+    status,
+    start,
+    end,
+    revokeAll,
+    check,
+    turn,
+    planner,
+    codexAvailable,
+  });
 });
 
 const endLine = (reason: "error" | "refused", code: LiveAgentTurnError) =>

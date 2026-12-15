@@ -2,6 +2,9 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 
 type Overlay = "controls" | "display" | "agent";
 
+/** Said while Persi Hands may have left a key or mouse button held. */
+export const HELD_WARNING = `A key or mouse button ${LIVE_AGENT_NAME} pressed may still be held. Press and release it on this Mac, then try again.`;
+
 /**
  * The main process owns admission to Live Control, remote input and computer
  * use. Reserve a controller synchronously, before any permissions or IPC can
@@ -19,6 +22,28 @@ class LiveControlGate {
   private agents = 0;
   private viewers = 0;
   private readonly agentListeners = new Set<() => void>();
+  /**
+   * Set when Persi Hands exited while a key or button it pressed may still be down (H3). No
+   * controller, Live Control or computer action is admitted until the person on this Mac has
+   * been told and starts something here again.
+   */
+  private held: readonly string[] | null = null;
+
+  /** What Persi Hands may have left held, or null. */
+  get releasePending(): readonly string[] | null {
+    return this.held;
+  }
+
+  /**
+   * The person on this Mac tried to start Live Control or Persi Hands after the warning to press
+   * and release the key: that attempt is refused with the warning again and clears the record,
+   * so the next one starts. Returns the record that was cleared.
+   */
+  acknowledgeRelease(): readonly string[] | null {
+    const held = this.held;
+    this.held = null;
+    return held;
+  }
 
   get active(): boolean {
     return this.overlay !== null;
@@ -39,6 +64,7 @@ class LiveControlGate {
   }
 
   begin(kind: Overlay = "controls"): boolean {
+    if (this.held !== null) return false;
     if (this.active || this.remoteControllers !== 0) return false;
     if (kind !== "display" && this.agents !== 0) return false;
     if (kind === "agent" && this.viewers !== 0) return false;
@@ -47,8 +73,10 @@ class LiveControlGate {
     return true;
   }
 
-  end(): void {
+  /** `mayBeHeld`: Persi Hands exited without proving its keys and buttons were released. */
+  end(mayBeHeld?: readonly string[] | null): void {
     const wasAgent = this.overlay === "agent";
+    if (wasAgent && mayBeHeld) this.held = [...mayBeHeld];
     this.overlay = null;
     if (wasAgent) this.agentChanged();
   }
@@ -65,7 +93,8 @@ class LiveControlGate {
   }
 
   private agentChanged(): void {
-    for (const listener of [...this.agentListeners]) {
+    // A copy: a listener that subscribes another while it runs never runs that one now.
+    for (const listener of Array.from(this.agentListeners)) {
       try {
         listener();
       } catch {
@@ -76,7 +105,7 @@ class LiveControlGate {
 
   /** A remote helper can outlive its start call. Release only once, after its last event. */
   reserveController(): (() => void) | null {
-    if (this.active) return null;
+    if (this.active || this.held !== null) return null;
     this.remoteControllers++;
     let held = true;
     return () => {
@@ -107,6 +136,7 @@ class LiveControlGate {
       throw new Error("Stop Live Control on this Mac before using computer controls.");
     if (this.overlay === "agent")
       throw new Error(`Stop ${LIVE_AGENT_NAME} on this Mac before using computer controls.`);
+    if (this.held !== null) throw new Error(HELD_WARNING);
     this.agents++;
     try {
       return await run();

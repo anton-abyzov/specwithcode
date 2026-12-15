@@ -348,7 +348,8 @@ export const GRANT_RECHECK_MS = 5_000;
 /**
  * The session grant, as the desktop holds it. `check` runs before every capture and every
  * effect, instant commands included: it answers from the last confirmation for 5 s, then asks
- * the server again. A planned act asks fresh, and a settings save drops the cache. Any doubt (no answer, another session, not ready, expired) loses the grant.
+ * the server again. Every real act asks fresh, and a settings save drops the cache and any answer
+ * already on its way. Any doubt (no answer, another session, not ready, expired) loses the grant.
  */
 export class GrantKeeper {
   #grant: LiveAgentGrant | null = null;
@@ -357,6 +358,11 @@ export class GrantKeeper {
   #expiresAtMs = 0;
   #lifetimeMs = 0;
   #lost = false;
+  /**
+   * Moves on every set, revoke and settings save: a status answer asked for before the move says
+   * nothing about the grant after it (H5), so it is never taken as a confirmation.
+   */
+  #epoch = 0;
   /** A new grant on its way: checks wait for it instead of judging the one it replaces. */
   #pending: Promise<unknown> | null = null;
   readonly #server: Pick<LiveAgentServer, "status">;
@@ -378,6 +384,7 @@ export class GrantKeeper {
   }
 
   set(grant: LiveAgentGrant): void {
+    this.#epoch++;
     this.#grant = grant;
     this.#lost = false;
     this.#checkedAt = this.#now();
@@ -387,11 +394,13 @@ export class GrantKeeper {
 
   /** A stop: nothing more runs on this grant. */
   revoke(): void {
+    this.#epoch++;
     this.#lost = true;
   }
 
   /** The settings changed: the next check asks the server instead of the 5 s cache. */
   recheckSoon(): void {
+    this.#epoch++;
     this.#checkedAt = Number.NEGATIVE_INFINITY;
   }
 
@@ -417,11 +426,14 @@ export class GrantKeeper {
       return false;
     }
     if (!fresh && this.#now() - this.#checkedAt < GRANT_RECHECK_MS) return true;
+    const epoch = this.#epoch;
     const status = await this.#server.status(signal);
     // A new grant was asked for while the answer was on its way: judge whichever holds after it.
     if (this.#pending !== null) return this.check(signal, fresh);
     // A newer grant replaced this one while the answer was on its way: judge that one later.
     if (this.#grant !== grant || this.#lost) return this.grant !== null && this.grant !== grant;
+    // A settings save landed meanwhile: this answer may predate it, so ask again.
+    if (this.#epoch !== epoch) return this.check(signal, true);
     if (!status.ok || !status.value.ready || status.value.session !== grant.session) {
       this.#lost = true;
       return false;

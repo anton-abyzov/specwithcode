@@ -394,6 +394,13 @@ export type HelperRequest =
          * refuses any input after an uncertain effect until the person makes a new request.
          */
         readonly actId?: string;
+        /**
+         * A newer look of the same app (often the focus recheck before keyed input) whose focus
+         * keys and text must go to. Optional. Without it the helper binds keys to the focus of
+         * `obs`, or to the element it focused since; after a step that may have moved focus it
+         * refuses keys and text as `stale_target` until a look names the focus.
+         */
+        readonly focusObs?: string;
       }
     >
   | Req<"waitChange", { readonly after: number; readonly timeoutMs: number }>
@@ -476,7 +483,18 @@ export type HelperReply =
   | Req<"start", { readonly started: boolean }>
   | ObserveFrame
   | Req<"observe", { readonly withheld: WithheldReason }>
-  | Req<"act", { readonly outcome: ActOutcome; readonly reason?: string; readonly t: number }>
+  | Req<
+      "act",
+      {
+        readonly outcome: ActOutcome;
+        readonly reason?: string;
+        readonly t: number;
+        /** Optional: when the first event or AX write of this act posted, on the helper's clock. */
+        readonly postT?: number;
+        /** Optional: when the takeover tap saw the act's last event pass, on the helper's clock. */
+        readonly ackT?: number;
+      }
+    >
   | Req<"waitChange", { readonly changed: boolean; readonly t: number }>
   | Req<"fly", { readonly landed: boolean }>
   /** `t`: when the ink was up, on the helper's clock; a Guide step waits for change after it. */
@@ -511,6 +529,11 @@ export type HelperEvent =
       readonly reason: StopReason;
       /** False when a key or button this helper pressed may still be held. */
       readonly released?: boolean;
+      /**
+       * Optional, with `released: false`: what may still be down, as `key:<code>` or
+       * `button:left|right|middle`, at most 16. Control stays blocked until it is released.
+       */
+      readonly held?: readonly string[];
     };
 
 export type HelperMessage =
@@ -837,11 +860,12 @@ function readRequest(v: Rec): HelperRequest | null {
         return keys(v, ["id", "op", "elements"]) && bool(v.elements);
       case "act":
         return (
-          keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId"]) &&
+          keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]) &&
           obsId(v.obs) &&
           readAgentCommand(v.command) !== null &&
           bool(v.dryRun) &&
-          optional(v.actId, obsId)
+          optional(v.actId, obsId) &&
+          optional(v.focusObs, obsId)
         );
       case "waitChange":
         return (
@@ -898,6 +922,19 @@ function readRequest(v: Rec): HelperRequest | null {
   })();
   return ok ? (v as unknown as HelperRequest) : null;
 }
+
+const HELD_ENTRY = /^(?:key:(?:0|[1-9]\d{0,2})|button:(?:left|right|middle))$/;
+
+/** What a stop says may still be down: at most 16 `key:<0-255>` or `button:<name>` entries. */
+const heldList = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length <= 16 &&
+  value.every(
+    (item) =>
+      typeof item === "string" &&
+      HELD_ENTRY.test(item) &&
+      (!item.startsWith("key:") || Number(item.slice(4)) <= 255),
+  );
 
 function readObserve(v: Rec): boolean {
   if (Object.hasOwn(v, "withheld"))
@@ -964,10 +1001,12 @@ function readReply(v: Rec): HelperReply | null {
         return readObserve(v);
       case "act":
         return (
-          keys(v, ["id", "op", "outcome", "t"], ["reason"]) &&
+          keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT"]) &&
           oneOf(ACT_OUTCOMES, v.outcome) &&
           num(v.t, 0, MAX_T) &&
-          optional(v.reason, reason)
+          optional(v.reason, reason) &&
+          optional(v.postT, (x) => num(x, 0, MAX_T)) &&
+          optional(v.ackT, (x) => num(x, 0, MAX_T))
         );
       case "waitChange":
         return keys(v, ["id", "op", "changed", "t"]) && bool(v.changed) && num(v.t, 0, MAX_T);
@@ -1027,9 +1066,10 @@ function readEvent(v: Rec): HelperEvent | null {
         return keys(v, ["event"]);
       case "stop":
         return (
-          keys(v, ["event", "reason"], ["released"]) &&
+          keys(v, ["event", "reason"], ["released", "held"]) &&
           oneOf(LIVE_AGENT_STOP_REASONS, v.reason) &&
-          optional(v.released, bool)
+          optional(v.released, bool) &&
+          optional(v.held, heldList)
         );
       default:
         return false;
@@ -1127,6 +1167,8 @@ export const LIVE_AGENT_ROUTE_ERRORS = [
   "rules_hold",
   "budget",
   "busy",
+  /** The plan planner was chosen, but the installed Codex CLI is not shown safe yet. */
+  "codex_unavailable",
   "internal",
 ] as const;
 export type LiveAgentRouteError = (typeof LIVE_AGENT_ROUTE_ERRORS)[number];

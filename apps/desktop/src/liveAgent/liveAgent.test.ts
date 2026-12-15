@@ -24,7 +24,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { rig as screenShareRig } from "../screenShare/screenShareSession.testkit.ts";
-import { liveControlGate } from "../window/liveControlGate.ts";
+import { HELD_WARNING, liveControlGate } from "../window/liveControlGate.ts";
 
 const spawn = vi.fn();
 const execFile = vi.fn();
@@ -40,9 +40,9 @@ const { LiveAgentPipe, PipeClosedError } = await import("./LiveAgentPipe.ts");
 const { GrantKeeper, LiveAgentServer } = await import("./LiveAgentServer.ts");
 const { GUIDE_WAIT_MS, HANDOFF_POLL_MS, LiveAgentLoop, UNSURE_TEXT } =
   await import("./liveAgentLoop.ts");
-const { makeLiveAgentShortcut } = await import("./liveAgentShortcut.ts");
+const { makeLiveAgentShortcut, shortcutAfter } = await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
-const { LiveAgentSessions, RELEASE_FAILED, START_NO_PERMISSION } =
+const { LiveAgentSessions, RELEASE_FAILED, SETTINGS_CHANGED, START_NO_PERMISSION } =
   await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
@@ -198,6 +198,20 @@ describe("the helper pipe", () => {
     const quiet = pipeRig();
     quiet.socket.emit("end");
     expect(quiet.actOpen).toEqual([false]);
+    // Round 3, H3: the open act is readable before the close, for a stop this Mac starts.
+    const open = pipeRig();
+    const pending = open.pipe
+      .request({
+        op: "act",
+        obs: "o1",
+        command: { verb: "press", keys: ["cmd", "a"] },
+        dryRun: false,
+      })
+      .catch(() => "closed");
+    expect(open.pipe.actOpen).toBe(true);
+    open.socket.emit("end");
+    await pending;
+    expect(open.pipe.actOpen).toBe(false);
   });
 
   it("keeps partial lines and split characters across chunks and numbers requests in order", async () => {
@@ -383,8 +397,26 @@ function loopRig(
 }
 
 describe("the turn loop", () => {
-  it("runs an instant command with zero network", async () => {
-    const fetch = vi.fn();
+  it("runs an instant command with no model call, asking only this Mac's service about the grant", async () => {
+    // Every real act asks the local service about the grant first (H5); nothing else is fetched.
+    const fetch = vi.fn(
+      async (_url: URL | RequestInfo, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            enabled: true,
+            ready: true,
+            provider: "openai",
+            model: "test-model",
+            mode: "act",
+            decider: "off",
+            recipients: ["OpenAI"],
+            spentUsd: 0,
+            capUsd: 2,
+            session: grant.session,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
     const server = new LiveAgentServer({
       place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
       token: async () => "test-token",
@@ -404,7 +436,12 @@ describe("the turn loop", () => {
     });
     r.typed("scroll down");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      fetch.mock.calls.map(([url]) => {
+        const parsed = new URL(String(url));
+        return `${parsed.hostname}${parsed.pathname}`;
+      }),
+    ).toEqual(["127.0.0.1/api/desktop/live-agent/status"]);
     expect(r.ops()).toEqual(["observe", "fly", "act", "waitChange"]);
     expect(r.sent[2]).toMatchObject({ op: "act", obs: "obs-1", dryRun: false });
     expect(r.rows[0]).toMatchObject({ kind: "instant", outcome: "done", verbs: ["scroll"] });
@@ -553,6 +590,47 @@ describe("the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "unverified" });
   });
 
+  it("ends the request on a helper safety refusal or a cut-short step, with no new plan (seam C1, C4, C5)", async () => {
+    for (const reason of ["credential_field", "unjudged_control", "changed_between_steps"]) {
+      const r = loopRig("act", {
+        answers: { act: () => ({ outcome: "refused", reason, t: 20 }) },
+        turns: [stream("click 10 20\n"), stream("click 30 40\ndone\n")],
+      });
+      r.typed("show me the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.server.turn).toHaveBeenCalledTimes(1);
+      expect(r.count("act")).toBe(1);
+      expect(r.rows[0]).toMatchObject({ outcome: "refused" });
+    }
+    const cut = loopRig("act", {
+      answers: { act: () => ({ outcome: "unknown_effect", reason: "cancelled", t: 20 }) },
+      turns: [stream("click 10 20\n"), stream("done\n")],
+    });
+    cut.typed("show me the first result");
+    await vi.waitFor(() => expect(cut.rows).toHaveLength(1));
+    expect(cut.server.turn).toHaveBeenCalledTimes(1);
+    expect(cut.rows[0]).toMatchObject({ outcome: "unverified" });
+  });
+
+  it("times post and acknowledgement from the helper's own per-act times (M4)", async () => {
+    const box: { clock: { now: number } | null } = { clock: null };
+    const r = loopRig("act", {
+      answers: {
+        act: () => {
+          // The act took 100 ms end to end; the helper posted 60 ms and saw the last event
+          // 40 ms before it answered.
+          box.clock!.now += 100;
+          return { outcome: "done", t: 500, postT: 440, ackT: 460 };
+        },
+      },
+      turns: [stream("click 10 20\n"), stream('done "Opened it."\n')],
+    });
+    box.clock = r.clock;
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.rows[0]?.spans.ack).toBe(20);
+  });
+
   it("stops before the next effect when the grant is gone", async () => {
     const status = vi.fn(async () => ({
       ok: true as const,
@@ -669,16 +747,23 @@ describe("the turn loop", () => {
     );
 
   it("judges Return by the focus an earlier line set, not the frame's", async () => {
+    let focusedButton = false;
     const r = loopRig("act", {
       answers: {
+        act: () => {
+          focusedButton = true;
+          return { outcome: "done", t: 20 };
+        },
         observe: () =>
           frameBody({
-            focused: {
-              role: "AXTextField",
-              name: "Address and search bar",
-              isTextField: true,
-              isSecure: false,
-            },
+            focused: focusedButton
+              ? { role: "AXButton", name: "Archive all", isTextField: false, isSecure: false }
+              : {
+                  role: "AXTextField",
+                  name: "Address and search bar",
+                  isTextField: true,
+                  isSecure: false,
+                },
             elements: [
               { n: 5, role: "AXButton", name: "Archive all", x: 600, y: 600, w: 80, h: 30 },
             ],
@@ -1380,6 +1465,27 @@ describe("review round 2 fixes in the turn loop", () => {
     expect(acts).toEqual(["scroll"]);
   });
 
+  it("reads the window again after an approval that came at once (round 5 L-02)", async () => {
+    let approved = false;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({ app: mail, window: { id: approved ? 6 : 5, title: "x" }, elements: [send] }),
+        // Approved with no time passing: the 300 ms freshness rule may not skip the read.
+        confirm: () => {
+          approved = true;
+          return { answer: "approve" };
+        },
+      },
+      turns: [stream("scroll 100 200 0 300\npress #1\n")],
+    });
+    r.typed("send the reply to Anna");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("confirm")).toBe(1);
+    const acts = r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
+    expect(acts).toEqual(["scroll"]);
+  });
+
   it("scores typed text against the field it lands in (M-05)", async () => {
     const decide = vi.fn(async (request: { command: string }) => ({
       command: request.command,
@@ -1430,7 +1536,7 @@ describe("review round 2 fixes in the turn loop", () => {
         observe: () =>
           frameBody({
             app: { name: "Code", bundleId: "com.microsoft.VSCode", pid: 7 },
-            focused: ++observes === 1 ? textFocus("Editor", "AXTextArea") : null,
+            focused: ++observes <= 2 ? textFocus("Editor", "AXTextArea") : null,
           }),
       },
       turns: [stream('press cmd+j\ntype "ls"\n')],
@@ -1441,6 +1547,278 @@ describe("review round 2 fixes in the turn loop", () => {
     expect(quick.length).toBeGreaterThan(0);
     const acts = r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
     expect(acts).toEqual(["press"]);
+  });
+});
+
+describe("code review 2 fixes in the turn loop", () => {
+  const mail = { name: "Mail", bundleId: "com.apple.mail", pid: 7 };
+  const says = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+  const actObs = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "act" ? [body.obs] : []));
+
+  it("asks before a click on an icon inside Send, judging the button around it (C1)", async () => {
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            app: mail,
+            elements: [
+              { n: 1, role: "AXButton", name: "Send", x: 0, y: 0, w: 30, h: 30 },
+              { n: 2, role: "AXImage", name: "Paper airplane", x: 5, y: 5, w: 20, h: 20 },
+            ],
+          }),
+        confirm: () => ({ answer: "cancel" }),
+      },
+      turns: [stream("click 11 11\n")],
+    });
+    r.typed("tidy the draft");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((body) => body.op === "confirm")).toMatchObject({
+      text: "Press \u201cSend\u201d in Mail",
+    });
+    expect(r.count("act")).toBe(0);
+  });
+
+  it("never types into a field whose fallback click would press a Send inside it (C1)", async () => {
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            app: mail,
+            elements: [
+              { n: 1, role: "AXTextArea", name: "Message", x: 0, y: 0, w: 300, h: 60 },
+              { n: 2, role: "AXButton", name: "Send", x: 140, y: 20, w: 20, h: 20 },
+            ],
+          }),
+      },
+      turns: [stream('type #1 "x"\n')],
+    });
+    r.typed("write x in the message");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act") + r.count("fly")).toBe(0);
+    expect(r.turnRequests[1]?.history.at(-1)).toMatchObject({ outcome: "denied" });
+  });
+
+  it("binds keys to the focus read that was judged, also after a click (C2)", async () => {
+    let n = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({ obs: `obs-${++n}`, focused: textFocus("Search", "AXSearchField") }),
+      },
+      turns: [stream('click 10 20\ntype "flights"\npress space\n')],
+    });
+    r.typed("search for flights");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The click acts on the frame it was planned on; each key act on its own fresh focus read.
+    expect(actObs(r)).toEqual(["obs-1", "obs-2", "obs-3"]);
+  });
+
+  it("refuses keys when the fresh focus read differs from what an earlier line set (C2)", async () => {
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            focused: textFocus("Search", "AXSearchField"),
+            elements: [{ n: 5, role: "AXButton", name: "Send", x: 600, y: 600, w: 80, h: 30 }],
+          }),
+      },
+      turns: [stream("focus #5\npress space\n")],
+    });
+    r.typed("add a space");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []))).toEqual([
+      "focusElement",
+    ]);
+    expect(r.turnRequests[1]?.feedback).toContain("focus moved");
+  });
+
+  it("never repeats a step that was on its way when the person took over (C4)", async () => {
+    const pending = Promise.withResolvers<object>();
+    let acts = 0;
+    const r = loopRig("act", {
+      answers: { act: () => (++acts === 1 ? pending.promise : { outcome: "done", t: 20 }) },
+      turns: [stream("click 10 20\n"), stream("click 10 20\n")],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.count("act")).toBe(1));
+    r.loop.handle({ event: "takeover" });
+    // The cancel answered stopped; the old act's answer arrives late and proves nothing.
+    pending.resolve({ outcome: "stopped", t: 20 });
+    await flush();
+    r.loop.handle({ event: "idle" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(1);
+    expect(r.rows[0]).toMatchObject({ outcome: "unverified" });
+  });
+
+  it("makes no decision call for an instant key or text command (H4)", async () => {
+    const decide = vi.fn(async () => ({ score: 0.1 }));
+    const r = loopRig("act", {
+      grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+      answers: { observe: () => frameBody({ focused: textFocus("Notes", "AXTextArea") }) },
+      server: (base) => ({ ...base, decide }),
+    });
+    r.typed("type hello");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    r.typed("press space");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.count("act")).toBe(2);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("asks fresh before every real act and checks the grant before a focus read (H5)", async () => {
+    const checks: boolean[] = [];
+    let allowed = true;
+    const r = loopRig("act", {
+      grants: () => ({
+        grant,
+        check: async (_signal, fresh) => {
+          checks.push(fresh === true);
+          return allowed;
+        },
+      }),
+    });
+    r.typed("scroll down");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The instant act's last check is a fresh one.
+    expect(checks.at(-1)).toBe(true);
+    // A hold that came while a model planned stops the focus read before any key.
+    const held = loopRig("act", {
+      grants: () => ({
+        grant,
+        check: async () => allowed,
+      }),
+      turns: [
+        async (onChunk) => {
+          allowed = false;
+          onChunk({ t: "text", v: 'type "x"\n' });
+          return { ok: true, end: { reason: "stop" } };
+        },
+      ],
+    });
+    allowed = true;
+    held.typed("write x");
+    await vi.waitFor(() => expect(held.rows).toHaveLength(1));
+    expect(held.sent.filter((body) => body.op === "observe")).toHaveLength(1);
+    expect(held.count("act")).toBe(0);
+    expect(held.lost).toHaveBeenCalledTimes(1);
+  });
+
+  it("never lets an answer started before a settings save confirm the grant (H5)", async () => {
+    const first = Promise.withResolvers<void>();
+    let calls = 0;
+    const status = vi.fn(async () => {
+      if (++calls === 1) await first.promise;
+      return {
+        ok: true as const,
+        value: { ready: calls === 1, session: grant.session } as LiveAgentStatus,
+      };
+    });
+    const keeper = new GrantKeeper(
+      { status },
+      () => 1_000,
+      () => 0,
+    );
+    keeper.set(grant);
+    const check = keeper.check(undefined, true);
+    await flush();
+    // The save lands while the old answer is on its way: that answer may not confirm the grant.
+    keeper.recheckSoon();
+    first.resolve();
+    expect(await check).toBe(false);
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  it("never calls a task done after a refused step without a later visible change (H10)", async () => {
+    const refused = loopRig("act", {
+      answers: { act: () => ({ outcome: "refused", reason: "person_input", t: 20 }) },
+      turns: [stream("click 10 20\n"), stream('done "Opened it."\n')],
+    });
+    refused.typed("show me the first result");
+    await vi.waitFor(() => expect(refused.rows).toHaveLength(1));
+    expect(refused.rows[0]).toMatchObject({ outcome: "unverified" });
+    expect(says(refused)).toEqual([UNSURE_TEXT]);
+
+    // A click, then a line outside the frame: the next bare done is not proof either.
+    const quiet = loopRig("act", {
+      answers: { waitChange: () => ({ changed: false, t: 30 }) },
+      turns: [stream("click 10 20\nclick 99999 5\n"), stream('done "Done."\n')],
+    });
+    quiet.typed("show me the first result");
+    await vi.waitFor(() => expect(quiet.rows).toHaveLength(1));
+    expect(quiet.rows[0]).toMatchObject({ outcome: "unverified" });
+
+    // After an uncertain step, a later "Done!" is never said before, or instead of, the doubt.
+    const unsure = loopRig("act", {
+      answers: { act: () => ({ outcome: "unknown_effect", t: 20 }) },
+      turns: [stream("click 10 20\n"), stream('say "Done!"\n')],
+    });
+    unsure.typed("show me the first result");
+    await vi.waitFor(() => expect(unsure.rows).toHaveLength(1));
+    expect(says(unsure)).toEqual([UNSURE_TEXT]);
+    expect(unsure.rows[0]).toMatchObject({ outcome: "unverified" });
+  });
+
+  it("never lets an unrelated visible change settle a refused step (round 3, H10)", async () => {
+    // Refused click on Search, then a scroll that posts and changes the screen, then done.
+    let acts = 0;
+    const unrelated = loopRig("act", {
+      answers: {
+        act: () =>
+          ++acts === 1
+            ? { outcome: "refused", reason: "person_input", t: 20 }
+            : { outcome: "done", t: 20 },
+      },
+      turns: [
+        stream("click 610 615\n"),
+        stream("scroll 100 200 0 300\n"),
+        stream('done "Sent your message."\n'),
+      ],
+    });
+    unrelated.typed("search for it");
+    await vi.waitFor(() => expect(unrelated.rows).toHaveLength(1));
+    expect(unrelated.rows[0]).toMatchObject({ outcome: "unverified" });
+    expect(says(unrelated)).not.toContain("Sent your message.");
+
+    // The same click posting later and changing the screen is proof the step happened.
+    acts = 0;
+    const retried = loopRig("act", {
+      answers: {
+        act: () =>
+          ++acts === 1
+            ? { outcome: "refused", reason: "person_input", t: 20 }
+            : { outcome: "done", t: 20 },
+      },
+      turns: [stream("click 610 615\n"), stream("click 612 618\n"), stream('done "Searched."\n')],
+    });
+    retried.typed("search for it");
+    await vi.waitFor(() => expect(retried.rows).toHaveLength(1));
+    expect(retried.rows[0]).toMatchObject({ outcome: "done" });
+  });
+
+  it("never finishes a lesson on a change that left every screen fact the same (M2)", async () => {
+    const same = loopRig("guide", {
+      turns: [stream('point 10 20\nsay "Click Search."\n'), stream('done "You did it."\n')],
+    });
+    same.typed("show me how to search");
+    await vi.waitFor(() => expect(same.rows).toHaveLength(1));
+    expect(same.rows[0]).toMatchObject({ kind: "guide", outcome: "asked" });
+    expect(says(same)).not.toContain("You did it.");
+
+    let looks = 0;
+    const moved = loopRig("guide", {
+      answers: {
+        observe: () =>
+          frameBody({ focused: ++looks > 1 ? textFocus("Search", "AXSearchField") : null }),
+      },
+      turns: [stream('point 10 20\nsay "Click Search."\n'), stream('done "You did it."\n')],
+    });
+    moved.typed("show me how to search");
+    await vi.waitFor(() => expect(moved.rows).toHaveLength(1));
+    expect(moved.rows[0]).toMatchObject({ kind: "guide", outcome: "done" });
+    expect(says(moved)).toContain("You did it.");
   });
 });
 
@@ -1482,6 +1860,38 @@ describe("the Persi Hands shortcut (finding 33)", () => {
     expect(keeper.sync({ enabled: true, shortcut: "Control+Alt+L" })).toBe(true);
     expect(live.has("Control+Alt+H")).toBe(false);
     expect(registry.ownerOf("Control+Alt+L")).toBe("live-agent");
+  });
+
+  it("holds a new chord from before the save until it ends, and lets it go on failure (L1)", () => {
+    const { registry, live } = shortcuts();
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      () => undefined,
+      "darwin",
+    );
+    expect(keeper.sync({ enabled: true, shortcut: "Control+Alt+H" })).toBe(true);
+    // Taken before the save: another app cannot claim it while the save runs.
+    const held = keeper.reserve("Control+Alt+L");
+    expect(held.ok).toBe(true);
+    expect(registry.ownerOf("Control+Alt+L")).toBe("live-agent");
+    expect(registry.probe("quick-ask", "Control+Alt+L").ok).toBe(false);
+    held.rollback();
+    expect(registry.ownerOf("Control+Alt+L")).toBeUndefined();
+    expect(keeper.active()).toBe("Control+Alt+H");
+    expect(live.has("Control+Alt+H")).toBe(true);
+    // The save held: the reserved chord is the active one and the old one is let go.
+    const next = keeper.reserve("Control+Alt+L");
+    expect(next.commit({ enabled: true, shortcut: "Control+Alt+L" })).toBe(true);
+    expect(keeper.active()).toBe("Control+Alt+L");
+    expect(live.has("Control+Alt+H")).toBe(false);
+    // A chord the system refuses refuses the save before it runs.
+    expect(keeper.reserve("Control+Alt+K").ok).toBe(false);
+    // Turning the feature on without naming a chord checks the saved one too.
+    expect(shortcutAfter({ enabled: true }, { enabled: false, shortcut: "Control+Alt+K" })).toBe(
+      "Control+Alt+K",
+    );
+    expect(shortcutAfter({ enabled: true }, null)).toBeUndefined();
+    expect(shortcutAfter({ enabled: false }, null)).toBeNull();
   });
 
   it("takes its chord again after the registry lost it (L-02)", () => {
@@ -1540,6 +1950,8 @@ function helperWire(
     readonly released?: boolean;
     /** What a `permissions` request answers: new rows, or the helper's refusal. */
     readonly permissionsAfter?: LiveAgentPermissions | "unsupported";
+    /** A wedged helper: answers a cancel with this stop event and never replies to it. */
+    readonly stopOnCancel?: HelperEvent;
   } = {},
 ) {
   const received: HelperRequest[] = [];
@@ -1566,7 +1978,10 @@ function helperWire(
               ? { id: request.id, op: "permissions", error: "unsupported" }
               : { id: request.id, op: "permissions", permissions: helper.permissionsAfter },
           );
-        if (request.op === "cancel")
+        if (request.op === "cancel" && helper.stopOnCancel) {
+          const stop = helper.stopOnCancel;
+          void cancel.then(() => socket.push(encodeHelperMessage(stop)!));
+        } else if (request.op === "cancel")
           void cancel.then(() =>
             reply({
               id: request.id,
@@ -1647,6 +2062,8 @@ describe("a session on this Mac", () => {
     vi.useRealTimers();
     child.emit("close", 0);
     expect(liveControlGate.active).toBe(false);
+    // A test whose helper left a key held keeps control blocked; the next test starts clean.
+    liveControlGate.acknowledgeRelease();
     expect(power.eventNames()).toEqual([]);
     expect(app.eventNames()).toEqual([]);
   });
@@ -1905,14 +2322,92 @@ describe("a session on this Mac", () => {
     child.emit("close", null);
   });
 
+  it("keeps control blocked after the helper exits with a key that may be held (H3)", async () => {
+    wire = helperWire(cancel.promise, {
+      event: "stop",
+      reason: "error",
+      released: false,
+      held: ["key:55", "button:left"],
+    });
+    child.stdio[3] = wire.socket;
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    try {
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(RELEASE_FAILED));
+      cancel.resolve();
+      child.emit("close", null);
+      await vi.waitFor(() => expect(liveControlGate.agentRunning).toBe(false));
+      // The record outlives the helper: no remote controller, Live Control or computer action.
+      expect(liveControlGate.releasePending).toEqual(["key:55", "button:left"]);
+      expect(liveControlGate.reserveController()).toBeNull();
+      expect(liveControlGate.begin("controls")).toBe(false);
+      await expect(liveControlGate.withAgent(async () => true)).rejects.toThrow(HELD_WARNING);
+      // The person's next start here says it again and clears the record; the one after runs.
+      const spawned = spawn.mock.calls.length;
+      expect(await sessions.start()).toEqual({ ok: false, error: "gate_busy" });
+      expect(notify).toHaveBeenCalledWith(HELD_WARNING);
+      expect(spawn.mock.calls.length).toBe(spawned);
+      expect(liveControlGate.releasePending).toBeNull();
+    } finally {
+      liveControlGate.acknowledgeRelease();
+    }
+  });
+
+  it("keeps control blocked when a stop this Mac started ends with a key that may be held (round 3, H3)", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, {
+      stopOnCancel: { event: "stop", reason: "error", released: false, held: ["key:55"] },
+    });
+    child.stdio[3] = wire.socket;
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    try {
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      // The person locks the screen: this Mac halts the session first, then asks for a cancel.
+      power.emit("lock-screen");
+      await flush();
+      cancel.resolve();
+      await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(RELEASE_FAILED));
+      child.emit("close", null);
+      await vi.waitFor(() => expect(liveControlGate.agentRunning).toBe(false));
+      expect(liveControlGate.releasePending).toEqual(["key:55"]);
+      expect(liveControlGate.reserveController()).toBeNull();
+    } finally {
+      liveControlGate.acknowledgeRelease();
+    }
+  });
+
   it("stops a running session at once when Persi Hands is turned off in Settings (H-03)", async () => {
     const sessions = await started();
-    sessions.configSaved({ ...config, enabled: true });
-    expect(sessions.running).toBe(true);
     sessions.configSaved({ ...config, enabled: false });
     await flush();
     expect(server.endSession).toHaveBeenCalledWith(grant.session);
     expect(wire.ops().at(-1)).toBe("cancel");
+    cancel.resolve();
+  });
+
+  it("stops on any saved settings change, so no ended grant is carried into a mode change (H6)", async () => {
+    const sessions = await started();
+    // A failed save may have ended the grant too: the next check asks, the panel stays meanwhile.
+    sessions.configSaved(null);
+    expect(sessions.running).toBe(true);
+    server.startSession.mockClear();
+    // Spoken replies changed: the server ended the grant, so the session ends with it.
+    sessions.configSaved({ ...config, speak: true });
+    await flush();
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+    expect(server.endSession).toHaveBeenCalledWith(grant.session);
+    expect(wire.ops().at(-1)).toBe("cancel");
+    expect(server.startSession).not.toHaveBeenCalled();
     cancel.resolve();
   });
 

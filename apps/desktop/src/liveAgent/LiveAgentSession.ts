@@ -81,6 +81,9 @@ export const START_NO_PERMISSION = `${LIVE_AGENT_NAME} could not start. It needs
 /** Shown when the helper could not release a key or mouse button it pressed. */
 export const RELEASE_FAILED = `${LIVE_AGENT_NAME} stopped, but a key or mouse button it pressed may still be held. Press and release it once.`;
 
+/** Shown when a settings save ended the running session's grant. */
+export const SETTINGS_CHANGED = `Settings changed, so ${LIVE_AGENT_NAME} stopped. Start it again to use the new settings.`;
+
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
 const MAX_EARLY_EVENTS = 32;
 
@@ -129,6 +132,11 @@ interface Live {
   early: HelperEvent[] | null;
   /** Settles once the helper exited and the gate is free again, or it never started. */
   readonly exited: PromiseWithResolvers<void>;
+  /**
+   * What the helper said may still be held (empty when it could not say), kept here in the main
+   * process after the helper is gone. Non-null keeps control blocked once the gate is back (H3).
+   */
+  mayBeHeld: string[] | null;
 }
 
 export class LiveAgentSessions {
@@ -148,18 +156,18 @@ export class LiveAgentSessions {
   }
 
   /**
-   * A settings save: the running session asks the server about its grant before its next effect.
-   * Turning the feature off, or consent that no longer covers who receives the screen, stops it
-   * now rather than at the next check (H-03).
+   * A settings save. The server ends every grant on a saved change, so a running session stops
+   * now (H6): kept open, its next mode change would name the ended grant as the one it replaces,
+   * and a spending cap already used could start again. Without a saved config (the save failed or
+   * its answer was lost) the grant may have ended too: the next check asks the server.
    */
   configSaved(config: LiveAgentConfig | null = null): void {
     const live = this.#live;
     if (!live) return;
     live.grants.recheckSoon();
     if (config === null || live.probe) return;
-    const grant = live.grants.grant;
-    if (!config.enabled || (grant !== null && !consentCovers(config, grant.recipients)))
-      this.stop();
+    this.#deps.notify(SETTINGS_CHANGED);
+    this.stop();
   }
 
   /** The shortcut or the menu while a session runs: bring its panel forward, never a second one. */
@@ -315,6 +323,7 @@ export class LiveAgentSessions {
       halted: false,
       early: null,
       exited: Promise.withResolvers<void>(),
+      mayBeHeld: null,
     };
     this.#live = live;
     return live;
@@ -357,14 +366,19 @@ export class LiveAgentSessions {
             onEvent: (event) => this.#event(live, event),
             onClose: (reason, { actOpen }) => {
               // The helper went away mid-act (a crash, a kill): it may not have let go of a key.
-              if (actOpen && reason !== "closed" && !live.halted && !live.probe)
+              // A stop this Mac started counts too (round 3, H3): halting proves no release.
+              if (actOpen && reason !== "closed" && !live.probe) {
+                this.#mayBeHeld(live, []);
                 this.#deps.notify(RELEASE_FAILED);
+              }
               if (this.#live === live) this.stop();
             },
           });
           settle(null);
         },
         release: () => this.#release(live),
+        mayBeHeld: () => live.mayBeHeld,
+        probe: live.probe,
         refused: (reason) => {
           live.exited.resolve();
           settle(reason);
@@ -391,11 +405,36 @@ export class LiveAgentSessions {
     this.#halt(live);
     const pipe = live.pipe;
     if (!pipe || pipe.closed) return;
+    // Round 3, H3: with an act open, a key may be down until the helper proves it let go. The
+    // record is made first and lifted only by a reply that says everything was released; no
+    // reply, an error or a kill keeps it, so the gate stays closed for the next controller.
+    const actOpen = pipe.actOpen && !live.probe;
+    const provisional = actOpen ? this.#mayBeHeld(live, []) : null;
     const reply = await pipe.request({ op: "cancel", generation }).catch(() => null);
-    if (reply && !("error" in reply) && !reply.released && !live.probe) {
-      // The helper could not make a key or button's release (finding 8): say so plainly.
+    const proven = !!reply && !("error" in reply) && reply.released;
+    if (proven) {
+      if (provisional && live.mayBeHeld === provisional) live.mayBeHeld = provisional.before;
+      return;
+    }
+    if (live.probe) return;
+    if (actOpen || (reply && !("error" in reply))) {
+      // The helper could not make a key or button's release (finding 8), or never said it did
+      // while an act was open: say so plainly.
+      this.#mayBeHeld(live, []);
       this.#deps.notify(RELEASE_FAILED);
     }
+  }
+
+  /**
+   * Adds to what may still be held; the stop event's list is the most precise one. Returns the new
+   * record and the one it replaced, so a provisional record can be lifted only if nothing else
+   * was added since.
+   */
+  #mayBeHeld(live: Live, held: readonly string[]): string[] & { readonly before: string[] | null } {
+    const before = live.mayBeHeld ?? null;
+    const next = Object.assign([...new Set([...(before ?? []), ...held])], { before });
+    live.mayBeHeld = next;
+    return next;
   }
 
   async #hello(live: Live): Promise<boolean> {
@@ -410,10 +449,15 @@ export class LiveAgentSessions {
   }
 
   #event(live: Live, event: HelperEvent): void {
+    // Round 3, H3: a stop that says a key may still be down is recorded even after this Mac
+    // started the stop; it is the one report that names what is held.
+    if (event.event === "stop" && event.released === false && !live.probe) {
+      this.#mayBeHeld(live, event.held ?? []);
+      this.#deps.notify(RELEASE_FAILED);
+    }
     if (live.halted) return;
     switch (event.event) {
       case "stop":
-        if (event.released === false && !live.probe) this.#deps.notify(RELEASE_FAILED);
         if (this.#live === live) this.stop();
         return;
       case "permissions":

@@ -39,7 +39,11 @@ import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
-import { LIVE_AGENT_SHORTCUT_OWNER, makeLiveAgentShortcut } from "./liveAgentShortcut.ts";
+import {
+  LIVE_AGENT_SHORTCUT_OWNER,
+  makeLiveAgentShortcut,
+  shortcutAfter,
+} from "./liveAgentShortcut.ts";
 
 /** The local timing log, beside the app's other logs. Numbers and verbs only. */
 export const LIVE_AGENT_TIMING_FILE = "live-agent-timings.jsonl";
@@ -169,14 +173,26 @@ export const make = Effect.gen(function* () {
       return result;
     });
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, async (patch) => {
-      // A shortcut another feature or app holds is refused before anything is saved.
-      if (!shortcut.admits(patch)) return { ok: false as const, error: "shortcut_taken" as const };
-      // Whatever the answer, the running session's grant cache may now be wrong; turning the
-      // feature off stops a running session at once (H-03).
+      // The chord the save would make active is taken before the save and kept only when the
+      // save holds (L1): no other app can claim it in between, and a patch that only turns the
+      // feature on is checked too. A chord another feature or app holds refuses the save.
+      let wanted = shortcutAfter(patch, null);
+      if (wanted === undefined) {
+        const current = await server.getConfig().catch(() => null);
+        if (!current?.ok) return { ok: false as const, error: "unavailable" as const };
+        wanted = shortcutAfter(patch, current.value) ?? null;
+      }
+      const reservation = shortcut.reserve(wanted);
+      if (!reservation.ok) return { ok: false as const, error: "shortcut_taken" as const };
+      // Whatever the answer, the running session's grant may now be over; a saved change stops a
+      // running session at once (H-03, H6).
       const result = await server.saveConfig(patch).catch(() => null);
       sessions.configSaved(result?.ok ? result.value : null);
+      if (!result?.ok) reservation.rollback();
       if (result === null) return { ok: false as const, error: "unavailable" as const };
-      if (result.ok) syncShortcut(result.value);
+      // The reserved chord becomes the active one. Only when the service saved another chord
+      // than the one reserved does this fall back to taking that chord now.
+      if (result.ok) reservation.commit(result.value);
       return result;
     });
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());

@@ -18,6 +18,7 @@
  *   After an uncertain effect no more input runs for the request; the next turn may only look.
  * - Before a turn's first input, and before keys or text, a frame older than `RECHECK_AFTER_MS` is
  *   read again: a changed app, window or focus, or a pointer the person moved, stops the turn.
+ *   After an approval pill the app, window and focus are always read again, whatever the age.
  * - `done` is said only once the result showed on screen; a rejected line gets a correction turn.
  * - A task ends as done, asked, stopped, failed, unverified, budget or refused, within 6 turns
  *   and 120 s of its first plan; a replacement counts toward both.
@@ -69,6 +70,8 @@ import {
   type LiveAgentStreamChunk,
   type LiveAgentTurnRequest,
   type ObserveFrame,
+  type ActOutcome,
+  type HelperError,
   type ScreenElement,
   type WithheldReason,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -79,6 +82,7 @@ import {
   isMutating,
   mergeRisk,
   needsRiskScore,
+  reachableElements,
   type Assessment,
   type SafetyContext,
   type SafetyFocus,
@@ -196,6 +200,21 @@ interface Task {
   inputClosed: boolean;
   /** The last posted input changed nothing on screen; a later bare `done` is not proof. */
   unchanged: boolean;
+  /**
+   * Steps of this request that were refused, rejected, stale or failed (H10), by `stepKey`. A step
+   * leaves only when the same step (same verb family and the same named target, keys or text)
+   * later posts and visibly changes the screen: an unrelated scroll or hover is not proof that
+   * the refused Send happened (round 3). A step with no key (a rejected line, an unnamed target)
+   * never leaves. While any remains, a bare `done` is "unverified", whichever turn writes it.
+   */
+  readonly unsettled: Set<string>;
+  /** Real input sent to the helper whose answer has not been handled yet (C4). */
+  inFlight: number;
+  /**
+   * The screen facts (app, window, focus, elements) when the last Guide step was shown: a `done`
+   * on the same facts saw no step happen, only pixels move (M2).
+   */
+  guideBaseline: string | null;
   finished: boolean;
   /** Held lines wait on this until the final promotes the plan, or their generation ends. */
   promoted: PromiseWithResolvers<void>;
@@ -224,6 +243,10 @@ interface Turn {
   rejected: boolean;
   /** A real (not simulated) input was posted in this turn. */
   posted: boolean;
+  /** The `stepKey` of the line being run now, or null outside a command. */
+  stepKey: string | null;
+  /** The `stepKey` of every real input this turn posted. */
+  readonly postedKeys: string[];
   /** When the screen state this turn rests on was last read, on the desktop clock. */
   checkedAt: number;
   lastT: number;
@@ -338,6 +361,74 @@ function centre(element: ScreenElement, frame: { width: number; height: number }
   };
 }
 
+/** The facts a Guide step can be checked against: app, window, focus and every element. */
+function screenFacts(obs: ObserveFrame): string {
+  return JSON.stringify([
+    obs.app.pid,
+    obs.window?.id ?? null,
+    obs.focused ? [obs.focused.role, obs.focused.name] : null,
+    obs.elements.map((element) => [
+      element.role,
+      element.name,
+      element.x,
+      element.y,
+      element.w,
+      element.h,
+    ]),
+  ]);
+}
+
+/** Helper errors that answer an act before anything was posted. */
+const NOT_POSTED_ERRORS: ReadonlySet<HelperError> = new Set([
+  "bad_request",
+  "guide_mode",
+  "stale_observation",
+  "unknown_observation",
+]);
+const NOT_POSTED_OUTCOMES: ReadonlySet<ActOutcome> = new Set(["refused", "stale_target"]);
+
+/**
+ * Helper refusals that end the request instead of a new plan: the helper's own safety rules said
+ * no (a control nobody judged, a target it could not prove, a credential field), or the screen
+ * changed between the steps of one gesture. Another plan on the same screen would only look for a
+ * way around the refusal. `person_input` is not here: the next turn looks again, and the helper
+ * still needs a new frame and 1.5 s of quiet before any act.
+ */
+const FINAL_REFUSALS: ReadonlySet<string> = new Set([
+  "unjudged_control",
+  "unknown_target",
+  "credential_field",
+  "credential_paste",
+  "cancelled",
+  "target_changed",
+  "changed_between_steps",
+  "event_failed",
+]);
+
+/** What the person hears when the helper's refusal ends the request. */
+function finalRefusalText(reason: string): string {
+  switch (reason) {
+    case "credential_field":
+    case "credential_paste":
+      return "That is a password or card field, so I stopped. Type it yourself.";
+    case "unjudged_control":
+    case "unknown_target":
+      return "I couldn't be sure what that step would press, so I stopped.";
+    default:
+      return "The screen changed while I was acting, so I stopped. Check it and ask again.";
+  }
+}
+
+/** Whether an act's answer proves that no input was posted. No answer proves nothing. */
+function provenNotPosted(
+  reply: { readonly error: HelperError } | { readonly outcome: ActOutcome } | null,
+): boolean {
+  if (!reply) return false;
+  return "error" in reply
+    ? NOT_POSTED_ERRORS.has(reply.error)
+    : NOT_POSTED_OUTCOMES.has(reply.outcome);
+}
+
 /** Keys or text that land wherever keyboard focus is. */
 function isKeyed(command: AgentCommand): boolean {
   return command.verb === "type" || command.verb === "press";
@@ -350,16 +441,64 @@ function targetOf(command: AgentCommand, obs: ObserveFrame) {
     case "click":
     case "scroll": {
       const element = elementAt(obs.elements, command.x, command.y);
-      return { point: { x: command.x, y: command.y }, element };
+      // The smallest element names the spot; any control around it may handle the click (C1).
+      const reachable = reachableElements(obs.elements, command.x, command.y, element, "around");
+      return { point: { x: command.x, y: command.y }, element, reachable };
     }
     case "pressElement":
     case "typeElement":
     case "focusElement": {
       const element = obs.elements.find((item) => item.n === command.n);
-      return element ? { point: centre(element, obs.frame), element } : null;
+      if (!element) return null;
+      const point = centre(element, obs.frame);
+      // A press may fall back to a click at the centre: whatever is there, inside or around, is
+      // reached. Focusing or typing into a field may click it: only what is inside counts (C1).
+      const reachable = reachableElements(
+        obs.elements,
+        point.x,
+        point.y,
+        element,
+        command.verb === "pressElement" ? "around" : "within",
+      );
+      return { point, element, reachable };
     }
     default:
       return null;
+  }
+}
+
+/** A key no later step can match: the refusal stays until the request ends. */
+const UNMATCHED_STEP = "*";
+
+/**
+ * What a step was for, so a later step can prove it happened (H10, round 3): the verb family and
+ * the named target, keys or text. A pointer step on an unnamed spot has no key: no later step can
+ * be shown to be the same one.
+ */
+function stepKey(command: AgentCommand, obs: ObserveFrame): string {
+  switch (command.verb) {
+    case "type":
+      return `type:${command.text}`;
+    case "typeElement": {
+      const name = obs.elements
+        .find((item) => item.n === command.n)
+        ?.name.trim()
+        .toLowerCase();
+      return name ? `type:${name}:${command.text}` : UNMATCHED_STEP;
+    }
+    case "press":
+      return `keys:${command.keys.join("+")}`;
+    case "open":
+      return `open:${command.name.trim().toLowerCase()}`;
+    case "click":
+    case "pressElement":
+    case "focusElement": {
+      const name = targetOf(command, obs)?.element?.name.trim().toLowerCase();
+      const verb = command.verb === "focusElement" ? "focus" : "press";
+      return name ? `${verb}:${name}` : UNMATCHED_STEP;
+    }
+    default:
+      return UNMATCHED_STEP;
   }
 }
 
@@ -599,6 +738,12 @@ export class LiveAgentLoop {
   #takeover(): void {
     const task = this.#task;
     if (!task || task.finished) return;
+    // Input on its way when the person took over may still land (a cancel can release a held
+    // button and finish a click): the request goes on read-only, never repeating it (C4).
+    if (task.inFlight > 0) {
+      task.unverified = true;
+      task.inputClosed = true;
+    }
     this.#paused = true;
     this.#invalidate(true);
     this.#state("paused");
@@ -666,6 +811,9 @@ export class LiveAgentLoop {
       audioEndAt: bound === null ? audioEndAt : null,
       inputClosed: false,
       unchanged: false,
+      unsettled: new Set(),
+      inFlight: 0,
+      guideBaseline: null,
       finished: false,
       promoted: Promise.withResolvers<void>(),
       cancelDeadline: () => undefined,
@@ -885,6 +1033,8 @@ export class LiveAgentLoop {
       asked: false,
       rejected: false,
       posted: false,
+      stepKey: null,
+      postedKeys: [],
       checkedAt: this.#deps.now(),
       lastT: obs.t,
       focus: obs.focused,
@@ -981,19 +1131,42 @@ export class LiveAgentLoop {
     if (turn.rejected) {
       // The planner gets the reason and one more turn to correct itself; `done` beside a
       // rejected line is not a success. The turn and time budget bound the corrections.
-      if (turn.acted) await this.#settle(task, turn, gen, CHANGE_WAIT_MS);
+      // The change is kept (H10): a step that changed nothing stays unproven in the next turn.
+      if (turn.acted) {
+        const changed = await this.#settle(task, turn, gen, CHANGE_WAIT_MS);
+        if (turn.posted) task.unchanged = !changed;
+      }
       return this.#stale(gen) || task.finished ? "end" : "next";
     }
     if (turn.done && !(this.#mode === "guide" && (turn.drew || turn.said))) {
+      if (
+        this.#mode === "guide" &&
+        task.guideBaseline !== null &&
+        screenFacts(turn.obs) === task.guideBaseline
+      ) {
+        // Only pixels moved since the step was shown (an animation, a clock): the step did not
+        // happen, whatever the model concluded (M2). The step stays for "repeat".
+        await this.#say("I don't see that step done yet. Say repeat to see it again.", gen).catch(
+          () => null,
+        );
+        if (!this.#stale(gen)) this.#finish(task, "asked");
+        return "end";
+      }
       const changed = turn.acted
         ? await this.#settle(task, turn, gen, CHANGE_WAIT_MS)
         : !task.unchanged;
       if (this.#stale(gen) || task.finished) return "end";
-      if (turn.posted) task.unchanged = !changed;
+      if (turn.posted) {
+        task.unchanged = !changed;
+        if (changed) for (const key of turn.postedKeys) task.unsettled.delete(key);
+      }
       // Input that changed nothing on screen is not proof: the summary, and any line said after
-      // the input, is said only when it is. An earlier unchanged step counts too.
+      // the input, is said only when it is. An earlier unchanged, refused or failed step counts
+      // too, until a later step visibly changed the screen.
       const outcome: ActionOutcome =
-        task.unverified || task.unchanged || (turn.posted && !changed) ? "unverified" : "done";
+        task.unverified || task.unsettled.size > 0 || task.unchanged || (turn.posted && !changed)
+          ? "unverified"
+          : "done";
       if (outcome === "done")
         for (const text of turn.held) await this.#say(text, gen).catch(() => null);
       await this.#say(outcome === "done" ? turn.summary : UNSURE_TEXT, gen).catch(() => null);
@@ -1003,6 +1176,7 @@ export class LiveAgentLoop {
     }
     if (this.#mode === "guide" && (turn.drew || turn.said)) {
       this.#keepStep(task, turn);
+      task.guideBaseline = screenFacts(turn.obs);
       // A step that was only shown or said is not done: `done` in Guide still waits for the person.
       // A lesson step: wait for the person to do it, then check whether it happened.
       const changed = await this.#settle(task, turn, gen, GUIDE_WAIT_MS);
@@ -1020,9 +1194,19 @@ export class LiveAgentLoop {
     if (turn.acted) {
       const changed = await this.#settle(task, turn, gen, CHANGE_WAIT_MS);
       if (this.#stale(gen) || task.finished) return "end";
-      if (turn.posted) task.unchanged = !changed;
-      if (changed) for (const text of turn.held) await this.#say(text, gen).catch(() => null);
+      if (turn.posted) {
+        task.unchanged = !changed;
+        if (changed) for (const key of turn.postedKeys) task.unsettled.delete(key);
+      }
+      if (changed && !task.unverified)
+        for (const text of turn.held) await this.#say(text, gen).catch(() => null);
       return this.#stale(gen) || task.finished ? "end" : "next";
+    }
+    if (task.unverified) {
+      // The request ends without proof of an uncertain step: say so, never leave it silent.
+      await this.#say(UNSURE_TEXT, gen).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "unverified");
+      return "end";
     }
     this.#finish(task, "asked");
     return "end";
@@ -1083,6 +1267,7 @@ export class LiveAgentLoop {
   }
 
   async #process(task: Task, turn: Turn, item: Item, gen: number): Promise<void> {
+    turn.stepKey = null;
     if (this.#stale(gen) || turn.halted || task.finished) return;
     const line = item.line;
     if (task.speculative && !admitsSpeculative(line)) {
@@ -1095,6 +1280,7 @@ export class LiveAgentLoop {
       this.#history(task, line, line.kind === "reject" ? "rejected" : "refused", admission.reason);
       if (line.kind === "reject") {
         turn.rejected = true;
+        this.#unsettle(task, turn);
         this.#feedback(task, `A line was rejected: ${ONE_LINE(admission.reason, 200)}.`);
       }
       return;
@@ -1108,8 +1294,9 @@ export class LiveAgentLoop {
       case "say": {
         turn.said = true;
         this.#history(task, line, "ok");
-        if (turn.acted && this.#mode !== "guide") {
-          // A line after input may claim its effect: it waits until the change is seen.
+        if ((turn.acted || task.unverified) && this.#mode !== "guide") {
+          // A line after input may claim its effect: it waits until the change is seen. While
+          // an earlier step is uncertain, every line waits: no "Done!" before the doubt (H10).
           turn.held.push(line.text);
           return;
         }
@@ -1268,6 +1455,7 @@ export class LiveAgentLoop {
     const changed = await this.#settle(task, turn, gen, GUIDE_WAIT_MS);
     if (this.#stale(gen) || task.finished) return;
     if (!changed) return this.#finish(task, "asked");
+    task.guideBaseline = screenFacts(obs);
     this.#feedback(
       task,
       "The learner asked to see a step again, and the screen changed after it. Check whether the expected result appeared before the next step.",
@@ -1445,9 +1633,21 @@ export class LiveAgentLoop {
     }
   }
 
+  /**
+   * The step being run did not happen as planned (H10): only a later post of the same step that
+   * visibly changes the screen settles it, never one posted before the refusal.
+   */
+  #unsettle(task: Task, turn: Turn): void {
+    const key = turn.stepKey ?? UNMATCHED_STEP;
+    task.unsettled.add(key);
+    for (let index = turn.postedKeys.length - 1; index >= 0; index--)
+      if (turn.postedKeys[index] === key) turn.postedKeys.splice(index, 1);
+  }
+
   /** Stops this turn before its next effect; the next turn observes again with `text`. */
   #halt(task: Task, turn: Turn, text: string): void {
     this.#feedback(task, text);
+    this.#unsettle(task, turn);
     turn.halted = true;
     turn.abort.abort();
   }
@@ -1463,6 +1663,9 @@ export class LiveAgentLoop {
     gen: number,
     options: { readonly pointer: boolean },
   ): Promise<ObserveFrame | null> {
+    // Every capture is gated, this short one too (H5): a hold that came while the model planned
+    // stops it.
+    if (!(await this.#grantOk(task, gen))) return null;
     const reply = await this.#deps.helper
       .request({ op: "observe", elements: false })
       .catch(() => null);
@@ -1505,6 +1708,7 @@ export class LiveAgentLoop {
     gen: number,
   ): Promise<void> {
     const command = line.command;
+    turn.stepKey = stepKey(command, turn.obs);
     if (command.verb === "wait") {
       await new Promise<void>((resolve) => this.#deps.after(command.ms, resolve));
       if (!this.#stale(gen)) this.#history(task, line, "ok");
@@ -1524,11 +1728,23 @@ export class LiveAgentLoop {
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;
-    if (real && keyed && turn.focus === null) {
-      // Where keys land decides the rules: read it rather than guess.
+    /** The observation the effect is bound to: the helper checks it again at delivery. */
+    let bound = obs.obs;
+    if (real && keyed) {
+      // Where keys land decides the rules (C2): focus is always read again right before the
+      // assessment, and the act and its pill are bound to that read, so the helper compares
+      // delivery with the focus that was judged, never an older frame's.
+      const known = turn.focus;
       const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
       if (!fresh) return;
+      if (known !== null && !sameFocus(fresh.focused, known)) {
+        // The frame, or an earlier line, said focus was elsewhere: what was planned on is gone.
+        this.#history(task, line, "stale_target", "keyboard focus moved");
+        this.#halt(task, turn, "Keyboard focus moved before the step. Look again.");
+        return;
+      }
       turn.focus = fresh.focused;
+      bound = fresh.obs;
     }
     const context: SafetyContext = {
       task: task.text,
@@ -1538,6 +1754,7 @@ export class LiveAgentLoop {
         : keyed
           ? turn.focusHint
           : null,
+      reachable: target?.reachable ?? [],
       // Never the frame's focus once an earlier line of this turn may have moved it.
       focused: turn.focus,
       typedSinceFocus: task.typedSinceFocus,
@@ -1545,7 +1762,8 @@ export class LiveAgentLoop {
       speculative: task.speculative,
     };
     let assessment: Assessment = assessCommand(command, context);
-    if (keyed && assessment.verdict === "allow")
+    // Only a model turn is scored: an instant command never calls a model (H4, AC-16).
+    if (keyed && turn.planned && assessment.verdict === "allow")
       decision = this.#decide(task, turn, line, turn.focus ?? context.target);
     if (decision && assessment.verdict === "allow") {
       const score = await decision;
@@ -1594,7 +1812,7 @@ export class LiveAgentLoop {
       const answer = await this.#deps.helper
         .request({
           op: "confirm",
-          obs: obs.obs,
+          obs: bound,
           text: ONE_LINE(assessment.confirmText ?? actionPrompt(command, context), 200),
           seconds: this.#deps.confirmSeconds,
           ...(at ? { x: at.x, y: at.y } : {}),
@@ -1611,12 +1829,12 @@ export class LiveAgentLoop {
     }
     if (!(await this.#grantOk(task, gen))) return;
     this.#state("working");
-    // After a pill the app and window are always read again (H-13): approving took seconds, and a
-    // dialog or another window may now be where the step would land.
+    // After a pill the app and window are always read again (H-13), however fast the approval
+    // came: a dialog or another window may now be where the step would land (round 5 L-02).
     if (
       real &&
-      (keyed || !turn.acted || confirmed) &&
-      this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS
+      (confirmed ||
+        ((keyed || !turn.acted) && this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
     ) {
       // The model planned, or the pill waited, while nothing watched for the person. After a
       // pill the pointer moved to approve it, so only the app, window and focus are compared.
@@ -1650,21 +1868,33 @@ export class LiveAgentLoop {
       }
       task.clocks?.mark("landed");
     }
-    // The flight took time: a hold or a revoke in that time stops the act. A model turn asks the
-    // server; an instant command keeps its no-network path on the 5 s cache.
-    if (real && !(await this.#grantOk(task, gen, turn.planned))) return;
+    // The flight took time: a hold or a revoke in that time stops the act. Every real act asks
+    // this Mac's Persi service, instant commands too (H5): a cached answer cannot see a hold that
+    // came since. The service is local; no model and no outside host is asked.
+    if (real && !(await this.#grantOk(task, gen, true))) return;
     task.verbs.push(command.verb);
     const sentAt = this.#deps.now();
+    const mutating = real && isMutating(command);
+    if (mutating) task.inFlight++;
     const reply = await this.#deps.helper
       .request({
         op: "act",
-        obs: obs.obs,
+        obs: bound,
         command,
         dryRun: simulated,
         actId: `${this.#actPrefix}-${++this.#actSeq}`,
       })
       .catch(() => null);
-    if (this.#stale(gen)) return;
+    if (mutating) task.inFlight--;
+    if (this.#stale(gen)) {
+      // Answered after a takeover, a stop or a new request: unless the answer proves nothing was
+      // posted, the step may have happened, so this request never posts input again (C4).
+      if (mutating && !provenNotPosted(reply)) {
+        task.unverified = true;
+        task.inputClosed = true;
+      }
+      return;
+    }
     turn.acted = true;
     this.#moveFocus(turn, command, target?.element, reply && !("error" in reply) && reply.outcome);
     if (!reply) {
@@ -1691,8 +1921,17 @@ export class LiveAgentLoop {
         if (real) {
           // Only input that really posted is timed; a refusal or a simulation is not an action.
           turn.posted = true;
-          task.clocks?.markAt("posted", sentAt);
-          task.clocks?.mark("acknowledged");
+          turn.postedKeys.push(turn.stepKey ?? UNMATCHED_STEP);
+          // The helper says when this act's first event posted and when its tap saw the last
+          // one, on its own clock (M4). Its reply time `t` maps that clock onto this one; the
+          // error is the local socket's one-way delay. Without them, the send and answer times.
+          const answered = this.#deps.now();
+          const local = (helperT: number | undefined) =>
+            helperT === undefined || helperT > reply.t ? undefined : answered - (reply.t - helperT);
+          task.clocks?.markAt("posted", Math.max(sentAt, local(reply.postT) ?? sentAt));
+          const acked = local(reply.ackT);
+          if (acked === undefined) task.clocks?.mark("acknowledged");
+          else task.clocks?.markAt("acknowledged", acked);
         }
         if (command.verb === "type" || command.verb === "typeElement") {
           task.typedSinceFocus = true;
@@ -1709,6 +1948,12 @@ export class LiveAgentLoop {
         return;
       case "refused":
         this.#history(task, line, "refused", reply.reason);
+        if (reply.reason !== undefined && FINAL_REFUSALS.has(reply.reason)) {
+          this.#unsettle(task, turn);
+          await this.#say(finalRefusalText(reply.reason), gen).catch(() => null);
+          if (!this.#stale(gen)) this.#finish(task, "refused");
+          return;
+        }
         this.#feedback(
           task,
           reply.reason === "person_input"
@@ -1725,7 +1970,16 @@ export class LiveAgentLoop {
         // may only look at what actually happened and say so.
         task.unverified = true;
         task.inputClosed = true;
-        this.#history(task, line, "unknown_effect");
+        this.#history(task, line, "unknown_effect", reply.reason);
+        if (reply.reason === "cancelled") {
+          // Cut short by a takeover or a stop: the person is in charge now, so no new plan.
+          await this.#say(
+            "I'm not sure the last step happened, so I stopped. Check the screen and ask again.",
+            gen,
+          ).catch(() => null);
+          if (!this.#stale(gen)) this.#finish(task, "unverified");
+          return;
+        }
         this.#feedback(
           task,
           "It is not certain the last step happened. Do not act again; look and report what you see.",
@@ -1734,6 +1988,7 @@ export class LiveAgentLoop {
       case "stopped":
         return this.#finish(task, "stopped");
     }
+    this.#unsettle(task, turn);
     turn.halted = true;
     turn.abort.abort();
   }
