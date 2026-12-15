@@ -24,11 +24,15 @@ import {
   ConversationSnapshot,
 } from "../handoff/personalContinuationWire.ts";
 import { sha256 } from "../nodeCrypto.ts";
-import type { ProjectionRecords } from "../orchestration-v2/ProjectionStore.ts";
 import { containsMemorySecret } from "./memorySecretScan.ts";
 import { refused } from "./personalContinuationAccess.ts";
 import { attachmentReader, secretFound, tooLarge } from "./personalContinuationAttachments.ts";
-import { personTyped } from "./routeGuards.ts";
+import {
+  personalConversationMessages,
+  type ConversationRecords,
+} from "./personalContinuationVisibility.ts";
+
+export type { ConversationRecords } from "./personalContinuationVisibility.ts";
 
 export const changed = () =>
   refused(
@@ -79,18 +83,6 @@ export function checkSnapshot(snapshot: ConversationSnapshot, plan?: PersonalCon
   });
 }
 
-export type ConversationRecords = ProjectionRecords<"messages" | "runs">;
-function automatic(message: OrchestrationV2ConversationMessage) {
-  return (
-    message.notification !== undefined ||
-    message.senderThreadId !== undefined ||
-    message.senderRunId !== undefined ||
-    message.peerMessage !== undefined ||
-    message.scheduledTaskId !== undefined ||
-    message.delegatedCompletion !== undefined
-  );
-}
-
 const boundContext = Schema.is(Schema.Union([ImageContextRecord, FileContextRecord]));
 function portableText(message: OrchestrationV2ConversationMessage) {
   const bindings = new Map<string, string>();
@@ -122,12 +114,13 @@ function portableText(message: OrchestrationV2ConversationMessage) {
 }
 
 export function readSnapshot(
-  { thread, messages, runs }: ConversationRecords,
+  source: ConversationRecords,
   threadId: ThreadId,
   projectId: ProjectId,
   attachmentsDir: string,
 ) {
   return Effect.gen(function* () {
+    const { thread, messages, runs } = source;
     if (
       !thread ||
       thread.id !== threadId ||
@@ -149,6 +142,11 @@ export function readSnapshot(
         "not_found",
       );
     }
+    if (thread.forkedFrom !== null || thread.lineage.relationshipToParent === "fork") {
+      return yield* refused(
+        "This topic includes history from its parent. Continue the original topic or start a new topic on the other machine.",
+      );
+    }
     if (
       runs.some((run) =>
         ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
@@ -161,33 +159,12 @@ export function readSnapshot(
     }
     if (messages.length > CONTINUATION_MAX_MESSAGES || thread.title.length > 512)
       return yield* tooLarge();
-    const typed = new Set(
-      messages
-        .filter((message) => !automatic(message) && personTyped(message))
-        .map((message) => message.id),
-    );
-    const runById = new Map(runs.map((run) => [run.id, run]));
     const read = attachmentReader(attachmentsDir, threadId);
     const portable: Array<ConversationSnapshot["messages"][number]> = [];
     let bytes = 0;
-    for (const message of messages) {
-      const { role, runId, nodeId } = message;
-      if (role === "system" || message.threadId !== threadId || automatic(message)) continue;
-      const run = runId === null ? undefined : runById.get(runId);
-      if (run?.status === "rolled_back") continue;
-      const imported =
-        thread.continuationOrigin === "personal_continuation" &&
-        runId === null &&
-        message.creationSource === "server" &&
-        message.id.startsWith("personal-continuation:" + threadId + ":");
-      const reply =
-        role === "assistant" &&
-        message.createdBy === "agent" &&
-        run &&
-        run.threadId === threadId &&
-        typed.has(run.startMessageId ?? run.userMessageId) &&
-        (nodeId === null || nodeId === run.rootNodeId);
-      if (!imported && !typed.has(message.id) && !reply) continue;
+    for (const message of personalConversationMessages(source)) {
+      const { role } = message;
+      if (role === "system") continue;
       const text = portableText(message);
       if (text === null)
         return yield* refused(
