@@ -680,7 +680,7 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
             if (step.speechStarted) yield* Queue.offer(session.downlink, { speechStarted: {} });
             yield* Queue.offer(session.downlink, { heard: { text: text.slice(0, 2_000) } });
           }
-          relay.lastActivityAt = at;
+          if (text !== "") relay.lastActivityAt = at;
         }
         yield* offer({ type: "event", event, at });
       });

@@ -65,7 +65,8 @@ final class WatchStore {
   /// The complication asked to talk before the iPhone had said to whom.
   @ObservationIgnored private var wantsTalk = false
   /// The person is looking: the app is in front and the wrist is raised.
-  @ObservationIgnored var isInFront = true
+  /// Words already counting down to be sent wait for a tap once the wrist drops.
+  @ObservationIgnored var isInFront = true { didSet { if !isInFront { holdHeard() } } }
   // First check still diagnoses a missing run at 20 s. Later safety
   // checks let the phone's 25 s background window close between polls.
   static let replyWaits: [Duration] = [.seconds(20), .seconds(40)] + Array(repeating: .seconds(60), count: 9)
@@ -256,14 +257,15 @@ final class WatchStore {
     Haptics.play(.heard)
     // Words the app respelled always wait for a tap: the person reads them first.
     guard settings.sendsAfterPause, !isStill, words == raw.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-    session.sendsAt = Date().addingTimeInterval(3)
     session.countdown = Task { [weak self, weak session] in
+      // With the wrist down nobody can read the words: they wait for a tap (1883).
+      guard await self?.comesToFront() == true, !Task.isCancelled, let shown = session, shown.state.phase == .heard else { return }
+      shown.sendsAt = Date().addingTimeInterval(3)
       try? await Task.sleep(for: Self.sendPause)
       // Only while the words are still on screen with their countdown.
       guard !Task.isCancelled, let self, let session, self.session === session,
             session.state.phase == .heard, session.sendsAt != nil else { return }
-      // With the wrist down nobody can read the words: they wait for a tap (1883).
-      guard self.settings.sendsAfterPause, self.isInFront else { session.sendsAt = nil; return }
+      guard self.settings.sendsAfterPause else { session.sendsAt = nil; return }
       await self.sendHeard()
     }
   }
@@ -443,9 +445,12 @@ final class WatchStore {
     guard session.state.phase != .listening, session.state.phase != .needsYou, !session.isSending, !opensMicrophone else { return }
     opensMicrophone = true
     defer { opensMicrophone = false }
+    guard await comesToFront() else { return }
     session.listenTurn += 1
     let turn = session.listenTurn
     let opened = await recorder.start()
+    // The wrist dropped while the microphone was opening: close it again.
+    guard await comesToFront() else { recorder.cancel(); return }
     // Asking for the microphone took time: the chat may have closed, a request
     // may have come, or another tap may have started over.
     guard self.session === session, session.listenTurn == turn, session.state.conversation?.approval == nil else {
@@ -533,7 +538,7 @@ final class WatchStore {
     case let .speak(text, replyId):
       let spoken = SpokenText.forListening(text, answering: session?.state.said)
       // Nothing to read aloud (a reply that is all code): the turn is over.
-      if spoken.isEmpty { speechFinished(); return }
+      if spoken.isEmpty { speaker.stop(); speechFinished(); return }
       if let system = speaker as? SystemSpeaker, let session, let utterance = session.utteranceId,
          session.state.conversation?.replyUtteranceId == utterance, link.isReachable {
         let request = WatchReplyAudioRequest(target: session.target, replyId: replyId, utteranceId: utterance, question: session.state.said)
@@ -559,11 +564,21 @@ final class WatchStore {
 
   private func requestListening(_ session: WatchSessionModel) {
     guard listensByItself else { return }
-    if recordsVoice(session) {
-      Task { await startListening(session) }
-    } else {
-      session.listenRequests += 1
+    Task {
+      guard await comesToFront(), self.session === session, session.state.phase == .ready else { return }
+      if recordsVoice(session) {
+        await startListening(session)
+      } else {
+        session.listenRequests += 1
+      }
     }
+  }
+
+  /// Whether the person is looking. A launch or a permission question leaves
+  /// the app inactive for a moment, so this waits up to two seconds (1883).
+  private func comesToFront() async -> Bool {
+    for _ in 0..<20 where !isInFront && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+    return isInFront
   }
 
   // MARK: Launch

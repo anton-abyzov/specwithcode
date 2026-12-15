@@ -45,6 +45,10 @@ private actor HeldWatchExchange {
     // Raised, the same noise ends nothing.
     try await Task.sleep(for: .milliseconds(500))
     #expect(got.isEmpty)
+    // Raising the wrist restarts the count.
+    channel.sceneChanged(active: false)
+    try await Task.sleep(for: .milliseconds(200))
+    channel.sceneChanged(active: true)
     channel.sceneChanged(active: false)
     let lowered = ContinuousClock.now
     try await Task.sleep(for: .milliseconds(150))
@@ -68,6 +72,13 @@ private actor HeldWatchExchange {
     let deadline = ContinuousClock.now + .seconds(5)
     while await phone.frames == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await phone.frames == 1)
+    for wake in [{ channel.send(.interrupt) }, { channel.sceneChanged(active: false); channel.sceneChanged(active: true) }] {
+      try await Task.sleep(for: .milliseconds(50))
+      let before = await phone.exchanges
+      wake()
+      while await phone.exchanges == before, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(await phone.exchanges == before + 1)
+    }
   }
 
   @Test func talkingOverAnAnswerDiscardsInFlightPlaybackAndKeepsTheMicrophone() async throws {
@@ -183,6 +194,7 @@ private actor HeldWatchExchange {
 private actor RoomPhone {
   var ended = false
   var frames = 0
+  var exchanges = 0
   private var words = false
   func say() { words = true }
   func exchange(_ packet: WatchLivePacket) -> WatchLiveAnswer {
@@ -191,6 +203,7 @@ private actor RoomPhone {
     case .end: ended = true; return .messages([])
     case let .exchange(_, batch):
       frames += batch.count
+      exchanges += 1
       defer { words = false }
       return .messages(words ? [.heard(text: "words")] : [])
     }

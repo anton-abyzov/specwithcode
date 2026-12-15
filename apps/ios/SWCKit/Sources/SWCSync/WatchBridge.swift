@@ -586,7 +586,7 @@ public final class WatchBridge {
 
   /// The watch shows and reads a reply only when its run ends. Text still
   /// streaming is not sent: it woke both radios five times a second (1883).
-  private static func onlyStreams(_ chat: WatchConversation, after last: WatchConversation?) -> Bool {
+  static func onlyStreams(_ chat: WatchConversation, after last: WatchConversation?) -> Bool {
     guard var last, chat.isRunning, last.isRunning else { return false }
     last.replyId = chat.replyId
     last.replyUtteranceId = chat.replyUtteranceId
