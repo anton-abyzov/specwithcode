@@ -29,6 +29,52 @@ enum CompanionFlight {
   }
 }
 
+/// The confirmation countdown on the monotonic clock. A late timer never extends it. Pure.
+enum CompanionConfirm {
+  static func remaining(now: TimeInterval, deadline: TimeInterval) -> Int {
+    max(0, Int((deadline - now).rounded(.up)))
+  }
+
+  /// A click that lands after the deadline is a timeout, not an approval.
+  static func answer(clickedAt now: TimeInterval, deadline: TimeInterval) -> String {
+    now < deadline ? "approve" : "timeout"
+  }
+
+  /// A safe floor for 12 pt text in the pill's 428 pt column, so the estimate never runs short.
+  static let charactersPerLine = 56
+  static let maxDetailLines = 10
+  static let lineHeight: CGFloat = 16
+
+  /// Lines the step needs, from 2 up to the most a pill shows.
+  static func detailLines(_ detail: String) -> Int {
+    let needed = Int((Double(detail.count) / Double(charactersPerLine)).rounded(.up))
+    return min(maxDetailLines, max(2, needed))
+  }
+}
+
+/// Which spoken line is current. Each line has its own token; a callback for a line that was
+/// replaced is ignored, and the replaced line is answered once, at once. Pure.
+struct VoiceTurns {
+  private(set) var current: Int?
+  private var next = 0
+
+  /// A new line. Returns its token and the line it displaced, if one was still speaking.
+  mutating func begin() -> (token: Int, displaced: Int?) {
+    next += 1
+    let displaced = current
+    current = next
+    return (next, displaced)
+  }
+
+  /// The synthesizer finished or cancelled this line. True only for the current line, which
+  /// ends speaking; a stale callback changes nothing.
+  mutating func finish(_ token: Int) -> Bool {
+    guard current == token else { return false }
+    current = nil
+    return true
+  }
+}
+
 enum CompanionState: String, CaseIterable {
   case idle, listening, thinking, working, waiting, paused, error, done
 
@@ -188,10 +234,11 @@ private final class CompanionGlass: NSVisualEffectView {
   }
 }
 
-/// Used on the main thread only; delegate callbacks hop back to main.
+/// Used on the main thread only; delegate callbacks hop back to main with their line's token.
 private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
   private let synthesizer = AVSpeechSynthesizer()
-  var finished: ((Bool) -> Void)?
+  private var tokens: [ObjectIdentifier: Int] = [:]
+  var finished: ((Int, Bool) -> Void)?
 
   override init() {
     super.init()
@@ -200,20 +247,29 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
 
   var speaking: Bool { synthesizer.isSpeaking }
 
-  func speak(_ text: String) {
+  func speak(_ text: String, token: Int) {
     let utterance = AVSpeechUtterance(string: text)
     utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+    tokens[ObjectIdentifier(utterance)] = token
     synthesizer.speak(utterance)
   }
 
   func stop() { synthesizer.stopSpeaking(at: .immediate) }
 
+  private func done(_ utterance: AVSpeechUtterance, _ spoken: Bool) {
+    let key = ObjectIdentifier(utterance)
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let token = self.tokens.removeValue(forKey: key) else { return }
+      self.finished?(token, spoken)
+    }
+  }
+
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    DispatchQueue.main.async { [weak self] in self?.finished?(true) }
+    done(utterance, true)
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    DispatchQueue.main.async { [weak self] in self?.finished?(false) }
+    done(utterance, false)
   }
 }
 
@@ -265,7 +321,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   }()
   private var bubbleHide: DispatchWorkItem?
   private let voice = Voice()
-  private var saying: ((Bool) -> Void)?
+  private var turns = VoiceTurns()
+  private var saying: [Int: (Bool) -> Void] = [:]
 
   private var confirmSurface: CompanionSurface?
   private var confirmDone: ((String) -> Void)?
@@ -353,7 +410,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     recipient.textColor = .secondaryLabelColor
     recipient.lineBreakMode = .byTruncatingTail
     place(recipient, in: glass, 16, 76, Self.width - 32, 16)
-    voice.finished = { [weak self] spoken in self?.voiceFinished(spoken) }
+    voice.finished = { [weak self] token, spoken in self?.voiceFinished(token, spoken) }
   }
 
   // MARK: Panel
@@ -507,20 +564,24 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
       completion(false)
       return
     }
-    saying = completion
+    let turn = turns.begin()
+    // The line this one replaced is answered now; its late callback is ignored. Listening
+    // stays off: the new line is about to play.
+    if let displaced = turn.displaced, let done = saying.removeValue(forKey: displaced) { done(false) }
+    saying[turn.token] = completion
     onSpeaking?(true)
-    voice.speak(text)
+    voice.speak(text, token: turn.token)
   }
 
-  private func voiceFinished(_ spoken: Bool) {
-    guard let done = saying else { return }
-    saying = nil
-    onSpeaking?(false)
-    done(spoken)
+  private func voiceFinished(_ token: Int, _ spoken: Bool) {
+    let done = saying.removeValue(forKey: token)
+    // Only the current line ending turns listening back on, after its quiet tail.
+    if turns.finish(token) { onSpeaking?(false) }
+    done?(spoken)
   }
 
   func silence() {
-    if saying != nil { voice.stop() }
+    if turns.current != nil { voice.stop() }
   }
 
   // MARK: Confirmation
@@ -539,9 +600,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     surface.setFrameOrigin(origin)
   }
 
-  func confirm(text: String, seconds: Int, near: CGPoint?, completion: @escaping (String) -> Void) {
+  /// `detail` is the exact step, from the helper's own reading of the command and its target.
+  func confirm(text: String, detail: String, seconds: Int, near: CGPoint?, completion: @escaping (String) -> Void) {
     dismissConfirm()
-    let size = CGSize(width: 420, height: 84)
+    // The pill grows so every character of the step shows (finding 24).
+    let lines = CompanionConfirm.detailLines(detail)
+    let extra = CGFloat(lines - 2) * CompanionConfirm.lineHeight
+    let size = CGSize(width: 460, height: 108 + extra)
     let surface = CompanionSurface(size: size, keyable: false)
     let view = CompanionGlass(size: size, radius: 16)
     surface.contentView = view
@@ -549,11 +614,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     label.font = .systemFont(ofSize: 14, weight: .semibold)
     label.lineBreakMode = .byTruncatingTail
     label.toolTip = text
-    place(label, in: view, 16, 14, size.width - 32, 20)
+    place(label, in: view, 16, 12, size.width - 32, 20)
+    let step = NSTextField(wrappingLabelWithString: detail)
+    step.font = .systemFont(ofSize: 12, weight: .medium)
+    step.maximumNumberOfLines = lines
+    step.lineBreakMode = .byCharWrapping
+    step.toolTip = detail
+    step.setAccessibilityLabel("Step to approve: \(detail)")
+    place(step, in: view, 16, 34, size.width - 32, 32 + extra)
     let hint = NSTextField(labelWithString: "")
     hint.font = .systemFont(ofSize: 11)
     hint.textColor = .secondaryLabelColor
-    place(hint, in: view, 16, 50, 200, 16)
+    place(hint, in: view, 16, 80 + extra, 200, 16)
     let approve = LocalButton()
     approve.title = "Approve"
     approve.bezelStyle = .rounded
@@ -562,23 +634,25 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     approve.confirmation = true
     approve.toolTip = "Click once on this Mac to approve this one step"
     approve.setAccessibilityLabel(approve.toolTip)
-    place(approve, in: view, size.width - 196, 42, 96, 30)
+    place(approve, in: view, size.width - 196, 70 + extra, 96, 30)
     let cancel = NSButton(title: "Cancel", target: closure { [weak self] in self?.answerConfirm("cancel") },
                           action: #selector(AgentClosure.fire(_:)))
     cancel.bezelStyle = .rounded
-    place(cancel, in: view, size.width - 96, 42, 80, 30)
-    approve.clicked = { [weak self] in self?.answerConfirm("approve") }
+    place(cancel, in: view, size.width - 96, 70 + extra, 80, 30)
+    let deadline = ProcessInfo.processInfo.systemUptime + Double(seconds)
+    approve.clicked = { [weak self] in
+      self?.answerConfirm(CompanionConfirm.answer(clickedAt: ProcessInfo.processInfo.systemUptime, deadline: deadline))
+    }
     approve.rejected = { hint.stringValue = "Click Approve directly on this Mac." }
     confirmSurface = surface
     confirmDone = completion
     position(surface, near: near)
     surface.orderFrontRegardless()
     approve.arm()
-    var left = seconds
-    hint.stringValue = "Cancels in \(left) s · Esc cancels"
-    confirmTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+    hint.stringValue = "Cancels in \(seconds) s · Esc cancels"
+    confirmTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
-        left -= 1
+        let left = CompanionConfirm.remaining(now: ProcessInfo.processInfo.systemUptime, deadline: deadline)
         if left <= 0 { self?.answerConfirm("timeout") } else { hint.stringValue = "Cancels in \(left) s · Esc cancels" }
       }
     }
@@ -638,8 +712,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     cancel.bezelStyle = .rounded
     place(cancel, in: view, size.width - 96, 176, 80, 30)
     send.clicked = { [weak self] in
-      let edited = AgentText.text(editor.string, max: AgentWire.maxHandoffText)
-      guard !edited.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+      guard !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+      // Sent exactly as shown, or not at all: a cut could drop a restriction at its end.
+      guard let edited = AgentRules.handoffText(editor.string) else {
+        note.stringValue = "This message is too long. Shorten it to 2,000 characters, then Send."
+        return
+      }
       self?.answerHandoff("send", edited)
     }
     send.rejected = { note.stringValue = "Click Send directly on this Mac." }

@@ -44,7 +44,12 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import { JEV_PROVIDER_LABELS, type JevProvider } from "../decisions/jevClient.ts";
+import { jevConfigFromSettings } from "../decisions/DecisionModel.ts";
+import {
+  JEV_DEFAULT_MODELS,
+  JEV_PROVIDER_LABELS,
+  type JevProvider,
+} from "../decisions/jevClient.ts";
 import { CodexInstallation } from "../provider/CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
@@ -63,6 +68,8 @@ export const LIVE_AGENT_GRANT_IDLE_MS = 10 * 60_000;
 export const LIVE_AGENT_TURN_OUTPUT_TOKENS = 600;
 /** Turns one session may stream at once: a cancelled speculative turn may still be closing. */
 const MAX_ACTIVE_TURNS = 2;
+/** A turn stream not read within this long is released: its slot and reservation come back. */
+export const TURN_START_MS = 15_000;
 /** The OpenAI Decisions model, as the reviewed live selection uses it. */
 export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
 /**
@@ -71,6 +78,13 @@ export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
  * never the planner's. Null would refuse the OpenAI Decisions choice (`no_decision_price`).
  */
 export const OPENAI_DECISIONS_PRICES: LiveAgentPrices | null = { inputPerM: 0.1, outputPerM: 0 };
+/**
+ * The published Jev price (`docs/user/usage.md`): about USD 0.04 per million words read, answers
+ * free. It is applied to the UTF-8 byte count of the question, which is never fewer than its words,
+ * so the reservation is an upper bound. Jev reports no usage, so the reservation is what is
+ * charged. Null would refuse every Jev check.
+ */
+export const JEV_PRICES: LiveAgentPrices | null = { inputPerM: 0.04, outputPerM: 0 };
 
 /** The fetch every adapter uses. Tests provide a fake; nothing else does. */
 export class LiveAgentFetch extends Context.Reference<typeof fetch>(
@@ -126,23 +140,31 @@ export function configReason(
   if (config.provider === "codex-plan")
     return codexAvailable ? decisionPriceReason(config) : "codex_unavailable";
   if (config.provider === "openai-compatible" && config.baseUrl === "") return "no_base_url";
-  if (isLocal(config)) return decisionPriceReason(config);
-  if (!config.hasKey) return "no_key";
+  // A server on this Mac needs no key, but it may still bill (a local proxy): its prices are
+  // entered like any other, and 0 and 0 is the explicit choice of a free server.
+  if (!isLocal(config) && !config.hasKey) return "no_key";
   if (config.prices === null) return "no_price";
+  // Away from this Mac, 0 and 0 would let a paid server run past every cap: the meter needs a price.
+  if (!isLocal(config) && config.prices.inputPerM <= 0 && config.prices.outputPerM <= 0)
+    return "no_price";
   return decisionPriceReason(config);
 }
 
-/** OpenAI Decisions is paid on this feature's key, so it needs its own reviewed price. */
+/**
+ * OpenAI Decisions is paid on an OpenAI key, so it needs its own reviewed price and a key bound
+ * to OpenAI: its own slot, or the planner's key when the planner is OpenAI.
+ */
 function decisionPriceReason(config: LiveAgentConfig): LiveAgentStatusReason | null {
-  return config.decider === "openai-decisions" && OPENAI_DECISIONS_PRICES === null
-    ? "no_decision_price"
-    : null;
+  if (config.decider !== "openai-decisions") return null;
+  if (OPENAI_DECISIONS_PRICES === null) return "no_decision_price";
+  const openaiKey =
+    config.hasDecisionsKey === true || (config.provider === "openai" && config.hasKey);
+  return openaiKey ? null : "no_decision_key";
 }
 
-/** Prices for the meter: zero on this Mac, null when the plan pays (no meter). */
+/** Prices for the meter, as entered for this provider, endpoint and model; null when the plan pays. */
 function meterPrices(config: LiveAgentConfig): LiveAgentPrices | null {
   if (config.provider === "codex-plan") return null;
-  if (isLocal(config)) return { inputPerM: 0, outputPerM: 0 };
   return config.prices;
 }
 
@@ -336,6 +358,26 @@ const make = Effect.gen(function* () {
     provider === null ? null : JEV_PROVIDER_LABELS[provider];
   const jevLabel = Effect.map(jevProvider, labelOf);
 
+  /**
+   * Why a Jev check could not be sent now, the way the decision model itself decides: a key, the
+   * reviewed default model and the rules for its provider. Null when it can, or Jev is not chosen.
+   * A chosen check that would never run stops the session instead of running without it.
+   */
+  const jevReason = (config: Pick<LiveAgentConfig, "decider">) =>
+    Effect.gen(function* () {
+      if (config.decider !== "jev") return null;
+      const read = yield* readSettings;
+      if (Option.isNone(read)) return "no_decision_key" as const;
+      const jev = jevConfigFromSettings(read.value.decisionModel);
+      if (jev === null || jev.model !== JEV_DEFAULT_MODELS[jev.provider])
+        return "no_decision_key" as const;
+      const refused = teamRulesSelectionRefusal(yield* teamRules.current, {
+        driver: jev.provider,
+        model: jev.model,
+      });
+      return refused === null ? null : ("rules_hold" as const);
+    });
+
   const codexAvailable = Effect.gen(function* () {
     if (injectedCodex !== null) return true;
     if (Option.isNone(installation)) return false;
@@ -356,16 +398,52 @@ const make = Effect.gen(function* () {
     (uuid) => `hands-${uuid.replaceAll("-", "")}`,
   ).pipe(Effect.orDie);
 
+  const endState = (state: GrantState) =>
+    Effect.gen(function* () {
+      state.revoked = true;
+      yield* spend.close(state.grant.session);
+    });
+
+  /**
+   * Why this grant may not be used with the config as it is now, or null. A new config version,
+   * Persi Hands turned off, moved recipients, withdrawn consent, the rules or an update hold.
+   */
+  const invalid = (state: GrantState, config: LiveAgentConfig) =>
+    Effect.gen(function* () {
+      const { grant } = state;
+      // A generic settings change can move or turn on the Jev destination without a new config
+      // version: the recipients must still be the ones the grant was issued for.
+      const jev = config.decider === "jev" ? yield* jevProvider : null;
+      const recipients = recipientsOf(config, labelOf(jev));
+      const moved =
+        jev !== state.jev ||
+        recipients.length !== grant.recipients.length ||
+        recipients.some((name) => !grant.recipients.includes(name)) ||
+        !consentCovers(config, recipients);
+      if (config.version !== grant.configVersion || !config.enabled || moved)
+        return "grant_revoked" as const;
+      // The key, model or rules of the chosen check changed in the generic settings.
+      if ((yield* jevReason(grant)) !== null) return "grant_revoked" as const;
+      return yield* policy(grant);
+    });
+
   const status = Effect.gen(function* () {
     const config = yield* store.read;
     const recipients = recipientsOf(config, yield* jevLabel);
     let reason: LiveAgentStatusReason | null = configReason(config, yield* codexAvailable);
+    if (reason === null) reason = yield* jevReason(config);
     if (reason === null && (yield* policy(config)) !== null) reason = "rules_hold";
     if (reason === null && !consentCovers(config, recipients)) reason = "consent_required";
     const now = yield* Clock.currentTimeMillis;
-    const live = [...grants.values()].find(
+    let live = [...grants.values()].find(
       (state) => !state.revoked && now - state.lastUsedMs <= LIVE_AGENT_GRANT_IDLE_MS,
     );
+    // Status names a session only while its grant would still pass a check: a reader that trusts
+    // the session id (the desktop's grant cache) never keeps acting on a revoked one.
+    if (live !== undefined && (yield* invalid(live, config)) !== null) {
+      yield* endState(live);
+      live = undefined;
+    }
     const session = live?.grant.session ?? null;
     return {
       enabled: config.enabled,
@@ -382,13 +460,10 @@ const make = Effect.gen(function* () {
     } satisfies LiveAgentStatus;
   });
 
-  const endState = (state: GrantState) =>
-    Effect.gen(function* () {
-      state.revoked = true;
-      yield* spend.close(state.grant.session);
-    });
-
-  const revokeAll = Effect.forEach([...grants.values()], endState, { discard: true });
+  // The grants are read when it runs, never when the service was built.
+  const revokeAll = Effect.suspend(() =>
+    Effect.forEach([...grants.values()], endState, { discard: true }),
+  );
 
   const start = (mode: LiveAgentMode, previous?: string) =>
     Effect.gen(function* () {
@@ -396,6 +471,12 @@ const make = Effect.gen(function* () {
       const reason = configReason(config, yield* codexAvailable);
       if (reason === "disabled") return { ok: false, error: "disabled" } as const;
       if (reason !== null) return { ok: false, error: "not_configured" } as const;
+      const jevRefused = yield* jevReason(config);
+      if (jevRefused !== null)
+        return {
+          ok: false,
+          error: jevRefused === "rules_hold" ? "rules_hold" : "not_configured",
+        } as const;
       const refused = yield* policy(config);
       if (refused !== null) return { ok: false, error: refused } as const;
       const jev = config.decider === "jev" ? yield* jevProvider : null;
@@ -452,19 +533,7 @@ const make = Effect.gen(function* () {
       }
       const config = yield* store.read;
       const { grant } = state;
-      // A generic settings change can move or turn on the Jev destination without a new config
-      // version: the recipients must still be the ones the grant was issued for.
-      const jev = config.decider === "jev" ? yield* jevProvider : null;
-      const recipients = recipientsOf(config, labelOf(jev));
-      const moved =
-        jev !== state.jev ||
-        recipients.length !== grant.recipients.length ||
-        recipients.some((name) => !grant.recipients.includes(name)) ||
-        !consentCovers(config, recipients);
-      const refused =
-        config.version !== grant.configVersion || !config.enabled || moved
-          ? ("grant_revoked" as const)
-          : yield* policy(grant);
+      const refused = yield* invalid(state, config);
       if (refused !== null) {
         yield* endState(state);
         yield* Effect.logInfo("live-agent grant revoked").pipe(
@@ -529,32 +598,48 @@ const make = Effect.gen(function* () {
       const state = grants.get(request.session)!;
       if (state.active >= MAX_ACTIVE_TURNS) return { ok: false, error: "busy" };
       const setup = yield* planner(checked.config);
+      // The grant may have ended while the planner was set up (a config change, a new start).
+      if (state.revoked || grants.get(request.session) !== state)
+        return { ok: false, error: "grant_revoked" };
       if (!setup.ok) return { ok: true, lines: Stream.make(endLine("error", setup.code)) };
       const system = systemText(request.mode);
       const context = contextText(request);
-      let reservation: LiveAgentSpend.Reservation | null = null;
       const prices = setup.prices;
-      if (prices !== null) {
-        const worst = LiveAgentSpend.costOf(
-          prices,
-          LiveAgentSpend.imageTokens(request.frame.width, request.frame.height) +
-            LiveAgentSpend.textTokens(system, context),
-          LIVE_AGENT_TURN_OUTPUT_TOKENS,
-        );
-        reservation = yield* spend.reserve(request.session, worst);
-        if (reservation === null) return { ok: false, error: "budget" };
-      }
-      state.active += 1;
+      const worst =
+        prices === null
+          ? 0
+          : LiveAgentSpend.costOf(
+              prices,
+              LiveAgentSpend.imageTokens(request.frame.width, request.frame.height) +
+                LiveAgentSpend.textTokens(system, context),
+              LIVE_AGENT_TURN_OUTPUT_TOKENS,
+            );
+      // The slot and the reservation are taken together, after the last await, and released by
+      // `settle`: by the stream when it runs, else by the start timer below.
+      const acquired = yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          if (state.active >= MAX_ACTIVE_TURNS) return "busy" as const;
+          const taken = prices === null ? null : yield* spend.reserve(request.session, worst);
+          if (prices !== null && taken === null) return "budget" as const;
+          state.active += 1;
+          return { reservation: taken };
+        }),
+      );
+      if (acquired === "busy" || acquired === "budget") return { ok: false, error: acquired };
+      const { reservation } = acquired;
       const controller = new AbortController();
       let usage: { inputTokens: number; outputTokens: number } | null = null;
       let settled = false;
+      let subscribed = false;
       const settle = Effect.suspend(() => {
         if (settled) return Effect.void;
         settled = true;
         controller.abort();
         state.active -= 1;
-        const actual =
-          usage === null || prices === null
+        // A stream that never ran sent nothing: its reservation is released, not charged.
+        const actual = !subscribed
+          ? 0
+          : usage === null || prices === null
             ? null
             : LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens);
         return Effect.andThen(
@@ -579,10 +664,22 @@ const make = Effect.gen(function* () {
       const chunks = turnChunks(events, controller, prices, (value) => {
         usage = value;
       });
-      const lines = Stream.fromAsyncIterable(chunks, () => "failed" as const).pipe(
-        Stream.map((chunk) => encodeStreamChunk(chunk) ?? endLine("error", "internal")),
-        Stream.catch(() => Stream.make(endLine("error", "internal"))),
-        Stream.ensuring(settle),
+      const lines = Stream.suspend(() => {
+        // Released by the start timer before anyone read it: nothing is sent now.
+        if (settled) return Stream.make(endLine("error", "internal"));
+        subscribed = true;
+        return Stream.fromAsyncIterable(chunks, () => "failed" as const).pipe(
+          Stream.map((chunk) => encodeStreamChunk(chunk) ?? endLine("error", "internal")),
+          Stream.catch(() => Stream.make(endLine("error", "internal"))),
+          // Exactly one end: nothing is streamed after the first one.
+          Stream.takeUntil((line) => line.startsWith('{"t":"end"')),
+        );
+      }).pipe(Stream.ensuring(settle));
+      // A response whose stream is never read (the request went away first) still frees its slot.
+      yield* Effect.forkDetach(
+        Effect.sleep(TURN_START_MS).pipe(
+          Effect.andThen(Effect.suspend(() => (subscribed ? Effect.void : settle))),
+        ),
       );
       return { ok: true, lines };
     });
@@ -636,11 +733,19 @@ export async function* turnChunks(
           headersMs = round(performance.now() - started);
           break;
         case "text":
+          if (event.text === "") break;
           if (!timed) yield timing(round(performance.now() - started));
           total += event.text.length;
           if (total > LIVE_AGENT_MAX_TURN_TEXT) {
             controller.abort();
             yield* tail({ t: "end", reason: "error", code: "stream_too_large" });
+            return;
+          }
+          // Text the stream cannot carry (a format character such as a joiner or a direction
+          // mark) ends the turn once, never a stray end in the middle.
+          if (encodeStreamChunk({ t: "text", v: event.text }) === null) {
+            controller.abort();
+            yield* tail({ t: "end", reason: "error", code: "provider_bad_output" });
             return;
           }
           yield { t: "text", v: event.text };

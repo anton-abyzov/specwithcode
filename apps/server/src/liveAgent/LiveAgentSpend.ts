@@ -2,7 +2,8 @@
  * The Persi Hands spend meter. Before each paid call the worst case (image, input, the output cap
  * and the decision) is reserved against the session cap in one step, so parallel calls can never
  * each see the same balance. A finished call commits its reported usage; a call that ends without
- * usage (aborted, broken) keeps its whole reservation. A grant that replaces another in the same
+ * usage (aborted, broken) keeps its whole reservation. A call billed above its reservation is
+ * recorded in full and ends paid calls for the session, since its estimate cannot be trusted. A grant that replaces another in the same
  * panel session (a mode change) takes over its meter, so the cap holds for the whole panel
  * session, and a call still running on the old grant commits to the same meter. Sessions live in
  * memory; the month's total is kept in `<stateDir>/live-agent-spend.json` (0600).
@@ -54,6 +55,8 @@ interface SessionSpend {
   capUsd: number;
   committedUsd: number;
   reservedUsd: number;
+  /** A call was billed above its reservation: the estimate is wrong, so nothing more is sent. */
+  overrun: boolean;
 }
 
 export class LiveAgentSpend extends Context.Service<
@@ -62,7 +65,7 @@ export class LiveAgentSpend extends Context.Service<
     /** `carry`: an open session whose committed and reserved spend this one takes over. */
     readonly open: (session: string, capUsd: number, carry?: string) => Effect.Effect<void>;
     readonly close: (session: string) => Effect.Effect<void>;
-    /** Null when the worst case would pass the session cap. */
+    /** Null when the worst case would pass the session cap, or a call was billed above its own. */
     readonly reserve: (session: string, worstUsd: number) => Effect.Effect<Reservation | null>;
     /** `actualUsd` null: the call ended without usage, so the reservation stays spent. */
     readonly commit: (reservation: Reservation, actualUsd: number | null) => Effect.Effect<void>;
@@ -141,7 +144,7 @@ const make = Effect.gen(function* () {
       Effect.sync(() => {
         const previous = carry === undefined ? undefined : sessions.get(carry);
         if (previous === undefined) {
-          sessions.set(session, { capUsd, committedUsd: 0, reservedUsd: 0 });
+          sessions.set(session, { capUsd, committedUsd: 0, reservedUsd: 0, overrun: false });
           return;
         }
         previous.capUsd = capUsd;
@@ -155,7 +158,8 @@ const make = Effect.gen(function* () {
     reserve: (session, worstUsd) =>
       Effect.sync(() => {
         const spend = sessions.get(session);
-        if (spend === undefined || !Number.isFinite(worstUsd) || worstUsd < 0) return null;
+        if (spend === undefined || spend.overrun || !Number.isFinite(worstUsd) || worstUsd < 0)
+          return null;
         if (spend.committedUsd + spend.reservedUsd + worstUsd > spend.capUsd) return null;
         spend.reservedUsd += worstUsd;
         const reservation: Reservation = { session, worstUsd };
@@ -172,6 +176,9 @@ const make = Effect.gen(function* () {
         if (spend !== undefined) {
           spend.reservedUsd = Math.max(0, spend.reservedUsd - reservation.worstUsd);
           spend.committedUsd += charged;
+          // The real bill is always recorded; one above the worst case means the estimate for
+          // this model is wrong, so the session sends no more paid calls.
+          if (charged > reservation.worstUsd * (1 + 1e-9)) spend.overrun = true;
         }
         if (charged > 0) yield* addToMonth(charged);
       }),

@@ -39,10 +39,11 @@ import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
+import { LIVE_AGENT_SHORTCUT_OWNER, makeLiveAgentShortcut } from "./liveAgentShortcut.ts";
 
 /** The local timing log, beside the app's other logs. Numbers and verbs only. */
 export const LIVE_AGENT_TIMING_FILE = "live-agent-timings.jsonl";
-export const LIVE_AGENT_SHORTCUT_OWNER = "live-agent";
+export { LIVE_AGENT_SHORTCUT_OWNER };
 
 /** What the menu, the shortcut and the settings page say when start is refused. */
 export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBridgeError): string {
@@ -72,6 +73,8 @@ export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBrid
       return "Your team rules hold this right now.";
     case "budget":
       return "The spending cap is reached.";
+    case "shortcut_taken":
+      return "That shortcut is already used by another feature or app. Choose another.";
     default:
       return "Couldn’t reach this Mac’s Persi service. Try again.";
   }
@@ -125,17 +128,11 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  let shortcut: string | null = null;
+  const shortcut = makeLiveAgentShortcut(appGlobalShortcuts, open, environment.platform);
   const syncShortcut = (config: LiveAgentConfig) => {
     if (environment.platform !== "darwin") return;
-    const wanted = config.enabled ? config.shortcut : null;
-    if (wanted === shortcut) return;
-    const registry = appGlobalShortcuts();
-    registry.unregister(LIVE_AGENT_SHORTCUT_OWNER);
-    shortcut = null;
-    if (wanted === null) return;
-    // A refused chord leaves the menu item as the way in; the settings page reads the claim.
-    if (registry.register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok) shortcut = wanted;
+    // A chord refused at start leaves the menu item as the way in.
+    shortcut.sync(config);
   };
 
   if (environment.platform === "darwin") {
@@ -172,7 +169,13 @@ export const make = Effect.gen(function* () {
       return result;
     });
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, async (patch) => {
-      const result = await server.saveConfig(patch);
+      // A shortcut another feature or app holds is refused before anything is saved.
+      if (!shortcut.admits(patch)) return { ok: false as const, error: "shortcut_taken" as const };
+      // Whatever the answer, the running session's grant cache may now be wrong; turning the
+      // feature off stops a running session at once (H-03).
+      const result = await server.saveConfig(patch).catch(() => null);
+      sessions.configSaved(result?.ok ? result.value : null);
+      if (result === null) return { ok: false as const, error: "unavailable" as const };
       if (result.ok) syncShortcut(result.value);
       return result;
     });
@@ -202,7 +205,7 @@ export const make = Effect.gen(function* () {
         cancelled = true;
         clearTimeout(retry);
         sessions.stop();
-        if (shortcut !== null) appGlobalShortcuts().unregister(LIVE_AGENT_SHORTCUT_OWNER);
+        shortcut.release();
       }),
     );
   }

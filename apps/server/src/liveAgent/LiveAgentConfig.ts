@@ -6,6 +6,11 @@
  *
  * Every saved change bumps `version`, which a session grant pins, so a change ends running grants.
  * Changing the provider, endpoint, model or decision model clears consent: the recipients change.
+ * Changing the provider, endpoint or model also clears the prices: they were the old model's.
+ *
+ * The OpenAI Decisions check has its own key slot, bound to OpenAI, so a non-OpenAI planner and
+ * the Decisions check can both have a key. A key write that is followed by a failed config write
+ * is rolled back, so a refused save never changes which key a running session uses.
  */
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
@@ -28,6 +33,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 
 export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
+/** The OpenAI key used only for OpenAI Decisions checks, bound to `OPENAI_ORIGIN`. */
+export const LIVE_AGENT_DECISIONS_KEY_SECRET = "live-agent-decisions-api-key";
 export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
 export const OPENAI_ORIGIN = "https://api.openai.com";
 
@@ -46,7 +53,7 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
   }
 }
 
-type Stored = Omit<LiveAgentConfig, "hasKey">;
+type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey">;
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -99,7 +106,7 @@ function parseStored(text: string): Stored | null {
   try {
     const parsed = parseConfig({ ...JSON.parse(text), hasKey: false });
     if (parsed === null) return null;
-    const { hasKey: _hasKey, ...rest } = parsed;
+    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...rest } = parsed;
     return rest;
   } catch {
     return null;
@@ -109,15 +116,19 @@ function parseStored(text: string): Stored | null {
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider"] as const;
+/** The prices belong to this provider, endpoint and model; any other one needs its own. */
+const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
 
 /** The config after a patch, or null when the patch cannot apply. Pure. */
 export function applyPatch(current: Stored, patch: LiveAgentConfigPatch): Stored | null {
-  const { apiKey: _apiKey, ...fields } = patch;
+  const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
   const next: Stored = { ...current, ...fields, version: current.version + 1 };
   const withUrl = next.provider === "openai-compatible" ? next : { ...next, baseUrl: "" as const };
   const changed = CONSENT_FIELDS.some((field) => withUrl[field] !== current[field]);
+  const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
   if (patch.apiKey !== undefined && patch.apiKey !== "" && keyOrigin(withUrl) === null) return null;
-  return changed && patch.consent === undefined ? { ...withUrl, consent: null } : withUrl;
+  const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
+  return changed && patch.consent === undefined ? { ...priced, consent: null } : priced;
 }
 
 export class LiveAgentConfigStore extends Context.Service<
@@ -130,6 +141,13 @@ export class LiveAgentConfigStore extends Context.Service<
     ) => Effect.Effect<LiveAgentConfig, LiveAgentConfigError>;
     /** The key bound to this config's provider and origin, or null. Only adapters read it. */
     readonly apiKey: (config: LiveAgentConfig) => Effect.Effect<Redacted.Redacted<string> | null>;
+    /**
+     * The OpenAI key for OpenAI Decisions: its own slot, else the planner's key when the planner
+     * is OpenAI itself. Never another endpoint's key. Only the decision adapter reads it.
+     */
+    readonly decisionsKey: (
+      config: LiveAgentConfig,
+    ) => Effect.Effect<Redacted.Redacted<string> | null>;
   }
 >()("specweave-studio/liveAgent/LiveAgentConfig/LiveAgentConfigStore") {}
 
@@ -153,8 +171,11 @@ const make = Effect.gen(function* () {
     return stored;
   });
 
-  const keyFor = (config: Pick<LiveAgentConfig, "provider" | "baseUrl">) =>
-    secrets.get(LIVE_AGENT_KEY_SECRET).pipe(
+  const keyFor = (
+    config: Pick<LiveAgentConfig, "provider" | "baseUrl">,
+    name: string = LIVE_AGENT_KEY_SECRET,
+  ) =>
+    secrets.get(name).pipe(
       Effect.map((bytes) => {
         if (Option.isNone(bytes)) return null;
         const bound = readBound(bytes.value);
@@ -169,8 +190,22 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
+  const OPENAI_ONLY = { provider: "openai", baseUrl: "" } as const;
+  const decisionsKeyFor = (stored: Pick<LiveAgentConfig, "provider" | "baseUrl">) =>
+    Effect.flatMap(keyFor(OPENAI_ONLY, LIVE_AGENT_DECISIONS_KEY_SECRET), (own) =>
+      own !== null || stored.provider !== "openai" ? Effect.succeed(own) : keyFor(stored),
+    );
+
   const redact = (stored: Stored) =>
-    Effect.map(keyFor(stored), (key): LiveAgentConfig => ({ ...stored, hasKey: key !== null }));
+    Effect.gen(function* () {
+      const key = yield* keyFor(stored);
+      const decisions = yield* keyFor(OPENAI_ONLY, LIVE_AGENT_DECISIONS_KEY_SECRET);
+      return {
+        ...stored,
+        hasKey: key !== null,
+        hasDecisionsKey: decisions !== null,
+      } satisfies LiveAgentConfig;
+    });
 
   const persist = (stored: Stored) =>
     Effect.gen(function* () {
@@ -193,21 +228,42 @@ const make = Effect.gen(function* () {
         const current = yield* load;
         const next = applyPatch(current, patch);
         if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
-        if (patch.apiKey !== undefined) {
-          const write =
-            patch.apiKey === ""
-              ? secrets.remove(LIVE_AGENT_KEY_SECRET)
-              : secrets.set(
-                  LIVE_AGENT_KEY_SECRET,
-                  encode({ provider: next.provider, origin: keyOrigin(next), key: patch.apiKey }),
-                );
-          yield* write.pipe(
-            Effect.mapError((cause) => new LiveAgentConfigError({ reason: "persist", cause })),
-          );
-        }
-        yield* persist(next).pipe(
-          Effect.mapError((cause) => new LiveAgentConfigError({ reason: "persist", cause })),
+        const writes: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
+        if (patch.apiKey !== undefined)
+          writes.push({
+            name: LIVE_AGENT_KEY_SECRET,
+            value:
+              patch.apiKey === ""
+                ? null
+                : encode({ provider: next.provider, origin: keyOrigin(next), key: patch.apiKey }),
+          });
+        if (patch.decisionsApiKey !== undefined)
+          writes.push({
+            name: LIVE_AGENT_DECISIONS_KEY_SECRET,
+            value:
+              patch.decisionsApiKey === ""
+                ? null
+                : encode({ provider: "openai", origin: OPENAI_ORIGIN, key: patch.decisionsApiKey }),
+          });
+        // What each slot held before, so a failed save can put it back.
+        const before: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
+        const restore = Effect.forEach(
+          before,
+          ({ name, value }) =>
+            (value === null ? secrets.remove(name) : secrets.set(name, value)).pipe(Effect.ignore),
+          { discard: true },
         );
+        const failed = (cause: unknown) =>
+          Effect.andThen(restore, new LiveAgentConfigError({ reason: "persist", cause }));
+        for (const write of writes) {
+          const old = yield* secrets.get(write.name).pipe(Effect.option);
+          if (Option.isNone(old)) return yield* failed(undefined);
+          before.push({ name: write.name, value: Option.getOrNull(old.value) });
+          yield* (
+            write.value === null ? secrets.remove(write.name) : secrets.set(write.name, write.value)
+          ).pipe(Effect.catch((cause) => failed(cause)));
+        }
+        yield* persist(next).pipe(Effect.catch((cause) => failed(cause)));
         cached = next;
         return yield* redact(next);
       }),
@@ -218,6 +274,8 @@ const make = Effect.gen(function* () {
     save,
     apiKey: (config) =>
       Effect.map(keyFor(config), (key) => (key === null ? null : Redacted.make(key))),
+    decisionsKey: (config) =>
+      Effect.map(decisionsKeyFor(config), (key) => (key === null ? null : Redacted.make(key))),
   });
 });
 

@@ -71,6 +71,16 @@ export async function* responsesEvents(datas: AsyncIterable<string>): AsyncGener
         yield { type: "end", reason: "refused", code: "provider_bad_output" };
         return;
       case "response.completed": {
+        // Only a whole terminal event ends cleanly: it carries the response and a status that
+        // says completed. Anything less may be a cut answer.
+        const response = event.response as { status?: unknown } | null | undefined;
+        if (
+          response === null ||
+          typeof response !== "object" ||
+          Array.isArray(response) ||
+          response.status !== "completed"
+        )
+          throw new PlannerFailure("provider_bad_output");
         const usage = usageOf(event.response);
         if (usage) yield usage;
         yield { type: "end", reason: "stop" };

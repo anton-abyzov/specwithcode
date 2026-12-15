@@ -2,7 +2,8 @@
  * The quick risk judgment for one click, type or press command (AC-16). Only risk is asked, never
  * intent. The backends are the planner model (strict `{"score": S}`), OpenAI Decisions on this
  * feature's own OpenAI key at its own reviewed price, Jev at the destination the grant was issued
- * for, or off. An answer that is late (2.5 s), malformed or about another command is
+ * for at its published price, or off. Every paid check reserves its worst case against the session
+ * cap first; with no room left, nothing is sent. An answer that is late (2.5 s), malformed or about another command is
  * `score: null`, which grants nothing. There is no fallback between backends.
  */
 import {
@@ -138,25 +139,33 @@ const make = Effect.gen(function* () {
   const send = yield* LiveAgentModels.LiveAgentFetch;
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
+  /**
+   * One paid check: the reservation is taken uninterruptibly and always committed, also when the
+   * 2.5 s bound interrupts the call. No room left under the cap: nothing is sent.
+   */
+  const reserved = <E, R>(
+    session: string,
+    worstUsd: number,
+    call: Effect.Effect<number | null, E, R>,
+    actual: () => number | null,
+  ) =>
+    Effect.acquireUseRelease(
+      spend.reserve(session, worstUsd),
+      (reservation) => (reservation === null ? Effect.succeed(null) : call),
+      (reservation) =>
+        reservation === null
+          ? Effect.void
+          : Effect.suspend(() => spend.commit(reservation, actual())),
+    );
+
   const viaPlanner = (request: LiveAgentDecideRequest, config: LiveAgentConfig) =>
     Effect.gen(function* () {
       const setup = yield* models.planner(config);
       if (!setup.ok) return null;
       const context = riskState(request);
-      const reservation =
-        setup.prices === null
-          ? null
-          : yield* spend.reserve(
-              request.session,
-              LiveAgentSpend.costOf(
-                setup.prices,
-                LiveAgentSpend.textTokens(PLANNER_SYSTEM, context),
-                DECIDE_OUTPUT_TOKENS,
-              ),
-            );
-      if (setup.prices !== null && reservation === null) return null;
+      const prices = setup.prices;
       let usage: { input: number; output: number } | null = null;
-      return yield* Effect.tryPromise(async (signal) => {
+      const ask = Effect.tryPromise(async (signal) => {
         let text = "";
         for await (const event of setup.adapter({
           model: config.model,
@@ -175,40 +184,29 @@ const make = Effect.gen(function* () {
             return event.reason === "stop" || event.reason === "length" ? plannerScore(text) : null;
         }
         return null;
-      }).pipe(
-        Effect.ensuring(
-          Effect.suspend(() =>
-            reservation === null || setup.prices === null
-              ? Effect.void
-              : spend.commit(
-                  reservation,
-                  usage === null
-                    ? null
-                    : LiveAgentSpend.costOf(setup.prices, usage.input, usage.output),
-                ),
-          ),
+      });
+      if (prices === null) return yield* ask;
+      return yield* reserved(
+        request.session,
+        LiveAgentSpend.costOf(
+          prices,
+          LiveAgentSpend.textTokens(PLANNER_SYSTEM, context),
+          DECIDE_OUTPUT_TOKENS,
         ),
+        ask,
+        () => (usage === null ? null : LiveAgentSpend.costOf(prices, usage.input, usage.output)),
       );
     });
 
   const viaDecisions = (request: LiveAgentDecideRequest, config: LiveAgentConfig) =>
     Effect.gen(function* () {
       // Only a key saved for OpenAI itself, never another endpoint's key.
-      const key = yield* store.apiKey({ ...config, provider: "openai", baseUrl: "" });
+      const key = yield* store.decisionsKey(config);
       // Priced at the Decisions model's own reviewed price, never the planner's; none, no call.
       const prices = LiveAgentModels.OPENAI_DECISIONS_PRICES;
       if (key === null || prices === null) return null;
       const input = riskState(request);
-      const reservation = yield* spend.reserve(
-        request.session,
-        LiveAgentSpend.costOf(
-          prices,
-          LiveAgentSpend.textTokens(RISK_QUESTION, input),
-          DECIDE_OUTPUT_TOKENS,
-        ),
-      );
-      if (reservation === null) return null;
-      return yield* Effect.tryPromise(async (signal) => {
+      const ask = Effect.tryPromise(async (signal) => {
         const response = await send(OPENAI_DECISIONS_URL, {
           method: "POST",
           headers: {
@@ -225,9 +223,17 @@ const make = Effect.gen(function* () {
           return null;
         }
         return decisionsScore(await readBoundedJson(response));
-      }).pipe(
-        // The Decisions answer reports no token usage here, so the worst case stays charged.
-        Effect.ensuring(spend.commit(reservation, null)),
+      });
+      // The Decisions answer reports no token usage here, so the worst case stays charged.
+      return yield* reserved(
+        request.session,
+        LiveAgentSpend.costOf(
+          prices,
+          LiveAgentSpend.textTokens(RISK_QUESTION, input),
+          DECIDE_OUTPUT_TOKENS,
+        ),
+        ask,
+        () => null,
       );
     });
 
@@ -235,17 +241,28 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       // Only to the destination named in the consent: a changed provider refuses the call.
       if (jev === null) return null;
-      const result = yield* askDecisionModel(
-        {
-          state: riskState(request),
-          questions: { risk: { type: "noul", instructions: RISK_QUESTION } },
-        },
+      // A paid check with no known price is never sent.
+      const prices = LiveAgentModels.JEV_PRICES;
+      if (prices === null) return null;
+      const state = riskState(request);
+      const ask = askDecisionModel(
+        { state, questions: { risk: { type: "noul", instructions: RISK_QUESTION } } },
         { timeoutMs: LIVE_AGENT_DECIDE_TIMEOUT_MS, send, settings, liveProvider: jev },
+      ).pipe(
+        Effect.map((result) => {
+          const answer = result.answers.risk;
+          return Object.keys(result.answers).length === 1 && answer?.type === "noul"
+            ? score(answer.noul)
+            : null;
+        }),
       );
-      const answer = result.answers.risk;
-      return Object.keys(result.answers).length === 1 && answer?.type === "noul"
-        ? score(answer.noul)
-        : null;
+      // Jev reports no usage here, so the worst case stays charged.
+      return yield* reserved(
+        request.session,
+        LiveAgentSpend.costOf(prices, LiveAgentSpend.textTokens(state, RISK_QUESTION), 0),
+        ask,
+        () => null,
+      );
     });
 
   // Late, failed or malformed: no judgment.

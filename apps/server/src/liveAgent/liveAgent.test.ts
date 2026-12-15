@@ -9,6 +9,7 @@ import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObserva
 import {
   LIVE_AGENT_ROUTES,
   parseStreamChunk,
+  parseTurnRequest,
   type LiveAgentStreamChunk,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { mergeRisk } from "@specweave-studio/shared/liveAgent/safetyRules";
@@ -16,8 +17,11 @@ import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as References from "effect/References";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -35,7 +39,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
 import { CodexPlanClient, type CodexOpen } from "./adapters/codexPlan.ts";
 import { openaiResponses } from "./adapters/openaiResponses.ts";
-import { chatEvents } from "./adapters/openaiCompatible.ts";
+import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
 import { sseData, type PlannerEvent } from "./adapters/stream.ts";
 import { LiveAgentAsk, makeAsk, type AskPort } from "./LiveAgentAsk.ts";
 import * as LiveAgentConfig from "./LiveAgentConfig.ts";
@@ -53,6 +57,8 @@ const utf8 = new TextEncoder();
 interface Upstream {
   readonly url: string;
   readonly body: string;
+  /** The Authorization header the call carried. */
+  readonly auth: string;
   readonly signal: AbortSignal;
   readonly push: (text: string) => void;
   readonly close: () => void;
@@ -69,6 +75,7 @@ function fakeProvider() {
     const call: Upstream = {
       url: String(input),
       body: String(init?.body),
+      auth: new Headers(init?.headers).get("authorization") ?? "",
       signal: init!.signal!,
       push: (text) => controller.enqueue(utf8.encode(text)),
       close: () => controller.close(),
@@ -102,7 +109,7 @@ const delta = (text: string) =>
 const completed = (input: number, output: number) =>
   `data: ${JSON.stringify({
     type: "response.completed",
-    response: { usage: { input_tokens: input, output_tokens: output } },
+    response: { status: "completed", usage: { input_tokens: input, output_tokens: output } },
   })}\n\n`;
 
 // The routes on a real loopback socket -------------------------------------------------------
@@ -120,12 +127,14 @@ function harness(
   const rules = options.rules ?? { state: { status: "none" } as TeamRulesState };
   const logs: string[] = [];
   const sends: string[] = [];
+  const texts: string[] = [];
   const port: AskPort = {
     find: Effect.succeed({ projectId: "p" as never, threadId: "t" as never }),
     exists: (_target, key) => Effect.succeed(sends.includes(key)),
-    send: (_target, key) =>
+    send: (_target, key, text) =>
       Effect.sync(() => {
         sends.push(key);
+        texts.push(text);
         return true;
       }),
     observe: (_target, key) =>
@@ -161,7 +170,7 @@ function harness(
     );
   });
   const socket = HttpRouter.serve(routeLayer, { disableListenLog: true, disableLogger: true }).pipe(
-    Layer.provide(services),
+    Layer.provideMerge(services),
     Layer.provideMerge(
       ServerSettings.layerTest({ decisionModel: options.decisionModel ?? { provider: "off" } }),
     ),
@@ -226,7 +235,7 @@ function harness(
       );
     return { call, json, main, readOnly: "Bearer " + readOnly.token };
   });
-  return { provider, socket, client, logs, sends, rules };
+  return { provider, socket, client, logs, sends, texts, rules };
 }
 
 const READY = {
@@ -859,24 +868,23 @@ it.effect("sends a Jev risk question only to the destination the grant was issue
   }).pipe(Effect.provide(h.socket));
 });
 
-it.effect("revokes a grant when Jev is turned on after it was issued without Jev", () => {
+it.effect("never issues a grant with Jev chosen but off, and asks consent once it is on", () => {
   const h = harness();
   return Effect.gen(function* () {
     const { json } = yield* h.client;
     yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...JEV_READY, consent: READY.consent });
-    const granted = yield* json("POST", LIVE_AGENT_ROUTES.session, {
-      action: "start",
-      mode: "act",
-    });
-    expect(granted.body).toMatchObject({ recipients: ["OpenAI"] });
-    const session = granted.body.session as string;
+    // Jev off: a session would run without the chosen check, so none starts (review 2 M-05).
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" })).body,
+    ).toEqual({ error: "not_configured" });
     const settings = yield* ServerSettings.ServerSettingsService;
     yield* settings.updateSettings({
       decisionModel: { provider: "typesafe", apiKey: "jev-test-key" },
     });
-    expect((yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session))).body).toEqual({
-      error: "grant_revoked",
-    });
+    // Jev on: TypeSafe now receives each check, which the saved consent does not name.
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" })).body,
+    ).toEqual({ error: "consent_required" });
     expect(h.provider.calls).toHaveLength(0);
   }).pipe(Effect.provide(h.socket));
 });
@@ -1004,4 +1012,568 @@ it.effect("keeps a whole risk score that ended at the output cap", () => {
     });
     expect(LiveAgentDecider.DECIDE_OUTPUT_TOKENS).toBeGreaterThanOrEqual(256);
   }).pipe(Effect.provide(h.socket));
+});
+
+// Review round two -------------------------------------------------------------------------
+
+const startGrant = (
+  json: (
+    method: string,
+    path: string,
+    body?: unknown,
+  ) => Effect.Effect<{ status: number; body: Record<string, unknown> }>,
+  mode = "act",
+) =>
+  Effect.map(
+    json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode }),
+    (r) => r.body.session as string,
+  );
+
+it.effect("finding 10: names no session once a config change, a hold or revokeAll ends it", () => {
+  const rules = { state: { status: "none" } as TeamRulesState };
+  const h = harness({ rules });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const first = yield* startGrant(json);
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.session).toBe(first);
+    // A speech setting is a config change: the grant issued before it is over, and status says so.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { speak: false });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: true,
+      session: null,
+    });
+    // A hold: status names no session, and the grant stays over after the hold lifts.
+    const second = yield* startGrant(json);
+    rules.state = { status: "hold", issues: ["broken"] };
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "rules_hold",
+      session: null,
+    });
+    rules.state = { status: "none" };
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(second))).body.error).toBe(
+      "grant_revoked",
+    );
+    // revokeAll reaches grants issued after the service was built.
+    const third = yield* startGrant(json);
+    const models = yield* LiveAgentModels.LiveAgentModels;
+    yield* models.revokeAll;
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(third))).body.error).toBe(
+      "grant_revoked",
+    );
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("finding 11: charges each Jev check to the session cap and sends none past it", () => {
+  const h = harness({ decisionModel: { provider: "openrouter", apiKey: "jev-test-key" } });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, JEV_READY);
+    const session = yield* startGrant(json);
+    h.provider.onCall((upstream) => upstream.close());
+    yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
+    expect(h.provider.calls).toHaveLength(1);
+    const status = (yield* json("GET", LIVE_AGENT_ROUTES.status)).body;
+    const spent = status.spentUsd as number;
+    expect(spent).toBeGreaterThan(0);
+    // Use up the rest of the cap: the next Jev check is never sent.
+    const spend = yield* LiveAgentSpend.LiveAgentSpend;
+    expect(yield* spend.reserve(session, (status.capUsd as number) - spent - 1e-12)).not.toBeNull();
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session))).body).toEqual({
+      command: "press #3",
+      score: null,
+    });
+    expect(h.provider.calls).toHaveLength(1);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("finding 12: a call billed above its reservation ends the session's spending", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const spend = yield* LiveAgentSpend.LiveAgentSpend;
+    yield* spend.open("over-test", 1);
+    const first = yield* spend.reserve("over-test", 0.1);
+    expect(first).not.toBeNull();
+    // The provider billed five times the worst case: the real amount is recorded ...
+    yield* spend.commit(first!, 0.5);
+    expect(yield* spend.spent("over-test")).toBeCloseTo(0.5);
+    // ... and no further call is reserved, though the cap has room left on paper.
+    expect(yield* spend.reserve("over-test", 0.01)).toBeNull();
+    yield* spend.close("over-test");
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect(
+  "finding 12: a new model needs its own prices, and a priced server on this Mac bills",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { call, json, main } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const changed = yield* json("PUT", LIVE_AGENT_ROUTES.config, { model: "gpt-dearer" });
+      expect(changed.body).toMatchObject({ prices: null, consent: null });
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: READY.consent });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
+      // A loopback proxy with prices entered is charged at them, never at zero.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        provider: "openai-compatible",
+        baseUrl: "http://127.0.0.1:11434/v1",
+      });
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        consent: { recipients: ["Local server"], version: 1 },
+      });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 10, outputPerM: 10 } });
+      const session = yield* startGrant(json, "guide");
+      const chunk = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+      h.provider.onCall((upstream) => {
+        upstream.push(
+          chunk({ choices: [{ delta: { content: "done\n" }, finish_reason: "stop" }] }),
+        );
+        upstream.push(chunk({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 0 } }));
+        upstream.push("data: [DONE]\n\n");
+        upstream.close();
+      });
+      yield* Effect.promise(async () => {
+        const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main);
+        await r.text();
+      });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBeCloseTo(0.01);
+      // 0 and 0 is the explicit choice of a free server.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 0, outputPerM: 0 } });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.ready).toBe(true);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+/** A stub app-server that holds the reply to one method until the test releases it. */
+function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
+  const seen: Rpc[] = [];
+  let emit: (message: unknown) => void = () => undefined;
+  let heldId: number | null = null;
+  let arrived!: () => void;
+  const reached = new Promise<void>((resolve) => (arrived = resolve));
+  const open: CodexOpen = ({ line }) => {
+    emit = (message) => line(JSON.stringify(message));
+    return {
+      close: () => undefined,
+      write: (text) => {
+        const rpc = JSON.parse(text) as Rpc;
+        seen.push(rpc);
+        if (rpc.id === undefined) return;
+        if (rpc.method === hold) {
+          heldId = rpc.id;
+          arrived();
+          return;
+        }
+        const results: Record<string, unknown> = {
+          initialize: {},
+          "config/read": { config: {} },
+          "account/read": { account: { type: "chatgpt" } },
+          "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
+          "thread/start": { model: "gpt-plan", modelProvider: "openai", thread: { id: "th-1" } },
+        };
+        emit({ id: rpc.id, result: results[rpc.method!] ?? {} });
+      },
+    };
+  };
+  const release = () =>
+    emit({
+      id: heldId,
+      result:
+        hold === "thread/start"
+          ? { model: "gpt-plan", modelProvider: "openai", thread: { id: "th-late" } }
+          : { turn: { id: "tu-late", status: "inProgress", items: [] } },
+    });
+  return { open, seen, reached, release };
+}
+
+it("finding 13: a cancel during thread start sends no screen and lets the late thread go", async () => {
+  const stub = holdingAppServer("thread/start");
+  const controller = new AbortController();
+  const run = collect(
+    new CodexPlanClient(stub.open, "/Users/example/plan").run({
+      ...planCall(),
+      signal: controller.signal,
+    }),
+  );
+  await stub.reached;
+  controller.abort();
+  expect(await run).toEqual([]);
+  stub.release();
+  expect(stub.seen.some((rpc) => rpc.method === "turn/start")).toBe(false);
+  expect(stub.seen.some((rpc) => rpc.method === "turn/interrupt")).toBe(false);
+  expect(
+    stub.seen.filter((rpc) => rpc.method === "thread/unsubscribe").map((rpc) => rpc.params),
+  ).toEqual([{ threadId: "th-late" }]);
+});
+
+it("finding 13: a cancel during turn start interrupts the late turn exactly once", async () => {
+  const stub = holdingAppServer("turn/start");
+  const controller = new AbortController();
+  const run = collect(
+    new CodexPlanClient(stub.open, "/Users/example/plan").run({
+      ...planCall(),
+      signal: controller.signal,
+    }),
+  );
+  await stub.reached;
+  controller.abort();
+  expect(await run).toEqual([]);
+  stub.release();
+  expect(
+    stub.seen.filter((rpc) => rpc.method === "turn/interrupt").map((rpc) => rpc.params),
+  ).toEqual([{ threadId: "th-1", turnId: "tu-late" }]);
+});
+
+const agentItem = (
+  method: "item/started" | "item/completed",
+  turn: string,
+  thread: string,
+  phase: string | null,
+) => ({
+  method,
+  params: {
+    threadId: thread,
+    turnId: turn,
+    item: { type: "agentMessage", id: "m1", phase, text: "" },
+  },
+});
+const agentDelta = (turn: string, thread: string, text: string) => ({
+  method: "item/agentMessage/delta",
+  params: { threadId: thread, turnId: turn, itemId: "m1", delta: text },
+});
+const turnDone = (turn: string, thread: string) => ({
+  method: "turn/completed",
+  params: { threadId: thread, turn: { id: turn, status: "completed" } },
+});
+
+it("finding 14: streams a plan message only once it is classified as the answer", async () => {
+  const run = (start: string | null, end: string | null) => {
+    const stub = stubAppServer((turn, thread) => [
+      agentItem("item/started", turn, thread, start),
+      agentDelta(turn, thread, "click 1 1\n"),
+      agentItem("item/completed", turn, thread, end),
+      turnDone(turn, thread),
+    ]);
+    return collect(new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()));
+  };
+  // Unknown at the start, commentary at the end: nothing reaches the desktop.
+  expect(await run(null, "commentary")).toEqual([
+    { type: "headers" },
+    { type: "end", reason: "stop" },
+  ]);
+  // An answer that is later called commentary refuses the turn.
+  expect((await run("final_answer", "commentary")).at(-1)).toEqual({
+    type: "end",
+    reason: "refused",
+    code: "provider_bad_output",
+  });
+  // A message that never names a phase is not known to be the answer: it never becomes input.
+  expect(await run(null, null)).toEqual([
+    { type: "headers" },
+    { type: "end", reason: "refused", code: "provider_bad_output" },
+  ]);
+  expect(await run(null, "final_answer")).toEqual([
+    { type: "headers" },
+    { type: "text", text: "click 1 1\n" },
+    { type: "end", reason: "stop" },
+  ]);
+});
+
+it("finding 15: a malformed or cut terminal event never ends a stream cleanly", async () => {
+  const responses = (text: string) =>
+    collect(
+      openaiResponses(
+        Redacted.make("sk-test"),
+        async () => new Response(bodyOf(utf8.encode(text))),
+      )(planCall()),
+    );
+  // A bare completed event, with no response object.
+  expect(
+    (
+      await responses(
+        delta("click 3 4") + `data: ${JSON.stringify({ type: "response.completed" })}\n\n`,
+      )
+    ).at(-1),
+  ).toEqual({ type: "end", reason: "error", code: "provider_bad_output" });
+  // A completed event whose response says nothing about its status.
+  for (const response of [{}, { usage: { input_tokens: 1, output_tokens: 1 } }])
+    expect(
+      (
+        await responses(
+          delta("click 3 4") +
+            `data: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+        )
+      ).at(-1),
+    ).toEqual({ type: "end", reason: "error", code: "provider_bad_output" });
+  // A whole completed event that the connection cut before its blank line.
+  expect((await responses(delta("click 3 4") + completed(1, 1).trimEnd())).at(-1)).toEqual({
+    type: "end",
+    reason: "error",
+    code: "provider_unavailable",
+  });
+  const chunk = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+  const compatible = (text: string) =>
+    collect(
+      openaiCompatible(
+        "http://127.0.0.1:1/v1",
+        null,
+        async () => new Response(bodyOf(utf8.encode(text))),
+      )(planCall()),
+    );
+  // A length finish that a later stop would turn into a clean end.
+  expect(
+    (
+      await compatible(
+        chunk({ choices: [{ delta: { content: "click 3 4" }, finish_reason: "length" }] }) +
+          chunk({ choices: [{ delta: {}, finish_reason: "stop" }] }),
+      )
+    ).at(-1),
+  ).toEqual({ type: "end", reason: "error", code: "provider_bad_output" });
+  // Text after the finish reason.
+  expect(
+    (
+      await compatible(
+        chunk({ choices: [{ delta: { content: "done\n" }, finish_reason: "stop" }] }) +
+          chunk({ choices: [{ delta: { content: "click 1 1\n" }, finish_reason: null }] }) +
+          "data: [DONE]\n\n",
+      )
+    ).at(-1),
+  ).toEqual({ type: "end", reason: "error", code: "provider_bad_output" });
+  // Usage after the finish is still fine.
+  expect(
+    await compatible(
+      chunk({ choices: [{ delta: { content: "done\n" }, finish_reason: "stop" }] }) +
+        chunk({
+          choices: [{ delta: {}, finish_reason: "stop" }],
+          usage: { prompt_tokens: 1, completion_tokens: 1 },
+        }) +
+        "data: [DONE]\n\n",
+    ),
+  ).toEqual([
+    { type: "headers" },
+    { type: "text", text: "done\n" },
+    { type: "usage", inputTokens: 1, outputTokens: 1 },
+    { type: "end", reason: "stop" },
+  ]);
+});
+
+it("finding 29: reads a multiline CRLF event the same at every split point", async () => {
+  const event = 'data: {"a":\r\ndata: 1}\r\n\r\n';
+  for (let at = 1; at < event.length; at++) {
+    const out: string[] = [];
+    for await (const data of sseData(
+      bodyOf(utf8.encode(event.slice(0, at)), utf8.encode(event.slice(at))),
+    ))
+      out.push(data);
+    expect(out, `split at ${at}`).toEqual(['{"a":\n1}']);
+  }
+});
+
+it.effect("finding 20: saves exactly the reviewed hand-off text, with nothing appended", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    const text = "Compare my last three invoices. Do not email anyone.";
+    yield* json("POST", LIVE_AGENT_ROUTES.handoff, { session, requestId: "req-00000009", text });
+    expect(h.texts).toEqual([text]);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("finding 23: OpenAI Decisions has its own OpenAI key beside another planner", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      enabled: true,
+      provider: "openai-compatible",
+      baseUrl: "https://router.example/v1",
+      model: "vision-test",
+      apiKey: "sk-router-key",
+      prices: { inputPerM: 1, outputPerM: 1 },
+      decider: "openai-decisions",
+      consent: { recipients: ["router.example", "OpenAI"], version: 1 },
+    });
+    // No OpenAI key: the check is shown as unavailable, never silently skipped.
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "no_decision_key",
+    });
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" })).body,
+    ).toEqual({ error: "not_configured" });
+    const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      decisionsApiKey: `sk-${CANARY}-decisions`,
+    });
+    expect(saved.body).toMatchObject({ hasKey: true, hasDecisionsKey: true });
+    expect(JSON.stringify(saved.body)).not.toContain(CANARY);
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.ready).toBe(true);
+    const session = yield* startGrant(json);
+    h.provider.onCall((upstream) => upstream.close());
+    yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
+    expect(h.provider.calls.map((c) => [c.url, c.auth])).toEqual([
+      [LiveAgentDecider.OPENAI_DECISIONS_URL, `Bearer sk-${CANARY}-decisions`],
+    ]);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("finding 31: a failed settings write rolls the key back and ends the grant", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const file = path.join(stateDir, LiveAgentConfig.LIVE_AGENT_CONFIG_FILE);
+    // A directory where the file goes: the rename fails after the key was written.
+    yield* fs.remove(file);
+    yield* fs.makeDirectory(path.join(file, "blocked"), { recursive: true });
+    const failed = yield* json("PUT", LIVE_AGENT_ROUTES.config, { apiKey: "sk-replacement-key" });
+    expect(failed.status).toBe(400);
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const stored = yield* secrets.get(LiveAgentConfig.LIVE_AGENT_KEY_SECRET);
+    const text = new TextDecoder().decode(Option.getOrThrow(stored));
+    expect(text).toContain(`sk-${CANARY}-key`);
+    expect(text).not.toContain("sk-replacement-key");
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).body.error).toBe(
+      "grant_revoked",
+    );
+  }).pipe(Effect.provide(h.socket));
+});
+
+// Second outside review ----------------------------------------------------------------------
+
+it.effect("review 2 H-04: a paid server elsewhere with prices of 0 and 0 is refused", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...READY,
+      prices: { inputPerM: 0, outputPerM: 0 },
+    });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "no_price",
+    });
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "guide" })).body,
+    ).toEqual({ error: "not_configured" });
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      provider: "openai-compatible",
+      baseUrl: "https://router.example/v1",
+      apiKey: "sk-router-key",
+      prices: { inputPerM: 0, outputPerM: 0 },
+      consent: { recipients: ["router.example"], version: 1 },
+    });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
+    // One paid side is enough for the meter to count.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 0.5, outputPerM: 0 } });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.ready).toBe(true);
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("review 2 M-05: Jev as the check must be set up as the check will use it", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    // Jev is off: the check would never run, so nothing starts.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...JEV_READY, consent: READY.consent });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
+      ready: false,
+      reason: "no_decision_key",
+    });
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" })).body,
+    ).toEqual({ error: "not_configured" });
+    // A model other than the reviewed default is refused by the check, so it is not ready either.
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({
+      decisionModel: { provider: "openrouter", apiKey: "jev-test-key", model: "other/model" },
+    });
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: JEV_READY.consent });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_decision_key");
+    yield* settings.updateSettings({ decisionModel: { model: "" } });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.ready).toBe(true);
+    const session = yield* startGrant(json);
+    // The key goes away mid-session: the grant ends, never a silent run without its check.
+    yield* settings.updateSettings({ decisionModel: { apiKey: "" } });
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session))).body).toEqual({
+      error: "grant_revoked",
+    });
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("review 2 M-01: a turn stream nobody reads gives back its slot and its money", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    const models = yield* LiveAgentModels.LiveAgentModels;
+    const request = parseTurnRequest(turnBody(session))!;
+    expect((yield* models.turn(request)).ok).toBe(true);
+    expect((yield* models.turn(request)).ok).toBe(true);
+    expect(yield* models.turn(request)).toEqual({ ok: false, error: "busy" });
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBeGreaterThan(0);
+    yield* TestClock.adjust(LiveAgentModels.TURN_START_MS + 1);
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBe(0);
+    const late = yield* models.turn(request);
+    expect(late.ok).toBe(true);
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it("review 2 M-02: text the stream cannot carry ends the turn exactly once", async () => {
+  async function* events(): AsyncGenerator<PlannerEvent> {
+    yield { type: "headers" };
+    yield { type: "text", text: 'say "hi"\n' };
+    yield { type: "text", text: 'type "\u{1F468}‍\u{1F469}"\n' };
+    yield { type: "text", text: "click 1 1\n" };
+    yield { type: "end", reason: "stop" };
+  }
+  const controller = new AbortController();
+  const out: LiveAgentStreamChunk[] = [];
+  for await (const chunk of LiveAgentModels.turnChunks(events(), controller, null, () => {}))
+    out.push(chunk);
+  expect(out.filter((chunk) => chunk.t === "end")).toEqual([
+    { t: "end", reason: "error", code: "provider_bad_output" },
+  ]);
+  expect(out.at(-1)).toEqual({ t: "end", reason: "error", code: "provider_bad_output" });
+  expect(out.some((chunk) => chunk.t === "text" && chunk.v.includes("click"))).toBe(false);
+  expect(controller.signal.aborted).toBe(true);
+});
+
+it("review 2 H-06: a stalled model check ends on cancel and starts no thread", async () => {
+  const stub = holdingAppServer("model/list");
+  const controller = new AbortController();
+  const run = collect(
+    new CodexPlanClient(stub.open, "/Users/example/plan").run({
+      ...planCall(),
+      signal: controller.signal,
+    }),
+  );
+  await stub.reached;
+  controller.abort();
+  expect(await run).toEqual([]);
+  expect(stub.seen.some((rpc) => rpc.method === "thread/start")).toBe(false);
+});
+
+it("review 2 H-06: a plan turn the reader leaves early is interrupted on the app-server", async () => {
+  // The turn starts and never completes.
+  const stub = stubAppServer(() => []);
+  const run = new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall());
+  expect((await run.next()).value).toEqual({ type: "headers" });
+  await run.return(undefined);
+  expect(
+    stub.seen.filter((rpc) => rpc.method === "turn/interrupt").map((rpc) => rpc.params),
+  ).toEqual([{ threadId: "th-1", turnId: "tu-1" }]);
 });

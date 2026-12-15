@@ -6,9 +6,15 @@
  * runs on its own read-only ephemeral thread. Only the transport is kept warm.
  *
  * Deltas are forwarded only when they carry this turn's thread and turn ids and belong to an
- * answer item, never commentary. Any other item (a command, a file change, a tool call) or any
+ * answer item, never commentary. An item streams live only when it starts as `final_answer`; an
+ * item whose phase is unknown is held, within the output bound, until it completes, and forwarded
+ * only when it completes as an answer. Phases that disagree refuse the turn. Any other item (a command, a file change, a tool call) or any
  * request from the server (an approval) refuses the turn and interrupts it. The screenshot goes in
  * as a data URL, so nothing is written to disk. Plan limits apply; there is no spend meter.
+ *
+ * A cancel or the deadline rejects every pending request at once and is checked after each await,
+ * before anything is sent: a turn cancelled while its thread starts never sends the screen, and a
+ * thread that starts late is unsubscribed. A turn already started is interrupted exactly once.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeReadline from "node:readline";
@@ -53,6 +59,8 @@ const ANSWER_ITEMS = new Set(["userMessage", "agentMessage", "reasoning"]);
 /** Characters per token used to bound the plan's output, which the app-server cannot cap. */
 const CHARS_PER_TOKEN = 4;
 const HANDSHAKE_MS = 15_000;
+/** How long a reply to a cancelled request is still waited for, to clean up after it. */
+const LATE_REPLY_MS = PLANNER_DEADLINE_MS;
 
 export const codexArgs = (): string[] => [
   "app-server",
@@ -140,16 +148,44 @@ export class CodexPlanClient {
     this.transport?.close();
   }
 
-  private request(method: string, params: unknown): Promise<Rec> {
+  /**
+   * One request. With a signal, a cancel rejects at once; a reply that still comes goes to `late`
+   * (to clean up what the request started), and the entry is dropped after `LATE_REPLY_MS`.
+   */
+  private request(
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+    late?: (result: Rec) => void,
+  ): Promise<Rec> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const transport = this.transport;
       if (transport === null) return reject(new CodexRefused("provider_unavailable"));
-      this.pending.set(id, (message) =>
-        message.error !== undefined || rec(message.result) === null
-          ? reject(new CodexRefused("provider_unavailable"))
-          : resolve(rec(message.result)!),
-      );
+      if (signal?.aborted) return reject(new CodexRefused("provider_unavailable"));
+      const onAbort = () => {
+        reject(new CodexRefused("provider_unavailable"));
+        let replied = false;
+        AbortSignal.timeout(LATE_REPLY_MS).addEventListener(
+          "abort",
+          () => {
+            if (!replied) this.pending.delete(id);
+          },
+          { once: true },
+        );
+        this.pending.set(id, (message) => {
+          replied = true;
+          const result = rec(message.result);
+          if (message.error === undefined && result !== null) late?.(result);
+        });
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.pending.set(id, (message) => {
+        signal?.removeEventListener("abort", onAbort);
+        if (message.error !== undefined || rec(message.result) === null)
+          reject(new CodexRefused("provider_unavailable"));
+        else resolve(rec(message.result)!);
+      });
       transport.write(JSON.stringify({ jsonrpc: "2.0", method, id, params }) + "\n");
     });
   }
@@ -229,14 +265,15 @@ export class CodexPlanClient {
     return withTimeout(steps, HANDSHAKE_MS);
   }
 
-  private async modelReady(model: string): Promise<void> {
+  private async modelReady(model: string, signal: AbortSignal): Promise<void> {
     if (this.models.has(model)) return;
     let cursor: string | undefined;
     for (let page = 0; page < 10; page++) {
-      const list = await this.request("model/list", {
-        limit: 100,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
+      const list = await this.request(
+        "model/list",
+        { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+        signal,
+      );
       if (!Array.isArray(list.data)) throw new CodexRefused("provider_unavailable");
       const found = (list.data as unknown[]).some((entry) => {
         const item = rec(entry);
@@ -268,9 +305,14 @@ export class CodexPlanClient {
     };
     let threadId: string | null = null;
     let turnId: string | null = null;
+    let interrupted = false;
+    /** The app-server said this turn is over; anything else still running is interrupted. */
+    let completed = false;
+    // At most once per turn, and only once the turn has an id.
     const interrupt = () => {
-      if (threadId !== null && turnId !== null)
-        this.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+      if (interrupted || threadId === null || turnId === null) return;
+      interrupted = true;
+      this.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
     };
     const onAbort = () => {
       interrupt();
@@ -288,19 +330,35 @@ export class CodexPlanClient {
           if (this.ready === ready) this.close();
         });
       }
-      await this.ready;
-      await this.modelReady(call.model);
-      if (signal.aborted) return;
-      const started = await this.request("thread/start", {
-        model: call.model,
-        modelProvider: "openai",
-        cwd: this.cwd,
-        sandbox: "read-only",
-        approvalPolicy: "untrusted",
-        ephemeral: true,
-        baseInstructions: call.system,
-        config: { mcp_servers: this.servers, "shell_environment_policy.inherit": "none" },
-      });
+      await untilAborted(this.ready, signal);
+      if (signal.aborted) throw new CodexRefused("provider_unavailable");
+      await this.modelReady(call.model, signal);
+      if (signal.aborted) throw new CodexRefused("provider_unavailable");
+      // A thread that starts after a cancel is let go at once; it never gets the screen.
+      const unsubscribeLate = (result: Rec) => {
+        const late = rec(result.thread)?.id;
+        if (typeof late === "string" && this.transport !== null)
+          this.request("thread/unsubscribe", { threadId: late }).catch(() => undefined);
+      };
+      const started = await this.request(
+        "thread/start",
+        {
+          model: call.model,
+          modelProvider: "openai",
+          cwd: this.cwd,
+          sandbox: "read-only",
+          approvalPolicy: "untrusted",
+          ephemeral: true,
+          baseInstructions: call.system,
+          config: { mcp_servers: this.servers, "shell_environment_policy.inherit": "none" },
+        },
+        signal,
+        unsubscribeLate,
+      );
+      if (signal.aborted) {
+        unsubscribeLate(started);
+        throw new CodexRefused("provider_unavailable");
+      }
       const thread = rec(started.thread)?.id;
       if (
         typeof thread !== "string" ||
@@ -310,10 +368,17 @@ export class CodexPlanClient {
       )
         throw new CodexRefused("provider_unavailable");
       threadId = thread;
-      const items = new Map<string, boolean>();
+      /**
+       * Each agent message by id: `live` streams (it started as the final answer), `held` waits
+       * for its completion (phase unknown or partial), `dropped` is commentary.
+       */
+      const items = new Map<string, { kind: "live" | "held" | "dropped"; phase: unknown }>();
+      const held = new Map<string, string[]>();
       const early = new Map<string, string[]>();
       const limit = call.maxOutputTokens * CHARS_PER_TOKEN;
       let written = 0;
+      /** Characters waiting in `held` and `early`, bounded like the output. */
+      let buffered = 0;
       let usage: PlannerEvent | null = null;
       // Notifications that arrive before turn/start answers are replayed once its id is known.
       let beforeTurn: [string, Rec][] | null = [];
@@ -331,6 +396,21 @@ export class CodexPlanClient {
         interrupt();
         push({ type: "end", reason: "refused", code: "provider_bad_output" });
       };
+      const hold = (store: Map<string, string[]>, id: string, text: string) => {
+        buffered += text.length;
+        if (buffered > limit) {
+          interrupt();
+          push({ type: "end", reason: "length" });
+          return;
+        }
+        store.set(id, [...(store.get(id) ?? []), text]);
+      };
+      const take = (store: Map<string, string[]>, id: string) => {
+        const list = store.get(id) ?? [];
+        store.delete(id);
+        for (const text of list) buffered -= text.length;
+        return list;
+      };
       this.sinks.set(thread, {
         push,
         refuse,
@@ -346,26 +426,50 @@ export class CodexPlanClient {
             const item = rec(params.item);
             if (item === null || typeof item.type !== "string" || !ANSWER_ITEMS.has(item.type))
               return refuse();
-            if (
-              item.type === "agentMessage" &&
-              typeof item.id === "string" &&
-              !items.has(item.id)
-            ) {
-              const answer = item.phase !== "commentary";
-              items.set(item.id, answer);
-              const held = early.get(item.id);
-              early.delete(item.id);
-              if (answer && held) for (const text of held) forward(text);
+            if (item.type !== "agentMessage" || typeof item.id !== "string") return;
+            const phase = item.phase ?? null;
+            if (phase !== null && !KNOWN_PHASES.has(phase as string)) return refuse();
+            const known = items.get(item.id);
+            if (method === "item/started") {
+              if (known !== undefined) return;
+              const kind =
+                phase === "final_answer" ? "live" : phase === "commentary" ? "dropped" : "held";
+              items.set(item.id, { kind, phase });
+              const before = take(early, item.id);
+              if (kind === "live") for (const text of before) forward(text);
+              else if (kind === "held") for (const text of before) hold(held, item.id, text);
+              return;
             }
+            // item/completed: the last word on the phase. A known phase that disagrees with the
+            // one it started with refuses; streamed text cannot be taken back.
+            const startPhase = known?.phase ?? null;
+            if (phase !== null && startPhase !== null && phase !== startPhase) {
+              const answerish = (p: unknown) => p === "final_answer" || p === "partial_answer";
+              if (answerish(phase) !== answerish(startPhase)) return refuse();
+            }
+            const text =
+              known === undefined
+                ? take(early, item.id)
+                : known.kind === "held"
+                  ? take(held, item.id)
+                  : [];
+            const kind = known?.kind ?? "held";
+            items.set(item.id, { kind: kind === "held" ? "dropped" : kind, phase });
+            // A held item counts as an answer only when it ends as one. A message that never names
+            // a phase may be commentary: text in it refuses the turn rather than become input.
+            if (kind === "held" && phase === null && startPhase === null && text.length > 0)
+              return refuse();
+            if (kind === "held" && (phase === "final_answer" || phase === "partial_answer"))
+              for (const each of text) forward(each);
             return;
           }
           if (method === "item/agentMessage/delta") {
             if (params.turnId !== turnId || typeof params.itemId !== "string") return;
             if (typeof params.delta !== "string") return refuse();
             const known = items.get(params.itemId);
-            if (known === true) forward(params.delta);
-            else if (known === undefined)
-              early.set(params.itemId, [...(early.get(params.itemId) ?? []), params.delta]);
+            if (known === undefined) hold(early, params.itemId, params.delta);
+            else if (known.kind === "live") forward(params.delta);
+            else if (known.kind === "held") hold(held, params.itemId, params.delta);
             return;
           }
           if (method === "thread/tokenUsage/updated") {
@@ -383,6 +487,12 @@ export class CodexPlanClient {
           if (method === "turn/completed") {
             const turn = rec(params.turn);
             if (turn?.id !== turnId) return;
+            completed = true;
+            // Text still held never completed as an answer: the answer is not whole.
+            if ([...held.values()].some((list) => list.some((text) => text !== ""))) {
+              push({ type: "end", reason: "error", code: "provider_bad_output" });
+              return;
+            }
             if (usage) push(usage);
             push(
               turn?.status === "completed"
@@ -395,25 +505,42 @@ export class CodexPlanClient {
             push({ type: "end", reason: "error", code: "provider_unavailable" });
         },
       });
-      const turn = await this.request("turn/start", {
-        threadId: thread,
-        input: [
-          { type: "text", text: call.context, text_elements: [] },
-          ...(call.jpeg === undefined
-            ? []
-            : [{ type: "image", url: `data:image/jpeg;base64,${call.jpeg}` }]),
-        ],
-      });
+      // The last check before the screen is sent.
+      if (signal.aborted) throw new CodexRefused("provider_unavailable");
+      // A turn whose start answers after a cancel is interrupted as soon as its id is known.
+      const interruptLate = (result: Rec) => {
+        const late = rec(result.turn)?.id;
+        if (typeof late !== "string" || turnId !== null) return;
+        turnId = late;
+        interrupt();
+      };
+      const turn = await this.request(
+        "turn/start",
+        {
+          threadId: thread,
+          input: [
+            { type: "text", text: call.context, text_elements: [] },
+            ...(call.jpeg === undefined
+              ? []
+              : [{ type: "image", url: `data:image/jpeg;base64,${call.jpeg}` }]),
+          ],
+        },
+        signal,
+        interruptLate,
+      );
       const id = rec(turn.turn)?.id;
       if (typeof id !== "string") throw new CodexRefused("provider_unavailable");
       turnId = id;
       // A refusal or cancel that came before the turn had an id interrupts it now.
-      if (finished) interrupt();
+      if (finished || signal.aborted) interrupt();
       const replay = beforeTurn;
       beforeTurn = null;
       const sink = this.sinks.get(thread);
       for (const [method, params] of replay) sink?.notify(method, params);
-      if (signal.aborted) return interrupt();
+      if (signal.aborted) {
+        interrupt();
+        throw new CodexRefused("provider_unavailable");
+      }
       yield { type: "headers" };
       for (;;) {
         while (queue.length > 0) {
@@ -442,6 +569,8 @@ export class CodexPlanClient {
       };
     } finally {
       signal.removeEventListener("abort", onAbort);
+      // A reader that left early (the stream closed, a cap, an error) never leaves the turn running.
+      if (!completed) interrupt();
       if (threadId !== null) {
         this.sinks.delete(threadId);
         if (this.transport !== null)
@@ -449,6 +578,21 @@ export class CodexPlanClient {
       }
     }
   }
+}
+
+const KNOWN_PHASES = new Set(["commentary", "partial_answer", "final_answer"]);
+
+/** The promise, or a rejection as soon as the signal aborts. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new CodexRefused("provider_unavailable"));
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      signal.addEventListener("abort", () => reject(new CodexRefused("provider_unavailable")), {
+        once: true,
+      }),
+    ),
+  ]);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

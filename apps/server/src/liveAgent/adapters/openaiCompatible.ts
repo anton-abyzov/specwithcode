@@ -53,7 +53,11 @@ const finishOf = (value: unknown): Finish | null | "bad" => {
   return "bad";
 };
 
-/** The events of one chat-completions stream, already parsed from SSE. */
+/**
+ * The events of one chat-completions stream, already parsed from SSE. After the finish reason only
+ * usage may follow: more text or a different finish reason is malformed, so a `length` can never
+ * turn into a clean `stop`.
+ */
 export async function* chatEvents(datas: AsyncIterable<string>): AsyncGenerator<PlannerEvent> {
   let finish: Finish | null = null;
   let usage: PlannerEvent | null = null;
@@ -105,11 +109,17 @@ export async function* chatEvents(datas: AsyncIterable<string>): AsyncGenerator<
     }
     if (delta.content !== undefined && delta.content !== null) {
       if (typeof delta.content !== "string") throw new PlannerFailure("provider_bad_output");
-      if (delta.content !== "") yield { type: "text", text: delta.content };
+      if (delta.content !== "") {
+        if (finish !== null) throw new PlannerFailure("provider_bad_output");
+        yield { type: "text", text: delta.content };
+      }
     }
     const reason = finishOf(choice.finish_reason);
     if (reason === "bad") throw new PlannerFailure("provider_bad_output");
-    if (reason !== null) finish = reason;
+    if (reason !== null) {
+      if (finish !== null && finish !== reason) throw new PlannerFailure("provider_bad_output");
+      finish = reason;
+    }
   }
   // Some servers close after the finish reason without `[DONE]`; others close mid-answer.
   yield* end();

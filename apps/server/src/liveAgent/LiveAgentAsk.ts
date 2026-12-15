@@ -1,6 +1,7 @@
 /**
  * Passes a reviewed request to the Persi assistant (AC-15). Only the text the person reviewed and
- * sent with a physical click arrives: no screenshot, history or screen text. It is queued in the
+ * sent with a physical click arrives, exactly as reviewed: no screenshot, history, screen text or
+ * added instruction. The saved message is the person's own words and nothing else. It is queued in the
  * assistant's conversation as the owner's message, never steering work in progress, through the
  * same lookup and answer reading as voice (`voice/live/percyLink.ts`). The ids come from the
  * session and the request id, so a retry never sends it twice, also after a restart.
@@ -8,7 +9,6 @@
  * The answer is plain text for one spoken line; it is never parsed as a command.
  */
 import { CommandId } from "@specweave-studio/contracts";
-import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_MAX_HANDOFF_ANSWER,
   toSayText,
@@ -32,8 +32,6 @@ import {
   type PercyTarget,
 } from "../voice/live/percyLink.ts";
 
-/** Added after the person's words, so the answer fits one spoken line. */
-export const HANDOFF_NOTE = `(Sent from ${LIVE_AGENT_NAME} on this Mac. Answer first in two or three short sentences that work read aloud.)`;
 const IN_CHAT = " The rest is in the chat.";
 
 /** The key both ids derive from. Session and request ids are `[A-Za-z0-9_-]`. */
@@ -97,8 +95,8 @@ export const makeAsk = (port: AskPort) =>
           const target = yield* port.find;
           if (target === null) return "unavailable";
           if (!sent.has(key) && !(yield* port.exists(target, key))) {
-            if (!(yield* port.send(target, key, `${text}\n\n${HANDOFF_NOTE}`)))
-              return "unavailable";
+            // The answer is shortened for speech here (`handoffAnswer`), never by asking for it.
+            if (!(yield* port.send(target, key, text))) return "unavailable";
           }
           sent.add(key);
           yield* Effect.logInfo("live-agent hand-off queued").pipe(

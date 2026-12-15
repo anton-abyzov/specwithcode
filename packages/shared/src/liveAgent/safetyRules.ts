@@ -4,13 +4,15 @@
  *
  * - deny: dangerous shell text (on the whole text typed into the field), any typing or key press
  *   in a terminal, opening a terminal, Persi or a denylisted app, acting in Persi or a denylisted
- *   app, and acting on a secure field. Deny holds with every other setting.
+ *   app, acting on a secure field, and typing anywhere but a text field. Deny holds with every
+ *   other setting.
  * - hold: while the request is still a partial transcript, every `AgentCommand` waits for the
  *   final one. Only ink (and the companion flight before it) runs early.
  * - confirm: the effective gesture sends, deletes, pays or enters a credential; multiline text;
  *   Return, Enter or Space on something that can submit; Delete outside a text field; paste
  *   outside a text field; focusing a control that sends, deletes or pays; an unnamed target in a
- *   messaging or mail app. Only a physical click on the pill approves.
+ *   messaging or mail app; typing while no field is known to have focus. Only a physical click on
+ *   the pill approves, and the pill names the exact step and app (`describeAction`).
  *
  * A decision score can only add a confirmation (`mergeRisk`); it never removes a deny or confirm.
  */
@@ -462,6 +464,13 @@ const isSearchOrAddress = (focused: SafetyFocus | null) =>
 const isSingleLineField = (focused: SafetyFocus | null) =>
   !!focused && focused.isTextField && !/textarea/i.test(focused.role);
 
+/** Roles that take typed text, as the helper lists them; anything else is not a field. */
+const EDITABLE_ROLE = /^(?:AXTextField|AXTextArea|AXComboBox|AXSearchField)$/;
+
+/** Whether an element is a field typing may go into. A button, a link or an unknown role is not. */
+export const isEditableTarget = (element: SafetyTarget | null) =>
+  !!element && EDITABLE_ROLE.test(element.role);
+
 /** An integrated terminal, by role or by name ("Terminal 1, zsh"). */
 const isTerminalFocus = (element: SafetyTarget | null) =>
   !!element && (/terminal/i.test(element.role) || /\bterminal\b/i.test(element.name));
@@ -523,15 +532,21 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
   switch (command.verb) {
     case "type":
     case "typeElement": {
-      if (/[\r\n]/.test(command.text))
+      // Either the field focus is on or the one an earlier line aimed at may get the text.
+      const fields = command.verb === "typeElement" ? [ctx.target] : [ctx.focused, ctx.target];
+      const credential = fields.map(nameOf).find((name) => CREDENTIAL_FIELD.test(lower(name)));
+      if (credential)
         return {
-          reason: "multiline text",
-          text: `Type ${command.text.split(/\r?\n/).length} lines`,
+          reason: "credential field",
+          text: `Type ${characterCount(command.text)} into ${quoteName(credential)}`,
         };
-      const field = command.verb === "typeElement" ? ctx.target : (ctx.focused ?? ctx.target);
-      const name = nameOf(field);
-      if (name && CREDENTIAL_FIELD.test(lower(name)))
-        return { reason: "credential field", text: `Type into ${quoteName(name)}` };
+      if (/[\r\n]/.test(command.text))
+        return { reason: "multiline text", text: describeAction(command, ctx) };
+      if (command.verb === "type" && !ctx.focused && !ctx.target)
+        return {
+          reason: "no text field is known to have focus",
+          text: describeAction(command, ctx),
+        };
       return null;
     }
     case "press":
@@ -540,9 +555,11 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
       // Focus itself changes nothing, but the next Return or Space presses what it focused.
       const target = ctx.target;
       const hit = canSubmit(target) ? category(nameOf(target)) : null;
-      return hit
-        ? { reason: `focuses a ${hit} control`, text: `Focus ${quoteName(nameOf(target))}` }
-        : null;
+      if (hit)
+        return { reason: `focuses a ${hit} control`, text: `Focus ${quoteName(nameOf(target))}` };
+      if (isEditableTarget(target)) return null;
+      // The helper may fall back to clicking a control it cannot focus: judge it as a click.
+      return confirmClass({ verb: "pressElement", n: command.n }, ctx);
     }
     case "click":
     case "pressElement": {
@@ -588,6 +605,14 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
       if (!ctx.focused) return deny("cannot tell whether a terminal has focus");
     }
   }
+  // Typing goes into a field only. Text "typed" at a button presses it (Space) or is lost.
+  if (command.verb === "typeElement" && !isEditableTarget(ctx.target))
+    return deny("types only into a text field");
+  if (command.verb === "type") {
+    if (ctx.focused && !ctx.focused.isTextField) return deny("focus is not on a text field");
+    if (!ctx.focused && ctx.target && !isEditableTarget(ctx.target))
+      return deny("focus is not on a text field");
+  }
   if (command.verb === "type" || command.verb === "typeElement") {
     const shell =
       dangerousShellReason(command.text) ??
@@ -596,13 +621,73 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
   }
   if (ctx.speculative) return { verdict: "hold", reason: "waiting for the end of speech" };
   const confirm = confirmClass(command, ctx);
-  if (confirm) return { verdict: "confirm", reason: confirm.reason, confirmText: confirm.text };
+  if (confirm)
+    return { verdict: "confirm", reason: confirm.reason, confirmText: inApp(confirm.text, ctx) };
   return allow();
+}
+
+const characterCount = (text: string) =>
+  `${[...text].length} character${[...text].length === 1 ? "" : "s"}`;
+
+/** At most `max` characters of typed text on one line, for the pill. */
+function preview(text: string, max: number): string {
+  const flat = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  const chars = [...flat];
+  return chars.length <= max ? flat : `${chars.slice(0, max - 1).join("")}…`;
+}
+
+/** The pill names the app the step happens in, so two apps never show the same prompt. */
+function inApp(text: string, ctx: SafetyContext): string {
+  const app = preview(ctx.app.name, 40);
+  return app ? `${text} in ${app}` : text;
+}
+
+/**
+ * The exact effect in plain words for the confirmation pill: the verb, the target's name and the
+ * text it types, in the app it happens in.
+ */
+export function describeAction(command: AgentCommand, ctx: SafetyContext): string {
+  const target = nameOf(ctx.target);
+  const on = target ? ` ${quoteName(target)}` : "";
+  switch (command.verb) {
+    case "click":
+    case "pressElement":
+      return target ? `Press${on}` : "Click here";
+    case "focusElement":
+      return target ? `Focus${on}` : "Focus this control";
+    case "type":
+    case "typeElement": {
+      const lines = command.text.split(/\r?\n|\r/);
+      const field = nameOf(
+        command.verb === "typeElement" ? ctx.target : (ctx.focused ?? ctx.target),
+      );
+      const into = field ? ` into ${quoteName(field)}` : "";
+      return lines.length > 1
+        ? `Type ${lines.length} lines${into}, starting “${preview(lines[0]!, 60)}”`
+        : `Type “${preview(command.text, 80)}”${into}`;
+    }
+    case "press":
+      return `Press ${command.keys.join("+")}${on ? ` on${on}` : ""}`;
+    case "scroll":
+      return "Scroll here";
+    case "move":
+      return "Move the pointer here";
+    case "open":
+      return `Open ${quoteName(preview(command.name, 60))}`;
+    case "wait":
+      return "Wait";
+  }
+}
+
+/** `describeAction` with the app it happens in: the pill text for a risk-score confirmation. */
+export function actionPrompt(command: AgentCommand, ctx: SafetyContext): string {
+  return inApp(describeAction(command, ctx), ctx);
 }
 
 /**
  * Adds the decision model's judgment. A finite score from 0 to 1 at or above 0.6 turns allow into
  * confirm. Nothing is ever downgraded, and a missing, late or malformed score changes nothing.
+ * `confirmText` is the exact action (`describeAction`); the pill never shows a bare "Confirm".
  */
 export function mergeRisk(
   assessment: Assessment,

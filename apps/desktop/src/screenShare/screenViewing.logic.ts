@@ -63,9 +63,26 @@ export class ScreenViewingRegistry {
     for (const receipt of notes.values()) this.keep(receipt);
   }
 
-  /** True while any window shows another machine's screen. */
+  /** Viewer windows still being made: they count from the moment the open was admitted. */
+  private openings = 0;
+
+  /**
+   * A viewer window is being made: it counts as showing a remote screen before it exists, so
+   * nothing that needs this screen alone can start in between (1884 H-11). Returns the release.
+   */
+  beginOpening(): () => void {
+    this.openings++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.openings--;
+    };
+  }
+
+  /** True while any window shows another machine's screen, or one is still being made. */
   active(): boolean {
-    if (this.windows.size > 0) return true;
+    if (this.openings > 0 || this.windows.size > 0) return true;
     for (const tokens of this.views.values()) if (tokens.size > 0) return true;
     return false;
   }

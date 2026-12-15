@@ -63,7 +63,9 @@ export const finiteCount = (value: unknown): number | null =>
 
 /**
  * The `data` payload of each event, decoded across chunk boundaries (a UTF-8 sequence or a line
- * may be split anywhere). Comments and other fields are skipped. `[DONE]` is passed through.
+ * may be split anywhere, also between the CR and LF of one line break). Comments and other fields
+ * are skipped. `[DONE]` is passed through. An event the connection cut before its blank line is
+ * dropped, as the SSE standard says: it may be missing its end.
  */
 export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -83,6 +85,8 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
       buffer += text;
       let index: number;
       while ((index = buffer.search(/\r\n|\r|\n/)) !== -1) {
+        // A CR at the end of what has arrived may be the first half of a CRLF: wait for more.
+        if (!done && index === buffer.length - 1 && buffer[index] === "\r") break;
         const line = buffer.slice(0, index);
         const width = buffer.startsWith("\r\n", index) ? 2 : 1;
         buffer = buffer.slice(index + width);
@@ -102,10 +106,7 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
         data.push(value);
       }
       if (buffer.length > MAX_EVENT_CHARS) throw new PlannerFailure("provider_bad_output");
-      if (done) {
-        if (data.length > 0) yield data.join("\n");
-        return;
-      }
+      if (done) return;
     }
   } finally {
     await reader.cancel().catch(() => undefined);

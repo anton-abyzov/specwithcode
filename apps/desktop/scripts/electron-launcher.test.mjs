@@ -6,6 +6,7 @@ import { assert, describe, it } from "vite-plus/test";
 
 import {
   makeDevelopmentEnvironmentScript,
+  resolveMacBundleInfoPlistStrings,
   writeDevelopmentLauncherScript,
 } from "./electron-launcher.mjs";
 
@@ -13,6 +14,13 @@ import {
 const hostPlatform = process.platform;
 
 describe("electron development launcher", () => {
+  it("names the microphone and speech recognition in the development app (1884 M-08)", () => {
+    const strings = resolveMacBundleInfoPlistStrings("Persi Dev");
+    // macOS ends a process that asks for either without its usage string.
+    assert.match(strings.NSMicrophoneUsageDescription ?? "", /Persi Hands/);
+    assert.match(strings.NSSpeechRecognitionUsageDescription ?? "", /on this Mac/);
+  });
+
   it("uses captured values only as fallbacks for a live runner environment", () => {
     const environmentScript = makeDevelopmentEnvironmentScript({
       VITE_DEV_SERVER_URL: "http://127.0.0.1:8526",

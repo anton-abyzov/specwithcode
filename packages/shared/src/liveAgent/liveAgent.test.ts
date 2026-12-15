@@ -24,6 +24,7 @@ import {
   encodeHelperMessage,
   encodeRequest,
   inkToWire,
+  isAllowedBaseUrl,
   isCompatibleHello,
   narrowerMode,
   parseConfig,
@@ -58,6 +59,7 @@ import {
   admitsSpeculative,
   assessCommand,
   dangerousShellReason,
+  describeAction,
   isDeniedApp,
   isDeniedAppName,
   isTerminalApp,
@@ -66,7 +68,7 @@ import {
   type Assessment,
   type SafetyContext,
 } from "./safetyRules.ts";
-import { VoiceIntent } from "./voiceIntent.ts";
+import { VoiceIntent, lessonCommand } from "./voiceIntent.ts";
 
 const frame = { width: 1280, height: 800 };
 const show = (result: LineResult) =>
@@ -629,6 +631,13 @@ describe("helper wire", () => {
     expect(permissionsReady("act", { ...perms, accessibility: "granted" })).toBe(true);
     expect(permissionsReady("guide", { ...perms, screen: "relaunch" })).toBe(false);
   });
+
+  it("allows the same modes as the helper for every shared permission report (Guide needs the tap)", () => {
+    expect(fixtures.modeReadiness.rows.length).toBeGreaterThanOrEqual(5);
+    for (const row of fixtures.modeReadiness.rows) {
+      expect(possibleModes(row.permissions as LiveAgentPermissions), row.name).toEqual(row.modes);
+    }
+  });
 });
 
 describe("server routes", () => {
@@ -845,5 +854,187 @@ describe("action clocks", () => {
     expect(summary.failures).toBe(1);
     expect(summary.spans.toGuidance).toEqual({ count: 2, p50: -300, p95: 400 });
     expect(summary.spans.toAction).toEqual({ count: 1, p50: 620, p95: 620 });
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+// Review round 1 (GPT 6.3 Astra): findings in the shared rules
+
+describe("review round 1 fixes in the shared rules", () => {
+  const safari: SafetyContext = {
+    task: "search for flights",
+    app: { name: "Safari", bundleId: "com.apple.Safari" },
+    target: null,
+    focused: null,
+    typedSinceFocus: false,
+    speculative: false,
+  };
+  const mail: SafetyContext = { ...safari, app: { name: "Mail", bundleId: "com.apple.mail" } };
+  const send = { role: "AXButton", name: "Send" };
+  const field = { role: "AXTextField", name: "Subject" };
+  const focusOn = (role: string, name: string, isTextField: boolean) => ({
+    role,
+    name,
+    isTextField,
+    isSecure: false,
+  });
+
+  it("never types at a button, by #N or into a focus that is not a field (finding 1)", () => {
+    const typeAt = (n: number, text = "x"): AgentCommand => ({ verb: "typeElement", n, text });
+    expect(assessCommand(typeAt(1), { ...mail, target: send }).verdict).toBe("deny");
+    expect(assessCommand(typeAt(1), { ...mail, target: null }).verdict).toBe("deny");
+    expect(assessCommand(typeAt(1), { ...mail, target: field }).verdict).toBe("allow");
+    const type: AgentCommand = { verb: "type", text: "x" };
+    expect(
+      assessCommand(type, { ...mail, focused: focusOn("AXButton", "Send", false) }).verdict,
+    ).toBe("deny");
+    // A click on Send, then `type`: the text would land on the button.
+    expect(assessCommand(type, { ...mail, target: send }).verdict).toBe("deny");
+    // Nothing is known about focus: a physical click approves it first.
+    expect(assessCommand(type, mail).verdict).toBe("confirm");
+    expect(
+      assessCommand(type, { ...mail, focused: focusOn("AXTextField", "Subject", true) }).verdict,
+    ).toBe("allow");
+    // `focus #N` on a control the helper may click instead is judged as that click.
+    const focus: AgentCommand = { verb: "focusElement", n: 1 };
+    expect(
+      assessCommand(focus, {
+        ...mail,
+        task: "reply to Anna",
+        target: { role: "AXButton", name: "OK" },
+      }).verdict,
+    ).toBe("confirm");
+    expect(assessCommand(focus, { ...mail, target: field }).verdict).toBe("allow");
+  });
+
+  it("names the app, the target and the exact text on every confirmation (finding 24)", () => {
+    const two: AgentCommand = { verb: "type", text: "Dear Anna,\nsee you" };
+    const subject = focusOn("AXTextArea", "Body", true);
+    const first = assessCommand(two, { ...mail, focused: subject });
+    const other = assessCommand(
+      { verb: "type", text: "Pay Bob\nnow" },
+      { ...mail, focused: subject },
+    );
+    expect(first.verdict).toBe("confirm");
+    expect(first.confirmText).not.toBe(other.confirmText);
+    expect(first.confirmText).toContain("Dear Anna,");
+    expect(first.confirmText).toContain("Body");
+    expect(first.confirmText).toContain("Mail");
+    const click: AgentCommand = { verb: "click", x: 1, y: 1, button: "left", count: 1 };
+    expect(assessCommand(click, { ...mail, target: send }).confirmText).toBe(
+      "Press \u201cSend\u201d in Mail",
+    );
+    // A credential field shows the length, never the text.
+    const card = assessCommand(
+      { verb: "type", text: "4111" },
+      { ...safari, focused: focusOn("AXTextField", "Card number", true) },
+    );
+    expect(card.confirmText).toBe("Type 4 characters into \u201cCard number\u201d in Safari");
+    // The risk score's pill says the action, not a bare "Confirm this step".
+    const press: AgentCommand = { verb: "pressElement", n: 3 };
+    const target = { role: "AXButton", name: "Archive" };
+    expect(
+      mergeRisk(
+        { verdict: "allow", reason: "allowed" },
+        0.9,
+        describeAction(press, { ...mail, target }),
+      ).confirmText,
+    ).toBe("Press \u201cArchive\u201d");
+  });
+
+  it("stops the turn at an over-long line, so a quote's body never runs (finding 16)", () => {
+    const long = `type "${"a".repeat(4_096)}`;
+    const body = `\nclick 3 4\nthe rest"\n`;
+    for (const chunks of [[long + body], [long.slice(0, 2_000), long.slice(2_000) + body]]) {
+      const parser = new LineParser(frame);
+      const out = chunks.flatMap((chunk) => parser.push(chunk));
+      out.push(...parser.end({ clean: true }));
+      expect(out.map((line) => line.kind)).toEqual(["reject"]);
+      expect(out[0]).toMatchObject({ reason: "line too long" });
+      expect(parser.overLimit).toBe(true);
+    }
+  });
+
+  it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {
+    const voice = new VoiceIntent({ isInstant: () => false });
+    voice.onPartial(1, 1, "Set the value to -1", 0);
+    expect(voice.onTick(400).map((action) => action.type)).toEqual(["plan"]);
+    const final = voice.onFinal(1, 2, "Set the value to 1", 500);
+    expect(final.map((action) => action.type)).toEqual(["replace"]);
+    const same = new VoiceIntent({ isInstant: () => false });
+    same.onPartial(1, 1, "Set the value to -1", 0);
+    same.onTick(400);
+    expect(same.onFinal(1, 2, "Set the value to  -1.", 500).map((a) => a.type)).toEqual([
+      "promote",
+    ]);
+    // Case and a trailing question mark are literal text too.
+    for (const [partial, finalText] of [
+      ["type the code ABC123", "type the code abc123"],
+      ["delete the draft", "delete the draft?"],
+      ["type the code abc", "type the code ABC"],
+    ] as const) {
+      const voiced = new VoiceIntent({ isInstant: () => false });
+      voiced.onPartial(1, 1, partial, 0);
+      expect(voiced.onTick(400).map((action) => action.type)).toEqual(["plan"]);
+      expect(voiced.onFinal(1, 2, finalText, 500).map((a) => a.type)).toEqual(["replace"]);
+    }
+  });
+
+  it("knows repeat and back as whole lesson commands, never planned on a partial (finding 22)", () => {
+    expect(lessonCommand("Repeat.")).toBe("repeat");
+    expect(lessonCommand("say that again please")).toBe("repeat");
+    expect(lessonCommand("Go back")).toBe("back");
+    expect(lessonCommand("previous step")).toBe("back");
+    expect(lessonCommand("go back to the inbox")).toBeNull();
+    expect(lessonCommand("repeat the order")).toBeNull();
+    const voice = new VoiceIntent();
+    voice.onPartial(1, 1, "go back a step", 0);
+    expect(voice.onTick(400)).toEqual([]);
+    expect(voice.onFinal(1, 2, "go back a step", 500).map((a) => a.type)).toEqual(["run"]);
+  });
+
+  it("keeps a comma after please out of the instant grammar (finding 30)", () => {
+    const ctx: InstantContext = { pointer: { x: 1, y: 1 }, frame, nowMs: 0 };
+    expect(matchInstant("please, scroll down", ctx)).toBeNull();
+    expect(matchInstant("scroll down, please", ctx)).toBeNull();
+    expect(matchInstant("please scroll down", ctx)).not.toBeNull();
+  });
+});
+
+describe("review round 2 fixes in the shared rules", () => {
+  it("never lets a model endpoint point at a private, link-local or metadata address (M-04)", () => {
+    for (const ok of [
+      "https://api.openai.com/v1",
+      "https://router.example/v1",
+      "https://8.8.8.8/v1",
+      "https://[2606:4700::1111]/v1",
+      "http://127.0.0.1:11434/v1",
+      "http://localhost:11434/v1",
+      "https://localhost:8443/v1",
+      "http://[::1]:11434/v1",
+    ])
+      expect(isAllowedBaseUrl(ok), ok).toBe(true);
+    for (const bad of [
+      "https://169.254.169.254/latest",
+      "https://10.0.0.1/v1",
+      "https://172.16.4.2/v1",
+      "https://192.168.1.10/v1",
+      "https://100.64.0.1/v1",
+      "https://0.0.0.0/v1",
+      "https://127.0.0.2/v1",
+      "https://2852039166/v1",
+      "https://0xa9.0xfe.0xa9.0xfe/v1",
+      "https://[::ffff:169.254.169.254]/v1",
+      "https://[::ffff:10.0.0.1]/v1",
+      "https://[64:ff9b::a9fe:a9fe]/v1",
+      "https://[fd00::1]/v1",
+      "https://[fe80::1]/v1",
+      "https://[::]/v1",
+      "https://metadata.google.internal/v1",
+      "https://box.localhost/v1",
+      "http://10.0.0.1/v1",
+      "http://router.example/v1",
+    ])
+      expect(isAllowedBaseUrl(bad), bad).toBe(false);
   });
 });

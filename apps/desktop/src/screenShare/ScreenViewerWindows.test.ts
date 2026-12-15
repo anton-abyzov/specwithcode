@@ -48,7 +48,12 @@ const fakeWindow = () => {
   return window;
 };
 
-const rig = () => {
+const rig = (
+  opts: {
+    blocked?: () => boolean;
+    create?: () => Promise<void>;
+  } = {},
+) => {
   const registry = new ScreenViewingRegistry();
   const made: Array<{ window: ReturnType<typeof fakeWindow>; title: unknown }> = [];
   const revealed: Array<ReturnType<typeof fakeWindow>> = [];
@@ -60,6 +65,7 @@ const rig = () => {
     placesFile: "/nonexistent/specwithcode-test/screen-viewer-places.json",
     registry,
     create: async (options) => {
+      await opts.create?.();
       const window = fakeWindow();
       made.push({ window, title: options.title });
       return window as never;
@@ -67,6 +73,7 @@ const rig = () => {
     register: () => undefined,
     reveal: (window) => void revealed.push(window as never),
     openExternal: () => undefined,
+    ...(opts.blocked ? { blocked: opts.blocked } : {}),
   });
   return { windows, registry, made, revealed };
 };
@@ -99,5 +106,23 @@ describe("a screen viewer window per machine (1519 AC-01)", () => {
     expect(await r.windows.open("bad id with spaces", "m1")).toBe("invalid");
     expect(await r.windows.open(undefined, "m1")).toBe("invalid");
     expect(r.made).toHaveLength(0);
+  });
+});
+
+describe("a viewer window and Persi Hands never share this screen (1884 H-11)", () => {
+  it("counts a window as viewing while it is made, and never shows it if the agent started", async () => {
+    const making = Promise.withResolvers<void>();
+    let agent = false;
+    const r = rig({ blocked: () => agent, create: () => making.promise });
+    const opening = r.windows.open("env-m1", "m1");
+    // The agent's start check sees the window being made.
+    expect(r.registry.active()).toBe(true);
+    agent = true;
+    making.resolve();
+    expect(await opening).toBe("busy");
+    expect(r.made[0]!.window.isDestroyed()).toBe(true);
+    expect(r.registry.ownerOf("env-m1")).toBeUndefined();
+    expect(r.registry.active()).toBe(false);
+    expect(await r.windows.open("env-m2", "m2")).toBe("busy");
   });
 });

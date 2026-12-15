@@ -78,10 +78,15 @@ enum AgentPolicy {
   }
 }
 
-/// The host app family: this helper, its parent and every process inside the parent's app bundle.
+/// The host app family (this helper, its parent and every process inside the parent's app
+/// bundle) and every running protected app. A protected app that starts or quits changes the
+/// value, so the capture filter is rebuilt before the next frame is used.
 struct AgentExclusions: Equatable {
   let pids: Set<pid_t>
   let hostRoot: String?
+  /// Bundles of running protected apps: any process inside one (a login item, a browser helper)
+  /// is excluded with it, whatever its own bundle id.
+  var deniedRoots: Set<String> = []
 
   static let host: URL? = hostAppURL(executable: executablePath(getppid()))
 
@@ -100,13 +105,27 @@ struct AgentExclusions: Equatable {
   }
 
   static func current() -> AgentExclusions {
-    var pids: Set<pid_t> = [getpid(), getppid()]
-    let root = host?.standardizedFileURL.path
-    for app in NSWorkspace.shared.runningApplications {
-      let path = app.bundleURL?.standardizedFileURL.path ?? app.executableURL?.standardizedFileURL.path
-      if inside(path, root) || AgentPolicy.isPersi(app.bundleIdentifier ?? "") { pids.insert(app.processIdentifier) }
+    let apps = NSWorkspace.shared.runningApplications.map { app in
+      (pid: app.processIdentifier, bundle: app.bundleIdentifier ?? "",
+       path: app.bundleURL?.standardizedFileURL.path ?? app.executableURL?.standardizedFileURL.path)
     }
-    return AgentExclusions(pids: pids, hostRoot: root)
+    return make(apps: apps, own: [getpid(), getppid()], root: host?.standardizedFileURL.path)
+  }
+
+  static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?)
+    -> AgentExclusions {
+    let denied = Set(apps.compactMap { app in AgentPolicy.isDenied(app.bundle) ? app.path : nil })
+    var pids = own
+    for app in apps where inside(app.path, root) || AgentPolicy.isDenied(app.bundle)
+      || denied.contains(where: { inside(app.path, $0) }) {
+      pids.insert(app.pid)
+    }
+    return AgentExclusions(pids: pids, hostRoot: root, deniedRoots: denied)
+  }
+
+  /// Where a process lives: its bundle, or for a process without one its executable.
+  static func location(bundle: URL?, executable: String?) -> URL? {
+    bundle ?? executable.map { URL(fileURLWithPath: $0) }
   }
 
   static func inside(_ path: String?, _ root: String?) -> Bool {
@@ -115,7 +134,9 @@ struct AgentExclusions: Equatable {
   }
 
   func excludes(pid: pid_t, bundle: String?, url: URL?) -> Bool {
-    pids.contains(pid) || AgentPolicy.isDenied(bundle ?? "") || Self.inside(url?.standardizedFileURL.path, hostRoot)
+    let path = url?.standardizedFileURL.path
+    return pids.contains(pid) || AgentPolicy.isDenied(bundle ?? "") || Self.inside(path, hostRoot)
+      || deniedRoots.contains { Self.inside(path, $0) }
   }
 
   static func isHost(pid: pid_t, bundle: String, url: URL?) -> Bool {
@@ -276,6 +297,31 @@ struct AgentFrame {
   let map: AgentDisplayMap
 }
 
+/// The newest frame and recent luma grids, in memory only. A frame that arrives while capture is
+/// withheld (secure input, lock, Persi or a protected app in front) is dropped with every frame
+/// before it, so a later `observe` never returns the screen as it was then. Pure.
+struct FrameStore {
+  private(set) var newest: AgentFrame?
+  private(set) var recent: [(t: Double, grid: LumaGrid)] = []
+
+  mutating func add(_ frame: AgentFrame, grid: LumaGrid?, admitted: Bool) {
+    guard admitted else {
+      flush()
+      return
+    }
+    newest = frame
+    if let grid {
+      recent.append((frame.t, grid))
+      if recent.count > 64 { recent.removeFirst(recent.count - 64) }
+    }
+  }
+
+  mutating func flush() {
+    newest = nil
+    recent.removeAll()
+  }
+}
+
 /// What one `observe` saw. Effects name it; nothing in it is ever written to disk.
 struct AgentObservation {
   let id: String
@@ -287,6 +333,11 @@ struct AgentObservation {
   let elements: [AgentElement]
   let focused: AgentFocused?
   let created: TimeInterval
+  /// The focused element itself; keys and text are bound to it.
+  var focusElement: AXUIElement? = nil
+  var appName: String = ""
+  /// The person's input count when the look began; any input since refuses an act on it.
+  var inputs: UInt64 = 0
 
   func element(_ n: Int) -> AgentElement? { elements.first { $0.n == n } }
 
@@ -296,19 +347,42 @@ struct AgentObservation {
   }
 }
 
+/// Generations for capture setup. Pure; AgentTests covers it.
+struct CaptureGate {
+  private(set) var generation = 0
+  private(set) var stopped = false
+
+  mutating func begin() -> Int {
+    generation += 1
+    return generation
+  }
+
+  mutating func stop() {
+    stopped = true
+    generation += 1
+  }
+
+  func isCurrent(_ value: Int) -> Bool { !stopped && value == generation }
+}
+
 /// ScreenCaptureKit stream of one display, at most 4 frames a second. The newest complete frame
 /// stays in memory only. Persi, this helper and denylisted apps are excluded before encoding.
 @available(macOS 14, *)
 final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   var exclusions = AgentExclusions(pids: [], hostRoot: nil)
   var onFailure: ((Bool) -> Void)?
+  /// Whether a frame arriving now may be kept; false while capture is withheld.
+  var admits: () -> Bool = { true }
   private let queue = DispatchQueue(label: "persi.agent.capture", qos: .userInitiated)
   private var stream: SCStream?
   private var streaming: (display: AgentDisplayMap, exclusions: AgentExclusions)?
   private var preparing: [(Bool) -> Void] = []
+  /// A stop or a replaced preparation ends every callback of the older generation.
+  private var gate = CaptureGate()
+  /// The filter the current stream was built with; a frame is used only under the current one.
+  var current: AgentExclusions? { streaming?.exclusions }
   private let lock = NSLock()
-  private var newest: AgentFrame?
-  private var recent: [(t: Double, grid: LumaGrid)] = []
+  private var store = FrameStore()
   private var frameWaiters: [(display: UInt32, deadline: TimeInterval, done: (AgentFrame?) -> Void)] = []
   private var changeWaiters: [(after: Double, deadline: TimeInterval, done: (Bool, Double) -> Void)] = []
   private var timer: Timer?
@@ -316,15 +390,15 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
   private var helperTime: Double { (now * 10_000).rounded() / 10 }
 
-  private func flush() {
+  /// Drops every cached frame; the next `latest` waits for a new one.
+  func flush() {
     lock.lock()
-    newest = nil
-    recent.removeAll()
+    store.flush()
     lock.unlock()
   }
 
   func prepare(display: AgentDisplayMap?, completion: @escaping (Bool) -> Void) {
-    guard let display else { completion(false); return }
+    guard let display, !gate.stopped else { completion(false); return }
     if let streaming, streaming.display == display, streaming.exclusions == exclusions, stream != nil {
       completion(true)
       return
@@ -333,8 +407,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     guard preparing.count == 1 else { return }
     stopStream()
     let wanted = exclusions
+    let generation = gate.begin()
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, error in
-      DispatchQueue.main.async { self?.build(display, wanted, content, error) }
+      DispatchQueue.main.async { self?.build(generation, display, wanted, content, error) }
     }
   }
 
@@ -344,8 +419,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     callbacks.forEach { $0(ok) }
   }
 
-  private func build(_ display: AgentDisplayMap, _ wanted: AgentExclusions, _ content: SCShareableContent?,
-                     _ error: Error?) {
+  private func build(_ generation: Int, _ display: AgentDisplayMap, _ wanted: AgentExclusions,
+                     _ content: SCShareableContent?, _ error: Error?) {
+    // Stopped or replaced while the system listed windows: nothing starts.
+    guard gate.isCurrent(generation) else { return }
     guard let content, let screen = content.displays.first(where: { $0.displayID == display.displayID }) else {
       if let error, (error as NSError).code == SCStreamError.userDeclined.rawValue { onFailure?(true) }
       finish(false)
@@ -353,7 +430,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
     let excluded = content.applications.filter { app in
       wanted.excludes(pid: app.processID, bundle: app.bundleIdentifier,
-                      url: NSRunningApplication(processIdentifier: app.processID)?.bundleURL)
+                      url: AgentExclusions.location(
+                        bundle: NSRunningApplication(processIdentifier: app.processID)?.bundleURL,
+                        executable: AgentExclusions.executablePath(app.processID)))
     }
     let filter = SCContentFilter(display: screen, excludingApplications: excluded, exceptingWindows: [])
     let size = AgentDisplayMap.frameSize(points: filter.contentRect.size, backing: CGFloat(filter.pointPixelScale))
@@ -376,7 +455,15 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     flush()
     stream.startCapture { [weak self] error in
       DispatchQueue.main.async {
-        guard let self else { return }
+        guard let self else {
+          stream.stopCapture(completionHandler: nil)
+          return
+        }
+        guard self.gate.isCurrent(generation), self.stream === stream else {
+          // Stop came while the stream was starting: end it, never report it ready.
+          stream.stopCapture(completionHandler: nil)
+          return
+        }
         if error != nil {
           self.stopStream()
           if let error, (error as NSError).code == SCStreamError.userDeclined.rawValue { self.onFailure?(true) }
@@ -408,12 +495,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       let map = AgentDisplayMap(displayID: base.displayID, origin: base.origin, size: base.size,
                                 frameWidth: width, frameHeight: height)
       guard width <= AgentWire.maxFrameEdge, height <= AgentWire.maxFrameEdge else { return }
+      let admitted = self.admits()
       self.lock.lock()
-      self.newest = AgentFrame(image: image, t: t, map: map)
-      if let grid {
-        self.recent.append((t, grid))
-        if self.recent.count > 64 { self.recent.removeFirst(self.recent.count - 64) }
-      }
+      self.store.add(AgentFrame(image: image, t: t, map: map), grid: grid, admitted: admitted)
       self.lock.unlock()
       self.deliver()
     }
@@ -429,8 +513,8 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   private func deliver() {
     lock.lock()
-    let frame = newest
-    let frames = recent
+    let frame = store.newest
+    let frames = store.recent
     lock.unlock()
     let time = now
     frameWaiters = frameWaiters.filter { waiter in
@@ -469,7 +553,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   func stop() {
+    gate.stop()
     stopStream()
+    // Every preparation still waiting fails once.
+    finish(false)
     let frames = frameWaiters
     let changes = changeWaiters
     frameWaiters.removeAll()

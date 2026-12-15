@@ -31,6 +31,17 @@ struct AgentSnapshot {
   let window: (id: UInt32, title: String)?
   let focused: AgentFocused?
   let elements: [AgentElement]
+  /// The focused element itself, so a later key or text can be bound to it.
+  var focusElement: AXUIElement? = nil
+}
+
+/// The element with keyboard focus as a key or text is about to be posted.
+struct AgentFocusFacts: Equatable {
+  let pid: pid_t
+  let role: String
+  let name: String
+  let secure: Bool
+  let editable: Bool
 }
 
 /// Accessibility reads with one deadline for the whole scan, on top of the per-message timeout
@@ -102,6 +113,16 @@ enum LiveElements {
   ]
   static let readable: Set<String> = ["AXStaticText", "AXImage", "AXHeading", "AXRow", "AXCell"]
   static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+  /// Controls a Space or Return activates when they have keyboard focus.
+  static let controlRoles: Set<String> = [
+    "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXMenuItem",
+    "AXMenuBarItem", "AXDisclosureTriangle", "AXSwitch", "AXTab", "AXSlider", "AXIncrementor",
+  ]
+
+  /// A field that takes typed text. A button, link or other control never does.
+  static func isEditable(role: String, subrole: String?) -> Bool {
+    textRoles.contains(role) || subrole == "AXSearchField"
+  }
 
   static func isSecure(role: String, subrole: String?) -> Bool {
     subrole == kAXSecureTextFieldSubrole || role.range(of: "secure", options: .caseInsensitive) != nil
@@ -133,11 +154,19 @@ enum LiveElements {
     guard let element = ax.element(application, kAXFocusedUIElementAttribute),
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
     let subrole = ax.string(element, kAXSubroleAttribute)
-    let secure = isSecure(role: role, subrole: subrole)
+    // A focus nested inside a secure field is secure too, as `systemFocus` reads it.
+    return focusReport(role: role, subrole: subrole, nestedSecure: insideSecure(element, ax)) {
+      name(ax, element, role: role)
+    }
+  }
+
+  /// The focus as `observe` reports it. A secure focus, or one inside a secure field, has no name.
+  static func focusReport(role: String, subrole: String?, nestedSecure: Bool, name: () -> String) -> AgentFocused {
+    let secure = isSecure(role: role, subrole: subrole) || nestedSecure
     let text = textRoles.contains(role) || subrole == "AXSearchField" || secure
-    return AgentFocused(role: AgentText.line(role, max: AgentWire.maxRole).isEmpty ? "AXUnknown"
-                          : AgentText.line(role, max: AgentWire.maxRole),
-                        name: secure ? "" : name(ax, element, role: role), isTextField: text, isSecure: secure)
+    let shown = AgentText.line(role, max: AgentWire.maxRole)
+    return AgentFocused(role: shown.isEmpty ? "AXUnknown" : shown, name: secure ? "" : name(), isTextField: text,
+                        isSecure: secure)
   }
 
   static func windowID(pid: pid_t, frame: CGRect) -> UInt32? {
@@ -159,12 +188,15 @@ enum LiveElements {
     let ax = AgentAX(budget: budget)
     let application = AXUIElementCreateApplication(pid)
     let focus = focused(ax, application)
+    let focusElement = focus == nil ? nil : ax.element(application, kAXFocusedUIElementAttribute)
     guard let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
-    else { return AgentSnapshot(window: nil, focused: focus, elements: []) }
+    else { return AgentSnapshot(window: nil, focused: focus, elements: [], focusElement: focusElement) }
     let windowFrame = ax.frame(window)
     let title = AgentText.line(ax.string(window, kAXTitleAttribute), max: 200)
     let id = windowFrame.flatMap { windowID(pid: pid, frame: $0) }
-    guard wanted else { return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: []) }
+    guard wanted else {
+      return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: [], focusElement: focusElement)
+    }
     let display = CGRect(origin: map.origin, size: map.size)
     var found: [(role: String, name: String, frame: CGRect, element: AXUIElement, actionable: Bool)] = []
     var queue: [AXUIElement] = [window]
@@ -191,7 +223,7 @@ enum LiveElements {
       AgentElement(n: offset + 1, role: item.role, name: item.name, frame: item.frame,
                    pixels: pixels(item.frame, map: map), element: item.element, pid: pid)
     }
-    return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: list)
+    return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: list, focusElement: focusElement)
   }
 
   // MARK: Re-reading a target before an action
@@ -238,20 +270,50 @@ enum LiveElements {
     return false
   }
 
-  /// The hit or one of its ancestors is a secure field.
-  /// The element with keyboard focus anywhere on the system right now, and the app it is in.
-  static func systemFocus() -> (pid: pid_t, focused: AgentFocused)? {
-    let ax = AgentAX(budget: 0.3)
+  /// The element with keyboard focus anywhere on the system right now, read again for each key.
+  static func systemFocus(_ ax: AgentAX = AgentAX(budget: 0.3)) -> (facts: AgentFocusFacts, element: AXUIElement)? {
     let system = AXUIElementCreateSystemWide()
     guard let element = ax.element(system, kAXFocusedUIElementAttribute), let pid = AgentAX.pid(element),
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
     let subrole = ax.string(element, kAXSubroleAttribute)
     let secure = isSecure(role: role, subrole: subrole) || insideSecure(element, ax)
-    let text = textRoles.contains(role) || subrole == "AXSearchField" || secure
-    return (pid, AgentFocused(role: AgentText.line(role, max: AgentWire.maxRole),
-                              name: secure ? "" : name(ax, element, role: role), isTextField: text, isSecure: secure))
+    let facts = AgentFocusFacts(pid: pid, role: AgentText.line(role, max: AgentWire.maxRole),
+                                name: secure ? "" : name(ax, element, role: role), secure: secure,
+                                editable: !secure && isEditable(role: role, subrole: subrole))
+    return (facts, element)
   }
 
+  /// The same element, or one nested in the other a few levels at most (a field inside its combo box).
+  static func same(_ a: AXUIElement, _ b: AXUIElement, _ ax: AgentAX) -> Bool {
+    covers(a, target: b, ax) || covers(b, target: a, ax)
+  }
+
+  /// The on-screen window id of the window a hit sits in, as CGWindowList names it.
+  static func windowID(of hit: AXUIElement, _ ax: AgentAX) -> UInt32? {
+    guard let pid = AgentAX.pid(hit), let window = ax.element(hit, kAXWindowAttribute),
+          let frame = ax.frame(window) else { return nil }
+    return windowID(pid: pid, frame: frame)
+  }
+
+  /// A control by its role, or anything that offers a press: web content makes a clickable
+  /// group, image, cell or text run out of a plain element with a press action.
+  static func isControl(role: String?, actions: [String]) -> Bool {
+    if let role, controlRoles.contains(role) { return true }
+    return actions.contains(kAXPressAction as String)
+  }
+
+  /// The hit or one of its ancestors is a button, link, other control or pressable element.
+  static func insideControl(_ hit: AXUIElement, _ ax: AgentAX, levels: Int = 4) -> Bool {
+    var item: AXUIElement? = hit
+    for _ in 0..<levels {
+      guard let current = item else { return false }
+      if isControl(role: ax.string(current, kAXRoleAttribute), actions: ax.actions(current)) { return true }
+      item = ax.element(current, kAXParentAttribute)
+    }
+    return false
+  }
+
+  /// The hit or one of its ancestors is a secure field.
   static func insideSecure(_ hit: AXUIElement, _ ax: AgentAX, levels: Int = 6) -> Bool {
     var item: AXUIElement? = hit
     for _ in 0..<levels {

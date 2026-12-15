@@ -11,13 +11,15 @@
  * - A second start focuses the running session. Lock, sleep, a user switch, quitting, the helper's
  *   own stop, a closed pipe and a lost grant each stop it.
  * - Stop: the loop is closed, the grant revoked, the helper asked to cancel and release its keys
- *   and buttons (waited on for 400 ms), then stdin ends, SIGTERM, and SIGKILL after 1 s.
+ *   and buttons (waited on for `AGENT_RELEASE_WAIT_MS`), then stdin ends, SIGTERM, and SIGKILL
+ *   after 1 s.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type * as NodeStream from "node:stream";
 
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_PROTOCOL_VERSION,
@@ -73,11 +75,20 @@ export interface LiveAgentSessionDeps {
   readonly after?: (ms: number, run: () => void) => () => void;
 }
 
+/** Shown when the helper refuses start although the permission checklist looked complete. */
+export const START_NO_PERMISSION = `${LIVE_AGENT_NAME} could not start. It needs Input Monitoring, so double Esc can stop it from any app, and Screen Recording. Allow both for Persi in System Settings, then start again.`;
+
+/** Shown when the helper could not release a key or mouse button it pressed. */
+export const RELEASE_FAILED = `${LIVE_AGENT_NAME} stopped, but a key or mouse button it pressed may still be held. Press and release it once.`;
+
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
 const MAX_EARLY_EVENTS = 32;
 
 /** How long the first-run checklist may stay open before the session gives up. */
 export const CHECKLIST_MAX_MS = 10 * 60_000;
+
+/** How long a start waits for a settings probe's helper to exit and give back the gate. */
+export const PROBE_EXIT_WAIT_MS = 3_000;
 
 const timer = (ms: number, run: () => void) => {
   const handle = setTimeout(run, ms);
@@ -88,6 +99,8 @@ function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRe
   if (reason === "disabled") return "disabled";
   if (reason === "consent_required") return "consent_required";
   if (reason === "unsupported_os") return "not_macos";
+  // A team rule, not missing setup: the person is told the real cause (finding 34).
+  if (reason === "rules_hold") return "rules_hold";
   return "not_configured";
 }
 
@@ -114,6 +127,8 @@ interface Live {
    * shows its panel just before it answers, so a request can arrive in the same read as the reply.
    */
   early: HelperEvent[] | null;
+  /** Settles once the helper exited and the gate is free again, or it never started. */
+  readonly exited: PromiseWithResolvers<void>;
 }
 
 export class LiveAgentSessions {
@@ -132,6 +147,21 @@ export class LiveAgentSessions {
     return this.#live !== null && !this.#live.probe;
   }
 
+  /**
+   * A settings save: the running session asks the server about its grant before its next effect.
+   * Turning the feature off, or consent that no longer covers who receives the screen, stops it
+   * now rather than at the next check (H-03).
+   */
+  configSaved(config: LiveAgentConfig | null = null): void {
+    const live = this.#live;
+    if (!live) return;
+    live.grants.recheckSoon();
+    if (config === null || live.probe) return;
+    const grant = live.grants.grant;
+    if (!config.enabled || (grant !== null && !consentCovers(config, grant.recipients)))
+      this.stop();
+  }
+
   /** The shortcut or the menu while a session runs: bring its panel forward, never a second one. */
   focus(): boolean {
     const live = this.#live;
@@ -141,6 +171,9 @@ export class LiveAgentSessions {
   }
 
   async start(): Promise<StartResult> {
+    // A settings probe holds the gate until its helper exits: wait for it, never refuse (M-06).
+    const probe = this.#live?.probe ? this.#live : null;
+    if (probe) await this.#exited(probe);
     if (this.#live) {
       if (this.focus()) return { ok: true, value: { state: "focused" } };
       return { ok: false, error: "gate_busy" };
@@ -211,7 +244,13 @@ export class LiveAgentSessions {
       const reply = await running.pipe
         .request({ op: "permissions", action: ask.action, name: ask.name })
         .catch(() => null);
-      if (reply && !("error" in reply)) running.permissions = reply.permissions;
+      // The helper refused the request (one the mode does not need): say so, never look done.
+      if (reply && "error" in reply) return { ok: false, error: "bad_request" };
+      if (reply) {
+        running.permissions = reply.permissions;
+        // A wider mode may have been waiting on exactly this permission (M-06).
+        running.changed?.();
+      }
       return { ok: true, value: this.#report(running.mode, running.permissions) };
     }
     const live = this.#newLive(true);
@@ -223,17 +262,33 @@ export class LiveAgentSessions {
       return { ok: false, error: "busy" };
     }
     let hello = await this.#hello(live);
+    let refused = false;
     if (hello && ask !== null && live.pipe && !live.halted) {
       const reply = await live.pipe
         .request({ op: "permissions", action: ask.action, name: ask.name })
         .catch(() => null);
       if (!reply) hello = false;
-      else if (!("error" in reply)) live.permissions = reply.permissions;
+      else if ("error" in reply) refused = true;
+      else live.permissions = reply.permissions;
     }
     this.stop();
+    // The probe gives the gate back before it answers, so a start right after it is not refused.
+    await this.#exited(live);
+    if (refused) return { ok: false, error: "bad_request" };
     return hello && live.permissions
       ? { ok: true, value: this.#report(live.mode, live.permissions) }
       : { ok: false, error: "unavailable" };
+  }
+
+  /** Waits, bounded, until the helper of `live` exited. */
+  async #exited(live: Live): Promise<void> {
+    await new Promise<void>((resolve) => {
+      const cancel = this.#after(PROBE_EXIT_WAIT_MS, resolve);
+      void live.exited.promise.then(() => {
+        cancel();
+        resolve();
+      });
+    });
   }
 
   stop(): void {
@@ -259,6 +314,7 @@ export class LiveAgentSessions {
       state: "idle",
       halted: false,
       early: null,
+      exited: Promise.withResolvers<void>(),
     };
     this.#live = live;
     return live;
@@ -299,23 +355,33 @@ export class LiveAgentSessions {
         attach: (socket: NodeStream.Duplex) => {
           live.pipe = new LiveAgentPipe(socket, {
             onEvent: (event) => this.#event(live, event),
-            onClose: () => {
+            onClose: (reason, { actOpen }) => {
+              // The helper went away mid-act (a crash, a kill): it may not have let go of a key.
+              if (actOpen && reason !== "closed" && !live.halted && !live.probe)
+                this.#deps.notify(RELEASE_FAILED);
               if (this.#live === live) this.stop();
             },
           });
           settle(null);
         },
         release: () => this.#release(live),
-        refused: (reason) => settle(reason),
+        refused: (reason) => {
+          live.exited.resolve();
+          settle(reason);
+        },
         closed: () => {
           live.pipe?.close();
           if (this.#live === live) this.#live = null;
+          live.exited.resolve();
           settle("unavailable");
         },
         notify: (message) => {
           if (!live.probe) this.#deps.notify(message);
         },
-      }).catch(() => settle("unavailable"));
+      }).catch(() => {
+        live.exited.resolve();
+        settle("unavailable");
+      });
     });
   }
 
@@ -325,7 +391,11 @@ export class LiveAgentSessions {
     this.#halt(live);
     const pipe = live.pipe;
     if (!pipe || pipe.closed) return;
-    await pipe.request({ op: "cancel", generation }).catch(() => null);
+    const reply = await pipe.request({ op: "cancel", generation }).catch(() => null);
+    if (reply && !("error" in reply) && !reply.released && !live.probe) {
+      // The helper could not make a key or button's release (finding 8): say so plainly.
+      this.#deps.notify(RELEASE_FAILED);
+    }
   }
 
   async #hello(live: Live): Promise<boolean> {
@@ -343,6 +413,7 @@ export class LiveAgentSessions {
     if (live.halted) return;
     switch (event.event) {
       case "stop":
+        if (event.released === false && !live.probe) this.#deps.notify(RELEASE_FAILED);
         if (this.#live === live) this.stop();
         return;
       case "permissions":
@@ -402,7 +473,12 @@ export class LiveAgentSessions {
   async #newGrant(live: Live, mode: LiveAgentMode): Promise<LiveAgentGrant | null> {
     const previous = live.grants.grant?.session;
     const grant = await this.#deps.server.startSession(mode, live.controller.signal, previous);
-    if (live.halted) return null;
+    // A grant issued but never kept is ended at once, so no live session is left behind (M-07).
+    const drop = () => {
+      if (grant.ok) void this.#deps.server.endSession(grant.value.session).catch(() => undefined);
+      return null;
+    };
+    if (live.halted) return drop();
     if (!grant.ok) {
       this.#deps.notify(
         grant.error === "consent_required"
@@ -411,16 +487,22 @@ export class LiveAgentSessions {
       );
       return null;
     }
+    // A grant for another mode than asked would start the helper wider than the person chose,
+    // and a mode change would never settle: it is never used.
+    if (grant.value.mode !== mode) {
+      this.#deps.notify("This Mac's Persi service did not allow the session.");
+      return drop();
+    }
     let config = live.config;
     if (config === null || grant.value.configVersion !== config.version) {
       const fresh = await this.#deps.server.getConfig(live.controller.signal);
-      if (live.halted || !fresh.ok) return null;
+      if (live.halted || !fresh.ok) return drop();
       config = fresh.value;
       live.config = config;
     }
     if (!consentCovers(config, grant.value.recipients)) {
       this.#deps.notify("Confirm who receives the screen in Settings first.");
-      return null;
+      return drop();
     }
     live.grants.set(grant.value);
     return grant.value;
@@ -496,7 +578,13 @@ export class LiveAgentSessions {
         recipients: grant.recipients,
       })
       .catch(() => null);
-    return !live.halted && !!started && !("error" in started) && started.started;
+    if (live.halted) return false;
+    if (started && "error" in started && started.error === "no_permission" && !live.probe) {
+      // The checklist looked complete, so the helper is missing its global key watch or the
+      // screen (finding 32): without the watch double Esc cannot stop it from another app.
+      this.#deps.notify(START_NO_PERMISSION);
+    }
+    return !!started && !("error" in started) && started.started;
   }
 
   /** The person picked a mode in the panel: acting less applies at once, more needs a grant. */

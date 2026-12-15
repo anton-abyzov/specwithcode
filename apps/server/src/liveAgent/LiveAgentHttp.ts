@@ -22,6 +22,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -141,11 +142,16 @@ export const routeLayer = HttpRouter.use((router) =>
           if ("error" in read) return refuse(read.error);
           const patch = parseConfigPatch(read.value);
           if (patch === null) return refuse("bad_request");
-          const saved = yield* store.save(patch).pipe(Effect.option);
-          if (Option.isNone(saved)) return refuse("bad_request");
+          const saved = yield* store.save(patch).pipe(Effect.result);
+          if (Result.isFailure(saved)) {
+            // A failed write was rolled back, but a key may have changed for a moment: end every
+            // grant anyway, so no session keeps running across a half-saved change.
+            if (saved.failure.reason === "persist") yield* models.revokeAll;
+            return refuse("bad_request");
+          }
           // Any saved change bumps the version; grants pinned to the old one are over.
           yield* models.revokeAll;
-          return json(saved.value);
+          return json(saved.success);
         }),
       ),
     );

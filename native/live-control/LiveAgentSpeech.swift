@@ -6,6 +6,8 @@ import Speech
 struct SpeechEndpoint {
   enum Event: Equatable {
     case start(at: Double)
+    /// Still speaking: only the recognition task is replaced, the utterance goes on.
+    case rollover(at: Double)
     case end(at: Double)
   }
 
@@ -17,6 +19,8 @@ struct SpeechEndpoint {
 
   private(set) var floor: Float = -60
   private(set) var speaking = false
+  /// When the last utterance's sound fell below the release level, before the silence wait.
+  private(set) var spokeUntil: Double?
   private var startedAt: Double?
   private var above: Double?
   private var below: Double?
@@ -55,47 +59,199 @@ struct SpeechEndpoint {
       below = nil
       return .start(at: first)
     }
-    if t - began >= Self.longest {
-      speaking = false
-      below = nil
-      return .end(at: t)
-    }
     guard level < release else {
       below = nil
-      return nil
+      return rollover(t)
     }
     let quiet = below ?? t
     below = quiet
-    guard t - quiet >= Self.silence else { return nil }
+    guard t - quiet >= Self.silence else { return rollover(t) }
     speaking = false
     below = nil
+    spokeUntil = quiet
     return .end(at: t)
+  }
+
+  private mutating func rollover(_ t: Double) -> Event? {
+    guard t - began >= Self.longest else { return nil }
+    began = t
+    return .rollover(at: t)
   }
 }
 
-/// Rolling on-device recognition: one bounded task per utterance, a unique generation per task
-/// and exactly one final (an empty final is a cancel) per utterance. Nothing is written to disk.
-@available(macOS 14, *)
-final class LiveAgentSpeech {
-  private final class Utterance {
-    let number: Int
-    let generation: Int
-    let request: SFSpeechAudioBufferRecognitionRequest
-    var task: SFSpeechRecognitionTask?
-    var revision = 0
-    var text = ""
-    var ended = false
-    var finished = false
+/// One logical utterance across recognition segments. A rollover or an early recognizer end
+/// starts a new segment under the same utterance number; partials carry the stitched text, and
+/// exactly one final comes at the true endpoint, once every segment has ended. A segment that
+/// fails after it heard words makes that final a cancel. Pure; AgentTests drives both
+/// callback orders.
+struct SpeechUtterances {
+  enum Action: Equatable {
+    case startSegment(Int)
+    case endSegment(Int)
+    case cancelSegment(Int)
+    case partial(utterance: Int, revision: Int, text: String)
+    case final(utterance: Int, revision: Int, text: String)
+  }
 
-    init(number: Int, generation: Int, request: SFSpeechAudioBufferRecognitionRequest) {
-      self.number = number
-      self.generation = generation
-      self.request = request
+  /// Restarts within one utterance before it is given up as a cancel.
+  static let maxSegments = 6
+
+  private struct Segment {
+    let generation: Int
+    var text = ""
+    var done = false
+  }
+
+  private struct Logical {
+    let number: Int
+    var segments: [Segment] = []
+    var revision = 0
+    var sent = ""
+    var ended = false
+    var broken = false
+    var live: Int?
+
+    var text: String {
+      segments.map(\.text).filter { !$0.isEmpty }.joined(separator: " ")
     }
   }
 
+  private(set) var utterances = 0
+  private var generation = 0
+  private var open: [Int: Logical] = [:]
+  private(set) var current: Int?
+
+  /// The recognition segment now taking audio, if any.
+  var liveSegment: Int? { current.flatMap { open[$0]?.live } }
+  var isEmpty: Bool { open.isEmpty }
+
+  private mutating func segment(in number: Int) -> [Action] {
+    guard var logical = open[number] else { return [] }
+    guard logical.segments.count < Self.maxSegments else {
+      logical.broken = true
+      logical.live = nil
+      open[number] = logical
+      return []
+    }
+    generation += 1
+    logical.segments.append(Segment(generation: generation))
+    logical.live = generation
+    open[number] = logical
+    return [.startSegment(generation)]
+  }
+
+  mutating func speechStarted() -> [Action] {
+    if let current, open[current] != nil { return [] }
+    utterances += 1
+    open[utterances] = Logical(number: utterances)
+    current = utterances
+    return segment(in: utterances)
+  }
+
+  mutating func rollover() -> [Action] {
+    guard let number = current, var logical = open[number] else { return [] }
+    var actions: [Action] = []
+    if let live = logical.live { actions.append(.endSegment(live)) }
+    logical.live = nil
+    open[number] = logical
+    return actions + segment(in: number)
+  }
+
+  mutating func speechEnded() -> [Action] {
+    guard let number = current, var logical = open[number] else { return [] }
+    current = nil
+    var actions: [Action] = []
+    if let live = logical.live { actions.append(.endSegment(live)) }
+    logical.live = nil
+    logical.ended = true
+    open[number] = logical
+    return actions + settle(number)
+  }
+
+  private func owner(_ generation: Int) -> (number: Int, index: Int)? {
+    for (number, logical) in open {
+      if let index = logical.segments.firstIndex(where: { $0.generation == generation }) { return (number, index) }
+    }
+    return nil
+  }
+
+  mutating func result(_ generation: Int, text: String, isFinal: Bool) -> [Action] {
+    guard let (number, index) = owner(generation), var logical = open[number],
+          !logical.segments[index].done else { return [] }
+    if !text.isEmpty { logical.segments[index].text = text }
+    var actions: [Action] = []
+    let wasLive = logical.live == generation
+    if isFinal {
+      logical.segments[index].done = true
+      if logical.live == generation { logical.live = nil }
+    }
+    let stitched = logical.text
+    if !logical.ended, !stitched.isEmpty, stitched != logical.sent {
+      logical.revision += 1
+      logical.sent = stitched
+      actions.append(.partial(utterance: number, revision: logical.revision, text: stitched))
+    }
+    open[number] = logical
+    // The recognizer ended early while the person is still speaking: keep listening.
+    if isFinal, wasLive, !logical.ended, current == number { actions += segment(in: number) }
+    return actions + settle(number)
+  }
+
+  mutating func failed(_ generation: Int) -> [Action] {
+    guard let (number, index) = owner(generation), var logical = open[number],
+          !logical.segments[index].done else { return [] }
+    logical.segments[index].done = true
+    // Words already heard may be cut short: never act on them.
+    if !logical.segments[index].text.isEmpty { logical.broken = true }
+    let wasLive = logical.live == generation
+    if wasLive { logical.live = nil }
+    open[number] = logical
+    var actions: [Action] = []
+    if wasLive, !logical.ended, current == number, !logical.broken { actions += segment(in: number) }
+    return actions + settle(number)
+  }
+
+  /// The endpoint passed and a segment never answered: the utterance is a cancel.
+  mutating func expire(_ number: Int) -> [Action] {
+    guard let logical = open[number], logical.ended else { return [] }
+    return close(number, cancel: true)
+  }
+
+  mutating func cancelAll() -> [Action] {
+    current = nil
+    return open.keys.sorted().flatMap { close($0, cancel: true) }
+  }
+
+  /// The ended utterance whose segments all answered gives its one final.
+  private mutating func settle(_ number: Int) -> [Action] {
+    guard let logical = open[number], logical.ended, logical.segments.allSatisfy(\.done) else { return [] }
+    return close(number, cancel: logical.broken)
+  }
+
+  private mutating func close(_ number: Int, cancel: Bool) -> [Action] {
+    guard let logical = open.removeValue(forKey: number) else { return [] }
+    if current == number { current = nil }
+    let cancels = logical.segments.filter { !$0.done }.map { Action.cancelSegment($0.generation) }
+    let text = cancel ? "" : logical.text
+    let changed = !text.isEmpty && text != logical.sent
+    let revision = max(1, logical.revision + (changed ? 1 : 0))
+    return cancels + [.final(utterance: number, revision: revision, text: text)]
+  }
+}
+
+/// Rolling on-device recognition: bounded tasks (segments) under one logical utterance, a unique
+/// generation per task and exactly one final (an empty final is a cancel) per utterance.
+/// Nothing is written to disk.
+@available(macOS 14, *)
+final class LiveAgentSpeech {
+  private struct Recognition {
+    let request: SFSpeechAudioBufferRecognitionRequest
+    var task: SFSpeechRecognitionTask?
+  }
+
   var onPartial: ((Int, Int, String) -> Void)?
-  var onFinal: ((Int, Int, String) -> Void)?
+  /// Utterance, revision, text, and the uptime when its sound ended (nil for a cancel).
+  var onFinal: ((Int, Int, String, Double?) -> Void)?
   var onListening: ((Bool) -> Void)?
 
   private let queue = DispatchQueue(label: "persi.agent.speech", qos: .userInitiated)
@@ -117,10 +273,10 @@ final class LiveAgentSpeech {
   private var endpoint = SpeechEndpoint()
   private var preroll: [AVAudioPCMBuffer] = []
   private var prerollFrames: AVAudioFrameCount = 0
-  private var utterances = 0
-  private var generation = 0
-  private var active: [Int: Utterance] = [:]
-  private var current: Utterance?
+  private var log = SpeechUtterances()
+  private var segments: [Int: Recognition] = [:]
+  /// When each ended utterance's sound stopped, until its final goes out.
+  private var spokeUntil: [Int: Double] = [:]
   private var taskRecognizer: SFSpeechRecognizer?
 
   static var available: Bool {
@@ -251,9 +407,10 @@ final class LiveAgentSpeech {
   // MARK: Speech queue
 
   private func cancelAll() {
-    for utterance in active.values { finish(utterance, text: "") }
-    active.removeAll()
-    current = nil
+    apply(log.cancelAll())
+    for recognition in segments.values { recognition.task?.cancel() }
+    segments.removeAll()
+    spokeUntil.removeAll()
     endpoint.reset()
     preroll.removeAll()
     prerollFrames = 0
@@ -261,80 +418,83 @@ final class LiveAgentSpeech {
 
   private func process(_ buffer: AVAudioPCMBuffer, level: Float, at t: Double) {
     let event = endpoint.feed(level, at: t)
-    if case .start = event { begin() }
-    if let current, !current.ended {
-      current.request.append(buffer)
-    } else {
+    switch event {
+    case .start: apply(log.speechStarted())
+    case .rollover: apply(log.rollover())
+    default: break
+    }
+    if let live = log.liveSegment, let recognition = segments[live] {
+      recognition.request.append(buffer)
+    } else if log.current == nil {
       preroll.append(buffer)
       prerollFrames += buffer.frameLength
       let limit = AVAudioFrameCount(buffer.format.sampleRate * 0.35)
       while prerollFrames > limit, !preroll.isEmpty { prerollFrames -= preroll.removeFirst().frameLength }
     }
-    if case .end = event, let current { end(current) }
+    if case .end = event {
+      let number = log.current
+      if let number, let until = endpoint.spokeUntil { spokeUntil[number] = until }
+      apply(log.speechEnded())
+      if let number {
+        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+          guard let self else { return }
+          self.apply(self.log.expire(number))
+        }
+      }
+    }
   }
 
-  private func begin() {
-    guard let recognizer = taskRecognizer, recognizer.isAvailable else { return }
-    utterances += 1
-    generation += 1
+  /// Runs what the utterance log decided, on the speech queue.
+  private func apply(_ actions: [SpeechUtterances.Action]) {
+    for action in actions {
+      switch action {
+      case .startSegment(let generation): startSegment(generation)
+      case .endSegment(let generation): segments[generation]?.request.endAudio()
+      case .cancelSegment(let generation):
+        segments[generation]?.task?.cancel()
+        segments[generation] = nil
+      case .partial(let number, let revision, let text):
+        DispatchQueue.main.async { [weak self] in self?.onPartial?(number, revision, text) }
+      case .final(let number, let revision, let text):
+        let until = spokeUntil.removeValue(forKey: number)
+        let ended = text.isEmpty ? nil : until
+        DispatchQueue.main.async { [weak self] in self?.onFinal?(number, revision, text, ended) }
+      }
+    }
+  }
+
+  private func startSegment(_ generation: Int) {
+    guard let recognizer = taskRecognizer, recognizer.isAvailable else {
+      apply(log.failed(generation))
+      return
+    }
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = true
     request.taskHint = .dictation
-    let utterance = Utterance(number: utterances, generation: generation, request: request)
     for buffer in preroll { request.append(buffer) }
     preroll.removeAll()
     prerollFrames = 0
-    let generation = self.generation
-    utterance.task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+    var recognition = Recognition(request: request)
+    recognition.task = recognizer.recognitionTask(with: request) { [weak self] result, error in
       // The recognizer delivers on the speech queue.
       self?.handle(generation, result, error)
     }
-    active[generation] = utterance
-    current = utterance
-  }
-
-  private func end(_ utterance: Utterance) {
-    utterance.ended = true
-    utterance.request.endAudio()
-    if current === utterance { current = nil }
-    let generation = utterance.generation
-    queue.asyncAfter(deadline: .now() + 2) { [weak self] in
-      guard let self, let open = self.active[generation], !open.finished else { return }
-      self.finish(open, text: "")
-    }
+    segments[generation] = recognition
   }
 
   private func handle(_ generation: Int, _ result: SFSpeechRecognitionResult?, _ error: Error?) {
-    guard let utterance = active[generation], !utterance.finished else { return }
+    guard segments[generation] != nil else { return }
     if let result {
       let text = AgentText.line(result.bestTranscription.formattedString, max: AgentWire.maxText)
-      if result.isFinal {
-        finish(utterance, text: text)
-        return
-      }
-      if !text.isEmpty, text != utterance.text {
-        utterance.revision += 1
-        utterance.text = text
-        let number = utterance.number
-        let revision = utterance.revision
-        DispatchQueue.main.async { [weak self] in self?.onPartial?(number, revision, text) }
-      }
+      apply(log.result(generation, text: text, isFinal: result.isFinal))
+      if result.isFinal { segments[generation] = nil }
       return
     }
-    if error != nil { finish(utterance, text: "") }
-  }
-
-  /// The one final for this utterance. Its revision is at least the last partial's.
-  private func finish(_ utterance: Utterance, text: String) {
-    guard !utterance.finished else { return }
-    utterance.finished = true
-    utterance.task?.cancel()
-    active[utterance.generation] = nil
-    if current === utterance { current = nil }
-    let changed = !text.isEmpty && text != utterance.text
-    let revision = max(1, utterance.revision + (changed ? 1 : 0))
-    let number = utterance.number
-    DispatchQueue.main.async { [weak self] in self?.onFinal?(number, revision, text) }
+    if error != nil {
+      apply(log.failed(generation))
+      segments[generation]?.task?.cancel()
+      segments[generation] = nil
+    }
   }
 }

@@ -49,6 +49,8 @@ export const LIVE_AGENT_MAX_BODY_BYTES = 6 * 1024 * 1024;
 export const LIVE_AGENT_MAX_TRANSCRIPTS = 5;
 export const LIVE_AGENT_MAX_HISTORY = 12;
 export const LIVE_AGENT_MAX_TURNS = 6;
+/** The most text a confirmation pill shows whole; a step that needs approval never types more. */
+export const LIVE_AGENT_CONFIRM_TEXT_MAX = 240;
 export const LIVE_AGENT_MAX_TASK_MS = 120_000;
 export const LIVE_AGENT_MAX_ELEMENT_NAME = 200;
 export const LIVE_AGENT_MAX_ROLE = 64;
@@ -123,12 +125,14 @@ export const LIVE_AGENT_REVEAL_PERMISSIONS: readonly LiveAgentPermissionName[] =
 
 /**
  * The grants a mode needs. Guide hears, sees and draws; Act and Dry run also read and drive
- * Accessibility. Input Monitoring is listed for Act and Dry run and counts as met when the helper
- * reports `notRequired` (macOS needs it for the input tap only on some versions).
+ * Accessibility. Every mode needs the takeover tap (double Esc stops Persi Hands from any app),
+ * which runs on Accessibility or Input Monitoring: the helper reports Input Monitoring
+ * `notRequired` once Accessibility runs the tap and `missing` when neither grant can.
+ * fixtures.json `modeReadiness` holds the cases the Swift helper must agree with.
  */
 export function requiredPermissions(mode: LiveAgentMode): readonly LiveAgentPermissionName[] {
   return mode === "guide"
-    ? ["microphone", "speech", "screen"]
+    ? ["microphone", "speech", "screen", "inputMonitoring"]
     : ["microphone", "speech", "screen", "accessibility", "inputMonitoring"];
 }
 
@@ -378,7 +382,20 @@ export type HelperRequest =
       }
     >
   | Req<"observe", { readonly elements: boolean }>
-  | Req<"act", { readonly obs: string; readonly command: AgentCommand; readonly dryRun: boolean }>
+  | Req<
+      "act",
+      {
+        readonly obs: string;
+        readonly command: AgentCommand;
+        readonly dryRun: boolean;
+        /**
+         * One act request: the desktop gives each act it sends its own id and never reuses it, so
+         * the helper refuses a resent copy of a step it already posted. Optional; the helper also
+         * refuses any input after an uncertain effect until the person makes a new request.
+         */
+        readonly actId?: string;
+      }
+    >
   | Req<"waitChange", { readonly after: number; readonly timeoutMs: number }>
   | Req<
       "fly",
@@ -393,6 +410,11 @@ export type HelperRequest =
         readonly seconds: number;
         readonly x?: number;
         readonly y?: number;
+        /**
+         * The exact step awaiting approval. The helper shows it on the pill, refuses a confirm
+         * without it, and accepts only this command as the next act on `obs` after approval.
+         */
+        readonly action?: AgentCommand;
       }
     >
   | Req<"handoff", { readonly text: string; readonly destination: string }>
@@ -472,6 +494,11 @@ export type HelperEvent =
       readonly utterance: number;
       readonly revision: number;
       readonly text: string;
+      /**
+       * Final only: how long before this event the speech ended, by the recognizer's audio
+       * clock. Optional; without it the desktop records no end-of-speech time.
+       */
+      readonly audioEndMsAgo?: number;
     }
   | { readonly event: "typed"; readonly text: string }
   | { readonly event: "mute"; readonly on: boolean }
@@ -479,7 +506,12 @@ export type HelperEvent =
   | { readonly event: "permissions"; readonly permissions: LiveAgentPermissions }
   | { readonly event: "takeover" }
   | { readonly event: "idle" }
-  | { readonly event: "stop"; readonly reason: StopReason };
+  | {
+      readonly event: "stop";
+      readonly reason: StopReason;
+      /** False when a key or button this helper pressed may still be held. */
+      readonly released?: boolean;
+    };
 
 export type HelperMessage =
   | { readonly type: "reply"; readonly reply: HelperReply }
@@ -805,10 +837,11 @@ function readRequest(v: Rec): HelperRequest | null {
         return keys(v, ["id", "op", "elements"]) && bool(v.elements);
       case "act":
         return (
-          keys(v, ["id", "op", "obs", "command", "dryRun"]) &&
+          keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId"]) &&
           obsId(v.obs) &&
           readAgentCommand(v.command) !== null &&
-          bool(v.dryRun)
+          bool(v.dryRun) &&
+          optional(v.actId, obsId)
         );
       case "waitChange":
         return (
@@ -828,13 +861,14 @@ function readRequest(v: Rec): HelperRequest | null {
         return obsId(v.obs) && readInkWire(v, ["id", "op", "obs"]);
       case "confirm":
         return (
-          keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y"]) &&
+          keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action"]) &&
           obsId(v.obs) &&
           label(v.text, 200) &&
           int(v.seconds, 3, 30) &&
           optional(v.x, coord) &&
           optional(v.y, coord) &&
-          (v.x === undefined) === (v.y === undefined)
+          (v.x === undefined) === (v.y === undefined) &&
+          optional(v.action, (x) => readAgentCommand(x) !== null)
         );
       case "handoff":
         return (
@@ -968,7 +1002,12 @@ function readEvent(v: Rec): HelperEvent | null {
       case "partial":
       case "final":
         return (
-          keys(v, ["event", "utterance", "revision", "text"]) &&
+          keys(
+            v,
+            ["event", "utterance", "revision", "text"],
+            v.event === "final" ? ["audioEndMsAgo"] : [],
+          ) &&
+          optional(v.audioEndMsAgo, (x) => int(x, 0, 60_000)) &&
           int(v.utterance, 1, MAX_ID) &&
           int(v.revision, 1, MAX_ID) &&
           label(v.text, LIVE_AGENT_MAX_TEXT, true)
@@ -987,7 +1026,11 @@ function readEvent(v: Rec): HelperEvent | null {
       case "idle":
         return keys(v, ["event"]);
       case "stop":
-        return keys(v, ["event", "reason"]) && oneOf(LIVE_AGENT_STOP_REASONS, v.reason);
+        return (
+          keys(v, ["event", "reason"], ["released"]) &&
+          oneOf(LIVE_AGENT_STOP_REASONS, v.reason) &&
+          optional(v.released, bool)
+        );
       default:
         return false;
     }
@@ -1119,6 +1162,11 @@ export interface LiveAgentConfig {
   /** Only for `openai-compatible`; empty otherwise. */
   readonly baseUrl: string;
   readonly hasKey: boolean;
+  /**
+   * Whether an OpenAI key for the OpenAI Decisions check is saved apart from the planner's key.
+   * Optional on the wire; a server that has no such key slot leaves it out.
+   */
+  readonly hasDecisionsKey?: boolean;
   /** Required for a paid endpoint; a paid call without a known price is refused. */
   readonly prices: LiveAgentPrices | null;
   readonly decider: LiveAgentDecider;
@@ -1137,6 +1185,8 @@ export type LiveAgentConfigPatch = {
   readonly model?: string;
   readonly baseUrl?: string;
   readonly apiKey?: string;
+  /** Write-only like `apiKey`: the OpenAI key used only for OpenAI Decisions checks. */
+  readonly decisionsApiKey?: string;
   readonly prices?: LiveAgentPrices | null;
   readonly decider?: LiveAgentDecider;
   readonly mode?: LiveAgentMode;
@@ -1170,9 +1220,98 @@ export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** Host names that only ever mean a cloud's instance metadata service. */
+const METADATA_HOSTS = new Set(["metadata.google.internal", "metadata", "instance-data"]);
+
+/** An IPv4 address that is not on the public internet: private, link-local, metadata and the like. */
+function nonPublicIpv4(octets: readonly number[]): boolean {
+  const [a, b] = octets as [number, number, number, number];
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && octets[2] === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+function ipv4Octets(host: string): number[] | null {
+  const parts = host.split(".");
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return null;
+  const octets = parts.map(Number);
+  return octets.every((octet) => octet <= 255) ? octets : null;
+}
+
+/** The eight 16-bit groups of a bracketed IPv6 literal as `URL` writes it, or null. */
+function ipv6Groups(host: string): number[] | null {
+  if (!host.startsWith("[") || !host.endsWith("]")) return null;
+  let body = host.slice(1, -1).toLowerCase();
+  const tail: number[] = [];
+  const dotted = /:(\d+\.\d+\.\d+\.\d+)$/.exec(body);
+  if (dotted) {
+    const octets = ipv4Octets(dotted[1]!);
+    if (!octets) return null;
+    tail.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!);
+    // Keep a `::` that ends right before the address; drop a single separating colon.
+    const prefix = body.slice(0, dotted.index + 1);
+    body = prefix.endsWith("::") ? prefix : prefix.slice(0, -1);
+  }
+  const halves = body.split("::");
+  if (halves.length > 2) return null;
+  const read = (part: string) =>
+    part === ""
+      ? []
+      : part.split(":").map((group) => (/^[0-9a-f]{1,4}$/.test(group) ? parseInt(group, 16) : NaN));
+  const head = read(halves[0]!);
+  const rest = halves.length === 2 ? read(halves[1]!) : [];
+  const given = head.length + rest.length + tail.length;
+  if (halves.length === 1 && given !== 8) return null;
+  if (given > 8) return null;
+  const groups = [...head, ...Array.from({ length: 8 - given }, () => 0), ...rest, ...tail];
+  return groups.every((group) => Number.isInteger(group)) ? groups : null;
+}
+
+/** An IPv6 address that is not on the public internet, counting IPv4 carried inside it. */
+function nonPublicIpv6(groups: readonly number[]): boolean {
+  const g = groups;
+  const embedded = () => [g[6]! >> 8, g[6]! & 0xff, g[7]! >> 8, g[7]! & 0xff];
+  if (g.slice(0, 6).every((group) => group === 0)) return true; // ::, ::1 and IPv4-compatible
+  if (g.slice(0, 5).every((group) => group === 0) && g[5] === 0xffff)
+    return nonPublicIpv4(embedded()); // IPv4-mapped
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((group) => group === 0))
+    return nonPublicIpv4(embedded()); // NAT64
+  return (
+    (g[0]! & 0xfe00) === 0xfc00 || // unique local
+    (g[0]! & 0xffc0) === 0xfe80 || // link-local
+    (g[0]! & 0xffc0) === 0xfec0 || // site-local
+    (g[0]! & 0xff00) === 0xff00 || // multicast
+    (g[0] === 0x2001 && g[1] === 0x0db8) // documentation
+  );
+}
+
 /**
- * An endpoint the server may call: `https`, or `http` on loopback only; no user name, password,
- * query or fragment, so no secret can ride in the URL.
+ * A host that names this machine's network, a cloud metadata service or another non-public
+ * address. Only literal addresses can be told apart here; the server still resolves names.
+ */
+export function isNonPublicHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost") || METADATA_HOSTS.has(host)) return true;
+  const v4 = ipv4Octets(host);
+  if (v4) return nonPublicIpv4(v4);
+  const v6 = ipv6Groups(host);
+  if (v6) return nonPublicIpv6(v6);
+  return host.startsWith("[");
+}
+
+/**
+ * An endpoint the server may call: `https` to a public host, or `http`/`https` on loopback only;
+ * never a private, link-local or metadata address (M-04). No user name, password, query or
+ * fragment, so no secret can ride in the URL.
  */
 export function isAllowedBaseUrl(value: string): boolean {
   if (typeof value !== "string" || value.length === 0 || value.length > 500) return false;
@@ -1192,8 +1331,10 @@ export function isAllowedBaseUrl(value: string): boolean {
     value.includes("#")
   )
     return false;
-  if (url.protocol === "https:") return url.hostname.length > 0;
-  return url.protocol === "http:" && LOOPBACK.has(url.hostname);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  if (url.hostname.length === 0) return false;
+  if (LOOPBACK.has(url.hostname)) return true;
+  return url.protocol === "https:" && !isNonPublicHost(url.hostname);
 }
 
 const prices = (value: unknown): value is LiveAgentPrices | null =>
@@ -1230,8 +1371,13 @@ const CONFIG_CHECKS = {
 const CONFIG_FIELDS = Object.keys(CONFIG_CHECKS) as (keyof typeof CONFIG_CHECKS)[];
 
 export function parseConfig(value: unknown): LiveAgentConfig | null {
-  if (!isRecord(value) || !keys(value, ["version", "hasKey", ...CONFIG_FIELDS])) return null;
+  if (
+    !isRecord(value) ||
+    !keys(value, ["version", "hasKey", ...CONFIG_FIELDS], ["hasDecisionsKey"])
+  )
+    return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
+  if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
   return CONFIG_FIELDS.every((field) => CONFIG_CHECKS[field](value[field]))
     ? (value as unknown as LiveAgentConfig)
     : null;
@@ -1240,9 +1386,9 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
 /** A PUT body: at least one known field; `version` and `hasKey` are the server's to set. */
 export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
   if (!isRecord(value) || Object.keys(value).length === 0) return null;
-  if (!keys(value, [], [...CONFIG_FIELDS, "apiKey"])) return null;
+  if (!keys(value, [], [...CONFIG_FIELDS, "apiKey", "decisionsApiKey"])) return null;
   for (const [field, item] of Object.entries(value)) {
-    if (field === "apiKey") {
+    if (field === "apiKey" || field === "decisionsApiKey") {
       if (typeof item !== "string" || !API_KEY.test(item)) return null;
     } else if (!CONFIG_CHECKS[field as keyof typeof CONFIG_CHECKS](item)) return null;
   }
@@ -1706,6 +1852,7 @@ export const LIVE_AGENT_STATUS_REASONS = [
   "no_base_url",
   "no_price",
   "no_decision_price",
+  "no_decision_key",
   "consent_required",
   "rules_hold",
   "codex_unavailable",
@@ -1770,7 +1917,13 @@ export function parseStatusResponse(value: unknown): LiveAgentStatus | null {
 // ---------------------------------------------------------------------------------------------
 // Desktop bridge for the settings section (preload -> renderer). Every value is plain data.
 
-export const LIVE_AGENT_BRIDGE_ERRORS = ["unavailable", "not_macos", "timeout"] as const;
+/** `shortcut_taken`: the new shortcut belongs to another feature or app; nothing was saved. */
+export const LIVE_AGENT_BRIDGE_ERRORS = [
+  "unavailable",
+  "not_macos",
+  "timeout",
+  "shortcut_taken",
+] as const;
 export type LiveAgentBridgeError = LiveAgentRouteError | (typeof LIVE_AGENT_BRIDGE_ERRORS)[number];
 
 /** Why start was refused (AC-01). A second start focuses the running session instead. */
@@ -1785,6 +1938,7 @@ export const LIVE_AGENT_START_REFUSALS = [
   "showing_remote",
   "gate_busy",
   "not_macos",
+  "rules_hold",
 ] as const;
 export type LiveAgentStartRefusal = (typeof LIVE_AGENT_START_REFUSALS)[number];
 

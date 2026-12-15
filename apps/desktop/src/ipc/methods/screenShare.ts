@@ -176,6 +176,8 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
     reveal: (window) => void runWindowEffect(electronWindow.reveal(window)),
     openExternal: (url) =>
       void runWindowEffect(electronShell.openExternal(url).pipe(Effect.ignore)),
+    // 1884: checked again once the window exists, so an agent start meanwhile wins.
+    blocked: () => liveControlGate.agentRunning,
   });
   // A page that reloads or whose process ends loses its views; one that closes loses everything.
   const watched = new Set<number>();

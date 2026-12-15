@@ -348,7 +348,7 @@ export const GRANT_RECHECK_MS = 5_000;
 /**
  * The session grant, as the desktop holds it. `check` runs before every capture and every
  * effect, instant commands included: it answers from the last confirmation for 5 s, then asks
- * the server again. Any doubt (no answer, another session, not ready, expired) loses the grant.
+ * the server again. A planned act asks fresh, and a settings save drops the cache. Any doubt (no answer, another session, not ready, expired) loses the grant.
  */
 export class GrantKeeper {
   #grant: LiveAgentGrant | null = null;
@@ -390,6 +390,11 @@ export class GrantKeeper {
     this.#lost = true;
   }
 
+  /** The settings changed: the next check asks the server instead of the 5 s cache. */
+  recheckSoon(): void {
+    this.#checkedAt = Number.NEGATIVE_INFINITY;
+  }
+
   /**
    * Runs `work` (the request for the next grant) while every check waits for it. The server ends
    * the old grant when it issues the new one, so judging the old one meanwhile would lose both.
@@ -402,7 +407,8 @@ export class GrantKeeper {
     return pending;
   }
 
-  async check(signal?: AbortSignal): Promise<boolean> {
+  /** `fresh`: ask the server whatever the cache says (before a planned act). */
+  async check(signal?: AbortSignal, fresh = false): Promise<boolean> {
     while (this.#pending !== null) await this.#pending.catch(() => undefined);
     const grant = this.grant;
     if (grant === null) return false;
@@ -410,10 +416,10 @@ export class GrantKeeper {
       this.#lost = true;
       return false;
     }
-    if (this.#now() - this.#checkedAt < GRANT_RECHECK_MS) return true;
+    if (!fresh && this.#now() - this.#checkedAt < GRANT_RECHECK_MS) return true;
     const status = await this.#server.status(signal);
     // A new grant was asked for while the answer was on its way: judge whichever holds after it.
-    if (this.#pending !== null) return this.check(signal);
+    if (this.#pending !== null) return this.check(signal, fresh);
     // A newer grant replaced this one while the answer was on its way: judge that one later.
     if (this.#grant !== grant || this.#lost) return this.grant !== null && this.grant !== grant;
     if (!status.ok || !status.value.ready || status.value.session !== grant.session) {

@@ -144,7 +144,11 @@ const PERMISSION_STATES: Readonly<Record<LiveAgentPermissionState, string>> = {
   notRequired: "Not needed",
 };
 
-function statusReasonText(reason: LiveAgentStatusReason, tx: Tx): string {
+function statusReasonText(
+  reason: LiveAgentStatusReason,
+  decider: LiveAgentDecider,
+  tx: Tx,
+): string {
   const name = LIVE_AGENT_NAME;
   switch (reason) {
     case "disabled":
@@ -156,11 +160,19 @@ function statusReasonText(reason: LiveAgentStatusReason, tx: Tx): string {
     case "no_base_url":
       return tx("Enter the server address.");
     case "no_price":
-      return tx("Enter both prices. A paid server without prices is refused.");
+      return tx(
+        "Enter both prices for this model. A paid server without prices is refused. Enter 0 and 0 only for a free server on this Mac.",
+      );
     case "no_decision_price":
       return tx(
         "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another check.",
       );
+    case "no_decision_key":
+      return decider === "jev"
+        ? tx(
+            "Set up Jev in Settings > Providers > Decision model with its API key and default model, or pick another check.",
+          )
+        : tx("Add an OpenAI API key for OpenAI Decisions, or pick another check.");
     case "consent_required":
       return tx("Review who receives your screen, then agree.");
     case "rules_hold":
@@ -219,6 +231,10 @@ export function liveAgentErrorText(error: string, tx: Tx): string {
     case "gate_busy":
       return tx(
         "Live Control, a project call or an agent's computer action is running. Wait for it to end.",
+      );
+    case "shortcut_taken":
+      return tx(
+        "That shortcut is already used by another feature or app. Choose another; the old one still works.",
       );
     default:
       return tx("Something went wrong in {name}. Try again.", { name });
@@ -467,7 +483,16 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
       ) : null}
 
       {config.provider === "codex-plan" ? null : (
-        <KeyRow hasKey={config.hasKey} disabled={busy} onSave={(apiKey) => save({ apiKey })} />
+        <KeyRow
+          id="live-agent-key"
+          title={tx("API key")}
+          description={tx(
+            "Kept in this Mac's secret store and sent only to the planner. It is never shown again.",
+          )}
+          hasKey={config.hasKey}
+          disabled={busy}
+          onSave={(apiKey) => save({ apiKey })}
+        />
       )}
 
       {config.provider === "codex-plan" ? null : (
@@ -494,6 +519,19 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         disabled={busy}
         onChange={(decider) => void save({ decider })}
       />
+
+      {config.decider === "openai-decisions" && config.provider !== "openai" ? (
+        <KeyRow
+          id="live-agent-decisions-key"
+          title={tx("OpenAI key for checks")}
+          description={tx(
+            "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
+          )}
+          hasKey={config.hasDecisionsKey === true}
+          disabled={busy}
+          onSave={(decisionsApiKey) => save({ decisionsApiKey })}
+        />
+      ) : null}
 
       <ChoiceRow
         id="live-agent-mode"
@@ -583,7 +621,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         description={
           <span className="grid gap-1">
             {blockingReason !== undefined ? (
-              <span>{statusReasonText(blockingReason, tx)}</span>
+              <span>{statusReasonText(blockingReason, status?.decider ?? config.decider, tx)}</span>
             ) : null}
             {error !== null ? (
               <span role="alert" className="text-error-foreground">
@@ -715,6 +753,9 @@ function TextRow(props: {
 }
 
 function KeyRow(props: {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
   readonly hasKey: boolean;
   readonly disabled: boolean;
   readonly onSave: (apiKey: string) => Promise<boolean>;
@@ -737,14 +778,7 @@ function KeyRow(props: {
     await props.onSave(key);
   };
   return (
-    <SettingsRow
-      id="live-agent-key"
-      title={tx("API key")}
-      literal
-      description={tx(
-        "Kept in this Mac's secret store and sent only to the planner. It is never shown again.",
-      )}
-    >
+    <SettingsRow id={props.id} title={props.title} literal description={props.description}>
       {editing ? (
         <form
           className="flex flex-wrap items-center gap-2 pb-2"
@@ -754,7 +788,7 @@ function KeyRow(props: {
           }}
         >
           <label htmlFor={inputId} className="sr-only">
-            {tx("API key")}
+            {props.title}
           </label>
           <Input
             id={inputId}
@@ -856,7 +890,7 @@ function PricesRow(props: {
       description={
         <>
           {tx(
-            "Copy both prices from your provider's price page. A paid model without prices is refused. Leave both empty only for a free server on this Mac.",
+            "Copy both prices for this model from your provider's price page. A paid model without prices is refused. A new model needs its prices again. For a free server on this Mac, enter 0 and 0.",
           )}
           {valid ? null : (
             <span className="block text-error-foreground">
@@ -925,7 +959,8 @@ function PermissionsRow(props: {
                 </span>
                 {props.canAct && !met && state !== "relaunch" ? (
                   <span className="flex flex-wrap gap-1.5">
-                    {state === "missing" ? (
+                    {/* The helper asks macOS only for what this mode needs; the pane opens for any. */}
+                    {state === "missing" && needed ? (
                       <Button
                         size="xs"
                         variant="outline"

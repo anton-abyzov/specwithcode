@@ -51,9 +51,10 @@ final class LivePermissions {
     return requested ? .denied : .missing
   }
 
-  /// Input Monitoring counts only when the listen-only tap cannot be created without it.
+  /// Input Monitoring counts only when the listen-only tap cannot be created without it. Without
+  /// Accessibility it is the only grant that runs the tap, so it is missing until allowed.
   nonisolated static func inputMonitoring(accessibility: Bool, listen: Bool, tap: Bool, requested: Bool) -> AgentPermissionState {
-    guard accessibility else { return listen ? .granted : .notRequired }
+    guard accessibility else { return listen ? .granted : (requested ? .denied : .missing) }
     if tap { return listen ? .granted : .notRequired }
     if listen { return .relaunch }
     return requested ? .denied : .missing

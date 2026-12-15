@@ -272,6 +272,11 @@ export function resolveMacBundleInfoPlistStrings(executableName) {
     NSScreenCaptureUsageDescription:
       "Persi captures the active window when you use the snapshot shortcut, and views the screen while a Persi Hands session is on.",
     NSDocumentsFolderUsageDescription: "Persi reads project files you open in the desktop app.",
+    // Without these macOS ends the process that asks for the microphone or speech (1884 M-08).
+    NSMicrophoneUsageDescription:
+      "Persi listens when you start a voice call with the coordinator, turn on the microphone for Live Control, or start a Persi Hands session. Speech is recognized on this Mac. For Persi Hands, only the recognized text of a request goes to the model you chose.",
+    NSSpeechRecognitionUsageDescription:
+      "Persi recognizes speech on this Mac for voice calls, Live Control commands and Persi Hands. For Persi Hands, the recognized text of a request goes to the model you chose.",
   };
 }
 

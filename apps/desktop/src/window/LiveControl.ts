@@ -86,8 +86,11 @@ function agentUnavailable(): LiveAgentStartRefusal | null {
 const failed = "Couldn’t open Live Control. Check your Persi installation and try again.";
 const agentFailed = `Couldn’t open ${LIVE_AGENT_NAME}. Check your Persi installation and try again.`;
 
-/** Lets the helper cancel its work and release its input before stdin closes. */
-export const AGENT_RELEASE_WAIT_MS = 400;
+/**
+ * Lets the helper cancel its work and release its input before stdin closes. An Accessibility
+ * action in flight may take 1 s to end, so the wait covers it (M-07); stdin EOF releases too.
+ */
+export const AGENT_RELEASE_WAIT_MS = 1_200;
 
 /** Called only by the File menu. Stdin never carries input or commands. */
 export async function openLiveControl(
@@ -115,7 +118,7 @@ export interface AgentOverlay {
   signal: AbortSignal;
   /** The fd 3 socket, once, right after spawn. */
   attach: (socket: NodeStream.Duplex) => void;
-  /** Asks the helper to cancel and release its keys and buttons; waited on for at most 400 ms. */
+  /** Asks the helper to cancel and release its keys and buttons; waited on for `AGENT_RELEASE_WAIT_MS`. */
   release: () => Promise<void>;
   /** Start was refused before the helper ran. `closed` follows only when the gate was taken. */
   refused: (reason: LiveAgentStartRefusal) => void;
@@ -194,7 +197,7 @@ async function openOverlay(
     if (!agent || !running?.pid || running.exitCode !== null || running.signalCode !== null)
       return terminate();
     // The helper cancels, releases every key and button it pressed and says so. A slow or
-    // silent helper gets 400 ms; its own stdin EOF latch releases them too.
+    // silent helper gets `AGENT_RELEASE_WAIT_MS`; its own stdin EOF latch releases them too.
     let ended = false;
     const next = () => {
       if (ended) return;

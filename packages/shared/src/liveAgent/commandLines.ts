@@ -811,14 +811,14 @@ export const INSIDE_UNTERMINATED = "inside an unterminated quoted string";
  * cut from `click 3 400` must never run.
  *
  * One turn may write `LIVE_AGENT_MAX_TURN_LINES` non-blank lines and `LIVE_AGENT_MAX_TURN_TEXT`
- * characters. Past either, the parser emits one reject (`too many lines` or `turn text too long`),
+ * characters, and one line `LIVE_AGENT_MAX_COMMAND_LINE`. Past any of them, the parser emits one
+ * reject (`too many lines`, `turn text too long` or `line too long`),
  * sets `overLimit` and ignores everything after it, the tail included; the caller cancels the turn.
  */
 export class LineParser {
   #buffer = "";
   #done = false;
   #ended = false;
-  #skipping = false;
   #inQuote = false;
   #dropped = 0;
   #discardedTail = false;
@@ -877,10 +877,6 @@ export class LineParser {
       if (nl < 0) break;
       const line = this.#buffer.slice(0, nl);
       this.#buffer = this.#buffer.slice(nl + 1);
-      if (this.#skipping) {
-        this.#skipping = false;
-        continue;
-      }
       this.#handle(line, out);
       if (this.#overLimit) return out;
       if (this.#done) {
@@ -889,12 +885,9 @@ export class LineParser {
         return out;
       }
     }
-    if (this.#skipping) {
-      this.#buffer = "";
-    } else if (this.#buffer.length > LIVE_AGENT_MAX_COMMAND_LINE) {
-      out.push({ kind: "reject", reason: "line too long", line: this.#buffer.slice(0, 80) });
-      this.#skipping = true;
-      this.#buffer = "";
+    if (this.#buffer.length > LIVE_AGENT_MAX_COMMAND_LINE) {
+      // Its end is unknown: an open quote may run on for lines, so nothing after it is trusted.
+      this.#stopAt("line too long", this.#buffer, out);
     }
     return out;
   }
@@ -911,10 +904,6 @@ export class LineParser {
     this.#buffer = "";
     if (this.#done) {
       this.#countDropped(tail);
-      return out;
-    }
-    if (this.#skipping) {
-      this.#skipping = false;
       return out;
     }
     if (!options.clean) {
@@ -948,6 +937,11 @@ export class LineParser {
     // A fence line (with or without a language tag) carries no command.
     if (/^`{3}[^`]*$/.test(trimmed)) return;
     const result = parseCommandLine(line, this.#frame, this.#opts);
+    if (result.kind === "reject" && result.reason === "line too long") {
+      // An over-long line may hold an open quote whose body follows as lines: stop the turn here.
+      this.#stopAt("line too long", line, out);
+      return;
+    }
     if (result.kind === "done") this.#done = true;
     if (result.kind === "reject" && result.reason === UNTERMINATED) this.#inQuote = true;
     out.push({ ...result, line });

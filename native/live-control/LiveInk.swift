@@ -48,11 +48,30 @@ enum InkGeometry {
     }
   }
 
+  /// The fade-out after 6 s; none with Reduce Motion.
+  static func fadeDuration(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 0 : 0.4 }
+
   /// A step groups marks drawn within half a second; a later one replaces them.
   static func replaces(previous: TimeInterval?, now: TimeInterval) -> Bool {
     guard let previous else { return true }
     return now - previous > 0.5
   }
+}
+
+/// Which fade is current. A fade that started before the newest mark or a clear never clears. Pure.
+struct InkFade {
+  private var generation = 0
+  private var active: Int?
+
+  mutating func begin() -> Int {
+    generation += 1
+    active = generation
+    return generation
+  }
+
+  mutating func cancel() { active = nil }
+
+  func isCurrent(_ token: Int) -> Bool { active == token }
 }
 
 private final class InkView: NSView {
@@ -145,6 +164,7 @@ final class LiveInk {
   private var drawnAt: TimeInterval?
   private var display: UInt32?
   private var fade: DispatchWorkItem?
+  private var fades = InkFade()
 
   func draw(_ ink: AgentInk, map: AgentDisplayMap, now: TimeInterval) -> Bool {
     guard let mark = InkGeometry.mark(ink, map: map) else {
@@ -159,17 +179,30 @@ final class LiveInk {
     panel.setFrame(frame, display: false)
     view.frame = CGRect(origin: .zero, size: frame.size)
     view.marks.append(mark)
+    fade?.cancel()
+    fades.cancel()
+    // A zero-length animation replaces a fade still in flight, so it cannot finish at 0 later.
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0
+      self.panel.animator().alphaValue = 1
+    }
     panel.alphaValue = 1
     panel.orderFrontRegardless()
-    fade?.cancel()
     let work = DispatchWorkItem { [weak self] in
       guard let self else { return }
+      let token = self.fades.begin()
+      let duration = InkGeometry.fadeDuration(
+        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+      guard duration > 0 else {
+        self.clear()
+        return
+      }
       NSAnimationContext.runAnimationGroup({ context in
-        context.duration = 0.4
+        context.duration = duration
         self.panel.animator().alphaValue = 0
       }, completionHandler: { [weak self] in
         MainActor.assumeIsolated {
-          guard let self, self.panel.alphaValue == 0 else { return }
+          guard let self, self.fades.isCurrent(token) else { return }
           self.clear()
         }
       })
@@ -182,6 +215,7 @@ final class LiveInk {
   func clear() {
     fade?.cancel()
     fade = nil
+    fades.cancel()
     drawnAt = nil
     view.marks = []
     panel.orderOut(nil)

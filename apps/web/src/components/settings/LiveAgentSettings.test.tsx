@@ -63,7 +63,7 @@ vi.mock("../ui/radio-group", () => ({
   Radio: ({ value }: { value: string }) => <span data-radio={value} />,
 }));
 
-import { LiveAgentSettings } from "./LiveAgentSettings";
+import { LiveAgentSettings, liveAgentErrorText } from "./LiveAgentSettings";
 
 const SECRET = "sk-test-SYNTHETIC-0000";
 
@@ -97,12 +97,14 @@ function fakeBridge(initial: LiveAgentConfig) {
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
     saveConfig: vi.fn(async (patch: LiveAgentConfigPatch) => {
-      const { apiKey, ...rest } = patch;
+      const { apiKey, decisionsApiKey, ...rest } = patch;
       config = {
         ...config,
         ...rest,
         version: config.version + 1,
         hasKey: apiKey === undefined ? config.hasKey : apiKey !== "",
+        hasDecisionsKey:
+          decisionsApiKey === undefined ? config.hasDecisionsKey === true : decisionsApiKey !== "",
       };
       return { ok: true as const, value: config };
     }),
@@ -218,6 +220,132 @@ describe("LiveAgentSettings", () => {
     );
     expect(button("Start").props.disabled).toBe(true);
     expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("finding 34: says a rules hold, not missing setup, when Start is refused", async () => {
+    const bridge = fakeBridge({ ...configured, consent: { recipients: ["OpenAI"], version: 1 } });
+    setBridge(bridge);
+    await render();
+    // The team rules hold after the page was read; the desktop passes the reason through.
+    bridge.start.mockImplementationOnce(async () => ({ ok: false, error: "rules_hold" }) as never);
+    await click("Start");
+    expect(text()).toContain("Your team's rules hold Persi Hands on this Mac.");
+    expect(text()).not.toContain("Finish the setup above first.");
+  });
+
+  it("finding 23: asks for a separate OpenAI key for OpenAI Decisions beside another planner", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      provider: "openai-compatible",
+      baseUrl: "https://router.example/v1",
+      decider: "openai-decisions",
+      hasDecisionsKey: false,
+    });
+    bridge.status.mockImplementation(async () => ({
+      ok: true as const,
+      value: {
+        ...readyStatus(["router.example", "OpenAI"]),
+        ready: false,
+        reason: "no_decision_key" as const,
+      },
+    }));
+    setBridge(bridge);
+    await render();
+    expect(text()).toContain("OpenAI key for checks");
+    expect(text()).toContain("Add an OpenAI API key for OpenAI Decisions, or pick another check.");
+    const adds = hosts((node) => node.type === "button" && node.children.join("") === "Add key");
+    // The planner's key is saved; only the check's key is missing.
+    expect(adds).toHaveLength(1);
+    await act(async () => adds[0]!.props.onClick());
+    const field = hosts((node) => node.type === "input" && node.props.type === "password")[0]!;
+    await act(async () => field.props.onChange({ target: { value: SECRET } }));
+    const form = hosts((node) => node.type === "form")[0]!;
+    await act(async () => form.props.onSubmit({ preventDefault() {} }));
+    expect(bridge.saveConfig).toHaveBeenCalledWith({ decisionsApiKey: SECRET });
+    expect(text()).not.toContain(SECRET);
+  });
+
+  it("finding 12: says a free server on this Mac takes 0 and 0, not empty prices", async () => {
+    setBridge(fakeBridge(configured));
+    await render();
+    expect(text()).toContain("For a free server on this Mac, enter 0 and 0.");
+    expect(text()).not.toContain("Leave both empty");
+  });
+
+  it("finding 33: says a taken shortcut is taken, and that the old one still works", () => {
+    const tx = (text: string, values?: Record<string, string>): string =>
+      text.replace(/\{(\w+)\}/g, (_, name: string) => values?.[name] ?? "");
+    const said = liveAgentErrorText("shortcut_taken", tx as never);
+    expect(said).toContain("already used by another feature or app");
+    expect(said).toContain("the old one still works");
+    expect(said).not.toContain("Something went wrong");
+  });
+
+  it("review 2 M-06: offers Allow only for a permission this mode asks macOS for", async () => {
+    const bridge = {
+      ...fakeBridge(configured),
+      permissionAction: vi.fn(async () => ({
+        ok: true as const,
+        value: {
+          permissions: {
+            microphone: "missing",
+            speech: "granted",
+            screen: "granted",
+            accessibility: "missing",
+            inputMonitoring: "missing",
+          } as const,
+          required: ["microphone", "speech", "screen"] as const,
+          ready: false,
+          modes: [] as const,
+        },
+      })),
+    };
+    bridge.permissions.mockImplementation(
+      async () =>
+        ({
+          ok: true as const,
+          value: {
+            permissions: {
+              microphone: "missing",
+              speech: "granted",
+              screen: "granted",
+              accessibility: "missing",
+              inputMonitoring: "missing",
+            },
+            required: ["microphone", "speech", "screen"],
+            ready: false,
+            modes: [],
+          },
+        }) as never,
+    );
+    setBridge(bridge as never);
+    await render();
+    const allows = hosts((node) => node.type === "button" && node.children.join("") === "Allow");
+    // Only the microphone: the helper refuses a request for one this mode does not need.
+    expect(allows).toHaveLength(1);
+    await act(async () => allows[0]!.props.onClick());
+    expect(bridge.permissionAction).toHaveBeenCalledWith("microphone", "request");
+    const panes = hosts(
+      (node) => node.type === "button" && node.children.join("") === "Open System Settings",
+    );
+    expect(panes).toHaveLength(3);
+  });
+
+  it("review 2 M-05: names Jev, not OpenAI, when the Jev check is not set up", async () => {
+    const bridge = fakeBridge({ ...configured, decider: "jev" });
+    bridge.status.mockImplementation(async () => ({
+      ok: true as const,
+      value: {
+        ...readyStatus(["OpenAI"]),
+        decider: "jev" as const,
+        ready: false,
+        reason: "no_decision_key" as const,
+      },
+    }));
+    setBridge(bridge);
+    await render();
+    expect(text()).toContain("Set up Jev");
+    expect(text()).not.toContain("Add an OpenAI API key for OpenAI Decisions");
   });
 
   it("says the ChatGPT plan uses plan limits and is slower", async () => {

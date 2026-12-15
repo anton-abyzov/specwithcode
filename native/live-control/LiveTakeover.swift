@@ -23,14 +23,28 @@ struct TakeoverMachine {
   private var escapeAt: Double?
   private var anchor: CGPoint?
   private var lastInput: Double = -.infinity
+  /// Every input the person made, working or not, plus every gap in what the tap saw. An act is
+  /// refused when this moved since the frame it was planned on.
+  private(set) var inputs: UInt64 = 0
+  /// The same without pointer moves: keys, clicks, scrolls and gaps. An approved step compares
+  /// this, since the person moves the pointer to the pill and away again.
+  private(set) var presses: UInt64 = 0
 
   mutating func setWorking(_ on: Bool, pointer: CGPoint?) {
     working = on
     anchor = pointer
   }
 
-  private mutating func person(at t: Double) -> [Output] {
+  /// The tap missed events (a timeout): whatever happened then counts as the person's input.
+  mutating func gap() {
+    inputs &+= 1
+    presses &+= 1
+  }
+
+  private mutating func person(at t: Double, press: Bool = true) -> [Output] {
     lastInput = t
+    inputs &+= 1
+    if press { presses &+= 1 }
     guard working, !paused else { return [] }
     paused = true
     return [.takeover]
@@ -61,7 +75,7 @@ struct TakeoverMachine {
       }
       if hypot(point.x - anchor.x, point.y - anchor.y) > Self.tolerance {
         self.anchor = point
-        return person(at: t)
+        return person(at: t, press: false)
       }
       if paused { lastInput = t }
       return []
@@ -110,6 +124,8 @@ final class LiveTakeover {
 
   var running: Bool { locked { tap != nil } }
   var paused: Bool { locked { machine.paused } }
+  /// The person's input count and press count, for binding an act to the frame it was planned on.
+  var inputs: (all: UInt64, presses: UInt64) { locked { (machine.inputs, machine.presses) } }
   /// The newest tagged sequence the tap saw pass.
   var acknowledged: UInt32 { locked { seen } }
 
@@ -208,6 +224,8 @@ final class LiveTakeover {
     case .tapDisabledByTimeout:
       let again = locked { () -> Bool in
         timeouts = timeouts.filter { now - $0 < 10 } + [now]
+        // Events were missed: any step planned before this is refused.
+        machine.gap()
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         return timeouts.count >= 3
       }

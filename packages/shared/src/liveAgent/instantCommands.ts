@@ -157,9 +157,11 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
   if (typeof text !== "string" || text.length > 300 || /[\r\n]/.test(text)) return null;
   let s = text.trim();
   for (;;) {
+    // Only a bare "please" is dropped: "please, scroll down" keeps its comma, and a comma sends
+    // the phrase to the planner.
     const next = s
-      .replace(/^please,?\s+/i, "")
-      .replace(/,?\s+please[.!]?$/i, "")
+      .replace(/^please\s+/i, "")
+      .replace(/\s+please[.!]?$/i, "")
       .trim();
     if (next === s) break;
     s = next;

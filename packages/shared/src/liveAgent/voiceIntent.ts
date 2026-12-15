@@ -8,7 +8,8 @@
  *   A speculative plan may only fly the companion and draw.
  * - drop: the plan bound to that revision is void (the words changed, a newer utterance started,
  *   the person muted, Persi started speaking, or the final came back empty). Drop its held lines.
- * - promote: the final reads the planned text; held lines may now be assessed as final.
+ * - promote: the final reads the planned text, sign, digits and punctuation included (`planKey`);
+ *   held lines may now be assessed as final.
  * - replace: the final differs; drop the plan and run the final text.
  * - run: a final with no plan.
  * - stop: a stop word as the whole final or as the first word of a partial. It is emitted once,
@@ -88,6 +89,21 @@ export function normalizeUtterance(text: string): string {
 }
 
 /**
+ * The words as a plan reads them: spacing, the case of the first letter and one trailing full stop
+ * or exclamation mark ignored, nothing else. Inner case, signs, a decimal point, commas, quotes, a
+ * question mark and identifiers all count, so "Set the value to -1" never promotes a plan made for
+ * "Set the value to 1", and "type ABC123" never promotes a plan made for "type abc123".
+ */
+export function planKey(text: string): string {
+  const words = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\s*[.!]$/u, "")
+    .trim();
+  return words.charAt(0).toLowerCase() + words.slice(1);
+}
+
+/**
  * Whether the words stop the running task: `whole` when they are only stop words ("no", "stop
  * stop"), `first` when a stop word opens them ("wait, not that one"), otherwise null.
  */
@@ -111,17 +127,60 @@ export function stopPhrase(text: string): "whole" | "first" | null {
   return "whole";
 }
 
+const LESSON_REPEAT = new Set([
+  "repeat",
+  "repeat that",
+  "repeat the step",
+  "repeat the last step",
+  "repeat this step",
+  "say that again",
+  "say it again",
+  "show me again",
+  "show that again",
+  "again",
+  "one more time",
+]);
+
+const LESSON_BACK = new Set([
+  "back",
+  "go back",
+  "step back",
+  "go back a step",
+  "go back one step",
+  "back one step",
+  "previous step",
+  "the previous step",
+  "show the previous step",
+]);
+
+/**
+ * A Guide lesson command, matched as whole words only: `repeat` shows the current step again,
+ * `back` the one before it. A longer request ("go back to the inbox") is not one.
+ */
+export function lessonCommand(text: string): "repeat" | "back" | null {
+  const words = normalizeUtterance(text)
+    .replace(/^please /, "")
+    .replace(/ please$/, "");
+  if (LESSON_REPEAT.has(words)) return "repeat";
+  if (LESSON_BACK.has(words)) return "back";
+  return null;
+}
+
+/** The instant grammar and the lesson commands never plan on a partial. */
 const instantByDefault = (text: string): boolean =>
+  lessonCommand(text) !== null ||
   matchInstant(text, { pointer: { x: 0, y: 0 }, frame: { width: 1, height: 1 }, nowMs: 0 }) !==
-  null;
+    null;
 
 interface Utterance {
   readonly id: number;
   revision: number;
   text: string;
   normalized: string;
+  /** `planKey` of the words: what a plan is bound to and compared with. */
+  key: string;
   changedAt: number;
-  plan: { readonly revision: number; readonly normalized: string } | null;
+  plan: { readonly revision: number; readonly key: string } | null;
   /** The highest revision a plan was bound to; a new plan needs a higher one. */
   planned: number;
   stopped: boolean;
@@ -193,6 +252,7 @@ export class VoiceIntent {
       revision,
       text: "",
       normalized: "",
+      key: "",
       changedAt: nowMs,
       plan: null,
       planned: 0,
@@ -219,13 +279,15 @@ export class VoiceIntent {
     const u = this.#open(utterance, revision, nowMs, out);
     if (!u || u.stopped || revision < u.revision) return out;
     const normalized = normalizeUtterance(text);
+    const key = planKey(text);
     if (stopPhrase(text) !== null) return [...out, ...this.#stop(u)];
     u.revision = revision;
-    if (normalized !== u.normalized) {
+    if (key !== u.key) {
       u.normalized = normalized;
+      u.key = key;
       u.text = text.trim();
       u.changedAt = nowMs;
-      if (u.plan && u.plan.normalized !== normalized) {
+      if (u.plan && u.plan.key !== key) {
         out.push({ type: "drop", utterance: u.id, revision: u.plan.revision });
         u.plan = null;
       }
@@ -244,7 +306,7 @@ export class VoiceIntent {
     const words = u.normalized ? u.normalized.split(" ").length : 0;
     if (words < this.#minWords || this.#isInstant(u.text)) return [];
     if (u.revision <= u.planned) return [];
-    u.plan = { revision: u.revision, normalized: u.normalized };
+    u.plan = { revision: u.revision, key: u.key };
     u.planned = u.revision;
     return [
       { type: "plan", utterance: u.id, revision: u.revision, text: u.text, speculative: true },
@@ -275,7 +337,8 @@ export class VoiceIntent {
         ? [...out, { type: "run", utterance: u.id, revision, text: text.trim() }]
         : out;
     if (!normalized) return [...out, { type: "drop", utterance: u.id, revision: plan.revision }];
-    return normalized === plan.normalized
+    // Promotion compares the plan's exact words: a dropped sign or comma means a new plan.
+    return planKey(text) === plan.key
       ? [...out, { type: "promote", utterance: u.id, revision: plan.revision }]
       : [
           ...out,

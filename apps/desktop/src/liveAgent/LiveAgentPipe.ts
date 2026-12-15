@@ -98,8 +98,11 @@ interface Waiting {
 
 export interface LiveAgentPipeOptions {
   readonly onEvent: (event: HelperEvent) => void;
-  /** Once, with the first reason. */
-  readonly onClose: (reason: PipeCloseReason) => void;
+  /**
+   * Once, with the first reason. `actOpen`: an act was still unanswered, so a key or button the
+   * helper pressed may be held if it went away without releasing it.
+   */
+  readonly onClose: (reason: PipeCloseReason, info: { readonly actOpen: boolean }) => void;
 }
 
 export class LiveAgentPipe {
@@ -172,13 +175,14 @@ export class LiveAgentPipe {
     this.#partBytes = 0;
     this.#backlog = [];
     const waiting = [...this.#waiting.values()];
+    const actOpen = waiting.some((item) => item.op === "act");
     this.#waiting.clear();
     for (const item of waiting) {
       clearTimeout(item.timer);
       item.reject(new PipeClosedError(reason));
     }
     this.#socket.destroy();
-    this.#options.onClose(reason);
+    this.#options.onClose(reason, { actOpen });
   }
 
   #write(line: string): void {
@@ -188,9 +192,23 @@ export class LiveAgentPipe {
       this.#backlog.push(line);
       return;
     }
-    if (this.#socket.write(line)) return;
+    if (this.#send(line)) return;
+    if (this.#closed) return;
     this.#draining = true;
     this.#socket.once("drain", () => this.#drain());
+  }
+
+  /**
+   * One write. A socket that throws (already destroyed, a broken pipe) closes the pipe at once,
+   * so every waiting request fails now instead of at its time limit (L-02).
+   */
+  #send(line: string): boolean {
+    try {
+      return this.#socket.write(line);
+    } catch {
+      this.close("error");
+      return false;
+    }
   }
 
   #drain(): void {
@@ -198,7 +216,7 @@ export class LiveAgentPipe {
     while (!this.#closed && !this.#draining) {
       const next = this.#backlog.shift();
       if (next === undefined) return;
-      if (!this.#socket.write(next)) {
+      if (!this.#send(next) && !this.#closed) {
         this.#draining = true;
         this.#socket.once("drain", () => this.#drain());
       }

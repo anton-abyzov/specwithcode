@@ -5,12 +5,15 @@
  *
  * | Mark         | Moment                                                     |
  * | ------------ | ---------------------------------------------------------- |
- * | audioEnd     | the helper reported the end of speech (or a typed request) |
+ * | audioEnd     | the speech ended, as the helper reported it (or a typed request) |
  * | final        | the final transcript arrived                               |
  * | firstTarget  | the first fly or ink target was sent                       |
  * | landed       | the companion landed                                       |
- * | posted       | the first action was sent to the helper                    |
+ * | posted       | the first action that really posted was sent to the helper |
  * | acknowledged | the helper answered that action                            |
+ *
+ * A refused, failed or simulated action marks neither `posted` nor `acknowledged`, and a final
+ * without the helper's end-of-speech time leaves `audioEnd` unset rather than guessing it.
  * | changed      | the screen changed after it                                |
  *
  * A row holds the kind, the outcome and numbers only, never text, coordinates or transcripts.
@@ -93,8 +96,15 @@ export class ActionClocks {
 
   /** Records a mark from the clock once. False for a repeat or a clock that went backwards. */
   mark(name: ClockMark): boolean {
+    return this.markAt(name, this.#clock());
+  }
+
+  /**
+   * Records a moment the caller read from the same clock earlier: the send time of an action
+   * known to have posted only once its answer came, or the end of speech the helper reported.
+   */
+  markAt(name: ClockMark, t: number): boolean {
     if (this.#marks[name] !== undefined) return false;
-    const t = this.#clock();
     if (!Number.isFinite(t) || t < this.#last) return false;
     this.#last = t;
     this.#marks[name] = t;

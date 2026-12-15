@@ -154,7 +154,9 @@ another machine cannot.
    **Saved** and never shows the key again. **Replace** sets a new one.
 5. For a paid model, enter the input and output prices per million tokens
    from your provider's price page. A paid model without prices is refused,
-   so the spend cap can hold.
+   so the spend cap can hold. For a free server on this Mac, enter 0 and 0.
+   Changing the planner, server or model clears the prices, so enter the new
+   model's prices again.
 6. Set the spend cap per session, from $0.10 to $50. The default is $2.
    Persi reserves the cost of each call before it is made, and a session
    stops when it reaches the cap.
@@ -162,8 +164,9 @@ another machine cannot.
 
 Start a session with **File → Persi Hands…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
-settings. A second start brings the running session to the front. You can also type a
-request in the panel instead of speaking.
+settings. A second start brings the running session to the front. A shortcut
+that another feature or app already uses is not saved, and the old one keeps
+working. You can also type a request in the panel instead of speaking.
 
 ### Three modes
 
@@ -195,8 +198,11 @@ never as instructions.
 The quick risk check scores each click, typing and key press. Unless it is
 off, it sends the step, the name of its target, the app name and your
 request to the company named for it in settings: the planner's company,
-OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. Instant
-commands such as "scroll down" make no network request at all.
+OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. OpenAI
+Decisions beside another planner needs its own OpenAI key, which settings asks
+for. Every check counts toward the spend cap. If the check is on but gives no
+answer, the pill asks you instead. Instant commands such as "scroll down" make
+no network request at all.
 
 The panel names who receives the screen while a session shares it. Before
 the first start, and again whenever that list of companies changes, settings
@@ -220,19 +226,26 @@ signing in, a password or card number, text with more than one line,
 Return or Space on a control that can submit, Delete outside a text field,
 and a click on an unnamed target in mail, messages or payments. Only a click
 on the pill's button approves it. Speech, a model and the Return key cannot.
-The pill cancels after 8 seconds or when you press Esc. One approval covers
-one step on one target.
+The pill names the step, its target, the app and the exact text to type. It
+cancels after 8 seconds or when you press Esc, and a click after the countdown
+does not count. One approval covers one step on one target.
 
 Persi Hands never types or presses keys in a terminal, never types a
 dangerous shell command, and never acts in Persi, in a password field or
 while secure input is on. If the target changed after the pointer arrived,
-the step is refused. A step whose result is unclear is reported as unknown
-and never retried.
+the step is refused. It never types into a button or another control that
+does not take text, and a key press is refused if keyboard focus moved while
+it planned. A step whose result is unclear is reported as unknown and never
+retried, and Persi Hands takes no further step for that request: check the
+screen and ask again. It says a task is done only after the screen changed;
+otherwise it says it could not confirm that it worked.
 
 For a harder request Persi Hands can offer to pass it to the Persi
-assistant. The panel shows the exact message, which you can edit, and where
-it goes. Only your click on its send button sends it, without a picture,
-history or screen text. The answer is shown and spoken once.
+assistant. The panel shows the exact message, which starts as your own
+request and which you can edit, and where it goes. Only your click on its
+send button sends it, exactly as shown, without a picture, history or screen
+text. A message over 2,000 characters is not cut: shorten it first. The
+answer is shown and spoken once.
 
 ### Stop
 
@@ -251,8 +264,12 @@ The first start shows one checklist with the live state of each permission
 the mode needs:
 
 - Guide: **Microphone**, **Speech Recognition** and **Screen Recording**.
-- Act and Dry run: also **Accessibility**, and **Input Monitoring** only
-  where macOS requires it.
+- Act and Dry run: also **Accessibility**.
+
+Every mode also needs the key watch that hears Esc twice while another app is
+in front. It runs on Accessibility or on **Input Monitoring**. In Guide
+without Accessibility, the checklist lists **Input Monitoring**; allow it.
+Without either, the session does not start, and Persi says why.
 
 Each row opens its page in System Settings. For Screen Recording and
 Accessibility, **Show Persi in Finder** shows the running app: drag it into

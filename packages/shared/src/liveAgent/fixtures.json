@@ -63,6 +63,88 @@
     ],
     "persiPrefixes": ["com.specweave.studio", "com.specweave.SpecWeaveStudio"]
   },
+  "modeReadiness": {
+    "$comment": "The modes a permission report allows. Every mode needs the takeover tap, which runs on Accessibility or Input Monitoring, so the helper reports inputMonitoring missing when neither is granted. protocol.ts (possibleModes) and the Swift helper (AgentPermissionReport) must both give these modes.",
+    "rows": [
+      {
+        "name": "every grant",
+        "permissions": {
+          "microphone": "granted",
+          "speech": "granted",
+          "screen": "granted",
+          "accessibility": "granted",
+          "inputMonitoring": "notRequired"
+        },
+        "modes": ["guide", "act", "dry-run"]
+      },
+      {
+        "name": "Input Monitoring alone runs the tap for Guide",
+        "permissions": {
+          "microphone": "granted",
+          "speech": "granted",
+          "screen": "granted",
+          "accessibility": "missing",
+          "inputMonitoring": "granted"
+        },
+        "modes": ["guide"]
+      },
+      {
+        "name": "neither grant for the tap: no mode",
+        "permissions": {
+          "microphone": "granted",
+          "speech": "granted",
+          "screen": "granted",
+          "accessibility": "missing",
+          "inputMonitoring": "missing"
+        },
+        "modes": []
+      },
+      {
+        "name": "a declined tap grant: no mode",
+        "permissions": {
+          "microphone": "granted",
+          "speech": "granted",
+          "screen": "granted",
+          "accessibility": "denied",
+          "inputMonitoring": "denied"
+        },
+        "modes": []
+      },
+      {
+        "name": "Accessibility with a failing tap",
+        "permissions": {
+          "microphone": "granted",
+          "speech": "granted",
+          "screen": "granted",
+          "accessibility": "granted",
+          "inputMonitoring": "missing"
+        },
+        "modes": []
+      },
+      {
+        "name": "a relaunch blocks capture",
+        "permissions": {
+          "microphone": "granted",
+          "speech": "granted",
+          "screen": "relaunch",
+          "accessibility": "granted",
+          "inputMonitoring": "notRequired"
+        },
+        "modes": []
+      },
+      {
+        "name": "no microphone: no mode",
+        "permissions": {
+          "microphone": "denied",
+          "speech": "granted",
+          "screen": "granted",
+          "accessibility": "granted",
+          "inputMonitoring": "notRequired"
+        },
+        "modes": []
+      }
+    ]
+  },
   "helperRequests": [
     {
       "name": "hello",
@@ -105,6 +187,16 @@
       "valid": true
     },
     {
+      "name": "act with a step id",
+      "line": "{\"id\":5,\"op\":\"act\",\"obs\":\"o1\",\"command\":{\"verb\":\"scroll\",\"x\":5,\"y\":6,\"dx\":0,\"dy\":240},\"dryRun\":false,\"actId\":\"t3-s2\"}",
+      "valid": true
+    },
+    {
+      "name": "act with a free-text step id",
+      "line": "{\"id\":5,\"op\":\"act\",\"obs\":\"o1\",\"command\":{\"verb\":\"scroll\",\"x\":5,\"y\":6,\"dx\":0,\"dy\":240},\"dryRun\":false,\"actId\":\"step two\"}",
+      "valid": false
+    },
+    {
       "name": "wait change",
       "line": "{\"id\":6,\"op\":\"waitChange\",\"after\":12.5,\"timeoutMs\":1500}",
       "valid": true
@@ -143,6 +235,16 @@
       "name": "confirm",
       "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"x\":10,\"y\":20}",
       "valid": true
+    },
+    {
+      "name": "confirm with its action",
+      "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Press \\u201cSend\\u201d\",\"seconds\":8,\"x\":10,\"y\":20,\"action\":{\"verb\":\"pressElement\",\"n\":3}}",
+      "valid": true
+    },
+    {
+      "name": "confirm with a malformed action",
+      "line": "{\"id\":9,\"op\":\"confirm\",\"obs\":\"o1\",\"text\":\"Send\",\"seconds\":8,\"action\":{\"verb\":\"drag\"}}",
+      "valid": false
     },
     {
       "name": "handoff",
@@ -402,9 +504,34 @@
       "type": "event"
     },
     {
+      "name": "final with its end of speech",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"audioEndMsAgo\":520}",
+      "type": "event"
+    },
+    {
+      "name": "final with an end of speech over a minute ago",
+      "line": "{\"event\":\"final\",\"utterance\":3,\"revision\":4,\"text\":\"open the settings\",\"audioEndMsAgo\":60001}",
+      "type": null
+    },
+    {
+      "name": "partial with an end of speech",
+      "line": "{\"event\":\"partial\",\"utterance\":3,\"revision\":2,\"text\":\"open the\",\"audioEndMsAgo\":10}",
+      "type": null
+    },
+    {
       "name": "typed",
       "line": "{\"event\":\"typed\",\"text\":\"show me what matters here\"}",
       "type": "event"
+    },
+    {
+      "name": "typed keeps a double space",
+      "line": "{\"event\":\"typed\",\"text\":\"type \\\"a  b\\\"\"}",
+      "type": "event"
+    },
+    {
+      "name": "cancel that could not release",
+      "line": "{\"id\":13,\"op\":\"cancel\",\"stopped\":true,\"released\":false}",
+      "type": "reply"
     },
     {
       "name": "mute",
@@ -435,6 +562,16 @@
       "name": "stop",
       "line": "{\"event\":\"stop\",\"reason\":\"escape\"}",
       "type": "event"
+    },
+    {
+      "name": "stop that could not release a key",
+      "line": "{\"event\":\"stop\",\"reason\":\"escape\",\"released\":false}",
+      "type": "event"
+    },
+    {
+      "name": "stop with a released that is not a boolean",
+      "line": "{\"event\":\"stop\",\"reason\":\"escape\",\"released\":\"no\"}",
+      "type": null
     },
     {
       "name": "observe without an observation id",

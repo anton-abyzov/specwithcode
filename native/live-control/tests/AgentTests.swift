@@ -83,6 +83,7 @@ struct AgentTests {
       ledgerAndLatch()
       takeover()
       speech()
+      capture()
       ink()
       flight()
       channel()
@@ -104,6 +105,25 @@ struct AgentTests {
       return
     }
     expect(fixtures["protocolVersion"] as? Int == AgentWire.version, "protocol version")
+    // protocol.ts possibleModes reads the same rows: both sides allow the same modes.
+    let readiness = (fixtures["modeReadiness"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
+    expect(readiness.count >= 5, "fixtures.json has modeReadiness rows")
+    for row in readiness {
+      let name = row["name"] as? String ?? "?"
+      guard let raw = row["permissions"] as? [String: String], let modes = row["modes"] as? [String] else {
+        expect(false, "modeReadiness \"\(name)\" shape")
+        continue
+      }
+      var map = AgentPermissionMap()
+      for (key, value) in raw {
+        guard let permission = AgentPermission(rawValue: key), let state = AgentPermissionState(rawValue: value) else {
+          expect(false, "modeReadiness \"\(name)\" names a known permission and state")
+          continue
+        }
+        map[permission] = state
+      }
+      expect(AgentPermissionReport.possibleModes(map).map(\.rawValue) == modes, "modeReadiness \"\(name)\"")
+    }
     expect(requests.count >= 40 && messages.count >= 40, "fixture counts")
     for fixture in requests {
       guard let name = fixture["name"] as? String, let line = fixture["line"] as? String,
@@ -346,6 +366,36 @@ struct AgentTests {
     expect(posted.count == 2 && posted.last == "\(CGEventType.flagsChanged.rawValue):55", "newest first, then the key")
     expect(ledger.releaseAll() && posted.count == 2, "a second release posts nothing")
 
+    // Finding 8: a down leaves the ledger only once its up was made and posted.
+    var failing = true
+    var ups = 0
+    let fragile = AgentInputLedger(latch: AgentStopLatch(), poster: { _ in ups += 1 }, release: { entry in
+      if failing, entry == .button(.left) { return nil }
+      return CGEvent(source: nil)
+    })
+    expect(fragile.post(down(55), down: .key(55)) && fragile.post(CGEvent(source: nil)!, down: .button(.left)),
+           "a key and a button are down")
+    ups = 0
+    expect(!fragile.releaseAll() && fragile.holding == [.button(.left)] && ups == 1,
+           "an up that cannot be made keeps its down and reports failure")
+    failing = false
+    expect(fragile.releaseAll() && fragile.holding.isEmpty && ups == 2, "the next release frees it")
+
+    // Finding 8, exit half: an exit tries again before it gives up, and says whether it freed all.
+    var tries = 0
+    let stubborn = AgentInputLedger(latch: AgentStopLatch(), poster: { _ in }, release: { _ in
+      tries += 1
+      return tries >= 3 ? CGEvent(source: nil) : nil
+    })
+    _ = stubborn.post(CGEvent(source: nil)!, down: .key(55))
+    expect(stubborn.releaseAll(tries: 3, pause: 0) && tries == 3, "the third try frees the key")
+    tries = -100
+    _ = stubborn.post(CGEvent(source: nil)!, down: .key(55))
+    expect(!stubborn.releaseAll(tries: 3, pause: 0) && stubborn.holding == [.key(55)],
+           "a key still held after every try is reported")
+    expect(AgentWire.messageType("{\"event\":\"stop\",\"reason\":\"escape\",\"released\":false}") == .event,
+           "a stop says when a key may still be held")
+
     let release = LiveInput.releaseEvent(.key(0))
     expect(release?.type == .keyUp && LiveInput.isTagged(release?.getIntegerValueField(.eventSourceUserData) ?? 0),
            "releases are tagged key ups")
@@ -375,6 +425,84 @@ struct AgentTests {
     expect(machine.tick(at: 5.6) == .idle, "then idle")
     machine.setWorking(false, pointer: nil)
     expect(machine.feed(.click, at: 6).isEmpty, "not working: no takeover")
+
+    // Finding 7: while the model plans (not working), every input the person makes still counts,
+    // and so does a gap in what the tap saw. Presses leave out pointer moves.
+    machine = TakeoverMachine()
+    machine.setWorking(false, pointer: CGPoint(x: 100, y: 100))
+    let before = (machine.inputs, machine.presses)
+    _ = machine.feed(.tagged(CGPoint(x: 300, y: 300)), at: 1)
+    expect(machine.inputs == before.0 && machine.presses == before.1, "own events never count")
+    _ = machine.feed(.move(CGPoint(x: 305, y: 303)), at: 1.1)
+    expect(machine.inputs == before.0, "a move within 12 pt does not count")
+    _ = machine.feed(.key(125), at: 1.2)
+    expect(machine.inputs == before.0 + 1 && machine.presses == before.1 + 1, "Down while planning counts")
+    _ = machine.feed(.click, at: 1.3)
+    _ = machine.feed(.scroll, at: 1.4)
+    expect(machine.presses == before.1 + 3, "a click without a move and a wheel scroll count")
+    _ = machine.feed(.move(CGPoint(x: 400, y: 400)), at: 1.5)
+    expect(machine.inputs == before.0 + 4 && machine.presses == before.1 + 3, "a move counts, not as a press")
+    machine.gap()
+    expect(machine.inputs == before.0 + 5 && machine.presses == before.1 + 4, "a tap timeout counts as both")
+  }
+
+  static func capture() {
+    // Finding 9: Stop between window listing and its callback starts nothing.
+    var gate = CaptureGate()
+    let first = gate.begin()
+    expect(gate.isCurrent(first), "a fresh preparation is current")
+    let second = gate.begin()
+    expect(!gate.isCurrent(first) && gate.isCurrent(second), "a replaced preparation is not")
+    gate.stop()
+    expect(!gate.isCurrent(second) && gate.stopped, "after Stop no callback is current")
+    expect(!gate.isCurrent(gate.begin()), "and nothing new prepares")
+
+    // Finding 3: a protected app that starts mid-session changes the filter fingerprint.
+    let safe: [(pid: pid_t, bundle: String, path: String?)] = [(40, "com.apple.Notes", "/System/Applications/Notes.app")]
+    let before = AgentExclusions.make(apps: safe, own: [1, 2], root: "/Applications/Persi.app")
+    let after = AgentExclusions.make(apps: safe + [(41, "com.1password.1password", "/Applications/1Password.app")],
+                                     own: [1, 2], root: "/Applications/Persi.app")
+    expect(before.pids == [1, 2] && after.pids == [1, 2, 41], "running protected apps are excluded by pid")
+    expect(before != after, "a launch rebuilds the capture filter")
+    let host = AgentExclusions.make(apps: [(42, "x.helper", "/Applications/Persi.app/Contents/Helpers/H.app")],
+                                    own: [1], root: "/Applications/Persi.app")
+    expect(host.pids.contains(42), "the host family is excluded")
+
+    // Second review C-01: a helper process inside a protected app's bundle goes with it, and a
+    // process without a bundle URL is placed by its executable.
+    let helper = AgentExclusions.make(
+      apps: [(41, "com.1password.1password", "/Applications/1Password.app"),
+             (43, "com.1password.browser-helper", "/Applications/1Password.app/Contents/Library/LoginItems/H.app")],
+      own: [1], root: "/Applications/Persi.app")
+    expect(helper.pids.contains(43), "a protected app's own helper is excluded")
+    expect(helper.excludes(pid: 99, bundle: "x.unknown",
+                           url: URL(fileURLWithPath: "/Applications/1Password.app/Contents/MacOS/agent")),
+           "any process inside a protected bundle is excluded by path")
+    expect(!helper.excludes(pid: 99, bundle: "x.unknown", url: URL(fileURLWithPath: "/Applications/1Password.app2/x")),
+           "not a prefix match")
+    expect(helper != AgentExclusions.make(apps: [(41, "com.1password.1password", "/Applications/1Password.app")],
+                                          own: [1], root: "/Applications/Persi.app"),
+           "a protected helper that starts rebuilds the filter")
+    expect(AgentExclusions.location(bundle: nil, executable: "/Applications/Persi.app/Contents/MacOS/cli")?.path
+      == "/Applications/Persi.app/Contents/MacOS/cli", "no bundle URL falls back to the executable path")
+    expect(AgentExclusions.location(bundle: URL(fileURLWithPath: "/Applications/Notes.app"), executable: "/x")?.path
+      == "/Applications/Notes.app", "a bundle URL wins")
+
+    // Second review H-01: a frame that arrives while capture is withheld empties the cache, so an
+    // `observe` right after never returns the screen as it was then.
+    let image = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                          space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+    let tiny = AgentDisplayMap(displayID: 1, origin: .zero, size: CGSize(width: 10, height: 10), frameWidth: 10,
+                               frameHeight: 10)
+    var store = FrameStore()
+    store.add(AgentFrame(image: image, t: 1, map: tiny), grid: grid(10), admitted: true)
+    expect(store.newest?.t == 1 && store.recent.count == 1, "an admitted frame is kept")
+    store.add(AgentFrame(image: image, t: 2, map: tiny), grid: grid(10), admitted: false)
+    expect(store.newest == nil && store.recent.isEmpty, "a withheld frame drops every cached frame")
+    store.add(AgentFrame(image: image, t: 3, map: tiny), grid: grid(10), admitted: true)
+    store.flush()
+    expect(store.newest == nil && store.recent.isEmpty, "a withheld observe flushes the cache")
   }
 
   static func speech() {
@@ -401,11 +529,84 @@ struct AgentTests {
     expect(events.count == 1, "a soft continuation is still speech")
     feed(-62, 0.4)
     expect(events.count == 1, "0.4 s of silence does not end")
+    let quietFrom = t - 0.4
     feed(-62, 0.2)
     expect(events.count == 2 && !endpoint.speaking, "about 0.5 s of silence ends the utterance")
+    if case .end(let at) = events.last, let until = endpoint.spokeUntil {
+      expect(abs(until - quietFrom) < 0.03 && at - until >= SpeechEndpoint.silence - 1e-9,
+             "the end of speech is where the sound stopped, before the silence wait")
+    } else { expect(false, "the end of speech is recorded") }
+    // Finding 18: 50 s of speech replaces the recognition task but never ends the utterance.
+    let ended = events.count
     feed(-20, 51)
-    expect(events.contains { if case .end = $0 { return true } else { return false } } && events.count >= 4,
-           "speech longer than 50 s rolls over")
+    expect(events.count == ended + 2, "one start and one rollover")
+    if case .rollover = events.last {} else { expect(false, "speech longer than 50 s rolls over") }
+    expect(endpoint.speaking, "still speaking after a rollover")
+    feed(-62, 0.6)
+    if case .end = events.last {} else { expect(false, "the true endpoint ends it") }
+
+    // Order A: the first segment's final arrives before the second segment's first partial.
+    var log = SpeechUtterances()
+    expect(log.speechStarted() == [.startSegment(1)], "speech starts segment 1")
+    expect(log.result(1, text: "open the", isFinal: false) == [.partial(utterance: 1, revision: 1, text: "open the")],
+           "a partial")
+    expect(log.rollover() == [.endSegment(1), .startSegment(2)], "a rollover swaps segments in one utterance")
+    expect(log.result(1, text: "open the report", isFinal: true)
+      == [.partial(utterance: 1, revision: 2, text: "open the report")], "a segment final is not the final")
+    expect(log.result(2, text: "and print it", isFinal: false)
+      == [.partial(utterance: 1, revision: 3, text: "open the report and print it")], "partials stitch")
+    expect(log.speechEnded() == [.endSegment(2)], "nothing final until every segment ends")
+    expect(log.result(2, text: "and print it", isFinal: true)
+      == [.final(utterance: 1, revision: 3, text: "open the report and print it")], "one final at the endpoint")
+    expect(log.isEmpty, "the utterance is closed")
+
+    // Order B: the second segment's partial arrives before the first segment's final.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "delete the", isFinal: false)
+    _ = log.rollover()
+    expect(log.result(2, text: "draft", isFinal: false)
+      == [.partial(utterance: 1, revision: 2, text: "delete the draft")], "the earlier words stay")
+    expect(log.result(1, text: "delete the old", isFinal: true)
+      == [.partial(utterance: 1, revision: 3, text: "delete the old draft")], "a late segment final revises")
+    _ = log.speechEnded()
+    expect(log.result(2, text: "draft", isFinal: true) == [.final(utterance: 1, revision: 3, text: "delete the old draft")],
+           "one final with every word")
+
+    // An early recognizer final while still speaking keeps listening under the same utterance.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    expect(log.result(1, text: "send", isFinal: true) == [.partial(utterance: 1, revision: 1, text: "send"),
+                                                          .startSegment(2)], "early final restarts")
+    expect(log.liveSegment == 2, "audio goes to the new segment")
+    _ = log.result(2, text: "it tomorrow", isFinal: false)
+    _ = log.speechEnded()
+    expect(log.result(2, text: "it tomorrow", isFinal: true)
+      == [.final(utterance: 1, revision: 2, text: "send it tomorrow")], "no mid-sentence final")
+
+    // A segment that fails after it heard words makes the utterance a cancel.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "pay the", isFinal: false)
+    expect(log.failed(1).isEmpty, "a failure after words starts nothing")
+    expect(log.speechEnded() == [.final(utterance: 1, revision: 1, text: "")], "and ends as a cancel")
+    // A segment that never answers expires to a cancel.
+    log = SpeechUtterances()
+    _ = log.speechStarted()
+    _ = log.result(1, text: "hello", isFinal: false)
+    _ = log.speechEnded()
+    expect(log.expire(1) == [.cancelSegment(1), .final(utterance: 1, revision: 1, text: "")], "a silent segment expires")
+    expect(log.expire(1).isEmpty, "only once")
+
+    // Finding 19: a replaced line's late callback never resumes listening during the new one.
+    var turns = VoiceTurns()
+    let a = turns.begin()
+    let b = turns.begin()
+    expect(a.displaced == nil && b.displaced == a.token, "the second line displaces the first")
+    expect(!turns.finish(a.token), "the first line's cancel is ignored")
+    expect(turns.current == b.token, "the second line is still speaking")
+    expect(turns.finish(b.token) && turns.current == nil, "its own finish ends speaking")
+    expect(!turns.finish(b.token), "once")
 
     var noisy = SpeechEndpoint()
     var time = 0.0
@@ -438,6 +639,15 @@ struct AgentTests {
     expect(InkGeometry.mark(.clear, map: left) == nil, "clear draws nothing")
     expect(InkGeometry.replaces(previous: nil, now: 1) && !InkGeometry.replaces(previous: 1, now: 1.4)
       && InkGeometry.replaces(previous: 1, now: 1.6), "the next step replaces the last")
+    // Second review L-01: Reduce Motion skips the fade, and a new mark outlives an older fade.
+    expect(InkGeometry.fadeDuration(reduceMotion: true) == 0 && InkGeometry.fadeDuration(reduceMotion: false) == 0.4,
+           "Reduce Motion removes the fade")
+    var fades = InkFade()
+    let oldFade = fades.begin()
+    let newFade = fades.begin()
+    expect(!fades.isCurrent(oldFade) && fades.isCurrent(newFade), "an older fade never clears a newer mark")
+    fades.cancel()
+    expect(!fades.isCurrent(newFade), "a clear ends every fade")
     expect(AgentInk.highlight(x: 1180, y: 0, w: 100, h: 40, label: nil).fits(width: 1280, height: 800)
       && !AgentInk.highlight(x: 1180, y: 0, w: 101, h: 40, label: nil).fits(width: 1280, height: 800),
            "ink must fit the observed frame")
@@ -528,21 +738,222 @@ struct AgentTests {
     // A start from the checklist: the desktop asked for Act, but the person picked Guide meanwhile.
     expect(AgentMode.effective(current: .act, chosen: .guide) == .guide, "start keeps the checklist choice")
 
-    // A key press goes to the focus as it is when posted, not as the frame showed it.
-    let field = AgentFocused(role: "AXTextField", name: "Search", isTextField: true, isSecure: false)
-    let secret = AgentFocused(role: "AXTextField", name: "", isTextField: true, isSecure: true)
-    let shell = AgentFocused(role: "AXTextArea", name: "Terminal 1, zsh", isTextField: true, isSecure: false)
-    expect(AgentRules.pressFocus((pid: 7, focused: field), pid: 7, terminalHost: false) == nil, "press in place")
-    expect(AgentRules.pressFocus((pid: 8, focused: field), pid: 7, terminalHost: false) == "stale",
-           "press after focus left the app")
-    expect(AgentRules.pressFocus((pid: 7, focused: secret), pid: 7, terminalHost: false) == "secure_field",
-           "press into a secure field")
-    expect(AgentRules.pressFocus((pid: 7, focused: shell), pid: 7, terminalHost: true) == "terminal",
-           "press into an integrated terminal")
-    expect(AgentRules.pressFocus((pid: 7, focused: shell), pid: 7, terminalHost: false) == nil,
-           "a terminal name outside an editor is only text")
-    expect(AgentRules.pressFocus(nil, pid: 7, terminalHost: true) == "terminal", "unknown focus in an editor")
-    expect(AgentRules.pressFocus(nil, pid: 7, terminalHost: false) == nil, "unknown focus elsewhere")
+    // Keys and text go to the focus as it is when posted, bound to the element the desktop judged.
+    let field = AgentFocusFacts(pid: 7, role: "AXTextField", name: "Search", secure: false, editable: true)
+    let secret = AgentFocusFacts(pid: 7, role: "AXTextField", name: "", secure: true, editable: false)
+    let shell = AgentFocusFacts(pid: 7, role: "AXTextArea", name: "Terminal 1, zsh", secure: false, editable: true)
+    let send = AgentFocusFacts(pid: 7, role: "AXButton", name: "Send", secure: false, editable: false)
+    let key = { (keys: [String], focus: AgentFocusFacts?, host: Bool, binding: AgentFocusBinding) in
+      AgentRules.keyFocus(typing: false, keys: keys, focus: focus, pid: 7, terminalHost: host, binding: binding)
+    }
+    let text = { (focus: AgentFocusFacts?, binding: AgentFocusBinding) in
+      AgentRules.keyFocus(typing: true, keys: [], focus: focus, pid: 7, terminalHost: false, binding: binding)
+    }
+    expect(key(["space"], field, false, .bound(matches: true)) == nil, "press in place")
+    expect(key(["space"], AgentFocusFacts(pid: 8, role: "AXTextField", name: "Search", secure: false, editable: true),
+               false, .unknown) == "stale", "press after focus left the app")
+    expect(key(["a"], secret, false, .unknown) == "secure_field", "press into a secure field")
+    expect(key(["return"], shell, true, .bound(matches: true)) == "terminal", "press into an integrated terminal")
+    expect(key(["return"], shell, false, .unknown) == nil, "a terminal name outside an editor is only text")
+    expect(key(["return"], nil, true, .unknown) == "terminal", "unknown focus in an editor")
+    // Finding 2: missing focus no longer passes, and a sheet that moved focus to Send is stale.
+    expect(key(["space"], nil, false, .unknown) == "stale", "unknown focus elsewhere is stale")
+    expect(key(["space"], send, false, .bound(matches: false)) == "stale", "focus moved off the judged field")
+    expect(key(["space"], send, false, .unknown) == "submit_control", "Space never presses an unjudged button")
+    expect(key(["return"], send, false, .unknown) == "submit_control", "nor does Return")
+    expect(key(["space"], send, false, .bound(matches: true)) == nil, "the judged button itself may be pressed")
+    expect(key(["cmd", "a"], send, false, .unknown) == nil, "a shortcut is not an activation")
+    expect(text(field, .bound(matches: false)) == "stale", "text after focus moved to another field")
+    expect(!AgentRules.sameFocus(exact: false, nested: true, role: "AXButton"),
+           "a button inside a focused web area is not that web area")
+    expect(AgentRules.sameFocus(exact: false, nested: true, role: "AXTextField"), "a field inside its combo box")
+    expect(AgentRules.sameFocus(exact: true, nested: false, role: "AXButton"), "the same button")
+    // Finding 1: text never goes to a button, whatever focus it has.
+    expect(text(send, .bound(matches: true)) == "not_editable", "typing at a button is refused")
+    expect(text(field, .unknown) == nil, "typing into an editable field")
+    // Second review H-02: `type` reads the live focus like `press`, so an integrated terminal is refused.
+    expect(AgentRules.keyFocus(typing: true, keys: [], focus: shell, pid: 7, terminalHost: true,
+                               binding: .bound(matches: true)) == "terminal", "typing into an integrated terminal")
+    // Second review M-08: the observed focus inside a secure field is secure and nameless.
+    let nested = LiveElements.focusReport(role: "AXStaticText", subrole: nil, nestedSecure: true) { "hunter2" }
+    expect(nested.isSecure && nested.name.isEmpty, "a focus nested in a secure field reports no name")
+    let plain = LiveElements.focusReport(role: "AXTextField", subrole: nil, nestedSecure: false) { "Search" }
+    expect(!plain.isSecure && plain.name == "Search" && plain.isTextField, "a plain field keeps its name")
+
+    // Second review H-09: the tap is created only when macOS allows it without a prompt, and every
+    // mode still needs it.
+    expect(!AgentRules.mayTap(accessibility: false, listen: false), "no tap attempt without either grant")
+    expect(AgentRules.mayTap(accessibility: true, listen: false) && AgentRules.mayTap(accessibility: false, listen: true),
+           "either grant allows the tap")
+    // Second review H-08: a pill the person answers pauses the watch, and an open hand-off pill
+    // keeps the helper up for the desktop's 300 s edit budget.
+    expect(AgentRules.answeredByPerson("handoff") && AgentRules.answeredByPerson("confirm")
+      && !AgentRules.answeredByPerson("act") && !AgentRules.answeredByPerson("observe"), "only pills")
+    expect(AgentRules.idleLimit(handoffOpen: false) == 120, "120 s idle without a pill")
+    expect(AgentRules.idleLimit(handoffOpen: true) >= 300 && AgentRules.idleLimit(handoffOpen: true) <= 360,
+           "an open hand-off pill waits its 300 s, bounded")
+    // Second review H-13: after an approval, the observed app must still be in front, and a pill
+    // ends when another app comes forward.
+    expect(AgentRules.approvedFront(approved: true, frontPid: 8, observedPid: 7) == "stale_target",
+           "an approved step refuses when another app came forward")
+    expect(AgentRules.approvedFront(approved: true, frontPid: 7, observedPid: 7) == nil, "the same app")
+    expect(AgentRules.approvedFront(approved: false, frontPid: 8, observedPid: 7) == nil, "only approved steps")
+    expect(!AgentRules.confirmSurvives(activated: 8, observed: 7) && AgentRules.confirmSurvives(activated: 7, observed: 7),
+           "an app switch cancels the pill")
+
+    // Finding 1: delivery of element acts never degrades into a click on a control.
+    let deliver = { (command: AgentCommand, role: String, focus: Bool, insert: Bool) in
+      AgentRules.elementDelivery(command, role: role, subrole: nil, canPress: true, canFocus: focus, canInsert: insert)
+    }
+    expect(deliver(.typeElement(1, "x"), "AXButton", true, false) == (nil, "not_editable"), "type #N at a button")
+    expect(deliver(.typeElement(1, "x"), "AXButton", true, true) == (nil, "not_editable"),
+           "even when the button reports settable text")
+    expect(deliver(.focusElement(1), "AXButton", false, false) == (nil, "not_focusable"), "focus never clicks a button")
+    expect(deliver(.focusElement(1), "AXTextField", false, false) == ("events", nil), "a field may be clicked to focus")
+    expect(deliver(.typeElement(1, "x"), "AXTextField", true, true) == ("ax_insert", nil), "AX insert")
+    expect(deliver(.typeElement(1, "x"), "AXTextField", false, false) == ("events", nil), "events into a field")
+    expect(AgentRules.elementDelivery(.typeElement(1, "x"), role: "AXGroup", subrole: "AXSearchField", canPress: false,
+                                      canFocus: true, canInsert: true) == ("ax_insert", nil), "a search subrole")
+    expect(deliver(.pressElement(1), "AXButton", false, false) == ("ax_press", nil), "press uses AX press")
+
+    // Finding 6: a Tab typed as keys would move to a field nobody judged.
+    expect(deliver(.typeElement(1, "a\tb"), "AXTextField", false, false) == (nil, "focus_key_in_text"),
+           "Tab in typed events is refused")
+    expect(AgentRules.typedText("a\tb", events: false) == nil, "an AX insert keeps the Tab as text")
+    expect(AgentRules.typedText("a\nb", events: true) == nil, "a newline is checked after its Return instead")
+
+    expect(AgentRules.nextFocus(.focusElement(3), outcome: "done") == .element(3), "focusing binds the element")
+    expect(AgentRules.nextFocus(.typeElement(3, "x"), outcome: "unknown_effect") == .unknown, "uncertain focus")
+    expect(AgentRules.nextFocus(.click(x: 1, y: 1, button: .left, count: 1), outcome: "done") == .unknown,
+           "a click may move focus")
+    expect(AgentRules.nextFocus(.press(["tab"]), outcome: "done") == .unknown, "Tab moves focus")
+    expect(AgentRules.nextFocus(.press(["cmd", "a"]), outcome: "done") == .keep, "a shortcut keeps focus")
+    expect(AgentRules.nextFocus(.type("a\nb"), outcome: "done") == .unknown, "a typed Return may submit")
+    expect(AgentRules.nextFocus(.click(x: 1, y: 1, button: .left, count: 1), outcome: "stale_target") == .keep,
+           "nothing posted keeps focus")
+
+    // Finding 5: the helper picks the element under a pixel exactly as the desktop does.
+    let rects = [CGRect(x: 10, y: 10, width: 100, height: 40), CGRect(x: 90, y: 20, width: 20, height: 10)]
+    expect(AgentRules.elementAt(rects, x: 95, y: 25) == 1, "the smallest element wins")
+    expect(AgentRules.elementAt(rects, x: 110, y: 25) == nil, "the right edge is outside")
+    expect(AgentRules.elementAt(rects, x: 109, y: 29) == 1, "the last pixel is inside")
+    expect(AgentRules.elementAt(rects, x: 10, y: 10) == 0, "the corner pixel is inside")
+    let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+    expect(AgentRules.pressPoint(frame: CGRect(x: 1900, y: 100, width: 100, height: 40), display: display)
+      == CGPoint(x: 1910, y: 120), "an element across displays is pressed on the observed one")
+    expect(AgentRules.pressPoint(frame: CGRect(x: 2000, y: 100, width: 100, height: 40), display: display) == nil,
+           "an element off the observed display is not pressed")
+
+    // Finding 5: a pixel with no listed element posts only inside the observed window, and a click
+    // never lands on anything pressable nobody judged, whatever its role.
+    expect(LiveElements.isControl(role: "AXGroup", actions: ["AXPress"]), "a pressable group is a control")
+    expect(LiveElements.isControl(role: "AXStaticText", actions: ["AXShowMenu", "AXPress"]),
+           "a pressable text run is a control")
+    expect(LiveElements.isControl(role: "AXButton", actions: []), "a button is a control")
+    expect(!LiveElements.isControl(role: "AXGroup", actions: ["AXScrollToVisible"]), "a plain group is not")
+    expect(!LiveElements.isControl(role: nil, actions: []), "nothing known is not")
+    let unlisted = { (pid: Bool, window: Bool, control: Bool, click: Bool) in
+      AgentRules.unlistedHit(samePid: pid, sameWindow: window, insideControl: control, click: click)
+    }
+    expect(unlisted(true, true, false, true) == nil, "an empty spot in the observed window")
+    expect(unlisted(false, true, false, true) == "stale_target", "another app")
+    expect(unlisted(true, false, false, false) == "stale_target", "another window, even to scroll")
+    expect(unlisted(true, true, true, true) == "stale_target", "an unjudged control under a click")
+    expect(unlisted(true, true, true, false) == nil, "a scroll over a control in the observed window")
+
+    // Finding 4: the helper stops input after an uncertain effect and never repeats a step id.
+    let click = AgentCommand.click(x: 5, y: 6, button: .left, count: 1)
+    let admit = { (command: AgentCommand, actId: String?, uncertain: Bool,
+                   approval: (obs: String, command: AgentCommand, until: TimeInterval)?) in
+      AgentRules.admitInput(command, obs: "o1", actId: actId, uncertain: uncertain, posted: ["t1-s1"],
+                            approval: approval, now: 10)
+    }
+    expect(admit(click, nil, false, nil) == nil, "a first step posts")
+    expect(admit(click, nil, true, nil) == "uncertain_effect", "no input after an uncertain effect")
+    expect(admit(click, "t1-s1", false, nil) == "repeat_act", "a step id already posted is refused")
+    expect(admit(click, "t1-s2", false, nil) == nil, "a new step id posts")
+    // Finding 24: an approval allows only the step it showed, on its frame, before it expires.
+    expect(admit(click, nil, false, ("o1", click, 20)) == nil, "the approved step")
+    expect(admit(.pressElement(2), nil, false, ("o1", click, 20)) == "not_approved", "another step")
+    expect(admit(click, nil, false, ("o2", click, 20)) == "not_approved", "another frame")
+    expect(admit(click, nil, false, ("o1", click, 5)) == "not_approved", "an expired approval")
+    // Finding 7: any input of the person since the frame (or since the approval) refuses the step.
+    expect(AgentRules.admitInput(click, obs: "o1", actId: nil, uncertain: false, posted: [], approval: nil, now: 10,
+                                 baseline: 4, inputs: 5) == "person_input", "the person acted since the frame")
+    expect(AgentRules.admitInput(click, obs: "o1", actId: nil, uncertain: false, posted: [], approval: nil, now: 10,
+                                 baseline: 5, inputs: 5) == nil, "nothing since the frame")
+    // Integration: the desktop rechecks focus (no elements) after the pill; that keeps the approval.
+    expect(!AgentRules.observeEndsApproval(elements: false), "a recheck before input keeps the approval")
+    expect(AgentRules.observeEndsApproval(elements: true), "a new look ends the approval")
+
+    // Finding 26: a final says when speech ended, on the uptime clock, never a made-up zero.
+    expect(AgentRules.audioEndMsAgo(spokeUntil: 100, now: 100.52) == 520, "end of speech in ms")
+    expect(AgentRules.audioEndMsAgo(spokeUntil: nil, now: 100) == nil, "an unknown end is left out")
+    expect(AgentRules.audioEndMsAgo(spokeUntil: 100, now: 99) == 0, "a clock step never goes negative")
+    expect(AgentRules.audioEndMsAgo(spokeUntil: 100, now: 161) == nil, "over a minute is left out")
+    expect(AgentWire.encode(["event": "final", "utterance": 1, "revision": 2, "text": "a", "audioEndMsAgo": 520]) != nil,
+           "a final carries its end of speech")
+    expect(AgentWire.encode(["event": "partial", "utterance": 1, "revision": 2, "text": "a", "audioEndMsAgo": 5]) == nil,
+           "a partial never does")
+
+    // Finding 30: the panel keeps the person's own spacing; breaks and controls become one space.
+    expect(AgentText.typed("type \"a  b\"\n", max: 100) == "type \"a  b\"", "a double space survives the panel")
+    expect(AgentText.typed("a\u{0007}b\tc", max: 100) == "a b c", "control characters become spaces")
+
+    // Finding 20: a hand-off is sent exactly as shown or not at all.
+    expect(AgentRules.handoffText(String(repeating: "a", count: AgentWire.maxHandoffText)) != nil, "2,000 fits")
+    expect(AgentRules.handoffText(String(repeating: "a", count: AgentWire.maxHandoffText) + " but not X") == nil,
+           "a longer hand-off is refused, never cut")
+    expect(AgentRules.handoffText("Do this\nbut not that") == "Do this\nbut not that", "breaks stay")
+    expect(AgentRules.handoffText("  \n") == nil, "an empty hand-off is refused")
+
+    let preview = AgentRules.preview(.pressElement(3), target: (role: "AXButton", name: "Send"), app: "Mail")
+    expect(preview == "Press button \u{201c}Send\u{201d} in Mail", "the pill names the action, target and app")
+    let typed = AgentRules.preview(.typeElement(2, "Hi  Sam\nThanks"), target: (role: "AXTextArea", name: "Body"),
+                                   app: "Mail")
+    expect(typed.contains("\u{201c}Hi  Sam\u{23ce}Thanks\u{201d}"), "the exact text, spacing and break shown")
+    // Finding 24: every character a pill approves is shown; text too long to show is never asked.
+    let reply = String(repeating: "Thanks for the update, see you then. ", count: 5)
+    let benign = AgentRules.preview(.type(reply + "Best, Sam"), target: nil, app: "Mail")
+    let payment = AgentRules.preview(.type(reply + "Pay 9,000"), target: nil, app: "Mail")
+    expect(benign.contains(reply + "Best, Sam") && benign != payment, "same head and length, different tail, shown")
+    let limit = String(repeating: "x", count: AgentRules.confirmTextLimit)
+    expect(AgentRules.preview(.type(limit), target: nil, app: "").contains("\u{201c}\(limit)\u{201d}"),
+           "text at the limit is shown whole")
+    expect(AgentRules.reviewable(.type(limit)) && AgentRules.reviewable(.typeElement(2, limit)),
+           "text at the limit can be approved")
+    expect(!AgentRules.reviewable(.type(limit + "y")) && !AgentRules.reviewable(.typeElement(2, limit + "y")),
+           "longer text is never put on a pill")
+    expect(AgentRules.reviewable(.pressElement(1)), "steps without text can be approved")
+    let lines = CompanionConfirm.detailLines(AgentRules.preview(.typeElement(2, limit + ""),
+                                                                target: (role: "AXTextArea", name: "Body"), app: "Mail"))
+    expect(lines >= 2 && lines <= CompanionConfirm.maxDetailLines
+      && lines * CompanionConfirm.charactersPerLine
+      >= AgentRules.preview(.typeElement(2, limit), target: (role: "AXTextArea", name: "Body"), app: "Mail").count,
+      "the pill grows to show the whole step")
+    expect(AgentRules.preview(.press(["cmd", "return"]), target: nil, app: "Mail") == "Press cmd+return in Mail",
+           "keys")
+    expect(AgentRules.preview(.pressElement(1), target: nil, app: "Mail")
+      != AgentRules.preview(.press(["return"]), target: nil, app: "Mail"), "two actions never share one prompt")
+    expect(CompanionConfirm.answer(clickedAt: 9.9, deadline: 10) == "approve", "a click in time approves")
+    expect(CompanionConfirm.answer(clickedAt: 10, deadline: 10) == "timeout", "a click past the countdown times out")
+    expect(CompanionConfirm.remaining(now: 7.2, deadline: 10) == 3 && CompanionConfirm.remaining(now: 11, deadline: 10) == 0,
+           "the countdown follows the monotonic clock")
+
+    // Finding 32: no session starts without the global stop.
+    expect(!AgentRules.admitStart(mode: .guide, tapped: false), "Guide needs the tap for double Esc")
+    expect(AgentRules.admitStart(mode: .guide, tapped: true) && !AgentRules.admitStart(mode: .act, tapped: false),
+           "every mode")
+
+    // Finding 6: the stop latch is checked before each AX step.
+    let latch = AgentStopLatch()
+    var ran: [Int] = []
+    let stepped = LiveInput.steps([{ ran.append(1); latch.trip("escape"); return .success },
+                                   { ran.append(2); return .success }], live: { !latch.tripped })
+    expect(stepped == ("stopped", true) && ran == [1], "a stop during focus skips the text write")
+    expect(LiveInput.steps([{ .success }, { .failure }], live: { true }) == ("unknown_effect", true),
+           "a failed later step is uncertain")
+    expect(LiveInput.steps([{ .success }, { .success }], live: { true }) == ("done", true), "both steps")
   }
 
   static func keys() {
@@ -566,7 +977,12 @@ struct AgentTests {
     expect(LivePermissions.trust(granted: false, requested: true) == .denied, "declined this session")
     expect(LivePermissions.trust(granted: true, requested: true, relaunch: true) == .relaunch, "needs a relaunch")
     expect(LivePermissions.inputMonitoring(accessibility: false, listen: false, tap: false, requested: false)
-      == .notRequired, "Input Monitoring waits for Accessibility")
+      == .missing, "without Accessibility the tap needs Input Monitoring")
+    expect(LivePermissions.inputMonitoring(accessibility: false, listen: false, tap: false, requested: true)
+      == .denied, "a declined Input Monitoring request without Accessibility")
+    expect(LivePermissions.inputMonitoring(accessibility: false, listen: true, tap: false, requested: false)
+      == .granted, "Input Monitoring alone runs the tap")
+    expect(AgentMode.guide.required.contains(.inputMonitoring), "Guide lists the tap's grant")
     expect(LivePermissions.inputMonitoring(accessibility: true, listen: false, tap: true, requested: false)
       == .notRequired, "a working tap needs nothing more")
     expect(LivePermissions.inputMonitoring(accessibility: true, listen: false, tap: false, requested: true)
@@ -584,8 +1000,9 @@ struct AgentTests {
         == "x-apple.systempreferences:com.apple.preference.security?\(anchor)", "pane for \(name.rawValue)")
     }
     var map: AgentPermissionMap = [.microphone: .granted, .speech: .granted, .screen: .granted,
-                                   .accessibility: .missing, .inputMonitoring: .notRequired]
+                                   .accessibility: .missing, .inputMonitoring: .granted]
     expect(AgentPermissionReport.possibleModes(map) == [.guide], "Guide needs no Accessibility")
+    map[.inputMonitoring] = .notRequired
     map[.accessibility] = .granted
     expect(AgentPermissionReport.possibleModes(map) == [.guide, .act, .dryRun], "every mode")
     map[.screen] = .relaunch

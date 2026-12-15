@@ -121,7 +121,7 @@ function fakeProvider() {
       controller.enqueue(
         sse({
           type: "response.completed",
-          response: { usage: { input_tokens: 900, output_tokens: 40 } },
+          response: { status: "completed", usage: { input_tokens: 900, output_tokens: 40 } },
         }),
       );
       controller.close();
@@ -470,7 +470,12 @@ describe("Persi Hands end to end on this Mac", () => {
     const confirm = helper.next("confirm");
     stream.push('ss #3\ndone "Sent"\n');
     stream.finish();
-    expect(await confirm).toMatchObject({ op: "confirm", text: "Press “Send”" });
+    // The pill names the target and the app, and carries the exact step it approves.
+    expect(await confirm).toMatchObject({
+      op: "confirm",
+      text: "Press “Send” in Fixture",
+      action: { verb: "pressElement", n: 3 },
+    });
     await until(() => helper.confirming);
     expect(helper.acts()).toHaveLength(2);
     expect(rows).toEqual([]);
@@ -535,9 +540,16 @@ describe("Persi Hands end to end on this Mac", () => {
     helper.emit({ event: "typed", text: "how do I search here" });
     const stream = await turn;
     const drawn = helper.next("ink");
+    const second = provider.nextTurn();
     stream.push('point #2 "Search"\nsay "Click Search."\nclick 460 115\npress #2\ndone\n');
     stream.finish();
     expect(await drawn).toMatchObject({ shape: "point", geometry: { x: 460, y: 115 } });
+    // `done` after a shown step still waits for the learner; the screen changed, so the planner
+    // looks again before it calls the lesson done.
+    const check = await second;
+    expect(helper.ops()).toContain("waitChange");
+    check.push("done\n");
+    check.finish();
     await until(() => rows.length === 2);
     expect(rows[1]).toMatchObject({ kind: "guide", outcome: "done" });
     expect(helper.ops().filter((op) => op === "act" || op === "fly" || op === "confirm")).toEqual(
