@@ -47,7 +47,7 @@ const create = (name: string, id = projectId) => ({
   creationSource: "web" as const,
 });
 it.effect(
-  "raw RPC admission rejects absent, paused and deleted projects; child reservation is durable before effects run",
+  "raw RPC admission rejects absent, paused, archived and deleted projects and preserves existing work",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -91,10 +91,27 @@ it.effect(
       expect(child?.event.type).toBe("thread.created");
       if (child?.event.type !== "thread.created") throw new Error("Missing child reservation");
       expect((yield* orchestrator.getThreadProjection(child.event.threadId)).runs.length).toBe(1);
-      yield* sql`UPDATE projection_projects SET workspace_settings_json=${JSON.stringify({ ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, paused: true })} WHERE project_id=${projectId}`;
-      expect((yield* orchestrator.dispatch(create("paused")).pipe(Effect.flip))._tag).toBe(
-        "OrchestratorDispatchError",
-      );
+      for (const state of ["paused", "archived"] as const) {
+        yield* sql`UPDATE projection_projects SET workspace_settings_json=${JSON.stringify({ ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, [state]: true })} WHERE project_id=${projectId}`;
+        const first = { ...create(state), runtimeMode: "approval-required" as const };
+        const refusal = { _tag: "OrchestratorDispatchError", cause: { projectId, code: state } };
+        expect(yield* orchestrator.dispatch(first).pipe(Effect.flip)).toMatchObject(refusal);
+        const followUp = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`follow-up:${state}`),
+            threadId: parent.threadId,
+            messageId: MessageId.make(`blocked:${state}`),
+            text: "Follow up",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.flip);
+        expect(followUp).toMatchObject(refusal);
+        expect((yield* orchestrator.getThreadProjection(parent.threadId)).runs).toHaveLength(1);
+      }
       yield* sql`UPDATE projection_projects SET deleted_at='2026-10-09T00:00:00.000Z' WHERE project_id=${projectId}`;
       expect((yield* orchestrator.dispatch(create("after-delete")).pipe(Effect.flip))._tag).toBe(
         "OrchestratorDispatchError",

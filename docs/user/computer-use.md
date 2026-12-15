@@ -17,6 +17,39 @@ instead. Every provider gets them: Claude, Codex, Copilot and the other ACP
 agents, Cursor, OpenCode and Pi. A computer-use skill that asks for
 `mcp__computer-use__*` tools uses these.
 
+## Ask Persi in a project
+
+Open the project you want to work in. Choose the Persi mark beside the voice
+menu or **File → Ask Persi in Project…** on desktop. Check the project,
+machine and model before you send anything. From the expanded Mac Live
+Control panel, **Ask Persi** closes local controls and opens the project
+conversation without passing along the other window or its contents.
+
+Type a request such as “Which files handle exports?” The first message
+starts an approval-required thread with the project's tools and workspace
+settings. Follow up with “Add a regression test there.” Reopen **Ask Persi**
+on the same device to resume. **New conversation** leaves the old thread
+in the project. The coordinator and your private chats keep their own history.
+
+On Mac or Linux, check **Enable calls for this project on this device**,
+then choose **Call Persi**. Calls start off for each project, even if you
+already use dictation. Clear the checkbox after a call to turn them off.
+The computer
+transcribes your speech and speaks replies locally. The project model
+receives your words as a normal message under its configured plan.
+Spoken requests can start work. You have three seconds to cancel before
+each request goes out. Approvals and questions that require your input
+stay in the full thread. Choose **Review request** to respond there.
+
+On Mac, the floating capsule shows the project and call state. Click
+**Stop** anywhere or press **Escape** in the calling Persi window to hang up.
+Escape keeps its normal behavior in other apps. Ending the call also requests
+an interruption of the active voice turn. It cannot undo completed actions.
+Check the full thread if the connection dropped. End the call before
+using Live Control to highlight or press a Mac control, or starting remote
+screen control. The project agent can still use its authorized computer
+tools during a call.
+
 ## Live Control on Mac
 
 Open **File → Live Control** (Control-Command-L) in Persi. A small capsule

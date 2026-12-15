@@ -72,11 +72,39 @@ export async function openLiveControl(
   host: Host,
   notify: (reason: string) => void,
   ask?: SelectControl,
+  askProject?: () => void,
 ): Promise<void> {
-  if (host.platform !== "darwin" || isDesktopOffscreenTest()) return;
+  return openOverlay(host, notify, { kind: "controls", ask, askProject });
+}
+
+interface CallDisplay {
+  signal: AbortSignal;
+  attach: (socket: NodeStream.Duplex) => void;
+  closed: () => void;
+}
+
+export function openCallDisplay(host: Host, display: CallDisplay) {
+  return openOverlay(host, display.closed, { kind: "display", ...display });
+}
+
+async function openOverlay(
+  host: Host,
+  notify: (reason: string) => void,
+  mode:
+    | { kind: "controls"; ask: SelectControl | undefined; askProject: (() => void) | undefined }
+    | ({ kind: "display" } & CallDisplay),
+): Promise<void> {
+  const display = mode.kind === "display" ? mode : undefined;
+  const ask = mode.kind === "controls" ? mode.ask : undefined;
+  if (host.platform !== "darwin" || isDesktopOffscreenTest() || display?.signal.aborted) {
+    display?.closed();
+    return;
+  }
   const blocked = unavailable();
   if (blocked) return notify(blocked);
-  if (!liveControlGate.begin()) {
+  if (!liveControlGate.begin(mode.kind)) {
+    if (liveControlGate.displayingCall)
+      return notify("End the project call before opening Live Control.");
     return notify(
       liveControlGate.active
         ? "Live Control is already open."
@@ -111,7 +139,10 @@ export async function openLiveControl(
     Electron.powerMonitor.removeListener("user-did-resign-active", stop);
     Electron.app.removeListener("before-quit", stop);
     liveControlGate.end();
+    display?.signal.removeEventListener("abort", stop);
+    display?.closed();
   };
+  display?.signal.addEventListener("abort", stop, { once: true });
   Electron.powerMonitor.on("lock-screen", stop);
   Electron.powerMonitor.on("suspend", stop);
   Electron.powerMonitor.on("user-did-resign-active", stop);
@@ -127,8 +158,10 @@ export async function openLiveControl(
       if (!stopped && reason) notify(reason);
       return;
     }
-    child = NodeChildProcess.spawn(path, [], {
-      stdio: ["pipe", "ignore", "ignore", ask ? "pipe" : "ignore"],
+    child = NodeChildProcess.spawn(path, display ? ["--project-call"] : [], {
+      stdio: display
+        ? ["pipe", "ignore", "ignore", "ignore", "pipe"]
+        : ["pipe", "ignore", "ignore", ask ? "pipe" : "ignore"],
       env: {
         HOME: process.env.HOME,
         TMPDIR: process.env.TMPDIR,
@@ -146,8 +179,17 @@ export async function openLiveControl(
     // stop request would let a new controller in before the old process exits.
     child.once("close", (code) => {
       release();
-      if (code !== 0 && !stopped) notify(failed);
+      if (mode.kind === "controls" && code === 42 && !stopped && mode.askProject) mode.askProject();
+      else if (code !== 0 && !stopped && !display) notify(failed);
     });
+    if (display) {
+      const status = child.stdio?.[4];
+      if (!(status instanceof NodeStream.Duplex)) return stop();
+      status.on("error", stop);
+      status.on("end", stop);
+      display.attach(status);
+      return;
+    }
     const channel = child.stdio?.[3];
     if (ask && channel instanceof NodeStream.Duplex) detach = attachSelectionPipe(channel, ask);
   } catch {

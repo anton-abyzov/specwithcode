@@ -279,6 +279,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         },
         getVoiceStatus: () => ipcRenderer.invoke(IpcChannels.VOICE_GET_STATUS_CHANNEL),
         requestVoiceAccess: () => ipcRenderer.invoke(IpcChannels.VOICE_REQUEST_ACCESS_CHANNEL),
+        updateProjectCall: (frame) =>
+          ipcRenderer.invoke(IpcChannels.PROJECT_CALL_UPDATE_CHANNEL, frame),
+        onProjectCallStop: (listener) => {
+          const stop = (_event: unknown, id: unknown) => {
+            if (typeof id === "string") listener(id);
+          };
+          ipcRenderer.on(IpcChannels.PROJECT_CALL_STOP_CHANNEL, stop);
+          return () => {
+            ipcRenderer.removeListener(IpcChannels.PROJECT_CALL_STOP_CHANNEL, stop);
+          };
+        },
         setVoiceCallActive: (state) =>
           ipcRenderer.invoke(IpcChannels.VOICE_SET_CALL_ACTIVE_CHANNEL, state),
         transcribeVoice: async (input) => {

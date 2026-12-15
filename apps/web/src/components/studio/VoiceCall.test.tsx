@@ -47,8 +47,8 @@ let container: HTMLDivElement;
 let call: VoiceCall;
 let bridge: NonNullable<Window["desktopBridge"]>;
 const ready = { supported: true, microphone: "granted" as const, reason: null };
-function Harness() {
-  call = useVoiceCall(async () => null);
+function Harness({ project }: { project?: string }) {
+  call = useVoiceCall(async () => null, null, project);
   return (
     <>
       <VoiceCallButton call={call} disabled={false} />
@@ -250,4 +250,75 @@ describe("elevenLabsFailureCause", () => {
     expect(cause("Keep the blue branch")).toBe("failed");
     expect(elevenLabsFailureCause(new Error("Keep the blue branch"))).toBe("failed");
   });
+});
+
+it("ends only the matching Mac project call and releases its microphone on HUD Stop", async () => {
+  state.allowed = true;
+  let stop: ((id: string) => void) | undefined;
+  const mirror = vi.fn(async (_frame: { id: string; phase: string; caption: string }) => {});
+  Object.assign(bridge, {
+    updateProjectCall: mirror,
+    onProjectCallStop: (fn: (id: string) => void) => {
+      stop = fn;
+      return () => {
+        stop = undefined;
+      };
+    },
+  });
+  await act(async () => {
+    root.render(<Harness project="Demo" />);
+  });
+  await act(async () => {
+    await call.start();
+  });
+  expect(call.active).toBe(true);
+  const frame = mirror.mock.calls.at(-1)?.[0];
+  expect(frame?.phase).toBe("listening");
+  await act(async () => stop?.("another-session"));
+  expect(call.active).toBe(true);
+  await act(async () => stop?.(frame!.id));
+  expect(call.active).toBe(false);
+  expect(bridge.setVoiceCallActive).toHaveBeenLastCalledWith({
+    active: false,
+    projectCall: { id: frame!.id, name: "Demo" },
+  });
+});
+
+it("cancels the matching display before readiness without opening a mic or sending an error phase", async () => {
+  state.allowed = true;
+  let markStarted!: () => void;
+  let rejectStartup!: (reason: Error) => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const pending = new Promise<void>((_, reject) => {
+    rejectStartup = reject;
+  });
+  const grant = vi.fn(
+    async (s: { active: boolean; projectCall?: { id: string; name: string } }) => {
+      if (s.active) {
+        markStarted();
+        await pending;
+      }
+    },
+  );
+  const update = vi.fn(async () => undefined);
+  Object.assign(bridge, { setVoiceCallActive: grant, updateProjectCall: update });
+  await act(async () => {
+    root.render(<Harness project={"a".repeat(79) + "🔉"} />);
+  });
+  await act(async () => {
+    await call.start();
+    await started;
+  });
+  const identity = grant.mock.calls[0]?.[0].projectCall;
+  expect(identity?.name).toBe("a".repeat(79));
+  await act(async () => call.end());
+  expect(grant).toHaveBeenLastCalledWith({ active: false, projectCall: identity });
+  await act(async () => {
+    rejectStartup(new Error("ended"));
+  });
+  expect(state.openMicrophone).not.toHaveBeenCalled();
+  expect(call.state.phase).toBe("ended");
+  expect(update).not.toHaveBeenCalledWith(expect.objectContaining({ phase: "error" }));
 });

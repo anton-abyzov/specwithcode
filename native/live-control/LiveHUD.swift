@@ -36,11 +36,43 @@ struct LiveVoiceSession {
   }
 }
 
+struct ProjectCallFrame: Decodable, Equatable {
+  enum Phase: String, Decodable {
+    case connecting, listening, transcribing, thinking, speaking, muted
+
+    var label: String {
+      switch self {
+      case .connecting: return "Connecting…"
+      case .listening: return "Listening"
+      case .transcribing: return "Transcribing…"
+      case .thinking: return "Working…"
+      case .speaking: return "Speaking"
+      case .muted: return "Muted"
+      }
+    }
+  }
+  let project: String
+  let phase: Phase
+  let caption: String
+
+  static func decode(_ data: Data) -> Self? {
+    guard data.count <= 2048, let frame = try? JSONDecoder().decode(Self.self, from: data),
+          (1...80).contains(frame.project.utf16.count), frame.caption.utf16.count <= 140 else { return nil }
+    return frame
+  }
+
+  var name: String {
+    project.components(separatedBy: .controlCharacters).joined(separator: " ")
+  }
+}
+
 enum HUDStage: Equatable {
+  case project(ProjectCallFrame)
   case ready, starting, hearing, finishing, finding, asking(LiveEngine)
 
   var label: String {
     switch self {
+    case .project(let call): return call.phase.label
     case .ready: return "Control computer"
     case .starting: return "Starting mic…"
     case .hearing: return "Listening"
@@ -52,6 +84,8 @@ enum HUDStage: Equatable {
 
   func chip(elapsed: TimeInterval, hint: String?, remaining: Int?) -> (String, String)? {
     switch self {
+    case .project(let call):
+      return ("Persi · " + call.name, call.phase == .muted ? "mic.slash" : "waveform")
     case .hearing:
       if let hint { return (hint, "waveform") }
       if let remaining { return ("On this Mac · \(max(0, remaining))s", "mic.fill") }
@@ -185,6 +219,9 @@ final class LiveHUD: NSObject {
   private let stop = HUDStop()
   private let text = NSTextField(labelWithString: "")
   private let icon = NSImageView()
+  private let words = NSTextField(labelWithString: "")
+  private let transcript = HUDGlass(NSSize(width: 260, height: 32))
+  private lazy var subtitles = HUDSurface(transcript, interactive: false)
   private lazy var capsule = HUDSurface(glass, interactive: true)
   private lazy var orb = HUDSurface(mark, interactive: false)
   private lazy var chip = HUDSurface(notice, interactive: false)
@@ -220,6 +257,10 @@ final class LiveHUD: NSObject {
     stop.stop = { [weak self] in self?.onStop?() }
     text.font = .systemFont(ofSize: 12, weight: .medium)
     text.lineBreakMode = .byTruncatingTail
+    words.font = .systemFont(ofSize: 13, weight: .medium)
+    words.alignment = .center
+    words.lineBreakMode = .byTruncatingTail
+    transcript.addSubview(words)
     notice.addSubview(text)
     notice.addSubview(icon)
     icon.imageScaling = .scaleProportionallyDown
@@ -254,6 +295,9 @@ final class LiveHUD: NSObject {
     position(capsule, at: top)
     if badge != nil { position(chip, at: CGPoint(x: top.x, y: top.y - 42)) }
     else { chip.orderOut(nil) }
+    if case .project(let call) = value, !call.caption.isEmpty {
+      position(subtitles, at: CGPoint(x: top.x, y: top.y - 76))
+    } else { subtitles.orderOut(nil) }
   }
 
   private func position(_ window: NSPanel, at point: CGPoint) {
@@ -269,7 +313,16 @@ final class LiveHUD: NSObject {
 
   private func configure(_ value: HUDStage, badge: (String, String)?) {
     let ready = value == .ready
-    let width: CGFloat = ready ? 244 : 158
+    let width: CGFloat = ready ? 244 : 168
+    if case .project(let call) = value {
+      open.toolTip = "Project call · Approval required in Persi"
+      stop.toolTip = "End project call (Escape in Persi)"
+      stop.setAccessibilityLabel(stop.toolTip)
+      words.stringValue = call.caption.components(separatedBy: .newlines).joined(separator: " ")
+      let width = max(104, min(360, ceil(words.intrinsicContentSize.width) + 38))
+      transcript.setFrameSize(NSSize(width: width, height: 32))
+      words.frame = NSRect(x: 16, y: 6, width: width - 32, height: 20)
+    }
     glass.setFrameSize(NSSize(width: width, height: 36))
     open.alignment = ready ? .left : .center
     let paragraph = NSMutableParagraphStyle()
@@ -277,7 +330,13 @@ final class LiveHUD: NSObject {
     open.attributedTitle = NSAttributedString(string: value.label, attributes: [
       .font: NSFont.systemFont(ofSize: 14, weight: .medium),
       .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph])
-    open.setAccessibilityLabel(value.label + ". Open controls")
+    if case .project = value {
+      open.setAccessibilityLabel(value.label)
+      open.action = nil
+    } else {
+      open.setAccessibilityLabel(value.label + ". Open controls")
+      open.action = #selector(expand)
+    }
     open.frame = NSRect(x: ready ? 36 : 5, y: 2, width: ready ? width - 74 : width - 43, height: 32)
     microphone.isHidden = !ready
     microphone.frame = NSRect(x: width - 34, y: 2, width: 30, height: 32)
@@ -302,12 +361,13 @@ final class LiveHUD: NSObject {
     capsule.orderOut(nil)
     orb.orderOut(nil)
     chip.orderOut(nil)
+    subtitles.orderOut(nil)
   }
 
   #if HUD_TESTS
   /// Exercise production views without ever ordering a panel or starting a mic.
   func fixture(_ stage: HUDStage, elapsed: Double, dark: Bool) -> [(NSView, CGFloat)] {
-    for window in [capsule, orb, chip] {
+    for window in [capsule, orb, chip, subtitles] {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       precondition(!window.isVisible && !window.canBecomeKey && window.level == .statusBar)
       precondition(window.styleMask.contains(.nonactivatingPanel))
@@ -321,6 +381,10 @@ final class LiveHUD: NSObject {
     var views: [(NSView, CGFloat)] = [(glass, stage == .ready ? 0 : 48)]
     if stage != .ready { views.append((mark, 0)) }
     if badge != nil { views.append((notice, 90)) }
+    if case .project(let call) = stage, !call.caption.isEmpty {
+      precondition(subtitles.ignoresMouseEvents && open.action == nil)
+      views.append((transcript, 124))
+    }
     return views
   }
 

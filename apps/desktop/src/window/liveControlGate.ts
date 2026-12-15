@@ -4,42 +4,50 @@
  * yield to a new session. No renderer can grant itself a turn.
  */
 class LiveControlGate {
-  private live = false;
-  private controllers = 0;
+  private overlay: "controls" | "display" | null = null;
+  private remoteControllers = 0;
+  private agents = 0;
 
   get active(): boolean {
-    return this.live;
+    return this.overlay !== null;
   }
 
-  begin(): boolean {
-    if (this.live || this.controllers !== 0) return false;
-    this.live = true;
+  get displayingCall(): boolean {
+    return this.overlay === "display";
+  }
+
+  begin(kind: "controls" | "display" = "controls"): boolean {
+    if (this.active || this.remoteControllers !== 0) return false;
+    if (kind === "controls" && this.agents !== 0) return false;
+    this.overlay = kind;
     return true;
   }
 
   end(): void {
-    this.live = false;
+    this.overlay = null;
   }
 
   /** A remote helper can outlive its start call. Release only once, after its last event. */
   reserveController(): (() => void) | null {
-    if (this.live) return null;
-    this.controllers++;
+    if (this.active) return null;
+    this.remoteControllers++;
     let held = true;
     return () => {
       if (!held) return;
       held = false;
-      this.controllers--;
+      this.remoteControllers--;
     };
   }
 
   async withAgent<T>(run: () => Promise<T>): Promise<T> {
-    const release = this.reserveController();
-    if (!release) throw new Error("Stop Live Control on this Mac before using computer controls.");
+    // A project call only displays text. It has no selection channel or actuator.
+    if (this.overlay === "controls")
+      throw new Error("Stop Live Control on this Mac before using computer controls.");
+    this.agents++;
     try {
       return await run();
     } finally {
-      release();
+      this.agents--;
     }
   }
 }

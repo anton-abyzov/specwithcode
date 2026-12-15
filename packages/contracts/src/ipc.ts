@@ -1387,7 +1387,13 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   /** Shows the macOS microphone prompt when unanswered; on Linux downloads the speech files. */
   requestVoiceAccess?: () => Promise<DesktopVoiceStatus>;
   /** The window may open the microphone only while its call or dictation is active. */
-  setVoiceCallActive?: (state: { active: boolean }) => Promise<void>;
+  setVoiceCallActive?: (state: {
+    active: boolean;
+    projectCall?: { id: string; name: string };
+  }) => Promise<void>;
+  /** A status-only mirror. The Mac can end this session but cannot send a message or an approval. */
+  updateProjectCall?: (state: { id: string; phase: string; caption: string }) => Promise<void>;
+  onProjectCallStop?: (listener: (id: string) => void) => () => void;
   /** On-device speech to text for a 16 kHz mono WAV. */
   transcribeVoice?: (input: {
     audio: Uint8Array;

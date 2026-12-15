@@ -1,3 +1,4 @@
+import { ProjectAgent } from "./ProjectAgent";
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
 import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
@@ -2397,6 +2398,38 @@ export function ProjectWorkspaceSurface({
                     {/* After the model, at the row's end: voice and the run state are icons,
                         so the machine and the model keep the room. */}
                     <span className="sws-composer-aside" data-composer-aside="">
+                      {!machinePrivate && !pageHidden && !voiceCall.active && !dictation.active && (
+                        <ProjectAgent
+                          key={JSON.stringify([project.environmentId, project.id])}
+                          project={project}
+                          title={projectTitle}
+                          machine={machineName}
+                          coordinator={mainCoordinatorId}
+                          model={
+                            threadTrack === undefined
+                              ? (project.defaultModelSelection ??
+                                trackSettings?.defaultModelSelection ??
+                                model)
+                              : threadTrack
+                          }
+                          tracks={threadTrack !== undefined}
+                          workspace={trackSettings?.defaultThreadEnvMode ?? null}
+                          fromOrigin={trackSettings?.newWorktreesStartFromOrigin ?? false}
+                          blocked={
+                            blocked ??
+                            (!canOperate ||
+                            !snapshot ||
+                            !connected ||
+                            !trackSettings ||
+                            modelsLoading
+                              ? "Waiting for project access and model settings."
+                              : liveSettings?.paused || liveSettings?.archived
+                                ? "Resume this project to ask Persi."
+                                : null)
+                          }
+                          openThread={openThread}
+                        />
+                      )}
                       <ComposerVoiceMenu
                         dictation={dictation}
                         call={voiceCall}

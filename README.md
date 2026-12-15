@@ -143,6 +143,10 @@ Free | 20
 
 Use `bars` in the first line for independent values. These bars start at zero and extend to the largest value, or to 100 for rates in `%`. Give 2–8 labels, one unit and nonnegative numbers with up to nine whole digits and three decimal places. A percentage stack must total 100. Incomplete or invalid data stays readable as code.
 
+### Ask Persi to work in a project
+
+Open a project and choose **Ask Persi** beside the voice menu. Type a task or enable calls for that project and choose **Call Persi** on Mac or Linux. The first message starts a project thread with its own history, separate from the coordinator and your private chats. Use **Open full thread** to review work and approve requests. [How project calls work](docs/user/computer-use.md#ask-persi-in-a-project).
+
 ### Find a control on your Mac
 
 Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).

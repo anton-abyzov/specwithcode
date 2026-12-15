@@ -187,9 +187,10 @@ describe("DesktopApplicationMenu", () => {
   );
 
   it.effect.each([
+    ["Ask Persi in Project…", "ask-project-persi"],
     ["Leave This Machine...", "away-mode:leave"],
     ["Bring Work Back", "away-mode:back"],
-  ] as const)("routes File > %s to the renderer's Away dialog", ([label, action]) =>
+  ] as const)("routes File > %s to the renderer", ([label, action]) =>
     Effect.gen(function* () {
       const selectedAction = yield* Deferred.make<string>();
       const applicationMenuTemplate =
