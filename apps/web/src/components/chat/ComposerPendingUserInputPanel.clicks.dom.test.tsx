@@ -215,3 +215,47 @@ describe("a click made for one question never answers the next", () => {
     expect(advances).toBe(0);
   });
 });
+
+describe("a letter key goes to the card being answered", () => {
+  const second = request("request-second", [{ ...nudges.questions[0]!, id: "second" }]);
+  const rows = (card: number, letter: string) =>
+    container
+      .querySelectorAll<HTMLElement>("[data-question-card-root]")
+      [card]!.querySelector<HTMLElement>(`[data-question-option="${letter}"]`)!;
+  const tickedIn = (card: number) =>
+    [
+      ...container
+        .querySelectorAll<HTMLElement>("[data-question-card-root]")
+        [card]!.querySelectorAll<HTMLElement>("[data-question-option]"),
+    ]
+      .filter((row) => row.getAttribute("aria-checked") === "true")
+      .map((row) => row.dataset.questionOption);
+  const key = (target: EventTarget, letter: string) =>
+    act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: letter, bubbles: true }));
+    });
+
+  it("picks on neither card until one was used, then on the one used or focused", async () => {
+    await act(async () =>
+      root.render(
+        <>
+          <Host requests={[nudges]} />
+          <Host requests={[second]} />
+        </>,
+      ),
+    );
+    await key(document.body, "b");
+    expect([tickedIn(0), tickedIn(1)]).toEqual([[], []]);
+
+    // A press in the second card makes it the one a key from elsewhere means.
+    await act(async () => {
+      rows(1, "A").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    await key(document.body, "b");
+    expect([tickedIn(0), tickedIn(1)]).toEqual([[], ["B"]]);
+
+    // A key pressed inside a card belongs to that card, whichever was used last.
+    await key(rows(0, "A"), "c");
+    expect([tickedIn(0), tickedIn(1)]).toEqual([["C"], ["B"]]);
+  });
+});
