@@ -372,13 +372,22 @@ import SWCWire
 
   @Test func savingAnotherProjectCannotRetireAnEditBeforeItsShellUpdate() async throws {
     let h = try await harness()
-    #expect(await loaded(h))
+    defer { h.engine.setActive(false) }
+    try #require(await loaded(h))
     let entry = try #require(h.engine.machines[env])
-    var before = try #require(entry.snapshot)
-    before.projects.append(try TestData.project(id: "second"))
-    entry.snapshot = before
     let first = ProjectRef(environmentId: env, projectId: "proj_1")
     let second = ProjectRef(environmentId: env, projectId: "second")
+
+    // The initial synchronized marker can republish the one-project snapshot
+    // during the first save. Add the second project to the stream itself.
+    let shellId = try #require(h.machine.requests("orchestration.subscribeShell").last?["id"]?.intValue)
+    let socket = try #require(h.connector.connections.values.last)
+    let project = FixtureJSON.project.replacingOccurrences(of: first.projectId, with: second.projectId)
+    let sequence = try #require(entry.snapshot?.snapshotSequence) + 1
+    socket.push(FakeMachine.chunk(shellId, #"{"kind":"project.updated","sequence":\#(sequence),"project":\#(project)}"#))
+    try #require(await until { entry.project(second.projectId) != nil })
+    let before = try #require(entry.snapshot)
+
     for ref in [first, second] {
       var draft = try #require(h.engine.coordinatorSettings(ref))
       draft.pickedCoordinatorSelection = ModelSelection(instanceId: "provider", model: ref.projectId)
