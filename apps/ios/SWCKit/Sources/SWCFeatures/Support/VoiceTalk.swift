@@ -74,6 +74,7 @@ public final class VoiceTalk {
       lockedVoice?.controller.interrupt()
     }
     tappedAt = ContinuousClock.now
+    trace = TurnTrace()
     let attempt = UUID()
     starting = attempt
     defer { if starting == attempt { starting = nil } }
@@ -230,8 +231,37 @@ public final class VoiceTalk {
   /// What the last turn ran on and why, for tests and the log (1886 AC-09).
   public private(set) var lastPath = ""
 
+  /// The voice the computer said the live session speaks in; nil before one
+  /// started and from an older computer.
+  public private(set) var voiceInUse: String?
+
+  /// One line per turn, kept on the phone for the last 20: which path ran,
+  /// which voice, and how long each step took. No words, no audio (1886 AC-09).
+  struct TurnTrace: Codable {
+    var at = Date()
+    var path = ""
+    var machine = ""
+    var voiceAsked = ""
+    var voiceUsed: String?
+    var readyMs = -1
+    var firstAudioMs = -1
+    var interrupts: [String] = []
+  }
+  static let traceKey = "swc.voice.talkTrace"
+  @ObservationIgnored private var trace = TurnTrace()
+  private func record(_ change: (inout TurnTrace) -> Void) {
+    change(&trace)
+    trace.path = lastPath
+    let defaults = UserDefaults.standard
+    var turns = (defaults.data(forKey: Self.traceKey)).flatMap { try? JSONDecoder().decode([TurnTrace].self, from: $0) } ?? []
+    if turns.last?.at == trace.at { turns.removeLast() }
+    turns.append(trace)
+    if let data = try? JSONEncoder().encode(Array(turns.suffix(20))) { defaults.set(data, forKey: Self.traceKey) }
+  }
+
   private func builtIn(_ why: String, notice: String?) -> LiveStart {
     lastPath = "built-in: \(why)"
+    record { $0.readyMs = self.sinceTap }
     Self.log.info("turn path: built-in (\(why, privacy: .public)) after \(self.sinceTap, privacy: .public) ms")
     return .builtIn(notice: notice)
   }
@@ -283,7 +313,8 @@ public final class VoiceTalk {
       )
       let task = Task {
         try Task.checkCancellation()
-        _ = try await turn.start(request, canCapture: { self.starting == attempt })
+        let info = try await turn.start(request, canCapture: { self.starting == attempt })
+        self.voiceInUse = info.voice
       }
       releaseOpeningAudio = { [weak self] in
         task.cancel()
@@ -310,18 +341,21 @@ public final class VoiceTalk {
     lastPath = "live"
     let voice = settings.liveVoiceId ?? "default"
     Self.log.info("turn path: live, voice \(voice, privacy: .public), listening after \(self.sinceTap, privacy: .public) ms")
+    record { $0.voiceAsked = voice; $0.voiceUsed = self.voiceInUse; $0.machine = self.voiceMachineId ?? "own"; $0.readyMs = self.sinceTap }
     var first = true
     turn.onReplyStarted = { [weak self] in
       guard let self, first else { return }
       first = false
       Self.log.info("first reply audio \(self.sinceTap, privacy: .public) ms after the tap")
+      self.record { $0.firstAudioMs = self.sinceTap }
     }
-    turn.onInterrupt = { [weak turn] local in
+    turn.onInterrupt = { [weak self, weak turn] local in
       // Silence follows the flush at once; for speech the time is from the
       // first loud frame to the flush (1886 AC-09).
       let delay = turn?.lastInterruptDelay.map { Int($0.components.seconds * 1000 + $0.components.attoseconds / 1_000_000_000_000_000) }
       let source = !local ? "computer heard speech" : delay == 0 ? "tap" : "speech"
       Self.log.info("interrupt: \(source, privacy: .public), silent after \(delay ?? -1, privacy: .public) ms")
+      self?.record { $0.interrupts.append("\(source):\(delay ?? -1)") }
     }
     setPhase(.listening)
     return nil
