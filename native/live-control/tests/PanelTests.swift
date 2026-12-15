@@ -72,18 +72,19 @@ struct PanelTests {
                 hardware: Bool = true, x: CGFloat = 20) -> LocalClick.Sample {
       .init(number: number, time: when, point: CGPoint(x: x, y: 3), clicks: count, hardware: hardware)
     }
-    func local(_ pid: Int64 = 0, tag: Int64 = 0, age: Double = 0.01, hid: Double = 0.01,
-               held: Bool = true, down: Bool = true) -> Bool {
-      LocalClick.local(pid: pid, tag: tag, eventAge: age, hidAge: hid, held: held, isDown: down)
+    func local(_ pid: Int64 = 0, tag: Int64 = 0, age: Double = 0.01, hid: Double = 0.01) -> Bool {
+      LocalClick.local(pid: pid, tag: tag, eventAge: age, hidAge: hid)
     }
-    precondition(local() && local(held: false, down: false))
-    precondition(!local(42) && !local(tag: 7) && !local(held: false))
+    precondition(local() && local(age: 0.13, hid: 0.13))
+    precondition(!local(42) && !local(tag: 7))
     precondition(!local(hid: 0.16) && !local(age: 0.5, hid: 0.5))
     // Make a synthetic CGEvent in memory. Never post it to the OS.
     let generated = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
                             mouseCursorPosition: .zero, mouseButton: .left)!
     generated.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(getpid()))
     precondition(!local(generated.getIntegerValueField(.eventSourceUnixProcessID)))
+    generated.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    precondition(!local(generated.getIntegerValueField(.eventSourceUnixProcessID), hid: 1.0))
     var click = LocalClick()
     precondition(!click.begin(sample(1), now: 1))
     click.arm(now: 1)

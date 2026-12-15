@@ -76,9 +76,9 @@ struct LocalClick {
 
   // The HID transition must coincide with this event, not just some
   // physical click in the recent past. Require both halves independently.
-  static func local(pid: Int64, tag: Int64, eventAge: TimeInterval, hidAge: TimeInterval,
-                    held: Bool, isDown: Bool) -> Bool {
-    pid == 0 && tag == 0 && held == isDown && (0...0.20).contains(hidAge)
+  static func local(pid: Int64, tag: Int64, eventAge: TimeInterval, hidAge: TimeInterval) -> Bool {
+    // Current button state can already be up when a queued down arrives.
+    pid == 0 && tag == 0 && (0...0.20).contains(hidAge)
       && (0...0.20).contains(eventAge) && abs(hidAge - eventAge) <= 0.035
   }
 
@@ -117,6 +117,7 @@ final class LocalButton: NSButton {
 
   override func performClick(_ sender: Any?) {}
   override func accessibilityPerformPress() -> Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override var acceptsFirstResponder: Bool { false }
 
   func arm() {
@@ -132,8 +133,7 @@ final class LocalButton: NSButton {
     let hardware = LocalClick.local(
       pid: cg.getIntegerValueField(.eventSourceUnixProcessID), tag: cg.getIntegerValueField(.eventSourceUserData),
       eventAge: ProcessInfo.processInfo.systemUptime - event.timestamp,
-      hidAge: CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: cg.type),
-      held: CGEventSource.buttonState(.hidSystemState, button: .left), isDown: cg.type == .leftMouseDown)
+      hidAge: CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: cg.type))
     return LocalClick.Sample(number: event.eventNumber, time: event.timestamp,
                              point: event.locationInWindow, clicks: event.clickCount, hardware: hardware)
   }

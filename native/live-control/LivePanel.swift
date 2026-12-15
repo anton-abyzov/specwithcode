@@ -412,6 +412,11 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
   @objc private func closeSession(_ notification: Notification) { stop() }
   func windowWillClose(_ notification: Notification) { stop() }
 
+  func windowDidMove(_ notification: Notification) {
+    // Never let a button move under an in-flight click.
+    for button in [ui.microphone, ui.show, ui.allow, ui.copyQuestion, ui.press] { button.arm() }
+  }
+
   @objc private func stop() {
     guard !stopped else { return }
     stopped = true
