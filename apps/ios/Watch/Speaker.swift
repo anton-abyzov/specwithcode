@@ -62,7 +62,8 @@ final class SystemSpeaker: NSObject, Speaking, AVSpeechSynthesizerDelegate, AVAu
       fetch?.cancel()
       timeout = nil
       fetch = nil
-      guard let currentRate = rate() else { onStop?(); return }
+      // An earlier reply's audio session may still be open: close it too.
+      guard let currentRate = rate() else { finished(toTheEnd: false); return }
       if let audio, ContinuousClock.now < deadline, let next = try? AVAudioPlayer(data: audio) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)

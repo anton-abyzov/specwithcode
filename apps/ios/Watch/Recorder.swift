@@ -9,8 +9,9 @@ protocol VoiceRecording: AnyObject {
   var level: Double { get }
   /// The phrase ended by itself: a pause after speech, or the time limit.
   var onPause: (() -> Void)? { get set }
-  /// Opens the microphone; false when the person has not allowed it.
-  func start() async -> Bool
+  /// Opens the microphone; false when the person has not allowed it, or when
+  /// `wanted`, asked last with the microphone still closed, says no.
+  func start(wanted: () async -> Bool) async -> Bool
   /// Closes the microphone and returns what was recorded, nil when nothing was said.
   func finish() -> Data?
   func cancel()
@@ -33,8 +34,8 @@ final class MicrophoneRecorder: VoiceRecording {
   /// With no speech at all the microphone closes after this.
   static let patience: Duration = .seconds(6)
 
-  func start() async -> Bool {
-    guard await AVAudioApplication.requestRecordPermission() else { return false }
+  func start(wanted: () async -> Bool) async -> Bool {
+    guard await AVAudioApplication.requestRecordPermission(), await wanted() else { return false }
     do {
       let audio = AVAudioSession.sharedInstance()
       try audio.setCategory(.record, mode: .measurement)
@@ -119,7 +120,7 @@ final class MicrophoneRecorder: VoiceRecording {
 final class NoRecorder: VoiceRecording {
   var level: Double { 0.5 }
   var onPause: (() -> Void)?
-  func start() async -> Bool { false }
+  func start(wanted: () async -> Bool) async -> Bool { false }
   func finish() -> Data? { nil }
   func cancel() {}
 }

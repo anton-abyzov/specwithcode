@@ -91,6 +91,8 @@ extension SpecWithCodeWatchApp {
 
 struct RootView: View {
   let store: WatchStore
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.isLuminanceReduced) private var dimmed
 
   var body: some View {
     @Bindable var store = store
@@ -104,5 +106,6 @@ struct RootView: View {
       SettingsView(store: store)
     }
     .tint(WatchTheme.iris)
+    .onChange(of: phase == .active && !dimmed, initial: true) { _, value in store.isInFront = value }
   }
 }

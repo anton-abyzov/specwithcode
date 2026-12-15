@@ -231,6 +231,18 @@ import SWCWatchCore
     await wait { pushed.last?.replyId == chat?.replyId && pushed.last?.isRunning == false }
     #expect(pushed.contains { $0.isRunning })
     #expect(pushed.last?.reply == chat?.reply)
+    // The text streams to the phone in pieces; the watch gets it once, whole.
+    #expect(Set(pushed.filter(\.isRunning).map(\.reply)).count <= 1)
+    // Everything else that changes during a run still goes out.
+    let running = WatchConversation(target: percy, title: "Persi", isRunning: true, replyId: "a", reply: "Two")
+    var next = running
+    next.reply = "Two tests"
+    #expect(WatchBridge.onlyStreams(next, after: running))
+    var asks = next, fails = next, ends = next
+    asks.approval = WatchApproval(requestId: "r", title: "Question", summary: "", details: "", choices: [])
+    fails.problem = "Offline"
+    ends.isRunning = false
+    for news in [asks, fails, ends] { #expect(!WatchBridge.onlyStreams(news, after: running)) }
   }
 
   @Test func replyAudioRequiresTheCurrentUnlockedReplyAndFitsInMessages() async throws {

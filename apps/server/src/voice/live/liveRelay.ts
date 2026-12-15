@@ -77,11 +77,10 @@ export interface UplinkStep {
   /** Frames to append to the session, in order. */
   readonly forward: ReadonlyArray<Uint8Array>;
   readonly duplicate: boolean;
-  readonly voiced: boolean;
 }
 
 export const stepUplinkAudio = (state: UplinkState, seq: number, pcm: Uint8Array): UplinkStep => {
-  if (seq < state.nextSeq) return { state, forward: [], duplicate: true, voiced: false };
+  if (seq < state.nextSeq) return { state, forward: [], duplicate: true };
   const nextSeq = seq + 1;
   const voiced = levelDbfs(pcm) >= VOICED_DBFS;
   if (voiced) {
@@ -89,17 +88,16 @@ export const stepUplinkAudio = (state: UplinkState, seq: number, pcm: Uint8Array
       state: { nextSeq, quietMs: 0, preroll: [] },
       forward: [...state.preroll, pcm],
       duplicate: false,
-      voiced,
     };
   }
   const quietMs = state.quietMs + pcmMillis(pcm.length);
   if (quietMs <= HANGOVER_MS) {
-    return { state: { nextSeq, quietMs, preroll: [] }, forward: [pcm], duplicate: false, voiced };
+    return { state: { nextSeq, quietMs, preroll: [] }, forward: [pcm], duplicate: false };
   }
   const preroll = [...state.preroll, pcm];
   let held = preroll.reduce((sum, frame) => sum + pcmMillis(frame.length), 0);
   while (preroll.length > 1 && held > PREROLL_MS) held -= pcmMillis(preroll.shift()!.length);
-  return { state: { nextSeq, quietMs, preroll }, forward: [], duplicate: false, voiced };
+  return { state: { nextSeq, quietMs, preroll }, forward: [], duplicate: false };
 };
 
 // ------------------------------------------------------------------ downlink

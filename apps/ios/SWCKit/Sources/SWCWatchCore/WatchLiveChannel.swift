@@ -66,6 +66,8 @@ public final class WatchLiveChannel: LiveRelayChannel {
     guard !closed, sceneActive != active else { return }
     linkRevision += 1
     sceneActive = active
+    wristDown = active ? nil : .now
+    if active { pace?.cancel() }
     if canProbe { retry?.cancel() }
   }
   public var record: ((WatchLiveTrace.Kind, Int) -> Void)?
@@ -83,17 +85,34 @@ public final class WatchLiveChannel: LiveRelayChannel {
 
   /// Recovery includes the original exchange and fits inside the phone's
   /// 12-second silence limit. A start is never retried.
-  static func interval(base: Duration, idle: Duration) -> Duration {
-    idle >= .seconds(2) && base == .milliseconds(60) ? .milliseconds(100) : base
+  ///
+  /// With the wrist down and nothing said for ten seconds the link is asked
+  /// twice a second, not ten times: each exchange wakes both radios (1883).
+  /// Speech ends that wait at once, so only an answer can start 0.4 s later.
+  static func interval(base: Duration, idle: Duration, active: Bool = true) -> Duration {
+    guard base == .milliseconds(60) else { return base }
+    if !active, idle >= .seconds(10) { return .milliseconds(500) }
+    return idle >= .seconds(2) ? .milliseconds(100) : base
   }
 
-  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), pollInterval: Duration = .milliseconds(60), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), pollInterval: Duration = .milliseconds(60), wristDownLimit: Duration = .seconds(180), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
     self.pollInterval = pollInterval
+    self.wristDownLimit = wristDownLimit
     self.recoveryLimit = recoveryLimit
     self.exchange = exchange
     self.startLimit = startLimit
     self.exchangeLimit = exchangeLimit
   }
+
+  /// Background audio keeps the microphone, the processor and both radios
+  /// awake while a conversation runs. With the wrist down and no words either
+  /// way for this long nobody is in it, whatever the room sounds like (1883).
+  private let wristDownLimit: Duration
+  private var wristDown: ContinuousClock.Instant?
+  private var lastWords = ContinuousClock.now
+  private var pace: Task<Void, Never>?
+  /// The Watch ended the conversation by itself at `wristDownLimit`.
+  public private(set) var endedWristDown = false
 
   private let id = UUID()
   private var queue: [LiveUplink] = []
@@ -126,13 +145,21 @@ public final class WatchLiveChannel: LiveRelayChannel {
       hangUp()
       throw LiveUnavailable.phoneUnreachable
     }
+    lastWords = .now
     loop = Task {
       do {
         var delay = pollInterval
         var lastTraffic = ContinuousClock.now
         while !Task.isCancelled {
-          try await Task.sleep(for: delay)
+          await rest(delay)
+          try Task.checkCancellation()
           let began = ContinuousClock.now
+          if let wristDown, began - max(wristDown, lastWords) >= wristDownLimit {
+            endedWristDown = true
+            hangUp()
+            onMessage(.ended(reason: nil))
+            return
+          }
           record?(.queue, queue.count)
           let batch = Array(queue.prefix(VoiceMethod.sendMax))
           queue.removeFirst(batch.count)
@@ -146,11 +173,12 @@ public final class WatchLiveChannel: LiveRelayChannel {
           if !batch.isEmpty || !messages.isEmpty || !queue.isEmpty { lastTraffic = .now }
           // Downlink arrives only in a reply. Bound the extra wait to 40 ms
           // until a companion can signal when the first audio is ready.
-          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic)
+          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic, active: sceneActive)
           delay = max(.milliseconds(10), interval - elapsed)
           for event in messages {
             guard !closed else { return }
             if case .audio = event, generation != sent { continue }
+            lastWords = .now
             onMessage(event)
             if case .ended = event { closed = true; loop = nil; return }
           }
@@ -180,6 +208,15 @@ public final class WatchLiveChannel: LiveRelayChannel {
     recoveryDeadline = deadline
     queue.removeAll { if case .audio = $0 { true } else { false } }
     onRecoveryChange?(true)
+  }
+
+  /// Waits for the next exchange. Speech, Stop or a raised wrist ends a long wait.
+  private func rest(_ duration: Duration) async {
+    guard duration > .milliseconds(100) else { try? await Task.sleep(for: duration); return }
+    let wait = Task { try? await Task.sleep(for: duration); return }
+    pace = wait
+    await wait.value
+    pace = nil
   }
 
   private func waitForProbe(_ duration: Duration) async {
@@ -281,6 +318,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
       generation += 1
       queue.removeAll { if case .interrupt = $0 { true } else { false } }
       queue.insert(.interrupt, at: 0)
+      pace?.cancel()
     case .audio:
       guard !recovering else { return }
       if queue.count >= 50, let first = queue.firstIndex(where: { if case .audio = $0 { true } else { false } }) {
@@ -288,6 +326,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
         queue.remove(at: first)
       }
       queue.append(message)
+      pace?.cancel()
     }
   }
 
@@ -298,6 +337,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
     guard !closed else { return }
     closed = true
     retry?.cancel()
+    pace?.cancel()
     loop?.cancel()
     loop = nil
     queue.removeAll()

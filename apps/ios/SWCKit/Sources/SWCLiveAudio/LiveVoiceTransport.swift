@@ -37,6 +37,8 @@ public enum LiveEndCause: String, Hashable, Sendable {
   case audioInterrupted
   /// The Watch app left the screen it runs on.
   case leftScreen
+  /// No words for minutes with the wrist down: the Watch closed it to save battery.
+  case wristDownQuiet
   case unsupported
 
   /// What the session's last message says.

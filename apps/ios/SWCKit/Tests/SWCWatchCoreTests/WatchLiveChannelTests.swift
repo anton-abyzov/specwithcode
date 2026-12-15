@@ -29,6 +29,56 @@ private actor HeldWatchExchange {
     #expect(WatchLiveChannel.interval(base: .milliseconds(60), idle: .milliseconds(1999)) == .milliseconds(60))
     #expect(WatchLiveChannel.interval(base: .milliseconds(60), idle: .seconds(2)) == .milliseconds(100))
     #expect(WatchLiveChannel.interval(base: .milliseconds(20), idle: .seconds(5)) == .milliseconds(20))
+    #expect(WatchLiveChannel.interval(base: .milliseconds(60), idle: .seconds(9), active: false) == .milliseconds(100))
+    #expect(WatchLiveChannel.interval(base: .milliseconds(60), idle: .seconds(10), active: false) == .milliseconds(500))
+  }
+
+  /// 1883: noise keeps the uplink busy, yet a conversation nobody is in ends
+  /// by itself with the wrist down, and the phone is told.
+  @Test func noiseDoesNotHoldAWristDownConversationOpen() async throws {
+    let phone = RoomPhone()
+    let channel = WatchLiveChannel(pollInterval: .milliseconds(5), wristDownLimit: .milliseconds(300)) { await phone.exchange($0) }
+    var got: [LiveDownlink] = []
+    _ = try await channel.open(.init(turnId: "watch-test", surface: .watch)) { got.append($0) }
+    let noise = Task { while !Task.isCancelled { channel.send(.audio(seq: 0, pcm: Data([9, 9]))); try? await Task.sleep(for: .milliseconds(5)) } }
+    defer { noise.cancel(); channel.cancel() }
+    // Raised, the same noise ends nothing.
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(got.isEmpty)
+    // Raising the wrist restarts the count.
+    channel.sceneChanged(active: false)
+    try await Task.sleep(for: .milliseconds(200))
+    channel.sceneChanged(active: true)
+    channel.sceneChanged(active: false)
+    let lowered = ContinuousClock.now
+    try await Task.sleep(for: .milliseconds(150))
+    await phone.say()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !channel.endedWristDown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(got == [.heard(text: "words"), .ended(reason: nil)])
+    #expect(ContinuousClock.now - lowered >= .milliseconds(450), "Words restart the limit")
+    while await !phone.ended, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await phone.ended)
+  }
+
+  /// 1883: the slower wrist-down link never delays what the person says.
+  @Test func speechEndsASlowWaitAtOnce() async throws {
+    let phone = RoomPhone()
+    let channel = WatchLiveChannel(pollInterval: .seconds(30)) { await phone.exchange($0) }
+    _ = try await channel.open(.init(turnId: "watch-test", surface: .watch)) { _ in }
+    defer { channel.cancel() }
+    try await Task.sleep(for: .milliseconds(50))
+    channel.send(.audio(seq: 0, pcm: Data([1, 2])))
+    let deadline = ContinuousClock.now + .seconds(5)
+    while await phone.frames == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await phone.frames == 1)
+    for wake in [{ channel.send(.interrupt) }, { channel.sceneChanged(active: false); channel.sceneChanged(active: true) }] {
+      try await Task.sleep(for: .milliseconds(50))
+      let before = await phone.exchanges
+      wake()
+      while await phone.exchanges == before, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(await phone.exchanges == before + 1)
+    }
   }
 
   @Test func talkingOverAnAnswerDiscardsInFlightPlaybackAndKeepsTheMicrophone() async throws {
@@ -137,6 +187,26 @@ private actor HeldWatchExchange {
     while heard.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     #expect(heard == [.ended(reason: "phoneUnreachable")])
     #expect(channel.stall == .link(domain: "WCErrorDomain", code: 7014))
+  }
+}
+
+/// Answers every exchange with nothing, or with the words it was told to say.
+private actor RoomPhone {
+  var ended = false
+  var frames = 0
+  var exchanges = 0
+  private var words = false
+  func say() { words = true }
+  func exchange(_ packet: WatchLivePacket) -> WatchLiveAnswer {
+    switch packet {
+    case .start: return .started(.init(sessionId: "watch", secondsLeft: 30))
+    case .end: ended = true; return .messages([])
+    case let .exchange(_, batch):
+      frames += batch.count
+      exchanges += 1
+      defer { words = false }
+      return .messages(words ? [.heard(text: "words")] : [])
+    }
   }
 }
 

@@ -8,6 +8,7 @@ struct WatchLiveView: View {
   /// Starts the conversation as the view opens: one tap from Home (1719).
   var startsAtOnce = false
   @Environment(\.scenePhase) private var phase
+  @Environment(\.isLuminanceReduced) private var dimmed
   @State private var run = WatchLiveRun()
   @State private var started = false
 
@@ -33,8 +34,9 @@ struct WatchLiveView: View {
     .onDisappear { run.end(.leftScreen) }
     // Audio can keep running after the companion stops accepting messages.
     .onChange(of: phase, initial: true) { _, value in
-      run.sceneChanged(value)
+      run.sceneChanged(value, dimmed: dimmed)
     }
+    .onChange(of: dimmed) { _, value in run.sceneChanged(phase, dimmed: value) }
     // The system posts this on its own thread; the closure runs on the main actor.
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
       // Only an interruption that begins ends it, not the note that one is over.
@@ -116,9 +118,11 @@ private final class WatchLiveRun {
         self.channel = channel
         turn.onEnd = { [weak self] problem in
           guard let self, self.attempt == id else { return }
-          self.finish(LiveEndCause(ended: problem), self.ended(problem))
+          self.finish(self.channel?.endedWristDown == true ? .wristDownQuiet : LiveEndCause(ended: problem), self.ended(problem))
         }
-        _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch))
+        // A start answered after the person left must not open the microphone:
+        // the engine would activate the audio session again with nobody to end it.
+        _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch), canCapture: { self.attempt == id })
         guard attempt == id else { turn.stop(); return }
         // A speaker without echo cancellation can interrupt its own answer.
         // Keep service speech detection and explicit Stop available.
@@ -163,8 +167,8 @@ private final class WatchLiveRun {
     status = active ? "Reconnecting. Microphone paused." : "Raise your wrist to continue. Microphone paused."
   }
 
-  func sceneChanged(_ phase: ScenePhase) {
-    active = phase == .active
+  func sceneChanged(_ phase: ScenePhase, dimmed: Bool) {
+    active = phase == .active && !dimmed
     trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
     channel?.sceneChanged(active: active)
     guard busy else { return }
@@ -180,6 +184,9 @@ private final class WatchLiveRun {
 
   /// What to say when a running session's last message arrived (`WatchLiveCopy`).
   private func ended(_ problem: LiveUnavailable?) -> String {
+    if channel?.endedWristDown == true {
+      return "Nothing was said for 3 minutes with your wrist down, so Persi closed the conversation to save battery. Start again to continue."
+    }
     if pausedInBackground, problem == .phoneUnreachable {
       return "The iPhone link dropped while the Watch was inactive. Start again with the screen awake."
     }
