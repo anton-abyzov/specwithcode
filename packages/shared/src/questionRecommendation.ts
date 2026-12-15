@@ -13,6 +13,7 @@ export interface RecommendationOptionLike {
 export interface RecommendationQuestionLike {
   readonly options: ReadonlyArray<RecommendationOptionLike>;
   readonly multiSelect?: boolean | undefined;
+  readonly required?: boolean | undefined;
 }
 
 /** Claude's AskUserQuestion convention marks the suggested choice in its label. */
@@ -97,4 +98,53 @@ export function questionRecommendation(
   if (chosen.length < indexes.length) return { status: "typed", recommended };
   const followed = multiSelect ? new Set(chosen).size === recommendedIndexes.size : true;
   return { status: followed ? "followed" : "differed", recommended };
+}
+
+/**
+ * The options a card opens with ticked, on every client. Only an optional
+ * multi-select has any: there an empty answer already counts, so the card can
+ * be sent untouched and the asker's recommended options are its starting
+ * ticks (the all-projects card pre-ticks reachable projects, 1687 AC-07). On
+ * every other card "Recommended" is a badge and nothing is chosen until the
+ * person picks, so a first press always ticks the option pressed (1883).
+ */
+export function openingSelectedOptionValues(question: RecommendationQuestionLike): string[] {
+  if (question.multiSelect !== true || question.required !== false) return [];
+  return question.options
+    .filter((option) => option.recommended === true)
+    .map((option) => option.value ?? option.label);
+}
+
+/**
+ * An answer as the person saw it on the card: each chosen value shown by its
+ * option's label, in the order chosen. A value no option carries is the
+ * person's own words and stays as typed.
+ */
+export function questionAnswerLabels(
+  question: RecommendationQuestionLike | undefined,
+  answer: unknown,
+): string[] {
+  return questionAnswerValues(answer).map((value) => {
+    const option = question?.options.find((entry) => (entry.value ?? entry.label) === value);
+    return option ? stripRecommendedSuffix(option.label) : value;
+  });
+}
+
+/**
+ * The first two options of a question that would be stored as the same
+ * answer, by 0-based position, or null when every option is its own. A card
+ * answer is the option's value (its label when it has none), so two such
+ * options cannot be told apart once one is pressed.
+ */
+export function repeatedOptionValue(
+  options: ReadonlyArray<RecommendationOptionLike>,
+): { readonly first: number; readonly second: number; readonly value: string } | null {
+  const seen = new Map<string, number>();
+  for (const [index, option] of options.entries()) {
+    const value = option.value ?? option.label;
+    const first = seen.get(value);
+    if (first !== undefined) return { first, second: index, value };
+    seen.set(value, index);
+  }
+  return null;
 }

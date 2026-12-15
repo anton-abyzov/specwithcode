@@ -64,8 +64,24 @@ export function useQuestionOptionsLayout(
     let waits = 0;
     // A folded card's scroll area is detached or empty: nothing to compare.
     const measurable = () => root.isConnected && root.clientWidth > 0;
+    // A press in progress: switching layouts now would move the rows between
+    // pointer down and the click, so the click could land on another option.
+    let pressed = false;
+    const down = () => {
+      pressed = true;
+    };
+    const up = () => {
+      pressed = false;
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
     const recheck = () => {
       if (!measurable()) return;
+      if (pressed) {
+        settle();
+        return;
+      }
       // Mid fold or unfold: pick once the panel has settled at its height
       // (with a cap, should the panel ever carry an endless animation).
       if (folding(root) && waits < MAX_FOLD_WAITS) {
@@ -112,6 +128,9 @@ export function useQuestionOptionsLayout(
       resizes?.disconnect();
       styles?.disconnect();
       window.removeEventListener("resize", settle);
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
     };
   }, [cardRef, contentKey, folded]);
 

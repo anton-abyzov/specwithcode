@@ -5,6 +5,7 @@ import {
   carryDisplacedCustomAnswerIntoPrompt,
   derivePendingUserInputProgress,
   findFirstUnansweredPendingUserInputQuestionIndex,
+  openingSelectedOptionValues,
   resolvePendingUserInputAnswer,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
@@ -377,5 +378,91 @@ describe("recommended multi-select seeding (1687)", () => {
 
   it("still requires an answer when the multi-select is not optional", () => {
     expect(resolvePendingUserInputAnswer(multiSelectQuestion, { customAnswer: "" })).toBeNull();
+  });
+});
+
+describe("a click selects the option that was clicked (1883)", () => {
+  // The card from the report: two recommended options on an ordinary
+  // multi-select. Nothing shows ticked, so the first click must tick A.
+  const nudges = {
+    id: "nudges",
+    header: "Nudges",
+    question: "Which nudges should go out?",
+    options: [
+      { label: "Akhilesh and Dario", description: "Post the Datadog draft", recommended: true },
+      { label: "Fabijan", description: "Post the Core Ops Daily draft", recommended: true },
+      { label: "Send nothing", description: "No messages today" },
+    ],
+    multiSelect: true,
+  } as const;
+  // What a host shows for a question nobody touched: attachment state only.
+  const shownUntouched = { attachmentCount: 0, attachmentsBlocked: false };
+
+  it("opens an ordinary multi-select with nothing ticked, whatever is recommended", () => {
+    expect(openingSelectedOptionValues(nudges)).toEqual([]);
+    for (const draft of [undefined, {}, shownUntouched]) {
+      const progress = derivePendingUserInputProgress([nudges], { nudges: draft as never }, 0);
+      expect(progress.selectedOptionValues).toEqual([]);
+      expect(progress.canAdvance).toBe(false);
+      expect(resolvePendingUserInputAnswer(nudges, draft)).toBeNull();
+    }
+  });
+
+  it("ticks A, and only A, on the first click of A", () => {
+    for (const draft of [undefined, {}, shownUntouched]) {
+      expect(togglePendingUserInputOptionSelection(nudges, draft, "Akhilesh and Dario")).toEqual({
+        customAnswer: "",
+        selectedOptionValues: ["Akhilesh and Dario"],
+      });
+    }
+  });
+
+  it("changes exactly the clicked option from what the card showed, for every option and draft", () => {
+    const optional = { ...nudges, required: false } as const;
+    const drafts = [
+      undefined,
+      {},
+      shownUntouched,
+      { attachmentCount: 1 },
+      { customAnswer: "" },
+      { customAnswer: "", selectedOptionValues: ["Fabijan"] },
+      { customAnswer: "", selectedOptionValues: ["Fabijan", "Send nothing"] },
+    ];
+    for (const question of [nudges, optional]) {
+      for (const draft of drafts) {
+        const shown = derivePendingUserInputProgress(
+          [question],
+          { nudges: draft as never },
+          0,
+        ).selectedOptionValues;
+        for (const option of question.options) {
+          const after =
+            togglePendingUserInputOptionSelection(question, draft, option.label)
+              .selectedOptionValues ?? [];
+          const expected = shown.includes(option.label)
+            ? shown.filter((value) => value !== option.label)
+            : [...shown, option.label];
+          expect(after).toEqual(expected);
+        }
+      }
+    }
+  });
+
+  it("shows an optional multi-select's opening ticks through a host's wrapper too", () => {
+    const optional = { ...nudges, required: false } as const;
+    expect(openingSelectedOptionValues(optional)).toEqual(["Akhilesh and Dario", "Fabijan"]);
+    const progress = derivePendingUserInputProgress([optional], { nudges: shownUntouched }, 0);
+    expect(progress.selectedOptionValues).toEqual(["Akhilesh and Dario", "Fabijan"]);
+    // An attached file is an answer in progress: the opening ticks stand down.
+    expect(
+      derivePendingUserInputProgress([optional], { nudges: { attachmentCount: 1 } }, 0)
+        .selectedOptionValues,
+    ).toEqual([]);
+  });
+
+  it("never pre-selects a single-select's recommended option", () => {
+    const single = { ...nudges, multiSelect: false, required: false } as const;
+    expect(openingSelectedOptionValues(single)).toEqual([]);
+    expect(resolvePendingUserInputAnswer(single, undefined)).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import type {
 import { Image, Linking, Pressable, View } from "react-native";
 import { getQuestionAnswerText } from "@specweave-studio/client-runtime/work-log/user-input";
 import {
+  questionAnswerLabels,
   questionRecommendation,
   type RecommendationQuestionLike,
 } from "@specweave-studio/shared/questionRecommendation";
@@ -77,8 +78,12 @@ export function QuestionAnswerHistory(props: {
             </Text>
           ) : null}
           {getQuestionAnswerText(props.answer.answers[questionId]) ? (
+            // The labels the person pressed, not the values stored for them.
             <Text className="ml-3 text-sm text-foreground-muted">
-              {getQuestionAnswerText(props.answer.answers[questionId])}
+              {questionAnswerLabels(
+                questionById.get(questionId),
+                props.answer.answers[questionId],
+              ).join(", ")}
             </Text>
           ) : null}
           <DifferedRecommendation

@@ -58,6 +58,81 @@ export function questionOptionIndexForKey(key: string, optionCount: number): num
 }
 
 /**
+ * How long a card ignores presses after another question appeared in it. A
+ * double click, or a second press sent before the eye caught up, would
+ * otherwise land on whatever now sits under the pointer: the next question's
+ * option in the same row, or the next waiting card's.
+ */
+export const QUESTION_STEP_GUARD_MS = 400;
+
+/**
+ * What one card slot last showed and since when. It belongs to the slot, so
+ * it outlives the swap from one request to the next waiting one, and a step
+ * in one card never silences another card on screen.
+ */
+export interface QuestionStepGuard {
+  shown: string | null;
+  since: number;
+}
+
+export function newQuestionStepGuard(): QuestionStepGuard {
+  return { shown: null, since: Number.NEGATIVE_INFINITY };
+}
+
+/**
+ * Records the request and question now on screen. The clock starts when a
+ * different one replaces what was shown, however it came to change (a pick,
+ * the step button, a reply in chat, an answer the server took a while over),
+ * and not for the first question a slot ever shows.
+ */
+export function noteQuestionShown(guard: QuestionStepGuard, shown: string, at: number): void {
+  if (guard.shown === shown) return;
+  if (guard.shown !== null) guard.since = at;
+  guard.shown = shown;
+}
+
+/**
+ * Whether a press is the tail of the one that answered the question before,
+ * not a choice made on the question now shown.
+ */
+export function isCarriedOverQuestionPress(guard: QuestionStepGuard, at: number): boolean {
+  const elapsed = at - guard.since;
+  return elapsed >= 0 && elapsed < QUESTION_STEP_GUARD_MS;
+}
+
+/** Tests only: forgets which card was last used. */
+export function resetQuestionCardUse(): void {
+  lastUsedQuestionCard = null;
+}
+
+const ANSWERABLE_CARD = "[data-question-card-root='answerable']";
+let lastUsedQuestionCard: Element | null = null;
+
+/** Records the card the person last pressed or focused into. */
+export function noteQuestionCardUse(card: Element | null): void {
+  if (card !== null) lastUsedQuestionCard = card;
+}
+
+/**
+ * Whether `card` is the one a letter, number or step shortcut is meant for.
+ * A key pressed inside a card belongs to that card. Pressed anywhere else, it
+ * goes to the only answerable card on screen; with several (a coordinator's
+ * card beside a thread's), to the one the person last used, and to none when
+ * they have used neither, since the key names no card.
+ */
+export function ownsQuestionShortcut(card: Element | null, target: EventTarget | null): boolean {
+  if (card === null) return false;
+  const inside =
+    typeof Element !== "undefined" && target instanceof Element
+      ? target.closest("[data-question-card-root]")
+      : null;
+  if (inside !== null) return inside === card;
+  const answerable = card.ownerDocument.querySelectorAll(ANSWERABLE_CARD);
+  if (answerable.length <= 1) return true;
+  return lastUsedQuestionCard === card;
+}
+
+/**
  * The step a multi-select card's own footer offers. Multi-select options never
  * auto-advance, so the card carries the Next/Submit control beside its choices.
  */

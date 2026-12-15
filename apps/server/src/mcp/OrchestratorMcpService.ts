@@ -35,6 +35,7 @@ import {
 } from "../review/reviewRounds.ts";
 import { MODEL_FAMILY_LABELS } from "@specweave-studio/shared/fallbackOptions";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
+import { repeatedOptionValue } from "@specweave-studio/shared/questionRecommendation";
 import { type IncrementReviewPolicy, sameReviewModel } from "@specweave-studio/shared/reviewPolicy";
 import { orchestratorFeatures } from "./orchestratorFeatures.ts";
 import {
@@ -3880,6 +3881,19 @@ const make = Effect.gen(function* () {
                   ? ("answered" as const)
                   : ("dismissed" as const),
           };
+        }
+        // Checked after the retry lookup, so a card already on screen is still
+        // found. The answer to a card is the label picked: two options with one
+        // label would both tick on a press of either, and the answer could
+        // not say which was meant.
+        for (const [index, question] of input.questions.entries()) {
+          const repeated = repeatedOptionValue(question.options);
+          if (repeated !== null) {
+            return yield* failure(
+              "invalid_request",
+              `Question ${index + 1} has two options labelled "${repeated.value}" (options ${repeated.first + 1} and ${repeated.second + 1}). Give every option its own label, then ask again.`,
+            );
+          }
         }
         yield* threadManagement
           .dispatch({

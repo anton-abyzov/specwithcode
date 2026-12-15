@@ -1,4 +1,8 @@
 import { type UserInputAttachmentAnswerPayload } from "@specweave-studio/contracts";
+import {
+  questionAnswerLabels,
+  type RecommendationQuestionLike,
+} from "@specweave-studio/shared/questionRecommendation";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -20,8 +24,22 @@ export function getQuestionTextPreview(answer: UserInputAttachmentAnswerPayload)
     .join(" · ");
 }
 
-export function getQuestionAnswerPreview(answer: UserInputAttachmentAnswerPayload): string {
-  const answers = Object.values(answer.answers).map(getQuestionAnswerText).filter(Boolean);
+/**
+ * One line for an answered card. With the card's questions, each chosen value
+ * reads by the label that was pressed, not the value stored for it.
+ */
+export function getQuestionAnswerPreview(
+  answer: UserInputAttachmentAnswerPayload,
+  questions?: ReadonlyArray<RecommendationQuestionLike & { readonly id: string }> | undefined,
+): string {
+  const questionById = new Map((questions ?? []).map((question) => [question.id, question]));
+  const answers = Object.entries(answer.answers)
+    .map(([id, value]) =>
+      questionById.has(id)
+        ? questionAnswerLabels(questionById.get(id), value).join(", ")
+        : getQuestionAnswerText(value),
+    )
+    .filter(Boolean);
   const attachments = Object.values(answer.attachmentsByQuestionId)
     .flat()
     .map((attachment) => attachment.name);

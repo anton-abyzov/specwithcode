@@ -1909,6 +1909,45 @@ describe("pending user input answers", () => {
     ).toEqual({ customAnswer: "" });
   });
 
+  it("ticks the option tapped, whatever is recommended, and shows what it will toggle (1883)", () => {
+    const recommended = {
+      ...multiSelectQuestion,
+      options: [
+        { label: "Orders", description: "Receipts", recommended: true },
+        { label: "Listings", description: "Inventory", recommended: true },
+      ],
+    } as const;
+    // An ordinary multi-select opens with nothing ticked: a first tap ticks it.
+    for (const draft of [undefined, {}, { attachmentCount: 0 }]) {
+      expect(isPendingUserInputOptionSelected(recommended, draft, "Orders")).toBe(false);
+      expect(togglePendingUserInputOptionSelection(recommended, draft, "Orders")).toEqual({
+        customAnswer: "",
+        selectedOptionValues: ["Orders"],
+      });
+    }
+    expect(buildPendingUserInputAnswers([recommended], {})).toBeNull();
+
+    // An optional one opens with its recommended options ticked, as on web,
+    // and the first tap changes only the option tapped.
+    const optional = { ...recommended, required: false } as const;
+    expect(isPendingUserInputOptionSelected(optional, undefined, "Orders")).toBe(true);
+    expect(isPendingUserInputOptionSelected(optional, {}, "Listings")).toBe(true);
+    expect(buildPendingUserInputAnswers([optional], {})).toEqual({ scope: ["Orders", "Listings"] });
+    const untickedOrders = togglePendingUserInputOptionSelection(optional, undefined, "Orders");
+    expect(untickedOrders).toEqual({ customAnswer: "", selectedOptionValues: ["Listings"] });
+    // With a file attached the card shows no opening ticks, so a tap ticks
+    // only what was tapped (the host passes the attachment state it showed).
+    const attached = { attachmentCount: 1 };
+    expect(isPendingUserInputOptionSelected(optional, attached, "Listings")).toBe(false);
+    expect(togglePendingUserInputOptionSelection(optional, attached, "Orders")).toEqual({
+      customAnswer: "",
+      selectedOptionValues: ["Orders"],
+    });
+    const untickedAll = togglePendingUserInputOptionSelection(optional, untickedOrders, "Listings");
+    expect(isPendingUserInputOptionSelected(optional, untickedAll, "Orders")).toBe(false);
+    expect(buildPendingUserInputAnswers([optional], { scope: untickedAll })).toEqual({ scope: [] });
+  });
+
   it("builds array answers for multi-select questions", () => {
     expect(
       buildPendingUserInputAnswers([singleSelectQuestion, multiSelectQuestion], {
