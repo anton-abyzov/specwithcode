@@ -98,6 +98,11 @@ it.effect("no key or a failed fetch lists GPT-Live voices only", () =>
   }),
 );
 
+/** Lets a refresh that runs beside the call finish: its promise chain is a few turns long. */
+const settled = Effect.promise(async () => {
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+});
+
 it.effect("an old list answers at once and is read again beside the call", () =>
   Effect.gen(function* () {
     let calls = 0;
@@ -119,7 +124,7 @@ it.effect("an old list answers at once and is read again beside the call", () =>
     NodeAssert.equal((yield* voices.list).at(-1)?.id, "elevenlabs:v1");
     NodeAssert.equal(calls, 2);
     release!();
-    yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    yield* settled;
     NodeAssert.equal((yield* voices.list).at(-1)?.id, "elevenlabs:v2");
   }),
 );
@@ -136,7 +141,7 @@ it.effect("a failed refresh keeps the list it had", () =>
     yield* voices.list;
     yield* TestClock.adjust("11 minutes");
     yield* voices.list;
-    yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    yield* settled;
     NodeAssert.equal((yield* voices.list).at(-1)?.id, "elevenlabs:v1");
   }),
 );
