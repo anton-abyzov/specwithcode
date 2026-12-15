@@ -68,6 +68,12 @@ public enum SpokenText {
     return cyrillic * 2 > letters.count || (opensInCyrillic && cyrillic * 4 >= letters.count) ? moreInRussian : more
   }
 
+  /// A voice message as the person said it: without the note for the agent
+  /// that it carries at its end, from any surface, in English or Russian.
+  public static func withoutListeningNote(_ text: String) -> String {
+    text.replacing(/\s*\((Sent by voice from [^.()]+|Сказано голосом с [^.()]+)\. [^()]*\)\s*$/, with: "")
+  }
+
   /// What a spoken message carries so the answer suits the ear, in the language of the message.
   public static func listeningNote(for text: String) -> String {
     more(for: text) == moreInRussian
