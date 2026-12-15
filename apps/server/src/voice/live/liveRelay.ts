@@ -16,10 +16,14 @@
  *   receives less audio is unproven; it saves the phone's uplink either way.
  *
  * Downlink (OpenAI to phone):
- * - GPT-Live has no cancel event. When the phone says the driver spoke over
- *   the answer, the bridge drops what it queued for the phone, and drops new
- *   answer audio for `INTERRUPT_SQUELCH_MS` while the model hears the driver
- *   and stops (the Mac test measured about 1 s of overhang).
+ * - GPT-Live has no cancel event. On an interrupt (the phone says the driver
+ *   spoke over the answer, or the service heard words while the answer was
+ *   still playing) the bridge drops what it queued for the phone and keeps
+ *   dropping the model's output until the model goes quiet (1886 AC-06): no
+ *   output for `SQUELCH_QUIET_MS`, or the driver's new words were heard and
+ *   output starts again after `SQUELCH_TURN_GAP_MS` of quiet (the answer to
+ *   them), and never longer than `SQUELCH_CAP_MS`. A fixed 1 s let a model
+ *   that kept talking be heard again.
  * - `speechStarted` comes from the first input transcript fragment of the
  *   driver's turn, never from the audio level, so echo cannot trigger it.
  * - `playoutEndsAt` estimates when the phone finishes playing what it was
@@ -37,7 +41,14 @@ const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000;
 const VOICED_DBFS = -45;
 export const HANGOVER_MS = 1_500;
 export const PREROLL_MS = 300;
-export const INTERRUPT_SQUELCH_MS = 1_000;
+/** The model has stopped once it sent nothing for this long after an interrupt. */
+export const SQUELCH_QUIET_MS = 400;
+/** After the driver's new words, output that follows this much quiet is the new answer. */
+export const SQUELCH_TURN_GAP_MS = 150;
+/** An interrupt never mutes the model for longer than this. */
+export const SQUELCH_CAP_MS = 8_000;
+/** A phone's interrupt this soon after the service's own is the same interruption. */
+export const INTERRUPT_ECHO_MS = 1_500;
 /** Downlink audio pieces are cut to at most this much (100 ms), under the wire limit. */
 export const DOWNLINK_PIECE_BYTES = 4_800;
 
@@ -102,19 +113,58 @@ export const stepUplinkAudio = (state: UplinkState, seq: number, pcm: Uint8Array
 
 // ------------------------------------------------------------------ downlink
 
+/** The model's output is being dropped since an interrupt. */
+export interface Squelch {
+  /** When the interrupt happened. */
+  readonly since: number;
+  /** The model's last output, dropped or not; the interrupt's time before any. */
+  readonly lastOutputAt: number;
+  /** The driver's words were heard since the interrupt. */
+  readonly heardSince: boolean;
+}
+
 export interface DownlinkState {
-  /** Answer audio before this time is dropped (an interrupt). */
-  readonly squelchUntil: number;
+  /** Set from an interrupt until the model goes quiet; its output is dropped meanwhile. */
+  readonly squelch: Squelch | null;
   /** The driver's turn has begun since the model last spoke. */
   readonly driverTurn: boolean;
   /** When the phone should finish playing what it was sent. */
   readonly playoutEndsAt: number;
+  /** When the service's own hearing last interrupted; cleared by the phone's echo of it. */
+  readonly heardInterruptAt: number | null;
 }
 
 export const initialDownlink: DownlinkState = {
-  squelchUntil: 0,
+  squelch: null,
   driverTurn: false,
   playoutEndsAt: 0,
+  heardInterruptAt: null,
+};
+
+/** Whether output arriving at `at` would still be dropped. Changes nothing. */
+export const isSquelched = (state: DownlinkState, at: number): boolean => {
+  const squelch = state.squelch;
+  if (squelch === null) return false;
+  if (at - squelch.since >= SQUELCH_CAP_MS) return false;
+  const quiet = at - squelch.lastOutputAt;
+  if (quiet >= SQUELCH_QUIET_MS) return false;
+  return !(squelch.heardSince && quiet >= SQUELCH_TURN_GAP_MS);
+};
+
+/**
+ * One piece of the model's output (audio or its text) at `at`: dropped while
+ * the squelch holds, and the squelch ends with the first piece that is not.
+ */
+export const onModelOutput = (
+  state: DownlinkState,
+  at: number,
+): { readonly state: DownlinkState; readonly squelched: boolean } => {
+  if (state.squelch === null) return { state, squelched: false };
+  if (!isSquelched(state, at)) return { state: { ...state, squelch: null }, squelched: false };
+  return {
+    state: { ...state, squelch: { ...state.squelch, lastOutputAt: at } },
+    squelched: true,
+  };
 };
 
 export const onAnswerAudio = (
@@ -122,29 +172,54 @@ export const onAnswerAudio = (
   bytes: number,
   at: number,
 ): { readonly state: DownlinkState; readonly forward: boolean } => {
-  if (at < state.squelchUntil) return { state, forward: false };
+  const output = onModelOutput(state, at);
+  if (output.squelched) return { state: output.state, forward: false };
   return {
     state: {
-      ...state,
+      ...output.state,
       driverTurn: false,
-      playoutEndsAt: Math.max(at, state.playoutEndsAt) + pcmMillis(bytes),
+      playoutEndsAt: Math.max(at, output.state.playoutEndsAt) + pcmMillis(bytes),
     },
     forward: true,
   };
 };
 
+/** The driver's words arrived: the turn begins, and a squelch knows they were heard. */
 export const onHeard = (
   state: DownlinkState,
 ): { readonly state: DownlinkState; readonly speechStarted: boolean } => ({
-  state: { ...state, driverTurn: true },
+  state: {
+    ...state,
+    driverTurn: true,
+    squelch: state.squelch === null ? null : { ...state.squelch, heardSince: true },
+  },
   speechStarted: !state.driverTurn,
 });
 
-export const onInterrupt = (state: DownlinkState, at: number): DownlinkState => ({
+/** `heard`: the service heard the driver's words, which is what set this interrupt off. */
+export const onInterrupt = (state: DownlinkState, at: number, heard = false): DownlinkState => ({
   ...state,
-  squelchUntil: at + INTERRUPT_SQUELCH_MS,
+  squelch: { since: at, lastOutputAt: at, heardSince: heard },
   playoutEndsAt: at,
+  heardInterruptAt: heard ? at : null,
 });
+
+/**
+ * The phone's own interrupt. A phone also sends one back when the service
+ * heard the driver first: that echo, inside `INTERRUPT_ECHO_MS`, changes
+ * nothing, because a second squelch started there would swallow the start of
+ * the next answer. Only the first interrupt after the service's counts as one.
+ */
+export const onPhoneInterrupt = (
+  state: DownlinkState,
+  at: number,
+): { readonly state: DownlinkState; readonly echo: boolean } => {
+  const heardAt = state.heardInterruptAt;
+  if (heardAt !== null && at - heardAt < INTERRUPT_ECHO_MS) {
+    return { state: { ...state, heardInterruptAt: null }, echo: true };
+  }
+  return { state: onInterrupt(state, at), echo: false };
+};
 
 /** Cuts base64 PCM from OpenAI into pieces of at most `DOWNLINK_PIECE_BYTES`, whole samples only. */
 export const downlinkPieces = (base64: string): ReadonlyArray<Uint8Array> => {

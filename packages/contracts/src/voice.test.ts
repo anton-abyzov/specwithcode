@@ -188,6 +188,7 @@ describe("voice call inputs", () => {
     const piece = zeros(4_800);
     expect(decodes(VoiceLiveDownlink, { audio: { pcm: piece } })).toBe(true);
     expect(decodes(VoiceLiveDownlink, { speechStarted: {} })).toBe(true);
+    expect(decodes(VoiceLiveDownlink, { interrupted: {} })).toBe(true);
     expect(decodes(VoiceLiveDownlink, { heard: { text: "Is CI green?" } })).toBe(true);
     expect(decodes(VoiceLiveDownlink, { ended: {} })).toBe(true);
     expect(decodes(VoiceLiveDownlink, { ended: { reason: "spendLimit" } })).toBe(true);

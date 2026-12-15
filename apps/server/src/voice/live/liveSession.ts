@@ -73,6 +73,8 @@ import {
   onAnswerAudio,
   onHeard,
   onInterrupt,
+  onModelOutput,
+  onPhoneInterrupt,
   pcmMillis,
   stepUplinkAudio,
   toBase64,
@@ -344,6 +346,18 @@ const dropQueuedAudio = (session: LiveSession) =>
     }
   });
 
+/**
+ * The answer in progress is over (1886 AC-06): what is queued for the phone
+ * goes, and the model's output is dropped until it goes quiet. Set off by the
+ * service's own transcript of the driver speaking over the answer.
+ */
+const interruptAnswer = (session: LiveSession, at: number) =>
+  Effect.gen(function* () {
+    session.transcript.interrupted(at);
+    session.relay.downlink = onInterrupt(session.relay.downlink, at, true);
+    yield* dropQueuedAudio(session);
+  });
+
 /** The phone's uplink batch: audio up the socket, an interrupt, or the end. */
 export const receiveUplink = (
   session: LiveSession,
@@ -370,11 +384,17 @@ export const receiveUplink = (
         }
       } else if ("interrupt" in message) {
         const at = yield* Clock.currentTimeMillis;
-        session.transcript.interrupted(at);
-        relay.downlink = onInterrupt(relay.downlink, at);
         relay.lastActivityAt = at;
-        yield* stepVoiceOut(session, (voice) => voice.personSpoke());
-        yield* dropQueuedAudio(session);
+        const step = onPhoneInterrupt(relay.downlink, at);
+        relay.downlink = step.state;
+        // The echo of an interrupt the service already made: nothing more to stop.
+        if (!step.echo) {
+          session.transcript.interrupted(at);
+          yield* dropQueuedAudio(session);
+          yield* stepVoiceOut(session, (voice) => voice.personSpoke());
+        }
+        // The phone holds back late audio until this arrives (1886 AC-04).
+        if (relay.attached) yield* Queue.offer(session.downlink, { interrupted: {} });
       } else {
         yield* Effect.forkIn(endLiveSession(session, "phone"), session.scope);
       }
@@ -548,8 +568,12 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         .withServices(
           Effect.gen(function* () {
             const key = `live:${session.sessionId}:${delegationId}`;
-            yield* sendToPercy(deps.percy, { key, text, surface: deps.surface });
+            const sent = yield* sendToPercy(deps.percy, { key, text, surface: deps.surface });
             const askedAt = yield* now;
+            // Persi is in the middle of other work: said once, so the wait is not silence.
+            if (sent.delivery === "queued") {
+              yield* offer({ type: "queued", delegationId, at: askedAt });
+            }
             while ((yield* now) - askedAt < PERCY_LIVE_WAIT_MS) {
               const polledAt = yield* now;
               const answer = yield* observePercy(deps.percy, { key, waitMs: PERCY_POLL_MS });
@@ -643,9 +667,17 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
       Effect.gen(function* () {
         const at = yield* now;
         const out = relay.voiceOut;
-        // After an interrupt GPT-Live's late output is dropped for a moment
-        // (`INTERRUPT_SQUELCH_MS`); its text, which ElevenLabs would speak, too.
-        const squelched = at < relay.downlink.squelchUntil;
+        // After an interrupt GPT-Live's output is dropped until it goes quiet
+        // (`onModelOutput`); its text, which ElevenLabs would speak, too.
+        let squelched = false;
+        if (
+          event.type === "session.output_audio.delta" ||
+          event.type === "session.output_transcript.delta"
+        ) {
+          const output = onModelOutput(relay.downlink, at);
+          relay.downlink = output.state;
+          squelched = output.squelched;
+        }
         // The transcript gets the raw words with their ids; it joins and dedups them.
         if (event.type === "session.input_transcript.delta" && typeof event.delta === "string") {
           session.transcript.heard(event.event_id, event.delta, at);
@@ -659,7 +691,10 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         if (event.type === "session.output_audio.delta") {
           const delta = event.delta;
           if (typeof delta !== "string") return;
-          if (out === null) return void (yield* offerAnswerAudio(session, delta));
+          if (out === null) {
+            if (!squelched) yield* offerAnswerAudio(session, delta);
+            return;
+          }
           relay.lastActivityAt = at;
           return yield* stepVoiceOut(session, (voice) => voice.gptAudio(delta, at, squelched));
         }
@@ -673,14 +708,22 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         }
         if (event.type === "session.input_transcript.delta" && typeof event.delta === "string") {
           const text = event.delta.trim();
-          if (text !== "") yield* stepVoiceOut(session, (voice) => voice.personSpoke());
-          if (text !== "" && relay.attached) {
+          if (text !== "") {
+            yield* stepVoiceOut(session, (voice) => voice.personSpoke());
+            // The answer the phone was sent is still playing: the driver spoke
+            // over it, whether or not the phone noticed (1886 AC-06).
+            const playing = relay.downlink.playoutEndsAt > at;
             const step = onHeard(relay.downlink);
             relay.downlink = step.state;
-            if (step.speechStarted) yield* Queue.offer(session.downlink, { speechStarted: {} });
-            yield* Queue.offer(session.downlink, { heard: { text: text.slice(0, 2_000) } });
+            const interrupts = step.speechStarted && playing;
+            if (interrupts) yield* interruptAnswer(session, at);
+            if (relay.attached) {
+              if (step.speechStarted) yield* Queue.offer(session.downlink, { speechStarted: {} });
+              if (interrupts) yield* Queue.offer(session.downlink, { interrupted: {} });
+              yield* Queue.offer(session.downlink, { heard: { text: text.slice(0, 2_000) } });
+            }
+            relay.lastActivityAt = at;
           }
-          if (text !== "") relay.lastActivityAt = at;
         }
         yield* offer({ type: "event", event, at });
       });

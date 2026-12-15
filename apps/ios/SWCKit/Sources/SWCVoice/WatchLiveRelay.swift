@@ -437,6 +437,9 @@ public final class WatchLiveRelay {
     if activeIsLocked, case let .ended(reason) = event, LiveUnavailable.ended(reason) == .notSetUp {
       event = .ended(reason: "lockedOff")
     }
+    // A Watch app from before 1886 cannot read this message, and one unread
+    // message loses the whole reply batch: the Watch keeps its own hold.
+    if case .interrupted = event { return }
     if case .audio = event, ContinuousClock.now < quietUntil { return }
     if pending.count >= 32 {
       if let index = pending.firstIndex(where: { if case .audio = $0 { true } else { false } }) {

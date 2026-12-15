@@ -170,6 +170,9 @@ public enum LiveDownlink: Hashable, Sendable {
   case audio(pcm: Data)
   case speechStarted
   case heard(text: String)
+  /// The computer dropped the reply it was sending: audio after this is a new
+  /// reply (1886 AC-04). Older computers never send it.
+  case interrupted
   /// nil is a normal end; otherwise a `LiveUnavailable` raw value.
   case ended(reason: String?)
 }
@@ -356,7 +359,7 @@ public struct VoiceReplyResult: Codable, Hashable, Sendable {
 
 // MARK: - Coding: `{"audio": {...}}`, `{"interrupt": {}}`, PCM as base64
 
-private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, ended }
+private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, interrupted, ended }
 private enum FieldKey: String, CodingKey { case seq, pcm, text, reason }
 private struct Empty: Codable {}
 
@@ -412,6 +415,7 @@ extension LiveDownlink: Codable {
     switch try onlyCase(c) {
     case .audio: self = .audio(pcm: try pcm(decoder, try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)))
     case .speechStarted: self = .speechStarted
+    case .interrupted: self = .interrupted
     case .heard: self = .heard(text: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard).decode(String.self, forKey: .text))
     case .ended: self = .ended(reason: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended).decodeIfPresent(String.self, forKey: .reason))
     default: throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not a downlink message"))
@@ -426,6 +430,7 @@ extension LiveDownlink: Codable {
       if encoder.userInfo[watchBinaryPCM] as? Bool == true { try f.encode(data, forKey: .pcm) }
       else { try f.encode(data.base64EncodedString(), forKey: .pcm) }
     case .speechStarted: try c.encode(Empty(), forKey: .speechStarted)
+    case .interrupted: try c.encode(Empty(), forKey: .interrupted)
     case let .heard(text):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard)
       try f.encode(text, forKey: .text)

@@ -12,11 +12,19 @@ import {
   downlinkPieces,
   initialDownlink,
   initialUplink,
+  INTERRUPT_ECHO_MS,
   levelDbfs,
+  isSquelched,
   onAnswerAudio,
   onHeard,
+  onInterrupt,
+  onModelOutput,
+  onPhoneInterrupt,
   pcmMillis,
   PREROLL_MS,
+  SQUELCH_CAP_MS,
+  SQUELCH_QUIET_MS,
+  SQUELCH_TURN_GAP_MS,
   stepUplinkAudio,
   toBase64,
   type UplinkState,
@@ -86,6 +94,67 @@ describe("the downlink", () => {
   });
 });
 
+describe("the model's output after an interrupt (1886 AC-06)", () => {
+  /** The model sends a piece every `every` ms from `from` until `until`; true where one was dropped. */
+  const talk = (state: typeof initialDownlink, from: number, until: number, every: number) => {
+    const dropped: boolean[] = [];
+    for (let at = from; at <= until; at += every) {
+      const step = onModelOutput(state, at);
+      state = step.state;
+      dropped.push(step.squelched);
+    }
+    return { state, dropped };
+  };
+
+  it("keeps dropping a model that talks on, well past one second", () => {
+    const run = talk(onInterrupt(initialDownlink, 1_000), 1_050, 4_000, 100);
+    expect(run.dropped.every(Boolean)).toBe(true);
+    expect(isSquelched(run.state, 4_050)).toBe(true);
+  });
+
+  it("lets the next answer through once the model has been quiet", () => {
+    const run = talk(onInterrupt(initialDownlink, 1_000), 1_050, 1_650, 100);
+    expect(run.dropped.every(Boolean)).toBe(true);
+    // 399 ms after its last piece is still the old answer.
+    expect(isSquelched(run.state, 1_650 + SQUELCH_QUIET_MS - 1)).toBe(true);
+    const next = onAnswerAudio(run.state, 960, 1_650 + SQUELCH_QUIET_MS);
+    expect(next.forward).toBe(true);
+    expect(next.state.squelch).toBeNull();
+    // Nothing after it is dropped, however close.
+    expect(onAnswerAudio(next.state, 960, 1_650 + SQUELCH_QUIET_MS + 1).forward).toBe(true);
+  });
+
+  it("an interrupt with the model already quiet mutes nothing that follows the pause", () => {
+    const state = onInterrupt(initialDownlink, 1_000);
+    expect(onAnswerAudio(state, 960, 1_000 + SQUELCH_QUIET_MS).forward).toBe(true);
+  });
+
+  it("after the driver's new words, a short pause is enough for the new answer", () => {
+    const old = talk(onInterrupt(initialDownlink, 1_000), 1_050, 1_250, 100);
+    const heard = onHeard(old.state).state;
+    expect(heard.squelch?.heardSince).toBe(true);
+    // The old answer still running: no pause, so still dropped.
+    const still = onModelOutput(heard, 1_300);
+    expect(still.squelched).toBe(true);
+    expect(onModelOutput(still.state, 1_300 + SQUELCH_TURN_GAP_MS - 1).squelched).toBe(true);
+    expect(onAnswerAudio(still.state, 960, 1_300 + SQUELCH_TURN_GAP_MS).forward).toBe(true);
+    // Without the driver's words the same pause is not enough.
+    expect(onModelOutput(old.state, 1_250 + SQUELCH_TURN_GAP_MS).squelched).toBe(true);
+  });
+
+  it("never mutes for longer than the cap", () => {
+    const run = talk(onInterrupt(initialDownlink, 0), 100, SQUELCH_CAP_MS - 100, 100);
+    expect(run.dropped.every(Boolean)).toBe(true);
+    expect(onAnswerAudio(run.state, 960, SQUELCH_CAP_MS).forward).toBe(true);
+  });
+
+  it("an interrupt the service's own transcript set off already counts the words", () => {
+    const state = onInterrupt(initialDownlink, 500, true);
+    expect(state.playoutEndsAt).toBe(500);
+    expect(onModelOutput(state, 500 + SQUELCH_TURN_GAP_MS).squelched).toBe(false);
+  });
+});
+
 describe("an interrupt on a live session", () => {
   it.effect("clears queued answer audio and keeps the driver's words", () =>
     Effect.gen(function* () {
@@ -124,4 +193,32 @@ describe("an interrupt on a live session", () => {
       yield* Scope.close(scope, Exit.void);
     }),
   );
+});
+
+describe("the phone's own interrupt", () => {
+  it("starts a squelch, playing or not: late old words can still arrive", () => {
+    const playing = onAnswerAudio(initialDownlink, 48_000, 1_000).state;
+    expect(onPhoneInterrupt(playing, 1_200).state.squelch).not.toBeNull();
+    const idle = onPhoneInterrupt(initialDownlink, 1_200);
+    expect(idle.echo).toBe(false);
+    expect(onAnswerAudio(idle.state, 4_800, 1_300).forward).toBe(false);
+  });
+
+  it("never mutes the next answer when the service already stopped this one", () => {
+    // The service heard the driver first; the phone's echo arrives 200 ms later.
+    const playing = onAnswerAudio(initialDownlink, 48_000, 1_000).state;
+    const stopped = onHeard(onInterrupt(playing, 1_500, true)).state;
+    const echoed = onPhoneInterrupt(stopped, 1_700);
+    expect(echoed.echo).toBe(true);
+    expect(echoed.state.squelch).toEqual(stopped.squelch);
+    // The model answers the driver 300 ms after going quiet: it is heard.
+    expect(onAnswerAudio(echoed.state, 4_800, 1_900).forward).toBe(true);
+  });
+
+  it("counts a second phone interrupt, and one long after, as its own", () => {
+    const stopped = onInterrupt(initialDownlink, 1_500, true);
+    const echoed = onPhoneInterrupt(stopped, 1_700).state;
+    expect(onPhoneInterrupt(echoed, 1_900).echo).toBe(false);
+    expect(onPhoneInterrupt(stopped, 1_500 + INTERRUPT_ECHO_MS).echo).toBe(false);
+  });
 });

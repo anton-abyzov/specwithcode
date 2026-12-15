@@ -19,6 +19,10 @@ struct WatchLiveView: View {
           .font(.largeTitle).foregroundStyle(WatchTheme.iris)
         Text(run.status).font(.body).multilineTextAlignment(.center)
         if run.busy {
+          // Stops Persi's answer and keeps listening (1886 AC-03).
+          if run.listening {
+            Button("Interrupt") { run.interrupt() }.buttonStyle(.borderedProminent)
+          }
           Button("End conversation", role: .destructive) { run.end(.user) }
         } else {
           Button("Start live voice") { run.start() }.buttonStyle(.borderedProminent)
@@ -149,6 +153,14 @@ private final class WatchLiveRun {
         }
       }
     }
+  }
+
+  /// The person tapped to stop Persi's answer; the conversation goes on.
+  func interrupt() {
+    guard busy, listening else { return }
+    turn?.interrupt()
+    Haptics.play(.heard)
+    status = "Listening. Go ahead."
   }
 
   /// The person, the screen or the system ended it.

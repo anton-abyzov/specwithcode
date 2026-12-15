@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import SWCSync
 import SWCVoice
 import SWCWatchCore
@@ -59,9 +60,21 @@ public final class VoiceTalk {
   @discardableResult
   public func talk(model: AppModel, surface: VoiceSurface = .phone) async -> String {
     self.surface = surface
+    // A tap while Persi's live reply plays stops the reply and keeps the
+    // conversation open (1886 AC-03).
+    if isRunning, let liveTurn, liveTurn.isSpeaking {
+      liveTurn.interrupt()
+      Self.log.info("interrupt: tap")
+      return ""
+    }
     // A second tap while the microphone is open ends the turn; during a
-    // reply it speaks over it and starts a new one.
+    // built-in reply it stops the reply and starts a new turn.
     if isRunning, phase == .listening || liveTurn != nil || starting != nil { stop(); return "" }
+    if isRunning, phase == .talking {
+      controller?.interrupt()
+      lockedVoice?.controller.interrupt()
+    }
+    tappedAt = ContinuousClock.now
     let attempt = UUID()
     starting = attempt
     defer { if starting == attempt { starting = nil } }
@@ -150,7 +163,10 @@ public final class VoiceTalk {
   private func startLive(_ model: AppModel, locked: Bool, attempt: UUID) async -> LiveStart {
     if locked {
       let start = lockedStart(model)
-      guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else { return start }
+      guard case let .lockedBuiltIn(rpc, _) = start, settings.engine == .gptLive else {
+        lastPath = "built-in: locked"
+        return start
+      }
       // No status read: the Mac answers liveStart with the reason if it can't.
       switch await runLive(rpc, model: model, locked: true) {
       case nil: return .running
@@ -162,24 +178,86 @@ public final class VoiceTalk {
         return .stopped(notice: VoiceEngineResolver.endNotice(for: problem) ?? VoiceLockedPhone.renewNotice)
       }
     }
-    guard settings.engine == .gptLive else { return .builtIn(notice: nil) }
+    // The person picked Built-in. Never chosen means GPT-Live when the
+    // computer has it ready, and Built-in without a word otherwise (1886 AC-01).
+    let chosen = settings.engineChosen
+    guard settings.engine == .gptLive || !chosen else { return builtIn("chosen", notice: nil) }
     var rpc = liveRoute(model)
-    if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+    var answered = false
+    if settings.gptLiveReady, let readAt = statusReadAt, Date().timeIntervalSince(readAt) < 300 {
+      // Read moments ago: start now, and read again beside the turn. The
+      // computer answers the start itself with the reason if that changed.
+      answered = true
+      if let rpc { Task { _ = await self.readStatus(rpc) } }
+    } else if let rpc {
+      answered = await readStatus(rpc)
+    }
     guard starting == attempt else { return .running }
     // Persi's machine cannot run it: another of its machines may (1719).
     if !settings.gptLiveReady {
       await pickVoiceMachine(model)
       rpc = liveRoute(model)
-      if let rpc { await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc)) }
+      if let rpc { answered = await readStatus(rpc) }
     }
     guard starting == attempt else { return .running }
+    guard settings.engine == .gptLive else { return builtIn("not ready, never chosen", notice: nil) }
     // The computer said GPT-Live is not ready: say why without trying it.
-    guard settings.gptLiveReady else {
-      return .builtIn(notice: Self.notice(settings.status.gptLiveProblem ?? .unsupported))
+    if answered, !settings.gptLiveReady {
+      return builtIn("computer not ready", notice: chosen ? Self.notice(settings.status.gptLiveProblem ?? .unsupported) : nil)
     }
-    guard let rpc else { return .builtIn(notice: Self.notice(.unsupported)) }
-    if let problem = await runLive(rpc, model: model, locked: false) { return .builtIn(notice: Self.notice(problem)) }
+    guard let rpc else { return builtIn("no computer", notice: chosen ? Self.notice(.unsupported) : nil) }
+    // Ready, or no answer in time: the start goes out either way, and the
+    // computer says why if it cannot run it (1886 AC-02).
+    if let problem = await runLive(rpc, model: model, locked: false) {
+      return builtIn("start failed: \(problem.rawValue)", notice: Self.notice(problem))
+    }
     return .running
+  }
+
+  private static let log = Logger(subsystem: "com.specwithcode.live", category: "talk")
+  @ObservationIgnored private var tappedAt: ContinuousClock.Instant?
+  @ObservationIgnored private var statusReadAt: Date?
+  /// How long a turn waits for the computer's voice status before it sends
+  /// the start anyway.
+  @ObservationIgnored public var statusWait: Duration = .milliseconds(2500)
+  /// What the last turn ran on and why, for tests and the log (1886 AC-09).
+  public private(set) var lastPath = ""
+
+  private func builtIn(_ why: String, notice: String?) -> LiveStart {
+    lastPath = "built-in: \(why)"
+    Self.log.info("turn path: built-in (\(why, privacy: .public)) after \(self.sinceTap, privacy: .public) ms")
+    return .builtIn(notice: notice)
+  }
+
+  private var sinceTap: Int {
+    guard let tappedAt else { return -1 }
+    let passed = ContinuousClock.now - tappedAt
+    return Int(passed.components.seconds * 1000 + passed.components.attoseconds / 1_000_000_000_000_000)
+  }
+
+  /// Reads the computer's voice status, for at most `statusWait`. False when
+  /// it did not answer in time: its last known status stays.
+  private func readStatus(_ rpc: any VoiceRpc) async -> Bool {
+    let source = RpcVoiceStatusSource(rpc: rpc)
+    let answer = StatusAnswerBox()
+    let read = Task { answer.value = await source.voiceAnswer() }
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: statusWait)
+    while answer.value == nil, clock.now < deadline, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(20))
+    }
+    guard let value = answer.value else {
+      // A late answer still updates the settings for the next turn.
+      Task { [settings] in
+        await read.value
+        if let late = answer.value { settings.take(late) }
+      }
+      return false
+    }
+    settings.take(value)
+    if case .none = value { return false }
+    statusReadAt = Date()
+    return true
   }
 
   /// Opens the live turn; nil once it runs, else why it could not.
@@ -222,6 +300,18 @@ public final class VoiceTalk {
       return error as? LiveUnavailable ?? .unreachable
     }
     liveTurn = turn
+    lastPath = "live"
+    let voice = settings.liveVoiceId ?? "default"
+    Self.log.info("turn path: live, voice \(voice, privacy: .public), listening after \(self.sinceTap, privacy: .public) ms")
+    var first = true
+    turn.onReplyStarted = { [weak self] in
+      guard let self, first else { return }
+      first = false
+      Self.log.info("first reply audio \(self.sinceTap, privacy: .public) ms after the tap")
+    }
+    turn.onInterrupt = { local in
+      Self.log.info("interrupt: \(local ? "phone" : "computer heard speech", privacy: .public)")
+    }
     setPhase(.listening)
     return nil
   }
@@ -570,6 +660,12 @@ final class QuietSpeaker: VoiceSpeaking {
     pending = nil
     onStop?()
   }
+}
+
+/// One status read's answer, while its wait runs.
+@MainActor
+final class StatusAnswerBox {
+  var value: VoiceStatusAnswer?
 }
 
 /// What each machine said when asked for live voice, while a pick runs.

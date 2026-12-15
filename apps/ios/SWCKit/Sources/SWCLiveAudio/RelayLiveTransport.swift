@@ -59,6 +59,7 @@ public final class RelayLiveTransport: LiveVoiceTransport {
     switch message {
     case let .audio(pcm): onEvent?(.outputAudio(pcm))
     case .speechStarted: onEvent?(.inputSpeechStarted)
+    case .interrupted: onEvent?(.outputInterrupted)
     case let .heard(text): onEvent?(.heard(text))
     case let .ended(reason):
       open = false

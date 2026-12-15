@@ -6,6 +6,8 @@ public enum LiveEvent: Hashable, Sendable {
   case outputAudio(Data)
   /// The service heard the driver start speaking.
   case inputSpeechStarted
+  /// The computer acted on an interrupt: audio after this belongs to a new reply.
+  case outputInterrupted
   /// Words the service heard, for the record.
   case heard(String)
   /// The session ended; nil is a normal close.

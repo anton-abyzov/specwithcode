@@ -33,6 +33,15 @@ public final class LiveTurn {
   private var capture = 0
   public var allowLevelInterrupt = true
   public var onInterrupt: ((_ local: Bool) -> Void)?
+  /// Called when a reply's first piece of audio starts playing.
+  public var onReplyStarted: (() -> Void)?
+  private let now: () -> ContinuousClock.Instant
+  /// After a flush, answer audio already on its way is not played: until the
+  /// computer confirms the interrupt, or this long for one that never does
+  /// (1886 AC-04).
+  public static let holdAfterFlush: Duration = .milliseconds(1200)
+  private var holdUntil: ContinuousClock.Instant?
+  private var lastAudioAt: ContinuousClock.Instant?
 
   /// What the service heard, in order.
   public private(set) var heard: [String] = []
@@ -46,10 +55,24 @@ public final class LiveTurn {
     self.transport = transport
     self.microphone = microphone
     self.playback = playback
+    self.now = now
     bargeIn = BargeInFlush(output: playback, transport: transport, now: now)
   }
 
   public var isRunning: Bool { running }
+  /// Persi's reply is playing now.
+  public var isSpeaking: Bool { running && !paused && playback.isPlaying }
+
+  /// The person tapped to stop the reply: it stops now, the computer is told,
+  /// and the session keeps listening (1886 AC-03).
+  public func interrupt() {
+    guard running, !paused else { return }
+    bargeIn.stopNow()
+    hold()
+    onInterrupt?(true)
+  }
+
+  private func hold() { holdUntil = now() + Self.holdAfterFlush }
 
   /// Opens the session, then the microphone. Throws `LiveUnavailable`, and
   /// the caller falls back to built-in voice.
@@ -120,7 +143,10 @@ public final class LiveTurn {
       if allowLevelInterrupt {
         let previous = bargeIn.lastFlush
         bargeIn.microphone(frame, duration: PCMFramer.frameDuration)
-        if previous != bargeIn.lastFlush { onInterrupt?(true) }
+        if previous != bargeIn.lastFlush {
+          hold()
+          onInterrupt?(true)
+        }
       }
       // The hardware tap filters before the main actor. Other microphones
       // can provide raw frames and use the same gate here.
@@ -134,10 +160,28 @@ public final class LiveTurn {
 
   private func receive(_ event: LiveEvent) {
     switch event {
-    case let .outputAudio(pcm): if running, !paused { playback.play(pcm) }
+    case let .outputAudio(pcm):
+      guard running, !paused else { return }
+      let at = now()
+      if let holdUntil {
+        if at < holdUntil { return }
+        self.holdUntil = nil
+      }
+      let starting = !playback.isPlaying
+      lastAudioAt = at
+      playback.play(pcm)
+      if starting { onReplyStarted?() }
     case .inputSpeechStarted:
-      if playback.isPlaying { onInterrupt?(false) }
-      bargeIn.serviceHeardSpeech()
+      // A reply still arriving can have a gap between two pieces.
+      let recent = lastAudioAt.map { now() - $0 < .seconds(1) } ?? false
+      guard playback.isPlaying || recent else { return }
+      onInterrupt?(false)
+      bargeIn.serviceHeardSpeech(recent: recent)
+      hold()
+    case .outputInterrupted:
+      // In order on the stream: everything after it is a new reply.
+      holdUntil = nil
+      lastAudioAt = nil
     case let .heard(text): heard.append(text)
     case let .ended(problem): finish(problem, closeTransport: false)
     }
