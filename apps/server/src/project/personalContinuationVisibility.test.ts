@@ -446,3 +446,123 @@ it("recognizes only runless messages imported into this continuation", () => {
     }),
   ).toEqual([]);
 });
+
+// Each automatic dispatch has a real server-authored start item on a fresh
+// root. Only the final provider emits an answer. The first request was mobile.
+function switched(...ids: string[]): ConversationRecords {
+  const { user, sent, root, run, thread, answer, assistant, response } = conversation();
+  const runs: OrchestrationV2Run[] = [{ ...run, status: "failed" }];
+  const messages: OrchestrationV2ConversationMessage[] = [user];
+  const nodes: OrchestrationV2ExecutionNode[] = [{ ...root, status: "failed" }];
+  const turnItems: OrchestrationV2TurnItem[] = [sent];
+  for (const [index, id] of ids.entries()) {
+    const moved = RunId.make("fallback:" + index);
+    const start = MessageId.make(id);
+    const node = NodeId.make("root:" + index);
+    const session = ProviderThreadId.make("fallback-provider:" + index);
+    const status = index === ids.length - 1 ? "completed" : "failed";
+    const owner = {
+      runId: moved,
+      nodeId: node,
+      creationSource: "server" as const,
+      text: "Continue where you left off.",
+    };
+    runs.push({
+      ...run,
+      id: moved,
+      rootNodeId: node,
+      providerThreadId: session,
+      userMessageId: start,
+      ordinal: index + 2,
+      status,
+    });
+    nodes.push({
+      ...root,
+      id: node,
+      rootNodeId: node,
+      runId: moved,
+      providerThreadId: session,
+      status,
+    });
+    messages.push({ ...user, ...owner, id: start });
+    turnItems.push({
+      ...sent,
+      ...owner,
+      id: TurnItemId.make("start:" + index),
+      providerThreadId: session,
+      messageId: start,
+      ordinal: index + 2,
+    });
+    if (status === "completed") {
+      nodes.push({
+        ...answer,
+        rootNodeId: node,
+        parentNodeId: node,
+        runId: moved,
+        providerThreadId: session,
+      });
+      messages.push({ ...assistant, runId: moved });
+      turnItems.push({ ...response, runId: moved, providerThreadId: session, ordinal: index + 3 });
+    }
+  }
+  return { thread, runs, messages, nodes, turnItems, attempts: [] };
+}
+
+const limit = "limit-fallback:" + threadId + ":";
+const unavailable = "provider-fallback:" + threadId + ":";
+
+it.effect.each([
+  [limit + runId],
+  [unavailable + runId],
+  [limit + runId, limit + "hop-1:" + runId],
+  [unavailable + runId, limit + "fallback:0"],
+] as const)("keeps the provider's answer through %j without exporting automatic prompts", (ids) =>
+  Effect.gen(function* () {
+    const result = yield* read(switched(...ids));
+    expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?", "Saturday"]);
+    expect(result.skippedCount).toBe(ids.length);
+  }),
+);
+
+it("rejects unverified fallback ancestry and never crosses through a worker or automatic wake", () => {
+  const direct = switched(limit + runId);
+  const outputs = (source: ConversationRecords) =>
+    personalConversationMessages(source).map((m) => m.text);
+  for (const source of [
+    switched(limit + "unknown"),
+    switched(limit + "fallback:0"),
+    switched("limit-fallback:other:" + runId),
+    switched(limit + "hop-1:" + runId),
+    switched(limit + runId, limit + "hop-2:" + runId),
+    switched("scheduled-prompt", limit + runId),
+    switched(limit + runId, unavailable + "hop-1:" + runId),
+  ])
+    expect(outputs(source)).toEqual(["When?"]);
+  expect(
+    outputs({ ...direct, turnItems: direct.turnItems.filter((item) => item.ordinal !== 2) }),
+  ).toEqual(["When?"]);
+  expect(
+    outputs({ ...direct, runs: direct.runs.map((run) => ({ ...run, status: "completed" })) }),
+  ).toEqual(["When?"]);
+  expect(
+    outputs({
+      ...direct,
+      nodes: direct.nodes.map((node) =>
+        node.kind === "assistant_message" ? { ...node, kind: "subagent" } : node,
+      ),
+    }),
+  ).toEqual(["When?"]);
+  for (const workerAt of [0, 1]) {
+    const messages = direct.messages.map((m, index) =>
+      index === workerAt ? { ...m, senderThreadId: ThreadId.make("worker") } : m,
+    );
+    expect(outputs({ ...direct, messages })).toEqual(workerAt === 0 ? [] : ["When?"]);
+  }
+  const automated = direct.messages.map((m, index) =>
+    index === 0 ? { ...m, creationSource: "server" as const } : m,
+  );
+  const automatedItems = direct.turnItems.map((item) =>
+    item.type === "user_message" ? { ...item, creationSource: "server" as const } : item,
+  );
+  expect(outputs({ ...direct, messages: automated, turnItems: automatedItems })).toEqual([]);
+});

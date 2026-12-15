@@ -1,12 +1,14 @@
 import {
   orchestrationV2RunStartMessageId,
   type MessageId,
+  type RunId,
   type NodeId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@specweave-studio/shared/orchestrationV2Timeline";
+import { fallbackMove } from "../orchestration-v2/providerOpenFailure.ts";
 import type { ProjectionRecords } from "../orchestration-v2/ProjectionStore.ts";
 import { isPersonalContinuationItem } from "../orchestration-v2/personalContinuationHistory.ts";
 import { personTyped } from "./routeGuards.ts";
@@ -75,6 +77,45 @@ function conversationNodeCheck({ nodes, attempts }: ConversationRecords) {
   };
 }
 
+type Move = NonNullable<ReturnType<typeof fallbackMove>>;
+
+/**
+ * A fallback starts with server text. Link that run to the last stopped run
+ * only when its own visible start and every intervening hop are verified.
+ * Later hop IDs name the original stop. An unrelated wake breaks the chain.
+ */
+function personalReplyRuns(
+  runs: ConversationRecords["runs"],
+  typed: ReadonlySet<RunId>,
+  moves: ReadonlyMap<RunId, Move>,
+) {
+  const allowed = new Set(typed);
+  let previous: OrchestrationV2Run | undefined;
+  for (const run of runs.toSorted((a, b) => a.ordinal - b.ordinal)) {
+    if (run.status === "queued" || (run.status === "cancelled" && run.startedAt === null)) continue;
+    const move = moves.get(run.id);
+    if (
+      move &&
+      previous &&
+      allowed.has(previous.id) &&
+      previous.ordinal < run.ordinal &&
+      (previous.status === "failed" || previous.status === "interrupted")
+    ) {
+      const prior = moves.get(previous.id);
+      if (
+        (move.hop === 0 && move.runId === previous.id) ||
+        (prior &&
+          prior.runId === move.runId &&
+          prior.fromLimit === move.fromLimit &&
+          move.hop === prior.hop + 1)
+      )
+        allowed.add(run.id);
+    }
+    previous = run;
+  }
+  return allowed;
+}
+
 /**
  * Display order and portable content come from the same items as the chat.
  * The separate message records establish provenance. They may also contain a
@@ -86,7 +127,8 @@ export function personalConversationMessages(records: ConversationRecords) {
   const runById = new Map(runs.map((run) => [run.id, run]));
   const visible = createOrchestrationV2TurnItemVisibility({ runs, attempts, items: turnItems });
   const conversationNode = conversationNodeCheck(records);
-  const typed = new Set<MessageId>();
+  const typed = new Set<RunId>();
+  const moves = new Map<RunId, Move>();
   const selected = new Map<MessageId, OrchestrationV2ConversationMessage>();
 
   for (const item of turnItems) {
@@ -143,8 +185,23 @@ export function personalConversationMessages(records: ConversationRecords) {
       )
         continue;
       if (item.type === "user_message") {
-        if (!personTyped(message)) continue;
-        typed.add(message.id);
+        const startsRun = orchestrationV2RunStartMessageId(run) === message.id;
+        if (!personTyped(message)) {
+          if (
+            startsRun &&
+            message.creationSource === "server" &&
+            message.createdBy === "user" &&
+            item.inputIntent === "turn_start" &&
+            item.nodeId !== null &&
+            run.restartContinuationOfRunId === undefined
+          ) {
+            const move = fallbackMove(thread.id, message.id);
+            if (move) moves.set(run.id, move);
+          }
+          // Even a verified fallback prompt is never part of the conversation.
+          continue;
+        }
+        if (startsRun) typed.add(run.id);
       } else if (message.creationSource !== "provider") continue;
     }
     selected.set(message.id, {
@@ -156,10 +213,8 @@ export function personalConversationMessages(records: ConversationRecords) {
     });
   }
 
-  return Array.from(selected.values()).filter((message) => {
-    if (message.role === "user" || message.runId === null) return true;
-    const run = runById.get(message.runId)!;
-    const start = orchestrationV2RunStartMessageId(run);
-    return typed.has(start) && byId.get(start)?.runId === run.id;
-  });
+  const replies = personalReplyRuns(runs, typed, moves);
+  return Array.from(selected.values()).filter(
+    (message) => message.role === "user" || message.runId === null || replies.has(message.runId),
+  );
 }

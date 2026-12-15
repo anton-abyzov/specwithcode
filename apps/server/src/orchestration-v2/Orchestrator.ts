@@ -1254,6 +1254,32 @@ function visibleDeltaRunOrdinals(
   };
 }
 
+// A successful local command settles its run without opening a provider
+// turn. In a copied topic it cannot consume the first delivery of history.
+// Count maintenance sent to a real provider, and keep legacy import behavior.
+function latestCompletedHistoryRun(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "messages" | "providerTurns"
+  >,
+) {
+  const latest = projection.runs.findLast((run) => run.status === "completed");
+  if (!latest || projection.thread.continuationOrigin !== "personal_continuation") return latest;
+  const maintenance = new Set(
+    projection.messages
+      .filter((message) => message.runId !== null && isNativeMaintenanceCommand(message))
+      .map((message) => message.id),
+  );
+  if (!maintenance.has(latest.userMessageId)) return latest;
+  const delivered = new Set(projection.providerTurns.map((turn) => turn.runAttemptId));
+  return projection.runs.findLast(
+    (run) =>
+      run.status === "completed" &&
+      (!maintenance.has(run.userMessageId) ||
+        (run.activeAttemptId !== null && delivered.has(run.activeAttemptId))),
+  );
+}
+
 export function shouldPrepareLegacyImportHandoff(input: {
   readonly hasCompletedRun: boolean;
   readonly historyOrigin: OrchestrationV2AppThread["historyOrigin"];
@@ -2281,7 +2307,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-      const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
+      const latestCompletedRun = latestCompletedHistoryRun(projection);
       const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
       const targetLastCompletedRun = lastDeliveredRunForProviderThread(
         projection,
@@ -7093,7 +7119,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const ordinal = nextRunOrdinal(projection);
       const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
-      const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
+      const latestCompletedRun = latestCompletedHistoryRun(projection);
       const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
       const isProviderSwitch =
         activeProviderThread !== undefined &&

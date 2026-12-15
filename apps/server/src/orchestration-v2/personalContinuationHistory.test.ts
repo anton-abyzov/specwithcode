@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
+  ProviderTurnId,
   MessageId,
   OrchestrationV2ShellSnapshotJson,
   OrchestrationV2ThreadShellJson,
@@ -9,6 +11,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ChatAttachment,
+  type OrchestrationV2ThreadProjection,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -20,6 +23,8 @@ import {
   historyCost,
   personalHistoryNotice,
 } from "./ContextHandoffBudget.ts";
+import * as IdAllocator from "./IdAllocator.ts";
+import { makeSettleRunBeforeStart } from "./settleRunBeforeStart.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import { OrchestratorV2 } from "./Orchestrator.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
@@ -110,6 +115,48 @@ function copy(id: string, count = 4) {
         dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
       });
     return { app, threadId, send, projection };
+  });
+}
+
+// Use the production settlement path directly. This fake local command
+// never invokes a provider, its authentication service or a real sign-out.
+function finishLocalCommand(projection: OrchestrationV2ThreadProjection) {
+  return Effect.gen(function* () {
+    const eventSink = yield* EventSinkV2;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2.pipe(Effect.provide(IdAllocator.layer));
+    const run = projection.runs.find((run) => run.status === "starting")!;
+    const rootNode = projection.nodes.find((node) => node.id === run.rootNodeId)!;
+    const attempt = projection.attempts.find((attempt) => attempt.id === run.activeAttemptId)!;
+    const providerThread = projection.providerThreads.find(
+      (thread) => thread.id === run.providerThreadId,
+    )!;
+    const now = yield* DateTime.now;
+    const committed = yield* makeSettleRunBeforeStart({ eventSink, idAllocator })({
+      projection,
+      run,
+      rootNode,
+      attempt,
+    })({
+      signal: "provider-sign-out",
+      status: "completed",
+      now,
+      startedAt: now,
+      providerInstanceId: run.providerInstanceId,
+      itemProviderThreadId: providerThread.id,
+      item: {
+        type: "command_execution",
+        title: "Provider signed out",
+        input: "/logout",
+        output: "Provider signed out",
+        exitCode: 0,
+      },
+      providerThreadUpdate: {
+        ...providerThread,
+        status: providerThread.nativeThreadRef === null ? "not_loaded" : "idle",
+        updatedAt: now,
+      },
+    });
+    assert.isTrue(committed);
   });
 }
 
@@ -215,5 +262,119 @@ it.layer(layer)("personal conversation history", (it) => {
         assert.equal(handoff?.history?.messages.at(-1)?.text, "We chose Saturday.");
         assert.lengthOf(handoff!.history!.messages, 4);
       }),
+  );
+
+  it.effect.each(["queued", "direct"] as const)(
+    "preserves history for the first %s send after a successful local command",
+    (mode) =>
+      Effect.gen(function* () {
+        const { app, send, threadId } = yield* copy("thread:local-" + mode);
+        yield* send("maintenance", "/logout");
+        if (mode === "queued") yield* send("real", "Which day?", true);
+        const before = yield* app.getThreadProjection(threadId);
+        if (mode === "queued") assert.equal(before.runs[1]?.status, "queued");
+        yield* finishLocalCommand(before);
+        const local = yield* app.getThreadProjection(threadId);
+        assert.equal(local.runs[0]?.status, "completed");
+        assert.isEmpty(local.providerTurns);
+        if (mode === "direct") yield* send("real", "Which day?");
+        else if (local.runs[1]?.status === "queued") {
+          yield* app.dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make("resume-local"),
+            threadId,
+          });
+        }
+        const first = yield* app.getThreadProjection(threadId);
+        const run = first.runs[1]!;
+        assert.equal(run.status, "starting");
+        const history = first.contextHandoffs.filter((entry) => entry.targetRunId === run.id);
+        assert.lengthOf(history, 1);
+        assert.lengthOf(history[0]!.history!.messages, 4);
+        assert.equal(history[0]!.history!.messages.at(-1)?.text, "We chose Saturday.");
+        assert.notInclude(history[0]!.summaryText, "/logout");
+        assert.notInclude(history[0]!.summaryText, "Provider signed out");
+      }),
+  );
+
+  it.effect("a later successful local command never re-arms delivered history", () =>
+    Effect.gen(function* () {
+      const { app, threadId, send } = yield* copy("thread:delivered");
+      yield* send("question", "Which day?");
+      const first = yield* app.getThreadProjection(threadId);
+      const run = first.runs[0]!;
+      const attempt = first.attempts[0]!;
+      const handoff = first.contextHandoffs[0]!;
+      const root = first.nodes.find((node) => node.id === run.rootNodeId)!;
+      const providerThread = first.providerThreads[0]!;
+      const providerTurnId = ProviderTurnId.make("accepted");
+      const now = yield* DateTime.now;
+      const done = { status: "completed" as const, startedAt: now, completedAt: now };
+      const event = (kind: string) => ({
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        id: EventId.make("accepted-" + kind),
+      });
+      const eventSink = yield* EventSinkV2;
+      yield* eventSink.write({
+        events: [
+          {
+            ...event("thread"),
+            type: "provider-thread.updated",
+            payload: {
+              ...providerThread,
+              status: "idle",
+              nativeThreadRef: {
+                driver: ProviderDriverKind.make("codex"),
+                nativeId: "native",
+                strength: "strong",
+              },
+            },
+          },
+          {
+            ...event("turn"),
+            type: "provider-turn.updated",
+            payload: {
+              ...done,
+              id: providerTurnId,
+              providerThreadId: providerThread.id,
+              nodeId: root.id,
+              runAttemptId: attempt.id,
+              nativeTurnRef: null,
+              ordinal: 1,
+            },
+          },
+          {
+            ...event("attempt"),
+            type: "run-attempt.updated",
+            payload: { ...attempt, ...done, providerTurnId },
+          },
+          { ...event("root"), type: "node.updated", payload: { ...root, ...done, providerTurnId } },
+          { ...event("run"), type: "run.updated", payload: { ...run, ...done } },
+          {
+            ...event("history"),
+            type: "context-handoff.updated",
+            payload: {
+              ...handoff,
+              delivery: {
+                nativeThreadId: "native",
+                status: "inline",
+                itemIds: handoff.history!.messages.map((message) => message.itemId),
+              },
+            },
+          },
+        ],
+      });
+      yield* send("local", "/logout");
+      yield* finishLocalCommand(yield* app.getThreadProjection(threadId));
+      yield* send("next", "What time?");
+      const after = yield* app.getThreadProjection(threadId);
+      assert.lengthOf(after.runs, 3);
+      assert.equal(after.runs[2]?.status, "starting");
+      assert.isNull(after.runs[2]?.contextHandoffId);
+      assert.lengthOf(after.contextHandoffs, 1);
+      assert.equal(after.contextHandoffs[0]?.delivery?.status, "inline");
+    }),
   );
 });
