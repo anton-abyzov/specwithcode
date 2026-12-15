@@ -236,15 +236,29 @@ export const makeLiveVoices = (
 
     const elevenLabsKey = Effect.map(readKey, (key) => (key === null ? null : Redacted.make(key)));
 
+    let refreshing = false;
+    const fetchInto = (key: string, at: number) =>
+      fetchElevenLabsVoices(key, request).then((voices) => {
+        // A failed refresh keeps the good list it had, and is tried again soon.
+        const kept = voices.length === 0 && cache?.key === key ? cache.voices : voices;
+        cache = { key, at, ttl: voices.length > 0 ? LIST_TTL_MS : FAILED_TTL_MS, voices: kept };
+      });
+
     const list = Effect.gen(function* () {
       const key = yield* readKey;
       if (key === null) return gptLiveVoices;
       const now = yield* Clock.currentTimeMillis;
-      if (cache === null || cache.key !== key || now - cache.at > cache.ttl) {
-        const voices = yield* Effect.promise(() => fetchElevenLabsVoices(key, request));
-        cache = { key, at: now, ttl: voices.length > 0 ? LIST_TTL_MS : FAILED_TTL_MS, voices };
+      if (cache === null || cache.key !== key) {
+        yield* Effect.promise(() => fetchInto(key, now));
+      } else if (now - cache.at > cache.ttl && !refreshing) {
+        // An old list answers at once and is read again beside the call: a
+        // session start never waits on ElevenLabs for it (1886 AC-12).
+        refreshing = true;
+        void fetchInto(key, now).finally(() => {
+          refreshing = false;
+        });
       }
-      return [...gptLiveVoices, ...cache.voices];
+      return [...gptLiveVoices, ...(cache?.voices ?? [])];
     });
 
     return { list, elevenLabsKey, request };

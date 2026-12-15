@@ -30,6 +30,17 @@ test("a long first piece is cut early at a comma; long text never waits forever"
     "Your build on the main branch finished a minute ago, and every check passed except one";
   const cut = takeSentences(`${first} more words here`, { final: false, first: true });
   NodeAssert.equal(cut.sentences[0], "Your build on the main branch finished a minute ago,");
+  // Past 45 characters the first comma is enough: the voice starts sooner.
+  const early = takeSentences("Sure, the release went out this morning with no failed checks", {
+    final: false,
+    first: true,
+  });
+  NodeAssert.deepEqual(early.sentences, []);
+  const clause = takeSentences("The release went out this morning, and nothing failed in it so", {
+    final: false,
+    first: true,
+  });
+  NodeAssert.equal(clause.sentences[0], "The release went out this morning,");
   const long = "word ".repeat(80);
   const pieces = takeSentences(long, { final: false, first: false });
   NodeAssert.ok(pieces.sentences.length >= 1);

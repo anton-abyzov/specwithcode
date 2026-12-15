@@ -20,7 +20,7 @@ export const IDLE_FLUSH_MS = 450;
 /** A sentence longer than this is cut at the last comma or space before it. */
 const SOFT_CUT = 220;
 /** The first piece of an answer is cut early, at a comma, so it starts sooner. */
-const FIRST_CUT = 90;
+const FIRST_CUT = 45;
 /** A piece worth speaking has a letter or a digit. */
 const SPOKEN = /[\p{L}\p{N}]/u;
 const SENTENCE_END = /[.!?…。！？]+["'”’»)\]]*\s+/g;
