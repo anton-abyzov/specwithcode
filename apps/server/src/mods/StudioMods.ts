@@ -150,8 +150,9 @@ export class StudioMods extends Context.Service<
 
 // These are inert strings inside the server bundle. Domain separation prevents
 // even an identical local copy inheriting approval in either direction.
+const decodeStarter = Schema.decodeUnknownSync(Schema.fromJsonString(ModManifest));
 const starters: InspectedMod[] = starterFiles.map(({ manifest: text, source }) => {
-  const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(ModManifest))(text);
+  const manifest = decodeStarter(text);
   return {
     name: manifest.name,
     starter: true,
