@@ -91,6 +91,7 @@ extension SpecWithCodeWatchApp {
 
 struct RootView: View {
   let store: WatchStore
+  @Environment(\.scenePhase) private var phase
 
   var body: some View {
     @Bindable var store = store
@@ -104,5 +105,6 @@ struct RootView: View {
       SettingsView(store: store)
     }
     .tint(WatchTheme.iris)
+    .onChange(of: phase, initial: true) { _, value in store.isInFront = value == .active }
   }
 }

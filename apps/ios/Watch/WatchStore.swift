@@ -64,6 +64,8 @@ final class WatchStore {
   @ObservationIgnored private var heardByPhone: String?
   /// The complication asked to talk before the iPhone had said to whom.
   @ObservationIgnored private var wantsTalk = false
+  /// The person is looking: the app is in front and the wrist is raised.
+  @ObservationIgnored var isInFront = true
   // First check still diagnoses a missing run at 20 s. Later safety
   // checks let the phone's 25 s background window close between polls.
   static let replyWaits: [Duration] = [.seconds(20), .seconds(40)] + Array(repeating: .seconds(60), count: 9)
@@ -259,7 +261,9 @@ final class WatchStore {
       try? await Task.sleep(for: Self.sendPause)
       // Only while the words are still on screen with their countdown.
       guard !Task.isCancelled, let self, let session, self.session === session,
-            session.state.phase == .heard, session.sendsAt != nil, self.settings.sendsAfterPause else { return }
+            session.state.phase == .heard, session.sendsAt != nil else { return }
+      // With the wrist down nobody can read the words: they wait for a tap (1883).
+      guard self.settings.sendsAfterPause, self.isInFront else { session.sendsAt = nil; return }
       await self.sendHeard()
     }
   }
@@ -548,7 +552,9 @@ final class WatchStore {
   private func speechFinished() {
     guard let session else { return }
     session.state.speechFinished()
-    if settings.handsFree, session.state.phase == .ready { requestListening(session) }
+    // Background audio lets a reply finish with the wrist down; the
+    // microphone must not open there by itself (1883).
+    if settings.handsFree, isInFront, session.state.phase == .ready { requestListening(session) }
   }
 
   private func requestListening(_ session: WatchSessionModel) {

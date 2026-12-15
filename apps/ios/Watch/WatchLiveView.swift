@@ -116,9 +116,11 @@ private final class WatchLiveRun {
         self.channel = channel
         turn.onEnd = { [weak self] problem in
           guard let self, self.attempt == id else { return }
-          self.finish(LiveEndCause(ended: problem), self.ended(problem))
+          self.finish(self.channel?.endedWristDown == true ? .wristDownQuiet : LiveEndCause(ended: problem), self.ended(problem))
         }
-        _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch))
+        // A start answered after the person left must not open the microphone:
+        // the engine would activate the audio session again with nobody to end it.
+        _ = try await turn.start(.init(turnId: id.uuidString, locale: Locale.current.identifier, surface: .watch), canCapture: { self.attempt == id })
         guard attempt == id else { turn.stop(); return }
         // A speaker without echo cancellation can interrupt its own answer.
         // Keep service speech detection and explicit Stop available.
@@ -180,6 +182,9 @@ private final class WatchLiveRun {
 
   /// What to say when a running session's last message arrived (`WatchLiveCopy`).
   private func ended(_ problem: LiveUnavailable?) -> String {
+    if channel?.endedWristDown == true {
+      return "Nothing was said for 3 minutes with your wrist down, so Persi closed the conversation to save battery. Start again to continue."
+    }
     if pausedInBackground, problem == .phoneUnreachable {
       return "The iPhone link dropped while the Watch was inactive. Start again with the screen awake."
     }

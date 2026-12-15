@@ -9,7 +9,7 @@
  * How a session ends, first reason wins (`endedBy`):
  * - `phone`: `voice.liveEnd`, an uplink `close`, a second start from the
  *   phone, or no downlink subscriber for `GRACE_MS` (a lost phone).
- * - `idle`: nothing heard, said or waited on for `IDLE_CLOSE_MS`. The
+ * - `idle`: no words heard, said or waited on for `IDLE_CLOSE_MS`. The
  *   WebSocket session has no idle timeout of its own, so the machine closes
  *   it; the next turn opens a new one with the text history.
  * - `session-limit` / `monthly-cap`: the WebSocket is dropped at the limit,
@@ -89,7 +89,7 @@ import type { VoiceTranscriptsShape } from "./VoiceTranscripts.ts";
 
 /** How long a dropped phone stream may come back with the same session id. */
 export const GRACE_MS = 20_000;
-/** Nothing heard, said or awaited for this long closes the session. */
+/** No words heard, said or awaited for this long closes the session. */
 // Two minutes: a pause to think no longer ends the conversation (1742 AC-04).
 // Session and monthly limits are unchanged.
 const IDLE_CLOSE_MS = 120_000;
@@ -360,7 +360,9 @@ export const receiveUplink = (
           fromBase64(message.audio.pcm),
         );
         relay.uplink = step.state;
-        if (step.voiced) relay.lastActivityAt = yield* Clock.currentTimeMillis;
+        // Sound is not speech: traffic or a TV passes the level gate and used to
+        // hold an abandoned call, its microphone and its bill open until the
+        // session limit (1883). Words the service heard count, below.
         for (const frame of step.forward) {
           yield* session.connection
             .send({ type: "session.input_audio.append", audio: toBase64(frame) })

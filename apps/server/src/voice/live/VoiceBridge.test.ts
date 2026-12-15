@@ -954,9 +954,7 @@ describe("GPT-Live: how a session ends", () => {
           expect(harness.closedSockets).toEqual([1]);
           yield* Fiber.join(listens.fiber);
           expect(listens.heard.at(-1)).toEqual({ ended: { reason: "notSetUp" } });
-          expect((yield* bridge.liveEnd(PHONE, opened.sessionId)).endedBy).toBe(
-            "locked-phone-off",
-          );
+          expect((yield* bridge.liveEnd(PHONE, opened.sessionId)).endedBy).toBe("locked-phone-off");
           expect(otherListens.fiber.pollUnsafe()).toBeUndefined();
           yield* Fiber.interrupt(otherListens.fiber);
         }).pipe(Effect.provide(harness.layer));
@@ -1172,9 +1170,15 @@ describe("GPT-Live: how a session ends", () => {
         const { sessionId } = yield* bridge.liveStart(PHONE, START);
         const phone = yield* listen(bridge, sessionId);
         yield* tick(10_000);
+        yield* Queue.offer(
+          harness.openAi(),
+          event({ type: "session.input_transcript.delta", delta: "Thanks" }),
+        );
+        // No words for 115 s: past the old 30 s limit, and still open. Noise
+        // above the level gate is not speech and holds nothing open (1883).
+        yield* tick(60_000);
         yield* bridge.liveSend(PHONE, { sessionId, messages: [audio(0, tone())] });
-        // Quiet for 115 s: past the old 30 s limit, and still open.
-        yield* tick(115_000);
+        yield* tick(55_000);
         expect(harness.toOpenAi.filter((sent) => sent.type === "session.close")).toEqual([]);
         expect(harness.closedSockets).toEqual([]);
         // The 2 minute idle limit (checked every 5 s) drops the socket at once.
@@ -1182,7 +1186,7 @@ describe("GPT-Live: how a session ends", () => {
         expect(harness.closedSockets).toEqual([1]);
         expect(harness.commits).toEqual([{ id: "reservation-1", wallSeconds: 130 }]);
         yield* Fiber.join(phone.fiber);
-        expect(phone.heard).toEqual([{ ended: {} }]);
+        expect(phone.heard.at(-1)).toEqual({ ended: {} });
         expect(yield* bridge.liveEnd(PHONE, sessionId)).toMatchObject({ endedBy: "idle" });
       }).pipe(Effect.provide(harness.layer));
     }),
