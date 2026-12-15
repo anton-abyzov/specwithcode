@@ -1,4 +1,5 @@
 import {
+  accessChangeFailureMessage,
   findRecordedWorktreeSetup,
   isSettledRunStatus,
   resolveVisibleWorktreeSetup,
@@ -22,6 +23,7 @@ import { deriveProviderInstanceEntries, NO_PROVIDER_MODEL_SELECTION } from "../p
 import type { RightPanelSurface } from "../rightPanelStore";
 import {
   CommandId,
+  OrchestrationV2DispatchCommandError,
   EnvironmentId,
   EventId,
   MessageId,
@@ -2079,5 +2081,83 @@ describe("shouldSaveComposerPick", () => {
     expect(
       shouldSaveComposerPick({ isServerThread: true, isWorking: false, current: opus, next: opus }),
     ).toBe(false);
+  });
+});
+
+describe("accessChangeFailureMessage", () => {
+  it("shows the destination's refusal instead of advising the same request again", () => {
+    const message =
+      "This work came from a machine where Persi's rules allow up to Supervised, so Full access is not available.";
+    const denial = new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("set-access"),
+      commandType: "thread.runtime-mode.set",
+      message,
+      detail: message,
+    });
+    expect(accessChangeFailureMessage(Cause.squash(Cause.fail(denial)))).toBe(message);
+    const from = EnvironmentId.make("M5");
+    const remote = {
+      name: "m4",
+      parentThreadId: null,
+      personOnlyMachine: null,
+      version: "1.1.85",
+      mode: "full-access",
+      origin: {
+        kind: "fleet_machine",
+        label: "Persi",
+        environmentId: from,
+        parentThreadRef: { environmentId: from, threadId: ThreadId.make("parent") },
+        carried: { owner: "Persi", from, ceiling: "approval-required" },
+      },
+    } as const;
+    expect(
+      accessChangeFailureMessage(denial, { ...remote, parentThreadId: ThreadId.make("worker") }),
+    ).toBe(message);
+    for (const version of ["1.1.82", "1.1.86"]) {
+      for (const [mode, label] of [
+        ["auto", "Auto"],
+        ["auto-accept-edits", "Auto-accept edits"],
+        ["full-access", "Full access"],
+      ] as const) {
+        const detail = message.replace("Full access", label);
+        const error = new OrchestrationV2DispatchCommandError({
+          commandId: CommandId.make("set-access"),
+          commandType: "thread.runtime-mode.set",
+          message: detail,
+          detail,
+        });
+        expect(
+          accessChangeFailureMessage(error, { ...remote, mode, version, personOnlyMachine: "m4" }),
+        ).toBe("Choose access over Persi Connect or in m4's own app.");
+      }
+    }
+    expect(accessChangeFailureMessage(denial, remote)).toContain("On m4, update Persi from 1.1.85");
+    for (const version of ["1.1.86", "1.1.100", undefined, "unknown"]) {
+      expect(accessChangeFailureMessage(denial, { ...remote, version })).toBe(message);
+    }
+    expect(
+      accessChangeFailureMessage(denial, {
+        ...remote,
+        origin: {
+          ...remote.origin,
+          carried: { ...remote.origin.carried, workerPolicyCeiling: "approval-required" },
+        },
+      }),
+    ).toBe(message);
+  });
+  it("keeps internal dispatch errors private", () => {
+    const internal = new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("set-access"),
+      commandType: "thread.runtime-mode.set",
+      message: "Failed to dispatch orchestration V2 command",
+    });
+    expect(accessChangeFailureMessage(internal)).toBe(
+      "The chat keeps its current access. Try again.",
+    );
+  });
+  it("keeps transport details private", () => {
+    expect(accessChangeFailureMessage(new Error("private route"))).toBe(
+      "The chat keeps its current access. Try again.",
+    );
   });
 });

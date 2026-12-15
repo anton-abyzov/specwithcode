@@ -25,12 +25,15 @@ import * as Layer from "effect/Layer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { parseTeamRulesText } from "@specweave-studio/shared/teamRules";
+import { TeamRules, teamRulesOf } from "../teamRules/TeamRules.ts";
 import * as WorkGrants from "../fleet/WorkGrants.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type { ProviderAdapterV2Shape } from "../orchestration-v2/ProviderAdapter.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { dispatchCommand } from "../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -147,7 +150,7 @@ const attach = (scope: ReturnType<typeof scopeOf>) =>
     browserToolsAvailable: false,
   });
 
-const createThread = (threadId: ThreadId) =>
+const createThread = (threadId: ThreadId, worker = false) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* orchestrator.dispatch({
@@ -157,12 +160,23 @@ const createThread = (threadId: ThreadId) =>
       projectId,
       title: threadId,
       modelSelection,
-      runtimeMode: "full-access",
+      runtimeMode: worker ? "approval-required" : "full-access",
+      ...(worker
+        ? {
+            origin: {
+              kind: "fleet_machine" as const,
+              label: "Persi",
+              environmentId: M1,
+              parentThreadRef: { environmentId: M1, threadId: ThreadId.make("assistant") },
+              carried: { owner: "Persi", from: M1, ceiling: "approval-required" as const },
+            },
+          }
+        : {}),
       interactionMode: "default",
       branch: null,
       worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
+      createdBy: worker ? "agent" : "user",
+      creationSource: worker ? "mcp" : "web",
     });
   });
 
@@ -170,11 +184,12 @@ const createThread = (threadId: ThreadId) =>
 const coordinatorAfterTurn = (
   threadId: ThreadId,
   status: "completed" | "interrupted" | "running" = "completed",
+  worker = false,
 ) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    yield* createThread(threadId);
+    yield* createThread(threadId, worker);
     yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`send:${threadId}`),
@@ -334,4 +349,73 @@ it.effect("delegate_task under a grant starts a subagent only on a sign-in it al
     ),
     Effect.provide(layerTest),
   ),
+);
+
+it.effect("an owner can raise an interrupted legacy worker only with its exact launch record", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("mcp:interrupted-worker");
+    const run = yield* coordinatorAfterTurn(threadId, "interrupted", true);
+    const grants = yield* WorkGrants.WorkGrants;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const raise = (id: string, targetId = threadId) =>
+      dispatchCommand(
+        {
+          type: "thread.runtime-mode.set",
+          threadId: targetId,
+          commandId: CommandId.make(id),
+          runtimeMode: "full-access",
+          applyOnNextTurn: true,
+        },
+        Effect.succeed({ presence: "person", route: "connect-device" }),
+      );
+    yield* grants.recordOrigin(ThreadId.make("other-worker"), { ...fromM1, singleHop: true });
+    const refused = yield* raise("missing").pipe(Effect.flip);
+    assert.equal(refused._tag, "OrchestratorTeamRulesRefusedError");
+    assert.include(refused.message, "could not verify its original worker record");
+    assert.equal((yield* store.getThreadShell(threadId))?.runtimeMode, "approval-required");
+    const parsed = parseTeamRulesText(
+      JSON.stringify({ version: 1, owner: "Local team", agents: { ceiling: "auto-accept-edits" } }),
+    );
+    if (!parsed.ok) throw new Error(parsed.issues.join("\n"));
+    const governed = yield* raise("local-policy").pipe(
+      Effect.provideService(
+        TeamRules,
+        teamRulesOf({
+          status: "active",
+          rules: parsed.rules,
+          fingerprint: "test",
+          warnings: [],
+        }),
+      ),
+      Effect.flip,
+    );
+    assert.include(governed.message, "Local team");
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parent = (yield* orchestrator.getThreadProjection(threadId)).thread;
+    for (const relationshipToParent of ["fork", "subagent"] as const) {
+      const child = ThreadId.make("child-" + relationshipToParent);
+      yield* store.apply({
+        id: EventId.make("create-" + relationshipToParent),
+        type: "thread.created",
+        threadId: child,
+        occurredAt: yield* DateTime.now,
+        payload: {
+          ...parent,
+          id: child,
+          lineage: { rootThreadId: threadId, parentThreadId: threadId, relationshipToParent },
+        },
+      });
+      const denied = yield* raise("raise-" + relationshipToParent, child).pipe(Effect.flip);
+      assert.include(denied.message, "Persi's rules allow up to Supervised");
+    }
+    yield* grants.recordOrigin(threadId, { ...fromM1, singleHop: true });
+    yield* raise("present");
+    const shell = yield* store.getThreadShell(threadId);
+    assert.equal(shell?.runtimeMode, "full-access");
+    assert.equal(shell?.origin?.carried?.ceiling, "full-access");
+    assert.equal(
+      (yield* orchestrator.getThreadProjection(threadId)).runs.find((r) => r.id === run.id)?.status,
+      "interrupted",
+    );
+  }).pipe(Effect.provide(layerTest)),
 );
