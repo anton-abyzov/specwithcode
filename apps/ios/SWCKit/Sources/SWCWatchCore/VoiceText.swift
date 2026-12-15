@@ -157,7 +157,7 @@ public enum SpokenText {
 
   /// Words that ask for the full answer: such a message goes without the
   /// listening note, so the detail is not cut short again (1702 AC-07). The
-  /// same phrases as `asksForDetail` in the server's `percyLink.ts`.
+  /// same phrases as `asksForDetail` in the server's `spokenTurnNote.ts`.
   public static let detailPhrases = [
     "tell me more", "more detail", "in detail", "full answer", "whole answer", "explain", "elaborate",
     "подробнее", "подробно", "расскажи больше", "объясни", "полный ответ",
@@ -170,7 +170,8 @@ public enum SpokenText {
 
   /// A note for the assistant, added to a message sent by voice, so the answer
   /// itself is short enough to listen to or glance at, with detail on request
-  /// (1702 AC-07). The same words as the server's `listeningNote` in `percyLink.ts`.
+  /// (1702 AC-07). Since 1886 only an older machine or a thread gets it; the
+  /// server's `spokenTurnNote.ts` strips this exact text and adds a short instruction.
   public static let listeningNote = "(Sent by voice from Apple Watch. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
 }
 
