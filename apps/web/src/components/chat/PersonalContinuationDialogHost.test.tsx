@@ -357,8 +357,8 @@ it("restores the destination's staged prompt and image through its normal compos
   expect(image?.file?.size).toEqual(bytes.byteLength);
   const restoredBytes = await new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
+    reader.addEventListener("load", () => resolve(reader.result), { once: true });
+    reader.addEventListener("error", () => reject(reader.error), { once: true });
     reader.readAsDataURL(image!.file!);
   });
   expect(restoredBytes).toEqual("data:image/png;base64," + dataBase64);

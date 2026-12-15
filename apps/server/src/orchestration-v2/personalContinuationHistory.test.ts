@@ -28,6 +28,7 @@ import { ProviderTurnStartServiceV2 } from "./ProviderTurnStartService.ts";
 import { personalContinuationEvents } from "./personalContinuationHistory.ts";
 import { layerWithRegistry } from "./testkit/ProviderReplayHarness.ts";
 
+const encodeShellSnapshot = Schema.encodeEffect(OrchestrationV2ShellSnapshotJson);
 const projectId = ProjectId.make("project:personal-copy");
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 const photo: ChatAttachment = {
@@ -117,7 +118,7 @@ it.layer(layer)("personal conversation history", (it) => {
     Effect.gen(function* () {
       const { app, threadId } = yield* copy("thread:compatible-copy");
       const snapshot = yield* app.getShellSnapshot();
-      const wire = yield* Schema.encodeEffect(OrchestrationV2ShellSnapshotJson)({
+      const wire = yield* encodeShellSnapshot({
         ...snapshot,
         projects: [],
       });
@@ -179,41 +180,40 @@ it.layer(layer)("personal conversation history", (it) => {
     }),
   );
 
-  for (const queued of [true, false]) {
-    it.effect(
-      `refuses native compaction and keeps context for the ${queued ? "queued" : "direct"} retry`,
-      () =>
-        Effect.gen(function* () {
-          const { app, send, threadId } = yield* copy("thread:personal-retry-" + queued);
-          const start = yield* ProviderTurnStartServiceV2;
-          yield* send("compact", "/compact");
-          if (queued) yield* send("retry", "Continue", true);
-          const before = yield* app.getThreadProjection(threadId);
-          if (queued) assert.equal(before.runs[1]?.status, "queued");
-          yield* start.start({ threadId, runId: before.runs[0]!.id });
-          const failed = yield* app.getThreadProjection(threadId);
-          assert.equal(failed.runs[0]?.status, "failed");
-          assert.isTrue(
-            failed.turnItems.some(
-              (item) => item.type === "error" && item.failure.message.includes("on this machine"),
-            ),
-          );
-          if (!queued) yield* send("retry", "Continue");
-          else if (failed.runs[1]?.status === "queued") {
-            yield* app.dispatch({
-              type: "queue.resume",
-              commandId: CommandId.make("resume"),
-              threadId,
-            });
-          }
-          const retried = yield* app.getThreadProjection(threadId);
-          assert.equal(retried.runs[1]?.status, "starting");
-          const handoff = retried.contextHandoffs.find(
-            (entry) => entry.targetRunId === retried.runs[1]?.id,
-          );
-          assert.equal(handoff?.history?.messages.at(-1)?.text, "We chose Saturday.");
-          assert.lengthOf(handoff!.history!.messages, 4);
-        }),
-    );
-  }
+  it.effect.each(["queued", "direct"] as const)(
+    "refuses native compaction and keeps context for the %s retry",
+    (mode) =>
+      Effect.gen(function* () {
+        const queued = mode === "queued";
+        const { app, send, threadId } = yield* copy("thread:personal-retry-" + queued);
+        const start = yield* ProviderTurnStartServiceV2;
+        yield* send("compact", "/compact");
+        if (queued) yield* send("retry", "Continue", true);
+        const before = yield* app.getThreadProjection(threadId);
+        if (queued) assert.equal(before.runs[1]?.status, "queued");
+        yield* start.start({ threadId, runId: before.runs[0]!.id });
+        const failed = yield* app.getThreadProjection(threadId);
+        assert.equal(failed.runs[0]?.status, "failed");
+        assert.isTrue(
+          failed.turnItems.some(
+            (item) => item.type === "error" && item.failure.message.includes("on this machine"),
+          ),
+        );
+        if (!queued) yield* send("retry", "Continue");
+        else if (failed.runs[1]?.status === "queued") {
+          yield* app.dispatch({
+            type: "queue.resume",
+            commandId: CommandId.make("resume"),
+            threadId,
+          });
+        }
+        const retried = yield* app.getThreadProjection(threadId);
+        assert.equal(retried.runs[1]?.status, "starting");
+        const handoff = retried.contextHandoffs.find(
+          (entry) => entry.targetRunId === retried.runs[1]?.id,
+        );
+        assert.equal(handoff?.history?.messages.at(-1)?.text, "We chose Saturday.");
+        assert.lengthOf(handoff!.history!.messages, 4);
+      }),
+  );
 });
