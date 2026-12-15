@@ -1,3 +1,4 @@
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import type { ModEntry } from "@specweave-studio/contracts";
 import {
@@ -128,6 +129,40 @@ export function StarterMod({
         </div>
       </div>
       {running && error && <p className="text-xs text-destructive-foreground">{error}</p>}
+    </div>
+  );
+}
+
+// Static text only. Never interpolate data from a remote host into an agent prompt.
+const example = `mod.json
+{"name":"my-panel","version":"1.0.0","main":"./register.js","permissions":[]}
+
+register.js
+export function register(on) {
+  on("app.start", ($, e, next) => {
+    $.command.register({ name: "my-panel", description: "Open my panel" });
+    return next(e);
+  });
+  on("command.run", { name: "my-panel" }, ($) =>
+    $.ui.open({ id: "panel", title: "My panel" }));
+  on("ui.render", { component: "Pane", requestId: "panel" }, () =>
+    h("Text", {}, "Hello from my panel"));
+}`;
+
+export function ModTemplate() {
+  const tx = useTx();
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  return (
+    <div className="space-y-2">
+      <p>
+        {tx(
+          "Copy this example into a folder named my-panel, or paste it into chat and describe what you want to change.",
+        )}
+      </p>
+      <Button size="compact" variant="outline" onClick={() => copyToClipboard(example)}>
+        {isCopied ? tx("Copied") : tx("Copy example")}
+      </Button>
+      <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs">{example}</pre>
     </div>
   );
 }

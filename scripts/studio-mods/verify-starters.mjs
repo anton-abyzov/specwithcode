@@ -1,7 +1,8 @@
 // Run after building web then server. The paired headless window uses a new private home.
 import * as NodeAssert from "node:assert/strict";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { reportDir, startPrivateApp } from "./harness.mjs";
+import { approveListedMods, reportDir, startPrivateApp } from "./harness.mjs";
 
 const out = reportDir(process.argv[2], "persi-starters-");
 const app = await startPrivateApp();
@@ -41,7 +42,7 @@ try {
     }
     await button(review, "Approve").click();
     await button(row, "Open").click();
-    const pane = page.getByRole("dialog");
+    const pane = page.getByRole("dialog", { name: title, exact: true });
     await pane.getByText(title, { exact: true }).first().waitFor();
     if (name === "focus-timer") {
       await button(pane, "Start").click();
@@ -65,6 +66,27 @@ try {
   await page.reload();
   await button(timer, "Turn on").waitFor();
   NodeAssert.equal(await button(timer, "Open").count(), 0);
+  await page.getByText("Build a mod yourself or ask an agent").click();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  await button(page, "Copy example").click();
+  await button(page, "Copied").waitFor();
+  const template = await page.evaluate(() => navigator.clipboard.readText());
+  const [manifest, source] = template.replace(/^mod.json\n/u, "").split("\n\nregister.js\n");
+  const folder = NodePath.join(app.modsDir, "my-panel");
+  NodeFS.mkdirSync(folder);
+  NodeFS.writeFileSync(NodePath.join(folder, "mod.json"), manifest);
+  NodeFS.writeFileSync(NodePath.join(folder, "register.js"), source);
+  app.run(["mods", "validate", folder]);
+  await button(page, "Refresh").click();
+  await approveListedMods(page, ["my-panel"]);
+  await page.goto(origin + "/");
+  await page.locator('iframe[title="Persi mod my-panel"]').waitFor({ state: "attached" });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.locator("input:focus").fill("Open my panel");
+  await page.getByText("Open my panel").first().click();
+  await page.getByText("Hello from my panel").waitFor();
+  await shot("custom");
+  console.log("Copied, validated, approved and opened the local example");
   NodeAssert.deepEqual(errors, []);
   console.log("Sidebar, disable and reload passed", out);
 } catch (error) {

@@ -1,4 +1,4 @@
-import { StarterMod } from "./StarterMods";
+import { ModTemplate, StarterMod } from "./StarterMods";
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import type { ModEntry, ModPermission, ModStatus } from "@specweave-studio/contracts";
@@ -228,6 +228,7 @@ export function ModsSettingsPanel() {
                   )}
                 </p>
                 <code className="block break-all text-xs">{data.modsDir}</code>
+                <ModTemplate />
                 <p>
                   {tx(
                     "Ask your agent to validate the folder, then refresh this list and review the files and permissions.",
