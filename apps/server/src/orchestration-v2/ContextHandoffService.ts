@@ -1,6 +1,7 @@
 import {
   OrchestrationV2ContextHandoff,
   type OrchestrationV2TurnItem,
+  type OrchestrationV2ThreadHistoryOrigin,
   type OrchestrationV2Run,
   ProviderInstanceId,
   ProviderThreadId,
@@ -22,6 +23,7 @@ import {
   selectHistory,
 } from "./ContextHandoffBudget.ts";
 import * as IdAllocator from "./IdAllocator.ts";
+import { isPersonalContinuationItem } from "./personalContinuationHistory.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
   "ContextHandoffPrepareError",
@@ -43,6 +45,7 @@ export type ContextHandoffServiceV2Error = typeof ContextHandoffServiceV2Error.T
 
 export interface ContextHandoffServiceV2Shape {
   readonly prepareLegacyImport: (input: {
+    readonly historyOrigin?: OrchestrationV2ThreadHistoryOrigin | undefined;
     readonly threadId: ThreadId;
     readonly targetRunId: RunId;
     readonly toProviderThreadId: ProviderThreadId;
@@ -240,6 +243,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
 
     const prepareLegacyImport = Effect.fn("orchestrationV2.contextHandoff.prepareLegacyImport")(
       function* (input: {
+        readonly historyOrigin?: OrchestrationV2ThreadHistoryOrigin | undefined;
         readonly threadId: ThreadId;
         readonly targetRunId: RunId;
         readonly toProviderThreadId: ProviderThreadId;
@@ -247,10 +251,14 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
         readonly createdAt: DateTime.Utc;
       }) {
+        const personal = input.historyOrigin === "personal_continuation";
+        const items = personal ? input.items.filter(isPersonalContinuationItem) : input.items;
         const handoffId = yield* idAllocator.allocate
           .contextHandoff({
             threadId: input.threadId,
-            fromProviderInstanceId: ProviderInstanceId.make("legacy"),
+            fromProviderInstanceId: ProviderInstanceId.make(
+              personal ? "personal-continuation" : "legacy",
+            ),
             toProviderInstanceId: input.toProviderInstanceId,
           })
           .pipe(
@@ -265,9 +273,13 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
                 }),
             ),
           );
-        const coverage = handoffCoverage({ ...input, coveredRunOrdinals: { from: 1, to: 1 } });
+        const coverage = handoffCoverage({
+          ...input,
+          items,
+          coveredRunOrdinals: { from: 1, to: 1 },
+        });
         const selected = selectHistory({
-          messages: input.items.flatMap((item) => {
+          messages: items.flatMap((item) => {
             const message = historicalMessage(item);
             return message === null ? [] : [message];
           }),
@@ -285,7 +297,9 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           strategy: "manual_context",
           status: "ready",
           summaryMessageId: null,
-          summaryText: makeLegacyImportSummary(input.items),
+          summaryText: personal
+            ? renderHistory(selected.messages, selected.context)
+            : makeLegacyImportSummary(items),
           history: {
             messages: selected.messages,
             coverage,

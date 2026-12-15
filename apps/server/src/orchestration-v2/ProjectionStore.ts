@@ -41,6 +41,7 @@ import type {
   MessageId,
 } from "@specweave-studio/contracts";
 import {
+  hasRunlessHistory,
   ModelSelection as ModelSelectionSchema,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
   OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
@@ -1581,7 +1582,7 @@ export function isTurnItemAtOrBeforeRun(input: {
   readonly sourceRunOrdinal: number;
 }): boolean {
   if (input.itemRunId === null) {
-    return input.historyOrigin === "v1_import";
+    return hasRunlessHistory(input.historyOrigin);
   }
   const ordinal = input.runOrdinalById.get(input.itemRunId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
@@ -2254,7 +2255,9 @@ function itemCountThroughRun(input: {
     return 0;
   }
 
-  let count = input.state.thread.historyOrigin === "v1_import" ? input.state.runlessItemCount : 0;
+  let count = hasRunlessHistory(input.state.thread.historyOrigin)
+    ? input.state.runlessItemCount
+    : 0;
   for (const [runId, itemCount] of input.state.itemCountByRunId) {
     const itemRunOrdinal = input.state.runOrdinalById.get(runId);
     if (itemRunOrdinal !== undefined && itemRunOrdinal <= runOrdinal) {
@@ -3503,7 +3506,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                           SELECT 1
                           FROM orchestration_v2_projection_threads AS source_thread
                           WHERE source_thread.thread_id = item.thread_id
-                            AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
+                            AND json_extract(source_thread.payload_json, '$.historyOrigin') IN ('v1_import', 'personal_continuation')
                         )
                       )
                       OR run.ordinal <= (
@@ -4194,7 +4197,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                         FROM orchestration_v2_projection_turn_items
                         WHERE thread_id = ${forkedFrom.threadId}
                           AND run_id IS NULL
-                          AND json_extract(payload_json, '$.historyOrigin') = 'v1_import'
+                          AND (
+                            json_extract(payload_json, '$.historyOrigin') = 'v1_import'
+                            OR EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_threads AS source_thread
+                              WHERE source_thread.thread_id = ${forkedFrom.threadId}
+                                AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'personal_continuation'
+                            )
+                          )
                         ORDER BY ordinal DESC, turn_item_id DESC
                         LIMIT 1
                       ),

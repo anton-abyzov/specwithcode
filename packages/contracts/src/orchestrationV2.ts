@@ -128,8 +128,17 @@ export const OrchestrationV2CreationSource = Schema.Literals([
 ]);
 export type OrchestrationV2CreationSource = typeof OrchestrationV2CreationSource.Type;
 
-export const OrchestrationV2ThreadHistoryOrigin = Schema.Literals(["native", "v1_import"]);
+export const OrchestrationV2ThreadHistoryOrigin = Schema.Literals([
+  "native",
+  "v1_import",
+  "personal_continuation",
+]);
 export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHistoryOrigin.Type;
+
+/** These threads begin with local transcript items created before any provider run. */
+export function hasRunlessHistory(origin: OrchestrationV2ThreadHistoryOrigin | undefined): boolean {
+  return origin === "v1_import" || origin === "personal_continuation";
+}
 
 const OrchestrationV2CreationFields = {
   createdBy: OrchestrationV2Actor,

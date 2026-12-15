@@ -1,3 +1,4 @@
+import { hasRunlessHistory } from "@specweave-studio/contracts";
 import type {
   ChatAttachment,
   OrchestrationV2ProjectedTurnItem,
@@ -168,7 +169,8 @@ export function threadSupportsProviderHandoff(
     return session.capabilities.sessions.supportsProviderSwitchingViaHandoff;
   }
   if (resolveActiveThreadRun(projection) !== null) return false;
-  if (projection.thread.historyOrigin === "v1_import" || projection.runs.length === 0) return true;
+  if (hasRunlessHistory(projection.thread.historyOrigin) || projection.runs.length === 0)
+    return true;
   // A thread the provider never answered (every run stopped before a native
   // session existed) has nothing native to carry: it can start on another provider.
   if (
