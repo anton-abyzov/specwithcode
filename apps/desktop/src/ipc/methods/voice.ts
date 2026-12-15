@@ -47,6 +47,7 @@ import {
 } from "../../voice/vocabulary.ts";
 import { VoiceHelper, VoiceHelperError } from "../../voice/VoiceHelper.ts";
 import { allowMediaPermission, MICROPHONE_SETTINGS_URL } from "../../voice/voicePermission.ts";
+import { ProjectCall, projectCallFrame, projectCallIdentity } from "../../window/ProjectCall.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
   VOICE_GET_STATUS_CHANNEL,
@@ -58,6 +59,8 @@ import {
   VOICE_REQUEST_ACCESS_CHANNEL,
   VOICE_RECORD_REPLY_CHANNEL,
   VOICE_SET_CALL_ACTIVE_CHANNEL,
+  PROJECT_CALL_UPDATE_CHANNEL,
+  PROJECT_CALL_STOP_CHANNEL,
   VOICE_SYNTHESIZE_CHANNEL,
   VOICE_TRANSCRIBE_CHANNEL,
   VOICE_VOCABULARY_READ_CHANNEL,
@@ -344,7 +347,9 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
     };
   };
 
+  const projectCalls = new ProjectCall();
   const endCall = (senderId: number) => {
+    projectCalls.end(senderId);
     activeCalls.delete(senderId);
     speechRequests.get(senderId)?.abort();
     speechRequests.delete(senderId);
@@ -402,11 +407,25 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
 
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
-      channel: VOICE_SET_CALL_ACTIVE_CHANNEL,
-      payload: Schema.Struct({ active: Schema.Boolean }),
+      channel: PROJECT_CALL_UPDATE_CHANNEL,
+      payload: projectCallFrame,
       result: Schema.Void,
-      handler: ({ active }, event) =>
+      handler: (frame, event) =>
         Effect.sync(() => {
+          if (event) projectCalls.update(event.sender.id, frame);
+        }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: VOICE_SET_CALL_ACTIVE_CHANNEL,
+      payload: Schema.Struct({
+        active: Schema.Boolean,
+        projectCall: Schema.optionalKey(projectCallIdentity),
+      }),
+      result: Schema.Void,
+      handler: ({ active, projectCall }, event) =>
+        Effect.promise(async () => {
           if (event === undefined) return;
           const senderId = event.sender.id;
           if (!active) {
@@ -424,6 +443,17 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
             contents.once("destroyed", () => {
               watched.delete(senderId);
               endCall(senderId);
+            });
+          }
+          if (projectCalls.active || (projectCall && activeCalls.size > 0))
+            throw new Error("End the current voice session first.");
+          if (projectCall) {
+            if (!isMac) throw new Error("The floating call requires macOS.");
+            const sender = Electron.webContents.fromId(senderId);
+            if (!sender || sender.isDestroyed()) throw new Error("The calling window closed.");
+            await projectCalls.begin(environment, senderId, projectCall, () => {
+              endCall(senderId);
+              if (!sender.isDestroyed()) sender.send(PROJECT_CALL_STOP_CHANNEL, projectCall.id);
             });
           }
           activeCalls.add(senderId);

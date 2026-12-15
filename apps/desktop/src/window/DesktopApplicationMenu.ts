@@ -162,6 +162,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     };
+    const askProjectClick = feedbackClick("ask-project-persi");
     const liveControlClick = () => {
       void openLiveControl(
         environment,
@@ -179,6 +180,7 @@ export const make = Effect.gen(function* () {
             }),
           ),
         connectedSelection?.ask,
+        askProjectClick,
       );
     };
     const settingsClick = () => {
@@ -262,6 +264,7 @@ export const make = Effect.gen(function* () {
                 { type: "separator" as const },
               ]),
           { label: "Quick Ask", click: quickAskClick },
+          { label: "Ask Persi in Project…", click: askProjectClick },
           ...(environment.platform === "darwin"
             ? [
                 {

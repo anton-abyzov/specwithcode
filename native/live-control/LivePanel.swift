@@ -155,6 +155,7 @@ final class LiveControls: NSView {
   let allow = LocalButton()
   let stop = NSButton()
   let compact = NSButton()
+  let askProject = NSButton()
   let copyQuestion = LocalButton()
   let destination = NSPopUpButton()
   private(set) var engine = LiveEngine.manual
@@ -201,11 +202,9 @@ final class LiveControls: NSView {
     caption.font = .systemFont(ofSize: 16, weight: .semibold)
     caption.toolTip = "Persi  ·  File › Live Control…  ⌃⌘L"
     place(caption, 49, 13, 104, 23)
-    let shortcut = NSTextField(labelWithString: "⌃⌘L")
-    shortcut.font = .systemFont(ofSize: 12, weight: .medium)
-    shortcut.textColor = .secondaryLabelColor
-    shortcut.toolTip = caption.toolTip
-    place(shortcut, 155, 16, 72, 20)
+    button(askProject, "Ask Persi", "waveform", "Close Live Control and ask Persi in the current project")
+    askProject.bezelStyle = .rounded
+    place(askProject, 151, 8, 103, 32)
     button(compact, "Compact", "menubar.arrow.up.rectangle", "Return to the floating voice control")
     compact.isBordered = false
     place(compact, 256, 8, 105, 32)
@@ -421,6 +420,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     ui.show.clicked = { [weak self] in self?.bringForward() }
     ui.stop.target = self
     ui.stop.action = #selector(stop)
+    ui.askProject.target = self
+    ui.askProject.action = #selector(openProject)
     ui.compact.target = self
     ui.compact.action = #selector(compact)
     hud.onOpen = { [weak self] in self?.expandHUD() }
@@ -507,6 +508,10 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     session.start(on: selected, now: now)
     listen(repeating: true)
   }
+
+  // End this helper before opening a blank project conversation. No control,
+  // window, transcript or permission crosses from one mode to the other.
+  @objc private func openProject() { _exit(42) }
 
   @objc private func compact() {
     guard active() else { return }
