@@ -1913,6 +1913,19 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [],
   );
 
+  // Streaming rebuilds the preview text, but the arrows only need row indices.
+  const selectMinimapRow = useCallback(
+    (index: number) => {
+      onManualNavigation();
+      void listRef.current?.scrollToIndex({
+        index,
+        animated: true,
+        viewOffset: 24 + contentInsetStart,
+      });
+    },
+    [contentInsetStart, listRef, onManualNavigation],
+  );
+
   if (waitingForPage || (rows.length === 0 && historyControls)) {
     return (
       <EmptyTimelinePage
@@ -2016,14 +2029,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             hitStripWidth={minimapHitStripWidth}
             currentIndex={minimapCurrentIndex}
             stripMap={minimapStripMap}
-            onSelect={(item) => {
-              onManualNavigation();
-              void listRef.current?.scrollToIndex({
-                index: item.rowIndex,
-                animated: true,
-                viewOffset: 24 + contentInsetStart,
-              });
-            }}
+            onSelect={selectMinimapRow}
           />
         </TooltipScrollDismissArea>
       </TimelineActivityProviders>
@@ -2155,7 +2161,7 @@ function TimelineMinimap({
   currentIndex: number | null;
   items: ReadonlyArray<TimelineMinimapItem>;
   stripMap: Map<string, HTMLSpanElement>;
-  onSelect: (item: TimelineMinimapItem) => void;
+  onSelect: (index: number) => void;
 }) {
   const tx = useTx();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -2249,11 +2255,9 @@ function TimelineMinimap({
         >
           <TimelineMinimapNavigationButton
             direction="previous"
-            disabled={previousItem === null}
+            rowIndex={previousItem?.rowIndex}
             interactive={navigationInteractive}
-            onClick={() => {
-              if (previousItem) onSelect(previousItem);
-            }}
+            onSelect={onSelect}
           />
           <button
             aria-label={`Jump to message: ${activeItem?.userText ?? "User message"}`}
@@ -2266,7 +2270,7 @@ function TimelineMinimap({
               const nextIndex = resolveActiveIndexFromPointer(event);
               const selectedItem = nextIndex === null ? null : (items[nextIndex] ?? null);
               if (selectedItem) {
-                onSelect(selectedItem);
+                onSelect(selectedItem.rowIndex);
               }
               event.currentTarget.blur();
             }}
@@ -2287,7 +2291,7 @@ function TimelineMinimap({
               } else if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 if (activeItem) {
-                  onSelect(activeItem);
+                  onSelect(activeItem.rowIndex);
                 }
               }
             }}
@@ -2375,11 +2379,9 @@ function TimelineMinimap({
           </button>
           <TimelineMinimapNavigationButton
             direction="next"
-            disabled={nextItem === null}
+            rowIndex={nextItem?.rowIndex}
             interactive={navigationInteractive}
-            onClick={() => {
-              if (nextItem) onSelect(nextItem);
-            }}
+            onSelect={onSelect}
           />
         </div>
       </div>
@@ -2387,16 +2389,16 @@ function TimelineMinimap({
   );
 }
 
-function TimelineMinimapNavigationButton({
+const TimelineMinimapNavigationButton = memo(function TimelineMinimapNavigationButton({
   direction,
-  disabled,
+  rowIndex,
   interactive,
-  onClick,
+  onSelect,
 }: {
   direction: "previous" | "next";
-  disabled: boolean;
+  rowIndex: number | undefined;
   interactive: boolean;
-  onClick: () => void;
+  onSelect: (index: number) => void;
 }) {
   const previous = direction === "previous";
   const label = previous ? "Previous turn" : "Next turn";
@@ -2417,8 +2419,10 @@ function TimelineMinimapNavigationButton({
       >
         <Button
           aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
+          disabled={rowIndex === undefined}
+          onClick={() => {
+            if (rowIndex !== undefined) onSelect(rowIndex);
+          }}
           size="icon-micro"
           type="button"
           variant="ghost-muted"
@@ -2429,7 +2433,7 @@ function TimelineMinimapNavigationButton({
       <TooltipPopup side={previous ? "top" : "bottom"}>{label}</TooltipPopup>
     </Tooltip>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // TimelineRowContent — the actual row component
