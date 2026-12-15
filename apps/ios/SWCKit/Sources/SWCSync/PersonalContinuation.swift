@@ -244,7 +244,7 @@ public struct PersonalConversationDraft: Equatable, Sendable {
 /// Formatting can expose a path, while a link can hide one behind a label.
 /// Only inspect the text. Do not open a URL or read a file during confirmation.
 private enum PersonalDraftReferences {
-  private static let localPath = #"(?i)(?:^|[\s(\[{"'`<>=:«“‘*_~|@])(?:[a-z]:[\\/]|\\\\|(?:~|\.{1,2})[\\/]|/(?!/)[^\s`/<>]*(?:/|\.[\w-])|[\p{L}\p{M}\p{N}._%+-]+[\\/][^\s(\["'`<>=:«“‘*|@]*\.[a-z])"#
+  private static let localPath = #"(?i)(?:^|[\s(\[{"'`<>=:«“‘*_~|@])(?:[a-z]:[\\/]|\\\\|(?:~|\.{1,2})[\\/]|[\\/](?![\\/])[^\s`/\\<>]*(?:[\\/]|\.[\w-])|[\p{L}\p{M}\p{N}._%+-]+[\\/][^\s(\["'`<>=:«“‘*|@]*\.[a-z])"#
   private static let localScheme = #"(?i)\b(?:file|filesystem|blob|sandbox|attachments?|assets?|media-file|(?:studio|swc|persi|specwithcode|local|app)(?:-[\w-]+)?):(?=\S)"#
   private static let loopback = #"(?i)(?:^|[\s(<"'`])(?:https?:)?//(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\])(?=[:/?#\s)]|$)"#
   private static let remote = #"(?i)(?:https?://|(?<![:/])//[\w-]+\.[\w-]+|(?:^|\s)(?:[\w-]+\.)+(?:com|org|net|io|dev|ai|app|co|sh|so|gg|me|xyz|tech|cloud|site|page|run|ly)/)[^\s<>"'`()]*"#
@@ -270,6 +270,20 @@ private enum PersonalDraftReferences {
     }
   }
 
+  private static func codeHasPath(_ text: String) -> Bool {
+    if text.range(of: fileNameInCode, options: .regularExpression) != nil { return true }
+    // The desktop file resolver reads a leading backslash as a root and
+    // strips search and fragment suffixes before considering the file name.
+    let candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard candidate.range(of: remote, options: [.anchored, .regularExpression]) == nil else { return false }
+    let path = candidate.prefix { $0 != "#" && $0 != "?" }
+      .replacingOccurrences(of: "\\", with: "/")
+    guard path.contains("/"), let name = path.split(separator: "/").last else { return false }
+    if path.hasSuffix("/") || (path.hasPrefix("/") && path.dropFirst().contains("/")) { return true }
+    return String(name).range(of: fileNameInCode, options: .regularExpression) != nil ||
+      name.range(of: #"(?:\.[\w-]+|:\d+(?::\d+)?)$"#, options: .regularExpression) != nil
+  }
+
   private static func markdownHasLocalTarget(_ text: String) -> Bool {
     guard text.range(of: unsafeTarget, options: .regularExpression) == nil,
           let parsed = try? AttributedString(markdown: text) else { return true }
@@ -282,7 +296,7 @@ private enum PersonalDraftReferences {
           if case .codeBlock = component.kind { return true }
           return false
         } == true
-      if code, String(parsed[run.range].characters).range(of: fileNameInCode, options: .regularExpression) != nil {
+      if code, codeHasPath(String(parsed[run.range].characters)) {
         return true
       }
     }
@@ -292,10 +306,10 @@ private enum PersonalDraftReferences {
   private static func decoded(_ text: String) -> String {
     // Decode ASCII syntax independently, even next to a stray percent sign.
     // CommonMark handles named entities in ordinary prose, but not in code.
-    // Keep encoded spaces and slashes inside remote URL paths out of the
+    // Keep encoded spaces in remote paths, queries and fragments out of the
     // next pass. Leave the authority intact so encoded loopback hosts fail.
     let protected = text.replacingOccurrences(
-      of: #"(?i)((?:https?:)?//[\w.%:\[\]-]+/)[^\s<>"'`()]*"#, with: "$1", options: .regularExpression)
+      of: #"(?i)((?:https?:)?//[\w.%:\[\]-]+[/?#])[^\s<>"'`()]*"#, with: "$1", options: .regularExpression)
     let syntax = protected.replacing(#/%([0-7][0-9a-fA-F])/#) { match in
       String(Unicode.Scalar(UInt8(match.1, radix: 16)!))
     }.replacing(#/&#(x[\da-fA-F]{1,6}|\d{1,7});/#.ignoresCase()) { match in
