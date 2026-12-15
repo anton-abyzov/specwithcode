@@ -195,7 +195,9 @@ public final class ScribeVoiceListener: VoiceListening {
       throw error
     }
     let audio = recorder.take()
-    guard turn == id, ScribeChoice.sends(enabled: capture(), available: ready(), appleText: apple, audioBytes: audio.count) else { return apple }
+    // Cancelled as Apple answered: nothing goes to Persi.
+    guard turn == id else { return "" }
+    guard ScribeChoice.sends(enabled: capture(), available: ready(), appleText: apple, audioBytes: audio.count) else { return apple }
     // The language alone: a full identifier can carry `@` keywords.
     let request = VoiceTranscribeRequest(pcm: audio, language: locale.language.languageCode?.identifier)
     let send = self.send

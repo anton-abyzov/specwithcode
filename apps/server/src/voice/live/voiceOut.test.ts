@@ -128,6 +128,17 @@ test("ElevenLabs too slow to start: that answer falls back, the next is ElevenLa
   NodeAssert.deepEqual(plays(voice.tick(6_000)), []);
 });
 
+test("a late failure of a stopped answer leaves the next answer in its voice", () => {
+  const voice = makeVoiceOut();
+  voice.gptAudio("a", 0, false);
+  voice.gptText("A. ", 0, false);
+  const stopped = voice.epoch();
+  voice.personSpoke();
+  voice.gptAudio("b", 1_000, false);
+  voice.gptText("B. ", 1_000, false);
+  NodeAssert.deepEqual(voice.elFailed("unreachable", false, stopped), []);
+});
+
 test("a failure that is not the key or the quota falls back for those answers only", () => {
   const voice = makeVoiceOut();
   voice.gptAudio("a", 0, false);

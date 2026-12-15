@@ -83,7 +83,7 @@ export interface VoiceOut {
   readonly elHeard: (answer: number) => Array<VoiceOutAction>;
   readonly elDrained: (answer: number, pushes: number, epoch: number) => Array<VoiceOutAction>;
   /** `fatal`: the key is refused or the quota spent, for the rest of the session. */
-  readonly elFailed: (reason: string, fatal: boolean) => Array<VoiceOutAction>;
+  readonly elFailed: (reason: string, fatal: boolean, epoch?: number) => Array<VoiceOutAction>;
   readonly tick: (at: number) => Array<VoiceOutAction>;
 }
 
@@ -252,7 +252,12 @@ export const makeVoiceOut = (): VoiceOut => {
       if (answer !== undefined && answer.pushes === pushes) answer.busy = false;
       return pump([]);
     },
-    elFailed: (reason, fatal) => (fatal ? disable(reason) : fallBack(reason, false)),
+    elFailed: (reason, fatal, from) => {
+      if (fatal) return disable(reason);
+      // A failure of an answer that was already stopped leaves the next one alone.
+      if (from !== undefined && from !== epoch) return [];
+      return fallBack(reason, false);
+    },
     tick: (at) => {
       if (disabled) return [];
       let earlierBusy = false;

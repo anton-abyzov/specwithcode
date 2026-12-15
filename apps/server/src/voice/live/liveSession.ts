@@ -769,7 +769,10 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
           send((next) => next.elDrained(answer, pushes, from));
         },
         idle: () => undefined,
-        failed: (reason, fatal) => send((next) => next.elFailed(reason, fatal)),
+        failed: (reason, fatal) => {
+          const from = voice.epoch();
+          send((next) => next.elFailed(reason, fatal, from));
+        },
       });
       relay.voiceOut = { speaker, voice, lock: yield* Semaphore.make(1) };
       yield* Scope.addFinalizer(
