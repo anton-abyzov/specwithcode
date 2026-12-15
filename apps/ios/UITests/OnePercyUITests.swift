@@ -16,7 +16,7 @@ final class OnePercyUITests: SWCUITestCase {
     waitFor(percy, "The drawer should list the linked Persi")
     waitFor(own, "The drawer should list the assistant that did not join")
     XCTAssertFalse(app.buttons["drawer.percy.env-laptop"].exists, "Laptop's seat should not be a row of its own")
-    XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "drawer.percy.")).count, 2)
+    XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "drawer.percy.env-")).count, 2)
     // The linked row names no machine; the other says where it is and that it did not join.
     XCTAssertFalse(percy.label.contains("Studio") || percy.label.contains("Laptop"), "The linked row should name no machine: \(percy.label)")
     XCTAssertTrue(own.label.contains("Persi on Desktop"), "Unexpected label: \(own.label)")
