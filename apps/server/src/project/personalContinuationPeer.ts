@@ -11,6 +11,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import {
   FLEET_INVITATION_SUBJECT,
   MCP_CLIENT_SUBJECT,
@@ -36,6 +37,29 @@ export interface PeerApproval {
 }
 
 const denied = () => refused(GRANT_REQUIRED, "approval_required");
+
+// Fixed positions preserve field boundaries. Only an absent string becomes
+// null, so neither an empty value nor a literal "null" can stand in for it.
+const optionalText = Schema.NullOr(Schema.String);
+const encodeManagement = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String, Schema.Number]),
+  ),
+);
+const encodeWorker = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Tuple([
+      Schema.String,
+      Schema.String,
+      Schema.Number,
+      Schema.String,
+      optionalText,
+      optionalText,
+      optionalText,
+      optionalText,
+    ]),
+  ),
+);
 
 /** Read only the kept policy. Never resolve a new grant or renew a credential. */
 export const continuationOwnership = (
@@ -74,13 +98,13 @@ export const continuationOwnership = (
     const expires = Math.min(managerEnds, grantEnds);
     yield* remainingApproval(expires);
     return {
-      stamp: JSON.stringify([
+      stamp: yield* encodeManagement([
         peer,
         policy.createdAt,
         policy.updatedAt,
         manager.sessionId,
         manager.issuedAt.epochMilliseconds,
-      ]),
+      ]).pipe(Effect.mapError(denied)),
       expires,
     } satisfies PeerApproval;
   });
@@ -135,16 +159,16 @@ export const continuationWorker = (auth: PairedAuth, caller: ReceiverCaller) =>
     const expires = Math.min(client.credentialExpiresAt, session.expiresAt.epochMilliseconds);
     yield* remainingApproval(expires);
     return {
-      stamp: JSON.stringify([
+      stamp: yield* encodeWorker([
         peer,
         client.sessionId,
         session.issuedAt.epochMilliseconds,
         client.access,
-        facts.proofKeyThumbprint,
-        facts.boundDevice?.key,
-        facts.boundDevice?.approval,
-        caller.continuationTeamRulesFingerprint,
-      ]),
+        facts.proofKeyThumbprint ?? null,
+        facts.boundDevice?.key ?? null,
+        facts.boundDevice?.approval ?? null,
+        caller.continuationTeamRulesFingerprint ?? null,
+      ]).pipe(Effect.mapError(denied)),
       expires,
     } satisfies PeerApproval;
   });

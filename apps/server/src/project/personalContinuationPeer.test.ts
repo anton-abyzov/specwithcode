@@ -103,6 +103,14 @@ it.effect(
       const { auth, manager, worker, client, caller, issueWorker, ownership, authenticate } =
         yield* fixture;
       expect(client.device).toEqual({});
+      const stamps = yield* Effect.forEach(
+        [undefined, "", "null", "a|b"],
+        (continuationTeamRulesFingerprint) =>
+          continuationWorker(auth, { ...caller, continuationTeamRulesFingerprint }).pipe(
+            Effect.map((approval) => approval.stamp),
+          ),
+      );
+      expect(new Set(stamps).size).toBe(4);
       const workerCheck = continuationWorker(auth, caller);
       const original = yield* workerCheck;
       const standing = yield* ownership;
