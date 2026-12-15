@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   MessageId,
+  ORCHESTRATION_V2_PROVIDER_OPEN_FAILED_FAILURE_CODE,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -22,6 +23,10 @@ import * as Layer from "effect/Layer";
 import * as ContextHandoff from "../orchestration-v2/ContextHandoffService.ts";
 import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
 import { personalContinuationEvents } from "../orchestration-v2/personalContinuationHistory.ts";
+import { openQuestionReminder } from "../orchestration-v2/blockingRuntimeRequest.ts";
+import { makeProviderFailure } from "../orchestration-v2/ProviderFailure.ts";
+import { providerRetryCommand } from "../orchestration-v2/unopenableFallback.ts";
+import { provider } from "../studio/fixtures.ts";
 import { readSnapshot } from "./personalContinuationSnapshot.ts";
 import {
   personalConversationMessages,
@@ -449,7 +454,9 @@ it("recognizes only runless messages imported into this continuation", () => {
 
 // Each automatic dispatch has a real server-authored start item on a fresh
 // root. Only the final provider emits an answer. The first request was mobile.
-function switched(...ids: string[]): ConversationRecords {
+function switched(
+  ...ids: Array<string | NonNullable<ReturnType<typeof providerRetryCommand>>>
+): ConversationRecords {
   const { user, sent, root, run, thread, answer, assistant, response } = conversation();
   const runs: OrchestrationV2Run[] = [{ ...run, status: "failed" }];
   const messages: OrchestrationV2ConversationMessage[] = [user];
@@ -457,15 +464,22 @@ function switched(...ids: string[]): ConversationRecords {
   const turnItems: OrchestrationV2TurnItem[] = [sent];
   for (const [index, id] of ids.entries()) {
     const moved = RunId.make("fallback:" + index);
-    const start = MessageId.make(id);
+    const start = typeof id === "string" ? MessageId.make(id) : id.messageId;
     const node = NodeId.make("root:" + index);
     const session = ProviderThreadId.make("fallback-provider:" + index);
     const status = index === ids.length - 1 ? "completed" : "failed";
     const owner = {
       runId: moved,
       nodeId: node,
-      creationSource: "server" as const,
-      text: "Continue where you left off.",
+      ...(typeof id === "string"
+        ? { creationSource: "server" as const, text: "Continue where you left off." }
+        : {
+            creationSource: id.creationSource,
+            createdBy: id.createdBy,
+            text: id.text,
+            attachments: id.attachments,
+            threadId: id.threadId,
+          }),
     };
     runs.push({
       ...run,
@@ -565,4 +579,118 @@ it("rejects unverified fallback ancestry and never crosses through a worker or a
     item.type === "user_message" ? { ...item, creationSource: "server" as const } : item,
   );
   expect(outputs({ ...direct, messages: automated, turnItems: automatedItems })).toEqual([]);
+});
+
+// The provider recovers after the failed run. Use the real command builder
+// with a synthetic ready reading so its ID, author and text match dispatch.
+function retryFor(failed: OrchestrationV2Run) {
+  const failedAtMs = DateTime.toEpochMillis(now);
+  const readyAt = failedAtMs + 1000;
+  const { providerInstanceId, modelSelection } = failed;
+  const command = providerRetryCommand(
+    {
+      id: threadId,
+      providerInstanceId,
+      modelSelection,
+      status: "failed",
+      lastErrorClass: "provider_error",
+      latestRunId: failed.id,
+      activeRunId: null,
+      pendingRuntimeRequest: null,
+      settledOverride: null,
+    },
+    {
+      runId: failed.id,
+      instanceId: providerInstanceId,
+      selection: modelSelection,
+      failedAtMs,
+      userMessageId: failed.userMessageId,
+      failure: makeProviderFailure({
+        class: "provider_error",
+        code: ORCHESTRATION_V2_PROVIDER_OPEN_FAILED_FAILURE_CODE,
+      }),
+    },
+    [provider(providerInstanceId, "codex", readyAt)],
+    readyAt,
+  );
+  if (!command) throw new Error("Expected a ready provider retry");
+  return command;
+}
+
+it.effect("exports an answer from a provider retry without its generated start message", () =>
+  Effect.gen(function* () {
+    const retry = retryFor(switched().runs[0]!);
+    const result = yield* read(switched(retry));
+    expect(result.snapshot.messages.map((message) => [message.role, message.text])).toEqual([
+      ["user", "When?"],
+      ["assistant", "Saturday"],
+    ]);
+    expect(result.skippedCount).toBe(1);
+    expect(result.snapshot.messages.some((message) => message.text === retry.text)).toBe(false);
+    const reminder = openQuestionReminder([{ question: "Where should we meet?" }]);
+    const reminded = yield* read(switched({ ...retry, text: retry.text + reminder }));
+    expect(reminded.snapshot.messages).toEqual(result.snapshot.messages);
+  }),
+);
+
+it.effect("preserves the verified fallback chain across a retry and a later provider move", () =>
+  Effect.gen(function* () {
+    const step = limit + runId;
+    const retry = retryFor(switched(step, "next").runs[1]!);
+    for (const source of [
+      switched(step, retry),
+      switched(step, retry, limit + "hop-1:" + runId),
+      switched(retryFor(switched().runs[0]!), unavailable + runId),
+    ]) {
+      const result = yield* read(source);
+      expect(result.snapshot.messages.map((message) => message.text)).toEqual([
+        "When?",
+        "Saturday",
+      ]);
+      expect(result.skippedCount).toBe(source.runs.length - 1);
+    }
+  }),
+);
+
+it("a retry must name the last failed owner run, never a worker, unrelated wake or earlier retry", () => {
+  const retry = retryFor(switched().runs[0]!);
+  const direct = switched(retry);
+  const answers = (records: ConversationRecords) =>
+    personalConversationMessages(records).filter((m) => m.role === "assistant");
+  const afterWake = switched("automatic-wake", "new");
+  const invalid = [
+    switched({ ...retry, messageId: MessageId.make(retry.messageId + ":extra") }),
+    switched({ ...retry, messageId: MessageId.make("provider-retry:other:" + runId) }),
+    switched({ ...retry, text: "Another task" }),
+    switched({ ...retry, text: "/compact" }),
+    switched({ ...retry, attachments: [photo] }),
+    switched("automatic-wake", retry),
+    switched("automatic-wake", retryFor(afterWake.runs[1]!)),
+    switched(retry, {
+      ...retry,
+      messageId: MessageId.make("provider-retry:" + threadId + ":fallback:0"),
+    }),
+    { ...direct, turnItems: direct.turnItems.filter((item) => item.ordinal !== 2) },
+    {
+      ...direct,
+      messages: direct.messages.map((m, i) =>
+        i === 0 ? { ...m, senderThreadId: ThreadId.make("worker") } : m,
+      ),
+    },
+    {
+      ...direct,
+      messages: direct.messages.map((m, i) =>
+        i === 1 ? { ...m, senderRunId: RunId.make("worker") } : m,
+      ),
+    },
+  ];
+  for (const source of invalid) expect(answers(source)).toEqual([]);
+  for (const status of ["completed", "interrupted", "rolled_back", "cancelled"] as const) {
+    expect(
+      answers({
+        ...direct,
+        runs: direct.runs.map((run) => (run.id === runId ? { ...run, status } : run)),
+      }),
+    ).toEqual([]);
+  }
 });

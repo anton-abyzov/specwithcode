@@ -9,6 +9,10 @@ import {
 } from "@specweave-studio/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@specweave-studio/shared/orchestrationV2Timeline";
 import { fallbackMove } from "../orchestration-v2/providerOpenFailure.ts";
+import {
+  PROVIDER_FALLBACK_CONTINUE_TEXT,
+  PROVIDER_RETRY_MESSAGE_PREFIX,
+} from "../orchestration-v2/unopenableFallback.ts";
 import type { ProjectionRecords } from "../orchestration-v2/ProjectionStore.ts";
 import { isPersonalContinuationItem } from "../orchestration-v2/personalContinuationHistory.ts";
 import { personTyped } from "./routeGuards.ts";
@@ -87,7 +91,8 @@ type Move = NonNullable<ReturnType<typeof fallbackMove>>;
 function personalReplyRuns(
   runs: ConversationRecords["runs"],
   typed: ReadonlySet<RunId>,
-  moves: ReadonlyMap<RunId, Move>,
+  moves: ReadonlyMap<string, Move>,
+  retries: ReadonlyMap<RunId, string>,
 ) {
   const allowed = new Set(typed);
   let previous: OrchestrationV2Run | undefined;
@@ -95,21 +100,31 @@ function personalReplyRuns(
     if (run.status === "queued" || (run.status === "cancelled" && run.startedAt === null)) continue;
     const move = moves.get(run.id);
     if (
-      move &&
       previous &&
       allowed.has(previous.id) &&
       previous.ordinal < run.ordinal &&
       (previous.status === "failed" || previous.status === "interrupted")
     ) {
-      const prior = moves.get(previous.id);
-      if (
-        (move.hop === 0 && move.runId === previous.id) ||
-        (prior &&
-          prior.runId === move.runId &&
-          prior.fromLimit === move.fromLimit &&
-          move.hop === prior.hop + 1)
-      )
+      // providerRetryCommand retries a failed start once. If that fails,
+      // unopenableStop follows the retried run's original fallback chain.
+      const retried = retries.get(previous.id);
+      if (move) {
+        const prior = moves.get(retried ?? previous.id);
+        if (
+          (move.hop === 0 && (move.runId === previous.id || move.runId === retried)) ||
+          (prior &&
+            prior.runId === move.runId &&
+            prior.fromLimit === move.fromLimit &&
+            move.hop === prior.hop + 1)
+        )
+          allowed.add(run.id);
+      } else if (
+        previous.status === "failed" &&
+        retried === undefined &&
+        retries.get(run.id) === previous.id
+      ) {
         allowed.add(run.id);
+      }
     }
     previous = run;
   }
@@ -129,6 +144,8 @@ export function personalConversationMessages(records: ConversationRecords) {
   const conversationNode = conversationNodeCheck(records);
   const typed = new Set<RunId>();
   const moves = new Map<RunId, Move>();
+  const retries = new Map<RunId, string>();
+  const retryPrefix = PROVIDER_RETRY_MESSAGE_PREFIX + thread.id + ":";
   const selected = new Map<MessageId, OrchestrationV2ConversationMessage>();
 
   for (const item of turnItems) {
@@ -196,7 +213,22 @@ export function personalConversationMessages(records: ConversationRecords) {
             run.restartContinuationOfRunId === undefined
           ) {
             const move = fallbackMove(thread.id, message.id);
-            if (move) moves.set(run.id, move);
+            // The dispatcher can append a reminder about an unanswered
+            // question. A retried /compact has no portable reply.
+            if (move) {
+              moves.set(run.id, move);
+            } else if (
+              message.id.startsWith(retryPrefix) &&
+              message.attachments.length === 0 &&
+              !item.attachments?.length &&
+              item.context === undefined &&
+              message.context === undefined &&
+              item.text === message.text &&
+              (message.text === PROVIDER_FALLBACK_CONTINUE_TEXT ||
+                message.text.startsWith(PROVIDER_FALLBACK_CONTINUE_TEXT + "\n\n"))
+            ) {
+              retries.set(run.id, message.id.slice(retryPrefix.length));
+            }
           }
           // Even a verified fallback prompt is never part of the conversation.
           continue;
@@ -213,7 +245,7 @@ export function personalConversationMessages(records: ConversationRecords) {
     });
   }
 
-  const replies = personalReplyRuns(runs, typed, moves);
+  const replies = personalReplyRuns(runs, typed, moves, retries);
   return Array.from(selected.values()).filter(
     (message) => message.role === "user" || message.runId === null || replies.has(message.runId),
   );
