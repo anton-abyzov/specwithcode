@@ -12,6 +12,8 @@ import Foundation
 /// The voice calls on the machine socket. Ids keep `percy`; people read Persi.
 public enum VoiceMethod {
   public static let synthesize = "voice.synthesize"
+  /// One finished built-in utterance to ElevenLabs Scribe on the computer (1886).
+  public static let transcribe = "voice.transcribe"
   public static let ask = "voice.ask"
   public static let reply = "voice.reply"
   public static let liveStart = "voice.liveStart"
@@ -26,6 +28,30 @@ public enum VoiceMethod {
 /// MP3 bytes decoded directly from the server's base64 reply.
 public struct VoiceSynthesizeResult: Decodable, Sendable {
   public let audio: Data
+}
+
+/// `voice.transcribe` (1886): one utterance, 16 kHz mono 16-bit
+/// little-endian PCM, from 100 ms to 60 s, as standard padded base64.
+public struct VoiceTranscribeRequest: Codable, Hashable, Sendable {
+  public static let minBytes = 3_200
+  public static let maxBytes = 60 * 16_000 * 2
+  public var pcm: Data
+  /// The recognizer's locale; the computer sends only its language.
+  public var language: String?
+  public init(pcm: Data, language: String? = nil) {
+    self.pcm = pcm
+    self.language = language
+  }
+}
+
+/// What Scribe heard, and the language it heard it in.
+public struct VoiceTranscribeResult: Codable, Hashable, Sendable {
+  public var text: String
+  public var language: String?
+  public init(text: String, language: String? = nil) {
+    self.text = text
+    self.language = language
+  }
 }
 
 /// Why GPT-Live cannot run a turn now. Each one falls back to built-in voice.
@@ -243,8 +269,10 @@ public struct VoiceStatus: Codable, Hashable, Sendable {
   public var percy: String
   /// Voices a live session can use, GPT-Live's first (1705); nil from an older computer.
   public var voices: [LiveVoice]?
+  /// The computer can run `voice.transcribe` (1886); nil from an older one.
+  public var transcribeAvailable: Bool?
 
-  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready", voices: [LiveVoice]? = nil) {
+  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready", voices: [LiveVoice]? = nil, transcribeAvailable: Bool? = nil) {
     self.liveKeySaved = liveKeySaved
     self.liveAvailable = liveAvailable
     self.unavailable = unavailable
@@ -254,6 +282,7 @@ public struct VoiceStatus: Codable, Hashable, Sendable {
     self.lockedPhoneVoice = lockedPhoneVoice
     self.percy = percy
     self.voices = voices
+    self.transcribeAvailable = transcribeAvailable
   }
 
   /// A computer without the voice calls.

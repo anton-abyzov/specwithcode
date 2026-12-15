@@ -15,6 +15,7 @@ struct VoiceWireTests {
     "live-start.request", "live-start.result", "live-stream.request", "reply.request", "reply.result",
     "status.result", "uplink.audio", "uplink.close", "uplink.interrupt",
     "live-start.request.voice", "live-start.result.voice", "status.result.voices", "downlink.voice",
+    "status.result.transcribe", "transcribe.request", "transcribe.result", "transcribe.error.unavailable",
   ]
 
   func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
@@ -30,7 +31,7 @@ struct VoiceWireTests {
 
   @Test func everyServerFixtureIsHere() throws {
     for name in Self.names { _ = try Fixture.data("voice.\(name).json") }
-    #expect(Self.names.count == 28)
+    #expect(Self.names.count == 32)
   }
 
   @Test func uplinkDecodesAndEncodesUnchanged() throws {
@@ -90,6 +91,21 @@ struct VoiceWireTests {
     #expect(status.voices?.last?.provider == .elevenLabs)
     #expect(status.voices?.first?.description == "Warm and natural. The default.")
     #expect(try decode(VoiceStatus.self, "status.result").voices == nil)
+  }
+
+  /// Scribe on the computer (1886): one utterance up, its words back, and
+  /// a status flag an older computer leaves out.
+  @Test func transcriptionRoundTrips() throws {
+    let request = try decode(VoiceTranscribeRequest.self, "transcribe.request")
+    #expect(request.pcm.count == VoiceTranscribeRequest.minBytes)
+    #expect(request.language == "en_US")
+    #expect(try roundTrips(VoiceTranscribeRequest.self, "transcribe.request"))
+    #expect(try decode(VoiceTranscribeResult.self, "transcribe.result") == VoiceTranscribeResult(text: "Is the release green?", language: "en"))
+    #expect(try roundTrips(VoiceTranscribeResult.self, "transcribe.result"))
+    #expect(try decode(VoiceStatus.self, "status.result.transcribe").transcribeAvailable == true)
+    #expect(try roundTrips(VoiceStatus.self, "status.result.transcribe"))
+    #expect(try decode(VoiceStatus.self, "status.result").transcribeAvailable == nil)
+    #expect(try roundTrips(VoiceStatus.self, "status.result"))
   }
 
   @Test func anUnknownVoiceProviderStillDecodes() throws {
