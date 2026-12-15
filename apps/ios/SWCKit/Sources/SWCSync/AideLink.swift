@@ -39,6 +39,23 @@ public enum AideLink {
     var rows: [ProjectSummary] = []
     /// What each seat of a listed row shows as its chats.
     var threads: [ProjectRef: [ThreadSummary]] = [:]
+    /// The seat each link talks to, by link id, once its machine is online:
+    /// what automatic keeps to (see `Choice.last`).
+    var talk: [String: ProjectRef] = [:]
+  }
+
+  /// Which seat of each linked Persi the phone talks to, by link id (1885).
+  public struct Choice: Sendable, Hashable {
+    /// The machine the person chose on this phone.
+    public var picks: [String: ProjectRef]
+    /// The seat automatic used last. It keeps the seat while its machine is
+    /// reachable, so Persi never changes machines because another one answers.
+    public var last: [String: ProjectRef]
+
+    public init(picks: [String: ProjectRef] = [:], last: [String: ProjectRef] = [:]) {
+      self.picks = picks
+      self.last = last
+    }
   }
 
   /// The link a seat belongs to, or nil for a seat that is not linked.
@@ -52,7 +69,8 @@ public enum AideLink {
   ///     listed machines by environment id, then the others.
   ///   - machines: Every machine the phone knows, to name a linked seat whose
   ///     machine has not sent its projects.
-  static func rows(_ seats: [Seat], machines: [ShellSummaries.Machine]) -> Output {
+  ///   - choice: The seat chosen on this phone and the one automatic used last.
+  static func rows(_ seats: [Seat], machines: [ShellSummaries.Machine], choice: Choice = Choice()) -> Output {
     let byId = Dictionary(machines.map { ($0.environmentId, $0) }, uniquingKeysWith: { first, _ in first })
     let seated = Set(seats.map(\.ref.environmentId))
     let online = seats.filter(\.online)
@@ -81,7 +99,8 @@ public enum AideLink {
     var units: [(row: ProjectSummary, listed: Bool)] = []
     for id in links {
       let group = linked[id] ?? []
-      let merged = row(for: group, linkId: id, machines: byId, seated: seated)
+      let merged = row(for: group, linkId: id, machines: byId, seated: seated, choice: choice)
+      if merged.row.machineOnline { output.talk[id] = merged.row.ref }
       units.append((merged.row, group.contains(where: \.listed)))
       for seat in group { output.threads[seat.ref] = merged.threads }
     }
@@ -124,23 +143,31 @@ public enum AideLink {
     return nil
   }
 
-  /// Prefer an online seat that accepts sends. Within each tier the routine
-  /// owner leads, then environment order. Keep read-only and offline rows browsable.
-  static func talkSeat(_ seats: [Seat]) -> Seat? {
+  /// The seat the phone talks to. The machine chosen on this phone leads
+  /// while it is reached; then the seat automatic used last, while it is
+  /// reached and accepts sends, so a machine that answers later never takes
+  /// Persi from it. Otherwise a fresh pick: a seat that accepts sends and is
+  /// online or still on its first attempt, the routine owner first, then
+  /// environment order. Counting a connecting seat makes the first pick the
+  /// same whichever machine answers first. Read-only and offline rows stay
+  /// browsable.
+  static func talkSeat(_ seats: [Seat], pick: ProjectRef? = nil, last: ProjectRef? = nil) -> Seat? {
     let ordered = seats.sorted { ($0.ref.environmentId, $0.ref.projectId) < ($1.ref.environmentId, $1.ref.projectId) }
+    if let pick, let seat = ordered.first(where: { $0.ref == pick }), seat.reached { return seat }
+    if let last, let seat = ordered.first(where: { $0.ref == last }), seat.reached, seat.canOperate { return seat }
     let online = ordered.filter(\.online)
-    let writable = online.filter(\.canOperate)
-    let available = writable.isEmpty ? online : writable
+    let ready = ordered.filter { $0.reached && $0.canOperate }
+    let available = ready.isEmpty ? online : ready
     return available.first(where: \.routineOwner) ?? available.first ?? ordered.first(where: \.routineOwner) ?? ordered.first
   }
 
   /// One row for the seats of a link: the link's name, every seat as a member,
   /// the counts summed and the reached seats' chats in one list.
-  private static func row(for group: [Seat], linkId: String, machines: [String: ShellSummaries.Machine], seated: Set<String>) -> (row: ProjectSummary, threads: [ThreadSummary]) {
+  private static func row(for group: [Seat], linkId: String, machines: [String: ShellSummaries.Machine], seated: Set<String>, choice: Choice) -> (row: ProjectSummary, threads: [ThreadSummary]) {
     // An archived seat leads only when every seat is archived.
     let live = group.filter { !$0.summary.archived }
     let seats = live.isEmpty ? group : live
-    let talk = talkSeat(seats) ?? group[0]
+    let talk = talkSeat(seats, pick: choice.picks[linkId], last: choice.last[linkId]) ?? group[0]
     // An unreachable seat's saved chats stay out: its line says they are back with it.
     let reached = seats.filter(\.reached)
     let threads = ShellSummaries.sortThreads(reached.flatMap(\.threads))

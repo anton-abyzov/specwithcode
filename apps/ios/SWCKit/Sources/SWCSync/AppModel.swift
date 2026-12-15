@@ -708,6 +708,9 @@ public protocol AppEngine: AnyObject {
   func continueThread(_ thread: ThreadRef, destination: HandoffDestination) async throws -> ThreadRef
   func incrementProgress(for target: ChatTarget) async throws -> IncrementRead
   func setupAide() async throws -> ProjectRef
+  /// Makes `seat` the machine a linked Persi opens on from this phone; nil
+  /// goes back to automatic. It moves no chat and changes no machine.
+  func chooseAideSeat(_ seat: ProjectRef?, link: String)
 
   func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft?
   func reloadCoordinatorSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft
@@ -748,6 +751,7 @@ public protocol AppEngine: AnyObject {
 }
 
 extension AppEngine {
+  public func chooseAideSeat(_ seat: ProjectRef?, link: String) {}
   public func coordinatorSettings(_ project: ProjectRef) -> ProjectSettingsDraft? { nil }
   public func reloadCoordinatorSettings(_ project: ProjectRef) async throws -> ProjectSettingsDraft {
     try await loadProjectSettings(project)
@@ -839,6 +843,9 @@ public final class AppModel {
   /// Persi's rows, `aide` first: one for the seats machines linked, whose
   /// members are those seats, then one per assistant that is not linked.
   public var aideSeats: [ProjectSummary] = []
+  /// The machine chosen on this phone for each linked Persi, by link id.
+  /// Absent means automatic.
+  public var aideSeatPicks: [String: ProjectRef] = [:]
   /// Whether Persi is shown: true when any machine's settings turn it on.
   /// While false, `aide` is nil and Persi's chats are left out of every list.
   public var aideEnabled = false

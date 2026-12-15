@@ -7,14 +7,17 @@ import Weave
 /// the choice looks the same on every device.
 struct ProjectIconPicker: View {
   let title: String
+  /// The personal assistant: its bell and sparkles draw as the Persi mark.
+  let personal: Bool
   let onPick: (ProjectIcon) -> Void
 
   @Environment(\.dismiss) private var dismiss
   @State private var icon: ProjectIcon
   @State private var color: String
 
-  init(title: String, current: ProjectIcon, onPick: @escaping (ProjectIcon) -> Void) {
+  init(title: String, current: ProjectIcon, personal: Bool = false, onPick: @escaping (ProjectIcon) -> Void) {
     self.title = title
+    self.personal = personal
     self.onPick = onPick
     _icon = State(initialValue: current)
     _color = State(initialValue: Self.color(of: current) ?? ProjectAvatar.tintName(for: title))
@@ -35,7 +38,7 @@ struct ProjectIconPicker: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: WeaveSpacing.s6) {
-        ProjectAvatar(icon: preview.avatarIcon, title: title, size: 72)
+        ProjectAvatar(icon: preview.avatarIcon(personal: personal), title: title, size: 72)
           .frame(maxWidth: .infinity)
           .padding(.top, WeaveSpacing.s2)
           .animation(.spring(duration: 0.3, bounce: 0.2), value: preview)
@@ -130,7 +133,7 @@ struct ProjectIconPicker: View {
     let selected = Self.sameShape(option, icon)
     let shown: ProjectIcon = if case .monogram = option { .monogram(text: ProjectAvatar.identityMonogram(title), color: color) } else { option }
     return Button { icon = option } label: {
-      ProjectAvatar(icon: shown.avatarIcon, title: title, size: 36)
+      ProjectAvatar(icon: shown.avatarIcon(personal: personal), title: title, size: 36)
         .frame(maxWidth: .infinity, minHeight: 52)
         .background(
           RoundedRectangle(cornerRadius: WeaveRadius.md, style: .continuous)

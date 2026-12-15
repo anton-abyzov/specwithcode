@@ -784,7 +784,7 @@ private struct ChatScreen: View {
         hint: "Opens project settings",
         action: { router.sheet = .projectSettings(LinkedProjectState.settingsTarget(ref, in: model)) }
       ) {
-        ProjectAvatar(icon: project?.icon.avatarIcon ?? .none, title: project?.title ?? session.title, size: WeaveSize.titleTile)
+        ProjectAvatar(icon: project?.avatarIcon ?? .none, title: project?.title ?? session.title, size: WeaveSize.titleTile)
       }
     case let .thread(ref):
       let coordinator = router.coordinator(returningFrom: ref, in: model)

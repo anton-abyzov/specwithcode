@@ -211,7 +211,7 @@ struct SidebarView: View {
       let badge = model.sharedProjectBadge(project)
       Section {
         SidebarRow(title: project.title, subtitle: "Coordinator") {
-          ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)
+          ProjectAvatar(icon: project.avatarIcon, title: project.title, size: 24, style: .plain)
         } trailing: {
           HStack(spacing: WeaveSpacing.s2) {
             if let badge { SharedProjectGlyph(badge: badge) }
@@ -355,7 +355,7 @@ struct SidebarView: View {
           } ?? false
           Button { router.select(.chat(.aide(seat.ref))) } label: {
             SidebarRow(title: seat.aideRowTitle, subtitle: seat.aideRowSubtitle) {
-              ProjectAvatar(icon: seat.icon.avatarIcon, title: seat.title, size: 24, style: .plain)
+              ProjectAvatar(icon: seat.avatarIcon, title: seat.title, size: 24, style: .plain)
             } trailing: {
               ProjectStatusGlyphs(project: seat)
             }
@@ -371,7 +371,7 @@ struct SidebarView: View {
       Section {
         Button(action: setUpAide) {
           SidebarRow(title: "Set up Persi", subtitle: "Your personal assistant") {
-            ProjectAvatar(icon: .lucide(name: "concierge-bell", tint: "violet"), title: "Persi", size: 24, style: .plain)
+            ProjectAvatar(icon: .mark(.lavender), title: "Persi", size: 24, style: .plain)
           } trailing: {
             if settingUpAide { ProgressView().controlSize(.small) }
           }
@@ -445,7 +445,7 @@ struct SidebarView: View {
       withAnimation(.snappy) { router.showProject(project.ref, in: model) }
     } label: {
       SidebarRow(title: project.title, subtitle: machines.isEmpty && shared.contains(project.title.lowercased()) ? project.machineLabel : nil, machines: machines) {
-        ProjectAvatar(icon: project.icon.avatarIcon, title: project.title, size: 24, style: .plain)
+        ProjectAvatar(icon: project.avatarIcon, title: project.title, size: 24, style: .plain)
       } trailing: {
         HStack(spacing: WeaveSpacing.s2) {
           if waiting > 0 {

@@ -134,11 +134,6 @@ struct NoticeKindTests {
 
 @Suite("Symbols")
 struct SymbolTests {
-  @Test func aideReadsAsAnAssistantNotNotifications() {
-    #expect(WeaveLucide.systemName(for: "concierge-bell") == WeaveLucide.assistantSystemName)
-    #expect(WeaveLucide.systemName(for: "Concierge-Bell") == WeaveLucide.assistantSystemName)
-    #expect(!WeaveLucide.assistantSystemName.hasPrefix("bell"))
-  }
 
   /// Saved brain and padlock project icons still draw, as a stand-in.
   @MainActor @Test func retiredBrainAndLockIconsDrawStandIns() {
@@ -157,10 +152,8 @@ struct SymbolTests {
   }
 
   #if canImport(AppKit)
-  /// SF Symbols has no concierge bell; the assistant symbol and every other
-  /// mapped name must exist, or the avatar draws nothing.
+  /// Every mapped name must exist, or the avatar draws nothing.
   @Test func everyMappedSymbolExists() {
-    #expect(NSImage(systemSymbolName: WeaveLucide.assistantSystemName, accessibilityDescription: nil) != nil)
     for name in WeaveLucide.knownNames {
       let symbol = WeaveLucide.systemName(for: name)
       #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(name) maps to missing symbol \(symbol)")

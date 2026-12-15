@@ -17,7 +17,8 @@ enum CoordinatorDestination {
       if row.contains(ref) { router.chooseCoordinator(ref, besideThread: beside, in: model) }
     case .automatic:
       router.clearCoordinatorDefault(for: row)
-      router.viewCoordinator(row.ref, besideThread: beside)
+      // A linked Persi's row leads with the seat automatic picks: read it again.
+      router.viewCoordinator(model.project(current)?.ref ?? row.ref, besideThread: beside)
     case let .connection(id):
       router.push(.machine(id))
     case let .linked(ref):
@@ -129,7 +130,7 @@ struct CoordinatorSheet: View {
           if dirty { Text("Save or cancel your edits before switching machines.") }
           else if editable { Text("Changes apply to the next message on this machine.") }
         }
-        if let row = model.project(project), row.kind != .personal {
+        if let row = model.project(project), Self.showsSwitcher(for: row) {
           OrchestratorSwitcher(current: project, project: row) { next in
             destination = next
             dismiss()
@@ -165,6 +166,12 @@ struct CoordinatorSheet: View {
         }
       }
     }
+  }
+
+  /// Every project, and a Persi linked across machines. An assistant that
+  /// is not linked lives on one machine: nothing to switch.
+  static func showsSwitcher(for row: ProjectSummary) -> Bool {
+    row.kind != .personal || row.isLinkedAide
   }
 
   private func load(fresh: Bool) async {

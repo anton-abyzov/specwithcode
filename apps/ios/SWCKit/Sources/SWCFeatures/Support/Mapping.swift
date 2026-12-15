@@ -95,6 +95,20 @@ extension ProjectIcon {
   }
 }
 
+extension ProjectIcon {
+  /// A personal assistant's bell and sparkles draw as the Persi mark, as on
+  /// the web; any other icon it chose, and every project's icon, is its own.
+  func avatarIcon(personal: Bool) -> ProjectAvatar.Icon {
+    if personal, case let .symbol(name, _) = self, let tone = PersiMark.tone(forAssistantIcon: name) { return .mark(tone) }
+    return avatarIcon
+  }
+}
+
+extension ProjectSummary {
+  /// The icon its rows and titles show.
+  var avatarIcon: ProjectAvatar.Icon { icon.avatarIcon(personal: kind == .personal) }
+}
+
 extension ApprovalCard.Decision {
   var engineDecision: ApprovalDecision { ApprovalDecision(rawValue: rawValue) ?? .deny }
 }

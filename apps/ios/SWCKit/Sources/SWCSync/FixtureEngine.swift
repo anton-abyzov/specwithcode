@@ -101,6 +101,8 @@ public final class FixtureEngine: AppEngine {
   private var threadModes: [ThreadRef: RuntimeModeChoice] = [:]
   /// Machines that stay offline when asked to reconnect.
   private var unreachable: Set<String> = []
+  /// The machine chosen for the linked Persi, kept while the engine lives.
+  private var aideChoice = AideLink.Choice()
   /// When the phone last had each offline machine connected.
   private var lastSeen: [String: Date] = [:]
   /// Threads that run on another machine than the one they live on.
@@ -616,6 +618,17 @@ public final class FixtureEngine: AppEngine {
       running.remove(.thread(thread))
     }
     recompute()
+  }
+
+  public func chooseAideSeat(_ seat: ProjectRef?, link: String) {
+    guard scenario.isOnePercy, let model else { return }
+    aideChoice.picks[link] = seat
+    // Only Persi's rows change: the chats each seat lists stay as they are.
+    let output = FixtureOnePercy.output(now: Date(), away: scenario == .onePercyAway, includeAide: aideEnabled, choice: aideChoice)
+    aideChoice.last.merge(output.aideTalk) { _, talk in talk }
+    model.aideSeatPicks = aideChoice.picks
+    model.aide = output.aide
+    model.aideSeats = output.aideSeats
   }
 
   public func setupAide() async throws -> ProjectRef {

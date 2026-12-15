@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+@testable import SWCFeatures
+import SWCSync
+
+/// The machine switcher of a linked Persi (1885), on the `one-percy` sample
+/// data: Studio and Laptop hold linked seats and Studio runs the routines;
+/// Desktop's assistant never joined.
+@MainActor
+@Suite("Persi switcher")
+struct PersiSwitcherTests {
+  let studio = ProjectRef(environmentId: "env-studio", projectId: "percy")
+  let laptop = ProjectRef(environmentId: "env-laptop", projectId: "percy")
+  let desktop = ProjectRef(environmentId: "env-desktop", projectId: "assistant")
+  let link = "percy-link"
+
+  private func model(_ scenario: FixtureScenario = .onePercy) -> AppModel {
+    let engine = FixtureEngine(scenario: scenario)
+    engine.latency = .zero
+    engine.streamDelay = .zero
+    return AppModel(engine: engine)
+  }
+
+  @Test func onlyALinkedPersiAndProjectsOfferTheSwitcher() throws {
+    let model = model()
+    #expect(CoordinatorSheet.showsSwitcher(for: try #require(model.aide)))
+    #expect(!CoordinatorSheet.showsSwitcher(for: try #require(model.project(desktop))))
+    #expect(CoordinatorSheet.showsSwitcher(for: try #require(model.projects.first)))
+    // The row says where new chats start, not "Coordinator".
+    let lead = try #require(model.aide?.members.first)
+    #expect(OrchestratorSwitcher.detail(lead, lead: OrchestratorSwitcher.persiLead) == "New chats start here")
+  }
+
+  @Test func theChosenMachineIsWherePersiOpens() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    #expect(router.landing(in: model) == .aide(studio))
+    #expect(router.defaultCoordinator(for: try #require(model.aide)) == nil)
+
+    CoordinatorDestination.makeDefault(laptop).open(from: studio, beside: false, router: router, model: model)
+    #expect(router.root == .aide(laptop))
+    let row = try #require(model.aide)
+    #expect(row.ref == laptop)
+    #expect(row.machineLabel == "Laptop")
+    #expect(router.defaultCoordinator(for: row) == laptop)
+
+    // From another chat, its row, a new chat and a restored seat all open on Laptop.
+    let project = try #require(model.projects.first)
+    router.open(.project(project.ref))
+    router.open(.aide(row.ref))
+    #expect(router.landing(in: model) == .aide(laptop))
+    router.open(.project(project.ref))
+    router.startNewChat(in: model)
+    #expect(router.root == .aide(laptop))
+    #expect(AppRouter.onTalkSeat(.aide(studio), in: model) == .aide(laptop))
+    // A relaunch lands there too.
+    #expect(AppRouter(model: model).landing(in: model) == .aide(laptop))
+  }
+
+  @Test func automaticClearsTheChoiceAndKeepsTheMachineInUse() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    CoordinatorDestination.makeDefault(laptop).open(from: studio, beside: false, router: router, model: model)
+    CoordinatorDestination.automatic.open(from: laptop, beside: false, router: router, model: model)
+    #expect(model.aideSeatPicks.isEmpty)
+    #expect(router.defaultCoordinator(for: try #require(model.aide)) == nil)
+    // Automatic keeps the seat Persi was using: nothing moves.
+    #expect(model.aide?.ref == laptop)
+    #expect(router.root == .aide(laptop))
+  }
+
+  @Test func viewingAnotherSeatLeavesTheChoiceAlone() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    CoordinatorDestination.view(laptop).open(from: studio, beside: false, router: router, model: model)
+    #expect(router.root == .aide(laptop))
+    #expect(router.landing(in: model) == .aide(laptop))
+    #expect(model.aideSeatPicks.isEmpty)
+    #expect(model.aide?.ref == studio)
+    // Its row and a new chat still go to the seat the phone talks to.
+    router.open(.aide(try #require(model.aide).ref))
+    #expect(router.landing(in: model) == .aide(studio))
+  }
+
+  @Test func anOpenChatStaysOnItsMachineWhenTheChoiceChanges() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    router.open(.aide(studio))
+    // The choice is made elsewhere while the chat on Studio is open.
+    model.engine.chooseAideSeat(laptop, link: link)
+    #expect(model.aide?.ref == laptop)
+    #expect(router.landing(in: model) == .aide(studio))
+    router.settleAideSeat(in: model)
+    #expect(router.root == .aide(studio))
+    // With no root yet (the default landing), settling pins the seat shown.
+    let fresh = AppRouter(model: model)
+    fresh.settleAideSeat(in: model)
+    model.engine.chooseAideSeat(nil, link: link)
+    model.engine.chooseAideSeat(studio, link: link)
+    #expect(fresh.landing(in: model) == .aide(laptop))
+  }
+
+  @Test func aSeatViewedBesideAThreadStaysBesideIt() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    let chat = try #require(model.threads(in: studio).first)
+    router.push(.chat(.thread(chat.ref)))
+    CoordinatorDestination.view(laptop).open(from: studio, beside: true, router: router, model: model)
+    #expect(router.main.path == [.chat(.thread(chat.ref))])
+    #expect(router.openThreadCoordinator(in: model) == .aide(laptop))
+    // Folding the thread away shows the same seat.
+    router.main.path = []
+    #expect(router.landing(in: model) == .aide(laptop))
+  }
+
+  @Test func aChosenMachineThatIsOfflineFallsBackAndComesBack() throws {
+    let model = model(.onePercyAway)
+    let router = AppRouter(model: model)
+    model.engine.chooseAideSeat(laptop, link: link)
+    let row = try #require(model.aide)
+    #expect(row.ref == studio)
+    // The choice is kept and shown while Persi answers from Studio.
+    #expect(router.defaultCoordinator(for: row) == laptop)
+    router.open(.aide(row.ref))
+    #expect(router.landing(in: model) == .aide(studio))
+    // Opening the offline seat itself lands on the one that answers.
+    CoordinatorDestination.view(laptop).open(from: studio, beside: false, router: router, model: model)
+    #expect(router.landing(in: model) == .aide(studio))
+  }
+
+  @Test func aProjectsSwitcherStillOpensProjects() throws {
+    let engine = FixtureEngine(scenario: .fleet)
+    engine.latency = .zero
+    let model = AppModel(engine: engine)
+    let router = AppRouter(model: model)
+    let project = try #require(model.projects.first { $0.members.count > 1 })
+    let other = try #require(project.members.first { $0.ref != project.ref })
+    CoordinatorDestination.makeDefault(other.ref).open(from: project.ref, beside: false, router: router, model: model)
+    #expect(router.root == .project(other.ref))
+    #expect(router.defaultCoordinator(for: project) == other.ref)
+    #expect(model.aideSeatPicks.isEmpty)
+  }
+}

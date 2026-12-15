@@ -1104,8 +1104,9 @@ import SWCWire
     let output = ShellSummaries.build(try fleet(runner: studio, offline: [studio.environmentId]))
     #expect(output.aide?.ref == laptop)
     #expect(output.aide?.machineOnline == true)
-    // A runner still on its first attempt is not online yet either.
-    #expect(ShellSummaries.build(try fleet(runner: studio, settling: [studio.environmentId])).aide?.ref == laptop)
+    // A runner still on its first attempt keeps the seat (1885): handing it
+    // to Laptop for those seconds moved Persi twice on every launch.
+    #expect(ShellSummaries.build(try fleet(runner: studio, settling: [studio.environmentId])).aide?.ref == studio)
   }
 
   @Test func withNoRunnerThePhoneTalksToTheFirstOnlineSeatByEnvironmentId() throws {

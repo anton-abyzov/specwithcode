@@ -234,12 +234,22 @@ final class AppRouter {
   }
 
   func defaultCoordinator(for project: ProjectSummary) -> ProjectRef? {
+    // A linked Persi's choice lives with the seat the phone talks to, so
+    // voice and the Watch follow it too (see `AideLink.talkSeat`).
+    if project.isLinkedAide {
+      guard let ref = project.logicalProjectId.flatMap({ model?.aideSeatPicks[$0] }), project.contains(ref) else { return nil }
+      return ref
+    }
     if let coordinatorPicks { return coordinatorPicks.pick(for: project) }
     guard let ref = samplePicks[CoordinatorPickStore.projectKey(project)], project.contains(ref) else { return nil }
     return ref
   }
 
   func clearCoordinatorDefault(for project: ProjectSummary) {
+    if project.isLinkedAide, let link = project.logicalProjectId {
+      model?.engine.chooseAideSeat(nil, link: link)
+      return
+    }
     coordinatorPicks?.clear(for: project)
     samplePicks[CoordinatorPickStore.projectKey(project)] = nil
   }
@@ -248,14 +258,25 @@ final class AppRouter {
   func chooseCoordinator(_ ref: ProjectRef, besideThread: Bool, in model: AppModel) {
     guard let project = model.project(ref),
           project.members.contains(where: { $0.ref == ref && !$0.isUnreached }) else { return }
-    if let coordinatorPicks { coordinatorPicks.save(ref, for: project) }
+    if project.isLinkedAide, let link = project.logicalProjectId { model.engine.chooseAideSeat(ref, link: link) }
+    else if let coordinatorPicks { coordinatorPicks.save(ref, for: project) }
     else { samplePicks[CoordinatorPickStore.projectKey(project)] = ref }
     viewCoordinator(ref, besideThread: besideThread)
   }
 
+  /// Persi's seats are `.aide` chats, never projects: a project target for
+  /// one is in no list and would fall back to the landing.
   func viewCoordinator(_ ref: ProjectRef, besideThread: Bool) {
-    guard besideThread else { return openExact(.project(ref)) }
+    let aide = model?.isAideSeat(ref) == true
+    guard besideThread else { return openExact(aide ? .aide(ref) : .project(ref)) }
     chosenCoordinator = ref
+    if aide {
+      // Persi behind the thread is the screen shown on folding, as below.
+      if let model, case let .aide(current)? = landing(in: model), model.project(current)?.contains(ref) == true {
+        root = .aide(ref)
+      }
+      return
+    }
     // A project behind the thread is also the screen shown on folding.
     // Change only that root. Never pop or replace the adjacent thread.
     if let model, case let .project(current)? = landing(in: model), model.project(current)?.contains(ref) == true {
@@ -316,6 +337,8 @@ final class AppRouter {
   /// Persi's chat for a row: the seat already at the root when it is one of
   /// the row's and still reachable, else the seat the phone talks to.
   private func aideChat(of row: ProjectSummary) -> ChatTarget {
+    // A seat viewed from the switcher beside a thread stays beside it.
+    if let chosen = chosenCoordinator, row.contains(chosen) { return .aide(row.aideSeat(showing: chosen)) }
     if case let .aide(shown)? = root, row.contains(shown) { return .aide(row.aideSeat(showing: shown)) }
     return .aide(row.ref)
   }

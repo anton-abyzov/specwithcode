@@ -3,6 +3,8 @@ import SwiftUI
 /// Centered placeholder for an empty list or screen.
 public struct EmptyState: View {
   let systemName: String
+  /// Draws the Persi mark in place of the symbol.
+  let mark: PersiMark.Tone?
   let title: String
   let message: String?
   let actionTitle: String?
@@ -10,6 +12,17 @@ public struct EmptyState: View {
 
   public init(systemName: String, title: String, message: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
     self.systemName = systemName
+    self.mark = nil
+    self.title = title
+    self.message = message
+    self.actionTitle = actionTitle
+    self.action = action
+  }
+
+  /// An empty state about Persi, led by its mark.
+  public init(mark: PersiMark.Tone, title: String, message: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+    self.systemName = ""
+    self.mark = mark
     self.title = title
     self.message = message
     self.actionTitle = actionTitle
@@ -18,12 +31,18 @@ public struct EmptyState: View {
 
   public var body: some View {
     VStack(spacing: WeaveSpacing.s4) {
-      Image(systemName: systemName)
-        .font(.system(size: 30, weight: .regular))
-        .foregroundStyle(Color.weave.muted)
-        .frame(width: 72, height: 72)
-        .background(Color.weave.sunken, in: Circle())
-        .accessibilityHidden(true)
+      Group {
+        if let mark {
+          PersiMark(mark).frame(width: 38, height: 38)
+        } else {
+          Image(systemName: systemName)
+            .font(.system(size: 30, weight: .regular))
+            .foregroundStyle(Color.weave.muted)
+        }
+      }
+      .frame(width: 72, height: 72)
+      .background(Color.weave.sunken, in: Circle())
+      .accessibilityHidden(true)
       VStack(spacing: WeaveSpacing.s2) {
         Text(title)
           .weaveFont(.title)
