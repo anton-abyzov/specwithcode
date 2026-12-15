@@ -16528,7 +16528,7 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   failureRecovery={paintOnlyDisplayedTimeline ? undefined : timelineFailureRecovery}
                   citationRequest={paintOnlyDisplayedTimeline ? null : citationRequest}
-                  citationHistoryLoading={threadDetailLoading}
+                  threadDetailLoading={threadDetailLoading}
                   {...(!paintOnlyDisplayedTimeline
                     ? {
                         onCiteAssistantText: citeAssistantText,
@@ -16647,13 +16647,13 @@ export default function ChatView(props: ChatViewProps) {
               </TimelineActionContexts>
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}
-              {showScrollToBottom && (
+              {showScrollToBottom && displayedTimeline.entries.length > 0 && (
                 <JumpToLatestSlot bottom={scrollToEndClearance + 4}>
                   <JumpToLatestButton
                     onPointerDown={(event) => event.preventDefault()}
                     onJump={() => {
                       composerRef.current?.restoreAfterTimelineReachedEnd();
-                      scrollToEnd(true);
+                      scrollToEnd();
                     }}
                   />
                 </JumpToLatestSlot>

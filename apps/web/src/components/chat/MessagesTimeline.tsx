@@ -695,7 +695,7 @@ export interface MessagesTimelineHistoryControls {
 
 interface MessagesTimelineProps {
   citationRequest?: AssistantCitationRequest | null;
-  citationHistoryLoading?: boolean;
+  threadDetailLoading?: boolean;
   onCiteAssistantText?: (
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
@@ -816,7 +816,7 @@ interface MessagesTimelineProps {
 
 export const MessagesTimeline = memo(function MessagesTimeline({
   citationRequest = null,
-  citationHistoryLoading = false,
+  threadDetailLoading = false,
   onCiteAssistantText,
   isWorking,
   runlessWorkActive = false,
@@ -1218,6 +1218,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     () => deriveTimelineMinimapItems(rows, minimapMachineNames),
     [rows, minimapMachineNames],
   );
+  // The shell can already be running while its first page is in flight. Synthetic
+  // working rows must not consume a remembered position before messages arrive.
+  const waitingForPage =
+    threadDetailLoading && timelineEntries.length === 0 && !historyControls?.error;
+  const hasRows = rows.length > 0;
   const restoreRowIndex =
     restoringThreadPosition && rememberedPosition?.atEnd === false
       ? rows.findIndex((row) => row.id === rememberedPosition.rowId)
@@ -1228,7 +1233,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [restoreRowIndex, restoringThreadPosition],
   );
   useLayoutEffect(() => {
-    if (!restoringThreadPosition || rows.length === 0) return;
+    if (!restoringThreadPosition || waitingForPage || !hasRows) return;
     const list = listRef.current;
     if (!list) return;
     if (citationRequest !== null) {
@@ -1265,26 +1270,39 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     viewport?.addEventListener("pointerdown", cancelForNavigation, { passive: true });
     viewport?.ownerDocument.addEventListener("keydown", onScrollKey);
     const position = rememberedPosition;
-    const index = position ? rows.findIndex((row) => row.id === position.rowId) : -1;
-    if (position?.atEnd === false) onManualNavigation();
+    const index = restoreRowIndex;
+    if (index >= 0) onManualNavigation();
     if (cancelPositionRestoreRef) cancelPositionRestoreRef.current = cancelRestoration;
-    const scrolling =
-      position?.atEnd === false
-        ? index >= 0
-          ? list.scrollToIndex({
-              index,
-              animated: false,
-              viewPosition: 0,
-              viewOffset: -position.offsetWithinRow,
-            })
-          : list.scrollToOffset({ offset: position.scrollOffset, animated: false })
-        : list.scrollToEnd({ animated: false });
-    void Promise.resolve(scrolling).then(() => {
-      if (cancelled) return;
+    const restore = async () => {
+      // An offset from a different history window has no meaning in this one.
       if (position?.atEnd !== false || index < 0) {
-        setPositionedThreadKey(listIdentityKey);
+        await list.scrollToEnd({ animated: false });
+        if (cancelled) return;
+        // Narrow panes wrap more text than the initial estimates. Pin the
+        // measured bottom before handing follow back to the normal scroll path.
+        let frames = 0;
+        const settleEnd = () => {
+          if (cancelled) return;
+          if (viewport && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 1) {
+            viewport.scrollTop = viewport.scrollHeight;
+          }
+          if (++frames < 3) {
+            settleFrame = requestAnimationFrame(settleEnd);
+            return;
+          }
+          if (position?.atEnd === false) onIsAtEndChange(true, true);
+          setPositionedThreadKey(listIdentityKey);
+        };
+        settleFrame = requestAnimationFrame(settleEnd);
         return;
       }
+      await list.scrollToIndex({
+        index,
+        animated: false,
+        viewPosition: 0,
+        viewOffset: -position.offsetWithinRow,
+      });
+      if (cancelled) return;
       // Index scrolling starts from estimates. Keep the saved row mounted
       // until its measured position and the DOM agree for two layout frames.
       let stableFrames = 0;
@@ -1294,7 +1312,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         const rowIndex = state.indexByKey(position.rowId);
         const row = rowIndex === undefined ? undefined : state.elementAtIndex(rowIndex);
         const element = list.getScrollableNode();
-        if (!row || !element) return;
+        if (!row || !element) {
+          setPositionedThreadKey(listIdentityKey);
+          return;
+        }
         const offset = Math.max(
           0,
           Math.min(
@@ -1320,8 +1341,22 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         }
       };
       settleFrame = requestAnimationFrame(reconcile);
-    });
+    };
+    // Hidden split panes report zero-sized rows, which otherwise appear to
+    // have settled at the origin. Wait for the first measurable layout.
+    let observer: ResizeObserver | undefined;
+    if (viewport && (!viewport.clientHeight || !viewport.clientWidth)) {
+      observer = new ResizeObserver(() => {
+        if (cancelled || !viewport.clientHeight || !viewport.clientWidth) return;
+        observer?.disconnect();
+        void restore();
+      });
+      observer.observe(viewport);
+    } else {
+      void restore();
+    }
     return () => {
+      observer?.disconnect();
       cancelled = true;
       if (cancelPositionRestoreRef?.current === cancelRestoration) {
         cancelPositionRestoreRef.current = null;
@@ -1339,8 +1374,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     listRef,
     onManualNavigation,
     rememberedPosition,
+    restoreRowIndex,
+    waitingForPage,
+    onIsAtEndChange,
     restoringThreadPosition,
-    rows,
+    hasRows,
   ]);
 
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
@@ -1359,7 +1397,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     rows,
     listRef,
     viewport: timelineViewportElement,
-    historyLoading: citationHistoryLoading,
+    historyLoading: threadDetailLoading,
     loadEarlier,
     onExpandTurn: expandCitedRun,
     onManualNavigation,
@@ -1540,10 +1578,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       const element = listRef.current?.getScrollableNode();
       if (row && element) {
         rememberTimelinePosition(listIdentityKey, {
-          ...position,
+          rowId: position.rowId,
           // DOM geometry includes the header and the virtualizer's layout adjustment.
           offsetWithinRow: element.getBoundingClientRect().top - row.getBoundingClientRect().top,
-          scrollOffset: element.scrollTop,
           atEnd: isAtEnd,
           disclosures: {
             detail: disclosureLevel.detail,
@@ -1876,7 +1913,15 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [],
   );
 
-  if (rows.length === 0 && !isWorking && historyControls === undefined) {
+  if (waitingForPage || (rows.length === 0 && historyControls)) {
+    return (
+      <EmptyTimelinePage
+        key={listIdentityKey}
+        history={waitingForPage ? undefined : historyControls}
+      />
+    );
+  }
+  if (rows.length === 0 && !isWorking) {
     if (hideEmptyPlaceholder) {
       // Occupy the pane with the theme surface so a thread switch cannot
       // punch a hole through to the window chrome (white in light mode).
@@ -1924,7 +1969,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
               getItemType={getItemType}
               renderItem={renderItem}
               estimatedItemSize={90}
-              initialScrollAtEnd={citationRequest === null && rememberedPosition?.atEnd !== false}
+              initialScrollAtEnd={
+                citationRequest === null &&
+                (rememberedPosition?.atEnd !== false ||
+                  (restoringThreadPosition && restoreRowIndex < 0))
+              }
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={readyCitationRequest?.key ?? listIdentityKey}
               {...(alwaysRender ? { alwaysRender } : {})}
@@ -1982,6 +2031,42 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   );
 });
 
+function EmptyTimelinePage({ history }: { history: MessagesTimelineHistoryControls | undefined }) {
+  const tx = useTx();
+  const attempted = useRef(false);
+  useEffect(() => {
+    // A page can contain only filtered activity. Fetch one older page, never
+    // cascade through the entire transcript or retry an error automatically.
+    if (!history || attempted.current) return;
+    attempted.current = true;
+    if (history.hasMoreHistory && !history.loading && history.error === null) {
+      history.onLoadEarlier();
+    }
+  }, [history]);
+  return (
+    <div className="flex h-full min-h-0 flex-col justify-center" data-timeline-loading="true">
+      {!history || history.loading ? (
+        <div
+          role="status"
+          className="chat-content-lane flex flex-col gap-4 px-4 text-muted-foreground text-xs"
+        >
+          <div
+            aria-hidden
+            className="ml-auto h-10 w-2/3 rounded-xl bg-muted motion-safe:animate-pulse"
+          />
+          <div aria-hidden className="h-3 w-4/5 rounded bg-muted motion-safe:animate-pulse" />
+          <div aria-hidden className="h-3 w-1/2 rounded bg-muted motion-safe:animate-pulse" />
+          <span className="text-center">
+            {history ? tx("Loading earlier turns…") : tx("Loading…")}
+          </span>
+        </div>
+      ) : (
+        <TimelineHistoryControl {...history} />
+      )}
+    </div>
+  );
+}
+
 function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
   const tx = useTx();
   if (!props.hasMoreHistory && props.error === null) {
@@ -1995,10 +2080,11 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
             variant="outline"
             size="xs"
             disabled={props.loading}
-            aria-label={tx("Load earlier turns")}
+            aria-busy={props.loading}
             onClick={props.onLoadEarlier}
-            className="w-full"
+            className="self-center"
           >
+            <ChevronUpIcon aria-hidden />
             {props.loading ? tx("Loading earlier turns…") : tx("Load earlier turns")}
           </Button>
         ) : null}

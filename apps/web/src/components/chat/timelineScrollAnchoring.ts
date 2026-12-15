@@ -154,7 +154,6 @@ export function getAnchoredTurnMetrics({
 export interface RememberedTimelinePosition {
   readonly rowId: string;
   readonly offsetWithinRow: number;
-  readonly scrollOffset: number;
   readonly atEnd: boolean;
   readonly disclosures?: {
     /** The timeline detail the toggles were made under; they invert in verbose. */
