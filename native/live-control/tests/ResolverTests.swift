@@ -7,6 +7,11 @@ struct ResolverTests {
   }
 
   @MainActor static func main() async throws {
+    let usage = ["NSMicrophoneUsageDescription": "Mic", "NSSpeechRecognitionUsageDescription": "Speech"]
+    precondition(LiveSpeech.declaresVoice(usage))
+    precondition(!LiveSpeech.declaresVoice(nil))
+    precondition(!LiveSpeech.declaresVoice(["NSMicrophoneUsageDescription": "Mic"]))
+    precondition(!LiveSpeech.declaresVoice(usage.merging(["NSSpeechRecognitionUsageDescription": " "]) { _, x in x }))
     let zoom = target("AF75992CC064", "Zoom In")
     let one = target("0123456789AB", "1")
     let plus = target("84B3AADE26DC", "+")

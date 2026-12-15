@@ -33,12 +33,15 @@ It runs on this Mac without starting an agent or a thread.
    while speaking. For one request, use **Speak** in the larger panel instead.
    Speech needs Microphone and Speech Recognition permissions and a language
    that supports on-device recognition. Typing works without either permission.
+   Development hosts missing either privacy description support typing only.
+   The minute starts with audio capture. A permission prompt can wait up to
+   30 seconds, after which you can start again.
 3. Check the outline. Click the highlighted button yourself or, when offered,
    click **Press** once on this Mac. Speech, a model and the Return key cannot
    approve a press. A press offer expires in 15 seconds. In a voice session
    the microphone pauses for review. After a successful press, or three
    seconds of guidance, it can listen again within the original minute.
-   A direct click outside Persi's controls ends the follow-up.
+   Clicking a highlighted control yourself ends the follow-up immediately.
 4. Click the circular **Stop** button, press **Escape**, or say “Stop” while
    listening. A stop ends pending work. A press already delivered can still
    land, even if the app timed out. Check it before trying again.

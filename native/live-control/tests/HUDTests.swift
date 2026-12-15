@@ -8,22 +8,30 @@ struct HUDTests {
     let changed = LiveWindow(pid: 1, id: 3, app: "Preview", title: "", frame: .zero)
     precondition(!session.permits(nil, now: 0))
     session.start(on: w, now: 1)
-    precondition(session.permits(w, now: 2))
+    precondition(session.permits(w, now: 2) && session.awaitingPermission)
     precondition(!session.permits(changed, now: 3))
-    precondition(session.permits(w, now: 60.999))
-    precondition(!session.permits(w, now: 61))
+    precondition(!session.beganAudio(on: changed, now: 4))
+    precondition(session.beganAudio(on: w, now: 26) && !session.awaitingPermission)
+    precondition(session.beganAudio(on: w, now: 45))
+    precondition(session.permits(w, now: 85.999))
+    precondition(!session.permits(w, now: 86))
+    session.start(on: w, now: 100)
+    precondition(!session.beganAudio(on: w, now: 130))
     session.end()
     precondition(!session.permits(w, now: 3))
-    for stop in ["Stop!", "STOP listening.", "Persi, stop.", "cancel"] {
+    for stop in ["Stop!", "STOP listening.", "Persi, stop."] {
       precondition(LiveVoiceSession.stopPhrase(stop))
     }
-    for text in ["press", "confirm", "stopwatch", "send", "search"] {
+    for text in ["press", "confirm", "stopwatch", "send", "search", "cancel"] {
       precondition(!LiveVoiceSession.stopPhrase(text))
     }
     var cycle = LiveCycle()
     cycle.begin(.listening, now: 1)
     let voice = cycle.revision
+    precondition(cycle.beganAudio(voice, now: 28) && cycle.current(voice, now: 42))
+    precondition(!cycle.current(voice, now: 43))
     cycle.begin(.searching, now: 3)
+    precondition(!cycle.beganAudio(voice, now: 4))
     precondition(!cycle.current(voice, now: 4))
     let answer = cycle.revision
     session.end()

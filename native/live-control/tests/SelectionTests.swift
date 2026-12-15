@@ -37,7 +37,7 @@ struct SelectionTests {
         pipe.ask(question) { c.resume(returning: $0) }
       }
       precondition(result == id)
-      print("One suggestion returned over the inherited descriptor. No action.")
+      print("Verified returned ID \(result!) from \(question.controls.count) offered control. No action.")
       return
     }
 

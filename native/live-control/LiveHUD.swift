@@ -5,10 +5,23 @@ import AppKit
 struct LiveVoiceSession {
   private(set) var pinned: LiveWindow?
   private(set) var deadline: TimeInterval = 0
+  private(set) var awaitingPermission = false
 
   mutating func start(on window: LiveWindow, now: TimeInterval) {
     pinned = window
-    deadline = now + 60
+    awaitingPermission = true
+    deadline = now + 30
+  }
+
+  /// Give first-run system prompts their own bound. Only the first successful
+  /// start of audio can begin the minute. A follow-up cannot extend it.
+  mutating func beganAudio(on window: LiveWindow, now: TimeInterval) -> Bool {
+    guard permits(window, now: now) else { return false }
+    if awaitingPermission {
+      awaitingPermission = false
+      deadline = now + 60
+    }
+    return true
   }
 
   func permits(_ window: LiveWindow?, now: TimeInterval) -> Bool {
@@ -19,7 +32,7 @@ struct LiveVoiceSession {
 
   static func stopPhrase(_ text: String) -> Bool {
     let words = text.lowercased().split { !$0.isLetter }.joined(separator: " ")
-    return ["stop", "stop listening", "stop live control", "persi stop", "cancel"].contains(words)
+    return ["stop", "stop listening", "stop live control", "persi stop"].contains(words)
   }
 }
 

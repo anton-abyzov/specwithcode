@@ -41,6 +41,12 @@ struct LiveCycle {
     revision == token && phase != .idle && now < expires
   }
 
+  mutating func beganAudio(_ token: Int, now: TimeInterval) -> Bool {
+    guard phase == .listening && current(token, now: now) else { return false }
+    expires = now + 15
+    return true
+  }
+
   mutating func copied(now: TimeInterval) -> Bool {
     guard phase == .preview, now < expires else { reset(); return false }
     phase = .reply
@@ -726,6 +732,11 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
     reset(keepSession: repeating)
     guard AXIsProcessTrusted() else { panel.orderFrontRegardless(); needPermission(); return }
+    guard LiveSpeech.hostDeclaresVoice() else {
+      retry("Use a packaged Persi build with microphone and speech permissions, or type your request.",
+            title: "Voice unavailable in this build")
+      return
+    }
     if repeating { panel.orderOut(nil) }
     cycle.begin(.listening, now: now)
     let token = cycle.revision
@@ -739,7 +750,15 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
             let selected = self.selected else { return false }
       return (!repeating || self.session.permits(selected, now: self.now)) && self.access.isFocused(selected)
     }, recording: { [weak self] recording in
-      guard let self, self.cycle.current(token, now: self.now) else { return }
+      guard let self, self.cycle.revision == token else { return }
+      if recording {
+        let start = self.now
+        guard self.cycle.beganAudio(token, now: start),
+              !repeating || self.session.beganAudio(on: selected, now: start) else {
+          self.retry("Click the microphone to begin again.", title: "Request expired")
+          return
+        }
+      }
       self.showHUD(recording ? .hearing : .finishing)
       self.ui.status(recording ? "Listening on this Mac" : "Microphone off",
                      "Say one request. Only a direct click can approve an action.")
@@ -915,7 +934,7 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         ui.status(match.name, "Press once to confirm and resume listening for the rest of this minute.",
                   icon: "scope", color: .systemIndigo, action: ui.press)
       } else {
-        ui.status(match.name, "Guidance only. Listening resumes in three seconds. Escape ends the session.",
+        ui.status(match.name, "Click it yourself to end voice control, or wait three seconds to speak again.",
                   icon: "scope", color: .systemIndigo)
         let token = cycle.revision
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
