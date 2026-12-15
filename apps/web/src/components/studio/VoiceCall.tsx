@@ -457,7 +457,9 @@ export function useVoiceCall(
       setState({
         ...IDLE,
         phase: "error",
-        error: "Could not start the call. Close Live Control or another call and try again.",
+        error: projectCall
+          ? "Could not start the call. Unlock this Mac and close any remote screen session, Live Control or other call."
+          : "Could not start the call. End any other call and try again.",
       });
       return;
     }

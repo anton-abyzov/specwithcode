@@ -102,7 +102,9 @@ async function openOverlay(
   }
   const blocked = unavailable();
   if (blocked) return notify(blocked);
-  if (!liveControlGate.begin()) {
+  if (!liveControlGate.begin(mode.kind)) {
+    if (liveControlGate.displayingCall)
+      return notify("End the project call before opening Live Control.");
     return notify(
       liveControlGate.active
         ? "Live Control is already open."
@@ -111,7 +113,6 @@ async function openOverlay(
   }
 
   let stopped = false;
-  let ownsEscape = false;
   const build = new AbortController();
   let forceExit: ReturnType<typeof setTimeout> | undefined;
   let child: NodeChildProcess.ChildProcess | undefined;
@@ -137,7 +138,6 @@ async function openOverlay(
     Electron.powerMonitor.removeListener("suspend", stop);
     Electron.powerMonitor.removeListener("user-did-resign-active", stop);
     Electron.app.removeListener("before-quit", stop);
-    if (ownsEscape) Electron.globalShortcut.unregister("Escape");
     liveControlGate.end();
     display?.signal.removeEventListener("abort", stop);
     display?.closed();
@@ -157,14 +157,6 @@ async function openOverlay(
       release();
       if (!stopped && reason) notify(reason);
       return;
-    }
-    // Limit the shortcut to this call. Never unregister a shortcut we did not acquire.
-    if (display) {
-      ownsEscape = Electron.globalShortcut.register("Escape", stop);
-      if (!ownsEscape) {
-        release();
-        return;
-      }
     }
     child = NodeChildProcess.spawn(path, display ? ["--project-call"] : [], {
       stdio: display

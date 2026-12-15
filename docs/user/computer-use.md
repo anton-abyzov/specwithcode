@@ -31,7 +31,10 @@ settings. Follow up with “Add a regression test there.” Reopen **Ask Persi**
 on the same device to resume. **New conversation** leaves the old thread
 in the project. The coordinator and your private chats keep their own history.
 
-Choose **Call Persi** on Mac or Linux to hear answers. The computer
+On Mac or Linux, check **Enable calls for this project on this device**,
+then choose **Call Persi**. Calls start off for each project, even if you
+already use dictation. Clear the checkbox after a call to turn them off.
+The computer
 transcribes your speech and speaks replies locally. The project model
 receives your words as a normal message under its configured plan.
 Spoken requests can start work. You have three seconds to cancel before
@@ -39,10 +42,13 @@ each request goes out. Approvals and questions that require your input
 stay in the full thread. Choose **Review request** to respond there.
 
 On Mac, the floating capsule shows the project and call state. Click
-**Stop** or press **Escape** to hang up. Ending the call also requests
+**Stop** anywhere or press **Escape** in the calling Persi window to hang up.
+Escape keeps its normal behavior in other apps. Ending the call also requests
 an interruption of the active voice turn. It cannot undo completed actions.
 Check the full thread if the connection dropped. End the call before
-using Live Control to highlight or press a Mac control.
+using Live Control to highlight or press a Mac control, or starting remote
+screen control. The project agent can still use its authorized computer
+tools during a call.
 
 ## Live Control on Mac
 

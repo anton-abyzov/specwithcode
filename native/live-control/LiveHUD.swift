@@ -316,7 +316,7 @@ final class LiveHUD: NSObject {
     let width: CGFloat = ready ? 244 : 168
     if case .project(let call) = value {
       open.toolTip = "Project call · Approval required in Persi"
-      stop.toolTip = "End project call (Escape)"
+      stop.toolTip = "End project call (Escape in Persi)"
       stop.setAccessibilityLabel(stop.toolTip)
       words.stringValue = call.caption.components(separatedBy: .newlines).joined(separator: " ")
       let width = max(104, min(360, ceil(words.intrinsicContentSize.width) + 38))

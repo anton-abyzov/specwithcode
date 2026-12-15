@@ -19,6 +19,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { PersiGlyph } from "../PersiGlyph";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogDescription } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { useVoiceCall, VoiceCallBar, VoiceConsentDialog } from "./VoiceCall";
 import {
   belongsToProject,
@@ -83,6 +84,11 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   const { environmentId, id: projectId } = project;
   const scope = { projectId, environmentId, coordinator };
   const [stored, remember] = useLocalStorage(projectAgentKey(scope), null, savedThread);
+  const [callsEnabled, setCallsEnabled] = useLocalStorage(
+    projectAgentKey(scope) + ".calls",
+    false,
+    Schema.Boolean,
+  );
   // Pin the selected thread while the dialog is open, even if another window starts a new chat.
   const [id, setId] = useState(stored);
   const status = useEnvironmentQuery(
@@ -255,11 +261,31 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
     signal.throwIfAborted();
     return submit(words, signal);
   };
-  const call = useVoiceCall(voiceAsk, problem, title);
+  const call = useVoiceCall(
+    voiceAsk,
+    callsEnabled ? problem : "Enable project calls first.",
+    title,
+  );
   const end = call.end;
+  const cancelConsent = call.cancelConsent;
   useLayoutEffect(() => {
-    if (blocked && call.active) end();
-  }, [blocked, call.active, end]);
+    if (blocked || !callsEnabled) {
+      cancelConsent();
+      end();
+    }
+  }, [blocked, callsEnabled, cancelConsent, end]);
+  useLayoutEffect(() => {
+    if (!call.active) return;
+    // Only the calling window owns Escape. A global shortcut would swallow it in other apps.
+    const stopOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      end();
+    };
+    window.addEventListener("keydown", stopOnEscape, true);
+    return () => window.removeEventListener("keydown", stopOnEscape, true);
+  }, [call.active, end]);
   const reset = useCallback(() => {
     remember(null);
     setId(null);
@@ -387,6 +413,15 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           </form>
         )}
         {call.available && !call.active && (
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox
+              checked={callsEnabled}
+              onCheckedChange={(checked) => setCallsEnabled(checked === true)}
+            />
+            Enable calls for this project on this device
+          </label>
+        )}
+        {call.available && callsEnabled && !call.active && (
           <div className="flex items-center gap-3">
             <Button
               variant="secondary"
@@ -410,7 +445,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           </Button>
         )}
         <VoiceConsentDialog
-          open={call.consentOpen}
+          open={callsEnabled && !problem && call.consentOpen}
           setupBytes={call.hostStatus?.setupBytes ?? 0}
           onCancel={call.cancelConsent}
           onAllow={call.allow}

@@ -145,7 +145,7 @@ Use `bars` in the first line for independent values. These bars start at zero an
 
 ### Ask Persi to work in a project
 
-Open a project and choose **Ask Persi** beside the voice menu. Type a task or choose **Call Persi** on Mac or Linux. The first message starts a project thread with its own history, separate from the coordinator and your private chats. Use **Open full thread** to review work and approve requests. [How project calls work](docs/user/computer-use.md#ask-persi-in-a-project).
+Open a project and choose **Ask Persi** beside the voice menu. Type a task or enable calls for that project and choose **Call Persi** on Mac or Linux. The first message starts a project thread with its own history, separate from the coordinator and your private chats. Use **Open full thread** to review work and approve requests. [How project calls work](docs/user/computer-use.md#ask-persi-in-a-project).
 
 ### Find a control on your Mac
 

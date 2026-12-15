@@ -84,19 +84,48 @@ describe("Mac project call display", () => {
     child.emit("close", 0);
     expect(closed).toHaveBeenCalledOnce();
     expect(call.active).toBe(false);
-    expect(unregister).toHaveBeenCalledWith("Escape");
+    expect(register).not.toHaveBeenCalled();
+    expect(unregister).not.toHaveBeenCalled();
     expect(liveControlGate.active).toBe(false);
   });
 
-  it("fails closed when the screen locks before a ready acknowledgement", async () => {
-    const { started, child, call } = fixture();
-    power.emit("lock-screen");
-    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
-    child.emit("close", null);
-    await expect(started).rejects.toThrow();
-    expect(call.active).toBe(false);
-    expect(liveControlGate.active).toBe(false);
+  it("shares the display with agent actions but not another overlay or a remote controller", async () => {
+    await liveControlGate.withAgent(async () => {
+      const { started, child, pipe, call } = fixture();
+      pipe.push(Buffer.from([1]));
+      try {
+        await started;
+        expect(liveControlGate.reserveController()).toBeNull();
+        expect(liveControlGate.begin()).toBe(false);
+        await expect(liveControlGate.withAgent(async () => "ok")).resolves.toBe("ok");
+      } finally {
+        call.end(3);
+        child.emit("close", 0);
+      }
+      expect(liveControlGate.begin()).toBe(false);
+    });
+    const release = liveControlGate.reserveController();
+    expect(release).not.toBeNull();
+    try {
+      const { started } = fixture();
+      await expect(started).rejects.toThrow();
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      release?.();
+    }
   });
+  it.each(["lock-screen", "suspend", "user-did-resign-active"])(
+    "stops on %s before a ready acknowledgement",
+    async (event) => {
+      const { started, child, call } = fixture();
+      power.emit(event);
+      expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+      child.emit("close", null);
+      await expect(started).rejects.toThrow();
+      expect(call.active).toBe(false);
+      expect(liveControlGate.active).toBe(false);
+    },
+  );
   it("disposes a call once even without an Electron shutdown event", async () => {
     const { started, pipe, child, call, closed } = fixture();
     pipe.push(Buffer.from([1]));
