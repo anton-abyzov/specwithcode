@@ -119,6 +119,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   latestProviderTurnForAttempt,
+  hasRunlessHistory,
   orchestrationV2RunWorkStartedAt,
   orchestrationV2SteeredStartMessageId,
   ProviderInstanceId,
@@ -1253,14 +1254,39 @@ function visibleDeltaRunOrdinals(
   };
 }
 
+// A successful local command settles its run without opening a provider
+// turn. In a copied topic it cannot consume the first delivery of history.
+// Count maintenance sent to a real provider, and keep legacy import behavior.
+function latestCompletedHistoryRun(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "messages" | "providerTurns"
+  >,
+) {
+  const latest = projection.runs.findLast((run) => run.status === "completed");
+  if (!latest || projection.thread.continuationOrigin !== "personal_continuation") return latest;
+  const maintenance = new Set(
+    projection.messages
+      .filter((message) => message.runId !== null && isNativeMaintenanceCommand(message))
+      .map((message) => message.id),
+  );
+  if (!maintenance.has(latest.userMessageId)) return latest;
+  const delivered = new Set(projection.providerTurns.map((turn) => turn.runAttemptId));
+  return projection.runs.findLast(
+    (run) =>
+      run.status === "completed" &&
+      (!maintenance.has(run.userMessageId) ||
+        (run.activeAttemptId !== null && delivered.has(run.activeAttemptId))),
+  );
+}
+
 export function shouldPrepareLegacyImportHandoff(input: {
   readonly hasCompletedRun: boolean;
   readonly historyOrigin: OrchestrationV2AppThread["historyOrigin"];
+  readonly continuationOrigin?: OrchestrationV2AppThread["continuationOrigin"];
   readonly legacyImportItemCount: number;
 }): boolean {
-  return (
-    input.historyOrigin === "v1_import" && !input.hasCompletedRun && input.legacyImportItemCount > 0
-  );
+  return hasRunlessHistory(input) && !input.hasCompletedRun && input.legacyImportItemCount > 0;
 }
 
 export function appendContextHandoffId(
@@ -2281,7 +2307,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-      const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
+      const latestCompletedRun = latestCompletedHistoryRun(projection);
       const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
       const targetLastCompletedRun = lastDeliveredRunForProviderThread(
         projection,
@@ -2300,7 +2326,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
       const needsFullContext = deliveryProviderThread.nativeThreadRef === null;
       const legacyImportItems =
-        projection.thread.historyOrigin === "v1_import"
+        hasRunlessHistory(projection.thread) &&
+        (latestCompletedRun === undefined || (needsFullContext && coveredRuns.length > 0))
           ? yield* readHandoffItems(threadId, [null])
           : [];
       const handoffStrategy = needsFullContext
@@ -2380,9 +2407,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ),
               );
       const legacyImportRecoveryHandoff =
-        latestCompletedRun === undefined && needsFullContext && legacyImportItems.length > 0
+        latestCompletedRun === undefined &&
+        (needsFullContext || projection.thread.continuationOrigin === "personal_continuation") &&
+        legacyImportItems.length > 0
           ? yield* contextHandoffService
               .prepareLegacyImport({
+                continuationOrigin: projection.thread.continuationOrigin,
                 threadId,
                 targetRunId: queuedRun.id,
                 toProviderThreadId: queuedProviderThread.id,
@@ -7089,15 +7119,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const ordinal = nextRunOrdinal(projection);
       const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
-      const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
+      const latestCompletedRun = latestCompletedHistoryRun(projection);
       const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
-      const legacyImportItems =
-        projection.thread.historyOrigin === "v1_import"
-          ? yield* readHandoffItems(command.threadId, [null])
-          : [];
       const isProviderSwitch =
         activeProviderThread !== undefined &&
         activeProviderThread.providerInstanceId !== modelSelection.instanceId;
+      const legacyImportItems =
+        hasRunlessHistory(projection.thread) &&
+        (latestCompletedRun === undefined || isProviderSwitch)
+          ? yield* readHandoffItems(command.threadId, [null])
+          : [];
       // Account overlays share native history. Selection commands may already
       // have updated the app thread, so classify against the native thread's owner.
       const canResumeAcrossInstances =
@@ -7151,11 +7182,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         const legacyImportHandoff = shouldPrepareLegacyImportHandoff({
           historyOrigin: projection.thread.historyOrigin,
+          continuationOrigin: projection.thread.continuationOrigin,
           hasCompletedRun: latestCompletedRun !== undefined,
           legacyImportItemCount: legacyImportItems.length,
         })
           ? yield* contextHandoffService
               .prepareLegacyImport({
+                continuationOrigin: projection.thread.continuationOrigin,
                 threadId: command.threadId,
                 targetRunId: runId,
                 toProviderThreadId: providerThreadId,
@@ -7635,7 +7668,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...sourceProjection.runs
                 .filter((run) => run.ordinal <= sourceRun.ordinal)
                 .map((run) => run.id),
-              ...(sourceProjection.thread.historyOrigin === "v1_import" ? [null] : []),
+              ...(hasRunlessHistory(sourceProjection.thread) ? [null] : []),
             ]);
       const portableForkHandoff =
         !requiresPortableFork ||
@@ -7778,6 +7811,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         legacyImportItems.length > 0
           ? yield* contextHandoffService
               .prepareLegacyImport({
+                continuationOrigin: projection.thread.continuationOrigin,
                 threadId: command.threadId,
                 targetRunId: runId,
                 toProviderThreadId: ensuredProviderThread.id,

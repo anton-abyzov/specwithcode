@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { threadMachinePresentation } from "./threadMachine";
+import { shouldShowEnvironmentIndicator } from "../BranchToolbar.logic";
+import { contextStripEnvironments, threadMachinePresentation } from "./threadMachine";
 
 const base = {
   name: "linuxbox",
@@ -15,6 +16,34 @@ const base = {
 };
 
 describe("threadMachinePresentation", () => {
+  it("offers only personal continuation to an operator of a private conversation", () => {
+    const personal = { ...base, handoff: "private" } as const;
+    expect(threadMachinePresentation(personal)).toMatchObject({
+      canMove: false,
+      canContinuePersonal: true,
+    });
+    expect(threadMachinePresentation({ ...personal, canOperate: false })).toMatchObject({
+      canMove: false,
+      canContinuePersonal: false,
+    });
+    expect(threadMachinePresentation(base).canContinuePersonal).toBe(false);
+  });
+
+  it("keeps the personal action when a pinned strip would replace it with a locked label", () => {
+    const environments = [{ isPrimary: false }, { isPrimary: true }];
+    const personal = { ...base, handoff: "private" } as const;
+    const indicator = (machine: ReturnType<typeof threadMachinePresentation> | null) => {
+      const options = contextStripEnvironments(machine, environments);
+      return shouldShowEnvironmentIndicator({
+        activeEnvironment: options[0] ?? null,
+        canPickEnvironment: options.length > 1,
+      });
+    };
+    expect(indicator(threadMachinePresentation(personal))).toBe(false);
+    expect(indicator(threadMachinePresentation({ ...personal, canOperate: false }))).toBe(true);
+    expect(indicator(threadMachinePresentation(base))).toBe(true);
+    expect(indicator(null)).toBe(true);
+  });
 
   it("does not offer a handoff the menu greys out or lacks", () => {
     const continued = threadMachinePresentation({ ...base, handoff: "continued" });

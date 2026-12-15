@@ -34,6 +34,23 @@ describe("isMarkdownFileLinkLabel", () => {
   });
 });
 
+describe("inline paths through the client API", () => {
+  it.each([
+    ["\\tmp\\itinerary.png#map", "/tmp/itinerary.png"],
+    ["\\etc\\hosts", "/etc/hosts"],
+    ["\\etc\\hosts?color=blue", "/etc/hosts"],
+    ["\\etc/hosts#L12", "/etc/hosts"],
+    ["~\\photos\\itinerary.png", "~/photos/itinerary.png"],
+    ["/compact", null],
+    ["https://example.org/media/Travel%20photos/file.jpg", null],
+    ["https://example.org/%2e%2e/x.png", null],
+  ])("normalizes %s before applying the link rules", (span, expected) => {
+    const candidate = inlineCodeFilePathCandidate(span);
+    expect(candidate).not.toBeNull();
+    expect(parseMarkdownFileLink(candidate!)?.path ?? null).toBe(expected);
+  });
+});
+
 describe("inlineCodeFilePathCandidate", () => {
   it.each([
     ["src\\main.ts", "src/main.ts"],

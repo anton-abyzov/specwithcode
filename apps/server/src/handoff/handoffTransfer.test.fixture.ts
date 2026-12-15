@@ -764,6 +764,7 @@ export const makeRig = (
         linkedReplica: unused,
         linkedSupersede: unused,
         linkedMembers: unused,
+        personalContinuation: unused,
         personalShare: unused,
         reachable: unused,
         planExport: unused,

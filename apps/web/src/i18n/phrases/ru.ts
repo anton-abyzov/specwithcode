@@ -4009,8 +4009,9 @@ export const ru: PhraseCatalog = {
   "Signed in": "Вход выполнен",
   "Not reported": "Не сообщается",
   "Set up here": "Настроить здесь",
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Persi один и тот же на каждой машине, где вы его включили. Чат остаётся на машине, где он был начат.",
+  "Continue on…": "Продолжить на…",
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.":
+    "На всех устройствах, где вы включили Persi, у вас один и тот же помощник. Выберите «Продолжить на…», чтобы скопировать разговор в новую тему. Исходный разговор останется здесь.",
   "This assistant lives on {name}.": "Этот ассистент находится на {name}.",
   "Open this machine's assistant": "Открыть ассистента этой машины",
   "Optional. Reach this computer from your phone and other machines.":

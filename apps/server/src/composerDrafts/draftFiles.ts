@@ -6,9 +6,9 @@
  * survives the process being killed (kill -9, a crash, an update restart).
  */
 import type { SnapShotSource } from "@specweave-studio/contracts";
-import { createHash, randomUUID } from "node:crypto";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 export interface DraftAttachmentMeta {
   readonly id: string;
@@ -29,6 +29,7 @@ export interface StoredDraft {
 }
 
 export interface PutDraftInput {
+  readonly createOnly?: true;
   readonly key: string;
   readonly prompt: string;
   readonly attachments: ReadonlyArray<DraftAttachmentMeta & { readonly data?: Uint8Array }>;
@@ -61,11 +62,11 @@ export function acquireDraftLease(dir: string, key: string): Promise<() => void>
 export async function hasProtectedDraft(dir: string, key: string): Promise<boolean> {
   let text: string;
   try {
-    text = await fs.readFile(path.join(draftFolder(dir, key), DRAFT_FILE), "utf8");
+    text = await NodeFSP.readFile(NodePath.join(draftFolder(dir, key), DRAFT_FILE), "utf8");
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
       try {
-        return (await fs.readdir(draftFolder(dir, key))).length > 0;
+        return (await NodeFSP.readdir(draftFolder(dir, key))).length > 0;
       } catch (folderCause) {
         if ((folderCause as NodeJS.ErrnoException).code === "ENOENT") return false;
         throw folderCause;
@@ -80,15 +81,15 @@ export async function hasProtectedDraft(dir: string, key: string): Promise<boole
 const ATTACHMENT_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 
 export const draftFolder = (dir: string, key: string) =>
-  path.join(dir, createHash("sha256").update(key).digest("hex").slice(0, 40));
+  NodePath.join(dir, NodeCrypto.createHash("sha256").update(key).digest("hex").slice(0, 40));
 
 const attachmentPath = (folder: string, id: string) => {
   if (!ATTACHMENT_ID.test(id)) throw new Error(`Invalid draft attachment id: ${id}`);
-  return path.join(folder, `${id}.bin`);
+  return NodePath.join(folder, `${id}.bin`);
 };
 
 async function syncDirectory(folder: string): Promise<void> {
-  const handle = await fs.open(folder, "r").catch(() => null);
+  const handle = await NodeFSP.open(folder, "r").catch(() => null);
   if (!handle) return;
   try {
     await handle.sync();
@@ -100,8 +101,8 @@ async function syncDirectory(folder: string): Promise<void> {
 }
 
 async function writeDurably(target: string, data: string | Uint8Array): Promise<void> {
-  const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
-  const handle = await fs.open(temporary, "w", 0o600);
+  const temporary = `${target}.${process.pid}.${NodeCrypto.randomUUID()}.tmp`;
+  const handle = await NodeFSP.open(temporary, "w", 0o600);
   try {
     await handle.writeFile(data);
     await handle.sync();
@@ -109,9 +110,9 @@ async function writeDurably(target: string, data: string | Uint8Array): Promise<
     await handle.close();
   }
   try {
-    await fs.rename(temporary, target);
+    await NodeFSP.rename(temporary, target);
   } catch (error) {
-    await fs.rm(temporary, { force: true });
+    await NodeFSP.rm(temporary, { force: true });
     throw error;
   }
 }
@@ -145,9 +146,10 @@ function parseDraft(text: string): StoredDraft | null {
 }
 
 export async function readDraft(dir: string, key: string): Promise<StoredDraft | null> {
-  const text = await fs
-    .readFile(path.join(draftFolder(dir, key), DRAFT_FILE), "utf8")
-    .catch(() => null);
+  const text = await NodeFSP.readFile(
+    NodePath.join(draftFolder(dir, key), DRAFT_FILE),
+    "utf8",
+  ).catch(() => null);
   const draft = text === null ? null : parseDraft(text);
   return draft?.key === key ? draft : null;
 }
@@ -162,7 +164,7 @@ export async function readDraftWithData(
   const folder = draftFolder(dir, key);
   const data = new Map<string, Uint8Array>();
   for (const attachment of draft.attachments) {
-    const bytes = await fs.readFile(attachmentPath(folder, attachment.id)).catch(() => null);
+    const bytes = await NodeFSP.readFile(attachmentPath(folder, attachment.id)).catch(() => null);
     if (bytes) data.set(attachment.id, bytes);
   }
   return {
@@ -188,8 +190,17 @@ export function putDraft(
 ): Promise<{ readonly revision: number; readonly missingAttachmentIds: ReadonlyArray<string> }> {
   const folder = draftFolder(dir, input.key);
   return exclusive(folder, async () => {
+    // The existence check belongs under the same lease as writes and removals.
+    if (input.createOnly) {
+      if (await hasProtectedDraft(dir, input.key)) {
+        throw new Error("The destination already has a draft.");
+      }
+      if (input.attachments.some((item) => !item.data || item.data.byteLength !== item.sizeBytes)) {
+        throw new Error("A copied draft needs every attachment in full.");
+      }
+    }
     if (draftIsEmpty(input)) {
-      await fs.rm(folder, { recursive: true, force: true });
+      await NodeFSP.rm(folder, { recursive: true, force: true });
       return { revision: 0, missingAttachmentIds: [] };
     }
     return writeDraft(folder, input, now);
@@ -201,8 +212,10 @@ async function writeDraft(
   input: PutDraftInput,
   now: number,
 ): Promise<{ readonly revision: number; readonly missingAttachmentIds: ReadonlyArray<string> }> {
-  await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-  const previousText = await fs.readFile(path.join(folder, DRAFT_FILE), "utf8").catch(() => null);
+  await NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 });
+  const previousText = await NodeFSP.readFile(NodePath.join(folder, DRAFT_FILE), "utf8").catch(
+    () => null,
+  );
   const previous = previousText === null ? null : parseDraft(previousText);
   const missingAttachmentIds: string[] = [];
   const kept: DraftAttachmentMeta[] = [];
@@ -210,7 +223,7 @@ async function writeDraft(
     const target = attachmentPath(folder, attachment.id);
     if (attachment.data) {
       await writeDurably(target, attachment.data);
-    } else if (!(await fs.stat(target).catch(() => null))) {
+    } else if (!(await NodeFSP.stat(target).catch(() => null))) {
       missingAttachmentIds.push(attachment.id);
       continue;
     }
@@ -232,15 +245,15 @@ async function writeDraft(
     revision,
     updatedAt: now,
   };
-  await writeDurably(path.join(folder, DRAFT_FILE), `${JSON.stringify(draft)}\n`);
+  await writeDurably(NodePath.join(folder, DRAFT_FILE), `${JSON.stringify(draft)}\n`);
   await syncDirectory(folder);
   // Attachments removed from the draft are removed from disk only after the
   // draft that no longer names them is safely written.
   const keep = new Set(kept.map((attachment) => `${attachment.id}.bin`));
-  for (const name of await fs.readdir(folder).catch(() => [] as string[])) {
+  for (const name of await NodeFSP.readdir(folder).catch(() => [] as string[])) {
     if (name === DRAFT_FILE || keep.has(name)) continue;
     if (name.endsWith(".bin") || name.endsWith(".tmp")) {
-      await fs.rm(path.join(folder, name), { force: true });
+      await NodeFSP.rm(NodePath.join(folder, name), { force: true });
     }
   }
   return { revision, missingAttachmentIds };
@@ -248,16 +261,56 @@ async function writeDraft(
 
 export function removeDraft(dir: string, key: string): Promise<void> {
   const folder = draftFolder(dir, key);
-  return exclusive(folder, () => fs.rm(folder, { recursive: true, force: true }));
+  return exclusive(folder, () => NodeFSP.rm(folder, { recursive: true, force: true }));
 }
 
 export async function listDrafts(dir: string): Promise<ReadonlyArray<StoredDraft>> {
-  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const names = await NodeFSP.readdir(dir).catch(() => [] as string[]);
   const drafts: StoredDraft[] = [];
   for (const name of names) {
-    const text = await fs.readFile(path.join(dir, name, DRAFT_FILE), "utf8").catch(() => null);
+    const text = await NodeFSP.readFile(NodePath.join(dir, name, DRAFT_FILE), "utf8").catch(
+      () => null,
+    );
     const draft = text === null ? null : parseDraft(text);
-    if (draft && draftFolder(dir, draft.key) === path.join(dir, name)) drafts.push(draft);
+    if (draft && draftFolder(dir, draft.key) === NodePath.join(dir, name)) drafts.push(draft);
   }
   return drafts;
+}
+
+/**
+ * Stage a create-only draft in a private sibling directory. The listing only
+ * exposes the hashed composer folder. Publish under its lease after rechecking
+ * authorization, so readers see the entire draft and its files in one rename.
+ */
+export async function stageDraftCreation(
+  dir: string,
+  input: PutDraftInput & { readonly createOnly: true },
+  now: number,
+) {
+  if (
+    draftIsEmpty(input) ||
+    input.attachments.some((item) => !item.data || item.data.length !== item.sizeBytes)
+  ) {
+    throw new Error("A copied draft needs every attachment in full.");
+  }
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".incoming-"));
+  let published = false;
+  const discard = async () => {
+    if (!published) await NodeFSP.rm(stage, { recursive: true, force: true });
+  };
+  try {
+    await writeDraft(stage, input, now);
+    return {
+      discard,
+      publish: async () => {
+        await NodeFSP.rename(stage, draftFolder(dir, input.key));
+        published = true;
+        await syncDirectory(dir);
+      },
+    };
+  } catch (error) {
+    await discard();
+    throw error;
+  }
 }

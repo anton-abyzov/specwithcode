@@ -2,6 +2,7 @@ import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAss
 import { THREAD_LIFECYCLE_LABELS } from "@specweave-studio/shared/threadLifecycleLabels";
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
+import { requestPersonalContinuation } from "../components/chat/PersonalContinuationDialog";
 import { requestThreadMove } from "../components/ThreadMoveDialog";
 import { requestChatSettings } from "../studio/chatSettingsRequest";
 import {
@@ -435,6 +436,9 @@ export function useThreadActionMenu(input: {
               failureToast("Couldn't change Keep ready to move", new Error(result.error));
             return;
           }
+          case "continue-personal":
+            requestPersonalContinuation(threadRef);
+            return;
           case "hand-off":
             requestHandOffThread(threadRef);
             return;

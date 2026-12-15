@@ -36,6 +36,7 @@ export type ThreadActionMenuId =
   | "handoff-mode:on"
   | "handoff-mode:off"
   | "handoff-mode"
+  | "continue-personal"
   | "hand-off"
   | "switch-model"
   | "adversarial-review"
@@ -164,8 +165,7 @@ export interface ThreadActionMenuState {
    */
   readonly isChat?: boolean;
   /**
-   * True for a topic of the personal assistant: labels say topic, and a topic never
-   * moves to a project or another machine.
+   * Personal conversations have their own continuation flow, separate from project moves.
    */
   readonly isPersonal?: boolean;
   readonly isSettled: boolean;
@@ -417,6 +417,16 @@ export function buildThreadActionMenuItems(
             icon: "folder-input",
             separatorBefore: true,
             disabled: state.moveToProjectBlockedReason !== null,
+          },
+        ]
+      : []),
+    ...(state.isPersonal
+      ? [
+          {
+            id: "continue-personal" as const,
+            label: "Continue on…",
+            icon: "laptop",
+            separatorBefore: true,
           },
         ]
       : []),

@@ -1,5 +1,11 @@
+import type { Nodes } from "mdast";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { describe, expect, it } from "vite-plus/test";
 
+import { CHAT_REMARK_GFM } from "./markdown-gfm";
+import { remarkNormalizeListItemIndentation } from "./markdown-list-indentation";
+import { remarkPreserveWindowsPathText } from "./markdown-windows-paths";
 import { prosePathMatches, remarkProseFilePaths } from "./proseFilePaths";
 
 const paths = (text: string) => prosePathMatches(text).map((match) => match.path);
@@ -50,6 +56,33 @@ describe("prosePathMatches", () => {
 });
 
 describe("remarkProseFilePaths", () => {
+  it.each([
+    {
+      source: "~~/tmp/itinerary.png~~[link](https://persi.dev)/tmp/after.png",
+      expected: ["/tmp/itinerary.png", "/tmp/after.png"],
+    },
+    { source: "~~C:\\+photos\\@today.png~~", expected: ["C:\\+photos\\@today.png"] },
+    { source: "-       ~~/tmp/booking.png~~", expected: ["/tmp/booking.png"] },
+  ])("turns the rendered text nodes of $source into file chips", ({ source, expected }) => {
+    const parser = unified()
+      .use(remarkParse)
+      .use([
+        CHAT_REMARK_GFM,
+        remarkPreserveWindowsPathText,
+        remarkNormalizeListItemIndentation,
+        remarkProseFilePaths,
+      ]);
+    const found: string[] = [];
+    const collect = (node: Nodes) => {
+      if (node.type === "inlineCode") found.push(node.value);
+      if ("children" in node) node.children.forEach(collect);
+    };
+    const tree = parser.parse(source);
+    parser.runSync(tree, source);
+    collect(tree);
+    expect(found).toEqual(expected);
+  });
+
   it("turns prose paths into marked inline code and leaves links and code alone", () => {
     const tree = {
       type: "root",

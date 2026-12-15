@@ -23,13 +23,12 @@ import { useEnvironment } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 
 /**
- * The machine a sent chat runs on, as the chat itself shows it. The label is
- * not a picker: a chat is moved only by "Move thread…" in its thread menu,
- * which continues it on the other machine and leaves this copy read-only, so
- * one label covers every turn, command, file and terminal in it.
+ * A sent chat names its machine. Project handoff moves work while a
+ * personal continuation leaves the original conversation intact.
  */
 export interface ThreadMachine {
   readonly canMove?: boolean;
+  readonly canContinuePersonal?: boolean;
   readonly kind: EnvironmentMachineKind;
   /** The machine's name as the person knows it: their nickname, else its host label. */
   readonly label: string;
@@ -45,6 +44,20 @@ export interface ThreadMachine {
   readonly isThisMachine?: boolean | undefined;
 }
 
+const NO_STRIP_ENVIRONMENTS: readonly never[] = [];
+
+/**
+ * The locked context strip can name a machine, but only the composer chip can
+ * continue a personal conversation. Keep a single actionable control even
+ * when the strip is pinned or the controls collapse into it.
+ */
+export function contextStripEnvironments<T>(
+  machine: ThreadMachine | null,
+  environments: readonly T[],
+): readonly T[] {
+  return machine?.canContinuePersonal ? NO_STRIP_ENVIRONMENTS : environments;
+}
+
 const OS_LABELS: Record<ExecutionEnvironmentPlatformOs, string | null> = {
   darwin: "macOS",
   linux: "Linux",
@@ -55,7 +68,7 @@ const OS_LABELS: Record<ExecutionEnvironmentPlatformOs, string | null> = {
 /**
  * "available": the menu has an enabled "Move thread…". "continued": it is
  * greyed out because the chat already continued elsewhere. "private": a
- * personal assistant's chat, which never leaves its machine. "none": the
+ * personal chat with its own continuation flow. "none": the
  * machine has no handoff mode, or its state is not known yet.
  */
 export type ThreadMachineHandoff = "available" | "continued" | "private" | "none";
@@ -63,7 +76,7 @@ export type ThreadMachineHandoff = "available" | "continued" | "private" | "none
 const HANDOFF_TIPS: Record<ThreadMachineHandoff, string> = {
   available: " To move it, use ⋯ › Move thread.",
   continued: " It already moved to another machine, so this copy stays here to read.",
-  private: " A personal assistant's chats stay on their machine.",
+  private: " Continue on another machine in a new topic.",
   none: "",
 };
 
@@ -107,16 +120,22 @@ export function threadMachinePresentation(input: {
         ? status.text
         : status.short;
   // The menu greys out "Move thread…" for a viewer who cannot operate the machine.
-  const handoff = input.handoff === "available" && !input.canOperate ? "none" : input.handoff;
+  const handoff =
+    !input.canOperate && (input.handoff === "available" || input.handoff === "private")
+      ? "none"
+      : input.handoff;
   return {
     canMove: handoff === "available",
+    canContinuePersonal: handoff === "private",
     kind: input.kind,
     label: input.name,
     short: input.short ?? input.name,
     tip:
       `Runs on ${where}${facts ? ` (${facts})` : ""}.` +
       // Where the move is offered, the tip says how to move it instead of what lives there.
-      (handoff === "available" ? "" : " Its commands, files and terminal are on that machine.") +
+      (handoff === "available" || handoff === "private"
+        ? ""
+        : " Its commands, files and terminal are on that machine.") +
       (unreachable ? ` ${status.text}.` : "") +
       HANDOFF_TIPS[handoff],
     warning,

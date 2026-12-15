@@ -234,6 +234,7 @@ import { specweaveStateOf } from "./specweaveSetup.logic";
 import { randomUUID } from "../../lib/utils";
 
 import { CoordinatorConversation } from "./CoordinatorConversation";
+import { requestPersonalContinuation } from "../chat/PersonalContinuationDialog";
 import { ProjectOrchestratorSwitcher } from "./OrchestratorSwitcher";
 import { ProjectComposerHostStatus } from "./ComposerHostStatus";
 import { useTx } from "../../i18n";
@@ -2380,6 +2381,17 @@ export function ProjectWorkspaceSurface({
                       }
                       // Continuing the coordinator here is its own confirmed action.
                       onCopy={canOperate && !machinePrivate ? requestHandoff : null}
+                      onContinuePersonal={
+                        machinePrivate
+                          ? canOperate && mainCoordinatorId
+                            ? () =>
+                                requestPersonalContinuation(
+                                  scopeThreadRef(project.environmentId, mainCoordinatorId),
+                                  project.id,
+                                )
+                            : null
+                          : undefined
+                      }
                       syncReadOnly={!canOperate && !machinePrivate}
                     />
                     {/* After the model, at the row's end: voice and the run state are icons,

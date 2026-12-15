@@ -67,7 +67,7 @@ describe(`this build with a machine on ${PREVIOUS_RELEASE}`, () => {
     for (const path of PREVIOUS_PEER_PATHS) expect(PEER_PATHS.has(path)).toBe(true);
     // The two review paths came with the reviewer lock, after that release too.
     // Coordinator message paths are new; that release answers 404, unread.
-    // So is the shared Persi's exchange: its 404 reads as an older version.
+    // Sharing and continuing a Persi conversation each require a newer peer.
     // A bundle in parts is sent only to a machine that names the capability (1731).
     expect([...PEER_PATHS].filter((path) => !PREVIOUS_PEER_PATHS.has(path)).sort()).toEqual([
       "bundle-part",
@@ -76,6 +76,7 @@ describe(`this build with a machine on ${PREVIOUS_RELEASE}`, () => {
       "coordinator-message-read",
       "coordinator-message-receipt",
       "folder-work",
+      "personal-continuation",
       "personal-share",
       "review-replicate",
       "review-takeover",

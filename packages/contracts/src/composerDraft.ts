@@ -29,6 +29,8 @@ export const ComposerDraftAttachmentMeta = Schema.Struct({
 export type ComposerDraftAttachmentMeta = typeof ComposerDraftAttachmentMeta.Type;
 
 export const ComposerDraftPutInput = Schema.Struct({
+  /** Seed an empty composer once. A concurrent edit must survive the copy. */
+  createOnly: Schema.optionalKey(Schema.Literal(true)),
   key: ComposerDraftKey,
   prompt: Schema.String.check(Schema.isMaxLength(COMPOSER_DRAFT_MAX_PROMPT_LENGTH)),
   attachments: Schema.Array(

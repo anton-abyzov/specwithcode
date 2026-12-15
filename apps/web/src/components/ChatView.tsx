@@ -863,7 +863,7 @@ import {
 } from "./chat/LinkIncrementDialog";
 import type { ThreadOrigin } from "./chat/ThreadMetaRow";
 import { ProjectedThreadMetaRow } from "./chat/ProjectedThreadMetaRow";
-import { useThreadMachine } from "./chat/threadMachine";
+import { contextStripEnvironments, useThreadMachine } from "./chat/threadMachine";
 import { queuesBehindActiveRun } from "./chat/claudeShip.logic";
 import { isUntouchedClaudeShipDraft } from "./chat/useClaudeShip";
 import { claudeShipContextValues, useClaudeShip } from "./chat/useClaudeShip";
@@ -3555,16 +3555,6 @@ function useChatViewState(props: ChatViewProps) {
   // Auto balance retargets to an existing project; a machine's "No project"
   // folder may not exist until it is picked.
   const canAutoBalanceEnvironments = hasMultipleEnvironments && !activeProjectIsScratch;
-  const activeEnvironmentOption =
-    logicalProjectEnvironments.find(
-      (environment) => environment.environmentId === activeThread?.environmentId,
-    ) ?? null;
-  const showComposerEnvironmentIndicator =
-    !draftId &&
-    shouldShowEnvironmentIndicator({
-      activeEnvironment: activeEnvironmentOption,
-      canPickEnvironment: hasMultipleEnvironments,
-    });
   const openPullRequestDialog = useCallback(
     (reference?: string) => {
       if (!canCheckoutPullRequestIntoThread) {
@@ -5349,6 +5339,17 @@ function useChatViewState(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
+  const stripEnvironments = contextStripEnvironments(threadMachine, logicalProjectEnvironments);
+  const activeEnvironmentOption =
+    stripEnvironments.find(
+      (environment) => environment.environmentId === activeThread?.environmentId,
+    ) ?? null;
+  const showComposerEnvironmentIndicator =
+    !draftId &&
+    shouldShowEnvironmentIndicator({
+      activeEnvironment: activeEnvironmentOption,
+      canPickEnvironment: stripEnvironments.length > 1,
+    });
   const mountComposerContextStrip = shouldShowComposerContextStrip({
     isDraftHeroState,
     persistInActiveThreads: settings.persistComposerContextStrip,
@@ -5747,6 +5748,7 @@ function useChatViewState(props: ChatViewProps) {
     shouldUsePlanSidebarSheet,
     showComposerContextStrip,
     showComposerEnvironmentIndicator,
+    stripEnvironments,
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
@@ -10440,6 +10442,7 @@ export default function ChatView(props: ChatViewProps) {
     shouldUsePlanSidebarSheet,
     showComposerContextStrip,
     showComposerEnvironmentIndicator,
+    stripEnvironments,
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
@@ -17032,7 +17035,9 @@ export default function ChatView(props: ChatViewProps) {
                                     {...(canCheckoutPullRequestIntoThread
                                       ? { onCheckoutPullRequestRequest: openPullRequestDialog }
                                       : {})}
-                                    {...(hasMultipleEnvironments ? { onEnvironmentChange } : {})}
+                                    {...(stripEnvironments.length > 1
+                                      ? { onEnvironmentChange }
+                                      : {})}
                                     autoEnvironmentLabel={autoEnvironmentLabel}
                                     onAutoEnvironment={
                                       draftId &&
@@ -17042,7 +17047,7 @@ export default function ChatView(props: ChatViewProps) {
                                         ? onAutoEnvironment
                                         : undefined
                                     }
-                                    availableEnvironments={logicalProjectEnvironments}
+                                    availableEnvironments={stripEnvironments}
                                     composerControlsHostRef={setRestingComposerControlsHost}
                                     contextStripVisible={showComposerContextStrip}
                                   />

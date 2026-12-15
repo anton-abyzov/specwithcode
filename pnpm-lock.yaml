@@ -613,6 +613,12 @@ importers:
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
+      remark-gfm:
+        specifier: ^4.0.1
+        version: 4.0.1
+      remark-parse:
+        specifier: ^11.0.0
+        version: 11.0.0
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
@@ -625,6 +631,9 @@ importers:
       typescript-legacy:
         specifier: npm:typescript@6.0.3
         version: typescript@6.0.3
+      unified:
+        specifier: ^11.0.5
+        version: 11.0.5
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
@@ -659,6 +668,9 @@ importers:
       '@specweave-studio/web':
         specifier: workspace:*
         version: link:../web
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4

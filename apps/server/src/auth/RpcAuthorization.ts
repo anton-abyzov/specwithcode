@@ -434,6 +434,9 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   // The switch that lets this machine join the account's Persi, and its undo.
   WS_METHODS.personalLinkSetShared,
   WS_METHODS.personalLinkShareStatus,
+  WS_METHODS.personalLinkPreviewContinuation,
+  WS_METHODS.personalLinkPrepareContinuation,
+  WS_METHODS.personalLinkSendContinuation,
   WS_METHODS.personalLinkUndo,
   WS_METHODS.googleAccountStatus,
   WS_METHODS.googleAccountConfigureClient,
@@ -535,8 +538,15 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   ...VOICE_OWNER_RPC_METHODS,
 ]);
 
-const ownerOnlyRpcMessage = (method: string) =>
-  method === WS_METHODS.clearCopilotSignInFailure
+const ownerOnlyRpcMessage = (method: string) => {
+  if (
+    method === WS_METHODS.personalLinkPreviewContinuation ||
+    method === WS_METHODS.personalLinkPrepareContinuation ||
+    method === WS_METHODS.personalLinkSendContinuation
+  ) {
+    return "Open both machines through Persi Connect on an approved device. A machine pairing alone cannot copy a personal chat.";
+  }
+  return method === WS_METHODS.clearCopilotSignInFailure
     ? "Only this machine's owner can retry Copilot sign-in."
     : method === WS_METHODS.awayDecideAccess
       ? "Only this machine's owner can approve access here."
@@ -559,6 +569,7 @@ const ownerOnlyRpcMessage = (method: string) =>
                       : VOICE_OWNER_RPC_METHODS.includes(method)
                         ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
                         : "Only this machine's owner can start, stop or change Away here.";
+};
 
 export const CanRetryCopilot = Context.Reference<boolean>(
   "specweave-studio/auth/RpcAuthorization/CanRetryCopilot",

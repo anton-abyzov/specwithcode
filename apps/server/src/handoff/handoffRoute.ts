@@ -24,6 +24,14 @@ import { CoordinatorMessageReceiver } from "../project/CoordinatorMessageReceive
 import { LinkedMemoryPeerReceiver } from "../project/LinkedMemoryPeers.ts";
 import { LinkedPeerReceiver } from "../project/LinkedPeerRoute.ts";
 import { PersonalShareEngine } from "../project/PersonalShareEngine.ts";
+import { PersonalContinuation } from "../project/personalContinuationAccess.ts";
+import {
+  continuationRefusalCode,
+  CONTINUATION_CONTROL_BYTES,
+  CONTINUATION_DELIVERY_BYTES,
+  CONTINUATION_DELIVERY_HEADER,
+  PersonalContinuationRequest,
+} from "./personalContinuationWire.ts";
 import { PersonalShareRequest } from "./personalShareWire.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { ExtrasReceiver } from "./ExtrasReceiver.ts";
@@ -179,8 +187,13 @@ export const layer = HttpRouter.add(
     if (Option.isNone(client))
       return yield* unread(refusal(401, "unauthorized", { code: "needs_grant" }));
     const grants = yield* WorkGrants.WorkGrants;
+    // A copy must use the read-only grant lookup. Never fall back to
+    // forClient, which may create or reconcile a grant for other routes.
+    if (path === "personal-continuation" && Option.isNone(messages))
+      return refusal(404, "not_found", { code: "not_found" });
     const messagePath =
-      (path === "coordinator-message" ||
+      (path === "personal-continuation" ||
+        path === "coordinator-message" ||
         path === "coordinator-message-read" ||
         path === "coordinator-message-receipt") &&
       Option.isSome(messages);
@@ -254,24 +267,35 @@ export const layer = HttpRouter.add(
       // From the credential on this request, not the stored policy: a legacy
       // grant has no stored cap until its coordinator calls again.
       runtimeCeiling: clientRuntimeModeCeiling(client.value),
+      ...(path === "personal-continuation"
+        ? {
+            continuationClient: client.value,
+            continuationTeamRulesFingerprint: callerFingerprint(request.headers),
+          }
+        : {}),
       ...(peerCloudUserId !== null ? { cloudUserId: peerCloudUserId } : {}),
     };
 
+    const delivery = request.headers[CONTINUATION_DELIVERY_HEADER] === "1";
     const limit =
-      path === "replicate" || path === "review-replicate" || path === "extras-replicate"
-        ? MAX_BODY_BYTES
-        : path === "bundle-part"
-          ? MAX_PART_BODY_BYTES
-          : path === "coordinator-replica"
-            ? COORDINATOR_REPLICA_MAX_BYTES
-            : path === "memory-merge"
-              ? LINKED_MEMORY_PEER_MAX_BYTES
-              : path === "linked-replica" ||
-                  path === "plan-merge" ||
-                  path === "linked-members" ||
-                  path === "personal-share"
-                ? LINKED_SYNC_PEER_MAX_BYTES
-                : HANDOFF_JSON_MAX_BYTES;
+      path === "personal-continuation"
+        ? delivery
+          ? CONTINUATION_DELIVERY_BYTES
+          : CONTINUATION_CONTROL_BYTES
+        : path === "replicate" || path === "review-replicate" || path === "extras-replicate"
+          ? MAX_BODY_BYTES
+          : path === "bundle-part"
+            ? MAX_PART_BODY_BYTES
+            : path === "coordinator-replica"
+              ? COORDINATOR_REPLICA_MAX_BYTES
+              : path === "memory-merge"
+                ? LINKED_MEMORY_PEER_MAX_BYTES
+                : path === "linked-replica" ||
+                    path === "plan-merge" ||
+                    path === "linked-members" ||
+                    path === "personal-share"
+                  ? LINKED_SYNC_PEER_MAX_BYTES
+                  : HANDOFF_JSON_MAX_BYTES;
     const contentLength = Number(request.headers["content-length"] ?? "0");
     if (!Number.isFinite(contentLength) || contentLength > limit) {
       return refusal(413, "The request is too large.", { code: "too_large" });
@@ -447,6 +471,29 @@ export const layer = HttpRouter.add(
         return Option.isNone(input)
           ? invalid
           : yield* answer((yield* LinkedPeerReceiver).members(caller, input.value));
+      }
+      case "personal-continuation": {
+        const service = yield* Effect.serviceOption(PersonalContinuation);
+        if (Option.isNone(service)) return refusal(404, "not_found", { code: "not_found" });
+        if (body.value.byteLength > limit)
+          return refusal(413, "The request is too large.", { code: "too_large" });
+        const input = decodeJson(PersonalContinuationRequest, body.value);
+        if (
+          Option.isNone(input) ||
+          delivery !== !!input.value.snapshot ||
+          (!delivery && input.value.draft)
+        )
+          return invalid;
+        return yield* service.value.receive(caller, input.value).pipe(
+          Effect.map(ok),
+          Effect.catch((error) =>
+            Effect.succeed(
+              refusal(409, error.message, {
+                code: continuationRefusalCode(error.code),
+              }),
+            ),
+          ),
+        );
       }
       case "personal-share": {
         const input = decodeJson(PersonalShareRequest, body.value);

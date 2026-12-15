@@ -210,10 +210,10 @@ extension ProjectSummary {
 
 extension AideLink {
   /// Shown where a linked Persi lists chats from more than one machine.
-  public static let sameOnEachMachine = "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on."
+  public static let sameOnEachMachine = "Persi is the same on each machine where you turned it on. Choose Continue on another machine to copy a chat into a new topic."
 
-  /// Why a chat with Persi cannot move to another machine.
-  public static let chatStaysOnItsMachine = "A chat with Persi stays on the machine it was started on, so it cannot be handed off."
+  /// Point the person to the personal copy action from ordinary project handoff.
+  public static let chatStaysOnItsMachine = "Use Continue on another machine to start a new topic with this history. The original stays here."
 
   public static func offlineLine(machine: String) -> String {
     "\(machine.isEmpty ? "A machine" : machine) is offline: its chats appear when it is back"

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type { MachineRowRole } from "../../studio/machineRowState";
 import {
@@ -301,6 +301,55 @@ it("offers no way to move, continue or take over a coordinator on any machine sh
     expect(menuText()).not.toMatch(/Continue the coordinator|Handing off|Extra coordinator|Fix…/);
     await act(async () => root.render(<></>));
   }
+});
+
+describe("personal and project machine actions", () => {
+  const single = { copies: [copy(CURRENT, "Laptop E", "single")], onAllowWorkers: null };
+
+  it.each([false, true])(
+    "opens only personal continuation on a single machine (migration callback supplied: %s)",
+    async (withMigration) => {
+      const onView = vi.fn();
+      const onMigrate = vi.fn();
+      const onContinuePersonal = vi.fn(() => menuOpen());
+      await renderSwitcher({
+        ...single,
+        onView,
+        onMigrate: withMigration ? onMigrate : null,
+        onContinuePersonal,
+      });
+      expect(menuOpen()).toBe(true);
+      expect(textsIn(document, ACTION_ITEMS)).toEqual(["Continue on…"]);
+      await act(async () => item("menuitem", "Continue on…")!.click());
+      await vi.waitFor(() => expect(onContinuePersonal).toHaveBeenCalledOnce());
+      expect(onContinuePersonal).toHaveReturnedWith(false);
+      expect(onMigrate).not.toHaveBeenCalled();
+      expect(onView).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps personal continuation disabled without operate access", async () => {
+    const onView = vi.fn();
+    const onMigrate = vi.fn();
+    await renderSwitcher({ ...single, onView, onMigrate, onContinuePersonal: null });
+    expect(textsIn(document, ACTION_ITEMS)).toEqual(["Continue on…"]);
+    const action = item("menuitem", "Continue on…")!;
+    expect(action.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => action.click());
+    expect(menuOpen()).toBe(true);
+    expect(onMigrate).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+  });
+
+  it("offers only thread migration for a code project", async () => {
+    const onView = vi.fn();
+    const onMigrate = vi.fn();
+    await renderSwitcher({ onView, onAllowWorkers: null, onMigrate });
+    expect(textsIn(document, ACTION_ITEMS)).toEqual(["Move running threads…"]);
+    await act(async () => item("menuitem", "Move running threads…")!.click());
+    await vi.waitFor(() => expect(onMigrate).toHaveBeenCalledOnce());
+    expect(onView).not.toHaveBeenCalled();
+  });
 });
 
 it("opens thread migration as its own action, after the menu closes", async () => {

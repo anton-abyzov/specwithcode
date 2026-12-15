@@ -126,18 +126,7 @@ public final class FixtureEngine: AppEngine {
   // Simulated handoff updates the same in-memory summaries and transcript the UI reads.
   // It is not evidence of a remote provider executing.
   func fixtureHandoffOptions(for thread: ThreadRef) -> HandoffOptions {
-    guard let model, let summary = model.thread(thread), scenario.isFleet else {
-      return HandoffOptions(badge: nil, destinations: [], notices: ["Sample data has no linked destination for this thread."])
-    }
-    if continuedThreads[thread] != nil {
-      return HandoffOptions(badge: "continued", destinations: [], notices: [LiveEngine.handedOffReason])
-    }
-    let candidates = model.machines.filter { $0.id != thread.environmentId }
-    let destinations = candidates.filter { $0.status.isOnline }.map {
-      HandoffDestination(id: $0.id, name: $0.label, usesReplica: !summary.machineOnline)
-    }
-    return HandoffOptions(badge: "ready", destinations: destinations,
-      notices: ["Sample preview. No real machine or provider will run."] + candidates.filter { !$0.status.isOnline }.map { "\($0.label): offline or unreachable from this phone." })
+    Self.projectHandoffOptions(for: thread, model: model, fleet: scenario.isFleet, continued: continuedThreads[thread] != nil)
   }
 
   func simulateHandoff(_ thread: ThreadRef, to destination: HandoffDestination) async throws -> ThreadRef {
@@ -155,23 +144,8 @@ public final class FixtureEngine: AppEngine {
     replies[sourceTarget] = nil
     running.remove(sourceTarget)
     let rows = transcripts[sourceTarget] ?? initialTranscript(for: sourceTarget)
-    transcripts[nextTarget] = rows.map { original in
-      var row = Self.finished(original)
-      switch row.kind {
-      case let .approval(_, prompt, _, _, _), let .question(_, prompt, _):
-        row.kind = .notice(text: "Previous machine request (historical): " + prompt)
-      case let .access(request):
-        row.kind = .notice(text: "Previous machine request (historical): " + request.title)
-      case let .plan(steps):
-        row.kind = .plan(steps: steps.map { step in
-          var step = step
-          if step.status == .running { step.status = .pending }
-          return step
-        })
-      default: break
-      }
-      return row
-    } + [row("handoff", .assistant(markdown: "**Sample continuation on \(destination.name).** The conversation and checkpoint are represented here. No real provider has started; send a sample message to try the composer.", streaming: false))]
+    let receipt = row("handoff", .assistant(markdown: "**Sample continuation on \(destination.name).** The conversation and checkpoint are represented here. No real provider has started; send a sample message to try the composer.", streaming: false))
+    transcripts[nextTarget] = Self.projectHandoffRows(rows.map(Self.finished), receipt: receipt)
     continuedThreads[thread] = next
     let moved = ThreadSummary(ref: next, projectRef: project, projectTitle: original.projectTitle,
       title: original.title, activity: .idle, preview: "Sample continuation", updatedAt: Date(),
@@ -181,6 +155,23 @@ public final class FixtureEngine: AppEngine {
     updateThread(thread) { $0.activity = .idle; $0.placement.runsOn = destination.name }
     recompute()
     return next
+  }
+
+  func personalSample(_ route: PersonalContinuationRoute) throws -> (PersonalContinuationPreview, [TranscriptRow]) {
+    guard scenario.isOnePercy, let model, try model.personalRoute(for: route.target, to: route.destination) == route,
+      !running.contains(route.target), queued[route.target, default: 0] == 0 else {
+      throw FixtureFailure("Wait for the current reply to finish and check the machines again.")
+    }
+    return FixtureOnePercy.preview(route, rows: transcripts[route.target] ?? initialTranscript(for: route.target))
+  }
+
+  func recordPersonalSample(_ route: PersonalContinuationRoute, next: ThreadRef, rows: [TranscriptRow]) throws -> Bool {
+    guard let model else { throw FixtureFailure("Open the sample conversation again.") }
+    if model.thread(next) != nil { return true }
+    try FixtureOnePercy.addTopic(next, from: route, model: model)
+    transcripts[.thread(next)] = rows.map { row("copied", $0.kind) }
+    recompute()
+    return false
   }
 
   // MARK: AppEngine

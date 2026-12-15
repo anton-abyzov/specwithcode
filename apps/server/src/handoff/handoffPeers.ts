@@ -108,11 +108,19 @@ import {
   LinkedSupersedeRequest,
   LinkedSupersedeResponse,
 } from "./linkedSyncWire.ts";
+import {
+  PersonalContinuationRequest,
+  PersonalContinuationResponse,
+  CONTINUATION_CONTROL_BYTES,
+  CONTINUATION_DELIVERY_BYTES,
+  CONTINUATION_DELIVERY_HEADER,
+} from "./personalContinuationWire.ts";
 import { PersonalShareRequest, PersonalShareResponse } from "./personalShareWire.ts";
 
 const IDENTITY_TTL_MS = 5 * 60_000;
 /** The calls that move work off this machine: they need readable Team rules. */
 const LEAVES_THIS_MACHINE: ReadonlySet<PeerPath> = new Set([
+  "personal-continuation",
   "replicate",
   "bundle-part",
   "takeover",
@@ -156,6 +164,7 @@ const TIMEOUT_MS: Record<PeerPath, number> = {
   "linked-members": 15_000,
   // The callee may save its copies and merge before it answers (1448 T-14).
   "personal-share": 180_000,
+  "personal-continuation": 120_000,
   "plan-export": 60_000,
   "plan-merge": 60_000,
   "extras-negotiate": 15_000,
@@ -174,15 +183,17 @@ const TIMEOUT_MS: Record<PeerPath, number> = {
 };
 /** A memory page, a coordinator's content or a plan answers with up to the link cap; the rest is small. */
 const answerLimit = (path: PeerPath) =>
-  path === "memory-export"
-    ? LINKED_MEMORY_PEER_MAX_BYTES
-    : path === "linked-content" ||
-        path === "plan-export" ||
-        path === "linked-digest" ||
-        path === "linked-supersede" ||
-        path === "personal-share"
-      ? LINKED_SYNC_PEER_MAX_BYTES
-      : HANDOFF_JSON_MAX_BYTES;
+  path === "personal-continuation"
+    ? CONTINUATION_CONTROL_BYTES
+    : path === "memory-export"
+      ? LINKED_MEMORY_PEER_MAX_BYTES
+      : path === "linked-content" ||
+          path === "plan-export" ||
+          path === "linked-digest" ||
+          path === "linked-supersede" ||
+          path === "personal-share"
+        ? LINKED_SYNC_PEER_MAX_BYTES
+        : HANDOFF_JSON_MAX_BYTES;
 
 /**
  * Header with the calling machine's Connect user id. A consistency check for
@@ -195,12 +206,15 @@ export const PEER_CLOUD_USER_HEADER = "x-specwithcode-cloud-user-id";
 const PERSONAL_SYNC_PATHS: ReadonlySet<string> = new Set([
   "linked-digest",
   "personal-share",
+  "personal-continuation",
   "memory-export",
   "memory-merge",
 ]);
 
 /** A linked-copy call about a personal assistant seat: only it sends this machine's Connect user id. */
 export interface PersonalSyncCallOptions {
+  readonly beforeDelivery?: Effect.Effect<void, HandoffPeerError>;
+  readonly delivery?: boolean;
   readonly personal?: boolean;
 }
 
@@ -321,6 +335,11 @@ export class HandoffPeers extends Context.Service<
       request: LinkedDigestRequest,
       options?: PersonalSyncCallOptions,
     ) => Effect.Effect<LinkedDigestResponse, HandoffPeerError>;
+    readonly personalContinuation: (
+      environmentId: EnvironmentId,
+      request: PersonalContinuationRequest,
+      beforeDelivery?: Effect.Effect<void, HandoffPeerError>,
+    ) => Effect.Effect<PersonalContinuationResponse, HandoffPeerError>;
     /** The `personal-share` exchange (1448 T-14); always sends this machine's Connect user id. */
     readonly personalShare: (
       environmentId: EnvironmentId,
@@ -500,8 +519,8 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const credentialFor = (target: FleetTarget) =>
-    grants.credential(target.id).pipe(
+  const credentialFor = (target: FleetTarget, currentOnly = false) =>
+    grants.credential(target.id, { currentOnly }).pipe(
       Effect.mapError((error) =>
         error.reason === "not_allowed" || error.reason === "revoked" || error.reason === "expired"
           ? new HandoffPeerError({
@@ -643,7 +662,7 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      const credential = yield* credentialFor(target);
+      const credential = yield* credentialFor(target, path === "personal-continuation");
       const address = yield* reachPeer(target, credential.accessToken);
       const url = `${address.origin}${HANDOFF_PEER_PREFIX}/${path}`;
       const authorization = yield* Effect.tryPromise({
@@ -654,6 +673,39 @@ export const make = Effect.gen(function* () {
         options?.personal === true && PERSONAL_SYNC_PATHS.has(path)
           ? cloudUserIdOf(yield* readAccount)
           : null;
+      if (path === "personal-continuation") {
+        const delivery = options?.delivery === true;
+        if (
+          body.byteLength > (delivery ? CONTINUATION_DELIVERY_BYTES : CONTINUATION_CONTROL_BYTES)
+        ) {
+          return yield* new HandoffPeerError({
+            code: "too_large",
+            message: "This conversation is too large to copy.",
+            uncertain: false,
+            local: true,
+          });
+        }
+        if (delivery && options?.beforeDelivery === undefined) {
+          return yield* new HandoffPeerError({
+            code: "invalid",
+            message: "Confirm the copy again.",
+            uncertain: false,
+            local: true,
+          });
+        }
+        // Credential resolution, discovery, signing and account lookup are all
+        // asynchronous. Validate the source after them, just before fetch.
+        if (options?.beforeDelivery) yield* options.beforeDelivery;
+        const expires = Date.parse(credential.expiresAt);
+        if (!Number.isFinite(expires) || expires <= (yield* Clock.currentTimeMillis))
+          return yield* new HandoffPeerError({
+            code: "needs_grant",
+            message:
+              "The paired machine credential expired. Check Settings > Machines and try again.",
+            uncertain: false,
+            local: true,
+          });
+      }
       // Sent once: a call that may have arrived is never repeated at another address.
       const answer = yield* Effect.tryPromise({
         try: (signal) =>
@@ -663,6 +715,9 @@ export const make = Effect.gen(function* () {
             headers: {
               ...authorization,
               "content-type": contentType,
+              ...(path === "personal-continuation" && options?.delivery
+                ? { [CONTINUATION_DELIVERY_HEADER]: "1" }
+                : {}),
               ...(callerCloudUserId !== null
                 ? { [PEER_CLOUD_USER_HEADER]: callerCloudUserId }
                 : {}),
@@ -673,7 +728,8 @@ export const make = Effect.gen(function* () {
         catch: () => unreachable(target.label, true),
       }).pipe(Effect.tapError(() => dropAddress(target, address.origin)));
       if (answer.status === 401) {
-        yield* grants.reportRejected(target.id, credential.accessToken);
+        if (path !== "personal-continuation")
+          yield* grants.reportRejected(target.id, credential.accessToken);
         return yield* new HandoffPeerError({
           code: "needs_grant",
           message: `${target.label}: this machine's work grant there was revoked`,
@@ -685,6 +741,15 @@ export const make = Effect.gen(function* () {
         try: () => readBoundedJson(answer, answerLimit(path)),
         catch: () => null,
       }).pipe(Effect.orElseSucceed(() => undefined));
+      if (answer.status === 404 && path === "personal-continuation") {
+        return yield* new HandoffPeerError({
+          code: "invalid",
+          message: `Update Persi on ${target.label} to continue this conversation there.`,
+          check: "version",
+          uncertain: false,
+          needsUpdate: true,
+        });
+      }
       // A machine from before Sync extras has no such path.
       if (answer.status === 404 && (path === "extras-negotiate" || path === "extras-replicate")) {
         return yield* new HandoffPeerError({
@@ -917,6 +982,18 @@ export const make = Effect.gen(function* () {
         encodeLinkedDigest(request),
         decodeLinkedDigest,
         options,
+      ),
+    personalContinuation: (environmentId, request, beforeDelivery) =>
+      postJson(
+        environmentId,
+        "personal-continuation",
+        request,
+        Schema.decodeUnknownOption(PersonalContinuationResponse),
+        {
+          personal: true,
+          delivery: !!request.snapshot,
+          ...(beforeDelivery ? { beforeDelivery } : {}),
+        },
       ),
     personalShare: (environmentId, request) =>
       postJson(environmentId, "personal-share", encodePersonalShare(request), decodePersonalShare, {

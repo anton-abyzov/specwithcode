@@ -4036,8 +4036,9 @@ export const es: PhraseCatalog = {
   "Signed in": "Sesión iniciada",
   "Not reported": "No informado",
   "Set up here": "Configurar aquí",
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Persi es el mismo en cada equipo donde lo activaste. Un chat se queda en el equipo donde se inició.",
+  "Continue on…": "Continuar en…",
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.":
+    "Persi es el mismo en cada equipo donde lo activaste. Usa «Continuar en…» para copiar una conversación en un tema nuevo. El original se queda aquí.",
   "This assistant lives on {name}.": "Este asistente vive en {name}.",
   "Open this machine's assistant": "Abrir el asistente de esta máquina",
   "Optional. Reach this computer from your phone and other machines.":

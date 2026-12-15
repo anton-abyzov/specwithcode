@@ -12,12 +12,13 @@ import {
   ComposerControlSeparator,
   type ComposerControlSize,
 } from "./ComposerControl";
+import { requestPersonalContinuation } from "./PersonalContinuationDialog";
 import type { ThreadMachine } from "./threadMachine";
 
 /**
  * The machine a sent chat runs on, first in the composer's controls, the way
- * a draft's "Run on" picker sits there before the first message. It only
- * names the machine; moving a sent chat uses Move thread in its thread menu.
+ * a draft's "Run on" picker sits there before the first message. Personal
+ * chats open a different action from project handoff.
  * It wears the machine's color. The machine and the model are the two things
  * the toolbar keeps readable: the chip counts at its full width, so other
  * controls fold into the overflow menu and the composer's foot wraps onto a
@@ -54,6 +55,14 @@ export function ThreadMachineComposerChip({
   readonly machine: ThreadMachine;
   readonly size: ComposerControlSize;
 }) {
+  if (threadRef && machine.canContinuePersonal)
+    return (
+      <ThreadMachineLabel
+        machine={machine}
+        size={size}
+        onContinue={() => requestPersonalContinuation(threadRef)}
+      />
+    );
   if (threadRef && machine.canMove)
     return <ThreadMachineMenu machine={machine} size={size} threadRef={threadRef} />;
   return <ThreadMachineLabel machine={machine} size={size} />;
@@ -62,7 +71,9 @@ export function ThreadMachineComposerChip({
 function ThreadMachineLabel({
   machine,
   size,
+  onContinue,
 }: {
+  onContinue?: () => void;
   machine: ThreadMachine;
   size: ComposerControlSize;
 }) {
@@ -75,14 +86,19 @@ function ThreadMachineLabel({
             <ComposerControl
               size={size}
               // A role that can carry the label: with no room the name is hidden and the label says it.
-              render={<span tabIndex={0} role="group" />}
+              {...(onContinue
+                ? { onClick: onContinue, "aria-haspopup": "dialog" as const }
+                : { render: <span tabIndex={0} role="group" /> })}
               aria-label={`${machine.tip}${machine.warning ? ` ${machine.warning}.` : ""}`}
               data-thread-machine-chip=""
               {...(machine.color ? { "data-machine-color": machine.color } : {})}
               {...fit.rootProps}
               className={cn(
-                "max-w-48 shrink cursor-default overflow-hidden",
-                machine.color ? "machine-chip font-semibold" : "hover:bg-transparent",
+                "max-w-48 shrink overflow-hidden",
+                !onContinue && "cursor-default",
+                machine.color
+                  ? "machine-chip font-semibold"
+                  : !onContinue && "hover:bg-transparent",
               )}
             />
           }
@@ -110,6 +126,7 @@ function ThreadMachineLabel({
           {machine.warning ? (
             <span className="shrink-0 text-xs text-warning-foreground">{machine.warning}</span>
           ) : null}
+          {onContinue && <ChevronDownIcon aria-hidden className="size-3 shrink-0" />}
         </TooltipTrigger>
         <TooltipPopup side="top" className="max-w-80 break-words">
           {machine.tip}

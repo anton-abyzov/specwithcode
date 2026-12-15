@@ -352,8 +352,12 @@ describe("buildThreadActionMenuItems for a Persi topic", () => {
     supports: { ...baseState.supports, projectMove: true },
   } satisfies ThreadActionMenuState;
 
-  it("offers no move to a project or another machine", () => {
+  it("separates personal continuation from ordinary moves and requires operation access", () => {
     const topic = allIds({ ...moving, isPersonal: true });
+    expect(topic).toContain("continue-personal");
+    expect(allIds(moving)).not.toContain("continue-personal");
+    const readOnly = buildThreadActionMenuItems({ ...moving, isPersonal: true, canOperate: false });
+    expect(readOnly.find((item) => item.id === "continue-personal")?.disabled).toBe(true);
     for (const id of ["move-to-project", "hand-off", "switch-model", "handoff-mode"]) {
       expect(topic).not.toContain(id);
     }

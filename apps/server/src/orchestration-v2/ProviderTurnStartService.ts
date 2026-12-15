@@ -598,8 +598,13 @@ export const layer: Layer.Layer<
         return;
       }
       if (message.attachments.length === 0 && message.text.trimStart().startsWith("/")) {
+        // Copied messages are visible before this machine has a session to compact.
+        const unstartedCopy =
+          projection.thread.continuationOrigin === "personal_continuation" &&
+          providerThread.nativeThreadRef === null;
         const isEmptyCompaction =
-          message.text.trim().toLowerCase() === "/compact" && !projection.hasConversation;
+          message.text.trim().toLowerCase() === "/compact" &&
+          (unstartedCopy || !projection.hasConversation);
         // Preparing a run may already point the thread at a newly selected
         // provider. Account commands still belong to its last native session.
         const nativeThreads = new Map(
@@ -646,7 +651,9 @@ export const layer: Layer.Layer<
           const failure = isEmptyCompaction
             ? makeProviderFailure({
                 class: "validation_error",
-                message: "Start a conversation before compacting this thread.",
+                message: unstartedCopy
+                  ? "Send a message on this machine before compacting the copied conversation."
+                  : "Start a conversation before compacting this thread.",
               })
             : authResult?._tag === "Failure"
               ? makeProviderFailure({
@@ -667,7 +674,9 @@ export const layer: Layer.Layer<
                 ? {
                     type: "error",
                     title: isEmptyCompaction
-                      ? "Cannot compact an empty thread"
+                      ? unstartedCopy
+                        ? "No session to compact here"
+                        : "Cannot compact an empty thread"
                       : "Provider sign-out failed",
                     failure,
                   }

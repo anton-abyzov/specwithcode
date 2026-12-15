@@ -18,7 +18,7 @@ interface AssistantCandidate {
  * AC-23): Persi belongs to the Connect account, and a chat stays where it began.
  */
 export const PERSONAL_ASSISTANT_SHARED_LINE =
-  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.";
+  "Persi is the same on each machine where you turned it on. Use Continue on… to copy a conversation into a new topic. The original stays here.";
 
 /**
  * One machine's seat of the personal assistant: the project that holds Persi

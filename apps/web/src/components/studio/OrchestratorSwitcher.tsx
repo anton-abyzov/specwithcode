@@ -152,6 +152,7 @@ export function OrchestratorSwitcher({
   reasonOf = () => null,
   onConnect = null,
   onAllowWorkers,
+  onContinuePersonal,
   onMigrate = null,
   onSync = null,
   syncBlocked = null,
@@ -183,6 +184,8 @@ export function OrchestratorSwitcher({
   unknown: ReadonlyArray<{ key: string; machine: string }>;
   savedMachineMissing: boolean;
   onView: ((key: string) => void) | null;
+  /** Undefined for a project, null for a personal conversation without operate access. */
+  onContinuePersonal?: (() => void) | null | undefined;
   /** This window's reach of a listed machine; every machine is open when left out. */
   reachOf?: (key: string) => MachineRowReach;
   /** Why this window cannot open a machine, or what it waits for there (`machineRowReason`). */
@@ -252,6 +255,7 @@ export function OrchestratorSwitcher({
   const viewable = (listed.length >= 2 || unknown.length > 0) && onView !== null;
   const machineActions =
     destinations.length > 0 ||
+    onContinuePersonal !== undefined ||
     onSync !== null ||
     onAdd !== null ||
     onLeave !== null ||
@@ -352,9 +356,11 @@ export function OrchestratorSwitcher({
               {...machineColorProps(identity)}
               data-coordinator-machine=""
               aria-label={
-                viewable
-                  ? tx("Viewing {machine}. Choose a machine to view", { machine: label })
-                  : tx("{machine}: this project's machines", { machine: label })
+                onContinuePersonal
+                  ? tx("Viewing {machine}. Continue on another machine", { machine: label })
+                  : viewable
+                    ? tx("Viewing {machine}. Choose a machine to view", { machine: label })
+                    : tx("{machine}: this project's machines", { machine: label })
               }
             />
           }
@@ -574,21 +580,33 @@ export function OrchestratorSwitcher({
         {viewable || projectActions || destinations.length > 0 ? <MenuSeparator /> : null}
         <MenuGroup>
           <MenuGroupLabel>{tx("Work on {machine}", { machine: label })}</MenuGroupLabel>
-          <MenuItem
-            disabled={!onMigrate}
-            data-orchestrator-migrate=""
-            onClick={() => {
-              if (onMigrate) pendingView.current = onMigrate;
-            }}
-          >
-            <MessageSquareShareIcon aria-hidden />
-            {tx("Move running threads…")}
-            {onMigrate ? null : (
-              <span className="ms-auto ps-4 text-muted-foreground text-xs">
-                {tx("{machine} offline", { machine: label })}
-              </span>
-            )}
-          </MenuItem>
+          {onContinuePersonal !== undefined ? (
+            <MenuItem
+              disabled={!onContinuePersonal}
+              onClick={() => {
+                pendingView.current = onContinuePersonal;
+              }}
+            >
+              <MessageSquareShareIcon aria-hidden />
+              {tx("Continue on…")}
+            </MenuItem>
+          ) : (
+            <MenuItem
+              disabled={!onMigrate}
+              data-orchestrator-migrate=""
+              onClick={() => {
+                if (onMigrate) pendingView.current = onMigrate;
+              }}
+            >
+              <MessageSquareShareIcon aria-hidden />
+              {tx("Move running threads…")}
+              {onMigrate ? null : (
+                <span className="ms-auto ps-4 text-muted-foreground text-xs">
+                  {tx("{machine} offline", { machine: label })}
+                </span>
+              )}
+            </MenuItem>
+          )}
           {onLeave ? (
             <MenuItem
               data-machine-action="leave"
@@ -649,6 +667,7 @@ export function ProjectOrchestratorSwitcher({
   unknown,
   savedMachineMissing,
   onView,
+  onContinuePersonal,
   onCopy = null,
   syncReadOnly = false,
 }: {
@@ -663,6 +682,8 @@ export function ProjectOrchestratorSwitcher({
   unknown: ReadonlyArray<{ key: string; machine: string }>;
   savedMachineMissing: boolean;
   onView: ((key: string) => void) | null;
+  /** Undefined for a project, null for a personal conversation without operate access. */
+  onContinuePersonal?: (() => void) | null | undefined;
   /**
    * Opens the folder dialog: "add" for a machine without the project, "sync" with a machine
    * key and the measured copy for "Compare all files…". Null when this window may not
@@ -815,8 +836,15 @@ export function ProjectOrchestratorSwitcher({
         // Away mode runs on this device's machine, so it is offered only there.
         onLeave={isThisDevice ? () => requestAway("away") : null}
         onAllowWorkers={() => void navigate({ to: "/settings/connections" })}
+        onContinuePersonal={
+          project.workspaceSettings?.kind === "personal"
+            ? (onContinuePersonal ?? null)
+            : onContinuePersonal
+        }
         onMigrate={
-          connected
+          connected &&
+          project.workspaceSettings?.kind !== "personal" &&
+          onContinuePersonal === undefined
             ? () =>
                 requestMigrateProjectThreads(project.environmentId, {
                   id: project.id,

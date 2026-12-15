@@ -1982,6 +1982,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activeTasksProgress = shownSyncPhase === null ? props.activeTasksProgress : null;
   const activeTaskSteps = shownSyncPhase === null ? props.activeTaskSteps : null;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
+  const originalDraftKey = composerTargetKey(routeThreadRef);
+  useEffect(() => {
+    if (!isEditingQueuedMessage || !machine?.canContinuePersonal) return;
+    pendingDraftWork.begin(originalDraftKey);
+    return () => pendingDraftWork.end(originalDraftKey);
+  }, [isEditingQueuedMessage, machine?.canContinuePersonal, originalDraftKey]);
   // ------------------------------------------------------------------
   // Store subscriptions (prompt / images / terminal contexts)
   // ------------------------------------------------------------------
@@ -6242,7 +6248,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const composerControls = (
     <ModelChipFitContext value={modelChipFit}>
-      {machine && !showProviderUnavailable ? (
+      {machine && (!showProviderUnavailable || machine.canContinuePersonal) ? (
         <ThreadMachineComposerChip
           machine={machine}
           threadRef={canOperateThread && routeKind === "server" ? routeThreadRef : null}
@@ -6593,6 +6599,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (acceptedImages.length === 0) return insertedAny;
 
+    pendingDraftWork.begin(composerDraftTargetKey);
     pendingImageCompressionsRef.current.set(
       composerDraftTargetKey,
       pendingCount + acceptedImages.length,
@@ -6663,6 +6670,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reportAttachmentProblems(problems);
       }
     } finally {
+      pendingDraftWork.end(composerDraftTargetKey);
       const remaining =
         (pendingImageCompressionsRef.current.get(composerDraftTargetKey) ?? 0) -
         acceptedImages.length;

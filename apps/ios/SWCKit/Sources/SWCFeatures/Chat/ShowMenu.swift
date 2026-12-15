@@ -65,6 +65,7 @@ struct ChatDetailMenuSections: View {
 /// menu: the same sections as a thread's menu.
 struct ChatShowMenuButton: View {
   let target: ChatTarget
+  let onContinue: () -> Void
 
   @Environment(AppModel.self) private var model
 
@@ -79,7 +80,9 @@ struct ChatShowMenuButton: View {
   var body: some View {
     let detail = model.timelineDetail(for: target)
     let scope = model.timelineDetailScope(for: target)
+    let personal = model.replyStyleProject(for: target).flatMap({ model.project($0) })?.kind == .personal
     Menu {
+      if personal { PersonalContinuationButton(action: onContinue) }
       ChatDetailMenuSections(target: target)
     } label: {
       Image(systemName: "list.bullet.indent")
@@ -91,7 +94,7 @@ struct ChatShowMenuButton: View {
     .menuIndicator(.hidden)
     .buttonStyle(.plain)
     .accessibilityLabel(Self.spokenLabel(reply: model.replyStyle(for: target), detail: detail, scope: scope))
-    .accessibilityHint("Chooses how much of the agent's work this chat shows")
+    .accessibilityHint(personal ? "Continue on another machine or change how replies appear" : "Chooses how much of the agent's work this chat shows")
     .accessibilityIdentifier("chat.show-menu")
   }
 }

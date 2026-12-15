@@ -7,7 +7,12 @@ import type { ProviderAdapterV2HistoricalContext } from "./ProviderAdapter.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { CONTEXT_HANDOFF_TOO_LARGE_MESSAGE } from "@specweave-studio/shared/orchestrationV2ThreadError";
-import { historyCost, renderHistory, selectHistory } from "./ContextHandoffBudget.ts";
+import {
+  historyCost,
+  personalHistoryNotice,
+  renderHistory,
+  selectHistory,
+} from "./ContextHandoffBudget.ts";
 
 /** A pointer-only handoff is delivered within this many bytes even when the budget is smaller. */
 export const POINTER_HANDOFF_FLOOR = 4_096;
@@ -158,7 +163,10 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       )
       .join("\n");
     const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
-    const compactCoverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover history with studio_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",limit:20,maxCharsPerItem:4000}); it returns the newest items; read older ones with beforePosition=earlierPosition until it is null. Follow fork/handoff source references in activity. For long items use itemId and textOffset=nextTextOffset until null.`;
+    const personalNotice = coverage.includes(personalHistoryNotice)
+      ? `${personalHistoryNotice}\n`
+      : "";
+    const compactCoverage = `${personalNotice}Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover history with studio_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",limit:20,maxCharsPerItem:4000}); it returns the newest items; read older ones with beforePosition=earlierPosition until it is null. Follow fork/handoff source references in activity. For long items use itemId and textOffset=nextTextOffset until null.`;
     // Repeated failures can accumulate many recovery markers. Keep a single
     // thread-level entry point when detailed coverage would crowd out history;
     // its activity includes the original handoff/fork source references.

@@ -294,6 +294,7 @@ const scenario = (options: { readonly modeOn: boolean }) =>
       linkedReplica: () => Effect.die("unused"),
       linkedSupersede: () => Effect.die("unused"),
       linkedMembers: () => Effect.die("unused"),
+      personalContinuation: () => Effect.die("unused"),
       personalShare: () => Effect.die("unused"),
       reachable: () => Effect.die("unused"),
       planExport: () => Effect.die("unused"),
