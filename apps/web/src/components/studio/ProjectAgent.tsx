@@ -339,9 +339,14 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
           </button>
         )}
         {review && (
-          <div role="status" className="rounded-lg bg-muted p-3 text-sm">
-            Sending in 3 seconds · {review}
-            <Button variant="ghost" onClick={end}>
+          <div
+            role="status"
+            className="flex flex-col items-start gap-2 rounded-lg bg-muted p-3 text-sm"
+          >
+            <span className="max-h-24 w-full overflow-y-auto break-words">
+              Sending in 3 seconds · {review}
+            </span>
+            <Button variant="destructive-outline" size="sm" onClick={end}>
               Cancel and end call
             </Button>
           </div>
