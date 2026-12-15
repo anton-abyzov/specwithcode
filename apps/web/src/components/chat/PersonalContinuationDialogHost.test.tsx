@@ -222,6 +222,34 @@ it.each([
     );
   },
 );
+it("explains the local file before confirmation and rechecks the corrected draft", async () => {
+  const prompt = "Read `plan.pdf`";
+  fixture.read.mockResolvedValueOnce({
+    local: { ...local, prompt },
+    host: { ...saved.host, prompt },
+  });
+  const button = await choose(main, home);
+  expect(document.querySelector('[role="alert"]')?.textContent).toMatch(/plain text.*attach/i);
+  expect(document.body.textContent).not.toContain("will stay editable");
+  expect(button.disabled).toBe(true);
+  expect(fixture.call.mock.calls.map(([, method]) => method)).toEqual([
+    WS_METHODS.personalLinkPreviewContinuation,
+  ]);
+  expect(fixture.navigate).not.toHaveBeenCalled();
+
+  const recheck = [...document.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Recheck",
+  )!;
+  await act(async () => recheck.click());
+  expect(fixture.call.mock.calls.map(([, method]) => method)).toEqual([
+    WS_METHODS.personalLinkPreviewContinuation,
+    WS_METHODS.personalLinkPreviewContinuation,
+  ]);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.textContent).toContain("will stay editable");
+  expect(button.disabled).toBe(false);
+});
+
 it("invalidates a preview if the original editor changes before confirmation", async () => {
   const button = await choose(main, home);
   fixture.read.mockResolvedValue({ ...saved, host: { ...saved.host, revision: 2 } });

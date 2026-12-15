@@ -93,6 +93,43 @@ describe("portable personal composer drafts", () => {
   ])("rejects a source-only reference %s", async (prompt) => {
     await expect(prepareDraftCopy({ ...draft, prompt })).rejects.toThrow();
   });
+  it.each([
+    "Can you review `plan.pdf`?",
+    "**Read `` plan.pdf ``**",
+    "See `\\etc\\hosts` or `\\tmp\\map.png#day`",
+    "`README`",
+    "`{plan,notes}.pdf`",
+    "```text\nplan.pdf\nnotes.md\n```",
+    draft.prompt + " and `plan.pdf`",
+  ])("rejects local file chips before preparing a draft for %s", async (prompt) => {
+    await expect(prepareDraftCopy({ ...draft, prompt })).rejects.toThrow(/plain text.*attach/i);
+  });
+
+  it.each([
+    "I mentioned plan.pdf in plain text.",
+    "Try `/compact`, `gpt-6.3` or `run.ts`.",
+    "`https://example.org/media/Travel%20photos/file.jpg`",
+    "[Plan](https://example.org/Travel%20photos/plan.pdf?src=folder/img.png)",
+  ])("keeps portable draft text intact for %s", async (prompt) => {
+    const copied = await prepareDraftCopy({ ...draft, prompt, attachments: [] });
+    expect(copied).toEqual({ prompt, attachments: [] });
+  });
+
+  it("keeps an attached document chip with the same name as a local document", async () => {
+    const pdf = new File(["%PDF-1.5\n%%EOF"], "plan.pdf", { type: "application/pdf" });
+    const copied = await prepareDraftCopy({
+      ...draft,
+      prompt: "Check [plan.pdf](studio-context://v1/file/file_note)",
+      attachments: [
+        { ...file, file: pdf, name: pdf.name, mimeType: pdf.type, sizeBytes: pdf.size },
+      ],
+    });
+    expect(copied?.attachments[0]?.name).toBe("plan.pdf");
+    expect(copied?.prompt).toBe(
+      "Check [plan.pdf](studio-context://v1/file/file_" + copied!.attachments[0]!.id + ")",
+    );
+  });
+
   it("keeps credential-like draft text, names and file contents on the source", async () => {
     const value = "TOKEN=" + "a".repeat(18);
     await expect(prepareDraftCopy({ ...draft, prompt: value })).rejects.toThrow(/credentials/);

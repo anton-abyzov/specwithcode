@@ -7,15 +7,17 @@ import {
   type PersonalContinuationDraft,
   type ComposerDraftRecord,
 } from "@specweave-studio/contracts";
-import { randomUUID } from "../lib/utils";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
 } from "@specweave-studio/shared/composerContextReferences";
+import { isInlineCodeFileReference } from "@specweave-studio/shared/markdownFilePaths";
 import { containsMemorySecret } from "@specweave-studio/shared/personalAssistant";
 import * as Base64 from "effect/encoding/Base64";
 import { splitPromptIntoComposerSegments } from "../composer-editor-mentions";
 import { toKindScopedComposerContextId } from "../lib/composerContextReferences";
+import { randomUUID } from "../lib/utils";
+import { fileReferenceSpans } from "../markdown-links";
 
 export interface LocalDraft {
   prompt: string;
@@ -146,6 +148,14 @@ async function readBytes(file: Blob, type: "image" | "file", mimeType: string) {
 export async function prepareDraftCopy(snapshot: LocalDraft): Promise<PortableDraft | null> {
   if (!snapshot.prompt.trim() && !snapshot.attachments.length) return null;
   if (containsMemorySecret(snapshot.prompt)) throw new Error(secret);
+  // Bound chips carry their own bytes. Check only the surrounding Markdown
+  // with the same file rules used by chat and the receiving machine.
+  const unbound = replaceComposerContextReferences(snapshot.prompt, () => " ");
+  if (fileReferenceSpans(unbound).some(isInlineCodeFileReference)) {
+    throw new Error(
+      "The draft links to a local file. Write its name as plain text or attach the file before continuing.",
+    );
+  }
   const segments = splitPromptIntoComposerSegments(snapshot.prompt + " ");
   if (
     /(?:^|\s)@[\w.-]+\/[^\s]+\.[a-z0-9]+(?:$|\s)/i.test(snapshot.prompt) ||
