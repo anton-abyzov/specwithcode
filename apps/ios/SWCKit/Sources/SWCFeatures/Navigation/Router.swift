@@ -582,9 +582,20 @@ final class AppRouter {
   /// moment the thread opens, so a chosen machine coming back does not change
   /// the column under someone typing.
   func pinAideSeatBesideThread(in model: AppModel) {
-    guard chosenCoordinator == nil, pendingRestore == nil, !model.isLoading,
-          case let .aide(shown)? = openThreadCoordinator(in: model),
-          model.project(shown)?.isLinkedAide == true else { return }
+    guard pendingRestore == nil, !model.isLoading else { return }
+    let beside = openThreadCoordinator(in: model)
+    if let chosen = chosenCoordinator {
+      // The pin ends with the thread it was beside: once no thread is open,
+      // or the open one is a project's, Persi opens on the seat it talks to.
+      guard model.project(chosen)?.isLinkedAide == true else { return }
+      let threadOpen = root?.threadRef != nil || main.path.contains { route in
+        if case let .chat(target) = route { return target.threadRef != nil }
+        return false
+      }
+      if case .project? = beside { chosenCoordinator = nil } else if !threadOpen { chosenCoordinator = nil }
+      return
+    }
+    guard case let .aide(shown)? = beside, model.project(shown)?.isLinkedAide == true else { return }
     chosenCoordinator = shown
   }
 

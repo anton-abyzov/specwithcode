@@ -186,6 +186,29 @@ struct PersiSwitcherTests {
     #expect(router.openThreadCoordinator(in: model) == .aide(studio))
   }
 
+  @Test func theSeatBesideAThreadIsForgottenWithTheThread() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    let chat = try #require(model.threads(in: studio).first)
+    router.openExact(.thread(chat.ref))
+    router.pinAideSeatBesideThread(in: model)
+    #expect(router.chosenCoordinator == studio)
+
+    // The thread is gone (deleted or archived): nothing stays pinned.
+    router.root = nil
+    router.pinAideSeatBesideThread(in: model)
+    #expect(router.chosenCoordinator == nil)
+
+    // A project's thread opened after Persi's drops the pin too.
+    router.openExact(.thread(chat.ref))
+    router.pinAideSeatBesideThread(in: model)
+    let project = try #require(model.projects.first)
+    let other = try #require(model.threads(in: project.ref).first)
+    router.openExact(.thread(other.ref))
+    router.pinAideSeatBesideThread(in: model)
+    #expect(router.chosenCoordinator == nil)
+  }
+
   @Test func aMachineNotReachedYetOpensItsConnection() {
     var member = ProjectMember(ref: laptop, machineLabel: "Laptop", machineOnline: false)
     member.isUnreached = true
