@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import { checkDraftSnapshot, prepareDraftCopy, type LocalDraft } from "./personalContinuationDraft";
 
+// A complete one-pixel PNG, so the copy exercises the binary path.
+const pngBase64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+const png = Uint8Array.from(atob(pngBase64), (char) => char.charCodeAt(0));
 const image = {
   type: "image" as const,
   id: "old",
   name: "paste.png",
   mimeType: "image/png",
-  sizeBytes: 3,
-  file: new File([new Uint8Array([1, 2, 3])], "paste.png"),
+  sizeBytes: png.length,
+  file: new File([png], "paste.png", { type: "image/png" }),
   source: { accessibleText: "do not copy" },
 };
 const file = {
@@ -46,8 +50,8 @@ describe("portable personal composer drafts", () => {
         type: "image",
         name: "paste.png",
         mimeType: "image/png",
-        sizeBytes: 3,
-        dataBase64: "AQID",
+        sizeBytes: png.length,
+        dataBase64: pngBase64,
       },
       {
         id: expect.any(String),
@@ -106,6 +110,25 @@ describe("portable personal composer drafts", () => {
       }),
     ).rejects.toThrow(/supported/);
   });
+  it.each(["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"])(
+    "refuses credential text labeled as %s before a binary copy",
+    async (mimeType) => {
+      const label = mimeType === "application/pdf" ? file : image;
+      const disguised = new File(["TOKEN=" + "a".repeat(18)], label.name, { type: mimeType });
+      const attachment = { ...label, mimeType, file: disguised, sizeBytes: disguised.size };
+      await expect(
+        prepareDraftCopy({ ...draft, prompt: "Review", attachments: [attachment] }),
+      ).rejects.toThrow(/supported/);
+    },
+  );
+
+  it("refuses a valid image when its actual signature disagrees with its label", async () => {
+    const mislabeled = { ...image, mimeType: "image/jpeg" };
+    await expect(
+      prepareDraftCopy({ ...draft, prompt: "Check", attachments: [mislabeled] }),
+    ).rejects.toThrow(/supported/);
+  });
+
   it("does not seed a composer without user content", async () => {
     expect(await prepareDraftCopy({ ...draft, attachments: [], prompt: "" })).toBeNull();
     expect(await prepareDraftCopy({ ...draft, attachments: [], prompt: "Hi" })).toEqual({

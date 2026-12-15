@@ -44,6 +44,20 @@ export interface ThreadMachine {
   readonly isThisMachine?: boolean | undefined;
 }
 
+const NO_STRIP_ENVIRONMENTS: readonly never[] = [];
+
+/**
+ * The locked context strip can name a machine, but only the composer chip can
+ * continue a personal conversation. Keep a single actionable control even
+ * when the strip is pinned or the controls collapse into it.
+ */
+export function contextStripEnvironments<T>(
+  machine: ThreadMachine | null,
+  environments: readonly T[],
+): readonly T[] {
+  return machine?.canContinuePersonal ? NO_STRIP_ENVIRONMENTS : environments;
+}
+
 const OS_LABELS: Record<ExecutionEnvironmentPlatformOs, string | null> = {
   darwin: "macOS",
   linux: "Linux",

@@ -114,7 +114,20 @@ async function readBytes(file: Blob, type: "image" | "file", mimeType: string) {
   } catch {
     throw new Error(reattach);
   }
-  if (type === "file" && mimeType !== "application/pdf") {
+  // Match the sent attachment checks before allowing a binary file to skip the
+  // text credential scan. MIME types alone are controlled by the sender.
+  const head = String.fromCharCode(...bytes.subarray(0, 12));
+  const mime = mimeType.toLowerCase();
+  if (type === "image") {
+    const matches =
+      (mime === "image/png" && head.startsWith("\x89PNG\r\n\x1a\n")) ||
+      (mime === "image/jpeg" && head.startsWith("\xff\xd8\xff")) ||
+      (mime === "image/gif" && (head.startsWith("GIF87a") || head.startsWith("GIF89a"))) ||
+      (mime === "image/webp" && head.startsWith("RIFF") && head.slice(8) === "WEBP");
+    if (!matches) throw new Error(unsupported);
+  } else if (mime === "application/pdf") {
+    if (!head.startsWith("%PDF-")) throw new Error(unsupported);
+  } else {
     let text: string;
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -152,6 +165,8 @@ export async function prepareDraftCopy(snapshot: LocalDraft): Promise<PortableDr
       !file ||
       file.size === 0 ||
       !name.trim() ||
+      name.length > 255 ||
+      mimeType.length > 100 ||
       name === "." ||
       name === ".." ||
       /[\\/:]/.test(name) ||
