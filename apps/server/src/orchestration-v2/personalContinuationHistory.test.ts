@@ -2,6 +2,8 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   MessageId,
+  OrchestrationV2ShellSnapshotJson,
+  OrchestrationV2ThreadShellJson,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -10,6 +12,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import {
@@ -74,7 +77,8 @@ function copy(id: string, count = 4) {
     yield* sink.write({ events });
     const app = yield* OrchestratorV2;
     const projection = yield* app.getThreadProjection(threadId);
-    assert.equal(projection.thread.historyOrigin, "personal_continuation");
+    assert.isUndefined(projection.thread.historyOrigin);
+    assert.equal(projection.thread.continuationOrigin, "personal_continuation");
     assert.equal(projection.thread.runtimeMode, "approval-required");
     assert.deepEqual(projection.thread.updatedAt, now);
     assert.isNull(projection.thread.activeProviderThreadId);
@@ -109,6 +113,38 @@ function copy(id: string, count = 4) {
 }
 
 it.layer(layer)("personal conversation history", (it) => {
+  it.effect("lets an older client decode the entire populated shell after a copy", () =>
+    Effect.gen(function* () {
+      const { app, threadId } = yield* copy("thread:compatible-copy");
+      const snapshot = yield* app.getShellSnapshot();
+      const wire = yield* Schema.encodeEffect(OrchestrationV2ShellSnapshotJson)({
+        ...snapshot,
+        projects: [],
+      });
+      const copied = wire.threads.find((thread) => thread.id === threadId);
+      assert.equal(copied?.continuationOrigin, "personal_continuation");
+      assert.isUndefined(copied?.historyOrigin);
+      // A pre-continuation reader knows only these two origins. The unknown
+      // field has to be ignored, without rejecting any thread in the shell.
+      const priorThread = OrchestrationV2ThreadShellJson.mapFields(
+        ({ continuationOrigin: _ignored, ...fields }) => ({
+          ...fields,
+          historyOrigin: Schema.optional(Schema.Literals(["native", "v1_import"])),
+        }),
+      );
+      const priorSnapshot = OrchestrationV2ShellSnapshotJson.mapFields((fields) => ({
+        ...fields,
+        threads: Schema.Array(priorThread),
+        archivedThreads: Schema.Array(priorThread),
+      }));
+      const old = yield* Schema.decodeUnknownEffect(priorSnapshot)(wire);
+      const decoded = old.threads.find((thread) => thread.id === threadId);
+      assert.lengthOf(old.threads, snapshot.threads.length);
+      assert.equal(decoded?.visibleItemCount, 4);
+      assert.isFalse("continuationOrigin" in decoded!);
+    }),
+  );
+
   it.effect("keeps long history pageable before and after a direct send with bounded context", () =>
     Effect.gen(function* () {
       const { app, threadId, send, projection } = yield* copy("thread:personal-long", 80);

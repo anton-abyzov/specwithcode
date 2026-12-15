@@ -128,16 +128,18 @@ export const OrchestrationV2CreationSource = Schema.Literals([
 ]);
 export type OrchestrationV2CreationSource = typeof OrchestrationV2CreationSource.Type;
 
-export const OrchestrationV2ThreadHistoryOrigin = Schema.Literals([
-  "native",
-  "v1_import",
-  "personal_continuation",
-]);
+// Keep this closed set compatible with older clients decoding the whole
+// machine shell. An older reader ignores the separate continuation field.
+export const OrchestrationV2ThreadHistoryOrigin = Schema.Literals(["native", "v1_import"]);
 export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHistoryOrigin.Type;
 
 /** These threads begin with local transcript items created before any provider run. */
-export function hasRunlessHistory(origin: OrchestrationV2ThreadHistoryOrigin | undefined): boolean {
-  return origin === "v1_import" || origin === "personal_continuation";
+export function hasRunlessHistory(
+  thread: Pick<OrchestrationV2AppThread, "historyOrigin" | "continuationOrigin">,
+): boolean {
+  return (
+    thread.historyOrigin === "v1_import" || thread.continuationOrigin === "personal_continuation"
+  );
 }
 
 const OrchestrationV2CreationFields = {
@@ -496,6 +498,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
+  continuationOrigin: Schema.optional(Schema.Literal("personal_continuation")),
   origin: Schema.optional(OrchestrationV2ThreadOrigin),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(
@@ -2475,6 +2478,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
+  continuationOrigin: OrchestrationV2AppThread.fields.continuationOrigin,
   origin: Schema.optional(OrchestrationV2ThreadOrigin),
   latestRunId: Schema.NullOr(RunId),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),

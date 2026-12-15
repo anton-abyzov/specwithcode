@@ -59,7 +59,7 @@ export function personalContinuationEvents(input: {
         modelSelection,
         runtimeMode: "approval-required",
         interactionMode: "default",
-        historyOrigin: "personal_continuation",
+        continuationOrigin: "personal_continuation",
         branch: null,
         worktreePath: null,
         activeProviderThreadId: null,

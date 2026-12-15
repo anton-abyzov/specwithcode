@@ -1,7 +1,7 @@
 import {
   OrchestrationV2ContextHandoff,
   type OrchestrationV2TurnItem,
-  type OrchestrationV2ThreadHistoryOrigin,
+  type OrchestrationV2AppThread,
   type OrchestrationV2Run,
   ProviderInstanceId,
   ProviderThreadId,
@@ -45,7 +45,7 @@ export type ContextHandoffServiceV2Error = typeof ContextHandoffServiceV2Error.T
 
 export interface ContextHandoffServiceV2Shape {
   readonly prepareLegacyImport: (input: {
-    readonly historyOrigin?: OrchestrationV2ThreadHistoryOrigin | undefined;
+    readonly continuationOrigin?: OrchestrationV2AppThread["continuationOrigin"];
     readonly threadId: ThreadId;
     readonly targetRunId: RunId;
     readonly toProviderThreadId: ProviderThreadId;
@@ -243,7 +243,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
 
     const prepareLegacyImport = Effect.fn("orchestrationV2.contextHandoff.prepareLegacyImport")(
       function* (input: {
-        readonly historyOrigin?: OrchestrationV2ThreadHistoryOrigin | undefined;
+        readonly continuationOrigin?: OrchestrationV2AppThread["continuationOrigin"];
         readonly threadId: ThreadId;
         readonly targetRunId: RunId;
         readonly toProviderThreadId: ProviderThreadId;
@@ -251,7 +251,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
         readonly createdAt: DateTime.Utc;
       }) {
-        const personal = input.historyOrigin === "personal_continuation";
+        const personal = input.continuationOrigin === "personal_continuation";
         const items = personal ? input.items.filter(isPersonalContinuationItem) : input.items;
         const handoffId = yield* idAllocator.allocate
           .contextHandoff({

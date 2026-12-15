@@ -169,8 +169,7 @@ export function threadSupportsProviderHandoff(
     return session.capabilities.sessions.supportsProviderSwitchingViaHandoff;
   }
   if (resolveActiveThreadRun(projection) !== null) return false;
-  if (hasRunlessHistory(projection.thread.historyOrigin) || projection.runs.length === 0)
-    return true;
+  if (hasRunlessHistory(projection.thread) || projection.runs.length === 0) return true;
   // A thread the provider never answered (every run stopped before a native
   // session existed) has nothing native to carry: it can start on another provider.
   if (

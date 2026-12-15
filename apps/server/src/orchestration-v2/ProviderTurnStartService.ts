@@ -600,7 +600,7 @@ export const layer: Layer.Layer<
       if (message.attachments.length === 0 && message.text.trimStart().startsWith("/")) {
         // Copied messages are visible before this machine has a session to compact.
         const unstartedCopy =
-          projection.thread.historyOrigin === "personal_continuation" &&
+          projection.thread.continuationOrigin === "personal_continuation" &&
           providerThread.nativeThreadRef === null;
         const isEmptyCompaction =
           message.text.trim().toLowerCase() === "/compact" &&

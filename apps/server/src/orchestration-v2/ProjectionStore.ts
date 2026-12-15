@@ -1577,12 +1577,13 @@ function makeForkMarkerTurnItem(input: {
 
 export function isTurnItemAtOrBeforeRun(input: {
   readonly historyOrigin: OrchestrationV2ThreadProjection["thread"]["historyOrigin"];
+  readonly continuationOrigin?: OrchestrationV2ThreadProjection["thread"]["continuationOrigin"];
   readonly itemRunId: OrchestrationV2TurnItem["runId"];
   readonly runOrdinalById: ReadonlyMap<NonNullable<OrchestrationV2TurnItem["runId"]>, number>;
   readonly sourceRunOrdinal: number;
 }): boolean {
   if (input.itemRunId === null) {
-    return hasRunlessHistory(input.historyOrigin);
+    return hasRunlessHistory(input);
   }
   const ordinal = input.runOrdinalById.get(input.itemRunId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
@@ -1621,6 +1622,7 @@ function visibleTurnItemsThroughRun(input: {
       }
       return isTurnItemAtOrBeforeRun({
         historyOrigin: input.sourceProjection.thread.historyOrigin,
+        continuationOrigin: input.sourceProjection.thread.continuationOrigin,
         itemRunId: item.runId,
         runOrdinalById,
         sourceRunOrdinal: sourceRun.ordinal,
@@ -1873,6 +1875,9 @@ export function threadShellFromProjection(
     ...(projection.thread.historyOrigin === undefined
       ? {}
       : { historyOrigin: projection.thread.historyOrigin }),
+    ...(projection.thread.continuationOrigin === undefined
+      ? {}
+      : { continuationOrigin: projection.thread.continuationOrigin }),
     ...(projection.thread.origin === undefined ? {} : { origin: projection.thread.origin }),
     latestRunId: latestRun?.id ?? null,
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
@@ -2255,9 +2260,7 @@ function itemCountThroughRun(input: {
     return 0;
   }
 
-  let count = hasRunlessHistory(input.state.thread.historyOrigin)
-    ? input.state.runlessItemCount
-    : 0;
+  let count = hasRunlessHistory(input.state.thread) ? input.state.runlessItemCount : 0;
   for (const [runId, itemCount] of input.state.itemCountByRunId) {
     const itemRunOrdinal = input.state.runOrdinalById.get(runId);
     if (itemRunOrdinal !== undefined && itemRunOrdinal <= runOrdinal) {
@@ -2364,6 +2367,9 @@ function shellFromState(input: {
     ...(input.state.thread.historyOrigin === undefined
       ? {}
       : { historyOrigin: input.state.thread.historyOrigin }),
+    ...(input.state.thread.continuationOrigin === undefined
+      ? {}
+      : { continuationOrigin: input.state.thread.continuationOrigin }),
     ...(input.state.thread.origin === undefined ? {} : { origin: input.state.thread.origin }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
@@ -3506,7 +3512,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                           SELECT 1
                           FROM orchestration_v2_projection_threads AS source_thread
                           WHERE source_thread.thread_id = item.thread_id
-                            AND json_extract(source_thread.payload_json, '$.historyOrigin') IN ('v1_import', 'personal_continuation')
+                            AND (
+                              json_extract(source_thread.payload_json, '$.historyOrigin') = 'v1_import'
+                              OR json_extract(source_thread.payload_json, '$.continuationOrigin') = 'personal_continuation'
+                            )
                         )
                       )
                       OR run.ordinal <= (
@@ -4203,7 +4212,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                               SELECT 1
                               FROM orchestration_v2_projection_threads AS source_thread
                               WHERE source_thread.thread_id = ${forkedFrom.threadId}
-                                AND json_extract(source_thread.payload_json, '$.historyOrigin') = 'personal_continuation'
+                                AND json_extract(source_thread.payload_json, '$.continuationOrigin') = 'personal_continuation'
                             )
                           )
                         ORDER BY ordinal DESC, turn_item_id DESC
@@ -6020,6 +6029,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 }) &&
                 isTurnItemAtOrBeforeRun({
                   historyOrigin: source.records.thread.historyOrigin,
+                  continuationOrigin: source.records.thread.continuationOrigin,
                   itemRunId: row.item.runId,
                   runOrdinalById: ordinals,
                   sourceRunOrdinal: sourceRun.ordinal,
