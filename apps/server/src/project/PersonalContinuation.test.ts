@@ -23,9 +23,15 @@ import { expect, it } from "@effect/vitest";
 import {
   AuthSessionId,
   ComposerContextId,
+  type PersonalContinuationDraft,
+  personalContinuationDraftDigestInput,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   EnvironmentId,
   MessageId,
+  NodeId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2ExecutionNode,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -43,11 +49,19 @@ import * as Schema from "effect/Schema";
 import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import { unscopedGrant } from "../fleet/workGrantPolicy.ts";
 import { HandoffPeerError } from "../handoff/handoffPeers.ts";
-import { PersonalContinuationRequest } from "../handoff/personalContinuationWire.ts";
+import {
+  CONTINUATION_CONTROL_BYTES,
+  CONTINUATION_DELIVERY_BYTES,
+  CONTINUATION_DELIVERY_HEADER,
+  PersonalContinuationRequest,
+} from "../handoff/personalContinuationWire.ts";
 import * as Receipts from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Sink from "../orchestration-v2/EventSink.ts";
 import * as Events from "../orchestration-v2/EventStore.ts";
 import * as Projections from "../orchestration-v2/ProjectionStore.ts";
+import { makeComposerDrafts } from "../composerDrafts/ComposerDrafts.ts";
+import { sha256 } from "../nodeCrypto.ts";
+import { savePersonalContinuationDraft } from "./personalContinuationDraft.ts";
 import { makeContinuation } from "./PersonalContinuation.ts";
 import { fixtureProjectDatabase, projectFixture } from "./ProjectWorkspace.testkit.ts";
 import { continuationSeat, PersonalContinuation } from "./personalContinuationAccess.ts";
@@ -82,11 +96,12 @@ const photo: ChatImageAttachment = {
     accessibleText: "Screen reader contents",
   },
 };
+const rootNodeId = NodeId.make("root-node");
 const typed: OrchestrationV2ConversationMessage = {
   id: messageId,
   threadId,
   runId,
-  nodeId: null,
+  nodeId: rootNodeId,
   createdBy: "user",
   creationSource: "web",
   role: "user",
@@ -119,11 +134,35 @@ const automated: OrchestrationV2ConversationMessage = {
   text: "private automatic input",
   attachments: [],
 };
+const rootNode: OrchestrationV2ExecutionNode = {
+  id: rootNodeId,
+  threadId,
+  runId,
+  parentNodeId: null,
+  rootNodeId,
+  kind: "root_turn",
+  status: "completed",
+  countsForRun: true,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  runtimeRequestId: null,
+  checkpointScopeId: null,
+  startedAt: now,
+  completedAt: now,
+};
+const replyNode: OrchestrationV2ExecutionNode = {
+  ...rootNode,
+  id: NodeId.make("assistant-reply"),
+  kind: "assistant_message",
+  parentNodeId: rootNode.id,
+  countsForRun: false,
+};
 const reply: OrchestrationV2ConversationMessage = {
   id: MessageId.make("reply"),
   threadId,
   runId,
-  nodeId: null,
+  nodeId: replyNode.id,
   createdBy: "agent",
   creationSource: "provider",
   role: "assistant",
@@ -141,7 +180,7 @@ const run: OrchestrationV2Run = {
   providerInstanceId: model.instanceId,
   providerThreadId: null,
   userMessageId: messageId,
-  rootNodeId: null,
+  rootNodeId,
   activeAttemptId: null,
   status: "completed",
   requestedAt: now,
@@ -150,6 +189,40 @@ const run: OrchestrationV2Run = {
   checkpointId: null,
   contextHandoffId: null,
 };
+function conversation(messages: ReadonlyArray<OrchestrationV2ConversationMessage>) {
+  const turnItems = messages.map((m, index): OrchestrationV2TurnItem => {
+    const item = {
+      id: TurnItemId.make("item-" + m.id),
+      threadId,
+      runId: m.runId,
+      nodeId: m.nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: index + 1,
+      status: "completed" as const,
+      title: null,
+      startedAt: m.createdAt,
+      completedAt: m.updatedAt,
+      updatedAt: m.updatedAt,
+      messageId: m.id,
+      attachments: m.attachments,
+      text: m.text,
+    };
+    return m.role === "user"
+      ? {
+          ...item,
+          type: "user_message",
+          createdBy: m.createdBy,
+          creationSource: m.creationSource,
+          context: m.context,
+          inputIntent: "turn_start",
+        }
+      : { ...item, type: "assistant_message", streaming: m.streaming };
+  });
+  return { messages, turnItems };
+}
 const original: ConversationRecords = {
   thread: {
     id: threadId,
@@ -177,7 +250,9 @@ const original: ConversationRecords = {
     deletedAt: null,
   },
   runs: [run, { ...run, id: automated.runId!, userMessageId: automated.id, ordinal: 2 }],
-  messages: [
+  attempts: [],
+  nodes: [rootNode, replyNode],
+  ...conversation([
     typed,
     reply,
     automated,
@@ -187,7 +262,7 @@ const original: ConversationRecords = {
       runId: automated.runId,
       text: "private automatic response",
     },
-  ],
+  ]),
 };
 
 const layer = Sink.layer.pipe(
@@ -218,6 +293,15 @@ function fixture() {
       denyAtCommit: false,
       disabled: false,
       unexpected: false,
+      revision: 1,
+      stopBeforeDelivery: false,
+      startAfterStage: false,
+      draftFailed: false,
+      sourceRevokedBeforeDraft: false,
+      sourceOfflineAfterStage: false,
+      sourceOfflineBeforeDraft: false,
+      sourceGrant: true,
+      confirms: 0,
     };
     const sent: PersonalContinuationRequest[] = [];
     const services = new Map<EnvironmentId, PersonalContinuation["Service"]>();
@@ -230,7 +314,7 @@ function fixture() {
             peer,
             account: "owner",
             enabled: !state.disabled,
-            allowed: state.grant,
+            allowed: state.grant && (self !== a || state.sourceGrant),
             assistant: projectFixture(self === a ? first : second, {
               workspaceRoot: null,
               workspaceSettings: {
@@ -255,11 +339,35 @@ function fixture() {
         records: (id) =>
           id === threadId
             ? Effect.succeed(state.source)
-            : projections.getThreadRecords(id, ["runs", "messages"]).pipe(Effect.orDie),
-        sequence: () => Effect.succeed(1),
-        peer: (destination, request) =>
+            : projections
+                .getThreadRecords(id, ["runs", "messages", "nodes", "turnItems", "attempts"])
+                .pipe(Effect.orDie),
+        sequence: () => Effect.sync(() => state.revision),
+        peer: (destination, request, beforeDelivery) =>
           Effect.gen(function* () {
             const input = yield* decode(JSON.stringify(request)).pipe(Effect.orDie);
+            if (input.confirmSource) {
+              state.confirms++;
+              if (state.startAfterStage) {
+                expect(yield* admission.activeKeys).toEqual([]);
+                state.revision++;
+              }
+              if (state.sourceRevokedBeforeDraft && state.confirms > 1) state.sourceGrant = false;
+              if (
+                state.sourceOfflineAfterStage ||
+                (state.sourceOfflineBeforeDraft && state.confirms > 1)
+              ) {
+                return yield* new HandoffPeerError({
+                  code: "unreachable",
+                  message: "Offline",
+                  uncertain: true,
+                });
+              }
+            }
+            if (beforeDelivery) {
+              if (state.stopBeforeDelivery) state.disabled = true;
+              yield* beforeDelivery;
+            }
             sent.push(input);
             if (!state.online)
               return yield* new HandoffPeerError({
@@ -291,6 +399,10 @@ function fixture() {
           }),
         store: {
           attachmentsDir: folder(self),
+          saveDraft: (input) =>
+            state.draftFailed
+              ? Effect.succeed(false)
+              : savePersonalContinuationDraft({ ...input, dir: folder(self) + "-drafts" }),
           receipts,
           projections: {
             getThreadShell: (id) =>
@@ -428,7 +540,7 @@ it.effect(
         { ...caller, sourceEnvironmentId: b },
       ])
         yield* target.receive(invalid, request).pipe(Effect.flip);
-      state.source = { ...original, messages: [typed, { ...reply, text: "Changed" }] };
+      state.source = { ...original, ...conversation([typed, { ...reply, text: "Changed" }]) };
       expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe("stale_plan");
       state.grant = false;
       expect((yield* source.send(request, Effect.void).pipe(Effect.flip)).code).toBe(
@@ -459,7 +571,7 @@ it.effect(
       const { folder, path } = yield* fixture();
       const check = (changes: Partial<OrchestrationV2ConversationMessage>) =>
         readSnapshot(
-          { ...original, messages: [{ ...typed, context: undefined, ...changes }] },
+          { ...original, ...conversation([{ ...typed, context: undefined, ...changes }]) },
           threadId,
           first,
           folder(a),
@@ -509,7 +621,7 @@ it.effect(
       const text = "a thought ".repeat(80_000);
       state.source = {
         ...original,
-        messages: [{ ...typed, context: undefined, attachments: [note], text }, reply],
+        ...conversation([{ ...typed, context: undefined, attachments: [note], text }, reply]),
       };
       const request = yield* prepare;
       const { snapshot } = yield* readSnapshot(state.source, threadId, first, folder(a));
@@ -518,7 +630,11 @@ it.effect(
         cloudUserId: "owner",
         grant: { ...unscopedGrant(a), kind: "own" as const },
       };
-      const invalid = { ...request, snapshot: { ...snapshot, title: "Unexpected" } };
+      const invalid = {
+        ...request,
+        challenge: "b".repeat(64),
+        snapshot: { ...snapshot, title: "Unexpected" },
+      };
       expect((yield* target.receive(caller, invalid).pipe(Effect.flip)).code).toBe("stale_plan");
       expect(NodeFS.existsSync(folder(b))).toBe(false);
       const result = yield* source.send(request, Effect.void);
@@ -533,6 +649,106 @@ it.effect(
           "utf8",
         ),
       ).toBe("notes!");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "rechecks the visible revision after staging without holding a lock, and never sends after a switch changes",
+  () =>
+    Effect.gen(function* () {
+      const { source, prepare, state, sent, folder } = yield* fixture();
+      const request = yield* prepare;
+      state.stopBeforeDelivery = true;
+      yield* source.send(request, Effect.void).pipe(Effect.flip);
+      expect(sent.some((r) => r.snapshot)).toBe(false);
+      state.stopBeforeDelivery = false;
+      state.disabled = false;
+      state.startAfterStage = true;
+      yield* source.send(request, Effect.void).pipe(Effect.flip);
+      expect(state.confirms).toBe(1);
+      expect(NodeFS.readdirSync(folder(b))).toEqual([]);
+      const confirmation = sent.find((r) => r.confirmSource)!;
+      expect(confirmation.snapshot).toBeUndefined();
+      const late = yield* source
+        .receive(
+          {
+            sourceEnvironmentId: b,
+            grant: { ...unscopedGrant(b), kind: "own" },
+            cloudUserId: "owner",
+          },
+          confirmation,
+        )
+        .pipe(Effect.flip);
+      expect(late.code).toBe("stale_plan");
+      state.startAfterStage = false;
+      state.sourceOfflineAfterStage = true;
+      yield* source.send(request, Effect.void).pipe(Effect.flip);
+      expect(NodeFS.readdirSync(folder(b))).toEqual([]);
+      state.sourceOfflineAfterStage = false;
+      expect((yield* source.send(request, Effect.void)).reused).toBe(false);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["saved", "changed", "offline", "storage"] as const)(
+  "an authorized draft copy is separate from idle history and never overwrites it (%s)",
+  (outcome) =>
+    Effect.gen(function* () {
+      const { source, target, state, folder, sent, projections } = yield* fixture();
+      const preview = yield* source.preview({ threadId, targetEnvironmentId: b }, Effect.void);
+      const draft: PersonalContinuationDraft = {
+        prompt: "What about Sunday?",
+        attachments: [
+          {
+            type: "image",
+            id: "292c730c-aa2c-45f6-9213-593d479c8897",
+            name: photo.name,
+            mimeType: photo.mimeType,
+            sizeBytes: image.length,
+            dataBase64: image.toString("base64"),
+          },
+        ],
+      };
+      const draftDigest = sha256([personalContinuationDraftDigestInput(draft)], "hex");
+      const input = { plan: preview.plan, requestId, draftDigest };
+      const permission = yield* target.prepare(input, Effect.void);
+      expect(permission.draftDigest).toBe(draftDigest);
+      const request = { ...input, ...permission, draft };
+      yield* source
+        .send(
+          { ...request, draft: { ...draft, prompt: "Changed outside confirmation" } },
+          Effect.void,
+        )
+        .pipe(Effect.flip);
+      expect(sent).toHaveLength(0);
+      state.sourceRevokedBeforeDraft = outcome === "changed";
+      state.sourceOfflineBeforeDraft = outcome === "offline";
+      state.draftFailed = outcome === "storage";
+      const copy = yield* source.send(request, Effect.void);
+      expect(copy.draftCopied).toBe(outcome === "saved");
+      expect(sent.filter((r) => r.draft)).toHaveLength(1);
+      expect(sent.filter((r) => r.confirmSource).every((r) => !r.draft && !r.snapshot)).toBe(true);
+      const topic = yield* projections.getThreadRecords(copy.threadId, ["messages", "runs"]);
+      expect(topic.messages.map((m) => m.text)).toEqual(["Our plan.png", "Saturday"]);
+      expect(topic.runs).toHaveLength(0);
+      const saved = yield* makeComposerDrafts(folder(b) + "-drafts").get({
+        key: "thread:" + copy.threadId,
+      });
+      if (outcome !== "storage") expect(state.confirms).toBe(2);
+      if (outcome === "saved") {
+        expect(saved.draft?.prompt).toBe(draft.prompt);
+        expect(saved.draft?.attachments[0]?.dataBase64).toBe(image.toString("base64"));
+      } else expect(saved.draft).toBeNull();
+      state.grant = true;
+      state.sourceGrant = true;
+      state.sourceRevokedBeforeDraft = false;
+      state.sourceOfflineBeforeDraft = false;
+      state.draftFailed = false;
+      expect(yield* source.send(request, Effect.void)).toMatchObject({
+        threadId: copy.threadId,
+        reused: true,
+        draftCopied: false,
+      });
+      expect(sent.filter((r) => r.draft)).toHaveLength(1);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -585,17 +801,29 @@ it.live("checks the prepared permit through the actual HTTP route and reads only
       );
       const { handler, dispose } = HttpRouter.toWebHandler(route, { disableLogger: true });
       yield* Effect.addFinalizer(() => Effect.promise(dispose));
-      const post = (request: unknown, account: string) =>
+      const post = (request: unknown, account: string, delivery = false, length?: number) =>
         Effect.promise(() =>
           handler(
             new Request("http://target.local" + HANDOFF_PEER_PREFIX + "/personal-continuation", {
               method: "POST",
-              headers: { "content-type": "application/json", [PEER_CLOUD_USER_HEADER]: account },
+              headers: {
+                "content-type": "application/json",
+                [PEER_CLOUD_USER_HEADER]: account,
+                ...(delivery ? { [CONTINUATION_DELIVERY_HEADER]: "1" } : {}),
+                ...(length === undefined ? {} : { "content-length": String(length) }),
+              },
               body: JSON.stringify(request),
             }),
           ),
         );
       expect((yield* post({}, "owner")).status).toBe(400);
+      expect((yield* post(input, "owner", false, CONTINUATION_CONTROL_BYTES + 1)).status).toBe(413);
+      expect((yield* post(input, "owner", true, CONTINUATION_DELIVERY_BYTES + 1)).status).toBe(413);
+      expect((yield* post(input, "owner", true)).status).toBe(400);
+      expect(
+        (yield* post({ ...input, draft: { prompt: "not in preflight", attachments: [] } }, "owner"))
+          .status,
+      ).toBe(400);
       expect((yield* post(input, "other-user")).status).toBe(409);
       expect((yield* post(input, "owner")).status).toBe(200);
       kept = false;

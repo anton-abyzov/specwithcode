@@ -21,7 +21,7 @@ import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { WorkGrants } from "../fleet/WorkGrants.ts";
 import { personalSyncAccess } from "../fleet/personalSyncPolicy.ts";
-import { HandoffPeers, type HandoffPeerError } from "../handoff/handoffPeers.ts";
+import { HandoffPeers, HandoffPeerError } from "../handoff/handoffPeers.ts";
 import type { PersonalContinuationResponse } from "../handoff/personalContinuationWire.ts";
 import { CommandReceiptStoreV2 } from "../orchestration-v2/CommandReceiptStore.ts";
 import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
@@ -42,6 +42,11 @@ import {
   refused,
   type ContinuationSeat,
 } from "./personalContinuationAccess.ts";
+import { checkCopyDraft, controlOf, makeSourceChecks } from "./personalContinuationReceipt.ts";
+import {
+  savePersonalContinuationDraft,
+  validatePersonalContinuationDraft,
+} from "./personalContinuationDraft.ts";
 import { commitCopy, targetId, type CopyStore } from "./personalContinuationCommit.ts";
 import { changed, readSnapshot, type ConversationRecords } from "./personalContinuationSnapshot.ts";
 
@@ -69,6 +74,7 @@ function peerError(error: HandoffPeerError) {
 
 export const makeContinuation = (deps: Dependencies): PersonalContinuation["Service"] => {
   const permits = makeContinuationPermits();
+  const inFlight = makeSourceChecks();
   const seatFor = (plan: PersonalContinuationPlan, target: boolean) =>
     Effect.gen(function* () {
       const seat = yield* deps.seat(target ? plan.sourceEnvironmentId : plan.targetEnvironmentId);
@@ -94,6 +100,7 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
   ) => {
     const result = response.result;
     if (
+      response.checksSource !== true ||
       !result ||
       result.environmentId !== input.plan.targetEnvironmentId ||
       result.threadId !== targetId(input)
@@ -138,12 +145,13 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
       }),
     send: (input, owner) =>
       Effect.gen(function* () {
-        const { plan, requestId, permit } = input;
+        const { plan } = input;
         yield* owner;
         yield* seatFor(plan, false);
         // Never forward unknown client fields or disclose the conversation while
         // checking a permit. A retry may recover a durable result at this point.
-        const request = { plan, requestId, permit };
+        yield* checkCopyDraft(input, validatePersonalContinuationDraft);
+        const request = controlOf(input);
         const check = yield* deps
           .peer(plan.targetEnvironmentId, request)
           .pipe(Effect.mapError(peerError));
@@ -158,37 +166,101 @@ export const makeContinuation = (deps: Dependencies): PersonalContinuation["Serv
           plan.sourceProjectId,
         ).pipe(Effect.mapError((error) => (error.code === "not_found" ? changed() : error)));
         if (digest !== plan.digest) return yield* changed();
-        yield* seatFor(plan, false);
-        yield* owner;
-        if (before !== (yield* deps.sequence(plan.threadId))) return yield* changed();
-        const saved = yield* deps
-          .peer(plan.targetEnvironmentId, { ...request, snapshot })
-          .pipe(Effect.mapError(peerError));
+        const authorized = Effect.gen(function* () {
+          yield* seatFor(plan, false);
+          yield* owner;
+          if (before !== (yield* deps.sequence(plan.threadId))) return yield* changed();
+        });
+        yield* authorized;
+        const beforeDelivery = authorized.pipe(
+          Effect.mapError(
+            (error) =>
+              new HandoffPeerError({
+                code: "invalid",
+                message: error.message,
+                local: true,
+                uncertain: false,
+              }),
+          ),
+        );
+        const saved = yield* Effect.acquireUseRelease(
+          inFlight.begin(request, authorized),
+          (challenge) =>
+            deps
+              .peer(
+                plan.targetEnvironmentId,
+                {
+                  ...request,
+                  snapshot,
+                  challenge,
+                  ...(input.draft ? { draft: input.draft } : {}),
+                },
+                beforeDelivery,
+              )
+              .pipe(Effect.mapError(peerError)),
+          inFlight.finish,
+        );
         return yield* verifyResult(input, saved);
       }),
     receive: (caller, input) => {
       const { plan } = input;
+      const peer = (target: boolean) =>
+        Effect.gen(function* () {
+          const expected = target ? plan.sourceEnvironmentId : plan.targetEnvironmentId;
+          if (
+            caller.sourceEnvironmentId !== expected ||
+            caller.grant?.coordinatorEnvironmentId !== expected
+          )
+            return yield* changed();
+          const seat = yield* seatFor(plan, target);
+          const access = personalSyncAccess(
+            {
+              environmentId: caller.sourceEnvironmentId,
+              cloudUserId: caller.cloudUserId,
+              grant: caller.grant ?? undefined,
+            },
+            { environmentId: seat.self, cloudUserId: seat.account },
+            seat.assistant,
+            plan.linkId,
+          );
+          if (!access.allowed) return yield* refused(GRANT_REQUIRED, "approval_required");
+          return seat.assistant;
+        });
+      if (input.confirmSource) return inFlight.confirm(caller, input, Effect.asVoid(peer(false)));
       const authorize = Effect.gen(function* () {
         const expires = yield* permits.verify(input);
-        if (caller.sourceEnvironmentId !== plan.sourceEnvironmentId) return yield* changed();
-        const seat = yield* seatFor(plan, true);
-        const access = personalSyncAccess(
-          {
-            environmentId: caller.sourceEnvironmentId,
-            cloudUserId: caller.cloudUserId,
-            grant: caller.grant ?? undefined,
-          },
-          { environmentId: seat.self, cloudUserId: seat.account },
-          seat.assistant,
-          plan.linkId,
-        );
-        if (!access.allowed) return yield* refused(GRANT_REQUIRED, "approval_required");
-        return { expires, assistant: seat.assistant };
+        const assistant = yield* peer(true);
+        return { expires, assistant };
       });
-      return deps.admission.withLock(
-        plan.targetProjectId,
-        commitCopy(deps.store, input, authorize),
-      );
+      const confirm = Effect.gen(function* () {
+        const challenge = input.challenge;
+        if (!challenge) return yield* changed();
+        const proof = yield* deps
+          .peer(plan.sourceEnvironmentId, {
+            ...controlOf(input),
+            challenge,
+            confirmSource: true,
+          })
+          .pipe(
+            Effect.timeout("10 seconds"),
+            Effect.mapError((error) =>
+              error._tag === "TimeoutError"
+                ? refused(
+                    "The source did not confirm the copy. Wake both machines and retry.",
+                    "not_connected",
+                  )
+                : peerError(error),
+            ),
+          );
+        if (proof.confirmed !== challenge) return yield* changed();
+      });
+      return Effect.gen(function* () {
+        yield* authorize;
+        if (!!input.snapshot !== !!input.challenge || (!input.snapshot && input.draft))
+          return yield* changed();
+        if (input.snapshot) yield* checkCopyDraft(input, validatePersonalContinuationDraft);
+        return yield* commitCopy(deps.store, input, deps.admission, confirm, authorize);
+      });
     },
   };
 };
@@ -225,7 +297,10 @@ export const layer = Layer.effect(
       peer: peers.personalContinuation,
       records: (threadId) =>
         projections
-          .getThreadRecords(threadId, ["runs", "messages"], { messageRoles: ["user", "assistant"] })
+          .getThreadRecords(threadId, ["runs", "messages", "nodes", "turnItems", "attempts"], {
+            messageRoles: ["user", "assistant"],
+            turnItemTypes: ["user_message", "assistant_message"],
+          })
           .pipe(Effect.mapError(readFailed)),
       sequence: (threadId) => events.latestSequence({ threadId }).pipe(Effect.mapError(readFailed)),
       seat: (peer) =>
@@ -254,6 +329,8 @@ export const layer = Layer.effect(
         receipts,
         sink,
         attachmentsDir: config.attachmentsDir,
+        saveDraft: (input) =>
+          savePersonalContinuationDraft({ ...input, dir: config.composerDraftsDir }),
         model: (project) =>
           Effect.gen(function* () {
             const current = yield* settings.getSettings.pipe(Effect.mapError(settingsFailed));

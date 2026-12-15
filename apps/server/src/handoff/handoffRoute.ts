@@ -25,7 +25,12 @@ import { LinkedMemoryPeerReceiver } from "../project/LinkedMemoryPeers.ts";
 import { LinkedPeerReceiver } from "../project/LinkedPeerRoute.ts";
 import { PersonalShareEngine } from "../project/PersonalShareEngine.ts";
 import { PersonalContinuation } from "../project/personalContinuationAccess.ts";
-import { CONTINUATION_MAX_BYTES, PersonalContinuationRequest } from "./personalContinuationWire.ts";
+import {
+  CONTINUATION_CONTROL_BYTES,
+  CONTINUATION_DELIVERY_BYTES,
+  CONTINUATION_DELIVERY_HEADER,
+  PersonalContinuationRequest,
+} from "./personalContinuationWire.ts";
 import { PersonalShareRequest } from "./personalShareWire.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { ExtrasReceiver } from "./ExtrasReceiver.ts";
@@ -264,9 +269,12 @@ export const layer = HttpRouter.add(
       ...(peerCloudUserId !== null ? { cloudUserId: peerCloudUserId } : {}),
     };
 
+    const delivery = request.headers[CONTINUATION_DELIVERY_HEADER] === "1";
     const limit =
       path === "personal-continuation"
-        ? CONTINUATION_MAX_BYTES
+        ? delivery
+          ? CONTINUATION_DELIVERY_BYTES
+          : CONTINUATION_CONTROL_BYTES
         : path === "replicate" || path === "review-replicate" || path === "extras-replicate"
           ? MAX_BODY_BYTES
           : path === "bundle-part"
@@ -460,8 +468,15 @@ export const layer = HttpRouter.add(
       case "personal-continuation": {
         const service = yield* Effect.serviceOption(PersonalContinuation);
         if (Option.isNone(service)) return refusal(404, "not_found", { code: "not_found" });
+        if (body.value.byteLength > limit)
+          return refusal(413, "The request is too large.", { code: "too_large" });
         const input = decodeJson(PersonalContinuationRequest, body.value);
-        if (Option.isNone(input)) return invalid;
+        if (
+          Option.isNone(input) ||
+          delivery !== !!input.value.snapshot ||
+          (!delivery && input.value.draft)
+        )
+          return invalid;
         return yield* service.value.receive(caller, input.value).pipe(
           Effect.map(ok),
           Effect.catch((error) =>

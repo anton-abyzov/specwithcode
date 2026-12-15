@@ -3,9 +3,13 @@ import {
   ThreadId,
   type ModelSelection,
   type PersonalContinuationPrepareInput,
+  type PersonalContinuationDraft,
+  type ProjectId,
   type PersonalLinkError,
   type Project,
 } from "@specweave-studio/contracts";
+import type { KeyedLock } from "@specweave-studio/shared/KeyedLock";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { sameModelSelection } from "./projectModelChange.ts";
 import * as Effect from "effect/Effect";
@@ -23,7 +27,7 @@ import {
 } from "../orchestration-v2/EventSink.ts";
 import type { ProjectionStoreV2Shape } from "../orchestration-v2/ProjectionStore.ts";
 import { personalContinuationEvents } from "../orchestration-v2/personalContinuationHistory.ts";
-import { operationDigest, refused } from "./personalContinuationAccess.ts";
+import { operationDigest, refused, type OwnerCheck } from "./personalContinuationAccess.ts";
 import { attachmentWriter } from "./personalContinuationAttachments.ts";
 import { checkSnapshot } from "./personalContinuationSnapshot.ts";
 
@@ -42,17 +46,25 @@ const storage = () =>
 
 export interface CopyStore {
   readonly attachmentsDir: string;
+  readonly saveDraft: (input: {
+    draft: PersonalContinuationDraft;
+    threadId: ThreadId;
+    beforePublish: OwnerCheck;
+    guard: OwnerCheck;
+  }) => Effect.Effect<boolean, PersonalLinkError>;
   readonly receipts: Pick<CommandReceiptStoreV2Shape, "getByCommandId">;
   readonly projections: Pick<ProjectionStoreV2Shape, "getThreadShell">;
   readonly sink: Pick<EventSinkV2Shape, "commitCommand">;
   readonly model: (project: Project) => Effect.Effect<ModelSelection, PersonalLinkError>;
 }
 
-/** Called inside the target project admission lock. The database receipt, not
- * a cached peer response or the existence of a topic, proves an earlier copy. */
+/** A sender check runs after staging, outside both the admission lock and
+ * database transaction. The durable receipt serializes concurrent retries. */
 export function commitCopy(
   store: CopyStore,
   input: PersonalContinuationRequest,
+  admission: KeyedLock<ProjectId>,
+  confirmSource: OwnerCheck,
   authorize: Effect.Effect<{ expires: number; assistant: Project }, PersonalLinkError>,
 ): Effect.Effect<PersonalContinuationResponse, PersonalLinkError> {
   return Effect.gen(function* () {
@@ -60,8 +72,14 @@ export function commitCopy(
     const { plan, snapshot } = input;
     const threadId = targetId(input);
     const commandId = CommandId.make(commandType + ":" + operationDigest(input));
-    const result = (reused: boolean) => ({
-      result: { threadId, environmentId: plan.targetEnvironmentId, reused },
+    const result = (reused: boolean, draftCopied = false) => ({
+      checksSource: true as const,
+      result: {
+        threadId,
+        environmentId: plan.targetEnvironmentId,
+        reused,
+        ...(input.draftDigest ? { draftCopied } : {}),
+      },
     });
     const receipt = store.receipts.getByCommandId(commandId).pipe(Effect.mapError(storage));
     const shell = store.projections.getThreadShell(threadId).pipe(Effect.mapError(storage));
@@ -90,14 +108,15 @@ export function commitCopy(
         return yield* unavailable();
       return true;
     });
-    if (yield* prior) return result(true);
+    if (yield* admission.withLock(plan.targetProjectId, prior)) return result(true);
     const modelSelection = yield* store.model(assistant);
     if (!snapshot) return result(false);
     yield* checkSnapshot(snapshot, plan);
     const writer = attachmentWriter(store.attachmentsDir, threadId);
     // A disconnect cannot interrupt a write half way through staging or the
     // commit. A duplicate never gets to reuse the files of the first attempt.
-    return yield* Effect.uninterruptible(
+    let attempted = false;
+    return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const messages = yield* Effect.forEach(snapshot.messages, (message) =>
           Effect.gen(function* () {
@@ -105,54 +124,95 @@ export function commitCopy(
             return { ...message, attachments };
           }),
         );
-        const now = yield* DateTime.now;
-        const events = personalContinuationEvents({
-          threadId,
-          projectId: plan.targetProjectId,
-          title: snapshot.title,
-          modelSelection,
-          now,
-          messages,
-        });
-        const precondition = Effect.gen(function* () {
-          const latest = yield* authorize;
-          if (!sameModelSelection(yield* store.model(latest.assistant), modelSelection)) {
-            return "The destination model changed. Check its settings and try again.";
-          }
-          return (yield* shell) ? "This topic already exists." : null;
-        }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
-        const committed = yield* store.sink
-          .commitCommand({
-            commandId,
-            threadId,
-            commandType,
-            authorityEndsAt: expires,
-            precondition,
-            acceptedAt: now,
-            events,
-            effects: [],
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              refusedAtCommit(error.cause)
-                ? refused(error.cause.message, "stale_plan")
-                : expiredAtCommit(error.cause)
-                  ? refused("The confirmation expired. Confirm again.", "stale_plan")
-                  : storage(),
-            ),
-          );
-        if (committed.committed) return result(false);
-        yield* writer.cleanup;
-        if (!(yield* prior)) return yield* storage();
-        return result(true);
+        // Require a prompt commit after the bounded acknowledgement, even
+        // when a busy target delays the admission lock or database writer.
+        yield* restore(confirmSource);
+        const deadline = Math.min(expires, (yield* Clock.currentTimeMillis) + 10_000);
+        const imported = yield* admission.withLock(
+          plan.targetProjectId,
+          Effect.gen(function* () {
+            if (yield* prior) return false;
+            const now = yield* DateTime.now;
+            const events = personalContinuationEvents({
+              threadId,
+              projectId: plan.targetProjectId,
+              title: snapshot.title,
+              modelSelection,
+              now,
+              messages,
+            });
+            const precondition = Effect.gen(function* () {
+              const latest = yield* authorize;
+              if (!sameModelSelection(yield* store.model(latest.assistant), modelSelection)) {
+                return "The destination model changed. Check its settings and try again.";
+              }
+              return (yield* shell) ? "This topic already exists." : null;
+            }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
+            attempted = true;
+            const committed = yield* store.sink
+              .commitCommand({
+                commandId,
+                threadId,
+                commandType,
+                authorityEndsAt: deadline,
+                precondition,
+                acceptedAt: now,
+                events,
+                effects: [],
+              })
+              .pipe(
+                Effect.mapError((error) =>
+                  refusedAtCommit(error.cause)
+                    ? refused(error.cause.message, "stale_plan")
+                    : expiredAtCommit(error.cause)
+                      ? refused("The confirmation expired. Confirm again.", "stale_plan")
+                      : storage(),
+                ),
+              );
+            return committed.committed;
+          }),
+        );
+        if (!imported) {
+          yield* writer.cleanup;
+          if (!(yield* prior)) return yield* storage();
+          return result(true);
+        }
+        const draft = input.draft;
+        if (!draft) return result(false);
+        // A saved conversation is independent of its optional draft. Never
+        // replace work that may have arrived on the new topic in the meantime.
+        const copied = yield* Effect.gen(function* () {
+          let draftDeadline = 0;
+          const beforePublish = Effect.gen(function* () {
+            yield* restore(confirmSource);
+            draftDeadline = Math.min(expires, (yield* Clock.currentTimeMillis) + 10_000);
+          });
+          const guard = Effect.gen(function* () {
+            yield* authorize;
+            if (!(yield* prior)) return yield* unavailable();
+            const current = yield* shell;
+            if (
+              !current ||
+              current.activeRunId ||
+              current.latestRunId ||
+              (yield* Clock.currentTimeMillis) >= draftDeadline
+            )
+              return yield* unavailable();
+          });
+          yield* authorize;
+          return yield* store.saveDraft({ draft, threadId, beforePublish, guard });
+        }).pipe(Effect.orElseSucceed(() => false));
+        return result(false, copied);
       }).pipe(
         Effect.onError(() =>
           // An error after the transaction was committed must not break a valid
           // topic. Preserve its files if durable state cannot currently be read.
-          receipt.pipe(
-            Effect.flatMap((saved) => (Option.isNone(saved) ? writer.cleanup : Effect.void)),
-            Effect.ignore,
-          ),
+          !attempted
+            ? writer.cleanup
+            : receipt.pipe(
+                Effect.flatMap((saved) => (Option.isNone(saved) ? writer.cleanup : Effect.void)),
+                Effect.ignore,
+              ),
         ),
       ),
     );
