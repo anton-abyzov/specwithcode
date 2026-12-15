@@ -285,6 +285,12 @@ const PHASE_LABEL: Record<VoiceCallState["phase"], string> = {
 
 export type VoiceCall = ReturnType<typeof useVoiceCall>;
 
+// The Swift decoder rejects lone surrogate code units. Keep the wire limit in
+// UTF-16 units, including when a caption ends in the middle of an emoji.
+function displayText(text: string, units: number) {
+  return text.slice(0, units).replace(/[\uD800-\uDFFF]/gu, "");
+}
+
 export function useVoiceCall(
   ask: (text: string, signal: AbortSignal) => Promise<string | null>,
   coordinatorProblem: string | null = null,
@@ -355,13 +361,16 @@ export function useVoiceCall(
   // Each connect attempt gets a number; hanging up or leaving moves it on, so
   // an attempt still waiting on the macOS prompt never opens the microphone.
   const attempt = useRef(0);
-  const mirror = useRef<string | null>(null);
+  const mirror = useRef<{ id: string; name: string } | null>(null);
   const ownsGrant = useRef(false);
   const release = useCallback(() => {
+    const projectCall = mirror.current;
     mirror.current = null;
-    if (!ownsGrant.current) return;
+    if (!ownsGrant.current && !projectCall) return;
     ownsGrant.current = false;
-    void bridge?.setVoiceCallActive({ active: false }).catch(() => undefined);
+    void bridge
+      ?.setVoiceCallActive({ active: false, ...(projectCall ? { projectCall } : {}) })
+      .catch(() => undefined);
   }, [bridge]);
 
   const end = useCallback(() => {
@@ -380,13 +389,20 @@ export function useVoiceCall(
   useEffect(
     () =>
       bridge?.onProjectCallStop?.((id) => {
-        if (id === mirror.current) end();
+        if (id === mirror.current?.id) end();
       }),
     [bridge, end],
   );
   useEffect(() => {
-    const id = mirror.current;
-    if (id && bridge?.updateProjectCall) {
+    const id = mirror.current?.id;
+    if (
+      id &&
+      ownsGrant.current &&
+      bridge?.updateProjectCall &&
+      state.phase !== "error" &&
+      state.phase !== "idle" &&
+      state.phase !== "ended"
+    ) {
       const caption =
         state.phase === "thinking"
           ? state.heard
@@ -397,10 +413,10 @@ export function useVoiceCall(
         .updateProjectCall({
           id,
           phase: state.muted ? "muted" : state.phase,
-          caption: (caption ?? "").slice(0, 140),
+          caption: displayText(caption ?? "", 140),
         })
         .catch(() => {
-          if (mirror.current === id) end();
+          if (mirror.current?.id === id) end();
         });
     }
   }, [state, bridge, end]);
@@ -428,23 +444,29 @@ export function useVoiceCall(
       });
       return;
     }
+    const projectCall =
+      projectName && bridge.updateProjectCall && !isLinuxVoiceHost()
+        ? { id: randomUUID(), name: displayText(projectName, 80) || "Project" }
+        : undefined;
+    mirror.current = projectCall ?? null;
     try {
-      const projectCall =
-        projectName && bridge.updateProjectCall && !isLinuxVoiceHost()
-          ? { id: randomUUID(), name: projectName.slice(0, 80) }
-          : undefined;
-      mirror.current = projectCall?.id ?? null;
       await bridge.setVoiceCallActive({ active: true, ...(projectCall ? { projectCall } : {}) });
-      ownsGrant.current = true;
     } catch {
       if (cancelled()) return;
-      setState({ ...IDLE, phase: "error", error: "Could not start the call. Try again." });
+      mirror.current = null;
+      setState({
+        ...IDLE,
+        phase: "error",
+        error: "Could not start the call. Close Live Control or another call and try again.",
+      });
       return;
     }
     if (cancelled()) {
-      release();
+      // A pending Mac display was already cancelled by its own session ID.
+      if (!projectCall) void bridge.setVoiceCallActive({ active: false }).catch(() => undefined);
       return;
     }
+    ownsGrant.current = true;
     const locale = bridge.getSystemLocale?.() ?? undefined;
     const call: VoiceCallController = new VoiceCallController({
       projectCall: !!projectName,

@@ -56,9 +56,14 @@ export function projectTurn(input: {
   first: boolean;
   tracks: boolean;
   createdAt: string;
-  worktree: { root: string; fromOrigin: boolean } | null;
+  worktree: { root: string; fromOrigin: boolean; branch: string | null } | null;
 }) {
   const { projectId, threadId, messageId, text, model, first, createdAt, worktree } = input;
+  if (first && worktree?.fromOrigin && (!worktree.branch || worktree.branch === "HEAD")) {
+    throw new Error(
+      "Couldn’t identify the current branch. Check the project checkout and try again.",
+    );
+  }
   const common = {
     runtimeMode: "approval-required" as const,
     interactionMode: "default" as const,
@@ -85,7 +90,7 @@ export function projectTurn(input: {
               ? {
                   prepareWorktree: {
                     projectCwd: worktree.root,
-                    baseBranch: "HEAD",
+                    baseBranch: worktree.branch ?? "HEAD",
                     requireWorktree: true,
                     startFromOrigin: worktree.fromOrigin,
                   },
@@ -114,11 +119,13 @@ export function watchAgentReply(input: {
     let owned: RunId | undefined;
     let unsubscribe: (() => void) | undefined;
     let deadline: ReturnType<typeof setTimeout>;
+    let settling: ReturnType<typeof setTimeout> | undefined;
     const finish = (reply: string | null, error?: string) => {
       if (stopped) return;
       stopped = true;
       clearTimeout(deadline);
-      signal.removeEventListener("abort", observe);
+      clearTimeout(settling);
+      signal.removeEventListener("abort", hangup);
       unsubscribe?.();
       if (error) reject(new Error(error));
       else resolve(reply);
@@ -154,12 +161,23 @@ export function watchAgentReply(input: {
         (m) => m.runId === run.id && m.role === "assistant" && !m.streaming,
       );
       if (reply) finish(reply.text);
+      else settling ??= setTimeout(() => finish(null), 4_000);
     }
-    // Keep observing a just-dispatched request after hangup until its exact run id arrives.
+    function hangup() {
+      if (stopped) return;
+      // Unlock the dialog immediately. A bounded subscription can still catch a
+      // delayed run ID and interrupt only that turn, even on a first launch.
+      resolve(null);
+      clearTimeout(deadline);
+      clearTimeout(settling);
+      deadline = setTimeout(() => finish(null), 30_000);
+      observe();
+    }
     deadline = setTimeout(() => finish(null, "Check the thread for the result."), 300_000);
-    signal.addEventListener("abort", observe, { once: true });
+    signal.addEventListener("abort", hangup, { once: true });
     unsubscribe = input.subscribe(observe);
     if (stopped) unsubscribe();
+    else if (signal.aborted) hangup();
     else observe();
   });
 }

@@ -27,6 +27,7 @@ type Display = {
   readonly owner: number;
   readonly identity: typeof projectCallIdentity.Type;
   readonly controller: AbortController;
+  readonly onStop: () => void;
   socket?: NodeStream.Duplex;
 };
 
@@ -39,6 +40,17 @@ export class ProjectCall {
     return this.live !== undefined;
   }
 
+  owns(owner: number, id: string) {
+    return this.live?.owner === owner && this.live.identity.id === id;
+  }
+
+  dispose() {
+    const session = this.live;
+    if (!session) return;
+    this.end(session.owner);
+    session.onStop();
+  }
+
   async begin(
     host: Parameters<typeof openCallDisplay>[0],
     owner: number,
@@ -46,7 +58,7 @@ export class ProjectCall {
     onStop: () => void,
   ) {
     if (this.live) throw new Error("End the current project call first.");
-    const session: Display = { owner, identity, controller: new AbortController() };
+    const session: Display = { owner, identity, onStop, controller: new AbortController() };
     this.live = session;
     let opened = false;
     try {

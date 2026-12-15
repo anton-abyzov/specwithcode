@@ -50,16 +50,24 @@ describe("Project conversations", () => {
       first: true,
       tracks: true,
       createdAt: "now",
-      worktree: { root: "/test", fromOrigin: false },
+      worktree: { root: "/test", fromOrigin: true, branch: "feature/notes" },
     };
     expect(projectTurn(request)).toMatchObject({
       runtimeMode: "approval-required",
       modelUnnamed: true,
       bootstrap: {
         createThread: { projectId, runtimeMode: "approval-required" },
-        prepareWorktree: { projectCwd: "/test", requireWorktree: true },
+        prepareWorktree: {
+          projectCwd: "/test",
+          baseBranch: "feature/notes",
+          startFromOrigin: true,
+          requireWorktree: true,
+        },
       },
     });
+    expect(() =>
+      projectTurn({ ...request, worktree: { ...request.worktree, branch: null } }),
+    ).toThrow("current branch");
     const next = projectTurn({ ...request, first: false });
     expect(next).not.toHaveProperty("bootstrap");
     expect(next.threadId).toBe(threadId);
@@ -115,6 +123,18 @@ describe("Project voice ownership", () => {
     await expect(x.answer).resolves.toBe("mine");
     expect(x.remove).toHaveBeenCalledOnce();
   });
+  it("resumes after a completed tool-only turn and releases the listener", async () => {
+    vi.useFakeTimers();
+    try {
+      const x = follow();
+      x.emit("completed");
+      vi.advanceTimersByTime(4000);
+      await expect(x.answer).resolves.toBeNull();
+      expect(x.remove).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("never routes a pending permission or question through a spoken answer", async () => {
     const x = follow();
     x.emit("running", { runtimeRequests: [{ status: "pending", kind: "command" }] });
@@ -125,10 +145,12 @@ describe("Project voice ownership", () => {
   it("on early hangup waits for the sent request id, never the thread's latest run", async () => {
     const x = follow();
     x.cancel.abort();
+    await expect(x.answer).resolves.toBeNull();
+    expect(x.remove).not.toHaveBeenCalled();
     x.emit("running", { runs: [{ id: "other", userMessageId: "theirs", status: "running" }] });
     expect(x.interrupt).not.toHaveBeenCalled();
     x.emit("starting");
-    await expect(x.answer).resolves.toBeNull();
+    expect(x.remove).toHaveBeenCalledOnce();
     expect(x.interrupt).toHaveBeenCalledExactlyOnceWith(runId);
   });
 });

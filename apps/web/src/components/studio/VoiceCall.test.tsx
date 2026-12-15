@@ -278,5 +278,41 @@ it("ends only the matching Mac project call and releases its microphone on HUD S
   expect(call.active).toBe(true);
   await act(async () => stop?.(frame!.id));
   expect(call.active).toBe(false);
-  expect(bridge.setVoiceCallActive).toHaveBeenLastCalledWith({ active: false });
+  expect(bridge.setVoiceCallActive).toHaveBeenLastCalledWith({
+    active: false,
+    projectCall: { id: frame!.id, name: "Demo" },
+  });
+});
+
+it("cancels the matching display before readiness without opening a mic or sending an error phase", async () => {
+  state.allowed = true;
+  const started = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<void>();
+  const grant = vi.fn(
+    async (s: { active: boolean; projectCall?: { id: string; name: string } }) => {
+      if (s.active) {
+        started.resolve();
+        await pending.promise;
+      }
+    },
+  );
+  const update = vi.fn(async () => undefined);
+  Object.assign(bridge, { setVoiceCallActive: grant, updateProjectCall: update });
+  await act(async () => {
+    root.render(<Harness project={"a".repeat(79) + "🔉"} />);
+  });
+  await act(async () => {
+    await call.start();
+    await started.promise;
+  });
+  const identity = grant.mock.calls[0]?.[0].projectCall;
+  expect(identity?.name).toBe("a".repeat(79));
+  await act(async () => call.end());
+  expect(grant).toHaveBeenLastCalledWith({ active: false, projectCall: identity });
+  await act(async () => {
+    pending.reject(new Error("ended"));
+  });
+  expect(state.openMicrophone).not.toHaveBeenCalled();
+  expect(call.state.phase).toBe("ended");
+  expect(update).not.toHaveBeenCalledWith(expect.objectContaining({ phase: "error" }));
 });

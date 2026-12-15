@@ -6,6 +6,9 @@ import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 
+import { modelSelectionsEqual } from "@specweave-studio/shared/model";
+import { useEnvironmentQuery } from "../../state/query";
+import { vcsEnvironment } from "../../state/vcs";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { readStudioProjectFile } from "../../lib/studioProjectFileDefaults";
 import { newMessageId, newThreadId } from "../../lib/utils";
@@ -82,6 +85,12 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   const [stored, remember] = useLocalStorage(projectAgentKey(scope), null, savedThread);
   // Pin the selected thread while the dialog is open, even if another window starts a new chat.
   const [id, setId] = useState(stored);
+  const status = useEnvironmentQuery(
+    !id && project.workspaceRoot && props.fromOrigin && props.workspace !== "local" && !blocked
+      ? vcsEnvironment.status({ environmentId, input: { cwd: project.workspaceRoot } })
+      : null,
+  );
+  const branch = status.data?.refName ?? null;
   const ref = id ? scopeThreadRef(environmentId, id) : null;
   const shell = useThreadShell(ref);
   const valid = !!id && belongsToProject(scope, id, shell);
@@ -112,9 +121,23 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
             : working
               ? "Persi is working in this thread."
               : null);
-  const latest = useRef({ id, problem, model });
+  const latest = useRef({
+    id,
+    problem,
+    model,
+    branch,
+    workspace: props.workspace,
+    fromOrigin: props.fromOrigin,
+  });
   useLayoutEffect(() => {
-    latest.current = { id, problem, model };
+    latest.current = {
+      id,
+      problem,
+      model,
+      branch,
+      workspace: props.workspace,
+      fromOrigin: props.fromOrigin,
+    };
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -149,7 +172,11 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
         !mounted.current ||
         before.id !== latest.current.id ||
         latest.current.problem ||
-        before.model !== latest.current.model
+        !latest.current.model ||
+        !modelSelectionsEqual(before.model, latest.current.model) ||
+        before.workspace !== latest.current.workspace ||
+        before.fromOrigin !== latest.current.fromOrigin ||
+        (before.branch !== null && before.branch !== latest.current.branch)
       )
         throw new Error("The project changed. Try again.");
       if (before.id) {
@@ -172,7 +199,10 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
         first: !before.id,
         tracks: props.tracks,
         createdAt: new Date().toISOString(),
-        worktree: root && workspace === "worktree" ? { root, fromOrigin: props.fromOrigin } : null,
+        worktree:
+          root && workspace === "worktree"
+            ? { root, fromOrigin: props.fromOrigin, branch: latest.current.branch }
+            : null,
       });
       const result = await start({ environmentId, input });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);

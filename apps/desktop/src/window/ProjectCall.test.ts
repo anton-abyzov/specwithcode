@@ -87,6 +87,21 @@ describe("Mac project call display", () => {
     expect(call.active).toBe(false);
     expect(liveControlGate.active).toBe(false);
   });
+  it("disposes a call once even without an Electron shutdown event", async () => {
+    const { started, pipe, child, call, closed } = fixture();
+    pipe.push(Buffer.from([1]));
+    await started;
+    expect(call.owns(3, "first")).toBe(true);
+    expect(call.owns(3, "previous")).toBe(false);
+    call.dispose();
+    call.dispose();
+    expect(child.stdin.end).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledOnce();
+    expect(call.active).toBe(false);
+    child.emit("close", 0);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(liveControlGate.active).toBe(false);
+  });
   it("terminates the exact helper on hangup and retains admission until exit", async () => {
     const { started, pipe, child, call, closed } = fixture();
     pipe.push(Buffer.from([1]));

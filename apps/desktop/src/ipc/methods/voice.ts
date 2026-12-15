@@ -429,6 +429,8 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
           if (event === undefined) return;
           const senderId = event.sender.id;
           if (!active) {
+            if (projectCall && !projectCalls.owns(senderId, projectCall.id)) return;
+            if (!projectCall && projectCalls.active) return;
             endCall(senderId);
             return;
           }
@@ -699,6 +701,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
 
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
+      projectCalls.dispose();
       helper?.stop();
       for (const request of speechRequests.values()) request.abort();
       speechRequests.clear();
