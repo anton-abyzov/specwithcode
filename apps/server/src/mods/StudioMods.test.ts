@@ -57,6 +57,48 @@ const withMods = <A, E>(
 const reviewQueue = { "mod.json": JSON.stringify(MANIFEST), "register.js": MODULE };
 
 it.layer(NodeServices.layer)("StudioMods", (it) => {
+  it.effect("ships six inert starters and isolates approvals from same-name folders", () =>
+    withMods({}, (modsDir) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const service = yield* StudioMods.StudioMods;
+        const { mods } = yield* service.list;
+        assert.deepEqual(
+          mods.map((m) => m.name),
+          ["quota-gauge", "needs-me", "pr-radar", "headroom", "morning-brief", "focus-timer"],
+        );
+        assert.deepEqual(yield* fs.readDirectory(modsDir), []);
+        for (const mod of mods) {
+          assert.isTrue(mod.starter);
+          assert.equal(mod.status, "pending");
+          assert.isUndefined(mod.source);
+          const folder = path.resolve(import.meta.dirname, "../../../../examples/mods", mod.name);
+          const example = StudioMods.inspectModFolder(folder, mod.name);
+          assert.deepEqual(example.problems, []);
+          const approved = yield* service.approve({ name: mod.name, sha256: mod.sha256! });
+          const running = approved.mods.find((m) => m.name === mod.name)!;
+          assert.equal(running.source, example.source);
+          assert.deepEqual(running.permissions, example.manifest?.permissions ?? []);
+        }
+        const name = "focus-timer";
+        const folder = path.join(modsDir, name);
+        yield* fs.copy(
+          path.resolve(import.meta.dirname, "../../../../examples/mods", name),
+          folder,
+        );
+        const local = (yield* service.list).mods.filter((m) => m.name === name);
+        assert.lengthOf(local, 1);
+        assert.isUndefined(local[0]?.starter);
+        assert.equal(local[0]?.status, "changed");
+        assert.isUndefined(local[0]?.source);
+        yield* service.approve({ name, sha256: mods[5]!.sha256! }).pipe(Effect.flip);
+        const disabled = yield* service.disable({ name: "quota-gauge" });
+        assert.isUndefined(disabled.mods.find((m) => m.name === "quota-gauge")?.source);
+      }),
+    ),
+  );
+
   it.effect("lists a new mod as pending without sending its code", () =>
     withMods({ "review-queue": reviewQueue }, () =>
       Effect.gen(function* () {
