@@ -21,6 +21,17 @@ In the project coordinator chat, tap the button that shows the machine and model
 - Under **Model**, choose a provider and model, adjust the options it offers, then tap **Save**. For models with several settings, expand **More model options** to see the rest. The next message on this machine uses the new settings. A read-only or offline connection still lets you see the other machines.
 - If the same repository folder belongs to a separate linked project, **Linked project in this repository** opens that project. The two histories stay separate. On the web, use **Linked projects in this repository** in the machine menu. The web app remembers the last machine you viewed for each project.
 
+### Persi's machine
+
+When Persi is linked across machines, the same button in Persi's chat lists them under **Persi on**.
+
+- Tap a machine to open Persi's chat there. This does not change where new chats start.
+- **New chats start on** sets the machine Persi opens on from this phone: its row, a new chat, voice and the Watch. If that machine is offline, Persi answers from another one and returns to your choice when it is back.
+- **Automatic** keeps the machine Persi last used while it is reachable and accepts messages. It moves only when that machine goes offline, so a machine that connects a few seconds later never takes Persi over.
+- A chat that is open stays on its machine. An assistant that is not linked to other machines has no machine list.
+
+Persi's bell and sparkles icons draw as the Persi mark. `node scripts/brand/persi-glyph.mjs` writes its geometry to `SWCKit/Sources/Weave/Components/PersiMarkGeometry.swift`; `--check` fails when that file is out of step.
+
 ## Requirements
 
 - Xcode 26.3 or later, with the iOS 26 simulator runtime
