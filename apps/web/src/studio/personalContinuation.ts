@@ -10,6 +10,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@specweave-studio/contracts";
+import { randomUUID } from "../lib/utils";
 
 interface Seat {
   environmentId: EnvironmentId;
@@ -178,7 +179,7 @@ export async function continuationAttempt(plan: PersonalContinuationPlan) {
     /* Storage may be disabled. */
   }
   if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-    id = crypto.randomUUID();
+    id = randomUUID();
     try {
       sessionStorage.setItem(key, id);
     } catch {

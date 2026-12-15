@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { createHash, webcrypto } from "node:crypto";
+import { sha256 } from "@noble/hashes/sha2";
+import * as Hex from "effect/encoding/Hex";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -90,7 +91,6 @@ let reused = false;
 let opened: string | null = null;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("crypto", webcrypto);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   sessionStorage.clear();
   vi.resetAllMocks();
@@ -128,20 +128,16 @@ beforeEach(() => {
     if (method === WS_METHODS.personalLinkPrepareContinuation)
       return { _tag: "Success", value: { permit: "e".repeat(64) } };
     const { plan, requestId } = input as PersonalContinuationPrepareInput;
-    opened =
-      "persi-" +
-      createHash("sha256")
-        .update(
-          JSON.stringify([one, home, plan.threadId, two, away, "shared", plan.digest, requestId]),
-        )
-        .digest("hex");
+    const encoded = new TextEncoder().encode(
+      JSON.stringify([one, home, plan.threadId, two, away, "shared", plan.digest, requestId]),
+    );
+    opened = "persi-" + Hex.encode(sha256(encoded));
     return { _tag: "Success", value: { environmentId: two, threadId: opened, reused } };
   });
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = "";
-  vi.unstubAllGlobals();
 });
 
 async function choose(threadId = main, coordinatorProjectId?: ProjectId) {

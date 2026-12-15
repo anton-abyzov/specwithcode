@@ -6,6 +6,7 @@ import {
   type ComposerDraftPutInput,
   type ComposerDraftRecord,
 } from "@specweave-studio/contracts";
+import { randomUUID } from "../lib/utils";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
@@ -157,7 +158,7 @@ export async function prepareDraftCopy(snapshot: LocalDraft): Promise<PortableDr
       Array.from(name).some((char) => char.charCodeAt(0) < 32)
     )
       throw new Error(reattach);
-    const id = crypto.randomUUID();
+    const id = randomUUID();
     const key = toKindScopedComposerContextId(type, original);
     if (replacements.has(key)) throw new Error(reattach);
     replacements.set(key, { type, id });

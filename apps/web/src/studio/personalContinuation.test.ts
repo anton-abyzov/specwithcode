@@ -1,10 +1,12 @@
-import { createHash } from "node:crypto";
+import { sha256 } from "@noble/hashes/sha2";
+import * as Hex from "effect/encoding/Hex";
 import {
   EnvironmentId,
   ProjectId,
   ThreadId,
   type PersonalContinuationPreview,
 } from "@specweave-studio/contracts";
+import { randomUUID } from "../lib/utils";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   checkPreview,
@@ -115,11 +117,10 @@ describe("personal continuation destination", () => {
   it("renews the permit but keeps the same operation across a lost reply and marks completion", async () => {
     const attempt = await continuationAttempt(plan);
     const requestId = attempt.requestId;
-    const digest = createHash("sha256")
-      .update(
-        JSON.stringify([source, here, topic, dest, there, plan.linkId, plan.digest, requestId]),
-      )
-      .digest("hex");
+    const encoded = new TextEncoder().encode(
+      JSON.stringify([source, here, topic, dest, there, plan.linkId, plan.digest, requestId]),
+    );
+    const digest = Hex.encode(sha256(encoded));
     const receipt = {
       threadId: ThreadId.make("persi-" + digest),
       environmentId: dest,
@@ -153,7 +154,7 @@ describe("personal continuation destination", () => {
       .mockResolvedValueOnce(plan)
       .mockResolvedValueOnce(null)
       .mockResolvedValue(plan);
-    const rpc = { preview, requestId: crypto.randomUUID(), prepare, send, check };
+    const rpc = { preview, requestId: randomUUID(), prepare, send, check };
     await expect(continuePersonalConversation(rpc)).rejects.toThrow(/changed/);
     expect(send).not.toHaveBeenCalled();
     await expect(continuePersonalConversation(rpc)).rejects.toThrow(/verify/);
