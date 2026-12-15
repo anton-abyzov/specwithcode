@@ -58,6 +58,10 @@ final class LinkedProjectsUITests: SWCUITestCase {
     XCTAssertTrue(effort.label.contains("High") || (effort.value as? String)?.contains("High") == true)
     settle()
     capture("coordinator-saved")
+    tap(app.buttons["coordinator.more"])
+    waitForHittable(app.buttons["coordinator.option.contextWindow"])
+    settle()
+    capture("coordinator-extra-options")
   }
 
   func testCoordinatorDefaultAndSeparateView() throws {
@@ -66,7 +70,9 @@ final class LinkedProjectsUITests: SWCUITestCase {
     tap(chip)
     waitForHittable(app.buttons["coordinator.model"])
     let picker = app.buttons["coordinator.default"]
-    scroll(to: picker)
+    // The default must be discoverable at first glance, including on
+    // the open Duo where the window is wider but significantly shorter.
+    waitForHittable(picker)
     tap(picker)
     settle()
     capture("coordinator-default")
@@ -75,12 +81,11 @@ final class LinkedProjectsUITests: SWCUITestCase {
     tap(chip)
     waitForHittable(app.buttons["coordinator.model"])
     let main = app.buttons["coordinator.view.env-m4"]
-    scroll(to: main)
+    waitForHittable(main)
     tap(main)
     XCTAssertTrue(waitUntil { chip.isHittable && chip.label.contains("M4") })
     tap(chip)
     waitForHittable(app.buttons["coordinator.model"])
-    scroll(to: picker)
     waitForHittable(picker)
     XCTAssertTrue(picker.label.contains("Minis") || (picker.value as? String)?.contains("Minis") == true)
     settle()

@@ -116,7 +116,7 @@ struct CoordinatorSheet: View {
               Text("No models are ready on this machine.")
               Button("Refresh models") { Task { await load(fresh: true) } }
             } else {
-              CoordinatorOptions(settings: settings) { id, value in
+              CoordinatorOptions(settings: settings, compact: true) { id, value in
                 draft?.setCoordinatorOption(id, to: value)
               }
             }
@@ -232,10 +232,37 @@ struct CoordinatorMenu<Content: View>: View {
 
 struct CoordinatorOptions: View {
   let settings: ProjectSettingsDraft
+  var compact = false
   let set: (String, ModelOption.Value) -> Void
+  @State private var expanded = false
 
   var body: some View {
-    ForEach(settings.coordinatorControls) { control in
+    if compact {
+      let groups = settings.coordinatorControlGroups
+      rows(groups.primary)
+      if !groups.additional.isEmpty {
+        Button {
+          withAnimation(.snappy) { expanded.toggle() }
+        } label: {
+          HStack {
+            Text("More model options")
+            Spacer()
+            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+          }
+          .frame(minHeight: WeaveSize.minTap)
+          .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("coordinator.more")
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        if expanded { rows(groups.additional) }
+      }
+    } else {
+      rows(settings.coordinatorControls)
+    }
+  }
+
+  private func rows(_ controls: [ModelTraits.Control]) -> some View {
+    ForEach(controls) { control in
       switch control.kind {
       case let .select(choices, current):
         let value = choices.first { $0.id == current }?.label ?? "Default"

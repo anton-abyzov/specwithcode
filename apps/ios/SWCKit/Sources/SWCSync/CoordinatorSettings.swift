@@ -57,6 +57,16 @@ extension ProjectSettingsDraft {
     restoreCoordinatorEdit(traits.setting(id, to: value).selection)
   }
 
+  /// Keep effort beside the model. Long provider option lists can push
+  /// the machine picker below the bottom of a short sheet on an open Duo.
+  public var coordinatorControlGroups: (primary: [ModelTraits.Control], additional: [ModelTraits.Control]) {
+    var controls = coordinatorControls
+    guard controls.count > 2 else { return (controls, []) }
+    guard let effort = CoordinatorEffort.index(in: controls) else { return ([], controls) }
+    let primary = controls.remove(at: effort)
+    return ([primary], controls)
+  }
+
   /// Mirror coordinatorRunSelection for display. Never write a display
   /// default or an effort cap back over the person's other saved options.
   public var coordinatorControls: [ModelTraits.Control] {

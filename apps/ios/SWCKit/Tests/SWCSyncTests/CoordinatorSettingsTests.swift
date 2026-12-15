@@ -41,6 +41,21 @@ import SWCWire
     #expect(settings.pickedCoordinatorSelection == nil)
   }
 
+  @Test func compactControlsPutEffortFirstWithoutDroppingProviderOptions() {
+    var settings = draft()
+    settings.coordinatorChoices[0].descriptors.reverse()
+    let groups = settings.coordinatorControlGroups
+    #expect(groups.primary.map(\.id) == ["reasoning_effort"])
+    #expect(Set(groups.additional.map(\.id)) == ["thinking", "fastMode"])
+    #expect(groups.additional == settings.coordinatorControls.filter { $0.id != "reasoning_effort" })
+    settings.coordinatorChoices[0].descriptors.removeLast()
+    #expect(settings.coordinatorControlGroups.primary == settings.coordinatorControls)
+    #expect(settings.coordinatorControlGroups.additional.isEmpty)
+    settings.pickCoordinatorModel(settings.coordinatorChoices[1])
+    #expect(settings.coordinatorControlGroups.primary.isEmpty)
+    #expect(settings.coordinatorControlGroups.additional.isEmpty)
+  }
+
   @Test func changingAnotherSettingKeepsTheRawEffort() {
     var settings = draft()
     settings.savedCoordinatorSelection = ModelSelection(instanceId: "a", model: "test", options: [
