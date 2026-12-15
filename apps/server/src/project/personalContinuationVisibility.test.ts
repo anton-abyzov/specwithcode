@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  CommandId,
   MessageId,
   ORCHESTRATION_V2_PROVIDER_OPEN_FAILED_FAILURE_CODE,
   NodeId,
@@ -24,6 +25,16 @@ import * as ContextHandoff from "../orchestration-v2/ContextHandoffService.ts";
 import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
 import { personalContinuationEvents } from "../orchestration-v2/personalContinuationHistory.ts";
 import { openQuestionReminder } from "../orchestration-v2/blockingRuntimeRequest.ts";
+import {
+  contextCompactCommand,
+  contextRetryCommand,
+} from "../orchestration-v2/ContextOverflowRecoveryWorker.ts";
+import { limitRecoveryCommand } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { limitResumeText } from "../orchestration-v2/limitLifted.ts";
+import { emptyProjection } from "../orchestration-v2/ProjectionStore.ts";
+import { continueRestartedRun } from "../orchestration-v2/RestartContinuation.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { makeProviderFailure } from "../orchestration-v2/ProviderFailure.ts";
 import { providerRetryCommand } from "../orchestration-v2/unopenableFallback.ts";
 import { provider } from "../studio/fixtures.ts";
@@ -179,7 +190,7 @@ function conversation(driver = "codex") {
     messages: [assistant, user],
     turnItems: [sent, response],
   };
-  return { records, root, answer, user, assistant, run, sent, response, thread };
+  return { records, root, answer, user, assistant, run, sent, response, thread, created };
 }
 const read = (records: ConversationRecords) => readSnapshot(records, threadId, projectId, "unused");
 
@@ -478,6 +489,7 @@ function switched(
             createdBy: id.createdBy,
             text: id.text,
             attachments: id.attachments,
+            ...(id.context === undefined ? {} : { context: id.context }),
             threadId: id.threadId,
           }),
     };
@@ -487,6 +499,9 @@ function switched(
       rootNodeId: node,
       providerThreadId: session,
       userMessageId: start,
+      ...(typeof id === "string" || id.restartContinuationOfRunId === undefined
+        ? {}
+        : { restartContinuationOfRunId: id.restartContinuationOfRunId }),
       ordinal: index + 2,
       status,
     });
@@ -694,3 +709,275 @@ it("a retry must name the last failed owner run, never a worker, unrelated wake 
     ).toEqual([]);
   }
 });
+
+function resumeLimit(failed: OrchestrationV2Run) {
+  const reset = DateTime.add(now, { minutes: 2 });
+  const resetAt = DateTime.formatIso(reset);
+  const command = limitRecoveryCommand(
+    {
+      id: failed.threadId,
+      providerInstanceId: failed.providerInstanceId,
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      latestRunId: failed.id,
+      latestRunCompletedAt: now,
+      updatedAt: now,
+      usageLimitResetAt: resetAt,
+      archivedAt: null,
+      settledOverride: null,
+      pendingRuntimeRequest: null,
+      snoozedUntil: null,
+      limitRecovery: {
+        requestId: CommandId.make("arm:thread:17"),
+        runId: failed.id,
+        resetAt,
+        autoResume: true,
+        explicitArm: true,
+      },
+    },
+    true,
+    DateTime.toEpochMillis(reset) + 1000,
+  );
+  if (command?.type !== "message.dispatch") throw new Error("Expected a usage limit resume");
+  return command;
+}
+
+function finishStep(records: ConversationRecords, index: number): ConversationRecords {
+  const id = records.runs[index]!.id;
+  return {
+    ...records,
+    runs: records.runs.map((run) => (run.id === id ? { ...run, status: "completed" } : run)),
+    nodes: records.nodes.map((node) =>
+      node.runId === id ? { ...node, status: "completed" } : node,
+    ),
+  };
+}
+
+it.effect(
+  "exports the answer from a real usage-limit resume, including changed accounts and fallback chains",
+  () =>
+    Effect.gen(function* () {
+      const failed = switched().runs[0]!;
+      const resume = resumeLimit(failed);
+      const lifted = limitResumeText({ text: resume.text, undelivered: null });
+      const reminder = openQuestionReminder([{ question: "Where?" }]);
+      const fallback = limit + runId;
+      for (const records of [
+        switched(resume),
+        switched({ ...resume, text: lifted + reminder }),
+        switched(fallback, resumeLimit(switched(fallback, "failed").runs[1]!)),
+        switched(resume, retryFor(switched(resume, "failed").runs[1]!)),
+      ]) {
+        const result = yield* read(records);
+        expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?", "Saturday"]);
+        expect(result.skippedCount).toBe(records.runs.length - 1);
+      }
+    }),
+);
+
+it.effect(
+  "exports one copy of the original user request and only the provider's post-compaction answer",
+  () =>
+    Effect.gen(function* () {
+      const { user } = conversation();
+      const compact = contextCompactCommand(threadId, runId);
+      const retry = contextRetryCommand(threadId, runId, user);
+      const failedCompact = switched(compact, "next").runs[1]!;
+      const retryCompact = retryFor(failedCompact);
+      expect(retryCompact.text).toBe("/compact");
+      for (const records of [
+        switched(retry),
+        switched(compact, retry),
+        finishStep(switched(compact, retry), 1),
+        finishStep(switched(compact, contextRetryCommand(threadId, runId, null)), 1),
+        finishStep(switched(compact, retryCompact, retry), 2),
+        finishStep(switched(compact, resumeLimit(failedCompact), retry), 2),
+        finishStep(switched(compact, unavailable + failedCompact.id, retry), 2),
+      ]) {
+        const result = yield* read(records);
+        expect(result.snapshot.messages.map((m) => [m.role, m.text])).toEqual([
+          ["user", "When?"],
+          ["assistant", "Saturday"],
+        ]);
+        expect(result.skippedCount).toBe(records.runs.length - 1);
+      }
+      // A provider may answer /compact, its retry or its continuation. None is an answer to the person.
+      for (const records of [
+        switched(compact),
+        switched(compact, retryCompact),
+        switched(compact, resumeLimit(failedCompact)),
+        switched(compact, unavailable + failedCompact.id),
+      ]) {
+        const result = yield* read(records);
+        expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?"]);
+      }
+    }),
+);
+
+it("never authorizes another request by replaying a recovery id or by crossing a worker or wake", () => {
+  const { user } = conversation();
+  const resume = resumeLimit(switched().runs[0]!);
+  const compact = contextCompactCommand(threadId, runId);
+  const retry = contextRetryCommand(threadId, runId, user);
+  const wrong = RunId.make("not-the-owner");
+  const direct = switched(compact, retry);
+  const answers = (records: ConversationRecords) =>
+    personalConversationMessages(records).filter((m) => m.role === "assistant");
+  for (const source of [
+    switched({ ...resume, text: "Unrelated instructions" }),
+    switched({ ...resume, attachments: [photo] }),
+    switched({ ...resume, messageId: MessageId.make("limit-resume:topic:owner-turn:missing") }),
+    switched({ ...resume, messageId: MessageId.make("limit-resume:other:owner-turn:123:arm") }),
+    switched(compact, { ...retry, text: "Unrelated instructions" }),
+    switched(compact, { ...retry, attachments: [photo] }),
+    switched(compact, contextRetryCommand(threadId, wrong, user)),
+    switched(contextCompactCommand(threadId, wrong), retry),
+    switched({ ...compact, text: "Another task" }, retry),
+    switched({ ...compact, createdBy: "user" }, retry),
+    switched("unknown-server-task", resume),
+    switched("unknown-server-task", retry),
+    switched(compact, "unknown-server-task", retry),
+    switched(compact, retry, retry),
+    finishStep(switched(resume), 0),
+    finishStep(switched(compact, retry), 0),
+    { ...direct, turnItems: direct.turnItems.filter((item) => item.ordinal !== 2) },
+    { ...direct, turnItems: direct.turnItems.filter((item) => item.ordinal !== 3) },
+    {
+      ...direct,
+      nodes: direct.nodes.map((node) =>
+        node.kind === "assistant_message" ? { ...node, kind: "subagent" as const } : node,
+      ),
+    },
+  ])
+    expect(answers(source)).toEqual([]);
+  for (const source of [direct, switched(resume)]) {
+    for (const run of source.runs) {
+      expect(
+        answers({
+          ...source,
+          messages: source.messages.map((message) =>
+            message.runId === run.id && message.role === "user"
+              ? { ...message, senderThreadId: ThreadId.make("worker") }
+              : message,
+          ),
+        }),
+      ).toEqual([]);
+    }
+  }
+});
+
+it.effect.each(["cancelled", "interrupted"] as const)(
+  "the restart worker links its reply to the real %s turn, never to an unstarted or unrelated run",
+  (status) =>
+    Effect.gen(function* () {
+      const { run, sent, records, created } = conversation();
+      const commands: Array<NonNullable<ReturnType<typeof providerRetryCommand>>> = [];
+      const stop = {
+        ...sent,
+        id: TurnItemId.make("service-update"),
+        type: "run_interrupt_request",
+        cause: "service_update",
+        message: "Updating",
+      } satisfies OrchestrationV2TurnItem;
+      const projection = {
+        ...emptyProjection(created),
+        ...records,
+        runs: [{ ...run, status }],
+        turnItems: status === "interrupted" ? [sent, stop] : [sent],
+      };
+      yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.mock(ThreadManagementService)({
+              getThreadRecords: () => Effect.succeed(projection),
+              recoverDelegatedTask: () => Effect.void,
+              dispatch: (command) => {
+                if (command.type === "message.dispatch") commands.push(command);
+                return Effect.succeed({ sequence: 1, storedEvents: [] });
+              },
+            }),
+            ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+          ),
+        ),
+      );
+      const command = commands[0];
+      if (!command) throw new Error("No restart continuation was dispatched");
+      const source = switched(command);
+      const resumed: ConversationRecords = {
+        ...source,
+        runs: source.runs.map((r) => (r.id === runId ? { ...r, status } : r)),
+        nodes: source.nodes.map((n) => (n.runId === runId ? { ...n, status } : n)),
+      };
+      const result = yield* read(resumed);
+      expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?", "Saturday"]);
+      expect(result.skippedCount).toBe(1);
+      const bad = [
+        {
+          ...resumed,
+          runs: resumed.runs.map((r) =>
+            r.id === runId ? { ...r, startedAt: null, status: "cancelled" as const } : r,
+          ),
+        },
+        {
+          ...resumed,
+          runs: resumed.runs.map((r) =>
+            r.id === runId ? r : { ...r, restartContinuationOfRunId: RunId.make("another-run") },
+          ),
+        },
+        {
+          ...resumed,
+          runs: resumed.runs.map(({ restartContinuationOfRunId: _link, ...rest }) => rest),
+        },
+        {
+          ...resumed,
+          messages: resumed.messages.map((m) =>
+            m.id === command.messageId ? { ...m, senderThreadId: ThreadId.make("worker") } : m,
+          ),
+        },
+      ];
+      for (const invalid of bad)
+        expect(personalConversationMessages(invalid).filter((m) => m.role === "assistant")).toEqual(
+          [],
+        );
+    }),
+);
+
+it.effect(
+  "an explicit background notification between compaction and resend is never the owner of a reply",
+  () =>
+    Effect.gen(function* () {
+      const { user } = conversation();
+      const compact = contextCompactCommand(threadId, runId);
+      const retry = contextRetryCommand(threadId, runId, user);
+      const wake = {
+        ...retry,
+        createdBy: "agent" as const,
+        messageId: MessageId.make("background"),
+        text: "Background task completed.",
+      };
+      for (const creationSource of ["server", "provider"] as const) {
+        const source = finishStep(switched(compact, { ...wake, creationSource }, retry), 1);
+        const withWake: ConversationRecords = {
+          ...source,
+          messages: source.messages.map((message) =>
+            message.id === wake.messageId
+              ? {
+                  ...message,
+                  notification: {
+                    source: { kind: "background_task" },
+                    outcome: "updated",
+                    summary: "Background activity updated",
+                  },
+                }
+              : message,
+          ),
+        };
+        const result = yield* read(withWake);
+        expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?", "Saturday"]);
+        expect(personalConversationMessages(source).map((m) => m.text)).toEqual(["When?"]);
+        const retarget = contextRetryCommand(threadId, source.runs[2]!.id, wake);
+        const wrong = switched(compact, wake, retarget);
+        expect(personalConversationMessages(wrong).map((m) => m.text)).toEqual(["When?"]);
+      }
+    }),
+);
