@@ -181,8 +181,9 @@ const read = (records: ConversationRecords) => readSnapshot(records, threadId, p
 it.layer(ContextHandoff.layer.pipe(Layer.provide(IdAllocator.layer)))(
   "portable adapter replies",
   (it) => {
-    for (const driver of ["codex", "claudeAgent", "acp"]) {
-      it.effect(driver + " includes the visible child answer in the next session", () =>
+    it.effect.each(["codex", "claudeAgent", "acp"])(
+      "%s includes the visible child answer in the next session",
+      (driver) =>
         Effect.gen(function* () {
           const { records, user, assistant, thread, sent, response } = conversation(driver);
           const copied = yield* read({
@@ -218,8 +219,7 @@ it.layer(ContextHandoff.layer.pipe(Layer.provide(IdAllocator.layer)))(
           expect(context.summaryText).not.toContain("/local");
           expect(context.summaryText.length).toBeLessThanOrEqual(32_000);
         }),
-      );
-    }
+    );
   },
 );
 
