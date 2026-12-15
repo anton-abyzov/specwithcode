@@ -2478,6 +2478,7 @@ function useChatViewState(props: ChatViewProps) {
     LastInvokedScriptByProjectSchema,
   );
   const legendListRef = useRef<LegendListRef | null>(null);
+  const [timelineScrollNode, setTimelineScrollNode] = useState<HTMLElement | null>(null);
   const getTimelineScrollableNode = useCallback(
     () => legendListRef.current?.getScrollableNode() ?? null,
     [],
@@ -5740,6 +5741,7 @@ function useChatViewState(props: ChatViewProps) {
     setThreadRuntimeMode,
     setTimelineAnchor,
     setTimelineOverflows,
+    setTimelineScrollNode,
     setWorkLocallyResendDraftId,
     setWorktreeSetupThread,
     settings,
@@ -5799,6 +5801,7 @@ function useChatViewState(props: ChatViewProps) {
     timelineMessages,
     sessionSkillUses,
     timelineOverflows,
+    timelineScrollNode,
     timelineRunHealth,
     timelineActiveHost,
     timelineThreadError,
@@ -5921,6 +5924,7 @@ function useChatViewActions(
     isWorking,
     latestRunSettled,
     legendListRef,
+    timelineScrollNode,
     loadBalancingSettings,
     logicalProjectEnvironments,
     manualCompactionProviderAvailable,
@@ -8226,207 +8230,191 @@ function useChatViewActions(
     scrollToEndRef.current = scrollToEnd;
   }, [scrollToEnd]);
   useEffect(() => {
-    let removeListeners: (() => void) | null = null;
-    let frame: number | null = null;
-    const attach = (remainingAttempts: number) => {
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        const scrollNode = legendListRef.current?.getScrollableNode();
-        if (!scrollNode) {
-          // The list may not have mounted on the first frame after a thread
-          // switch — without a retry the opt-out listeners never attach and
-          // live-follow becomes impossible to escape for the whole thread.
-          if (remainingAttempts > 0) {
-            attach(remainingAttempts - 1);
-          }
-          return;
+    // A cold or filtered page can outlast any frame budget. Bind gestures
+    // to the actual scroll node for exactly as long as that list is mounted.
+    const scrollNode = timelineScrollNode;
+    if (!scrollNode) return;
+    const handleManualNavigation = () => {
+      cancelTimelineLiveFollowForUserNavigationRef.current();
+    };
+    // The gestures below must only break follow when they can actually
+    // move the viewport away from the live edge (#5566): a spurious break
+    // while pinned at the end produces no scroll event, never re-arms,
+    // and streaming silently stops following. Underflowing content can't
+    // scroll at all, so nothing there should break follow.
+    const contentScrollsUp = () => timelineRealContentOverflowsViewport();
+    // The follow re-arm band, not the strict flag: streaming growth makes
+    // isAtEnd flicker false for a frame before the follow scroll catches
+    // up, and a gesture landing in that window while still pinned would
+    // otherwise break follow with no scroll event left to re-arm it.
+    const viewportIsAwayFromEnd = () =>
+      resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false;
+    // A clamp can leave a paused reader at the end with nothing left to
+    // scroll; moving on toward it is their resume.
+    const resumeWhenPausedAtEnd = () => {
+      if (
+        !isAtEndRef.current &&
+        resolveTimelineIsAtEnd(legendListRef.current?.getState()) === true
+      ) {
+        scrollToEndRef.current();
+      }
+    };
+    // Only an upward wheel is a navigation intent; wheeling down while
+    // following either does nothing (at the end) or moves toward it.
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !isTimelineScrollTarget(event.target, scrollNode, event.deltaY)) return;
+      if (event.deltaY > 0) {
+        timelineScrollIntentRef.current = "toward-end";
+        resumeWhenPausedAtEnd();
+        if (isAtEndRef.current) {
+          composerRef.current?.restoreAfterTimelineReachedEnd();
         }
-        const handleManualNavigation = () => {
-          cancelTimelineLiveFollowForUserNavigationRef.current();
-        };
-        // The gestures below must only break follow when they can actually
-        // move the viewport away from the live edge (#5566): a spurious break
-        // while pinned at the end produces no scroll event, never re-arms,
-        // and streaming silently stops following. Underflowing content can't
-        // scroll at all, so nothing there should break follow.
-        const contentScrollsUp = () => timelineRealContentOverflowsViewport();
-        // The follow re-arm band, not the strict flag: streaming growth makes
-        // isAtEnd flicker false for a frame before the follow scroll catches
-        // up, and a gesture landing in that window while still pinned would
-        // otherwise break follow with no scroll event left to re-arm it.
-        const viewportIsAwayFromEnd = () =>
-          resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false;
-        // A clamp can leave a paused reader at the end with nothing left to
-        // scroll; moving on toward it is their resume.
-        const resumeWhenPausedAtEnd = () => {
-          if (
-            !isAtEndRef.current &&
-            resolveTimelineIsAtEnd(legendListRef.current?.getState()) === true
-          ) {
-            scrollToEndRef.current();
-          }
-        };
-        // Only an upward wheel is a navigation intent; wheeling down while
-        // following either does nothing (at the end) or moves toward it.
-        const handleWheel = (event: WheelEvent) => {
-          if (event.ctrlKey || !isTimelineScrollTarget(event.target, scrollNode, event.deltaY))
-            return;
-          if (event.deltaY > 0) {
-            timelineScrollIntentRef.current = "toward-end";
-            resumeWhenPausedAtEnd();
-            if (isAtEndRef.current) {
-              composerRef.current?.restoreAfterTimelineReachedEnd();
-            }
-          } else if (event.deltaY < 0) {
-            timelineScrollIntentRef.current = "away-from-end";
-          }
-          if (event.deltaY < 0 && contentScrollsUp()) {
+      } else if (event.deltaY < 0) {
+        timelineScrollIntentRef.current = "away-from-end";
+      }
+      if (event.deltaY < 0 && contentScrollsUp()) {
+        handleManualNavigation();
+      }
+    };
+    // Only a finger moving down scrolls the list up, and only once the
+    // drag has carried the viewport out of the end band — an upward flick
+    // gets there within its first few events and later touchmoves break.
+    // A tap's jitter, or a finger moving up, never does.
+    let touchStartY: number | null = null;
+    const handleTouchStart = (event: TouchEvent) => {
+      touchStartY = event.touches[0]?.clientY ?? null;
+    };
+    const handleTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+      if (touchStartY !== null && y !== undefined && touchStartY - y >= 8) {
+        resumeWhenPausedAtEnd();
+      }
+      if (touchStartY === null || y === undefined || y - touchStartY < 8) return;
+      if (viewportIsAwayFromEnd()) {
+        handleManualNavigation();
+      }
+    };
+    // Scrollbar drags produce no wheel/touch events; they are the only
+    // pointerdowns whose target is the scroll node itself rather than a
+    // message row. A click on a message is not a scroll: the view sits
+    // off the end while a new turn is framed at the top or a frame
+    // behind streamed text, and a click there (a link, a disclosure, a
+    // word) must keep following. Dragging a selection past the edge does
+    // scroll, so the list moving while a pressed pointer moves breaks it.
+    let selectionDrag: "pressed" | "dragging" | null = null;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target === scrollNode) {
+        if (contentScrollsUp()) {
+          handleManualNavigation();
+        }
+        return;
+      }
+      selectionDrag = event.pointerType === "mouse" ? "pressed" : null;
+    };
+    const handlePointerMove = () => {
+      if (selectionDrag === "pressed") selectionDrag = "dragging";
+    };
+    const handlePointerUp = () => {
+      selectionDrag = null;
+    };
+    const handleScrollWhileSelecting = () => {
+      if (selectionDrag === "dragging" && viewportIsAwayFromEnd()) {
+        selectionDrag = null;
+        handleManualNavigation();
+      }
+    };
+    // Keyboard scrolling (PageUp/Home/ArrowUp) bypasses wheel and
+    // pointer events entirely; without this the timeline yanks back to
+    // the end on the next stream chunk. Clicking message text can leave
+    // DOM focus on body, so these keys must also be heard at document.
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!scrollNode.clientHeight || !scrollNode.clientWidth) return;
+      if (
+        !(event.target instanceof Node) ||
+        (!scrollNode.contains(event.target) &&
+          event.target !== document.body &&
+          event.target !== document.documentElement) ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR) ||
+        eventPathContainsSelector(event, KEYBOARD_OWNER_SELECTOR) ||
+        document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)
+      ) {
+        return;
+      }
+      if (!["PageUp", "Home", "ArrowUp", "PageDown", "End", "ArrowDown"].includes(event.key))
+        return;
+      const scrollDirection = ["PageUp", "Home", "ArrowUp"].includes(event.key) ? -1 : 1;
+      if (
+        scrollNode.contains(event.target) &&
+        !isTimelineScrollTarget(event.target, scrollNode, scrollDirection)
+      )
+        return;
+      switch (event.key) {
+        case "PageUp":
+        case "Home":
+        case "ArrowUp":
+          timelineScrollIntentRef.current = "away-from-end";
+          if (contentScrollsUp()) {
             handleManualNavigation();
+            composerRef.current?.collapseForTimelineScrollKey(event.key);
           }
-        };
-        // Only a finger moving down scrolls the list up, and only once the
-        // drag has carried the viewport out of the end band — an upward flick
-        // gets there within its first few events and later touchmoves break.
-        // A tap's jitter, or a finger moving up, never does.
-        let touchStartY: number | null = null;
-        const handleTouchStart = (event: TouchEvent) => {
-          touchStartY = event.touches[0]?.clientY ?? null;
-        };
-        const handleTouchMove = (event: TouchEvent) => {
-          const y = event.touches[0]?.clientY;
-          if (touchStartY !== null && y !== undefined && touchStartY - y >= 8) {
-            resumeWhenPausedAtEnd();
-          }
-          if (touchStartY === null || y === undefined || y - touchStartY < 8) return;
+          break;
+        case "PageDown":
+        case "End":
+        case "ArrowDown":
+          timelineScrollIntentRef.current = "toward-end";
           if (viewportIsAwayFromEnd()) {
             handleManualNavigation();
           }
-        };
-        // Scrollbar drags produce no wheel/touch events; they are the only
-        // pointerdowns whose target is the scroll node itself rather than a
-        // message row. A click on a message is not a scroll: the view sits
-        // off the end while a new turn is framed at the top or a frame
-        // behind streamed text, and a click there (a link, a disclosure, a
-        // word) must keep following. Dragging a selection past the edge does
-        // scroll, so the list moving while a pressed pointer moves breaks it.
-        let selectionDrag: "pressed" | "dragging" | null = null;
-        const handlePointerDown = (event: PointerEvent) => {
-          if (event.target === scrollNode) {
-            if (contentScrollsUp()) {
-              handleManualNavigation();
-            }
-            return;
+          composerRef.current?.collapseForTimelineScrollKey(event.key);
+          if (isTimelineAtLogicalEnd()) {
+            composerRef.current?.restoreAfterTimelineReachedEnd();
           }
-          selectionDrag = event.pointerType === "mouse" ? "pressed" : null;
-        };
-        const handlePointerMove = () => {
-          if (selectionDrag === "pressed") selectionDrag = "dragging";
-        };
-        const handlePointerUp = () => {
-          selectionDrag = null;
-        };
-        const handleScrollWhileSelecting = () => {
-          if (selectionDrag === "dragging" && viewportIsAwayFromEnd()) {
-            selectionDrag = null;
-            handleManualNavigation();
-          }
-        };
-        // Keyboard scrolling (PageUp/Home/ArrowUp) bypasses wheel and
-        // pointer events entirely; without this the timeline yanks back to
-        // the end on the next stream chunk. Clicking message text can leave
-        // DOM focus on body, so these keys must also be heard at document.
-        const handleKeyDown = (event: KeyboardEvent) => {
-          if (
-            !(event.target instanceof Node) ||
-            (!scrollNode.contains(event.target) &&
-              event.target !== document.body &&
-              event.target !== document.documentElement) ||
-            event.defaultPrevented ||
-            event.isComposing ||
-            event.altKey ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.shiftKey ||
-            eventPathContainsSelector(event, TYPE_TO_FOCUS_EDITABLE_SELECTOR) ||
-            eventPathContainsSelector(event, KEYBOARD_OWNER_SELECTOR) ||
-            document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR)
-          ) {
-            return;
-          }
-          if (!["PageUp", "Home", "ArrowUp", "PageDown", "End", "ArrowDown"].includes(event.key))
-            return;
-          const scrollDirection = ["PageUp", "Home", "ArrowUp"].includes(event.key) ? -1 : 1;
-          if (
-            scrollNode.contains(event.target) &&
-            !isTimelineScrollTarget(event.target, scrollNode, scrollDirection)
-          )
-            return;
-          switch (event.key) {
-            case "PageUp":
-            case "Home":
-            case "ArrowUp":
-              timelineScrollIntentRef.current = "away-from-end";
-              if (contentScrollsUp()) {
-                handleManualNavigation();
-                composerRef.current?.collapseForTimelineScrollKey(event.key);
-              }
-              break;
-            case "PageDown":
-            case "End":
-            case "ArrowDown":
-              timelineScrollIntentRef.current = "toward-end";
-              if (viewportIsAwayFromEnd()) {
-                handleManualNavigation();
-              }
-              composerRef.current?.collapseForTimelineScrollKey(event.key);
-              if (isTimelineAtLogicalEnd()) {
-                composerRef.current?.restoreAfterTimelineReachedEnd();
-              }
-              resumeWhenPausedAtEnd();
-              // A collapsing composer can clamp the list to the end after this key.
-              requestAnimationFrame(resumeWhenPausedAtEnd);
-              break;
-            default:
-              break;
-          }
-        };
-        scrollNode.addEventListener("wheel", handleWheel, {
-          passive: true,
-        });
-        scrollNode.addEventListener("touchstart", handleTouchStart, { passive: true });
-        scrollNode.addEventListener("touchmove", handleTouchMove, {
-          passive: true,
-        });
-        scrollNode.addEventListener("pointerdown", handlePointerDown, {
-          passive: true,
-        });
-        scrollNode.addEventListener("scroll", handleScrollWhileSelecting, { passive: true });
-        window.addEventListener("pointermove", handlePointerMove, { passive: true });
-        window.addEventListener("pointerup", handlePointerUp);
-        window.addEventListener("pointercancel", handlePointerUp);
-        document.addEventListener("keydown", handleKeyDown);
-        removeListeners = () => {
-          scrollNode.removeEventListener("wheel", handleWheel);
-          scrollNode.removeEventListener("touchstart", handleTouchStart);
-          scrollNode.removeEventListener("touchmove", handleTouchMove);
-          scrollNode.removeEventListener("pointerdown", handlePointerDown);
-          scrollNode.removeEventListener("scroll", handleScrollWhileSelecting);
-          window.removeEventListener("pointermove", handlePointerMove);
-          window.removeEventListener("pointerup", handlePointerUp);
-          window.removeEventListener("pointercancel", handlePointerUp);
-          document.removeEventListener("keydown", handleKeyDown);
-        };
-      });
-    };
-    attach(12);
-
-    return () => {
-      if (frame !== null) {
-        cancelAnimationFrame(frame);
+          resumeWhenPausedAtEnd();
+          // A collapsing composer can clamp the list to the end after this key.
+          requestAnimationFrame(resumeWhenPausedAtEnd);
+          break;
+        default:
+          break;
       }
-      removeListeners?.();
     };
-  }, [activeThread?.id, isTimelineAtLogicalEnd, timelineRealContentOverflowsViewport]);
+    scrollNode.addEventListener("wheel", handleWheel, {
+      passive: true,
+    });
+    scrollNode.addEventListener("touchstart", handleTouchStart, { passive: true });
+    scrollNode.addEventListener("touchmove", handleTouchMove, {
+      passive: true,
+    });
+    scrollNode.addEventListener("pointerdown", handlePointerDown, {
+      passive: true,
+    });
+    scrollNode.addEventListener("scroll", handleScrollWhileSelecting, { passive: true });
+    window.addEventListener("pointermove", handlePointerMove, { passive: true });
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      scrollNode.removeEventListener("wheel", handleWheel);
+      scrollNode.removeEventListener("touchstart", handleTouchStart);
+      scrollNode.removeEventListener("touchmove", handleTouchMove);
+      scrollNode.removeEventListener("pointerdown", handlePointerDown);
+      scrollNode.removeEventListener("scroll", handleScrollWhileSelecting);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [
+    timelineScrollNode,
+    activeThread?.id,
+    isTimelineAtLogicalEnd,
+    timelineRealContentOverflowsViewport,
+  ]);
 
   const onTimelineAnchorReady = useCallback(
     (messageId: MessageId, anchorIndex: number) => {
@@ -10434,6 +10422,7 @@ export default function ChatView(props: ChatViewProps) {
     setThreadPanelPresentation,
     setTimelineAnchor,
     setTimelineOverflows,
+    setTimelineScrollNode,
     setWorkLocallyResendDraftId,
     setWorktreeSetupThread,
     settings,
@@ -10482,6 +10471,7 @@ export default function ChatView(props: ChatViewProps) {
     timelineMessages,
     sessionSkillUses,
     timelineOverflows,
+    timelineScrollNode,
     timelineRunHealth,
     timelineActiveHost,
     timelineThreadError,
@@ -16528,7 +16518,7 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   failureRecovery={paintOnlyDisplayedTimeline ? undefined : timelineFailureRecovery}
                   citationRequest={paintOnlyDisplayedTimeline ? null : citationRequest}
-                  citationHistoryLoading={threadDetailLoading}
+                  threadDetailLoading={threadDetailLoading}
                   {...(!paintOnlyDisplayedTimeline
                     ? {
                         onCiteAssistantText: citeAssistantText,
@@ -16557,6 +16547,7 @@ export default function ChatView(props: ChatViewProps) {
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={!paintOnlyDisplayedTimeline && isPreparingWorktree}
                   listRef={legendListRef}
+                  onScrollNodeChange={setTimelineScrollNode}
                   timelineEntries={displayedTimeline.entries}
                   providerStatuses={
                     environmentById.get(
@@ -16647,13 +16638,13 @@ export default function ChatView(props: ChatViewProps) {
               </TimelineActionContexts>
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}
-              {showScrollToBottom && (
+              {showScrollToBottom && timelineScrollNode && displayedTimeline.entries.length > 0 && (
                 <JumpToLatestSlot bottom={scrollToEndClearance + 4}>
                   <JumpToLatestButton
                     onPointerDown={(event) => event.preventDefault()}
                     onJump={() => {
                       composerRef.current?.restoreAfterTimelineReachedEnd();
-                      scrollToEnd(true);
+                      scrollToEnd();
                     }}
                   />
                 </JumpToLatestSlot>

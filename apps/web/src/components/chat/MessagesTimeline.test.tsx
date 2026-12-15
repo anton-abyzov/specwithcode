@@ -15,6 +15,7 @@ import { create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { LegendListRef } from "@legendapp/list/react";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { setConversationFindState } from "../find/conversationFindStore";
 
@@ -118,6 +119,7 @@ vi.mock("@legendapp/list/react", async () => {
         };
     className?: string;
     contentInsetEndAdjustment?: number;
+    initialScrollAtEnd?: boolean;
     maintainScrollAtEndThreshold?: number;
     ref?: Ref<LegendListRef>;
   }) => {
@@ -128,6 +130,7 @@ vi.mock("@legendapp/list/react", async () => {
     return (
       <div
         data-testid={legendListTestId}
+        data-initial-end={props.initialScrollAtEnd}
         data-class-name={props.className}
         data-anchor-index={props.anchoredEndSpace?.anchorIndex}
         data-anchor-max-size={props.anchoredEndSpace?.anchorMaxSize}
@@ -453,6 +456,75 @@ describe("MessagesTimeline", () => {
     expect(markup).not.toContain("onerror=");
     expect(markup).not.toContain("javascript:");
     expect(markup).not.toContain("globalThis.__studioXss");
+  });
+
+  it.each([
+    ["entry-1", false],
+    ["outside-this-window", true],
+  ] as const)("opens at the tail only when the saved row %s is missing", (rowId, atEnd) => {
+    const routeThreadKey = "environment-local:restore-" + rowId;
+    rememberTimelinePosition(routeThreadKey, { atEnd: false, rowId, offsetWithinRow: 24 });
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        routeThreadKey={routeThreadKey}
+        timelineEntries={[buildUserTimelineEntry("First loaded turn")]}
+      />,
+    );
+    expect(markup).toContain('data-initial-end="' + String(atEnd) + '"');
+  });
+
+  it("waits for the first page before mounting history or synthetic working rows", () => {
+    const props = {
+      ...buildProps(),
+      threadDetailLoading: true,
+      isWorking: true,
+      historyControls: {
+        hasMoreHistory: true,
+        loading: false,
+        error: null,
+        onLoadEarlier: vi.fn(),
+      },
+    };
+    const cold = renderToStaticMarkup(<MessagesTimeline {...props} timelineEntries={[]} />);
+    expect(cold).toContain('role="status"');
+    expect(cold).not.toContain("Load earlier turns");
+    expect(cold).not.toContain('data-testid="legend-list"');
+    const warm = renderToStaticMarkup(
+      <MessagesTimeline {...props} timelineEntries={[buildUserTimelineEntry("Cached prompt")]} />,
+    );
+    expect(warm).toContain("Cached prompt");
+    expect(warm).toContain("Load earlier turns");
+    expect(warm).not.toContain('data-timeline-loading="true"');
+  });
+
+  it("requests only one older page for a filtered window and leaves retries to the reader", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const onLoadEarlier = vi.fn();
+    const props = buildProps();
+    const view = (loading: boolean, error: string | null) => (
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[]}
+        historyControls={{ hasMoreHistory: true, loading, error, onLoadEarlier }}
+      />
+    );
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(() => {
+        renderer = create(view(false, null));
+      });
+      expect(onLoadEarlier).toHaveBeenCalledTimes(1);
+      await act(() => renderer?.update(view(true, null)));
+      await act(() => renderer?.update(view(false, null)));
+      await act(() => renderer?.update(view(false, "History unavailable")));
+      expect(onLoadEarlier).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(renderer?.toJSON())).toContain("History unavailable");
+    } finally {
+      await act(() => renderer?.unmount());
+    }
   });
 
   it("loads a long turn's earlier steps from below its prompt", () => {
@@ -1521,7 +1593,6 @@ describe("MessagesTimeline", () => {
       expect(markup).not.toContain(">Continue<");
     });
   });
-
 });
 
 describe("MessagesTimeline timeline detail", () => {
