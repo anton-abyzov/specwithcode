@@ -696,6 +696,7 @@ export interface MessagesTimelineHistoryControls {
 interface MessagesTimelineProps {
   citationRequest?: AssistantCitationRequest | null;
   threadDetailLoading?: boolean;
+  onScrollNodeChange?: (node: HTMLElement | null) => void;
   onCiteAssistantText?: (
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
@@ -817,6 +818,7 @@ interface MessagesTimelineProps {
 export const MessagesTimeline = memo(function MessagesTimeline({
   citationRequest = null,
   threadDetailLoading = false,
+  onScrollNodeChange,
   onCiteAssistantText,
   isWorking,
   runlessWorkActive = false,
@@ -1268,7 +1270,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     viewport?.addEventListener("wheel", cancelForNavigation, { passive: true });
     viewport?.addEventListener("touchmove", cancelForNavigation, { passive: true });
     viewport?.addEventListener("pointerdown", cancelForNavigation, { passive: true });
-    viewport?.ownerDocument.addEventListener("keydown", onScrollKey);
+    viewport?.addEventListener("keydown", onScrollKey);
     const position = rememberedPosition;
     const index = restoreRowIndex;
     if (index >= 0) onManualNavigation();
@@ -1365,7 +1367,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       viewport?.removeEventListener("wheel", cancelForNavigation);
       viewport?.removeEventListener("touchmove", cancelForNavigation);
       viewport?.removeEventListener("pointerdown", cancelForNavigation);
-      viewport?.ownerDocument.removeEventListener("keydown", onScrollKey);
+      viewport?.removeEventListener("keydown", onScrollKey);
     };
   }, [
     citationRequest,
@@ -1895,9 +1897,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const setTimelineList = useCallback(
     (list: LegendListRef | null) => {
       listRef.current = list;
-      registerTimeline?.(list?.getScrollableNode() ?? null);
+      const node = list?.getScrollableNode() ?? null;
+      registerTimeline?.(node);
+      onScrollNodeChange?.(node);
     },
-    [listRef, registerTimeline],
+    [listRef, onScrollNodeChange, registerTimeline],
   );
 
   // Stable renderItem — no closure deps. Row components read shared state
