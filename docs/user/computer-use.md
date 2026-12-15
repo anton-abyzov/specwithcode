@@ -17,6 +17,56 @@ instead. Every provider gets them: Claude, Codex, Copilot and the other ACP
 agents, Cursor, OpenCode and Pi. A computer-use skill that asks for
 `mcp__computer-use__*` tools uses these.
 
+## Live Control on Mac
+
+To find a button yourself, open **File → Live Control** (Control-Command-L) in Persi.
+This opens a local panel. It does not start an agent or open a thread.
+
+1. Open a document in Preview and leave the toolbar visible. Choose that window
+   in the panel. If prompted, allow Accessibility in **System Settings → Privacy
+   & Security → Accessibility**. Move the panel away from the toolbar.
+2. Type “Zoom In” and press Return, or click **Mic off** and say “Show me Zoom In.”
+   Microphone and Speech Recognition permissions are optional. If your language
+   lacks on-device recognition, use the text field.
+3. Check the outline in the window. Click the highlighted button yourself or,
+   when offered, click **Press** in the panel once. Speech, a pasted
+   answer and the Return key cannot confirm a press.
+4. Press **Escape** or choose **Stop** to end the session. This cancels pending
+   work. A press already delivered to the app cannot be recalled. If the app
+   did not respond, check it before trying again.
+
+The picker includes visible windows from Calculator, Calendar, Clock,
+Dictionary, Font Book, Maps, Music, Notes, Photos, Preview, TextEdit and
+Weather. Support depends on the controls the app exposes to Accessibility.
+Only Calculator arithmetic, Preview toolbar zoom and Calendar toolbar Today
+can offer a confirmed press. Other matches are for guidance. Names in another
+language might work for exact matches while still requiring a manual click.
+If a dialog appears or the window changes, bring it to the front, close the
+dialog and try again. If a mouse remapper or assistive device prevents
+confirmation, use the highlighted control directly.
+
+**Choosing a model.** An exact name works offline. On compatible Macs with
+Apple Intelligence available, the on-device model can match an intent to a
+short list of common control names. To consult a different model, choose
+**Ask another model** and review the question. It includes your request,
+common names and temporary IDs. Click **Copy question** and paste it into
+the model of your choice. Within two minutes, return to the panel, click
+**Show**, paste the complete `PICK` reply and choose **Find**. You have one
+attempt. An expired or ambiguous answer requires a fresh request. A
+suggestion gives the model no access to the app.
+
+**Privacy.** Live Control uses Accessibility instead of recording the screen.
+The panel keeps its working data in memory. It never starts a paid voice
+service or sends a question to a provider. Anything you choose to copy may be
+visible to clipboard tools, and the service you paste it into may store it
+or charge for it. Avoid including private details in the question.
+
+End remote control, close views of other machines and let any agent computer
+action finish before starting Live Control. The session runs on this Mac.
+Persi blocks remote input while it runs. It does not make the screen private
+from viewers or third-party screen recorders. The settings below govern
+agent computer use.
+
 ## Turn it on
 
 Computer use belongs to the machine. It is on by default, and every project,
