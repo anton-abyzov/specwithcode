@@ -38,6 +38,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 | Chart fences and fallback   | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/ChatMarkdown.output.test.tsx` |
 | One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                               |
 | Live Control on macOS       | `bash native/live-control/tests/check.sh all`                                                      |
+| Live Control stage timings  | `bash native/live-control/tests/check.sh bench`                                                    |
 
 The thread activity fixture builds with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/skills-used/vite.config.ts`. Check it headless with `node apps/web/tests/skills-used/verify.mjs <absolute-evidence-directory>`.
 

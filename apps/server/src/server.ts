@@ -2,6 +2,7 @@
 // the server's layer graph in, and further down the checker reports `ProjectService` as
 // unprovided at `runServer`, which it does not for the same graph in this order.
 import * as LooseFileGrantHttp from "./project/LooseFileGrantHttp.ts";
+import * as LiveSelectionHttp from "./decisions/LiveSelectionHttp.ts";
 // Slack (1769) for the same reason: imported further down, the checker reports
 // `ProjectActionRequests` and `ProjectService` as unprovided at `runServer`.
 import * as SlackAccountService from "./integrations/slack/SlackAccountService.ts";
@@ -1314,9 +1315,13 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.merge(GoogleOAuthRoute.pickerLayer, SlackOAuthRoute.layer),
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    // Two routes that answer only the desktop app, as one entry: this list is at the
+    // Routes that answer only the desktop app, as one entry: this list is at the
     // length where one more item makes the checker lose the services it has been given.
-    Layer.merge(ScreenShareHttp.routeLayer, LooseFileGrantHttp.routeLayer),
+    Layer.mergeAll(
+      ScreenShareHttp.routeLayer,
+      LooseFileGrantHttp.routeLayer,
+      LiveSelectionHttp.routeLayer.pipe(Layer.provide(layerServerSettings)),
+    ),
     BrowserExtension.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off

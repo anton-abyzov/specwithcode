@@ -3,7 +3,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type * as NodeStream from "node:stream";
+import * as NodeStream from "node:stream";
 import * as Electron from "electron";
 
 import {
@@ -15,6 +15,7 @@ import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { screenControlled } from "../screenShare/screenControl.logic.ts";
 import { screenViewing } from "../screenShare/screenViewing.logic.ts";
 import { liveControlGate } from "./liveControlGate.ts";
+import { attachSelectionPipe, type SelectControl } from "./LiveSelectionPipe.ts";
 
 type Host = Pick<
   DesktopEnvironment["Service"],
@@ -66,8 +67,12 @@ function unavailable(): string | null {
 
 const failed = "Couldn’t open Live Control. Check your Persi installation and try again.";
 
-/** Called only by the File menu. The pipe carries no input, commands or frames. */
-export async function openLiveControl(host: Host, notify: (reason: string) => void): Promise<void> {
+/** Called only by the File menu. Stdin never carries input or commands. */
+export async function openLiveControl(
+  host: Host,
+  notify: (reason: string) => void,
+  ask?: SelectControl,
+): Promise<void> {
   if (host.platform !== "darwin" || isDesktopOffscreenTest()) return;
   const blocked = unavailable();
   if (blocked) return notify(blocked);
@@ -82,10 +87,12 @@ export async function openLiveControl(host: Host, notify: (reason: string) => vo
   let stopped = false;
   const build = new AbortController();
   let forceExit: ReturnType<typeof setTimeout> | undefined;
-  let child: NodeChildProcess.ChildProcessByStdio<NodeStream.Writable, null, null> | undefined;
+  let child: NodeChildProcess.ChildProcess | undefined;
+  let detach: (() => void) | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    detach?.();
     build.abort();
     child?.stdin?.end();
     const process = child;
@@ -97,6 +104,7 @@ export async function openLiveControl(host: Host, notify: (reason: string) => vo
     process.kill("SIGTERM");
   };
   const release = () => {
+    detach?.();
     clearTimeout(forceExit);
     Electron.powerMonitor.removeListener("lock-screen", stop);
     Electron.powerMonitor.removeListener("suspend", stop);
@@ -120,8 +128,13 @@ export async function openLiveControl(host: Host, notify: (reason: string) => vo
       return;
     }
     child = NodeChildProcess.spawn(path, [], {
-      stdio: ["pipe", "ignore", "ignore"],
-      env: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: process.env.LANG },
+      stdio: ["pipe", "ignore", "ignore", ask ? "pipe" : "ignore"],
+      env: {
+        HOME: process.env.HOME,
+        TMPDIR: process.env.TMPDIR,
+        LANG: process.env.LANG,
+        ...(ask ? { PERSI_SELECTION_PIPE: "3" } : {}),
+      },
     });
     // Node can report a failed spawn with no stdin stream.
     child.stdin?.on("error", stop);
@@ -135,6 +148,8 @@ export async function openLiveControl(host: Host, notify: (reason: string) => vo
       release();
       if (code !== 0 && !stopped) notify(failed);
     });
+    const channel = child.stdio?.[3];
+    if (ask && channel instanceof NodeStream.Duplex) detach = attachSelectionPipe(channel, ask);
   } catch {
     release();
     if (!stopped) notify(failed);

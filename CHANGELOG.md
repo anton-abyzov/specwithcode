@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Control a Mac window from a floating microphone.** Speak several requests in one minute or type a single request. The microphone pauses for confirmation. Find common controls locally, point to Chrome toolbar buttons or review one question for a connected model. Hosted requests can cost money and require a separate click.
+
 - **Find a button by voice or text on Mac.** Choose **File → Live Control** (⌃⌘L) and pick a supported window. A highlight shows the match. You can confirm one supported press at a time or use the control yourself. Local lookups work without a provider account.
 
 - **See proportions in replies and reports.** Persi now asks agents to open numeric breakdowns with a chart. Stacked bars show how parts share a total, with amounts and percentages beside each label. Separate bars compare independent values. One-line answers stay plain. Older clients show the labeled values as text.

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Security
 
 /// All coordinates are display points from the top left of the primary screen.
 struct LiveWindow: Equatable {
@@ -34,9 +35,80 @@ enum LiveAccessError: LocalizedError {
   }
 }
 
+/// Scheduling only. A priority entry must still pass Focus.inToolbar, the
+/// control allowlist and hit testing before it can supply a Chrome label.
+struct LiveScanEntry<Element> {
+  let element: Element
+  private let priority: Bool
+
+  init(_ element: Element, priority: Bool = false) {
+    self.element = element
+    self.priority = priority
+  }
+
+  /// A toolbar often wraps its buttons in groups. Keep the whole branch
+  /// ahead of unrelated entries even if those entries filled the queue.
+  func enqueue(_ children: @autoclosure () -> [Element], role: String, browser: Bool,
+               in pending: inout [Self], next: Int) {
+    guard LiveControlPolicy.descend(role, browser: browser) else { return }
+    let first = browser && (priority || role == kAXToolbarRole)
+    let room = 320 - (first ? next : pending.count)
+    guard room > 0 else { return }
+    let entries = children().prefix(room).map { Self($0, priority: first) }
+    if first {
+      pending.insert(contentsOf: entries, at: next)
+      if pending.count > 320 { pending.removeLast(pending.count - 320) }
+    } else {
+      pending.append(contentsOf: entries)
+    }
+  }
+}
+
 /// Match both the bundle id and the executable on the sealed system volume.
 /// A third-party app can advertise a familiar bundle id or display name.
 enum LiveControlPolicy {
+  static let chrome = "com.google.Chrome"
+  private static let chromeRequirement: SecRequirement? = {
+    // Stable Developer ID app only. A bundle name or path alone is not proof.
+    var requirement: SecRequirement?
+    let expression = """
+      identifier "com.google.Chrome" and anchor apple generic and
+      certificate 1[field.1.2.840.113635.100.6.2.6] exists and
+      certificate leaf[field.1.2.840.113635.100.6.1.13] exists and
+      certificate leaf[subject.OU] = EQHXZ8M8AV
+      """
+    guard SecRequirementCreateWithString(expression as CFString, [], &requirement) == errSecSuccess else {
+      return nil
+    }
+    return requirement
+  }()
+
+  static func verifiedChrome(_ pid: pid_t) -> Bool {
+    guard let chromeRequirement else { return false }
+    var code: SecCode?
+    let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
+    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
+      return false
+    }
+    return SecCodeCheckValidity(code, [], chromeRequirement) == errSecSuccess
+  }
+
+  static func chromeLabel(_ label: String) -> String? {
+    switch label.lowercased() {
+    case "back", "go back": return "Back"
+    case "forward", "go forward": return "Forward"
+    case "refresh", "reload", "reload this page": return "Reload"
+    case "home", "open the home page": return "Home"
+    case "extensions": return "Extensions"
+    case "customize and control google chrome": return "Chrome menu"
+    default: return nil
+    }
+  }
+
+  static func descend(_ role: String, browser: Bool) -> Bool {
+    browser ? (role == "AXToolbar" || role == "AXGroup") : containers.contains(role)
+  }
+
   private static let applications = [
     "com.apple.calculator": "Calculator", "com.apple.Preview": "Preview",
     "com.apple.TextEdit": "TextEdit", "com.apple.Maps": "Maps",
@@ -46,7 +118,10 @@ enum LiveControlPolicy {
     "com.apple.FontBook": "Font Book", "com.apple.Notes": "Notes",
   ]
 
-  static func trusted(_ bundle: String, executable: String) -> Bool {
+  static func trusted(_ bundle: String, executable: String, signedChrome: Bool = false) -> Bool {
+    if bundle == chrome {
+      return signedChrome && executable == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    }
     guard let name = applications[bundle] else { return false }
     return executable == "/System/Applications/\(name).app/Contents/MacOS/\(name)"
   }
@@ -158,12 +233,18 @@ struct LiveSurface {
   // AX does not publicly expose a CGWindowID. Require one unambiguous
   // WindowServer match for the focused AX window, including on Retina screens.
   static func focused(_ window: LiveWindow, frame: CGRect, in surfaces: [LiveSurface]) -> Bool {
+    focusedWindow(pid: window.pid, frame: frame, in: surfaces, candidates: [window]) != nil
+  }
+
+  static func focusedWindow(pid: pid_t, frame: CGRect, in surfaces: [LiveSurface],
+                            candidates: [LiveWindow]) -> LiveWindow? {
     let matches = surfaces.filter {
-      $0.pid == window.pid && $0.layer == 0 &&
+      $0.pid == pid && $0.layer == 0 &&
         abs($0.frame.minX - frame.minX) <= 1 && abs($0.frame.minY - frame.minY) <= 1 &&
         abs($0.frame.width - frame.width) <= 1 && abs($0.frame.height - frame.height) <= 1
     }
-    return matches.count == 1 && matches.first?.matches(window) == true
+    guard matches.count == 1, let focused = matches.first else { return nil }
+    return candidates.first(where: focused.matches)
   }
 
   static func visible(_ rect: CGRect, in window: LiveWindow, surfaces: [LiveSurface]) -> Bool {
@@ -186,7 +267,9 @@ private func readableDesktop() -> Bool {
 private func trustedApp(_ pid: pid_t) -> NSRunningApplication? {
   guard pid != getpid(), pid != getppid(), let app = NSRunningApplication(processIdentifier: pid),
     !app.isTerminated, !app.isHidden, let bundle = app.bundleIdentifier,
-    let executable = app.executableURL?.path, LiveControlPolicy.trusted(bundle, executable: executable)
+    let executable = app.executableURL?.path,
+    LiveControlPolicy.trusted(bundle, executable: executable,
+      signedChrome: bundle == LiveControlPolicy.chrome && LiveControlPolicy.verifiedChrome(pid))
   else { return nil }
   return app
 }
@@ -256,6 +339,7 @@ private func rectangle(_ position: CFTypeRef?, _ size: CFTypeRef?) -> CGRect? {
 }
 
 private struct Focus {
+  let matched: LiveWindow
   let read: AXRead
   let application: AXUIElement
   let window: AXUIElement
@@ -265,13 +349,19 @@ private struct Focus {
   let direct: [AXUIElement]
 
   init(_ selected: LiveWindow, budget: TimeInterval) throws {
+    try self.init(pid: selected.pid, candidates: [selected], budget: budget)
+  }
+
+  // One AX query budget for the foreground app, independent of how many
+  // inspectors or secondary windows are ordered above its focused window.
+  init(pid: pid_t, candidates: [LiveWindow], budget: TimeInterval) throws {
     let read = AXRead(until: ProcessInfo.processInfo.systemUptime + budget)
     guard AXIsProcessTrusted() else { throw LiveAccessError.permission }
     guard readableDesktop() else { throw LiveAccessError.unavailable }
-    guard let running = trustedApp(selected.pid), let bundle = running.bundleIdentifier,
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == selected.pid
+    guard let running = trustedApp(pid), let bundle = running.bundleIdentifier,
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     else { throw LiveAccessError.changed }
-    let app = AXUIElementCreateApplication(selected.pid)
+    let app = AXUIElementCreateApplication(pid)
     let surfaces = LiveSurface.visible()
     guard read.attribute(app, kAXFrontmostAttribute) as? Bool == true,
       let window = read.related(app, kAXFocusedWindowAttribute),
@@ -279,13 +369,14 @@ private struct Focus {
       read.attribute(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
       read.attribute(window, kAXModalAttribute) as? Bool == false,
       let frame = rectangle(read.attribute(window, kAXPositionAttribute), read.attribute(window, kAXSizeAttribute)),
-      LiveSurface.focused(selected, frame: frame, in: surfaces),
+      let matched = LiveSurface.focusedWindow(pid: pid, frame: frame, in: surfaces, candidates: candidates),
       let direct = read.clearWindow(window)
     else { throw LiveAccessError.changed }
+    self.matched = matched
     self.read = read
     self.application = app
     self.window = window
-    self.title = read.attribute(window, kAXTitleAttribute) as? String ?? ""
+    self.title = bundle == LiveControlPolicy.chrome ? "" : read.attribute(window, kAXTitleAttribute) as? String ?? ""
     self.bundle = bundle
     self.surfaces = surfaces
     self.direct = direct
@@ -341,6 +432,10 @@ private struct Control {
   init?(_ element: AXUIElement, role: String, window: LiveWindow, focus: Focus,
         id: String = LiveControlPolicy.freshID()) {
     let read = focus.read
+    let browser = focus.bundle == LiveControlPolicy.chrome
+    if browser && (!(role == "AXButton" || role == "AXMenuButton") || !focus.inToolbar(element)) {
+      return nil
+    }
     guard LiveControlPolicy.controls.contains(role),
       let owner = read.related(element, kAXWindowAttribute), CFEqual(owner, focus.window),
       let top = read.related(element, kAXTopLevelUIElementAttribute), CFEqual(top, focus.window),
@@ -350,9 +445,10 @@ private struct Control {
     else { return nil }
     let subrole = read.attribute(element, kAXSubroleAttribute) as? String
     guard subrole != kAXSecureTextFieldSubrole,
-      let name = LiveControlPolicy.label(
+      let label = LiveControlPolicy.label(
         (read.attribute(element, kAXTitleAttribute) as? String).flatMap { $0.isEmpty ? nil : $0 }
-          ?? read.attribute(element, kAXDescriptionAttribute) as? String)
+          ?? read.attribute(element, kAXDescriptionAttribute) as? String),
+      let name = browser ? LiveControlPolicy.chromeLabel(label) : label
     else { return nil }
     let allowed = LiveControlPolicy.permitsPress(
       bundle: focus.bundle, role: role, name: name, subrole: subrole,
@@ -423,6 +519,11 @@ final class LiveAccess {
     bounded && (try? Focus(window, budget: 0.20)) != nil
   }
 
+  func focusedWindow(pid: pid_t, candidates: [LiveWindow]) -> LiveWindow? {
+    guard bounded, candidates.contains(where: { $0.pid == pid }) else { return nil }
+    return try? Focus(pid: pid, candidates: candidates, budget: 0.20).matched
+  }
+
   // Only the user-facing window picker and Show action call this. Raising a
   // matching window is a request. The caller must verify the resulting focus.
   func raiseWindow(_ window: LiveWindow) {
@@ -468,17 +569,19 @@ final class LiveAccess {
     let focus = try Focus(window, budget: 0.40)
     var next = LiveOffer<Control>()
     var targets: [LiveTarget] = []
-    var pending = focus.direct
+    var pending = focus.direct.map { LiveScanEntry($0) }
     var visited = Set<AXUIElement>()
     var index = 0
     while index < pending.count, targets.count < 64, !focus.read.expired {
-      let element = pending[index]
+      let entry = pending[index]
+      let element = entry.element
       index += 1
       guard visited.insert(element).inserted,
         let role = focus.read.attribute(element, kAXRoleAttribute) as? String else { continue }
       if LiveControlPolicy.blocksWindow(role) { throw LiveAccessError.changed }
-      if LiveControlPolicy.containers.contains(role) {
-        if pending.count < 320 { pending += focus.read.children(element).prefix(320 - pending.count) }
+      let browser = focus.bundle == LiveControlPolicy.chrome
+      if LiveControlPolicy.descend(role, browser: browser) {
+        entry.enqueue(focus.read.children(element), role: role, browser: browser, in: &pending, next: index)
       } else if let control = Control(element, role: role, window: window, focus: focus) {
         try next.insert(control.target, control)
         targets.append(control.target)

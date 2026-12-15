@@ -157,6 +157,7 @@ final class LocalButton: NSButton {
 
   override func mouseUp(with event: NSEvent) {
     highlight(false)
+    guard isEnabled, !isHiddenOrHasHiddenAncestor else { arm(); return }
     // An already refused down, drag off, or re-layout cancelled this pair.
     guard click.tracking else { return }
     guard bounds.contains(convert(event.locationInWindow, from: nil)) else { arm(); return }

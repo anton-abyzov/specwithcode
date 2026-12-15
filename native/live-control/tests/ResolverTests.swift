@@ -7,6 +7,11 @@ struct ResolverTests {
   }
 
   @MainActor static func main() async throws {
+    let usage = ["NSMicrophoneUsageDescription": "Mic", "NSSpeechRecognitionUsageDescription": "Speech"]
+    precondition(LiveSpeech.declaresVoice(usage))
+    precondition(!LiveSpeech.declaresVoice(nil))
+    precondition(!LiveSpeech.declaresVoice(["NSMicrophoneUsageDescription": "Mic"]))
+    precondition(!LiveSpeech.declaresVoice(usage.merging(["NSSpeechRecognitionUsageDescription": " "]) { _, x in x }))
     let zoom = target("AF75992CC064", "Zoom In")
     let one = target("0123456789AB", "1")
     let plus = target("84B3AADE26DC", "+")
@@ -17,11 +22,23 @@ struct ResolverTests {
       ("Where is the zoom in button?", zoom), ("Please press one.", one),
       ("CLICK ON Plus", plus), ("tap decimal point", dot), ("highlight Local control", custom),
       (".", dot), ("can you show me the Zoom In button", zoom), ("Where’s Zoom In?", zoom),
+      ("Could you make this larger?", zoom), ("make it bigger", zoom),
     ] {
       let actual = try await LiveResolver.choose(request, from: controls, useModel: false)
       precondition(actual == expected)
     }
 
+    precondition(LiveResolver.hint("make it bigger") == "zoom in")
+    precondition(LiveResolver.hint("show me the refresh button") == "reload")
+    let reload = try await LiveResolver.choose("refresh the page", from: [target("AB", "Reload")], useModel: false)
+    precondition(reload.name == "Reload" && !reload.canPress)
+    precondition(LiveResolver.hint("make it bigger and print") == nil)
+    precondition(LiveResolver.hint("do not make it bigger") == nil)
+    precondition(LiveResolver.hint("make it smaller") == "zoom out")
+    do {
+      _ = try await LiveResolver.choose("make it bigger", from: controls + [target("FF", "Zoom In")], useModel: false)
+      fatalError("A phrase cannot disambiguate duplicate labels")
+    } catch LiveResolver.Failure.ambiguous {}
     let duplicate = controls + [target("3C", "One")]
     precondition(!LiveResolver.question("Enlarge to 1.5 times", targets: controls).isEmpty)
     do {

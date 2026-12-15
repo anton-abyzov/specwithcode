@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { vi } from "vite-plus/test";
 
 import type * as Electron from "electron";
 
@@ -14,6 +15,10 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { DesktopLiveSelection } from "../app/DesktopLiveSelection.ts";
+
+const openPilot = vi.hoisted(() => vi.fn());
+vi.mock("./LiveControl.ts", () => ({ openLiveControl: openPilot }));
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -114,6 +119,8 @@ const layerElectronMenu = (
 const configureMenu = (
   selectedAction: Deferred.Deferred<string>,
   applicationMenuTemplate: Deferred.Deferred<readonly Electron.MenuItemConstructorOptions[]>,
+  platform: "darwin" | "linux" = "linux",
+  ask: DesktopLiveSelection["Service"]["ask"] = async () => null,
 ) =>
   Effect.gen(function* () {
     const menu = yield* DesktopApplicationMenu.DesktopApplicationMenu;
@@ -121,13 +128,14 @@ const configureMenu = (
   }).pipe(
     Effect.provide(
       DesktopApplicationMenu.layer.pipe(
+        Layer.provide(Layer.succeed(DesktopLiveSelection, { ask })),
         Layer.provideMerge(layerElectronMenu(applicationMenuTemplate)),
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
         Layer.provideMerge(layerDesktopUpdates),
         Layer.provideMerge(layerElectronDialog),
         Layer.provideMerge(layerElectronApp),
         Layer.provideMerge(
-          DesktopEnvironment.layer(environmentInput).pipe(
+          DesktopEnvironment.layer({ ...environmentInput, platform }).pipe(
             Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({}))),
           ),
         ),
@@ -136,6 +144,22 @@ const configureMenu = (
   );
 
 describe("DesktopApplicationMenu", () => {
+  it.effect("passes the private selector into the Mac menu launch, without invoking it", () =>
+    Effect.gen(function* () {
+      const selected = yield* Deferred.make<string>();
+      const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+      const ask = vi.fn(async () => null);
+      yield* configureMenu(selected, menu, "darwin", ask);
+      const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
+      if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
+      const item = file.submenu.find((entry) => entry.label === "Live Control…");
+      assert.equal(item?.accelerator, "Control+Command+L");
+      item?.click?.({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
+      assert.equal(openPilot.mock.calls.length, 1);
+      assert.equal(openPilot.mock.calls[0]?.[2], ask);
+      assert.equal(ask.mock.calls.length, 0);
+    }),
+  );
   it.effect("installs the native menu and routes Settings through DesktopWindow", () =>
     Effect.gen(function* () {
       const selectedAction = yield* Deferred.make<string>();

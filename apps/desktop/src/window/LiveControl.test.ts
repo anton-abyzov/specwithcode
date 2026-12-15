@@ -101,10 +101,12 @@ describe("Live Control in the main process", () => {
     const [voice, live] = macVoicePrograms("studio-voice");
     expect(voice.sources).toEqual(["native/voice/main.swift"]);
     expect(live.sources).toContain("native/live-control/main.swift");
+    expect(live.sources).toContain("native/live-control/LiveHUD.swift");
+    expect(live.sources).toContain("native/live-control/LiveSelection.swift");
     expect(live.sources.every((file) => !file.includes("/tests/"))).toBe(true);
     await openLiveControl(mac, notify);
     expect(spawn).toHaveBeenCalledWith(`/Resources/voice/${live.name}`, [], {
-      stdio: ["pipe", "ignore", "ignore"],
+      stdio: ["pipe", "ignore", "ignore", "ignore"],
       env: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: process.env.LANG },
     });
     expect(notify).not.toHaveBeenCalled();

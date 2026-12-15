@@ -144,7 +144,7 @@ Use `bars` in the first line for independent values. These bars start at zero an
 
 ### Find a control on your Mac
 
-Open **File → Live Control** (⌃⌘L), choose a window and type or say “Show me Zoom In.” Persi outlines the control in the app. Speech recognition runs on the Mac. A small set of buttons also accept a separate confirmation click. See [supported apps and privacy](docs/user/computer-use.md#live-control-on-mac).
+Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
 
 ### The command line
 

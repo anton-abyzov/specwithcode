@@ -104,7 +104,7 @@ const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
 };
 export const teamRulesModeLabel = (mode: RuntimeMode) => RUNTIME_MODE_LABELS[mode];
 
-/** Providers whose agents the app knows how to run, for spotting a typo in `ai.providers`. */
+/** Known agent and decision providers, for spotting a typo in `ai.providers`. */
 export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "claudeAgent",
   "codex",
@@ -118,6 +118,8 @@ export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "muse",
   "openrouter",
   "typesafe",
+  "openai",
+  "ollama",
   "elevenLabs",
   // GPT-Live voice for Persi (1690), on the owner's own OpenAI key.
   "openaiLive",
@@ -492,7 +494,7 @@ export function canonicalTeamRules(rules: TeamRulesFile): string {
     if (typeof value !== "object" || value === null) return value;
     return Object.fromEntries(
       Object.entries(value)
-        .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
         .map(([key, item]) => [key, sorted(item)]),
     );
   };

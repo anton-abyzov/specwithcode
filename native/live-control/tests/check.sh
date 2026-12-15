@@ -5,11 +5,11 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$root"
 src=native/live-control
 out=$(mktemp "${TMPDIR:-/tmp}/persi-live.XXXXXX")
-trap 'rm -f "$out" "$out.arm64" "$out.x86_64"' EXIT
+trap 'rm -f "$out" "$out.arm64" "$out.x86_64" "$out.aiff"' EXIT
 compiler=(xcrun --sdk macosx swiftc -swift-version 5)
 host="$(uname -m)-apple-macos12.0"
 resolver=("$src/LiveAccess.swift" "$src/LiveSpeech.swift" "$src/LiveResolver.swift")
-panel=("${resolver[@]}" "$src/LivePanel.swift" "$src/LiveOverlay.swift")
+panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/LivePanel.swift" "$src/LiveOverlay.swift")
 
 fixture() {
   local suite=$1
@@ -21,6 +21,18 @@ case "${1:-all}" in
   access) fixture Access "$src/LiveAccess.swift"; "$out" ;;
   resolver) fixture Resolver "${resolver[@]}"; "$out" ;;
   panel) fixture Panel "${panel[@]}"; "$out" ;;
+  selection) fixture Selection "${panel[@]}"; "$out" ;;
+  hud) shift; fixture HUD -D HUD_TESTS "${panel[@]}"; "$out" "$@" ;;
+  speech)
+    /usr/bin/say -v Samantha -o "$out.aiff" "Show me the zoom in button"
+    "${compiler[@]}" -target "$host" -D LIVE_SPEECH_FIXTURE -parse-as-library \
+      "${resolver[@]}" "$src/tests/GeneratedAudio.swift" -o "$out"
+    "$out" "$out.aiff"
+    ;;
+  bench)
+    "${compiler[@]}" -target "$host" -O -parse-as-library "${resolver[@]}" "$src/tests/SelectionBench.swift" -o "$out"
+    "$out"
+    ;;
   render)
     shift
     fixture Panel "${panel[@]}"
@@ -32,6 +44,10 @@ case "${1:-all}" in
     fixture Resolver "${resolver[@]}"
     "$out"
     fixture Panel "${panel[@]}"
+    "$out"
+    fixture Selection "${panel[@]}"
+    "$out"
+    fixture HUD -D HUD_TESTS "${panel[@]}"
     "$out"
     # Some recent Command Line Tools ship arm64-only compatibility archives.
     # Still compile all sources for Intel. Release packaging always links its requested slices.
@@ -62,5 +78,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|render|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|all" >&2; exit 2 ;;
 esac

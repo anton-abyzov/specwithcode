@@ -5,6 +5,7 @@ import Foundation
 enum AccessTests {
   static func main() throws {
     policy()
+    toolbarQueue()
     geometry()
     try offers()
     print("Live Control access: app identity, button scope, geometry and single-use approval passed")
@@ -24,6 +25,18 @@ enum AccessTests {
     precondition(!Policy.sheetFree(count: 65, roles: Array(repeating: "AXGroup", count: 65), expired: false))
     let binary = "/System/Applications/Calculator.app/Contents/MacOS/Calculator"
     precondition(Policy.trusted(calculator, executable: binary))
+    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    precondition(!Policy.trusted(Policy.chrome, executable: chrome))
+    precondition(!Policy.trusted(Policy.chrome, executable: binary, signedChrome: true))
+    precondition(!Policy.verifiedChrome(getpid()))
+    precondition(Policy.trusted(Policy.chrome, executable: chrome, signedChrome: true))
+    for role in ["AXWebArea", "AXTabGroup", "AXScrollArea", "AXTextField", "AXDocument", "AXList"] {
+      precondition(!Policy.descend(role, browser: true))
+    }
+    precondition(Policy.descend("AXToolbar", browser: true))
+    precondition(Policy.chromeLabel("Reload this page") == "Reload")
+    precondition(Policy.chromeLabel("Home · private title") == nil)
+    precondition(Policy.chromeLabel("Open saved password") == nil)
     precondition(!Policy.trusted(calculator, executable: "/Applications/Calculator.app/Contents/MacOS/Calculator"))
     for id in ["com.apple.Preview", "com.apple.systempreferences", "com.apple.Passwords",
                "com.1password.1password", "dev.persi", ""] {
@@ -45,6 +58,9 @@ enum AccessTests {
       Policy.permitsPress(bundle: app, role: role, name: name, subrole: subrole, inToolbar: toolbar)
     }
     for name in ["4", "nine", "÷", "Multiply", "=", "percent"] { precondition(press(calculator, name)) }
+    for name in ["Back", "Reload", "Home", "Extensions", "Zoom In", "Today", "9"] {
+      precondition(!press(Policy.chrome, name, toolbar: true))
+    }
     for name in ["Erase", "Clear History", "Delete", "Copy", "Close", "1. Transfer", ""] {
       precondition(!press(calculator, name))
     }
@@ -57,6 +73,28 @@ enum AccessTests {
     precondition(!press("com.apple.iCal", "Today"))
     precondition(press("com.apple.iCal", "Today", toolbar: true))
     precondition(!press("com.apple.TextEdit", "Today", toolbar: true))
+  }
+
+  private static func toolbarQueue() {
+    var queue = (0..<320).map { LiveScanEntry($0) }
+    func children(_ next: Int, _ role: String, _ values: [Int], browser: Bool = true) {
+      let parent = queue[next - 1]
+      parent.enqueue(values, role: role, browser: browser, in: &queue, next: next)
+      precondition(queue.count == 320)
+    }
+    children(8, "AXToolbar", [701, 702])
+    children(9, "AXGroup", [703])
+    children(10, "AXGroup", [704])
+    precondition(queue[7...12].map(\.element) == [7, 701, 703, 704, 702, 8])
+    func forbiddenRead() -> [Int] { fatalError("Blocked content must never be read") }
+    let entry = queue[10]
+    entry.enqueue(forbiddenRead(), role: "AXWebArea", browser: true, in: &queue, next: 11)
+    children(13, "AXGroup", [705]) // Unrelated group has no priority.
+    children(14, "AXToolbar", [705], browser: false)
+    precondition(!queue.contains { $0.element == 705 })
+    children(319, "AXToolbar", [706, 707])
+    children(320, "AXGroup", [708])
+    precondition(queue.last?.element == 706)
   }
 
   private static func geometry() {
@@ -78,6 +116,16 @@ enum AccessTests {
       LiveSurface(pid: pid, id: id, layer: layer, frame: frame ?? window.frame, title: title)
     }
     let original = surface()
+    let toolFrame = frame.insetBy(dx: 50, dy: 50)
+    let tool = LiveWindow(pid: 10, id: 12, app: window.app, title: "Tool", frame: toolFrame)
+    let inspector = surface(12, frame: toolFrame, title: tool.title)
+    func resolve(_ surfaces: [LiveSurface], pid: pid_t = 10) -> LiveWindow? {
+      LiveSurface.focusedWindow(pid: pid, frame: frame, in: surfaces, candidates: [tool, window])
+    }
+    precondition(resolve([inspector, original]) == window)
+    precondition(resolve([inspector, original, surface(13)]) == nil)
+    precondition(resolve([inspector, surface(11, title: "Changed")]) == nil)
+    precondition(resolve([inspector, original], pid: 20) == nil)
     func focused(_ surfaces: [LiveSurface], ax: CGRect? = nil) -> Bool {
       LiveSurface.focused(window, frame: ax ?? frame, in: surfaces)
     }

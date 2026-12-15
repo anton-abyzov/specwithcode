@@ -123,11 +123,11 @@ export class DesktopLooseFileGrant extends Context.Service<
   }
 >()("@specweave-studio/desktop/app/DesktopLooseFileGrant") {}
 
-const make = Effect.gen(function* () {
+/** Shared by native, main-process-only features. Resolve anew for every request. */
+export const makeLocalPlace = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const localService = yield* DesktopLocalService.DesktopLocalService;
-  const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
 
   /** As screen sharing's `place`: the attached service with the owner proof, else the launched backend. */
@@ -153,6 +153,12 @@ const make = Effect.gen(function* () {
     };
   });
 
+  return place;
+});
+
+const make = Effect.gen(function* () {
+  const place = yield* makeLocalPlace;
+  const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
   const grantFor = (path: string) =>
     Effect.gen(function* () {
       const found = yield* place;

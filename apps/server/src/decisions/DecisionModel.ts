@@ -46,6 +46,8 @@ export const askDecisionModel = Effect.fn("decisions.ask")(function* (
   options: {
     readonly timeoutMs: number;
     readonly send?: typeof fetch;
+    /** Bind a single reviewed desktop question to the advertised Jev destination. */
+    readonly liveProvider?: JevConfig["provider"];
     /** The settings service a long-lived caller captured; else the current context's. */
     readonly settings?: Option.Option<ServerSettings.ServerSettingsService["Service"]>;
   },
@@ -63,6 +65,17 @@ export const askDecisionModel = Effect.fn("decisions.ask")(function* (
       )
     : DEFAULT_SERVER_SETTINGS;
   const config = jevConfigFromSettings(settings.decisionModel);
+  if (
+    options.liveProvider !== undefined &&
+    (config === null ||
+      options.liveProvider !== config.provider ||
+      config.model !== JEV_DEFAULT_MODELS[config.provider])
+  ) {
+    return yield* new DecisionModelError({
+      kind: "off",
+      message: "The reviewed decision provider is not configured.",
+    });
+  }
   // A hosted router is a provider like any other, so it must be on the list.
   const rules = yield* currentTeamRules;
   const teamRulesRefusal =
@@ -72,7 +85,7 @@ export const askDecisionModel = Effect.fn("decisions.ask")(function* (
         teamRulesSelectionRefusal(rules, {
           driver: settings.decisionModel.provider,
           // Left empty, the router's default model is on the rules' list or nothing is.
-          model: settings.decisionModel.model,
+          model: options.liveProvider === undefined ? settings.decisionModel.model : config.model,
         }));
   if (teamRulesRefusal !== null) {
     return yield* new DecisionModelError({ kind: "off", message: teamRulesRefusal.message });
@@ -88,7 +101,7 @@ export const askDecisionModel = Effect.fn("decisions.ask")(function* (
       requestJevDecision(
         config,
         request,
-        { signal, timeoutMs: options.timeoutMs },
+        { signal, timeoutMs: options.timeoutMs, bounded: options.liveProvider !== undefined },
         options.send ?? fetch,
       ),
     catch: (cause) =>

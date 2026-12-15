@@ -19,53 +19,78 @@ agents, Cursor, OpenCode and Pi. A computer-use skill that asks for
 
 ## Live Control on Mac
 
-To find a button yourself, open **File → Live Control** (Control-Command-L) in Persi.
-This opens a local panel. It does not start an agent or open a thread.
+Open **File → Live Control** (Control-Command-L) in Persi. A small capsule
+appears near the top of the screen. Opening it leaves the microphone off.
+It runs on this Mac without starting an agent or a thread.
 
-1. Open a document in Preview and leave the toolbar visible. Choose that window
-   in the panel. If prompted, allow Accessibility in **System Settings → Privacy
-   & Security → Accessibility**. Move the panel away from the toolbar.
-2. Type “Zoom In” and press Return, or click **Mic off** and say “Show me Zoom In.”
-   Microphone and Speech Recognition permissions are optional. If your language
-   lacks on-device recognition, use the text field.
-3. Check the outline in the window. Click the highlighted button yourself or,
-   when offered, click **Press** in the panel once. Speech, a pasted
-   answer and the Return key cannot confirm a press.
-4. Press **Escape** or choose **Stop** to end the session. This cancels pending
-   work. A press already delivered to the app cannot be recalled. If the app
-   did not respond, check it before trying again.
+1. Bring a supported window to the front. Try Preview with the toolbar visible.
+   Click **Control computer** to type, choose a different window or get help
+   with Accessibility permission. **Show** brings the selected window forward.
+   **Compact** returns to the capsule.
+2. Click the microphone in the capsule for up to one minute of local voice
+   control in the same window. Wait for **Listening** and say “Make it bigger.”
+   The chip shows time remaining or a tentative match. You can correct yourself
+   while speaking. For one request, use **Speak** in the larger panel instead.
+   Speech needs Microphone and Speech Recognition permissions and a language
+   that supports on-device recognition. Typing works without either permission.
+   Development hosts missing either privacy description support typing only.
+   The minute starts with audio capture. A permission prompt can wait up to
+   30 seconds, after which you can start again.
+3. Check the outline. Click the highlighted button yourself or, when offered,
+   click **Press** once on this Mac. Speech, a model and the Return key cannot
+   approve a press. A press offer expires in 15 seconds. In a voice session
+   the microphone pauses for review. After a successful press, or three
+   seconds of guidance, it can listen again within the original minute.
+   Clicking a highlighted control yourself ends the follow-up immediately.
+4. Click the circular **Stop** button, press **Escape**, or say “Stop” while
+   listening. A stop ends pending work. A press already delivered can still
+   land, even if the app timed out. Check it before trying again.
 
-The picker includes visible windows from Calculator, Calendar, Clock,
-Dictionary, Font Book, Maps, Music, Notes, Photos, Preview, TextEdit and
-Weather. Support depends on the controls the app exposes to Accessibility.
-Only Calculator arithmetic, Preview toolbar zoom and Calendar toolbar Today
-can offer a confirmed press. Other matches are for guidance. Names in another
-language might work for exact matches while still requiring a manual click.
-If a dialog appears or the window changes, bring it to the front, close the
-dialog and try again. If a mouse remapper or assistive device prevents
-confirmation, use the highlighted control directly.
+The pilot supports Calculator, Calendar, Clock, Dictionary, Font Book, Maps,
+Music, Notes, Photos, Preview, TextEdit and Weather. Only Calculator arithmetic,
+Preview toolbar zoom and Calendar toolbar Today can offer **Press**. Other
+matches are for guidance. Try the exact name for a localized control. If a
+mouse remapper or assistive device prevents confirmation, use the control
+directly. If a dialog appears, the window moves, or the microphone changes,
+check the app and start a new request.
 
-**Choosing a model.** An exact name works offline. On compatible Macs with
-Apple Intelligence available, the on-device model can match an intent to a
-short list of common control names. To consult a different model, choose
-**Ask another model** and review the question. It includes your request,
-common names and temporary IDs. Click **Copy question** and paste it into
-the model of your choice. Within two minutes, return to the panel, click
-**Show**, paste the complete `PICK` reply and choose **Find**. You have one
-attempt. An expired or ambiguous answer requires a fresh request. A
-suggestion gives the model no access to the app.
+In the signed stable edition of Google Chrome in Applications, try “Show me
+the refresh button.” Persi can point to Back, Forward, Reload, Home, Extensions
+or the Chrome menu when available in the native toolbar. It never presses
+them or searches inside a webpage. Your browser may expose fewer controls.
 
-**Privacy.** Live Control uses Accessibility instead of recording the screen.
-The panel keeps its working data in memory. It never starts a paid voice
-service or sends a question to a provider. Anything you choose to copy may be
-visible to clipboard tools, and the service you paste it into may store it
-or charge for it. Avoid including private details in the question.
+### Choosing a model
+
+Exact names and common phrases work offline. Where Apple Intelligence is
+available, **On-device model** can suggest a match for a less direct request.
+Turn it off to use names and phrases alone. A suggestion can be wrong.
+
+Choose **Ask another model** to review the request, standard control names
+and temporary IDs. The default is **Copy for any model**. The clipboard can
+be visible to other apps. Paste the question into your chosen model, then
+return, click **Show**, paste the complete `PICK` reply and click **Find**.
+The reply is single-use and expires two minutes after preview.
+
+For a direct request, select a destination, check the text and click
+**Send once**. If the wait reaches 800 ms, **Slow response** appears. There is no
+automatic retry or switch. An unavailable or unconfigured model returns
+no suggestion. Stopping after sending may still count toward usage.
+
+| Destination                   | What it uses                                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Jev on TypeSafe or OpenRouter | Requires that exact decision provider with its default Jev model already configured. Each send may incur API charges.                     |
+| OpenAI Decisions              | Requires separate server configuration with `PERSI_LIVE_DECISIONS_OPENAI_KEY`. Each send may incur API charges.                           |
+| Ollama                        | Requires a local model name in the server's `PERSI_LIVE_LOCAL_MODEL`. Connects to loopback port 11434. Check that the model runs locally. |
+
+These destinations do not use your coding subscription automatically.
+Live Control uses Accessibility. It sends no screen recording, raw audio,
+partial speech, document content or field values to a decision provider.
+The question itself may contain sensitive information. Check before sharing.
 
 End remote control, close views of other machines and let any agent computer
-action finish before starting Live Control. The session runs on this Mac.
-Persi blocks remote input while it runs. It does not make the screen private
-from viewers or third-party screen recorders. The settings below govern
-agent computer use.
+action finish before starting Live Control. Persi blocks remote input while
+it runs. Viewers or third-party screen recorders may still see your screen.
+The settings below govern agent computer use.
 
 ## Turn it on
 

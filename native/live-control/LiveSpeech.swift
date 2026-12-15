@@ -1,7 +1,8 @@
 import AVFoundation
+import AppKit
 import Speech
 
-/// One explicit listen at a time. All state and callbacks belong to the main queue.
+/// One utterance at a time. The controller owns consent and the follow-up deadline.
 /// The audio tap only feeds an on-device request. Never forward a recognition error,
 /// which can include private data, to the panel or a log.
 final class LiveSpeech {
@@ -16,13 +17,33 @@ final class LiveSpeech {
   private var task: SFSpeechRecognitionTask?
   private var timeout: DispatchWorkItem?
   private var silence: DispatchWorkItem?
+  private var routeChange: NSObjectProtocol?
+
+  /// TCC can attribute a child process's request to the parent app. Stock
+  /// Electron development bundles do not always carry both privacy strings.
+  /// Never risk terminating the helper by asking from an undeclared host.
+  static func declaresVoice(_ info: [String: Any]?) -> Bool {
+    ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"].allSatisfy { key in
+      guard let value = info?[key] as? String else { return false }
+      return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+  }
+
+  static func hostDeclaresVoice() -> Bool {
+    guard let url = NSRunningApplication(processIdentifier: getppid())?.bundleURL else { return false }
+    return declaresVoice(Bundle(url: url)?.infoDictionary)
+  }
 
   init(
     authorizeSpeech: @escaping Authorization = { done in
-      SFSpeechRecognizer.requestAuthorization { done($0 == .authorized) }
+      let status = SFSpeechRecognizer.authorizationStatus()
+      if status == .notDetermined { SFSpeechRecognizer.requestAuthorization { done($0 == .authorized) } }
+      else { done(status == .authorized) }
     },
     authorizeMic: @escaping Authorization = { done in
-      AVCaptureDevice.requestAccess(for: .audio, completionHandler: done)
+      let status = AVCaptureDevice.authorizationStatus(for: .audio)
+      if status == .notDetermined { AVCaptureDevice.requestAccess(for: .audio, completionHandler: done) }
+      else { done(status == .authorized) }
     }
   ) {
     self.authorizeSpeech = authorizeSpeech
@@ -31,6 +52,7 @@ final class LiveSpeech {
 
   func start(
     canListen: @escaping () -> Bool = { true },
+    recording: @escaping (Bool) -> Void = { _ in },
     partial: @escaping (String) -> Void, final: @escaping (String) -> Void,
     failure: @escaping (String) -> Void
   ) {
@@ -69,7 +91,7 @@ final class LiveSpeech {
               }
               return
             }
-            self.listen(token, partial, final, failure)
+            self.listen(token, recording, partial, final, failure)
           }
         }
       }
@@ -77,7 +99,8 @@ final class LiveSpeech {
   }
 
   private func listen(
-    _ token: Int, _ partial: @escaping (String) -> Void, _ final: @escaping (String) -> Void,
+    _ token: Int, _ recording: @escaping (Bool) -> Void,
+    _ partial: @escaping (String) -> Void, _ final: @escaping (String) -> Void,
     _ failure: @escaping (String) -> Void
   ) {
     let engine = AVAudioEngine()
@@ -90,11 +113,7 @@ final class LiveSpeech {
       failure("Local voice input is unavailable. Type your request.")
       return
     }
-    let request = SFSpeechAudioBufferRecognitionRequest()
-    request.requiresOnDeviceRecognition = true
-    request.shouldReportPartialResults = true
-    request.taskHint = .search
-    self.request = request
+    let request = newRequest()
     self.engine = engine
     input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in request.append(buffer) }
     do {
@@ -106,6 +125,47 @@ final class LiveSpeech {
       return
     }
 
+    routeChange = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+    ) { [weak self] _ in
+      guard let self, self.generation == token, self.engine != nil else { return }
+      self.stop()
+      failure("The audio input changed. Check the microphone and start again.")
+    }
+    recording(true)
+    guard generation == token else { return }
+    recognize(token, recognizer, request, recording, partial, final, failure)
+  }
+
+  private func newRequest() -> SFSpeechAudioBufferRecognitionRequest {
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    request.requiresOnDeviceRecognition = true
+    request.shouldReportPartialResults = true
+    request.taskHint = .search
+    self.request = request
+    return request
+  }
+
+  #if LIVE_SPEECH_FIXTURE
+  /// Compile only into the offline fixture. No permissions prompt or audio tap.
+  func recognizeFixture(_ buffer: AVAudioPCMBuffer, completion: @escaping (String?) -> Void) {
+    stop()
+    guard SFSpeechRecognizer.authorizationStatus() == .authorized,
+          let local = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
+          local.isAvailable, local.supportsOnDeviceRecognition else { completion(nil); return }
+    recognizer = local
+    let request = newRequest()
+    recognize(generation, local, request, { _ in }, { _ in }, completion, { _ in completion(nil) })
+    request.append(buffer)
+    request.endAudio()
+  }
+  #endif
+
+  private func recognize(
+    _ token: Int, _ recognizer: SFSpeechRecognizer, _ request: SFSpeechAudioBufferRecognitionRequest,
+    _ recording: @escaping (Bool) -> Void, _ partial: @escaping (String) -> Void,
+    _ final: @escaping (String) -> Void, _ failure: @escaping (String) -> Void
+  ) {
     let expired = DispatchWorkItem { [weak self] in
       guard let self, self.generation == token else { return }
       self.stop()
@@ -132,9 +192,13 @@ final class LiveSpeech {
           let pause = DispatchWorkItem { [weak self] in
             guard let self, self.generation == token else { return }
             self.finishAudio()
+            recording(false)
           }
           self.silence = pause
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: pause)
+          // Finish early for a complete local alias. A silence timer never
+          // selects a control, only a final recognition result can do that.
+          let delay = LiveResolver.hint(text) == nil ? 1.2 : 0.65
+          DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: pause)
           partial(text)
         }
       }
@@ -142,6 +206,8 @@ final class LiveSpeech {
   }
 
   private func finishAudio() {
+    if let routeChange { NotificationCenter.default.removeObserver(routeChange) }
+    routeChange = nil
     if let engine {
       engine.stop()
       engine.inputNode.removeTap(onBus: 0)
