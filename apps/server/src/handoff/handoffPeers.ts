@@ -108,11 +108,16 @@ import {
   LinkedSupersedeRequest,
   LinkedSupersedeResponse,
 } from "./linkedSyncWire.ts";
+import {
+  PersonalContinuationRequest,
+  PersonalContinuationResponse,
+} from "./personalContinuationWire.ts";
 import { PersonalShareRequest, PersonalShareResponse } from "./personalShareWire.ts";
 
 const IDENTITY_TTL_MS = 5 * 60_000;
 /** The calls that move work off this machine: they need readable Team rules. */
 const LEAVES_THIS_MACHINE: ReadonlySet<PeerPath> = new Set([
+  "personal-continuation",
   "replicate",
   "bundle-part",
   "takeover",
@@ -156,6 +161,7 @@ const TIMEOUT_MS: Record<PeerPath, number> = {
   "linked-members": 15_000,
   // The callee may save its copies and merge before it answers (1448 T-14).
   "personal-share": 180_000,
+  "personal-continuation": 120_000,
   "plan-export": 60_000,
   "plan-merge": 60_000,
   "extras-negotiate": 15_000,
@@ -195,6 +201,7 @@ export const PEER_CLOUD_USER_HEADER = "x-specwithcode-cloud-user-id";
 const PERSONAL_SYNC_PATHS: ReadonlySet<string> = new Set([
   "linked-digest",
   "personal-share",
+  "personal-continuation",
   "memory-export",
   "memory-merge",
 ]);
@@ -321,6 +328,10 @@ export class HandoffPeers extends Context.Service<
       request: LinkedDigestRequest,
       options?: PersonalSyncCallOptions,
     ) => Effect.Effect<LinkedDigestResponse, HandoffPeerError>;
+    readonly personalContinuation: (
+      environmentId: EnvironmentId,
+      request: PersonalContinuationRequest,
+    ) => Effect.Effect<PersonalContinuationResponse, HandoffPeerError>;
     /** The `personal-share` exchange (1448 T-14); always sends this machine's Connect user id. */
     readonly personalShare: (
       environmentId: EnvironmentId,
@@ -917,6 +928,14 @@ export const make = Effect.gen(function* () {
         encodeLinkedDigest(request),
         decodeLinkedDigest,
         options,
+      ),
+    personalContinuation: (environmentId, request) =>
+      postJson(
+        environmentId,
+        "personal-continuation",
+        request,
+        Schema.decodeUnknownOption(PersonalContinuationResponse),
+        { personal: true },
       ),
     personalShare: (environmentId, request) =>
       postJson(environmentId, "personal-share", encodePersonalShare(request), decodePersonalShare, {

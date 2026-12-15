@@ -1,9 +1,12 @@
+import * as Continuation from "./personalContinuation.ts";
 import { Rpc } from "effect/rpc";
 import * as Schema from "effect/Schema";
 import { EnvironmentId, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { PERSONAL_ASSISTANT_SHARED_MAX_MACHINES } from "./settings.ts";
 import { ProjectIconOverride } from "./project.ts";
 import { LogicalProject, LogicalProjectMember } from "./logicalProject.ts";
+
+export * from "./personalContinuation.ts";
 
 /**
  * Protocol version for linking a personal assistant across the owner's own
@@ -20,6 +23,9 @@ export const PERSONAL_LINK_RPC_METHODS = {
   personalLinkSetRoutineOwner: "personalLink.setRoutineOwner",
   personalLinkSetShared: "personalLink.setShared",
   personalLinkShareStatus: "personalLink.shareStatus",
+  personalLinkPreviewContinuation: "personalLink.previewContinuation",
+  personalLinkPrepareContinuation: "personalLink.prepareContinuation",
+  personalLinkSendContinuation: "personalLink.sendContinuation",
   personalLinkUndo: "personalLink.undo",
 } as const;
 
@@ -304,6 +310,21 @@ export const personalShareRpcs = [
   Rpc.make(PERSONAL_LINK_RPC_METHODS.personalLinkShareStatus, {
     payload: PersonalLinkShareStatusInput,
     success: PersonalShareStatus,
+    error: PersonalLinkError,
+  }),
+  Rpc.make(PERSONAL_LINK_RPC_METHODS.personalLinkPreviewContinuation, {
+    payload: Continuation.PersonalContinuationPreviewInput,
+    success: Continuation.PersonalContinuationPreview,
+    error: PersonalLinkError,
+  }),
+  Rpc.make(PERSONAL_LINK_RPC_METHODS.personalLinkPrepareContinuation, {
+    payload: Continuation.PersonalContinuationPrepareInput,
+    success: Continuation.PersonalContinuationPermission,
+    error: PersonalLinkError,
+  }),
+  Rpc.make(PERSONAL_LINK_RPC_METHODS.personalLinkSendContinuation, {
+    payload: Continuation.PersonalContinuationSendInput,
+    success: Continuation.PersonalContinuationResult,
     error: PersonalLinkError,
   }),
   Rpc.make(PERSONAL_LINK_RPC_METHODS.personalLinkUndo, {

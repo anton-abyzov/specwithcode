@@ -368,6 +368,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.personalLinkPreviewContinuation]: AuthOrchestrationOperateScope,
+  [WS_METHODS.personalLinkPrepareContinuation]: AuthOrchestrationOperateScope,
+  [WS_METHODS.personalLinkSendContinuation]: AuthOrchestrationOperateScope,
   [WS_METHODS.personalLinkUndo]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;

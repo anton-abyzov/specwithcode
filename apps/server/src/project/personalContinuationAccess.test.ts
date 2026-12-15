@@ -1,0 +1,148 @@
+import { expect, it } from "@effect/vitest";
+import {
+  AuthVoiceConverseScope,
+  DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  continuationOwner,
+  continuationSeat,
+  makeContinuationPermits,
+  matchesSeat,
+} from "./personalContinuationAccess.ts";
+import { personalLinkIdForAccount } from "./personalLinkId.ts";
+
+const sourceEnvironmentId = EnvironmentId.make("source");
+const sourceProjectId = ProjectId.make("source-project");
+const targetEnvironmentId = EnvironmentId.make("destination");
+const targetProjectId = ProjectId.make("target-project");
+const linkId = personalLinkIdForAccount("owner");
+const threadId = ThreadId.make("conversation");
+const plan = {
+  sourceEnvironmentId,
+  sourceProjectId,
+  targetEnvironmentId,
+  targetProjectId,
+  threadId,
+  linkId,
+  digest: "a".repeat(64),
+};
+const input = { plan, requestId: "b28771a3-e77b-43f5-8202-091077b93798" };
+const ownerSession = {
+  subject: "cloud-connect",
+  proofKeyThumbprint: "owner",
+  deviceKey: "jkt:owner",
+  scopes: ["orchestration:operate"],
+};
+
+it.effect(
+  "an operating scope alone cannot authorize a copy, and revocation invalidates an outstanding permit",
+  () =>
+    Effect.gen(function* () {
+      let approved = true;
+      const name = () => Effect.sync(() => (approved ? "My laptop" : null));
+      const permitStore = makeContinuationPermits();
+      for (const overrides of [
+        { subject: "pairing-code" },
+        { subject: "reusable-dev-token" },
+        { principal: { kind: "coordinator" } },
+        { clientDeviceType: "bot" },
+        { boundDevice: { key: "jkt:owner", approval: "delegated" } },
+        { scopes: [AuthVoiceConverseScope] },
+      ]) {
+        const owner = continuationOwner({ ...ownerSession, ...overrides }, false, name);
+        expect(yield* Effect.flip(permitStore.issue(input, owner))).toMatchObject({
+          code: "approval_required",
+        });
+      }
+      const owner = continuationOwner(ownerSession, false, name);
+      const request = { ...input, ...(yield* permitStore.issue(input, owner)) };
+      yield* permitStore.verify(request);
+      approved = false;
+      expect(yield* Effect.flip(permitStore.verify(request))).toMatchObject({
+        code: "approval_required",
+      });
+    }),
+);
+
+it.effect(
+  "a confirmation can only authorize the chosen chat, destination, revision and operation until expiry",
+  () =>
+    Effect.gen(function* () {
+      const store = makeContinuationPermits();
+      const request = { ...input, ...(yield* store.issue(input, Effect.void)) };
+      for (const mismatch of [
+        { plan: { ...plan, targetEnvironmentId: sourceEnvironmentId } },
+        { plan: { ...plan, threadId: ThreadId.make("elsewhere") } },
+        { plan: { ...plan, digest: "b".repeat(64) } },
+        { requestId: "aa090b26-ae45-4c89-82b2-fadc2e581dea" },
+      ]) {
+        expect(yield* Effect.flip(store.verify({ ...request, ...mismatch }))).toMatchObject({
+          code: "stale_plan",
+        });
+      }
+      yield* TestClock.adjust("4 minutes");
+      expect(yield* Effect.flip(store.verify(request))).toMatchObject({ code: "stale_plan" });
+    }),
+);
+
+it.effect(
+  "an existing link cannot substitute for a current account, switch, grant or matching member",
+  () =>
+    Effect.gen(function* () {
+      const facts = {
+        self: sourceEnvironmentId,
+        peer: targetEnvironmentId,
+        account: "owner",
+        enabled: true,
+        allowed: true,
+        assistant: {
+          id: sourceProjectId,
+          title: "Persi",
+          scripts: [],
+          createdAt: "",
+          updatedAt: "",
+          deletedAt: null,
+          defaultModelSelection: null,
+          workspaceRoot: null,
+          workspaceSettings: {
+            ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            kind: "personal" as const,
+            logicalProject: {
+              id: linkId,
+              title: "Persi",
+              coordinatorId: "c",
+              members: [
+                {
+                  environmentId: sourceEnvironmentId,
+                  projectId: sourceProjectId,
+                  coordinatorThreadId: threadId,
+                },
+                {
+                  environmentId: targetEnvironmentId,
+                  projectId: targetProjectId,
+                  coordinatorThreadId: threadId,
+                },
+              ],
+            },
+          },
+        },
+      };
+      const seat = yield* continuationSeat(facts);
+      expect(matchesSeat(seat, plan, false)).toBe(true);
+      expect(matchesSeat(seat, { ...plan, targetProjectId: sourceProjectId }, false)).toBe(false);
+      for (const change of [
+        { enabled: false },
+        { allowed: false },
+        { account: "changed" },
+        { peer: sourceEnvironmentId },
+      ]) {
+        yield* Effect.flip(continuationSeat({ ...facts, ...change }));
+      }
+    }),
+);

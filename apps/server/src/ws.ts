@@ -3,7 +3,8 @@ import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
 import * as LooseFileGrants from "./project/LooseFileGrants.ts";
 import { SharedProjectPathResolver } from "./project/SharedProjectPathResolver.ts";
-import { isOwnAppSession } from "./auth/personDevice.ts";
+import { continuationOwner } from "./project/personalContinuationAccess.ts";
+import { approvedNameFrom, isOwnAppSession } from "./auth/personDevice.ts";
 import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
 import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
 import { forgetOfficeScans } from "./project/ProjectLibrary.ts";
@@ -4207,7 +4208,9 @@ const inferredWebSocketLayer = Layer.unwrap(
                     grants: looseFileGrants,
                     caller: { sessionId: session.sessionId, ownAppHere },
                   }),
-                  PersonalShare.layerRpcHandlers,
+                  PersonalShare.layerRpcHandlers(
+                    continuationOwner(session, ownAppHere, approvedNameFrom(deviceTrust)),
+                  ),
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),
                   UsageLimitHistory.layerRpcHandlers,

@@ -531,6 +531,9 @@ const RPC_AGGREGATES = {
   [WS_METHODS.personalLinkSetRoutineOwner]: "projects",
   [WS_METHODS.personalLinkSetShared]: "projects",
   [WS_METHODS.personalLinkShareStatus]: "projects",
+  [WS_METHODS.personalLinkPreviewContinuation]: "projects",
+  [WS_METHODS.personalLinkPrepareContinuation]: "projects",
+  [WS_METHODS.personalLinkSendContinuation]: "projects",
   [WS_METHODS.personalLinkUndo]: "projects",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 

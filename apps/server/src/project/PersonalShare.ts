@@ -43,6 +43,7 @@ import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 import { personalLinkIdForAccount } from "./personalLinkId.ts";
 import * as PersonalLinkService from "./PersonalLinkService.ts";
 import * as PersonalRestorePoint from "./personalRestorePoint.ts";
+import { PersonalContinuation, type OwnerCheck } from "./personalContinuationAccess.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 /** Said when the switch is turned on on a machine that is not linked to Connect. */
@@ -418,13 +419,18 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(PersonalShare, make);
 
-export const layerRpcHandlers = WsPersonalShareRpcGroup.middleware(RpcInstrumentation).toLayer(
-  Effect.gen(function* () {
-    const service = yield* PersonalShare;
-    return {
-      [WS_METHODS.personalLinkSetShared]: (input) => service.setShared(input),
-      [WS_METHODS.personalLinkShareStatus]: () => service.status,
-      [WS_METHODS.personalLinkUndo]: (input) => service.undo(input),
-    };
-  }),
-);
+export const layerRpcHandlers = (owner: OwnerCheck) =>
+  WsPersonalShareRpcGroup.middleware(RpcInstrumentation).toLayer(
+    Effect.gen(function* () {
+      const service = yield* PersonalShare;
+      const continuation = yield* PersonalContinuation;
+      return {
+        [WS_METHODS.personalLinkPreviewContinuation]: (input) => continuation.preview(input, owner),
+        [WS_METHODS.personalLinkPrepareContinuation]: (input) => continuation.prepare(input, owner),
+        [WS_METHODS.personalLinkSendContinuation]: (input) => continuation.send(input, owner),
+        [WS_METHODS.personalLinkSetShared]: (input) => service.setShared(input),
+        [WS_METHODS.personalLinkShareStatus]: () => service.status,
+        [WS_METHODS.personalLinkUndo]: (input) => service.undo(input),
+      };
+    }),
+  );

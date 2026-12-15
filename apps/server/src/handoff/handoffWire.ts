@@ -662,6 +662,7 @@ export type PeerPath =
   | "linked-supersede"
   | "linked-members"
   | "personal-share"
+  | "personal-continuation"
   | "plan-export"
   | "plan-merge"
   | "extras-negotiate"
@@ -692,6 +693,7 @@ export const PEER_PATHS: ReadonlySet<string> = new Set<PeerPath>([
   "linked-supersede",
   "linked-members",
   "personal-share",
+  "personal-continuation",
   "plan-export",
   "plan-merge",
   "extras-negotiate",

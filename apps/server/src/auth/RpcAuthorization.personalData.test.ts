@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   CLIENT_GUARDED_RPC_SCOPES,
   clientRpcRequiredScopes,
@@ -37,6 +38,9 @@ describe("personal data stays with the machine's owner", () => {
         WS_METHODS.personalLinkSetRoutineOwner,
         WS_METHODS.personalLinkSetShared,
         WS_METHODS.personalLinkShareStatus,
+        WS_METHODS.personalLinkPreviewContinuation,
+        WS_METHODS.personalLinkPrepareContinuation,
+        WS_METHODS.personalLinkSendContinuation,
         WS_METHODS.personalLinkUndo,
         WS_METHODS.googleAccountStatus,
         WS_METHODS.googleAccountConfigureClient,
@@ -59,6 +63,18 @@ describe("personal data stays with the machine's owner", () => {
         WS_METHODS.slackRemove,
       ]),
     );
+  });
+
+  it("requires thread operation and refuses worker keys for every conversation copy step", () => {
+    for (const method of [
+      WS_METHODS.personalLinkPreviewContinuation,
+      WS_METHODS.personalLinkPrepareContinuation,
+      WS_METHODS.personalLinkSendContinuation,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([AuthOrchestrationOperateScope]);
+      expect(refusesOwnerOnlyRpc(method, coordinator)).toBe(true);
+    }
   });
 
   it("needs settings access to read or change which machines may read personal data", () => {

@@ -1,0 +1,183 @@
+import {
+  AuthVoiceConverseScope,
+  type EnvironmentId,
+  type PersonalContinuationPlan,
+  type PersonalContinuationPrepareInput,
+  type PersonalContinuationPreview,
+  type PersonalContinuationPreviewInput,
+  type PersonalContinuationResult,
+  type PersonalContinuationSendInput,
+  PersonalLinkError,
+  type Project,
+} from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+
+import { personDeviceOf, type PersonDeviceSession } from "../auth/personDevice.ts";
+import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
+import type {
+  PersonalContinuationRequest,
+  PersonalContinuationResponse,
+} from "../handoff/personalContinuationWire.ts";
+import { randomBytes, sha256 } from "../nodeCrypto.ts";
+import { personalLinkIdForAccount } from "./personalLinkId.ts";
+
+export const refused = (message: string, code: PersonalLinkError["code"] = "invalid") =>
+  new PersonalLinkError({ code, message });
+
+export type OwnerCheck = Effect.Effect<void, PersonalLinkError>;
+
+/** The approved list is read on every use, including the final commit. */
+export const continuationOwner = (
+  session: PersonDeviceSession,
+  ownAppHere: boolean,
+  approved: Parameters<typeof personDeviceOf>[1],
+): OwnerCheck =>
+  Effect.gen(function* () {
+    const scopes = session.scopes;
+    const voiceOnly =
+      "has" in scopes
+        ? scopes.has(AuthVoiceConverseScope)
+        : scopes.includes(AuthVoiceConverseScope);
+    if (ownAppHere && !voiceOnly) return;
+    const checked = yield* personDeviceOf(session, approved);
+    if ("refusal" in checked) {
+      return yield* refused(
+        "Use the app on this machine or open both machines through Persi Connect on an approved personal device.",
+        "approval_required",
+      );
+    }
+  });
+
+export const LINK_REQUIRED =
+  "Turn on Persi on both machines in Settings > Persi and wait for them to link to the same account.";
+export const GRANT_REQUIRED =
+  "Continuing a chat needs access in both directions. Check each machine’s access in Settings > Machines.";
+
+/** Read from the current, canonical assistant. A link entry for an old project is insufficient. */
+export const continuationSeat = (input: {
+  self: EnvironmentId;
+  peer: EnvironmentId;
+  assistant: Project | undefined;
+  enabled: boolean;
+  account: string | null;
+  allowed: boolean;
+}) =>
+  Effect.gen(function* () {
+    const { self, peer, assistant, enabled, account, allowed } = input;
+    const link = assistant?.workspaceSettings?.logicalProject;
+    if (
+      !enabled ||
+      !account?.trim() ||
+      !assistant ||
+      assistant.workspaceSettings?.kind !== "personal" ||
+      assistant.deletedAt ||
+      self === peer ||
+      !link ||
+      link.id !== personalLinkIdForAccount(account)
+    ) {
+      return yield* refused(LINK_REQUIRED, "not_linked");
+    }
+    const local = link.members.filter((m) => m.environmentId === self);
+    const remote = link.members.filter((m) => m.environmentId === peer);
+    const other = remote[0];
+    if (
+      local.length !== 1 ||
+      local[0]?.projectId !== assistant.id ||
+      remote.length !== 1 ||
+      !other
+    ) {
+      return yield* refused(LINK_REQUIRED, "not_linked");
+    }
+    if (!allowed) return yield* refused(GRANT_REQUIRED, "approval_required");
+    return { assistant, self, other, linkId: link.id, account };
+  });
+
+export type ContinuationSeat = Effect.Success<ReturnType<typeof continuationSeat>>;
+
+export const matchesSeat = (
+  seat: ContinuationSeat,
+  plan: PersonalContinuationPlan,
+  target: boolean,
+) =>
+  plan.linkId === seat.linkId &&
+  (target ? plan.targetEnvironmentId : plan.sourceEnvironmentId) === seat.self &&
+  (target ? plan.targetProjectId : plan.sourceProjectId) === seat.assistant.id &&
+  (target ? plan.sourceEnvironmentId : plan.targetEnvironmentId) === seat.other.environmentId &&
+  (target ? plan.sourceProjectId : plan.targetProjectId) === seat.other.projectId;
+
+/** Stable even when another client encodes the fields in a different order. */
+export function operationDigest({ plan, requestId }: PersonalContinuationPrepareInput) {
+  return sha256(
+    [
+      JSON.stringify([
+        plan.sourceEnvironmentId,
+        plan.sourceProjectId,
+        plan.threadId,
+        plan.targetEnvironmentId,
+        plan.targetProjectId,
+        plan.linkId,
+        plan.digest,
+        requestId,
+      ]),
+    ],
+    "hex",
+  );
+}
+
+/** A peer credential alone can never mint a permit. A retry may acquire
+ * another for the same operation without changing its durable receipt. */
+export const makeContinuationPermits = () => {
+  const entries = new Map<string, { digest: string; expires: number; owner: OwnerCheck }>();
+  const issue = (input: PersonalContinuationPrepareInput, owner: OwnerCheck) =>
+    Effect.gen(function* () {
+      yield* owner;
+      const now = yield* Clock.currentTimeMillis;
+      for (const [id, entry] of entries) if (entry.expires <= now) entries.delete(id);
+      if (entries.size >= 128)
+        return yield* refused("Too many pending copies. Try again in a few minutes.");
+      const permit = randomBytes(32).toString("hex");
+      entries.set(permit, { digest: operationDigest(input), expires: now + 3 * 60_000, owner });
+      return { permit };
+    });
+  const verify = (input: PersonalContinuationSendInput) =>
+    Effect.gen(function* () {
+      const entry = entries.get(input.permit);
+      if (
+        !entry ||
+        entry.expires <= (yield* Clock.currentTimeMillis) ||
+        entry.digest !== operationDigest(input)
+      ) {
+        return yield* refused(
+          "The confirmation for this conversation expired or changed. Confirm it again.",
+          "stale_plan",
+        );
+      }
+      yield* entry.owner;
+      return entry.expires;
+    });
+  return { issue, verify };
+};
+
+export class PersonalContinuation extends Context.Service<
+  PersonalContinuation,
+  {
+    readonly preview: (
+      input: PersonalContinuationPreviewInput,
+      owner: OwnerCheck,
+    ) => Effect.Effect<PersonalContinuationPreview, PersonalLinkError>;
+    readonly prepare: (
+      input: PersonalContinuationPrepareInput,
+      owner: OwnerCheck,
+    ) => Effect.Effect<{ permit: string }, PersonalLinkError>;
+    readonly send: (
+      input: PersonalContinuationSendInput,
+      owner: OwnerCheck,
+    ) => Effect.Effect<PersonalContinuationResult, PersonalLinkError>;
+    readonly receive: (
+      caller: ReceiverCaller,
+      request: PersonalContinuationRequest,
+    ) => Effect.Effect<PersonalContinuationResponse, PersonalLinkError>;
+  }
+>()("persi/project/PersonalContinuation") {}
