@@ -37,6 +37,20 @@ const VoiceLanguage = Schema.String.check(
   Schema.isPattern(/^[A-Za-z]{2,3}(?:[-_@;=][A-Za-z0-9]{1,16})*$/),
 );
 
+/**
+ * A message the person said aloud (1886): where, in what language, and whether
+ * they want a short reply to hear or the full answer. The message text is their
+ * words alone; the server adds one short instruction to the provider turn only
+ * (`spokenTurnNote.ts`). Sent to a coordinator only where the machine reports
+ * the `spokenCoordinatorSend` capability.
+ */
+export const SpokenMessageOrigin = Schema.Struct({
+  surface: VoiceSurface,
+  locale: Schema.optional(VoiceLanguage),
+  reply: Schema.Literals(["short", "full"]),
+});
+export type SpokenMessageOrigin = typeof SpokenMessageOrigin.Type;
+
 /** Chosen by the phone once per utterance; a retry sends the same id and is not sent twice. */
 export const VoiceUtteranceId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{8,64}$/));
 

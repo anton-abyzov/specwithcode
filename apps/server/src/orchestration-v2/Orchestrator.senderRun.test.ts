@@ -159,3 +159,32 @@ it.effect("never names a run for a replayed message that had none", () =>
     assert.isUndefined(replayed.messages[0]!.senderRunId);
   }).pipe(Effect.provide(layerTest)),
 );
+
+// 1886: words said aloud keep their origin on the stored message, also queued.
+it.effect("keeps that words were said aloud on the message, started or queued", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const spoken = { surface: "phone", locale: "ru-RU", reply: "short" } as const;
+    yield* createThread("voice");
+    yield* send("voice", { spoken });
+    yield* Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("queue-voice"),
+        threadId: ThreadId.make("thread:voice"),
+        messageId: MessageId.make("message:voice-queued"),
+        text: "And then?",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+        spoken: { ...spoken, surface: "watch" },
+      }),
+    );
+    const voice = yield* projections.getThreadProjection(ThreadId.make("thread:voice"));
+    const byId = (messageId: string) => voice.messages.find((message) => message.id === messageId);
+    assert.deepEqual(byId("message:voice")!.spoken, spoken);
+    assert.strictEqual(byId("message:voice")!.text, "Work on it");
+    assert.deepEqual(byId("message:voice-queued")!.spoken, { ...spoken, surface: "watch" });
+  }).pipe(Effect.provide(layerTest)),
+);
