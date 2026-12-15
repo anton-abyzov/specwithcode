@@ -59,6 +59,13 @@ struct HUDTests {
     testVoice()
     NSApplication.shared.setActivationPolicy(.prohibited)
     let hud = LiveHUD()
+    for stage in [HUDStage.finding, .asking(.typesafe), .asking(.ollama)] {
+      precondition(hud.elapsed(in: stage, now: 0) == 0)
+      precondition(hud.elapsed(in: stage, now: 1) == 1)
+      hud.hide()
+      precondition(hud.elapsed(in: stage, now: 3) == 0)
+      precondition(hud.elapsed(in: stage, now: 3.5) == 0.5)
+    }
     var stopped = false
     hud.onListen = { fatalError("No microphone during fixture") }
     hud.onStop = { stopped = true }

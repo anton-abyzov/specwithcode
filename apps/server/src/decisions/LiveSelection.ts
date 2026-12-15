@@ -74,7 +74,11 @@ function chatAnswer(q: LiveSelection, value: unknown) {
     item.message.function_call != null
   )
     return null;
-  return offeredID(q, item.message.content);
+  // A local chat model may terminate a bare ID with a newline. Strip only
+  // surrounding ASCII whitespace, never prose, punctuation or a second ID.
+  const content = item.message.content;
+  if (typeof content !== "string" || content.length > 128) return null;
+  return offeredID(q, content.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ""));
 }
 
 type Alternative =

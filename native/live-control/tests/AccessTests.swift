@@ -33,6 +33,13 @@ enum AccessTests {
       precondition(!Policy.descend(role, browser: true))
     }
     precondition(Policy.descend("AXToolbar", browser: true))
+    var queue = Array(0..<320)
+    Policy.enqueue([701, 702], in: &queue, next: 8, toolbar: true)
+    precondition(queue.count == 320 && Array(queue[7...10]) == [7, 701, 702, 8])
+    Policy.enqueue([703, 704], in: &queue, next: 319, toolbar: true)
+    precondition(queue.count == 320 && queue.last == 703)
+    Policy.enqueue([705], in: &queue, next: 320, toolbar: true)
+    precondition(queue.count == 320 && queue.last == 703)
     precondition(Policy.chromeLabel("Reload this page") == "Reload")
     precondition(Policy.chromeLabel("Home · private title") == nil)
     precondition(Policy.chromeLabel("Open saved password") == nil)
@@ -93,6 +100,16 @@ enum AccessTests {
       LiveSurface(pid: pid, id: id, layer: layer, frame: frame ?? window.frame, title: title)
     }
     let original = surface()
+    let toolFrame = frame.insetBy(dx: 50, dy: 50)
+    let tool = LiveWindow(pid: 10, id: 12, app: window.app, title: "Tool", frame: toolFrame)
+    let inspector = surface(12, frame: toolFrame, title: tool.title)
+    func resolve(_ surfaces: [LiveSurface], pid: pid_t = 10) -> LiveWindow? {
+      LiveSurface.focusedWindow(pid: pid, frame: frame, in: surfaces, candidates: [tool, window])
+    }
+    precondition(resolve([inspector, original]) == window)
+    precondition(resolve([inspector, original, surface(13)]) == nil)
+    precondition(resolve([inspector, surface(11, title: "Changed")]) == nil)
+    precondition(resolve([inspector, original], pid: 20) == nil)
     func focused(_ surfaces: [LiveSurface], ax: CGRect? = nil) -> Bool {
       LiveSurface.focused(window, frame: ax ?? frame, in: surfaces)
     }

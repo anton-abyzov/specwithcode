@@ -80,6 +80,18 @@ enum LiveControlPolicy {
     browser ? (role == "AXToolbar" || role == "AXGroup") : containers.contains(role)
   }
 
+  /// Once Chrome exposes a toolbar, inspect its children before spending
+  /// the rest of the same 320-node budget on unrelated groups.
+  static func enqueue<Element>(_ children: @autoclosure () -> [Element], in pending: inout [Element],
+                               next: Int, toolbar: Bool) {
+    if toolbar && next < 320 {
+      pending.insert(contentsOf: children().prefix(320 - next), at: next)
+      if pending.count > 320 { pending.removeLast(pending.count - 320) }
+    } else if pending.count < 320 {
+      pending += children().prefix(320 - pending.count)
+    }
+  }
+
   private static let applications = [
     "com.apple.calculator": "Calculator", "com.apple.Preview": "Preview",
     "com.apple.TextEdit": "TextEdit", "com.apple.Maps": "Maps",
@@ -204,12 +216,18 @@ struct LiveSurface {
   // AX does not publicly expose a CGWindowID. Require one unambiguous
   // WindowServer match for the focused AX window, including on Retina screens.
   static func focused(_ window: LiveWindow, frame: CGRect, in surfaces: [LiveSurface]) -> Bool {
+    focusedWindow(pid: window.pid, frame: frame, in: surfaces, candidates: [window]) != nil
+  }
+
+  static func focusedWindow(pid: pid_t, frame: CGRect, in surfaces: [LiveSurface],
+                            candidates: [LiveWindow]) -> LiveWindow? {
     let matches = surfaces.filter {
-      $0.pid == window.pid && $0.layer == 0 &&
+      $0.pid == pid && $0.layer == 0 &&
         abs($0.frame.minX - frame.minX) <= 1 && abs($0.frame.minY - frame.minY) <= 1 &&
         abs($0.frame.width - frame.width) <= 1 && abs($0.frame.height - frame.height) <= 1
     }
-    return matches.count == 1 && matches.first?.matches(window) == true
+    guard matches.count == 1, let focused = matches.first else { return nil }
+    return candidates.first(where: focused.matches)
   }
 
   static func visible(_ rect: CGRect, in window: LiveWindow, surfaces: [LiveSurface]) -> Bool {
@@ -304,6 +322,7 @@ private func rectangle(_ position: CFTypeRef?, _ size: CFTypeRef?) -> CGRect? {
 }
 
 private struct Focus {
+  let matched: LiveWindow
   let read: AXRead
   let application: AXUIElement
   let window: AXUIElement
@@ -313,13 +332,19 @@ private struct Focus {
   let direct: [AXUIElement]
 
   init(_ selected: LiveWindow, budget: TimeInterval) throws {
+    try self.init(pid: selected.pid, candidates: [selected], budget: budget)
+  }
+
+  // One AX query budget for the foreground app, independent of how many
+  // inspectors or secondary windows are ordered above its focused window.
+  init(pid: pid_t, candidates: [LiveWindow], budget: TimeInterval) throws {
     let read = AXRead(until: ProcessInfo.processInfo.systemUptime + budget)
     guard AXIsProcessTrusted() else { throw LiveAccessError.permission }
     guard readableDesktop() else { throw LiveAccessError.unavailable }
-    guard let running = trustedApp(selected.pid), let bundle = running.bundleIdentifier,
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == selected.pid
+    guard let running = trustedApp(pid), let bundle = running.bundleIdentifier,
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     else { throw LiveAccessError.changed }
-    let app = AXUIElementCreateApplication(selected.pid)
+    let app = AXUIElementCreateApplication(pid)
     let surfaces = LiveSurface.visible()
     guard read.attribute(app, kAXFrontmostAttribute) as? Bool == true,
       let window = read.related(app, kAXFocusedWindowAttribute),
@@ -327,9 +352,10 @@ private struct Focus {
       read.attribute(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
       read.attribute(window, kAXModalAttribute) as? Bool == false,
       let frame = rectangle(read.attribute(window, kAXPositionAttribute), read.attribute(window, kAXSizeAttribute)),
-      LiveSurface.focused(selected, frame: frame, in: surfaces),
+      let matched = LiveSurface.focusedWindow(pid: pid, frame: frame, in: surfaces, candidates: candidates),
       let direct = read.clearWindow(window)
     else { throw LiveAccessError.changed }
+    self.matched = matched
     self.read = read
     self.application = app
     self.window = window
@@ -476,6 +502,11 @@ final class LiveAccess {
     bounded && (try? Focus(window, budget: 0.20)) != nil
   }
 
+  func focusedWindow(pid: pid_t, candidates: [LiveWindow]) -> LiveWindow? {
+    guard bounded, candidates.contains(where: { $0.pid == pid }) else { return nil }
+    return try? Focus(pid: pid, candidates: candidates, budget: 0.20).matched
+  }
+
   // Only the user-facing window picker and Show action call this. Raising a
   // matching window is a request. The caller must verify the resulting focus.
   func raiseWindow(_ window: LiveWindow) {
@@ -530,8 +561,10 @@ final class LiveAccess {
       guard visited.insert(element).inserted,
         let role = focus.read.attribute(element, kAXRoleAttribute) as? String else { continue }
       if LiveControlPolicy.blocksWindow(role) { throw LiveAccessError.changed }
-      if LiveControlPolicy.descend(role, browser: focus.bundle == LiveControlPolicy.chrome) {
-        if pending.count < 320 { pending += focus.read.children(element).prefix(320 - pending.count) }
+      let browser = focus.bundle == LiveControlPolicy.chrome
+      if LiveControlPolicy.descend(role, browser: browser) {
+        LiveControlPolicy.enqueue(focus.read.children(element), in: &pending, next: index,
+                                  toolbar: browser && role == kAXToolbarRole)
       } else if let control = Control(element, role: role, window: window, focus: focus) {
         try next.insert(control.target, control)
         targets.append(control.target)

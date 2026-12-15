@@ -472,10 +472,10 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     guard AXIsProcessTrusted(), let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else {
       return false
     }
-    guard let item = ui.windows.itemArray.first(where: { item in
-      guard let w = item.representedObject as? LiveWindow else { return false }
-      return w.pid == pid
-    }), let window = item.representedObject as? LiveWindow, access.isFocused(window) else { return false }
+    let items = ui.windows.itemArray
+    let candidates = items.compactMap { $0.representedObject as? LiveWindow }
+    guard let window = access.focusedWindow(pid: pid, candidates: candidates),
+          let item = items.first(where: { ($0.representedObject as? LiveWindow) == window }) else { return false }
     ui.windows.select(item)
     selected = window
     update()
@@ -489,7 +489,8 @@ final class LiveController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
       return
     }
     if cycle.phase != .idle {
-      retry("Type a request or check the model options.", title: "Microphone off")
+      retry("Type a request or check the model options.",
+            title: cycle.phase == .listening ? "Microphone off" : "Request cancelled")
       return
     }
     let pinned = pinForeground()

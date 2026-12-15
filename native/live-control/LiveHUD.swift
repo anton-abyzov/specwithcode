@@ -189,7 +189,7 @@ final class LiveHUD: NSObject {
   private lazy var orb = HUDSurface(mark, interactive: false)
   private lazy var chip = HUDSurface(notice, interactive: false)
   private(set) var stage = HUDStage.ready
-  private var started: TimeInterval = 0
+  private var started: TimeInterval?
   var onOpen: (() -> Void)?
   var onListen: (() -> Void)?
   var onStop: (() -> Void)?
@@ -228,10 +228,18 @@ final class LiveHUD: NSObject {
 
   @objc private func expand() { onOpen?() }
 
+  // The timer refreshes a visible stage. Hiding it ends the request even
+  // when the next request uses the very same provider.
+  func elapsed(in value: HUDStage, now: TimeInterval) -> TimeInterval {
+    if stage == value, let started { return now - started }
+    started = now
+    stage = value
+    return 0
+  }
+
   func show(_ value: HUDStage, window: LiveWindow? = nil, hint: String? = nil,
             remaining: Int? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-    if stage != value || started == 0 { started = now }
-    stage = value
+    let duration = elapsed(in: value, now: now)
     let screens = NSScreen.screens
     guard let primary = screens.first else { onStop?(); return }
     let target = window.map { LiveLayout.appKit($0.frame, primaryTop: primary.frame.maxY) }
@@ -239,7 +247,7 @@ final class LiveHUD: NSObject {
     let screen = index.map { screens[$0] } ?? screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? primary
     let point = HUDLayout.anchor(frame: screen.frame, visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
     let active = value != .ready
-    let badge = value.chip(elapsed: now - started, hint: hint, remaining: remaining)
+    let badge = value.chip(elapsed: duration, hint: hint, remaining: remaining)
     configure(value, badge: badge)
     if active { position(orb, at: point) } else { orb.orderOut(nil) }
     let top = CGPoint(x: point.x, y: point.y - (active ? 48 : 0))
@@ -289,6 +297,7 @@ final class LiveHUD: NSObject {
   }
 
   func hide() {
+    started = nil
     microphone.arm()
     capsule.orderOut(nil)
     orb.orderOut(nil)

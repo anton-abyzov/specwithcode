@@ -97,14 +97,25 @@ it("translates Decisions independently and refuses refusal, stale options, malfo
 it("a local model receives no key or tools and can return only an exact current ID", async () => {
   const ask = { ...q, engine: "ollama" as const };
   const route = { engine: ask.engine, model: "example" };
-  for (const content of [id, "old", id + " click"]) {
+  const accepted = [id, id + "\n", " \t" + id + "\r\n"];
+  for (const content of [
+    ...accepted,
+    "old",
+    id + " click",
+    id + "\n" + id,
+    "\u00a0" + id,
+    " ".repeat(128) + id,
+    id.slice(0, 2) + "\n" + id.slice(2),
+    [id],
+    null,
+  ]) {
     const result = await requestAlternative(ask, route, signal(), async (url, init) => {
       expect(String(url)).toBe("http://127.0.0.1:11434/v1/chat/completions");
       expect(new Headers(init?.headers).has("authorization")).toBe(false);
       expect(JSON.parse(String(init?.body))).not.toHaveProperty("tools");
       return Response.json({ choices: [{ message: { content }, finish_reason: "stop" }] });
     });
-    expect(result).toBe(content === id ? id : null);
+    expect(result).toBe(typeof content === "string" && accepted.includes(content) ? id : null);
   }
   const send = vi.fn<typeof fetch>();
   expect(await requestAlternative(ask, route, AbortSignal.abort(), send)).toBeNull();

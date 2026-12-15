@@ -129,6 +129,16 @@ describe("parseTeamRulesText", () => {
     expect(parsed.ok && parsed.warnings.join()).toMatch(/"claude"/);
   });
 
+  it("recognizes the Live Control decision drivers without granting other providers", () => {
+    const ai = { providers: ["openai", "ollama"] };
+    const parsed = parseTeamRulesText(JSON.stringify({ version: 1, owner: "A", ai }));
+    expect(parsed.ok && parsed.warnings).toEqual([]);
+    const rules = active({ ai });
+    expect(teamRulesProviderAllowed(rules, "openai")).toBe(true);
+    expect(teamRulesProviderAllowed(rules, "ollama")).toBe(true);
+    expect(teamRulesProviderAllowed(rules, "openaiLive")).toBe(false);
+  });
+
   it("fingerprints ignore key order", () => {
     const left = active({ agents: { ceiling: "auto", routines: "auto" } });
     const right = active({ agents: { routines: "auto", ceiling: "auto" } });

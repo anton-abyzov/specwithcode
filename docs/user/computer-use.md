@@ -72,7 +72,7 @@ return, click **Show**, paste the complete `PICK` reply and click **Find**.
 The reply is single-use and expires two minutes after preview.
 
 For a direct request, select a destination, check the text and click
-**Send once**. A slow-response chip reports elapsed time. There is no
+**Send once**. If the wait reaches 800 ms, **Slow response** appears. There is no
 automatic retry or switch. An unavailable or unconfigured model returns
 no suggestion. Stopping after sending may still count toward usage.
 
