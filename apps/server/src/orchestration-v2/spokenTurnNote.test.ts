@@ -13,13 +13,13 @@ const WATCH_RU =
   "(Сказано голосом с Apple Watch. Сначала ответь двумя-тремя короткими фразами, которые удобно слушать; подробности давай, только когда попросят. Если просят найти тред или проект, найди его и назови лучшее совпадение или задай один уточняющий вопрос.)";
 
 describe("spoken turn note", () => {
-  it("stays under about 20 tokens on every surface", () => {
+  it("stays under about 30 tokens on every surface", () => {
     for (const surface of ["phone", "carplay", "siri", "watch"] as const) {
-      // About four characters a token in English: 80 characters is 20 tokens.
-      expect(spokenTurnNote(surface).length).toBeLessThanOrEqual(80);
-      expect(spokenTurnNote(surface).split(/\s+/).length).toBeLessThanOrEqual(14);
+      // About four characters a token in English: 130 characters is about 30 tokens.
+      expect(spokenTurnNote(surface).length).toBeLessThanOrEqual(130);
+      expect(spokenTurnNote(surface).split(/\s+/).length).toBeLessThanOrEqual(24);
     }
-    expect(PHONE_EN.length).toBeGreaterThan(3 * spokenTurnNote("phone").length);
+    expect(PHONE_EN.length).toBeGreaterThan(1.8 * spokenTurnNote("phone").length);
   });
 
   it("adds one instruction to words sent with spoken metadata", () => {
@@ -40,7 +40,7 @@ describe("spoken turn note", () => {
       `What is running?\n\n${spokenTurnNote("phone")}`,
     );
     expect(withSpokenTurnNote({}, `Что нового?\n\n${WATCH_RU}`)).toBe(
-      `Что нового?\n\n${spokenTurnNote("watch")}`,
+      `Что нового?\n\n${spokenTurnNote("watch", true)}`,
     );
     // Metadata and the old note together still give one instruction.
     expect(

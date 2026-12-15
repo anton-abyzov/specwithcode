@@ -13,9 +13,22 @@ const SURFACE_NAME: Record<VoiceSurface, string> = {
   watch: "Apple Watch",
 };
 
-/** The instruction for a short spoken reply, about 15 tokens. */
-export const spokenTurnNote = (surface: VoiceSurface) =>
-  `(Spoken on ${SURFACE_NAME[surface]}; reply in two or three short plain sentences.)`;
+/**
+ * The instruction for a short spoken reply, about 25 tokens, in the language
+ * of the words so the answer comes back in it. It keeps the find-a-thread
+ * rule the long note carried (1702 AC-06).
+ */
+export const spokenTurnNote = (surface: VoiceSurface, russian = false) =>
+  russian
+    ? `(Сказано голосом с ${SURFACE_NAME[surface]}; ответь двумя-тремя короткими простыми фразами. Тред назови по лучшему совпадению или спроси один раз.)`
+    : `(Spoken on ${SURFACE_NAME[surface]}; reply in two or three short plain sentences. To find a thread, name the best match or ask once.)`;
+
+/** Mostly Cyrillic letters: the same rule the phone used for its note. */
+export const saidInRussian = (words: string): boolean => {
+  const letters = words.match(/\p{L}/gu) ?? [];
+  const cyrillic = letters.filter((letter) => /[\u0400-\u04FF]/.test(letter)).length;
+  return cyrillic * 2 > letters.length;
+};
 
 /**
  * Words that ask for the full answer: such a message gets no instruction, so
@@ -93,5 +106,6 @@ export function withSpokenTurnNote(
   // A legacy message without a note asked for detail already.
   const short = message.spoken === undefined || message.spoken.reply === "short";
   if (!short || asksForDetail(words)) return words;
-  return words.length === 0 ? spokenTurnNote(surface) : `${words}\n\n${spokenTurnNote(surface)}`;
+  const note = spokenTurnNote(surface, saidInRussian(words));
+  return words.length === 0 ? note : `${words}\n\n${note}`;
 }

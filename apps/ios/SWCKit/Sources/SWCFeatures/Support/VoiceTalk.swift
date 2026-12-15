@@ -331,11 +331,30 @@ public final class VoiceTalk {
     return true
   }
 
+  static func substituteName(_ used: String, _ voices: [LiveVoice]) -> String {
+    voices.first { $0.id == used }?.name ?? "the default voice"
+  }
+
+  /// The computer said which voice speaks from here on (1886): a different one
+  /// than chosen shows beside Talk, and goes when the chosen one returns.
+  func voiceChanged(to id: String) {
+    voiceInUse = id
+    guard let asked = settings.liveVoiceId else { return }
+    voiceSubstitute = id == asked ? nil : Self.substituteName(id, settings.voices)
+    if id != asked { Self.log.error("voice substituted for an answer: asked \(asked, privacy: .public), used \(id, privacy: .public)") }
+  }
+
   /// Opens the live turn; nil once it runs, else why it could not.
   private func runLive(_ rpc: any VoiceRpc, model: AppModel, locked: Bool) async -> LiveUnavailable? {
     guard let attempt = starting, let audio = liveAudio() else { return .unsupported }
     defer { if starting == attempt { releaseOpeningAudio = nil } }
-    let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
+    let transport = RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc))
+    let turn = LiveTurn(transport: transport, microphone: audio, playback: audio)
+    // One answer in another voice is said so, and cleared when the chosen one is back.
+    transport.onVoice = { [weak self, weak turn] id in
+      guard let self, let turn, self.liveTurn === turn else { return }
+      self.voiceChanged(to: id)
+    }
     turn.captureEarly = true
     turn.onEnd = { [weak self, weak turn] problem in
       guard let self, self.liveTurn === turn else { return }
@@ -380,7 +399,7 @@ public final class VoiceTalk {
     Self.log.info("turn path: live, voice \(voice, privacy: .public), listening after \(self.sinceTap, privacy: .public) ms")
     record { $0.voiceAsked = voice; $0.voiceUsed = self.voiceInUse; $0.machine = self.turnMachine ?? "unknown"; $0.readyMs = self.sinceTap }
     if let used = voiceInUse, let asked = settings.liveVoiceId, used != asked {
-      voiceSubstitute = settings.voices.first { $0.id == used }?.name ?? "the default voice"
+      voiceSubstitute = Self.substituteName(used, settings.voices)
       Self.log.error("voice substituted: asked \(asked, privacy: .public), used \(used, privacy: .public)")
     } else if voiceInUse != nil {
       voiceSubstitute = nil

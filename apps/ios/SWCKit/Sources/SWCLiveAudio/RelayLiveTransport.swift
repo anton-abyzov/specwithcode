@@ -17,6 +17,8 @@ public protocol LiveRelayChannel: AnyObject {
 @MainActor
 public final class RelayLiveTransport: LiveVoiceTransport {
   public var onEvent: ((LiveEvent) -> Void)?
+  /// The voice the answers that follow are spoken in, when the computer changes it.
+  public var onVoice: ((String) -> Void)?
   private let channel: any LiveRelayChannel
   private var seq = 0
   private var open = false
@@ -89,7 +91,7 @@ public final class RelayLiveTransport: LiveVoiceTransport {
     case .interrupted: onEvent?(.outputInterrupted)
     case let .heard(text): onEvent?(.heard(text))
     // Which voice a reply is in; the turn does not show it yet (1886).
-    case .voice: break
+    case let .voice(id): onVoice?(id)
     case let .ended(reason):
       open = false
       onEvent?(.ended(LiveUnavailable.ended(reason)))

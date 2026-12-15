@@ -74,6 +74,7 @@ import SWCWire
     deadline.release()
     #expect(try await first == "ship the bill")
     // Cancelled while Scribe is out: nothing goes to Persi.
+    deadline.close()
     async let second = listener.listen(locale: Locale(identifier: "en_US"), hints: [])
     while sends < 2 { await Task.yield() }
     listener.cancel()
@@ -154,6 +155,8 @@ import SWCWire
 final class Gate: @unchecked Sendable {
   private let lock = NSLock()
   private var open = false
+  /// Shut again, for a second wait in the same test.
+  func close() { lock.withLock { open = false } }
   private var waiters: [CheckedContinuation<Void, Never>] = []
   func wait() async {
     await withCheckedContinuation { continuation in
