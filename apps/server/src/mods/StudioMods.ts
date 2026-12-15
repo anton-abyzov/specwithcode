@@ -44,6 +44,7 @@ const decodeManifestExit = Schema.decodeUnknownExit(Schema.fromJsonString(ModMan
 
 const ModApproval = Schema.Struct({
   sha256: Schema.String,
+  starter: Schema.optionalKey(Schema.Boolean),
   disabled: Schema.optionalKey(Schema.Boolean),
   approvedAt: Schema.optionalKey(Schema.String),
 });
@@ -131,7 +132,10 @@ export const toModEntry = (mod: InspectedMod, approvals: ModApprovals): ModEntry
     return { ...base, status: "invalid" };
   }
   const approval = approvals[mod.name];
-  if (approval === undefined) return { ...base, status: "pending" };
+  // Records from before starters always refer to local folders.
+  if (approval === undefined || Boolean(approval.starter) !== Boolean(mod.starter)) {
+    return { ...base, status: "pending" };
+  }
   if (approval.disabled === true) return { ...base, status: "disabled" };
   if (approval.sha256 !== mod.sha256) return { ...base, status: "changed" };
   return { ...base, status: "approved", source: mod.source };
@@ -192,7 +196,7 @@ export const readModsDirectory = Effect.fn(function* (modsDir: string) {
   // Local folders (including invalid ones) own their names and slots.
   for (const starter of starters) {
     if (mods.length >= MAX_MODS) break;
-    if (!entries.includes(starter.name)) mods.push(starter);
+    if (!mods.some((mod) => mod.name === starter.name)) mods.push(starter);
   }
   return mods;
 });
@@ -273,7 +277,11 @@ const make = Effect.gen(function* () {
       }
       return Effect.succeed({
         ...approvals,
-        [input.name]: { sha256: mod.sha256, approvedAt: DateTime.formatIso(DateTime.nowUnsafe()) },
+        [input.name]: {
+          ...(mod.starter ? { starter: true } : {}),
+          sha256: mod.sha256,
+          approvedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+        },
       });
     });
 
@@ -281,7 +289,11 @@ const make = Effect.gen(function* () {
     updateApproval(input.name, (mod, approvals) =>
       Effect.succeed({
         ...approvals,
-        [input.name]: { sha256: approvals[input.name]?.sha256 ?? mod.sha256 ?? "", disabled: true },
+        [input.name]: {
+          ...(mod.starter ? { starter: true } : {}),
+          sha256: mod.sha256 ?? "",
+          disabled: true,
+        },
       }),
     );
 

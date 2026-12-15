@@ -1,3 +1,4 @@
+import starterFiles from "./starters.json" with { type: "json" };
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -69,11 +70,15 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
           ["quota-gauge", "needs-me", "pr-radar", "headroom", "morning-brief", "focus-timer"],
         );
         assert.deepEqual(yield* fs.readDirectory(modsDir), []);
-        for (const mod of mods) {
+        for (const [index, mod] of mods.entries()) {
           assert.isTrue(mod.starter);
           assert.equal(mod.status, "pending");
           assert.isUndefined(mod.source);
           const folder = path.resolve(import.meta.dirname, "../../../../examples/mods", mod.name);
+          assert.equal(
+            starterFiles[index]?.manifest,
+            yield* fs.readFileString(path.join(folder, "mod.json")),
+          );
           const example = StudioMods.inspectModFolder(folder, mod.name);
           assert.deepEqual(example.problems, []);
           const approved = yield* service.approve({ name: mod.name, sha256: mod.sha256! });
@@ -90,9 +95,16 @@ it.layer(NodeServices.layer)("StudioMods", (it) => {
         const local = (yield* service.list).mods.filter((m) => m.name === name);
         assert.lengthOf(local, 1);
         assert.isUndefined(local[0]?.starter);
-        assert.equal(local[0]?.status, "changed");
+        assert.equal(local[0]?.status, "pending");
         assert.isUndefined(local[0]?.source);
         yield* service.approve({ name, sha256: mods[5]!.sha256! }).pipe(Effect.flip);
+        yield* service.approve({ name, sha256: local[0]!.sha256! });
+        yield* fs.remove(folder, { recursive: true });
+        yield* fs.writeFileString(folder, "a file is not a mod");
+        const restored = (yield* service.list).mods.find((mod) => mod.name === name);
+        assert.isTrue(restored?.starter);
+        assert.equal(restored?.status, "pending");
+        assert.isUndefined(restored?.source);
         const disabled = yield* service.disable({ name: "quota-gauge" });
         assert.isUndefined(disabled.mods.find((m) => m.name === "quota-gauge")?.source);
       }),
