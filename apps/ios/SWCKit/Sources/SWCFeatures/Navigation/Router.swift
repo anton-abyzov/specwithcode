@@ -268,6 +268,9 @@ final class AppRouter {
   /// one is in no list and would fall back to the landing.
   func viewCoordinator(_ ref: ProjectRef, besideThread: Bool) {
     let aide = model?.isAideSeat(ref) == true
+    // An offline seat has no chat to show. Store the seat that answers, so
+    // the chat does not jump to the first one when its machine is back.
+    let ref = aide ? model?.project(ref)?.aideSeat(showing: ref) ?? ref : ref
     guard besideThread else { return openExact(aide ? .aide(ref) : .project(ref)) }
     chosenCoordinator = ref
     if aide {
@@ -575,10 +578,21 @@ final class AppRouter {
     return .aide(row.ref)
   }
 
+  /// A linked Persi beside an open thread keeps the seat it shows from the
+  /// moment the thread opens, so a chosen machine coming back does not change
+  /// the column under someone typing.
+  func pinAideSeatBesideThread(in model: AppModel) {
+    guard chosenCoordinator == nil, pendingRestore == nil, !model.isLoading,
+          case let .aide(shown)? = openThreadCoordinator(in: model),
+          model.project(shown)?.isLinkedAide == true else { return }
+    chosenCoordinator = shown
+  }
+
   /// Makes the seat a linked Persi shows the root, so the chat stays on it
   /// when the seat the phone talks to changes while its own machine is still
   /// reachable. Called when Persi's rows change; never counts as navigating.
   func settleAideSeat(in model: AppModel) {
+    pinAideSeatBesideThread(in: model)
     // A seat viewed beside a thread settles the same way: once its machine is
     // offline the column shows the seat that answers, and stays on it when
     // the first machine is back.

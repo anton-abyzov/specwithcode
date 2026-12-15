@@ -33,6 +33,9 @@ struct ProjectIconPicker: View {
     "trophy", "target", "heart", "house", "leaf", "map", "plane", "dumbbell",
   ]
 
+  /// Persi also offers its own bell, the lavender mark it starts with.
+  static func glyphs(personal: Bool) -> [String] { personal ? ["concierge-bell"] + glyphs : glyphs }
+
   static let emoji = ["🚀", "⚡️", "🧪", "🛠️", "🎯", "🏆", "📚", "🎨", "🎬", "🎵", "⚽️", "🌱", "🏠", "💡", "🔥", "✨"]
 
   var body: some View {
@@ -66,14 +69,14 @@ struct ProjectIconPicker: View {
               .accessibilityAddTraits(color == name ? .isSelected : [])
             }
           }
-          .disabled(isEmoji)
-          .opacity(isEmoji ? 0.4 : 1)
+          .disabled(isEmoji || isMark)
+          .opacity(isEmoji || isMark ? 0.4 : 1)
         }
 
         section("Icon") {
           LazyVGrid(columns: columns, spacing: WeaveSpacing.s2) {
             cell(.monogram(text: "", color: color), label: "Initials")
-            ForEach(Self.glyphs, id: \.self) { name in
+            ForEach(Self.glyphs(personal: personal), id: \.self) { name in
               cell(.symbol(name: name, color: color), label: name.replacingOccurrences(of: "-", with: " "))
             }
           }
@@ -110,6 +113,12 @@ struct ProjectIconPicker: View {
 
   private var isEmoji: Bool {
     if case .emoji = icon { return true }
+    return false
+  }
+
+  /// The Persi mark keeps its brand colors, whatever color is stored.
+  private var isMark: Bool {
+    if case .mark = icon.avatarIcon(personal: personal) { return true }
     return false
   }
 

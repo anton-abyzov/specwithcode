@@ -151,6 +151,49 @@ struct PersiSwitcherTests {
     #expect(router.landing(in: model) == .aide(studio))
   }
 
+  @Test func choosingAnOfflineMachineKeepsTheOpenChatWhenItIsBack() throws {
+    let model = model(.onePercyAway)
+    let router = AppRouter(model: model)
+    router.open(.aide(studio))
+    CoordinatorDestination.makeDefault(laptop).open(from: studio, beside: false, router: router, model: model)
+    // The choice is saved; the chat on screen is the seat that answers.
+    var row = try #require(model.aide)
+    #expect(router.defaultCoordinator(for: row) == laptop)
+    #expect(router.root == .aide(studio))
+
+    // Laptop is back while the person is on Studio: the chat stays there.
+    for index in row.members.indices where row.members[index].ref == laptop { row.members[index].machineOnline = true }
+    model.aide = row
+    model.aideSeats = [row] + model.aideSeats.dropFirst()
+    router.settleAideSeat(in: model)
+    #expect(router.landing(in: model) == .aide(studio))
+  }
+
+  @Test func aThreadOpenedOnItsOwnKeepsTheSeatBesideIt() throws {
+    let model = model()
+    let router = AppRouter(model: model)
+    let chat = try #require(model.threads(in: studio).first)
+    router.openExact(.thread(chat.ref))
+    router.pinAideSeatBesideThread(in: model)
+    #expect(router.openThreadCoordinator(in: model) == .aide(studio))
+
+    // The row now leads with Laptop, as when a chosen machine is back: the
+    // column beside the open thread stays on Studio.
+    model.engine.chooseAideSeat(laptop, link: link)
+    #expect(model.aide?.ref == laptop)
+    router.settleAideSeat(in: model)
+    #expect(router.chosenCoordinator == studio)
+    #expect(router.openThreadCoordinator(in: model) == .aide(studio))
+  }
+
+  @Test func aMachineNotReachedYetOpensItsConnection() {
+    var member = ProjectMember(ref: laptop, machineLabel: "Laptop", machineOnline: false)
+    member.isUnreached = true
+    #expect(OrchestratorSwitcher.detail(member, approvalCode: "ABC123", lead: OrchestratorSwitcher.persiLead) == "Waiting for approval · type ABC123 on Laptop")
+    #expect(ProjectIconPicker.glyphs(personal: true).first == "concierge-bell")
+    #expect(!ProjectIconPicker.glyphs(personal: false).contains("concierge-bell"))
+  }
+
   @Test func aProjectsSwitcherStillOpensProjects() throws {
     let engine = FixtureEngine(scenario: .fleet)
     engine.latency = .zero

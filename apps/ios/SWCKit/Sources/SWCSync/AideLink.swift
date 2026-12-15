@@ -183,6 +183,7 @@ public enum AideLink {
     for listed in seats.flatMap({ $0.project.workspaceSettings?.logicalProject?.members ?? [] }) {
       guard let machine = machines[listed.environmentId], !machine.online, named.insert(listed.environmentId).inserted else { continue }
       var member = ProjectMember(ref: ProjectRef(environmentId: listed.environmentId, projectId: listed.projectId), machineLabel: machine.displayName, machineOnline: false, lastSeenAt: machine.lastSeenAt)
+      member.isUnreached = true
       member.machineSettling = machine.settling
       members.append(member)
     }

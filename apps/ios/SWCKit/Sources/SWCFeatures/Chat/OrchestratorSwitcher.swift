@@ -41,8 +41,9 @@ struct OrchestratorSwitcher: View {
             .frame(minHeight: WeaveSize.minTap)
             .contentShape(Rectangle())
           }
-          // An offline seat has no chat to open: Persi answers from another machine.
-          .disabled(persi && member.showsMachineOffline)
+          // An offline seat has no chat to open: Persi answers from another
+          // machine. A machine not reached yet still opens its connection.
+          .disabled(persi && !member.isUnreached && member.showsMachineOffline)
           .accessibilityLabel(persi ? "Open Persi on \(name), \(status)" : "View \(name), \(status)")
           .accessibilityAddTraits(member.ref == current ? .isSelected : [])
           .accessibilityIdentifier("coordinator.view.\(member.ref.environmentId)")
