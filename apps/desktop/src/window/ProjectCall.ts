@@ -105,9 +105,10 @@ export class ProjectCall {
     if (session?.owner !== owner || session.identity.id !== frame.id || !session.socket) return;
     session.socket.write(
       encode({
-        project: session.identity.name,
+        // Swift's JSONDecoder rejects unpaired UTF-16 code units, even when escaped.
+        project: session.identity.name.toWellFormed(),
         phase: frame.phase,
-        caption: frame.caption,
+        caption: frame.caption.toWellFormed(),
       }) + "\n",
     );
   }

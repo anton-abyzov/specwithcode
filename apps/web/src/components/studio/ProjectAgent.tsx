@@ -109,6 +109,7 @@ function ProjectConversation(props: AgentProps & { close: () => void }) {
   const decision = valid && needsDecision(shell, detail);
   const problem =
     blocked ??
+    (status.isPending && status.data === null ? "Checking the current branch…" : null) ??
     (id && (!valid || !detail)
       ? "Waiting for this project thread. Start fresh if it moved or was archived."
       : decision

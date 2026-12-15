@@ -21,7 +21,7 @@ const host = {
   rootDir: "/test",
 } as const;
 
-function fixture() {
+function fixture(name = "Paper") {
   const frames: string[] = [];
   const pipe = new NodeStream.Duplex({
     read() {},
@@ -41,12 +41,22 @@ function fixture() {
   spawn.mockReset().mockReturnValue(child);
   const call = new ProjectCall();
   const closed = vi.fn();
-  const identity = { id: "first", name: "Paper" };
+  const identity = { id: "first", name };
   const started = call.begin(host, 3, identity, closed);
   return { call, child, frames, pipe, identity, started, closed };
 }
 
 describe("Mac project call display", () => {
+  it("protects Swift decoding from lone surrogates without altering complete emoji", async () => {
+    const { call, pipe, frames, child, started } = fixture("Paper\ud83d");
+    pipe.push(Buffer.from([1]));
+    await started;
+    call.update(3, { id: "first", phase: "speaking", caption: "🔉\udc00" });
+    child.emit("close", 0);
+    expect(JSON.parse(frames[0]!)).toMatchObject({ project: "Paper\ufffd" });
+    expect(JSON.parse(frames[1]!)).toMatchObject({ caption: "🔉\ufffd" });
+  });
+
   it("waits for display readiness and isolates captions from other windows and stale calls", async () => {
     const { call, child, pipe, frames, started, closed } = fixture();
     expect(liveControlGate.active).toBe(true);
