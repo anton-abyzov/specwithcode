@@ -511,8 +511,8 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const credentialFor = (target: FleetTarget) =>
-    grants.credential(target.id).pipe(
+  const credentialFor = (target: FleetTarget, currentOnly = false) =>
+    grants.credential(target.id, { currentOnly }).pipe(
       Effect.mapError((error) =>
         error.reason === "not_allowed" || error.reason === "revoked" || error.reason === "expired"
           ? new HandoffPeerError({
@@ -654,7 +654,7 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      const credential = yield* credentialFor(target);
+      const credential = yield* credentialFor(target, path === "personal-continuation");
       const address = yield* reachPeer(target, credential.accessToken);
       const url = `${address.origin}${HANDOFF_PEER_PREFIX}/${path}`;
       const authorization = yield* Effect.tryPromise({
@@ -684,7 +684,8 @@ export const make = Effect.gen(function* () {
         catch: () => unreachable(target.label, true),
       }).pipe(Effect.tapError(() => dropAddress(target, address.origin)));
       if (answer.status === 401) {
-        yield* grants.reportRejected(target.id, credential.accessToken);
+        if (path !== "personal-continuation")
+          yield* grants.reportRejected(target.id, credential.accessToken);
         return yield* new HandoffPeerError({
           code: "needs_grant",
           message: `${target.label}: this machine's work grant there was revoked`,
@@ -696,6 +697,15 @@ export const make = Effect.gen(function* () {
         try: () => readBoundedJson(answer, answerLimit(path)),
         catch: () => null,
       }).pipe(Effect.orElseSucceed(() => undefined));
+      if (answer.status === 404 && path === "personal-continuation") {
+        return yield* new HandoffPeerError({
+          code: "invalid",
+          message: `Update Persi on ${target.label} to continue this conversation there.`,
+          check: "version",
+          uncertain: false,
+          needsUpdate: true,
+        });
+      }
       // A machine from before Sync extras has no such path.
       if (answer.status === 404 && (path === "extras-negotiate" || path === "extras-replicate")) {
         return yield* new HandoffPeerError({

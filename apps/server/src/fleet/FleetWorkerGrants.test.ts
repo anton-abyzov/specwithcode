@@ -434,6 +434,27 @@ describe("FleetWorkerGrants", () => {
     },
   );
 
+  it.effect(
+    "uses only an existing credential for personal continuation, even when renewal is due",
+    () => {
+      const machine = fakeMachine({ sessionTokens: true });
+      return Effect.gen(function* () {
+        yield* setNow(NOW);
+        const grants = yield* FleetWorkerGrants.FleetWorkerGrants;
+        yield* grants.allow({ machineId: "m1", access: "auto" });
+        const existing = yield* grants.credential("m1");
+        yield* setNow(Date.parse("2026-11-07T00:00:00.000Z"));
+        expect(yield* grants.credential("m1", { currentOnly: true })).toEqual(existing);
+        yield* setNow(Date.parse(existing.expiresAt));
+        expect(
+          (yield* grants.credential("m1", { currentOnly: true }).pipe(Effect.flip)).reason,
+        ).toBe("expired");
+        expect(machine.issued()).toBe(1);
+        expect(machine.renewed()).toBe(0);
+      }).pipe(Effect.provide(makeLayer({ machine })));
+    },
+  );
+
   it.effect("shows a grant without a management token as expiring in its last week", () => {
     const machine = fakeMachine();
     const { managementToken: _dropped, ...withoutToken } = target;
