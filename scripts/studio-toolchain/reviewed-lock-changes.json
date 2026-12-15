@@ -15108,6 +15108,38 @@
       "commit": "ff16ba4b4f6f9a6688e859ebecd36b37c5abdea3",
       "pr": 1192,
       "reason": "PR #1192 moves workspace search to the fff-node 0.11.1 nightly for its per-finder extraIgnore (1470 D-01) and ports the inherited fff-node patch to it; registry records come from npm with their stated integrities."
+    },
+    {
+      "op": "add",
+      "parent": ["importers:", "apps/server:", "dependencies:"],
+      "lines": ["remark-gfm:", "  specifier: ^4.0.1", "  version: 4.0.1"],
+      "commit": "fcfaffffbec6a9a6bc4c0f52699244f58f0b508e",
+      "pr": 1695,
+      "reason": "PR #1695 parses Markdown on the server to find file paths in personal conversations. The lock already resolves these packages for the web app."
+    },
+    {
+      "op": "add",
+      "parent": ["importers:", "apps/server:", "dependencies:"],
+      "lines": ["remark-parse:", "  specifier: ^11.0.0", "  version: 11.0.0"],
+      "commit": "fcfaffffbec6a9a6bc4c0f52699244f58f0b508e",
+      "pr": 1695,
+      "reason": "PR #1695 parses Markdown on the server to find file paths in personal conversations. The lock already resolves these packages for the web app."
+    },
+    {
+      "op": "add",
+      "parent": ["importers:", "apps/server:", "dependencies:"],
+      "lines": ["unified:", "  specifier: ^11.0.5", "  version: 11.0.5"],
+      "commit": "fcfaffffbec6a9a6bc4c0f52699244f58f0b508e",
+      "pr": 1695,
+      "reason": "PR #1695 parses Markdown on the server to find file paths in personal conversations. The lock already resolves these packages for the web app."
+    },
+    {
+      "op": "add",
+      "parent": ["importers:", "apps/server:", "devDependencies:"],
+      "lines": ["'@types/mdast':", "  specifier: ^4.0.4", "  version: 4.0.4"],
+      "commit": "fcfaffffbec6a9a6bc4c0f52699244f58f0b508e",
+      "pr": 1695,
+      "reason": "PR #1695 parses Markdown on the server to find file paths in personal conversations. The lock already resolves these packages for the web app."
     }
   ]
 }
