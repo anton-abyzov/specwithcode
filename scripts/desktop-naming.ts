@@ -73,8 +73,8 @@ export function resolveLinuxDesktopEntryName(channel: DesktopNamingChannel): str
 /** The prompts macOS shows when the app first asks for a privacy permission. */
 export const MAC_USAGE_DESCRIPTIONS = {
   NSScreenCaptureUsageDescription: `${DESKTOP_PRODUCT_NAME} captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.`,
-  NSMicrophoneUsageDescription: `${DESKTOP_PRODUCT_NAME} listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.`,
-  NSSpeechRecognitionUsageDescription: `${DESKTOP_PRODUCT_NAME} turns what you say during a voice call into text on this Mac.`,
+  NSMicrophoneUsageDescription: `${DESKTOP_PRODUCT_NAME} listens when you start a voice call with the coordinator or turn on the microphone for Live Control. Audio is transcribed on this Mac.`,
+  NSSpeechRecognitionUsageDescription: `${DESKTOP_PRODUCT_NAME} transcribes voice calls and Live Control commands on this Mac.`,
 } as const;
 
 /**

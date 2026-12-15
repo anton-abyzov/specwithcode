@@ -15,6 +15,7 @@ import {
 import * as Electron from "electron";
 
 import { currentPermissions } from "../permissions/currentPermissions.ts";
+import { liveControlGate } from "../window/liveControlGate.ts";
 import { screenControlled } from "./screenControl.logic.ts";
 import {
   releaseWithFreshHelper,
@@ -110,17 +111,36 @@ export function makeScreenControlDeps(input: {
   return {
     ...reader,
     list: screenShareControlListFor(process.getSystemVersion()),
-    start: (events) =>
-      isExecutable(path)
-        ? startScreenControlHelper({ path, ...events })
-        : Promise.resolve({ kind: "unavailable" }),
+    start: async (events) => {
+      // The viewer may have asked before the person opened Live Control.
+      // Reserve at the last synchronous point before spawning the helper.
+      if (liveControlGate.active || !isExecutable(path)) return { kind: "unavailable" };
+      const release = liveControlGate.reserveController();
+      if (!release) return { kind: "unavailable" };
+      try {
+        const started = await startScreenControlHelper({ path, ...events });
+        // The screenControlled flag clears when stop is requested. A helper
+        // can still post releases until it and any rescue have really exited.
+        if (started.kind === "ok") {
+          const { link } = started;
+          return { kind: "ok", link: { ...link, stop: () => link.stop().finally(release) } };
+        }
+        if (started.exited) return { ...started, exited: started.exited.finally(release) };
+        release();
+        return started;
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
     bounds: (displayId) => {
       const display = Electron.screen
         .getAllDisplays()
         .find((candidate) => String(candidate.id) === displayId);
       return display === undefined ? null : display.bounds;
     },
-    releaseOrphaned: (held) => releaseWithFreshHelper(path, held).catch(() => false),
+    releaseOrphaned: (held) =>
+      liveControlGate.withAgent(() => releaseWithFreshHelper(path, held)).catch(() => false),
     controlled: (on) => screenControlled.set(on),
   };
 }

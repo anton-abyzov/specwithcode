@@ -1,0 +1,21 @@
+/** Both binaries ship outside app.asar under Resources/voice, with separate entry points. */
+export const MAC_LIVE_CONTROL_NAME = "persi-live-control";
+export const MAC_LIVE_CONTROL_SOURCES = [
+  "LiveAccess.swift",
+  "LiveSpeech.swift",
+  "LiveResolver.swift",
+  "LivePanel.swift",
+  "LiveOverlay.swift",
+  "main.swift",
+].map((name) => `native/live-control/${name}`);
+
+export function macVoicePrograms(voiceExecutable: string) {
+  return [
+    { name: voiceExecutable, flags: [], sources: ["native/voice/main.swift"] },
+    {
+      name: MAC_LIVE_CONTROL_NAME,
+      flags: ["-swift-version", "5"],
+      sources: MAC_LIVE_CONTROL_SOURCES,
+    },
+  ] as const;
+}

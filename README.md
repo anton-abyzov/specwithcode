@@ -142,6 +142,10 @@ Free | 20
 
 Use `bars` in the first line for independent values. These bars start at zero and extend to the largest value, or to 100 for rates in `%`. Give 2–8 labels, one unit and nonnegative numbers with up to nine whole digits and three decimal places. A percentage stack must total 100. Incomplete or invalid data stays readable as code.
 
+### Find a control on your Mac
+
+Open **File → Live Control** (⌃⌘L), choose a window and type or say “Show me Zoom In.” Persi outlines the control in the app. Speech recognition runs on the Mac. A small set of buttons also accept a separate confirmation click. See [supported apps and privacy](docs/user/computer-use.md#live-control-on-mac).
+
 ### The command line
 
 The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.

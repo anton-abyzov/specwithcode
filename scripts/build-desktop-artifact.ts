@@ -52,6 +52,7 @@ import {
   selectCliRuntimeExternalDependencies,
 } from "./lib/cli-external-packages.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
+import { macVoicePrograms } from "./lib/mac-live-control.ts";
 import {
   MAC_SCREEN_CONTROL_EXTRA_RESOURCES,
   MAC_SCREEN_CONTROL_FILE_EXCLUSIONS,
@@ -1199,7 +1200,7 @@ export const POSIX_CLI_SHIM_EXTRA_RESOURCES = [
 export const WINDOWS_CLI_SHIM_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/cli", to: "cli", filter: ["specwithcode.cmd", "persi.cmd"] },
 ] as const;
-// On-device speech for voice calls (native/voice/main.swift), macOS only.
+// On-device speech for voice calls and the separate Live Control app, macOS only.
 export const MAC_VOICE_EXTRA_RESOURCES = [
   {
     from: "apps/desktop/prod-resources/voice",
@@ -2460,7 +2461,6 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const source = path.join(input.repoRoot, "native/voice/main.swift");
   const buildDirectory = path.join(input.destinationDirectory, ".build");
   yield* fs
     .remove(input.destinationDirectory, { recursive: true, force: true })
@@ -2476,30 +2476,30 @@ export const stageMacVoiceHelper = Effect.fn("stageMacVoiceHelper")(function* (i
       minimum: MAC_VOICE_HELPER_MIN_SDK,
     });
   }
-  const builtBinaries: string[] = [];
-  for (const target of resolveMacVoiceHelperTargets(input.arch)) {
-    const output = path.join(buildDirectory, `${MAC_VOICE_HELPER_EXECUTABLE_NAME}-${target}`);
-    yield* runCommand(
-      ChildProcess.make(
-        "xcrun",
-        ["--sdk", "macosx", "swiftc", "-O", "-target", target, "-o", output, source],
-        { cwd: input.repoRoot },
-      ),
-      { label: `swiftc voice helper (${target})`, verbose: input.verbose },
-    );
-    builtBinaries.push(output);
-  }
-  const destinationPath = path.join(input.destinationDirectory, MAC_VOICE_HELPER_EXECUTABLE_NAME);
-  if (builtBinaries.length === 1) {
-    yield* fs.copyFile(builtBinaries[0]!, destinationPath);
-  } else {
-    yield* runCommand(
-      ChildProcess.make("lipo", ["-create", ...builtBinaries, "-output", destinationPath]),
-      { label: "lipo voice helper universal binary", verbose: input.verbose },
-    );
+  for (const { name, flags, sources } of macVoicePrograms(MAC_VOICE_HELPER_EXECUTABLE_NAME)) {
+    const binaries: string[] = [];
+    for (const target of resolveMacVoiceHelperTargets(input.arch)) {
+      const output = path.join(buildDirectory, `${name}-${target}`);
+      const args = ["--sdk", "macosx", "swiftc", ...flags, "-O", "-target", target, "-o", output];
+      yield* runCommand(
+        ChildProcess.make("xcrun", [...args, ...sources], { cwd: input.repoRoot }),
+        { label: `swiftc ${name} (${target})`, verbose: input.verbose },
+      );
+      binaries.push(output);
+    }
+    const destination = path.join(input.destinationDirectory, name);
+    if (binaries.length === 1) yield* fs.copyFile(binaries[0]!, destination);
+    else
+      yield* runCommand(
+        ChildProcess.make("lipo", ["-create", ...binaries, "-output", destination]),
+        {
+          label: `lipo ${name} universal binary`,
+          verbose: input.verbose,
+        },
+      );
+    yield* fs.chmod(destination, 0o755);
   }
   yield* fs.remove(buildDirectory, { recursive: true, force: true }).pipe(Effect.ignore);
-  yield* fs.chmod(destinationPath, 0o755);
 });
 
 export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* (input: {
