@@ -15,7 +15,8 @@
     "944ad3cc9285c0b9582aa6f10ec8630922e5b7dd",
     "9711da37d267f69028045000a98eb81d78c46d41",
     "bd3b86240eb4e7464a06fae703be126150eb243d",
-    "13d45472d7015b3847d84c048d9980950cd600a6"
+    "13d45472d7015b3847d84c048d9980950cd600a6",
+    "7a61938dcd8acc4ea7519440ab38a54ed27a0de9"
   ],
   "reasons": {
     "product-identity-metadata": "Exact reviewed product identity replacements in provider initialization metadata, repository origin URLs, instruction keys/wrappers and deterministic message IDs; protocol frames, ID suffixes/references and user prose preserved.",
@@ -24,7 +25,7 @@
     "product-name-prose": "Product name updates in comments, assertion messages and contracts imports. Replay behavior unchanged.",
     "studio-test-assertion": "Replay helpers track app-specific assertions and wait conditions. Recorded provider replies are unchanged.",
     "agent-sender": "Three outbound turn requests identify the sending agent. Recorded provider replies are unchanged.",
-    "interrupt-wait": "The interrupt step waits for the background roster to clear before reading the result."
+    "interrupt-wait": "The interrupt waits for the second command execution, then for the background roster to clear before reading the result."
   },
   "entries": [
     {
@@ -93,10 +94,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/claude_background_task_interrupt/input.ts",
       "upstreamSha256": "af94bcb2c34d70390c36f942e969451b41eaaac8ee9aa7b2d65ee1c29b0140bd",
-      "reviewedSha256": "340ccd392051db7bad7f89aa226151ce18e5ee68a7370c048cde7836dc7a0a9a",
+      "reviewedSha256": "54c2d502e696b54a3f152511dc9109299da933a96e8eca166b067586f95dd9ca",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "9711da37d267f69028045000a98eb81d78c46d41",
+      "reviewCommit": "7a61938dcd8acc4ea7519440ab38a54ed27a0de9",
       "reason": "interrupt-wait"
     },
     {
@@ -1038,10 +1039,10 @@
     {
       "path": "apps/server/src/orchestration-v2/testkit/fixtures/shared.ts",
       "upstreamSha256": "e32bdcc5823d9c8cbc65570f8ad1ab00b67cc3cdd9b2401b25e38bcf59882cc4",
-      "reviewedSha256": "3a3f43c2feb278e99556e720d23cdbb83fae96ac449d6b3044a83b77760e9690",
+      "reviewedSha256": "10e17e92c8cb31e694a211aa92f4f4656e59931ec110af8c686f68c1103a3508",
       "upstreamMode": "100644",
       "reviewedMode": "100644",
-      "reviewCommit": "bd3b86240eb4e7464a06fae703be126150eb243d",
+      "reviewCommit": "7a61938dcd8acc4ea7519440ab38a54ed27a0de9",
       "reason": "studio-test-assertion"
     },
     {

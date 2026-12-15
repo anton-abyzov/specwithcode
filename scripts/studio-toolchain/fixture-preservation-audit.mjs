@@ -32,6 +32,8 @@ export const FIXTURE_REVIEW_COMMITS = Object.freeze([
   "9711da37d267f69028045000a98eb81d78c46d41",
   "bd3b86240eb4e7464a06fae703be126150eb243d",
   "13d45472d7015b3847d84c048d9980950cd600a6",
+  // Wait for the second command before interrupting the background task (#1687).
+  "7a61938dcd8acc4ea7519440ab38a54ed27a0de9",
 ]);
 // Inherited replay helpers whose assertions Studio changed after the product-name
 // rename, each for behavior Studio added: a steer keeps the message that started
@@ -52,7 +54,7 @@ export const STUDIO_ASSERTION_HELPERS = Object.freeze(
 // closed set, including paths, both byte hashes/modes, reasons and review commits.
 // The original review branches need not be fetched after their cherry-picks.
 export const FIXTURE_MANIFEST_SHA256 =
-  "823a78f5e84d1e63b79cef08999d7a954114afac55a4b079eff83bad02df3071";
+  "71c3f51afee711e12837ddde11717cf302b35ac55b2377bedb4d59056806003d";
 const MANIFEST_PATH = "scripts/studio-toolchain/reviewed-fixture-migrations.json";
 // A file in a fixture directory that upstream does not have is Studio's own. It
 // is not pinned here: the brand audit reads it for upstream names, keys and
