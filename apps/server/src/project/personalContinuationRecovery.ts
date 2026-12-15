@@ -220,7 +220,10 @@ export function personalReplyRuns(
   const restarted = new Set<RunId>();
   let previous: Link | undefined;
   let afterWake = false;
-  for (const run of runs.toSorted((a, b) => (runRanAfter(a, b) ? 1 : runRanAfter(b, a) ? -1 : 0))) {
+  const executionOrder = runs.toSorted((a, b) =>
+    runRanAfter(a, b) ? 1 : runRanAfter(b, a) ? -1 : 0,
+  );
+  for (const run of executionOrder) {
     if (run.status === "queued" || (run.status === "cancelled" && run.startedAt === null)) continue;
     if (wakes.has(run.id)) {
       afterWake = true;
@@ -248,5 +251,5 @@ export function personalReplyRuns(
         steer?.runId === run.id && personTyped(steer) ? { ...link, message: steer } : undefined;
     }
   }
-  return { replies, restarted };
+  return { replies, restarted, executionOrder };
 }

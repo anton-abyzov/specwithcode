@@ -32,6 +32,7 @@ import {
 import { limitRecoveryCommand } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import { limitResumeText } from "../orchestration-v2/limitLifted.ts";
 import { emptyProjection } from "../orchestration-v2/ProjectionStore.ts";
+import { notificationTurnItem } from "../orchestration-v2/Notification.ts";
 import { continueRestartedRun } from "../orchestration-v2/RestartContinuation.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -972,12 +973,53 @@ it.effect(
               : message,
           ),
         };
-        const result = yield* read(withWake);
-        expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?", "Saturday"]);
+        const start = withWake.messages.find((m) => m.id === wake.messageId)!;
+        const activities = withWake.turnItems.map((item) =>
+          item.type === "user_message" && item.messageId === start.id
+            ? notificationTurnItem(item, start, [])
+            : item,
+        );
+        expect(activities.some((item) => item.type === "notification")).toBe(true);
+        // The continuation query reads only user and assistant items. The
+        // notification row is absent, but the delivery message is persisted.
+        const filtered = activities.filter(
+          (item) => item.type === "user_message" || item.type === "assistant_message",
+        );
+        for (const turnItems of [withWake.turnItems, activities, filtered]) {
+          const result = yield* read({ ...withWake, turnItems });
+          expect(result.snapshot.messages.map((m) => m.text)).toEqual(["When?", "Saturday"]);
+        }
+        const projected = { ...withWake, turnItems: filtered };
+        for (const bad of [
+          { ...start, createdBy: "user" as const },
+          { ...start, creationSource: "mobile" as const },
+          { ...start, threadId: ThreadId.make("other") },
+          { ...start, runId },
+          { ...start, nodeId: rootNodeId },
+          { ...start, nodeId: null },
+          { ...start, streaming: true },
+          { ...start, senderThreadId: ThreadId.make("worker") },
+          { ...start, senderRunId: RunId.make("worker-run") },
+        ]) {
+          const messages = withWake.messages.map((m) => (m.id === start.id ? bad : m));
+          expect(
+            personalConversationMessages({ ...projected, messages }).map((m) => m.text),
+          ).toEqual(["When?"]);
+        }
+        const withoutRoot = projected.nodes.filter((node) => node.id !== start.nodeId);
+        expect(
+          personalConversationMessages({ ...projected, nodes: withoutRoot }).map((m) => m.text),
+        ).toEqual(["When?"]);
         expect(personalConversationMessages(source).map((m) => m.text)).toEqual(["When?"]);
         const retarget = contextRetryCommand(threadId, source.runs[2]!.id, wake);
-        const wrong = switched(compact, wake, retarget);
-        expect(personalConversationMessages(wrong).map((m) => m.text)).toEqual(["When?"]);
+        const wrong = switched(compact, { ...wake, creationSource }, retarget);
+        expect(
+          personalConversationMessages({
+            ...wrong,
+            messages: wrong.messages.map((m) => (m.id === start.id ? start : m)),
+            turnItems: wrong.turnItems.filter((item) => item.runId !== start.runId),
+          }).map((m) => m.text),
+        ).toEqual(["When?"]);
       }
     }),
 );

@@ -1,10 +1,12 @@
 import * as Equal from "effect/Equal";
+import * as DateTime from "effect/DateTime";
 import {
   orchestrationV2RunStartMessageId,
   type MessageId,
   type RunId,
   type NodeId,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ExecutionNode,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
@@ -25,8 +27,10 @@ type ChatItem = Extract<OrchestrationV2TurnItem, { type: "user_message" | "assis
  * root of this run, never crossing a tool or worker. A steering restart changes
  * the current root but the previous attempt's messages are still visible.
  */
-function conversationNodeCheck({ nodes, attempts }: ConversationRecords) {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
+function conversationNodeCheck(
+  { attempts }: ConversationRecords,
+  byId: ReadonlyMap<NodeId, OrchestrationV2ExecutionNode>,
+) {
   const attemptByRoot = new Map(attempts.map((attempt) => [attempt.rootNodeId, attempt]));
   return (item: ChatItem, run: OrchestrationV2Run): boolean => {
     if (item.parentItemId !== null) return false;
@@ -76,7 +80,46 @@ function conversationNodeCheck({ nodes, attempts }: ConversationRecords) {
 }
 
 /**
- * Display order and portable content come from the same items as the chat.
+ * notificationTurnItem replaces the user row with an activity. It isn't in
+ * the filtered item query, so prove the delivery from the retained server
+ * message and its root. This only permits context recovery to look past it.
+ */
+function notificationRun(
+  run: OrchestrationV2Run,
+  message: OrchestrationV2ConversationMessage | undefined,
+  root: OrchestrationV2ExecutionNode | undefined,
+) {
+  return (
+    message !== undefined &&
+    root !== undefined &&
+    (message.notification !== undefined || message.delegatedCompletion !== undefined) &&
+    message.role === "user" &&
+    message.createdBy === "agent" &&
+    (message.creationSource === "server" || message.creationSource === "provider") &&
+    !message.streaming &&
+    message.senderThreadId === undefined &&
+    message.senderRunId === undefined &&
+    message.scheduledTaskId === undefined &&
+    message.peerMessage === undefined &&
+    message.threadId === run.threadId &&
+    message.runId === run.id &&
+    message.nodeId === root.id &&
+    message.id === run.userMessageId &&
+    (run.status === "completed" || run.status === "failed" || run.status === "interrupted") &&
+    run.restartContinuationOfRunId === undefined &&
+    root.threadId === run.threadId &&
+    root.runId === run.id &&
+    root.kind === "root_turn" &&
+    root.parentNodeId === null &&
+    root.rootNodeId === root.id &&
+    root.status !== "cancelled" &&
+    root.status !== "rolled_back" &&
+    root.providerThreadId === run.providerThreadId
+  );
+}
+
+/**
+ * Portable content and per-run order come from the same items as the chat.
  * The separate message records establish provenance. They may also contain a
  * cancelled queue entry, an automatic wake or a command with no visible item.
  */
@@ -85,7 +128,8 @@ export function personalConversationMessages(records: ConversationRecords) {
   const byId = new Map(messages.map((message) => [message.id, message]));
   const runById = new Map(runs.map((run) => [run.id, run]));
   const visible = createOrchestrationV2TurnItemVisibility({ runs, attempts, items: turnItems });
-  const conversationNode = conversationNodeCheck(records);
+  const nodes = new Map(records.nodes.map((node) => [node.id, node]));
+  const conversationNode = conversationNodeCheck(records, nodes);
   const starts = new Map<RunId, OrchestrationV2ConversationMessage>();
   const cancelledRoots = new Set(
     records.nodes
@@ -93,6 +137,11 @@ export function personalConversationMessages(records: ConversationRecords) {
       .map((node) => node.id),
   );
   const wakes = new Set<RunId>();
+  for (const run of runs) {
+    if (run.threadId !== thread.id || run.rootNodeId === null) continue;
+    const message = byId.get(orchestrationV2RunStartMessageId(run));
+    if (notificationRun(run, message, nodes.get(run.rootNodeId))) wakes.add(run.id);
+  }
   const selected = new Map<MessageId, OrchestrationV2ConversationMessage>();
 
   for (const item of turnItems) {
@@ -133,10 +182,10 @@ export function personalConversationMessages(records: ConversationRecords) {
     )
       continue;
 
-    const wake = message.notification !== undefined || message.delegatedCompletion !== undefined;
+    if (message.notification !== undefined || message.delegatedCompletion !== undefined) continue;
+    let createdAt = item.startedAt ?? item.updatedAt;
     if (item.runId === null) {
       if (
-        wake ||
         thread.continuationOrigin !== "personal_continuation" ||
         !isPersonalContinuationItem(item) ||
         (item.type === "user_message" && item.createdBy !== "user") ||
@@ -155,18 +204,7 @@ export function personalConversationMessages(records: ConversationRecords) {
       )
         continue;
       const startsRun = orchestrationV2RunStartMessageId(run) === message.id;
-      if (wake || run.delegatedCompletion !== undefined) {
-        // ContextOverflowRecoveryWorker looks past background notifications.
-        // Their messages and responses can never enter the copied history.
-        if (
-          startsRun &&
-          wake &&
-          item.type === "user_message" &&
-          (message.creationSource === "server" || message.creationSource === "provider")
-        )
-          wakes.add(run.id);
-        continue;
-      }
+      if (run.delegatedCompletion !== undefined) continue;
       if (item.type === "user_message") {
         if (!personTyped(message)) {
           if (
@@ -183,6 +221,10 @@ export function personalConversationMessages(records: ConversationRecords) {
           continue;
         }
         if (startsRun) starts.set(run.id, message);
+        // Older queued rows can retain the submission time while the held
+        // request was actually delivered after a recovery turn.
+        if (item.inputIntent === "queued_turn")
+          createdAt = DateTime.max(createdAt, run.startedAt ?? item.completedAt ?? item.updatedAt);
       } else if (message.creationSource !== "provider") continue;
     }
     selected.set(message.id, {
@@ -190,16 +232,32 @@ export function personalConversationMessages(records: ConversationRecords) {
       text: item.text,
       attachments: item.attachments ?? [],
       context: item.type === "user_message" ? item.context : undefined,
-      createdAt: item.startedAt ?? item.updatedAt,
+      createdAt,
     });
   }
 
-  const { replies, restarted } = personalReplyRuns(runs, starts, selected, wakes);
-  return Array.from(selected.values()).filter((message) => {
+  const { replies, restarted, executionOrder } = personalReplyRuns(runs, starts, selected, wakes);
+  const portable = Array.from(selected.values()).filter((message) => {
     if (message.runId === null) return true;
     if (message.role !== "user") return replies.has(message.runId);
     return (
       message.nodeId === null || !cancelledRoots.has(message.nodeId) || restarted.has(message.runId)
     );
+  });
+  // SQL groups by submission ordinal, so a held question may come before
+  // the preceding turn's recovery. Keep imported history first and preserve
+  // the projected order within each run.
+  const byRun = Map.groupBy(portable, (message) => message.runId);
+  const ordered = [
+    ...(byRun.get(null) ?? []),
+    ...executionOrder.flatMap((run) => byRun.get(run.id) ?? []),
+  ];
+  // A failed provider can leave a queued run without a start timestamp.
+  // Tied dates retain the same order through the destination's padded ids.
+  let previous: DateTime.Utc | undefined;
+  return ordered.map((message) => {
+    previous =
+      previous === undefined ? message.createdAt : DateTime.max(previous, message.createdAt);
+    return { ...message, createdAt: previous };
   });
 }
