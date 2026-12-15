@@ -67,15 +67,16 @@ describe("built-in engine: ask and reply", () => {
           creationSource: "mobile",
           commandId: `voice:${asked.requestId.slice("voice:".length)}`,
         });
-        expect(harness.sent[0]!.text).toContain("What needs me?");
-        expect(harness.sent[0]!.text).toContain("(Sent by voice from CarPlay.");
+        // The words alone; that they were said travels beside them (1886).
+        expect(harness.sent[0]!.text).toBe("What needs me?");
+        expect(harness.sent[0]!.spoken).toEqual({ surface: "carplay", reply: "short" });
         expect(asked.requestId).not.toContain(PHONE);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
 
   it.effect(
-    "a find request from Siri asks for one named match, answer first, detail on request",
+    "a find request from Siri goes as the words alone, answer first, detail on request",
     () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({});
@@ -86,11 +87,10 @@ describe("built-in engine: ask and reply", () => {
             text: "Find the thread where we fixed iPhone notifications last week",
             surface: "siri",
           });
-          const sent = harness.sent[0]!.text;
-          expect(sent).toContain("(Sent by voice from Siri.");
-          expect(sent).toContain("Answer first");
-          expect(sent).toContain("give detail only when asked");
-          expect(sent).toContain("name the best match or ask one clarifying question");
+          expect(harness.sent[0]!.text).toBe(
+            "Find the thread where we fixed iPhone notifications last week",
+          );
+          expect(harness.sent[0]!.spoken).toEqual({ surface: "siri", reply: "short" });
 
           // A long answer is cut for the ear; the rest waits for the person to ask.
           const answer = [
@@ -122,6 +122,7 @@ describe("built-in engine: ask and reply", () => {
         });
         const sent = harness.sent[0]!;
         expect(sent.text).toBe("Tell me more");
+        expect(sent.spoken).toEqual({ surface: "watch", reply: "full" });
         const answer =
           "Registration now waits for the device token. ".repeat(24) + "The next push succeeds.";
         harness.percyAnswers(sent.messageId, answer);

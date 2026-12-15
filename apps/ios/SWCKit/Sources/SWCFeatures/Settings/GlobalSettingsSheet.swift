@@ -403,6 +403,14 @@ struct VoiceSettingsCard: View {
       WeaveRow("GPT-Live spend", subtitle: settings.spend?.label ?? VoiceSettings.noSpend, symbol: "dollarsign.circle")
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
+        "Transcribe with ElevenLabs",
+        subtitle: [VoiceSettings.scribeLine, settings.scribeAvailable ? nil : VoiceSettings.scribeMissingLine]
+          .compactMap { $0 }.joined(separator: "\n"),
+        symbol: "text.bubble",
+        isOn: $settings.transcribeWithElevenLabs
+      )
+      .accessibilityIdentifier("settings.voice.scribe")
+      WeaveToggleRow(
         "Talk while locked",
         subtitle: [checking ? "Checking your Mac…" : nil, VoiceSettings.lockedSubtitle, VoiceSettings.watchPauseLine]
           .compactMap { $0 }.joined(separator: "\n"),

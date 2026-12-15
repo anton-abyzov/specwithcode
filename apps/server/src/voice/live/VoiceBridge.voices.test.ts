@@ -89,6 +89,18 @@ describe("live voices", () => {
           provider: "elevenLabs",
         });
         expect(JSON.stringify(status)).not.toContain(ELEVEN_KEY);
+        expect(status.transcribeAvailable).toBe(true);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("status says transcription is off without a usable ElevenLabs key", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        liveVoices: { list: Effect.succeed(gptLiveVoices), elevenLabsKey: Effect.succeed(null) },
+      });
+      yield* Effect.gen(function* () {
+        expect((yield* (yield* VoiceBridge).status).transcribeAvailable).toBe(false);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -169,6 +181,10 @@ describe("ElevenLabs speaks the answers", () => {
         );
         yield* settle();
         expect(audioFills(phone.heard)).toEqual([7]);
+        // The phone is told before the audio that this is GPT-Live's voice (1886).
+        const told = phone.heard.findIndex((item) => "voice" in item);
+        expect(phone.heard[told]).toEqual({ voice: { id: "gpt:marin" } });
+        expect(told).toBeLessThan(phone.heard.findIndex((item) => "audio" in item));
         // From now on GPT-Live's audio goes straight through.
         yield* Queue.offer(
           harness.openAi(),

@@ -77,6 +77,7 @@ import {
   OrchestrationV2FullAccessRaiseJson,
 } from "./fullAccessRaise.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
+import { SpokenMessageOrigin } from "./voice.ts";
 import { OrchestrationV2McpElicitation } from "./mcpElicitation.ts";
 import {
   OrchestrationGetFullThreadDiffInput,
@@ -1473,6 +1474,8 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
    */
   senderRunId: Schema.optional(RunId),
   peerMessage: Schema.optional(CoordinatorPeerMessage), // Another machine's coordinator message.
+  /** Said aloud, written by the server from the send (1886); the text is the words alone. */
+  spoken: Schema.optional(SpokenMessageOrigin),
   id: MessageId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -4137,6 +4140,11 @@ export type OrchestrationV2ServerCommand =
        * schema and stripped at transport decoding.
        */
       readonly senderRunId?: RunId | null;
+      /**
+       * Server only: the words were said aloud (1886). Set from a coordinator
+       * send or the machine's own voice link, never from a client command.
+       */
+      readonly spoken?: SpokenMessageOrigin;
     })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> & {
       /** Server only: absent from the public command schema and stripped at transport decoding. */

@@ -244,7 +244,14 @@ import {
   TelegramChannelStatus,
 } from "./telegramChannel.ts";
 import { StatusPageError, StatusSnapshot } from "./statusPage.ts";
-import { VoiceSpeechError, VoiceSpeechInput, VoiceSpeechResult } from "./desktopVoice.ts";
+import {
+  VoiceSpeechError,
+  VoiceSpeechInput,
+  VoiceSpeechResult,
+  VoiceTranscribeError,
+  VoiceTranscribeInput,
+  VoiceTranscribeResult,
+} from "./desktopVoice.ts";
 import {
   OrchestrationSearchThreadsError,
   OrchestrationSearchThreadsInput,
@@ -669,6 +676,7 @@ export const WS_METHODS = {
 
   // Voice calls
   voiceSynthesize: "voice.synthesize",
+  voiceTranscribe: "voice.transcribe",
 
   // Status page
   statusPageSnapshot: "statusPage.snapshot",
@@ -1094,6 +1102,12 @@ const WsVoiceSynthesizeRpc = Rpc.make(WS_METHODS.voiceSynthesize, {
   payload: VoiceSpeechInput,
   success: VoiceSpeechResult,
   error: Schema.Union([VoiceSpeechError, EnvironmentAuthorizationError]),
+});
+
+const WsVoiceTranscribeRpc = Rpc.make(WS_METHODS.voiceTranscribe, {
+  payload: VoiceTranscribeInput,
+  success: VoiceTranscribeResult,
+  error: Schema.Union([VoiceTranscribeError, EnvironmentAuthorizationError]),
 });
 
 const WsStatusPageSnapshotRpc = Rpc.make(WS_METHODS.statusPageSnapshot, {
@@ -2513,8 +2527,9 @@ export const WsStatusPageRpcGroup = RpcGroup.make(
 ).middleware(RpcScopeAuthorization);
 
 /** Cloud voice for calls; its own group for the same depth reason. */
-export const WsVoiceRpcGroup =
-  RpcGroup.make(WsVoiceSynthesizeRpc).middleware(RpcScopeAuthorization);
+export const WsVoiceRpcGroup = RpcGroup.make(WsVoiceSynthesizeRpc, WsVoiceTranscribeRpc).middleware(
+  RpcScopeAuthorization,
+);
 
 /** Chrome checks for agents; their own group for the same depth reason. */
 export const WsBrowserBridgeRpcGroup = RpcGroup.make(...browserBridgeRpcs).middleware(

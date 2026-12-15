@@ -138,6 +138,65 @@ public final class WatchBridge {
 
   // MARK: Commands
 
+  /// Sends words to the chat once under `id`, as `.say` does. Words said
+  /// aloud go with `spoken`, so the machine can tell (1886): the phone's own
+  /// voice link says them through here.
+  public func say(_ text: String, to target: WatchTarget, spoken: SpokenSend?, id: String?) async -> WatchReply {
+    var reply = await send(text, to: target, spoken: spoken, id: id)
+    reply.conversation = stamped(reply.conversation)
+    return reply
+  }
+
+  private func send(_ text: String, to target: WatchTarget, spoken: SpokenSend?, id: String?) async -> WatchReply {
+    guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
+    let words = WatchText.cap(text, WatchLimits.said)
+    guard !words.isEmpty else { return .refused("Nothing to send.") }
+    if let id, let earlier = sends[id] {
+      // The same utterance again while the first is on its way or done: answer with how that went.
+      var reply = await earlier.value
+      if reply.ok { reply.conversation = conversation() }
+      return reply
+    }
+    open(chat)
+    commandProblem = nil
+    if let id, UUID(uuidString: id) != nil {
+      let ids = LiveEngine.sendIds(utterance: id)
+      // Text-only projects.coordinatorSend derives its message id from the command id.
+      let message = target.kind == .thread ? ids.message : "coordinator-send:\(target.itemId):\(ids.command)"
+      watchQuestion = (target, id, message)
+    } else {
+      watchQuestion = nil
+    }
+    let sending = Task { [model] () -> WatchReply in
+      do {
+        // Under the watch's id, so the machine too runs it once.
+        if let spoken {
+          try await model.engine.send(words, utterance: id, spoken: spoken, to: chat)
+        } else if let id {
+          try await model.engine.send(words, utterance: id, to: chat)
+        } else {
+          try await model.engine.send(words, to: chat)
+        }
+        return WatchReply(ok: true)
+      } catch {
+        var refusal = WatchReply.refused(error.localizedDescription)
+        // Blocked before it left is certain. Anything else may have run all the same.
+        if case SyncError.sendBlocked = error {} else { refusal.unsure = true }
+        return refusal
+      }
+    }
+    if let id { remember(sending, as: id) }
+    var reply = await sending.value
+    if reply.ok {
+      reply.conversation = conversation()
+    } else if let id {
+      // Said again under the same id, it must reach the machine, which
+      // knows whether it ran.
+      forget(id)
+    }
+    return reply
+  }
+
   public func handle(_ command: WatchCommand) async -> WatchReply {
     var reply = await run(command)
     reply.conversation = stamped(reply.conversation)
@@ -186,48 +245,7 @@ public final class WatchBridge {
       return WatchReply(ok: true)
 
     case let .say(text, target, spoken, id):
-      guard let chat = chatTarget(target) else { return .refused(Self.goneMessage) }
-      var words = WatchText.cap(text, WatchLimits.said)
-      guard !words.isEmpty else { return .refused("Nothing to send.") }
-      if spoken { words += "\n\n" + SpokenText.listeningNote(for: words) }
-      if let id, let earlier = sends[id] {
-        // The same utterance again while the first is on its way or done: answer with how that went.
-        var reply = await earlier.value
-        if reply.ok { reply.conversation = conversation() }
-        return reply
-      }
-      open(chat)
-      commandProblem = nil
-      if let id, UUID(uuidString: id) != nil {
-        let ids = LiveEngine.sendIds(utterance: id)
-        // Text-only projects.coordinatorSend derives its message id from the command id.
-        let message = target.kind == .thread ? ids.message : "coordinator-send:\(target.itemId):\(ids.command)"
-        watchQuestion = (target, id, message)
-      } else {
-        watchQuestion = nil
-      }
-      let sending = Task { [model] () -> WatchReply in
-        do {
-          // Under the watch's id, so the machine too runs it once.
-          if let id { try await model.engine.send(words, utterance: id, to: chat) } else { try await model.engine.send(words, to: chat) }
-          return WatchReply(ok: true)
-        } catch {
-          var refusal = WatchReply.refused(error.localizedDescription)
-          // Blocked before it left is certain. Anything else may have run all the same.
-          if case SyncError.sendBlocked = error {} else { refusal.unsure = true }
-          return refusal
-        }
-      }
-      if let id { remember(sending, as: id) }
-      var reply = await sending.value
-      if reply.ok {
-        reply.conversation = conversation()
-      } else if let id {
-        // Said again under the same id, it must reach the machine, which
-        // knows whether it ran.
-        forget(id)
-      }
-      return reply
+      return await send(text, to: target, spoken: spoken ? .watch(WatchText.cap(text, WatchLimits.said)) : nil, id: id)
 
     case let .transcribe(audio, language):
       guard let transcriber else { return .refused(Self.noListeningMessage) }

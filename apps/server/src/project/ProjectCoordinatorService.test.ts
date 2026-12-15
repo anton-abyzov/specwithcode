@@ -1076,6 +1076,22 @@ it.effect("sends through a ready provider that never reports its sign-in", () =>
   }),
 );
 
+// Increment 1886: words said aloud are stored alone; the turn adds the instruction.
+it.effect("keeps a spoken message's words alone and passes on that they were said", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    yield* Effect.gen(function* () {
+      const service = yield* Coordinator.ProjectCoordinatorService;
+      const spoken = { surface: "watch", locale: "en-US", reply: "short" } as const;
+      yield* service.send({ projectId: id, commandId, prompt: "Is it green?", spoken });
+      expect(f.sends.at(-1)).toMatchObject({ text: "Is it green?", spoken, mode: "queue" });
+      // Typed words carry nothing extra.
+      yield* service.send({ projectId: id, commandId: CommandId.make("typed"), prompt: "Hi" });
+      expect(f.sends.at(-1)?.spoken).toBeUndefined();
+    }).pipe(Effect.provide(Coordinator.layer.pipe(Layer.provideMerge(f.dependencies))));
+  }),
+);
+
 // Increment 1681: one press is one message, whatever the window sends again.
 it.effect("delivers a repeated command once, one after another or at the same time", () =>
   Effect.gen(function* () {

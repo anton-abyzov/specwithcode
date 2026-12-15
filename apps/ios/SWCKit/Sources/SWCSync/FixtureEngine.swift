@@ -507,6 +507,20 @@ public final class FixtureEngine: AppEngine {
     if losesSendAnswers { throw FixtureFailure("The machine did not answer in time.") }
   }
 
+  /// What each spoken send carried beside its words, oldest first.
+  public private(set) var spokenSends: [SpokenOrigin] = []
+
+  /// As a machine that knows spoken sends: the words alone, the origin beside them.
+  public func send(_ text: String, utterance id: String?, spoken: SpokenSend, to target: ChatTarget) async throws {
+    if let id, !utterances.insert(id).inserted {
+      if losesSendAnswers { throw FixtureFailure("The machine did not answer in time.") }
+      return
+    }
+    spokenSends.append(spoken.origin)
+    try await send(text, images: [], to: target)
+    if losesSendAnswers { throw FixtureFailure("The machine did not answer in time.") }
+  }
+
   public func send(_ text: String, images: [OutgoingImage], to target: ChatTarget) async throws {
     guard let model else { throw FixtureFailure("Persi isn't ready yet. Try again in a moment.") }
     if case let .thread(ref) = target, continuedThreads[ref] != nil { throw FixtureFailure(LiveEngine.handedOffReason) }

@@ -166,6 +166,9 @@ describe("a voice:converse session", () => {
       expect(yield* attempt(voiceOnly, WS_METHODS.voiceSynthesize, { text: "hello" })).toBe(
         missing(AuthOrchestrationReadScope).message,
       );
+      expect(yield* attempt(voiceOnly, WS_METHODS.voiceTranscribe, { pcm: "AAAA" })).toBe(
+        missing(AuthOrchestrationReadScope).message,
+      );
     }),
   );
 

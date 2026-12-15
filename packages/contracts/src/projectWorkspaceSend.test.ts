@@ -11,6 +11,15 @@ describe("coordinator send transport", () => {
     expect(() => decode({ ...base, recheck: false })).toThrow();
   });
 
+  it("carries that the words were said aloud, and leaves it out of typed sends", () => {
+    const decode = Schema.decodeUnknownSync(ProjectCoordinatorSendInput);
+    const base = { projectId: "project", commandId: "command", prompt: "Is it green?" };
+    const spoken = { surface: "watch", locale: "en", reply: "short" };
+    expect(decode({ ...base, spoken }).spoken).toEqual(spoken);
+    expect(decode(base).spoken).toBeUndefined();
+    expect(() => decode({ ...base, spoken: { ...spoken, reply: "long" } })).toThrow();
+  });
+
   it("returns where the turn was sent, and stays readable without it", () => {
     const decode = Schema.decodeUnknownSync(ProjectCoordinatorResult);
     const routed = decode({

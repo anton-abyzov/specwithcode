@@ -5306,6 +5306,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
     readonly senderRunId?: OrchestrationV2ConversationMessage["senderRunId"] | null;
+    readonly spoken?: OrchestrationV2ConversationMessage["spoken"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly forceRestart: boolean;
   }) =>
@@ -5461,6 +5462,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : { scheduledTaskId: input.scheduledTaskId }),
             ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
             ...(input.senderRunId == null ? {} : { senderRunId: input.senderRunId }),
+            ...(input.spoken === undefined ? {} : { spoken: input.spoken }),
             id: input.messageId,
             threadId: input.command.threadId,
             runId: messageInput.runId,
@@ -6678,6 +6680,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { senderThreadId: command.senderThreadId }),
           senderRunId: command.senderRunId,
+          ...(command.spoken === undefined ? {} : { spoken: command.spoken }),
           forceRestart: dispatchMode.type === "restart_active",
         });
         return;
@@ -6932,6 +6935,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { senderThreadId: command.senderThreadId }),
           ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
+          ...(command.spoken === undefined ? {} : { spoken: command.spoken }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7324,6 +7328,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { senderThreadId: command.senderThreadId }),
           ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
+          ...(command.spoken === undefined ? {} : { spoken: command.spoken }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -8028,6 +8033,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
+        ...(command.spoken === undefined ? {} : { spoken: command.spoken }),
         id: command.messageId,
         threadId: command.threadId,
         runId,
@@ -9819,6 +9825,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { senderThreadId: queuedMessage.senderThreadId }),
         senderRunId: queuedMessage.senderRunId,
+        ...(queuedMessage.spoken === undefined ? {} : { spoken: queuedMessage.spoken }),
         forceRestart: false,
       });
 

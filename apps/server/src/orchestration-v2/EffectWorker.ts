@@ -506,6 +506,7 @@ export const layerExecutor: Layer.Layer<
                             // The stored message's own sending run, never one going now.
                             senderRunId: message.senderRunId ?? null,
                           }),
+                      ...(message.spoken === undefined ? {} : { spoken: message.spoken }),
                     });
                   }),
                 ),

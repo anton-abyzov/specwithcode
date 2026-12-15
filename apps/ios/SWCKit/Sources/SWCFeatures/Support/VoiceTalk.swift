@@ -184,7 +184,16 @@ public final class VoiceTalk {
     // The person picked Built-in. Never chosen means GPT-Live when the
     // computer has it ready, and Built-in without a word otherwise (1886 AC-01).
     let chosen = settings.engineChosen
-    guard settings.engine == .gptLive || !chosen else { return builtIn("chosen", notice: nil) }
+    guard settings.engine == .gptLive || !chosen else {
+      // Built-in reads no status; Scribe needs to know the computer can (1886).
+      // Read beside listening, never before it.
+      if settings.transcribeWithElevenLabs, !locked, let rpc = liveRoute(model) {
+        let route = Self.voiceEnvironment(model)
+        statusModel = model
+        Task { _ = await self.readStatus(rpc, machine: route) }
+      }
+      return builtIn("chosen", notice: nil)
+    }
     var rpc = liveRoute(model)
     // Which computer that is: a status read for another one is not this one's.
     var route = Self.voiceEnvironment(model)
@@ -322,11 +331,30 @@ public final class VoiceTalk {
     return true
   }
 
+  static func substituteName(_ used: String, _ voices: [LiveVoice]) -> String {
+    voices.first { $0.id == used }?.name ?? "the default voice"
+  }
+
+  /// The computer said which voice speaks from here on (1886): a different one
+  /// than chosen shows beside Talk, and goes when the chosen one returns.
+  func voiceChanged(to id: String) {
+    voiceInUse = id
+    guard let asked = settings.liveVoiceId else { return }
+    voiceSubstitute = id == asked ? nil : Self.substituteName(id, settings.voices)
+    if id != asked { Self.log.error("voice substituted for an answer: asked \(asked, privacy: .public), used \(id, privacy: .public)") }
+  }
+
   /// Opens the live turn; nil once it runs, else why it could not.
   private func runLive(_ rpc: any VoiceRpc, model: AppModel, locked: Bool) async -> LiveUnavailable? {
     guard let attempt = starting, let audio = liveAudio() else { return .unsupported }
     defer { if starting == attempt { releaseOpeningAudio = nil } }
-    let turn = LiveTurn(transport: RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc)), microphone: audio, playback: audio)
+    let transport = RelayLiveTransport(channel: RpcLiveRelayChannel(rpc: rpc))
+    let turn = LiveTurn(transport: transport, microphone: audio, playback: audio)
+    // One answer in another voice is said so, and cleared when the chosen one is back.
+    transport.onVoice = { [weak self, weak turn] id in
+      guard let self, let turn, self.liveTurn === turn else { return }
+      self.voiceChanged(to: id)
+    }
     turn.captureEarly = true
     turn.onEnd = { [weak self, weak turn] problem in
       guard let self, self.liveTurn === turn else { return }
@@ -371,7 +399,7 @@ public final class VoiceTalk {
     Self.log.info("turn path: live, voice \(voice, privacy: .public), listening after \(self.sinceTap, privacy: .public) ms")
     record { $0.voiceAsked = voice; $0.voiceUsed = self.voiceInUse; $0.machine = self.turnMachine ?? "unknown"; $0.readyMs = self.sinceTap }
     if let used = voiceInUse, let asked = settings.liveVoiceId, used != asked {
-      voiceSubstitute = settings.voices.first { $0.id == used }?.name ?? "the default voice"
+      voiceSubstitute = Self.substituteName(used, settings.voices)
       Self.log.error("voice substituted: asked \(asked, privacy: .public), used \(used, privacy: .public)")
     } else if voiceInUse != nil {
       voiceSubstitute = nil
@@ -665,7 +693,10 @@ public final class VoiceTalk {
     } else {
       #if os(iOS)
       let speaker: any VoiceSpeaking
+      let apple = AppleVoiceListener()
+      var heard: any VoiceListening = apple
       if let bridge = link as? BridgePercyLink {
+        heard = scribeListener(apple, model: model)
         speaker = ComputerVoiceSpeaker { [weak self, weak model] words in
           guard let self, !self.isLocked(), let engine = model?.engine as? LiveEngine,
                 let seat = bridge.replyEnvironmentId else { return nil }
@@ -674,7 +705,7 @@ public final class VoiceTalk {
       } else {
         speaker = SystemVoiceSpeaker()
       }
-      voice = PercyVoiceController(link: link, listener: AppleVoiceListener(), speaker: speaker, audio: { try? VoiceAudioPolicy.apply($0) }, hints: hints)
+      voice = PercyVoiceController(link: link, listener: heard, speaker: speaker, audio: { try? VoiceAudioPolicy.apply($0) }, hints: hints)
       #else
       voice = PercyVoiceController(link: link, listener: ScriptedListener(words: ""), speaker: QuietSpeaker(), audio: { _ in }, hints: hints)
       #endif
@@ -685,6 +716,34 @@ public final class VoiceTalk {
     }
     return voice
   }
+
+  #if os(iOS)
+  /// Apple's recognizer, then Scribe on the voice machine for the words when
+  /// "Transcribe with ElevenLabs" is on and that machine can (1886). Only
+  /// unlocked, built-in turns: GPT-Live hears for itself, and a locked phone
+  /// cannot make the call.
+  private func scribeListener(_ apple: AppleVoiceListener, model: AppModel) -> any VoiceListening {
+    let recorder = UtteranceRecorder()
+    apple.recorder = recorder
+    return ScribeVoiceListener(
+      inner: apple,
+      recorder: recorder,
+      capture: { [weak self] in
+        guard let self else { return false }
+        return self.settings.transcribeWithElevenLabs && !self.isLocked()
+      },
+      ready: { [weak self] in
+        guard let self else { return false }
+        return self.settings.scribeReady && !self.isLocked()
+      },
+      send: { [weak self, weak model] request in
+        guard let self, let model, !self.isLocked(), let rpc = self.liveRoute(model) else { return nil }
+        let reply = try await rpc.call(VoiceMethod.transcribe, JSONValue.from(request), whileAllowed: { !self.isLocked() })
+        return try reply.decode(VoiceTranscribeResult.self).text
+      }
+    )
+  }
+  #endif
 
   /// The turn ends once the reply is read, or Persi needs the phone.
   private func finishWhenQuiet(_ voice: PercyVoiceController) {

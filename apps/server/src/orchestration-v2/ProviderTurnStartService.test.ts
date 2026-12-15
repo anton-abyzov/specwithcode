@@ -60,6 +60,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import { LEGACY_LISTENING_NOTES, spokenTurnNote } from "./spokenTurnNote.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
@@ -1772,6 +1773,35 @@ effectIt.effect.each([
     expect(rest.join("\n\n")).toBe("Run the tests");
     // The stored message keeps the sender's own words.
     expect(harness.projection().messages[0]?.text).toBe("Run the tests");
+  }),
+);
+
+effectIt.effect.each([
+  { case: "with spoken metadata", text: "What is running?", spoken: true },
+  {
+    case: "from an older phone with the written note",
+    text: `What is running?\n\n${LEGACY_LISTENING_NOTES[0]!.note}`,
+    spoken: false,
+  },
+] as const)("gives words said aloud one short instruction, $case", ({ text, spoken }) =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text, startsRootRun: true });
+    harness.editProjection((value) => ({
+      ...value,
+      messages: value.messages.map((message) =>
+        spoken
+          ? { ...message, spoken: { surface: "phone" as const, reply: "short" as const } }
+          : message,
+      ),
+    }));
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toBe(`What is running?\n\n${spokenTurnNote("phone")}`);
+    expect(sent).not.toContain("Sent by voice");
+    // The stored message keeps what was sent.
+    expect(harness.projection().messages[0]?.text).toBe(text);
   }),
 );
 

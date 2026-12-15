@@ -101,6 +101,60 @@ export class VoiceSpeechError extends Schema.TaggedError<VoiceSpeechError>()("Vo
   }
 }
 
+/**
+ * One finished utterance from the phone's built-in voice, for ElevenLabs
+ * Scribe on this machine (1886). Base64 (standard, padded) of 16 kHz mono
+ * 16-bit little-endian PCM, from 100 ms to 60 s. Never stored or logged.
+ */
+export const VOICE_TRANSCRIBE_MIN_PCM_BYTES = 3_200;
+export const VOICE_TRANSCRIBE_MAX_PCM_BYTES = 60 * 16_000 * 2;
+const base64Length = (bytes: number) => Math.ceil(bytes / 3) * 4;
+export const VOICE_TRANSCRIBE_MAX_CHARACTERS = 10_000;
+export const VoiceTranscribeInput = Schema.Struct({
+  pcm: Schema.String.check(
+    Schema.isPattern(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+    Schema.isMinLength(base64Length(VOICE_TRANSCRIBE_MIN_PCM_BYTES)),
+    Schema.isMaxLength(base64Length(VOICE_TRANSCRIBE_MAX_PCM_BYTES)),
+  ),
+  /** The phone's recognizer locale (BCP 47 or an Apple identifier); only its language is sent. */
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
+});
+export type VoiceTranscribeInput = typeof VoiceTranscribeInput.Type;
+export const VoiceTranscribeResult = Schema.Struct({
+  text: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(VOICE_TRANSCRIBE_MAX_CHARACTERS),
+  ),
+  /** The language ElevenLabs heard (ISO 639-1 or 639-3), when it said. */
+  language: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(35))),
+});
+export type VoiceTranscribeResult = typeof VoiceTranscribeResult.Type;
+
+/**
+ * Why no transcript came back, one of a fixed set; the phone then keeps its
+ * own words. `unavailable`: no ElevenLabs key here, or team rules refuse it.
+ * Keys and provider text never appear.
+ */
+export class VoiceTranscribeError extends Schema.TaggedError<VoiceTranscribeError>()(
+  "VoiceTranscribeError",
+  {
+    reason: Schema.Literals([
+      "unavailable",
+      "too-large",
+      "timeout",
+      "refused",
+      "limit",
+      "unreachable",
+      "empty",
+      "failed",
+    ]),
+  },
+) {
+  override get message(): string {
+    return `Transcription unavailable (${this.reason}).`;
+  }
+}
+
 export const DesktopLocalVoiceSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

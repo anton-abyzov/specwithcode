@@ -269,6 +269,22 @@ import SWCWire
     await talk.waitUntilDone()
   }
 
+  /// With "Transcribe with ElevenLabs" on, a chosen Built-in reads whether
+  /// the computer can transcribe beside the turn, never before it (1886).
+  @Test func aChosenBuiltInWithScribeReadsStatusWithoutWaiting() async {
+    let rpc = ScriptedVoiceRpc()
+    rpc.statusNeverAnswers = true
+    let talk = talk(rpc, audio: SilentLiveAudio())
+    talk.settings.engine = .builtIn
+    talk.settings.transcribeWithElevenLabs = true
+    _ = await talk.talk(model: await model())
+    #expect(talk.lastPath == "built-in: chosen")
+    for _ in 0..<1000 where !rpc.methods.contains(VoiceMethod.status) { await Task.yield() }
+    #expect(rpc.methods.contains(VoiceMethod.status) && !rpc.methods.contains(VoiceMethod.liveStart))
+    rpc.releaseStatus()
+    await talk.waitUntilDone()
+  }
+
   @Test func aStatusReadWithNoAnswerInTimeStillStartsLive() async {
     let rpc = ScriptedVoiceRpc()
     rpc.statusNeverAnswers = true

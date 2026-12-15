@@ -32,6 +32,8 @@ public final class AppleVoiceListener: VoiceListening {
   public var silence: Duration = .milliseconds(1500)
   public var firstWords: Duration = .seconds(6)
   public var limit: Duration = .seconds(30)
+  /// Also keeps the phrase's audio in memory, for Scribe (1886); nil keeps none.
+  public var recorder: UtteranceRecorder?
   private let audio = AVAudioEngine()
   private var finish: CheckedContinuation<String, Never>?
   private var heard = ""
@@ -52,7 +54,7 @@ public final class AppleVoiceListener: VoiceListening {
     self.request = request
     heard = ""
     let input = audio.inputNode
-    Self.installTap(on: input, format: input.outputFormat(forBus: 0), feeding: request)
+    Self.installTap(on: input, format: input.outputFormat(forBus: 0), feeding: request, recorder: recorder)
     audio.prepare()
     try audio.start()
     task = Self.recognize(recognizer, request: request) { [weak self] text, ended in
@@ -97,9 +99,16 @@ public final class AppleVoiceListener: VoiceListening {
     finish = nil
   }
 
-  private nonisolated static func installTap(on input: AVAudioInputNode, format: AVAudioFormat, feeding request: SFSpeechAudioBufferRecognitionRequest) {
+  private nonisolated static func installTap(on input: AVAudioInputNode, format: AVAudioFormat, feeding request: SFSpeechAudioBufferRecognitionRequest, recorder: UtteranceRecorder?) {
     nonisolated(unsafe) let request = request
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+    let rate = format.sampleRate
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+      request.append(buffer)
+      // The first channel, as the recognizer hears it; float formats only.
+      if let recorder, let channel = buffer.floatChannelData?[0] {
+        recorder.append(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)), sampleRate: rate)
+      }
+    }
   }
 
   private nonisolated static func recognize(

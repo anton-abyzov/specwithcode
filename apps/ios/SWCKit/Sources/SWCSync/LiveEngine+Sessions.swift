@@ -551,6 +551,10 @@ extension LiveEngine {
     try await send(text, images: [], modelSelection: nil, utterance: id, to: target)
   }
 
+  public func send(_ text: String, utterance id: String?, spoken: SpokenSend, to target: ChatTarget) async throws {
+    try await send(text, images: [], modelSelection: nil, utterance: id, spoken: spoken, to: target)
+  }
+
   /// The ids a send carries to the machine. An utterance keeps its own, so a
   /// second delivery of it is the same command there and runs once.
   static func sendIds(utterance: String?) -> (command: String, message: String) {
@@ -558,11 +562,11 @@ extension LiveEngine {
     return ("utterance-\(key)", key)
   }
 
-  func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, utterance: String?, to target: ChatTarget) async throws {
+  func send(_ text: String, images: [OutgoingImage], modelSelection: ModelSelection?, utterance: String?, spoken: SpokenSend? = nil, to target: ChatTarget) async throws {
     let ids = Self.sendIds(utterance: utterance)
     let again = utterance.map { !attemptedUtterances.insert($0).inserted } ?? false
-    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty || !images.isEmpty else { throw SyncError.emptyMessage }
+    let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !words.isEmpty || !images.isEmpty else { throw SyncError.emptyMessage }
     guard images.reduce(0, { $0 + $1.data.count }) <= PhotoAttachmentEncoder.maximumTotalBytes else {
       throw SyncError.sendBlocked("These photos are too large to send together. Send fewer at once.")
     }
@@ -571,6 +575,12 @@ extension LiveEngine {
     let controller = controllers[target]
     controller?.session.lastError = nil
     let previews = images.map(\.transcriptAttachment)
+    // Words said aloud go alone, with where they were said beside them, only
+    // to a coordinator on a machine that knows it; anything else carries the
+    // written note (1886). The pending row shows what the machine will store.
+    var origin: SpokenOrigin?
+    if case .thread = target {} else if SpokenSend.understood(by: entry.config?.environment.capabilities) { origin = spoken?.origin }
+    let text = origin == nil ? (spoken?.written(words) ?? words) : words
 
     do {
       switch target {
@@ -606,7 +616,7 @@ extension LiveEngine {
         let result: CoordinatorResult
         do {
           let attachments = try await upload(images, to: entry)
-          let input = CoordinatorSendInput(projectId: project.projectId, commandId: ids.command, prompt: text, attachments: attachments.isEmpty ? nil : attachments)
+          let input = CoordinatorSendInput(projectId: project.projectId, commandId: ids.command, prompt: text, attachments: attachments.isEmpty ? nil : attachments, spoken: origin)
           result = try await withRetry(project.environmentId) { socket in
             try await Self.decode(CoordinatorResult.self, from: socket.call(tag: RpcMethod.coordinatorSend.rawValue, payload: JSONValue.from(input)))
           }

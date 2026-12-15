@@ -8,6 +8,9 @@ it("requires orchestration permission before using the configured cloud voice", 
   expect(clientRpcRequiredScopes(WS_METHODS.voiceSynthesize, { text: "Hello" })).toEqual([
     "orchestration:operate",
   ]);
+  expect(clientRpcRequiredScopes(WS_METHODS.voiceTranscribe, { pcm: "AAAA" })).toEqual([
+    "orchestration:operate",
+  ]);
 });
 
 it("traces one named language code and nothing else", () => {
