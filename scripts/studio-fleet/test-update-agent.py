@@ -33,6 +33,10 @@ OLD_COMMIT = 'a' * 40
 NEW_COMMIT = 'b' * 40
 OTHER_COMMIT = 'c' * 40
 REPO = 'anton-abyzov/persi'
+# The name before December 16, 2026. GitHub answers it with a 301 to /repositories/<id>, as agents
+# installed before the rename see it.
+RENAMED_REPO = 'anton-abyzov/specwithcode'
+REPO_ID = 1434606433
 ROOT = 'studio-0.2.0-deployment-helpers-b95280f5334e'
 
 FAKE_HELPER = r'''
@@ -179,11 +183,16 @@ class FakeGitHub(object):
                 with fake.lock:
                     fake.requests.append(('api', self.path, self.headers.get('Authorization'),
                                           self.headers.get('Accept')))
-                if self.path == '/repos/%s/releases?per_page=30' % fake.repository:
+                renamed = '/repos/%s/' % RENAMED_REPO
+                if fake.repository == REPO and self.path.startswith(renamed):
+                    target = '%s/repositories/%d/%s' % (fake.api_url, REPO_ID, self.path[len(renamed):])
+                    return self.send(301, b'', [('Location', target)])
+                path = self.path.replace('/repositories/%d/' % REPO_ID, '/repos/%s/' % fake.repository, 1)
+                if path == '/repos/%s/releases?per_page=30' % fake.repository:
                     if fake.list_status != 200:
                         return self.send(fake.list_status, b'{"message":"Not Found"}')
                     return self.send(200, json.dumps(fake.releases).encode(), [('Content-Type', 'application/json')])
-                match = re.fullmatch(r'/repos/%s/releases/assets/(\d+)' % fake.repository, self.path)
+                match = re.fullmatch(r'/repos/%s/releases/assets/(\d+)' % fake.repository, path)
                 if match and self.headers.get('Accept') == 'application/octet-stream':
                     return self.send(302, b'', [('Location', fake.cdn_url + '/blob/' + match.group(1))])
                 self.send(404)
