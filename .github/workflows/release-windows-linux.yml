@@ -126,11 +126,11 @@ permissions:
 # version for every trigger.
 
 env:
-  FEED_REPOSITORY: anton-abyzov/specwithcode
+  FEED_REPOSITORY: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && github.repository || 'anton-abyzov/specwithcode' }}
   # The releases a run attaches to: this repository's and, when it is another one, the feed's.
   # Labels name them in that order (private, public) for the per-release files of the publish job.
-  RELEASE_REPOSITORIES: ${{ github.repository == 'anton-abyzov/specwithcode' && 'anton-abyzov/specwithcode' || format('{0} anton-abyzov/specwithcode', github.repository) }}
-  RELEASE_LABELS: ${{ github.repository == 'anton-abyzov/specwithcode' && 'public' || 'private public' }}
+  RELEASE_REPOSITORIES: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && github.repository || format('{0} anton-abyzov/specwithcode', github.repository) }}
+  RELEASE_LABELS: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && 'public' || 'private public' }}
   GIT_TERMINAL_PROMPT: "0"
   # Persi Connect, as in release-macos.yml and release.sh: the four public identifiers
   # from repository variables, and hosted services on only when all four are set (an https relay).
@@ -1269,7 +1269,7 @@ jobs:
       # train makes the newest complete, unheld build Latest (docs/studio/release-train.md). Last,
       # after the notes were edited above. Never a reason to fail the attach: the train also runs hourly.
       - name: Ask for the promotion to Latest
-        if: needs.plan.outputs.dry_run != 'true' && github.repository == 'anton-abyzov/specwithcode'
+        if: needs.plan.outputs.dry_run != 'true' && contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
         continue-on-error: true
         shell: bash
         env:

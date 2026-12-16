@@ -71,7 +71,7 @@ jobs:
       - name: Take the snapshot
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/download-stats/snapshot.mjs --out "$RUNNER_TEMP/download-stats" --repo anton-abyzov/specwithcode
+        run: node scripts/download-stats/snapshot.mjs --out "$RUNNER_TEMP/download-stats" --repo "$GITHUB_REPOSITORY"
 
       - name: Commit and push the data branch
         shell: bash
