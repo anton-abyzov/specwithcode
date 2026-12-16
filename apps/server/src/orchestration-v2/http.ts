@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as SqlClient from "effect/sql/SqlClient";
-import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 
 import {
   annotateEnvironmentRequest,
@@ -109,10 +108,7 @@ export const layer = HttpApiBuilder.group(
     const loadShellSnapshot = Effect.fn("http.orchestration.loadShellSnapshot")(function* (
       compact = false,
     ) {
-      // The same reads as the socket snapshot (ws.ts), on the read-only connection: a
-      // write transaction here queued every cold window behind running threads' writes.
-      const base = yield* withReadSnapshot(
-        sql,
+      const base = yield* sql.withTransaction(
         Effect.gen(function* () {
           const threads = yield* threadManagement.getShellSnapshot({ location: "active" });
           const projects = yield* projectStore.listShells();
