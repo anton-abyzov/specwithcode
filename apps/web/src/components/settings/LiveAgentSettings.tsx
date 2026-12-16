@@ -314,12 +314,19 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
     if (!result.ok) setError(errorText(result.error));
   }, [bridge, errorText]);
 
+  const receivePermissions = useCallback((report: LiveAgentPermissionReport) => {
+    setPermissions(report);
+    if (hasVoiceAccess(report)) {
+      setPractice((current) => (current === "access" ? "idle" : current));
+    }
+  }, []);
+
   const refreshPermissions = useCallback(async () => {
     const result = await bridge.permissions();
     if (!alive.current) return;
-    if (result.ok) setPermissions(result.value);
+    if (result.ok) receivePermissions(result.value);
     else setError(errorText(result.error));
-  }, [bridge, errorText]);
+  }, [bridge, errorText, receivePermissions]);
 
   const load = useCallback(async () => {
     const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
@@ -339,16 +346,13 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
   }, [load]);
 
   // While Hands is off, only watch for the two permissions the person is granting.
-  const awaitingVoiceAccess =
-    practice === "access" &&
-    VOICE_ACCESS.some((name) => permissions?.permissions[name] !== "granted");
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-    if (busy || (!config?.enabled && !awaitingVoiceAccess)) return;
+    if (busy || (!config?.enabled && practice !== "access")) return;
     const onFocus = () => void refreshPermissions();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [busy, config?.enabled, awaitingVoiceAccess, refreshPermissions]);
+  }, [busy, config?.enabled, practice, refreshPermissions]);
 
   const save = useCallback(
     async (patch: LiveAgentConfigPatch): Promise<boolean> => {
@@ -398,8 +402,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         return;
       }
       setPermissions(result.value);
-      const { microphone, speech } = result.value.permissions;
-      if (microphone !== "granted" || speech !== "granted") {
+      if (!hasVoiceAccess(result.value)) {
         setPractice("access");
         return;
       }
@@ -426,7 +429,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
       try {
         const result = await bridge.permissionAction(name, action);
         if (!alive.current) return;
-        if (result.ok) setPermissions(result.value);
+        if (result.ok) receivePermissions(result.value);
         else setError(errorText(result.error));
       } catch {
         if (alive.current) setError(errorText("unavailable"));
@@ -434,7 +437,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         if (alive.current) setBusy(false);
       }
     },
-    [bridge, errorText],
+    [bridge, errorText, receivePermissions],
   );
 
   const start = useCallback(async () => {
@@ -801,6 +804,10 @@ function VoiceIllustration() {
 }
 
 const VOICE_ACCESS = ["microphone", "speech"] as const;
+
+function hasVoiceAccess(report: LiveAgentPermissionReport): boolean {
+  return VOICE_ACCESS.every((name) => report.permissions[name] === "granted");
+}
 
 function VoiceIntroduction(props: {
   readonly enabled: boolean;

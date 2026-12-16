@@ -4000,43 +4000,53 @@ describe("a session on this Mac", () => {
     }
   });
 
-  it("waits for a settings probe to give back the gate instead of refusing a start (M-06)", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const sessions = new LiveAgentSessions({
-      host: mac,
-      server: server as never,
-      notify,
-      record: () => undefined,
-    });
-    const probe = sessions.permissions();
-    await flush();
-    expect(wire.ops()).toContain("hello");
-    let answer: unknown;
-    void sessions.start().then((value) => (answer = value));
-    await flush();
-    // Before the fix this was an immediate "gate_busy".
-    expect(answer).toBeUndefined();
-    // The probe's helper lets go and exits; the start then gets the gate.
-    const next = helperWire(cancel.promise);
-    const stdin = Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() });
-    const second = Object.assign(new NodeEvents.EventEmitter(), {
-      pid: 12346,
-      kill: vi.fn(),
-      exitCode: null,
-      signalCode: null,
-      stdin,
-      stdio: [stdin, null, null, next.socket],
-    });
-    spawn.mockReturnValue(second);
-    cancel.resolve();
-    await flush();
-    child.emit("close", 0);
-    await expect(probe).resolves.toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(answer).toEqual({ ok: true, value: { state: "started" } }));
-    sessions.stop();
-    await flush();
-    second.emit("close", 0);
-  });
+  it.each(["permissions", "voiceCheck"] as const)(
+    "waits for a closing %s probe to give back the gate (M-06)",
+    async (kind) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      if (kind === "voiceCheck") {
+        wire = helperWire(cancel.promise, undefined, granted, { permissionsAfter: granted });
+        child.stdio[3] = wire.socket;
+      }
+      const probe =
+        kind === "voiceCheck"
+          ? sessions.permissionAction("microphone", "voiceCheck")
+          : sessions.permissions();
+      await flush();
+      expect(wire.ops()).toContain("hello");
+      let answer: unknown;
+      void sessions.start().then((value) => (answer = value));
+      await flush();
+      // Before the fix this was an immediate "gate_busy".
+      expect(answer).toBeUndefined();
+      // The probe's helper lets go and exits; the start then gets the gate.
+      const next = helperWire(cancel.promise);
+      const stdin = Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() });
+      const second = Object.assign(new NodeEvents.EventEmitter(), {
+        pid: 12346,
+        kill: vi.fn(),
+        exitCode: null,
+        signalCode: null,
+        stdin,
+        stdio: [stdin, null, null, next.socket],
+      });
+      spawn.mockReturnValue(second);
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await expect(probe).resolves.toMatchObject({ ok: true });
+      await vi.waitFor(() => expect(answer).toEqual({ ok: true, value: { state: "started" } }));
+      sessions.stop();
+      await flush();
+      second.emit("close", 0);
+    },
+  );
 
   it("refuses to start while a device views this Mac", async () => {
     const viewer = liveControlGate.admitViewer()!;

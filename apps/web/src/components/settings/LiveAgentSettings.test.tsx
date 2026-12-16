@@ -2,6 +2,7 @@ import type {
   LiveAgentBridge,
   LiveAgentConfig,
   LiveAgentConfigPatch,
+  LiveAgentPermissionReport,
   LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { LIVE_AGENT_DEFAULT_CONFIG } from "@specweave-studio/shared/liveAgent/protocol";
@@ -111,7 +112,7 @@ function fakeBridge(initial: LiveAgentConfig) {
       return { ok: true as const, value: config };
     }),
     status: vi.fn(async () => ({ ok: true as const, value: readyStatus(recipients()) })),
-    permissions: vi.fn(async () => ({
+    permissions: vi.fn(async (): Promise<{ ok: true; value: LiveAgentPermissionReport }> => ({
       ok: true as const,
       value: {
         permissions: {
@@ -183,8 +184,8 @@ describe("LiveAgentSettings", () => {
         ready: false,
         permissions: { ...report.value.permissions, screen: "missing", microphone: "missing" },
       },
-    };
-    bridge.permissions.mockResolvedValueOnce(needed as never);
+    } as const;
+    bridge.permissions.mockResolvedValueOnce(needed);
     const permissionAction = vi.fn(async () => report);
     const local = { ...bridge, permissionAction };
     setBridge(local);
@@ -205,6 +206,39 @@ describe("LiveAgentSettings", () => {
     expect(permissionAction).toHaveBeenLastCalledWith("microphone", "voiceCheck");
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("ends the voice access request after a grant even if access is later revoked", async () => {
+    const bridge = fakeBridge({ ...LIVE_AGENT_DEFAULT_CONFIG, enabled: false });
+    const report = await bridge.permissions();
+    const missing = {
+      ...report,
+      value: { ...report.value, permissions: { ...report.value.permissions, speech: "missing" } },
+    } as const;
+    bridge.permissions.mockResolvedValueOnce(missing);
+    const permissionAction = vi.fn(async () => report);
+    const local = { ...bridge, permissionAction };
+    setBridge(local);
+    await render();
+    await click("Try voice");
+    expect(text()).toContain("Allow both to practice");
+    // The person granted access in System Settings and returned to the app.
+    const focus = () => act(async () => void window.dispatchEvent(new Event("focus")));
+    await focus();
+    expect(text()).not.toContain("Allow both to practice");
+
+    // A later session setup sees a revocation. It must not restart that old request.
+    bridge.permissions.mockResolvedValueOnce(missing);
+    const toggle = () =>
+      act(async () => hosts((node) => node.props.role === "switch")[0]!.props.onClick());
+    await toggle();
+    await toggle();
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ enabled: false });
+    expect(text()).not.toContain("Allow both to practice");
+    bridge.permissions.mockClear();
+    await focus();
+    expect(bridge.permissions).not.toHaveBeenCalled();
+    expect(permissionAction).not.toHaveBeenCalled();
   });
 
   it("shows only where it is set up without the desktop bridge or off this Mac", async () => {

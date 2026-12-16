@@ -182,11 +182,13 @@ export class LiveAgentSessions {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
     // or a helper that is already shutting down (M-06).
     const current = this.#live;
-    if (current?.probe === "voiceCheck" && !current.halted) {
-      return { ok: false, error: "voice_check_open" };
+    if (current?.probe && (current.probe === "permissions" || current.halted)) {
+      await this.#exited(current);
     }
-    if (current?.probe) await this.#exited(current);
     if (this.#live) {
+      if (this.#live.probe === "voiceCheck" && !this.#live.halted) {
+        return { ok: false, error: "voice_check_open" };
+      }
       if (this.focus()) return { ok: true, value: { state: "focused" } };
       return { ok: false, error: "gate_busy" };
     }

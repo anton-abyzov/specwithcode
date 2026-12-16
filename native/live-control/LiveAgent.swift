@@ -1689,6 +1689,9 @@ final class AgentVoiceCheck {
   private func listen() {
     guard done != nil, mic == nil, now < until else { return }
     guard until - now >= 5 else { finish(); return }
+    // Both the mic and the permission hint interrupt the prompt. Its didCancel
+    // may arrive after the mic has already gone off again.
+    promptID += 1
     guard LiveAgentSpeech.available else {
       panel.voiceUnavailable("Speech unavailable")
       panel.say("Check microphone and speech permissions and on-device dictation.", speak: false) { _ in }
@@ -1722,8 +1725,6 @@ final class AgentVoiceCheck {
     panel.voiceEnabled()
     if speaking {
       input.suspend()
-      // didCancel can arrive after a second click has already turned the mic off.
-      promptID += 1
       panel.silence()
     }
     input.start()
