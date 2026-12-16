@@ -75,23 +75,42 @@ function sample(index) {
   // A process working in the folder keeps it, whatever else allows removal.
   const busy = manifest.entries.find((entry) => entry.name === "process-cwd");
   const sleeper = NodeChildProcess.spawn("sleep", ["600"], { cwd: busy.path, stdio: "ignore" });
-  const before = Object.fromEntries(
-    manifest.entries.map((entry) => [entry.name, { dirty: gitDirty(entry.path) }]),
-  );
-  const homeBefore = allocatedBytes(manifest.baseDir);
-  const started = performance.now();
-  const child = NodeChildProcess.spawnSync(
-    process.execPath,
-    [driver, NodePath.join(root, "manifest.json")],
-    {
-      cwd: NodePath.dirname(driver),
-      encoding: "utf8",
-      maxBuffer: 64 << 20,
-      env: { ...process.env, NODE_NO_WARNINGS: "1" },
-    },
-  );
+  let child;
+  let started;
+  let before;
+  let homeBefore;
+  // The driver gets a private home and no git config, so nothing it runs reads
+  // the live machine's locks or settings.
+  const driverHome = NodePath.join(root, "driver-home");
+  NodeFS.mkdirSync(driverHome, { recursive: true });
+  try {
+    before = Object.fromEntries(
+      manifest.entries.map((entry) => [entry.name, { dirty: gitDirty(entry.path) }]),
+    );
+    homeBefore = allocatedBytes(manifest.baseDir);
+    started = performance.now();
+    child = NodeChildProcess.spawnSync(
+      process.execPath,
+      [driver, NodePath.join(root, "manifest.json")],
+      {
+        cwd: NodePath.dirname(driver),
+        encoding: "utf8",
+        maxBuffer: 64 << 20,
+        env: {
+          PATH: process.env.PATH,
+          HOME: driverHome,
+          TMPDIR: driverHome,
+          XDG_CONFIG_HOME: driverHome,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          NODE_NO_WARNINGS: "1",
+        },
+      },
+    );
+  } finally {
+    sleeper.kill("SIGKILL");
+  }
   const childWallMs = performance.now() - started;
-  sleeper.kill("SIGKILL");
   if (child.status !== 0) {
     console.error(child.stderr);
     throw new Error(`driver exited ${child.status}`);

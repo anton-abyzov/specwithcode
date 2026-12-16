@@ -1,20 +1,26 @@
 import Foundation
 import SWCSync
 
-/// Keeps unsent composer text in UserDefaults, so a draft survives the system
-/// ending the app in the background. Only text: pictures and model choices stay
-/// in memory. Only the app's own router has one, so tests and sample data never
-/// write it.
+/// Keeps unsent composer text in a file, so a draft survives the system ending
+/// the app in the background. Only text: pictures and model choices stay in
+/// memory. The file is left out of backups and locked until the phone is first
+/// unlocked, as drafts can hold pasted code or secrets. Only the app's own router
+/// has one, so tests and sample data never write it.
 struct ComposerDraftStore {
-  static let key = "swc.composerDrafts"
   /// Chats kept, newest first; older drafts drop off.
   static let chatLimit = 50
   /// Characters kept per draft.
   static let characterLimit = 20_000
-  let defaults: UserDefaults
+  let url: URL
 
-  init(defaults: UserDefaults = .standard) {
-    self.defaults = defaults
+  init(url: URL = Self.defaultURL) {
+    self.url = url
+  }
+
+  static var defaultURL: URL {
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return base.appendingPathComponent("SWC", isDirectory: true).appendingPathComponent("composer-drafts.json")
   }
 
   private struct Entry: Codable {
@@ -22,17 +28,24 @@ struct ComposerDraftStore {
     var text: String
   }
 
-  func load() -> [ChatTarget: String] {
-    guard let data = defaults.data(forKey: Self.key),
-          let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [:] }
+  /// The saved drafts and their chats, newest first.
+  struct Saved {
     var drafts: [ChatTarget: String] = [:]
-    for entry in entries.prefix(Self.chatLimit) where !entry.text.isEmpty {
-      drafts[entry.target] = entry.text
-    }
-    return drafts
+    var recent: [ChatTarget] = []
   }
 
-  /// `recent` lists chats newest first; drafts not in it keep their old order after them.
+  func load() -> Saved {
+    guard let data = try? Data(contentsOf: url),
+          let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return Saved() }
+    var saved = Saved()
+    for entry in entries.prefix(Self.chatLimit) where !entry.text.isEmpty && saved.drafts[entry.target] == nil {
+      saved.drafts[entry.target] = entry.text
+      saved.recent.append(entry.target)
+    }
+    return saved
+  }
+
+  /// `recent` lists chats newest first; drafts not in it follow in a stable order.
   func save(_ drafts: [ChatTarget: String], recent: [ChatTarget] = []) {
     var seen = Set<ChatTarget>()
     var ordered: [Entry] = []
@@ -42,9 +55,22 @@ struct ComposerDraftStore {
       if ordered.count == Self.chatLimit { break }
     }
     guard !ordered.isEmpty, let data = try? JSONEncoder().encode(ordered) else {
-      defaults.removeObject(forKey: Self.key)
+      try? FileManager.default.removeItem(at: url)
       return
     }
-    defaults.set(data, forKey: Self.key)
+    do {
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      #if os(iOS)
+      try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      #else
+      try data.write(to: url, options: [.atomic])
+      #endif
+      var excluded = url
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try excluded.setResourceValues(values)
+    } catch {
+      // A draft that cannot be written stays in memory until the next save.
+    }
   }
 }

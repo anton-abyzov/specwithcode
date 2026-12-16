@@ -79,6 +79,34 @@ describe("timeline reading position across reloads", () => {
     expect(saved[0][0]).toBe("env:thread-20");
   });
 
+  it("keeps another window's positions when writing", async () => {
+    vi.useFakeTimers();
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const first = await freshModule();
+    const second = await freshModule();
+    // Both windows have read the store before either writes.
+    expect(first.readTimelinePosition("env:x")).toBeUndefined();
+    expect(second.readTimelinePosition("env:x")).toBeUndefined();
+    first.rememberTimelinePosition("env:thread-a", {
+      rowId: "a",
+      offsetWithinRow: 1,
+      atEnd: false,
+    });
+    first.flushTimelinePositions();
+    second.rememberTimelinePosition("env:thread-b", {
+      rowId: "b",
+      offsetWithinRow: 2,
+      atEnd: false,
+    });
+    second.flushTimelinePositions();
+    const saved = JSON.parse(storage.values.get("studio:timeline-positions:v1") ?? "[]");
+    expect(saved.map((entry: [string, unknown]) => entry[0])).toEqual([
+      "env:thread-a",
+      "env:thread-b",
+    ]);
+  });
+
   it("keeps working when storage throws", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("localStorage", {

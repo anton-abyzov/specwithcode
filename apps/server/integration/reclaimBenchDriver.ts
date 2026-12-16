@@ -122,13 +122,13 @@ const settings = {
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   // The ownership tables the cleanup reads, as its own unit tests create them.
-  yield* sql`CREATE TABLE projection_projects (workspace_root TEXT, deleted_at TEXT)`;
+  yield* sql`CREATE TABLE projection_projects (workspace_root TEXT, deleted_at TEXT, workspace_settings_json TEXT)`;
   yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT)`;
   yield* sql`CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT)`;
   yield* sql`CREATE TABLE orchestration_v2_projection_provider_sessions (payload_json TEXT, status TEXT, thread_id TEXT)`;
   yield* sql`CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, status TEXT)`;
   for (const project of manifest.projects)
-    yield* sql`INSERT INTO projection_projects VALUES (${project.workspaceRoot}, ${project.deletedAt})`;
+    yield* sql`INSERT INTO projection_projects VALUES (${project.workspaceRoot}, ${project.deletedAt}, NULL)`;
   for (const thread of manifest.threads)
     yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES (${thread.id}, ${JSON.stringify(
       {

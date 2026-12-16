@@ -205,16 +205,15 @@ function isStoredPosition(value: unknown): value is StoredTimelinePosition {
   );
 }
 
-function loadStoredPositions(): Map<string, StoredTimelinePosition> {
-  if (storedPositions) return storedPositions;
-  storedPositions = new Map();
+function readStoredPositions(): Map<string, StoredTimelinePosition> {
+  const positions = new Map<string, StoredTimelinePosition>();
   try {
     const raw = positionStorage()?.getItem(POSITION_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (Array.isArray(parsed))
       for (const item of parsed.slice(-POSITION_LIMIT))
         if (Array.isArray(item) && typeof item[0] === "string" && isStoredPosition(item[1]))
-          storedPositions.set(item[0], {
+          positions.set(item[0], {
             rowId: item[1].rowId,
             offsetWithinRow: item[1].offsetWithinRow,
             atEnd: item[1].atEnd,
@@ -222,14 +221,41 @@ function loadStoredPositions(): Map<string, StoredTimelinePosition> {
   } catch {
     // A corrupt or unreadable entry only costs the saved positions.
   }
+  return positions;
+}
+
+function loadStoredPositions(): Map<string, StoredTimelinePosition> {
+  storedPositions ??= readStoredPositions();
   return storedPositions;
 }
 
+function putPosition(
+  positions: Map<string, StoredTimelinePosition>,
+  threadKey: string,
+  position: StoredTimelinePosition,
+) {
+  positions.delete(threadKey);
+  positions.set(threadKey, position);
+  while (positions.size > POSITION_LIMIT) {
+    const oldest = positions.keys().next().value;
+    if (oldest === undefined) break;
+    positions.delete(oldest);
+  }
+}
+
+// Positions changed here since the last write. Each write starts from what is
+// stored now, so another window's positions are kept, not overwritten.
+const pendingPositions = new Map<string, StoredTimelinePosition>();
+
 function writeStoredPositions() {
   writeTimer = null;
-  if (!storedPositions) return;
+  if (pendingPositions.size === 0) return;
+  const merged = readStoredPositions();
+  for (const [threadKey, position] of pendingPositions) putPosition(merged, threadKey, position);
+  pendingPositions.clear();
+  storedPositions = merged;
   try {
-    positionStorage()?.setItem(POSITION_STORAGE_KEY, JSON.stringify([...storedPositions]));
+    positionStorage()?.setItem(POSITION_STORAGE_KEY, JSON.stringify([...merged]));
   } catch {
     // Quota or a disabled store: positions stay for this session only.
   }
@@ -263,15 +289,12 @@ export function rememberTimelinePosition(threadKey: string, position: Remembered
     Math.abs(previous.offsetWithinRow - position.offsetWithinRow) < 1
   )
     return;
-  stored.delete(threadKey);
-  stored.set(threadKey, {
+  const next = {
     rowId: position.rowId,
     offsetWithinRow: position.offsetWithinRow,
     atEnd: position.atEnd,
-  });
-  if (stored.size > POSITION_LIMIT) {
-    const oldest = stored.keys().next().value;
-    if (oldest !== undefined) stored.delete(oldest);
-  }
+  };
+  putPosition(stored, threadKey, next);
+  pendingPositions.set(threadKey, next);
   writeTimer ??= setTimeout(writeStoredPositions, POSITION_WRITE_DELAY_MS);
 }

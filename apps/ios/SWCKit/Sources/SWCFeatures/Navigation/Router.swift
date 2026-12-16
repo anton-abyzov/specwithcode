@@ -87,9 +87,9 @@ final class AppRouter {
 
   private func draftsChanged(_ old: [ChatTarget: String]) {
     guard draftStore != nil else { return }
-    for (target, text) in drafts where old[target] != text {
+    for target in Set(old.keys).union(drafts.keys) where old[target] != drafts[target] {
       recentDraftTargets.removeAll { $0 == target }
-      recentDraftTargets.insert(target, at: 0)
+      if let text = drafts[target], !text.isEmpty { recentDraftTargets.insert(target, at: 0) }
     }
     draftSave?.cancel()
     draftSave = Task { @MainActor [weak self] in
@@ -99,11 +99,30 @@ final class AppRouter {
     }
   }
 
-  /// Writes the drafts now, as the app leaves the foreground.
+  /// Restores saved drafts. The store is set after them, so restoring writes nothing.
+  func restoreDrafts(from store: ComposerDraftStore) {
+    let saved = store.load()
+    drafts = saved.drafts
+    recentDraftTargets = saved.recent
+    draftStore = store
+  }
+
+  /// Writes pending drafts now, as the app leaves the foreground. Drafts of
+  /// machines no longer paired are dropped from the file.
   func saveDrafts() {
+    guard let draftStore else { return }
+    let pending = draftSave != nil
     draftSave?.cancel()
     draftSave = nil
-    draftStore?.save(drafts, recent: recentDraftTargets)
+    var kept = drafts
+    // An empty list may only mean the machines are still loading: keep everything then.
+    if let model, !model.isLoading, !model.machines.isEmpty {
+      let paired = Set(model.machines.map(\.id))
+      kept = kept.filter { paired.contains($0.key.environmentId) }
+    }
+    guard pending || kept.count != savedDraftCount else { return }
+    draftStore.save(kept, recent: recentDraftTargets)
+    savedDraftCount = kept.count
   }
 
   init(lastOpenedStore: LastOpenedStore? = nil, coordinatorPicks: CoordinatorPickStore? = nil, model: AppModel? = nil) {
@@ -202,6 +221,7 @@ final class AppRouter {
   @ObservationIgnored var draftStore: ComposerDraftStore?
   @ObservationIgnored private var draftSave: Task<Void, Never>?
   @ObservationIgnored private var recentDraftTargets: [ChatTarget] = []
+  @ObservationIgnored private var savedDraftCount = -1
   /// Pictures waiting in each chat's composer. They survive leaving the chat, as text does.
   var attachmentDrafts: [ChatTarget: [OutgoingImage]] = [:]
   /// Model options chosen in each chat's composer, sent with its next message.
