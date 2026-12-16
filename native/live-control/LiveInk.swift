@@ -98,10 +98,10 @@ enum InkGeometry {
   /// The fade-out after 6 s; none with Reduce Motion.
   static func fadeDuration(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 0 : 0.4 }
 
-  /// A step groups marks drawn within half a second; a later one replaces them.
-  static func replaces(previous: TimeInterval?, now: TimeInterval) -> Bool {
-    guard let previous else { return true }
-    return now - previous > 0.5
+  /// Speech or streaming can separate two marks in the same step by
+  /// seconds. A new observation, not a delay, starts a new group.
+  static func replaces(previous: String?, observation: String) -> Bool {
+    previous != observation
   }
 }
 
@@ -144,6 +144,14 @@ final class InkView: NSView {
     }
     drawing.frame = bounds
     let duration = InkGeometry.duration(mark, reduceMotion: reduceMotion)
+    func reveal(_ layer: CALayer) {
+      guard duration > 0 else { return }
+      let appear = CABasicAnimation(keyPath: "opacity")
+      appear.fromValue = 0
+      appear.toValue = 1
+      appear.duration = min(0.12, duration)
+      layer.add(appear, forKey: "reveal")
+    }
     let path = CGMutablePath()
     let tint = NSColor.systemIndigo
     switch mark.kind {
@@ -197,6 +205,7 @@ final class InkView: NSView {
       core.strokeColor = NSColor.white.cgColor
       core.fillColor = tint.cgColor
       drawing.addSublayer(core)
+      reveal(core)
     }
     if let text = mark.label {
       let caption = NSAttributedString(string: text, attributes: [
@@ -221,6 +230,7 @@ final class InkView: NSView {
       label.string = caption
       pill.addSublayer(label)
       drawing.addSublayer(pill)
+      reveal(pill)
       occupied.append(box)
     }
     // A point can label a control inside a highlighted row. The rest
@@ -252,25 +262,24 @@ final class LiveInk {
     view.setAccessibilityElement(false)
     return panel
   }()
-  private var drawnAt: TimeInterval?
+  private var drawnFor: String?
   private var display: UInt32?
   private var fade: DispatchWorkItem?
   private var fades = InkFade()
 
-  func draw(_ ink: AgentInk, map: AgentDisplayMap, now: TimeInterval) -> Bool {
+  func draw(_ ink: AgentInk, map: AgentDisplayMap, observation: String) -> Bool {
     guard let mark = InkGeometry.mark(ink, map: map) else {
       clear()
       return true
     }
-    let frame = map.appKitDisplay(primaryHeight: AgentDisplays.primaryHeight)
-    guard NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else { return false }
-    if display != map.displayID || InkGeometry.replaces(previous: drawnAt, now: now) { view.reset() }
+    guard let screen = NSScreen.screens.first(where: { AgentDisplays.map(screen: $0) == map }) else { return false }
+    if display != map.displayID || InkGeometry.replaces(previous: drawnFor, observation: observation) {
+      view.reset()
+    }
     display = map.displayID
-    drawnAt = now
-    panel.setFrame(frame, display: false)
-    view.frame = CGRect(origin: .zero, size: frame.size)
-    view.append(mark, scale: panel.backingScaleFactor,
-                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    drawnFor = observation
+    panel.setFrame(screen.frame, display: false)
+    view.frame = CGRect(origin: .zero, size: screen.frame.size)
     fade?.cancel()
     fades.cancel()
     // A zero-length animation replaces a fade still in flight, so it cannot finish at 0 later.
@@ -280,6 +289,9 @@ final class LiveInk {
     }
     panel.alphaValue = 1
     panel.orderFrontRegardless()
+    // The panel may still report the scale of its previous display.
+    view.append(mark, scale: screen.backingScaleFactor,
+                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     let work = DispatchWorkItem { [weak self] in
       guard let self else { return }
       let token = self.fades.begin()
@@ -308,7 +320,7 @@ final class LiveInk {
     fade?.cancel()
     fade = nil
     fades.cancel()
-    drawnAt = nil
+    drawnFor = nil
     view.reset()
     panel.orderOut(nil)
   }

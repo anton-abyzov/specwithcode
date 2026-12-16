@@ -1073,8 +1073,9 @@ struct AgentTests {
         expect(canvas.contains(next) && !next.intersects(first), "a second mark uses open space")
       }
     }
-    expect(InkGeometry.replaces(previous: nil, now: 1) && !InkGeometry.replaces(previous: 1, now: 1.4)
-      && InkGeometry.replaces(previous: 1, now: 1.6), "the next step replaces the last")
+    expect(InkGeometry.replaces(previous: nil, observation: "a"), "first mark after expiry")
+    expect(!InkGeometry.replaces(previous: "a", observation: "a"), "speech between marks cannot split one step")
+    expect(InkGeometry.replaces(previous: "a", observation: "b"), "a new step replaces the previous mark immediately")
     // Second review L-01: Reduce Motion skips the fade, and a new mark outlives an older fade.
     expect(InkGeometry.fadeDuration(reduceMotion: true) == 0 && InkGeometry.fadeDuration(reduceMotion: false) == 0.4,
            "Reduce Motion removes the fade")
