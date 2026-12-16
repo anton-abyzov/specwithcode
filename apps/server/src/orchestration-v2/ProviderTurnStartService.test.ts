@@ -1870,8 +1870,8 @@ effectIt.effect(
     }),
 );
 
-effectIt.effect.each(["delegated", "local", "remote"] as const)(
-  "keeps a %s worker completion in the worker thread",
+effectIt.effect.each(["delegated", "local", "remote", "peer"] as const)(
+  "distinguishes %s notifications from ordinary coordinator messages",
   (source) =>
     Effect.gen(function* () {
       const harness = makeLocalCommandHarness({
@@ -1897,7 +1897,7 @@ effectIt.effect.each(["delegated", "local", "remote"] as const)(
                 notification: {
                   source: { kind: "background_task" as const },
                   summary: "finished",
-                  outcome: "completed" as const,
+                  outcome: source === "peer" ? ("updated" as const) : ("completed" as const),
                   replySources: [
                     {
                       kind: "thread" as const,
@@ -1911,7 +1911,9 @@ effectIt.effect.each(["delegated", "local", "remote"] as const)(
         })),
       }));
       yield* harness.start;
-      expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toContain("End silently");
+      expect(harness.startRootRun.mock.calls[0]?.[0].message.text.includes("End silently")).toBe(
+        source !== "peer",
+      );
     }),
 );
 

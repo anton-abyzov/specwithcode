@@ -1547,6 +1547,8 @@ export const layer: Layer.Layer<
           message.notification?.source.kind === "delegated_task" ||
           message.notification?.source.kind === "subagent" ||
           (message.notification?.source.kind === "background_task" &&
+            message.peerMessage === undefined &&
+            message.notification.outcome !== "updated" &&
             message.notification.replySources?.some((source) => source.kind === "thread") === true),
         words,
         followUp: words !== null && workerFollowUpText(message) !== null,

@@ -1,8 +1,9 @@
 import { OrchestratorMcpFailure, type ThreadId, type ProjectId } from "@specweave-studio/contracts";
+import { RemoteWorkers } from "../fleet/RemoteWorkers.ts";
 import * as Semaphore from "effect/Semaphore";
 import * as Effect from "effect/Effect";
 import type { ThreadManagementServiceShape } from "../orchestration-v2/ThreadManagementService.ts";
-import { topicOwner, topicRefusal } from "../project/coordinatorRouting.ts";
+import { topicKey, topicOwner, topicRefusal } from "../project/coordinatorRouting.ts";
 
 // One lock per thread, dropped when no call holds or waits on it.
 export const makeThreadLock = () => {
@@ -26,7 +27,7 @@ export const makeThreadLock = () => {
 
 const withTopicStartLock = makeThreadLock();
 
-// All three local coordinator launch tools check the current projection inside
+// All coordinator launch tools check the current projection inside
 // the same critical section. Replays must reach the original command receipt.
 export function guardTopicLaunch<A, E, R>(
   input: {
@@ -63,6 +64,22 @@ export function guardTopicLaunch<A, E, R>(
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: topicRefusal(owner),
+          });
+        const remote = yield* RemoteWorkers;
+        const workers = yield* remote.workersForProject(parent.projectId);
+        const match = workers.find(
+          (worker) =>
+            worker.callerThreadId === parent.id &&
+            worker.state !== "disposed" &&
+            topicKey(worker.title) === topicKey(title),
+        );
+        if (match)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              match.state === "stopped" || !match.threadRef
+                ? "A remote topic with that title is stopped or has no confirmed destination. Respect Stop. Check its status before starting any replacement."
+                : `A remote worker already owns that title. Check ${match.threadRef} with studio_thread_read and respect Stop. Use studio_thread_send for the same work, or a distinct title for different work.`,
           });
       }
       return yield* launch;

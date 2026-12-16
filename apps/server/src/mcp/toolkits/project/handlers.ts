@@ -788,20 +788,34 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               message:
                 "provider and tier pick a model on this machine. For another machine, pass modelSelection with that machine's instance id and model from orchestrator_capabilities.",
             });
-          const launched = yield* launchRemote({
-            context,
-            machine,
-            params: input,
-            project: assistantWorker ? undefined : targetProject,
-            assistantWorker,
-            commandId,
-            runtimeMode,
-            interactionMode,
-          }).pipe(
-            Effect.map((result) => ({ ok: true as const, result })),
-            Effect.catchIf(
-              (error) => !explicit && placementSkippable(error),
-              (error) => Effect.succeed({ ok: false as const, error }),
+          const launched = yield* guardTopicLaunch(
+            {
+              threads: context.threads,
+              parent: caller,
+              title: input.title,
+              coordinator:
+                caller !== undefined &&
+                targetProject?.id === caller.projectId &&
+                targetProject.workspaceSettings?.coordinatorThreadId === caller.id &&
+                input.taskClass !== "review" &&
+                input.scratch !== true,
+              threadId: ThreadId.make(commandId),
+            },
+            launchRemote({
+              context,
+              machine,
+              params: input,
+              project: assistantWorker ? undefined : targetProject,
+              assistantWorker,
+              commandId,
+              runtimeMode,
+              interactionMode,
+            }).pipe(
+              Effect.map((result) => ({ ok: true as const, result })),
+              Effect.catchIf(
+                (error) => !explicit && placementSkippable(error),
+                (error) => Effect.succeed({ ok: false as const, error }),
+              ),
             ),
           );
           if (launched.ok)

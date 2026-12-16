@@ -4805,16 +4805,6 @@ const make = Effect.gen(function* () {
                 title: request.title,
                 index,
               });
-              // The thread shares the parent's checkout, where the increment resolved.
-              if (increment.increment !== undefined) {
-                const seeded = increment.increment;
-                yield* Effect.promise(() => writeLaunchBinding(threadId, seeded));
-              }
-              // The new thread is top-level, so its own record must carry the
-              // grant's origin before it can run: otherwise it, and everything
-              // it starts, would be this machine's own work and revoking the
-              // grant would never interrupt it.
-              yield* recordLaunchOrigin(work, threadId);
               // Only another machine's work stamps it: the parent is this machine's thread.
               const origin = launchOriginOf({ scope, caller: parent.thread }, work);
               yield* guardTopicLaunch(
@@ -4827,37 +4817,49 @@ const make = Effect.gen(function* () {
                     isProjectCoordinatorThreadId(parent.thread.id, project),
                   threadId,
                 },
-                threadManagement
-                  .dispatch({
-                    type: "thread.create",
-                    createdBy: "agent",
-                    creationSource: "mcp",
-                    commandId: stableCommandId({
-                      scope,
-                      requestKey: key,
-                      operation: "create-thread",
-                      index,
-                    }),
-                    threadId,
-                    projectId: parent.thread.projectId,
-                    title,
-                    modelSelection: target.modelSelection,
-                    ...(routing === null ? {} : { routing }),
-                    ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
-                    ...(origin === undefined ? {} : { origin }),
-                    runtimeMode,
-                    interactionMode,
-                    branch: parent.thread.branch,
-                    worktreePath: parent.thread.worktreePath,
-                  })
-                  .pipe(
-                    Effect.mapError((error) =>
-                      failure(
-                        "orchestration_error",
-                        `Unable to create thread ${index + 1}: ${errorMessage(error)}`,
+                Effect.gen(function* () {
+                  // The thread shares the parent's checkout, where the increment resolved.
+                  if (increment.increment !== undefined) {
+                    const seeded = increment.increment;
+                    yield* Effect.promise(() => writeLaunchBinding(threadId, seeded));
+                  }
+                  // The new thread is top-level, so its own record must carry the
+                  // grant's origin before it can run: otherwise it, and everything
+                  // it starts, would be this machine's own work and revoking the
+                  // grant would never interrupt it.
+                  yield* recordLaunchOrigin(work, threadId);
+                  return yield* threadManagement
+                    .dispatch({
+                      type: "thread.create",
+                      createdBy: "agent",
+                      creationSource: "mcp",
+                      commandId: stableCommandId({
+                        scope,
+                        requestKey: key,
+                        operation: "create-thread",
+                        index,
+                      }),
+                      threadId,
+                      projectId: parent.thread.projectId,
+                      title,
+                      modelSelection: target.modelSelection,
+                      ...(routing === null ? {} : { routing }),
+                      ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
+                      ...(origin === undefined ? {} : { origin }),
+                      runtimeMode,
+                      interactionMode,
+                      branch: parent.thread.branch,
+                      worktreePath: parent.thread.worktreePath,
+                    })
+                    .pipe(
+                      Effect.mapError((error) =>
+                        failure(
+                          "orchestration_error",
+                          `Unable to create thread ${index + 1}: ${errorMessage(error)}`,
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                }),
               );
               if (request.prompt !== undefined) {
                 yield* threadManagement

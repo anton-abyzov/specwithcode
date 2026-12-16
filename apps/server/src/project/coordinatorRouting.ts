@@ -22,7 +22,7 @@ type Topic = Pick<
   | "heldQueuedCount"
 > & { readonly lineage: { readonly parentThreadId: string | null } };
 
-const key = (text: string) =>
+export const topicKey = (text: string) =>
   lastingThreadTitle(text).normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
 
 export function topicOwner(
@@ -30,7 +30,7 @@ export function topicOwner(
   title: string,
   threads: readonly Topic[],
 ) {
-  const wanted = key(title);
+  const wanted = topicKey(title);
   if (!wanted) return;
   return threads.find(
     (t) =>
@@ -46,7 +46,7 @@ export function topicOwner(
       !t.reviewOf &&
       t.deletedAt === null &&
       t.archivedAt === null &&
-      key(t.title) === wanted,
+      topicKey(t.title) === wanted,
   );
 }
 
