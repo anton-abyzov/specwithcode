@@ -1272,6 +1272,7 @@ export type DesktopLiveAgentResult =
  * already checked there with the shared parsers.
  */
 export interface DesktopLiveAgentBridge {
+  readonly visionModels?: (version: number) => Promise<DesktopLiveAgentResult>;
   readonly getConfig: () => Promise<DesktopLiveAgentResult>;
   readonly saveConfig: (
     patch: Readonly<Record<string, unknown>>,

@@ -11,6 +11,7 @@ import {
   LIVE_AGENT_DECIDE_TIMEOUT_MS,
   LIVE_AGENT_MAX_STREAM_LINE,
   LIVE_AGENT_ROUTES,
+  parseVisionModels,
   parseConfig,
   parseConfigPatch,
   parseGrant,
@@ -166,6 +167,16 @@ export class LiveAgentServer {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  visionModels(version: unknown): Promise<Result<readonly string[]>> {
+    if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)
+      return Promise.resolve({ ok: false, error: "bad_request" });
+    return this.#json(
+      LIVE_AGENT_ROUTES.visionModels,
+      { method: "POST", body: version },
+      parseVisionModels,
+    );
   }
 
   getConfig(signal?: AbortSignal): Promise<Result<LiveAgentConfig>> {

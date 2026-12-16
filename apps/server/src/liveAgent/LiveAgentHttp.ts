@@ -142,6 +142,22 @@ export const routeLayer = HttpRouter.use((router) =>
     yield* router.add("GET", LIVE_AGENT_ROUTES.config, route(Effect.map(store.read, json)));
 
     yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.visionModels,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(32);
+          if ("error" in read) return refuse(read.error);
+          const version = read.value;
+          if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)
+            return refuse("bad_request");
+          const result = yield* models.visionModels(version);
+          return typeof result === "string" ? refuse(result) : json(result);
+        }),
+      ),
+    );
+
+    yield* router.add(
       "PUT",
       LIVE_AGENT_ROUTES.config,
       route(

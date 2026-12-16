@@ -245,6 +245,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         liveAgent: {
           getConfig: () => liveAgentCall(IpcChannels.LIVE_AGENT_GET_CONFIG_CHANNEL),
           saveConfig: (patch) => liveAgentCall(IpcChannels.LIVE_AGENT_SAVE_CONFIG_CHANNEL, patch),
+          visionModels: (version) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_VISION_MODELS_CHANNEL, version),
           status: () => liveAgentCall(IpcChannels.LIVE_AGENT_STATUS_CHANNEL),
           permissions: () => liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSIONS_CHANNEL),
           permissionAction: (name, action) =>

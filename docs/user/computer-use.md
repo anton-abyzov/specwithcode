@@ -180,6 +180,10 @@ within a minute. If you hear the prompt but the meter stays still, check
    or a different rate. For compatible servers, enter a vision model ID.
 4. Add the API key. It stays in this Mac's secret store. Settings shows
    **Saved** and never shows the key again. **Replace** sets a new one.
+   For OpenAI, **Check availability** filters the presets to models listed
+   for that key and allowed by team rules. This sends no screen or prompt,
+   makes no model call and leaves your selection alone. **Show all presets**
+   restores the full list. A listed model may still have usage limits.
 5. For a custom model, enter the input and output prices per million tokens
    from your provider's price page. A paid model without both prices is
    refused, so the spend cap can hold. A server on the internet needs both

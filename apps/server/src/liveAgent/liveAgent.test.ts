@@ -308,6 +308,50 @@ function lineReader(res: Response) {
 
 // Routes ------------------------------------------------------------------------------------
 
+it.effect(
+  "lists only priced vision presets with the current owner's OpenAI key and no frame",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json, call, main } = yield* h.client;
+      const path = LIVE_AGENT_ROUTES.visionModels;
+      const list = (version: number) => json("POST", path, version);
+      expect((yield* list(0)).status).toBe(409);
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const page = yield* Effect.promise(() =>
+        call("POST", path, 1, { ...main, origin: "https://example.org" }),
+      );
+      expect(page.status).toBe(403);
+      expect((yield* list(0)).status).toBe(409);
+      expect(h.provider.calls).toHaveLength(0);
+      h.provider.onCall((req) => {
+        req.push(JSON.stringify({ data: [{ id: "gpt-5.4" }, { id: CANARY }, { id: "gpt-5.4" }] }));
+        req.close();
+      });
+      expect((yield* list(1)).body).toEqual(["gpt-5.4"]);
+      expect(h.provider.calls).toHaveLength(1);
+      expect(h.provider.calls[0]).toMatchObject({
+        url: "https://api.openai.com/v1/models",
+        auth: "Bearer " + READY.apiKey,
+        body: "undefined",
+      });
+      h.provider.onCall((req) => {
+        req.push("not json");
+        req.close();
+      });
+      expect((yield* list(1)).body).toEqual({ error: "internal" });
+      const changed = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        provider: "openai-compatible",
+        baseUrl: "https://example.org/v1",
+        apiKey: READY.apiKey,
+      });
+      expect(changed.status).toBe(200);
+      expect((yield* list(2)).status).toBe(409);
+      expect(h.provider.calls).toHaveLength(2);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
 it.effect("refuses pages, other sessions and missing proof before reading any body", () => {
   const h = harness();
   return Effect.gen(function* () {

@@ -1212,6 +1212,8 @@ export const LIVE_AGENT_ROUTE_PREFIX = "/api/desktop/live-agent";
 export const LIVE_AGENT_ROUTES = {
   /** GET: the redacted config. PUT: a `LiveAgentConfigPatch`; answers the new redacted config. */
   config: `${LIVE_AGENT_ROUTE_PREFIX}/config`,
+  /** POST the saved version on an explicit click. No inference or grants. */
+  visionModels: `${LIVE_AGENT_ROUTE_PREFIX}/vision-models`,
   /** POST `{action: "start", mode}` answers a grant; POST `{action: "end", session}`. */
   session: `${LIVE_AGENT_ROUTE_PREFIX}/session`,
   /** POST a turn request; answers NDJSON stream chunks. */
@@ -1259,6 +1261,42 @@ export function parseRouteError(value: unknown): { readonly error: LiveAgentRout
 }
 
 // Config -------------------------------------------------------------------------------------
+
+// Published standard input/output USD per million tokens, December 16, 2026.
+// https://developers.openai.com/api/docs/models/ — availability depends on the API account.
+// Keep the pair in one patch. Changing a model separately clears its prices and consent.
+export const LIVE_AGENT_VISION_MODELS = [
+  {
+    value: "gpt-5.4-mini",
+    label: "GPT-5.4 mini",
+    hint: "Fast everyday guidance",
+    prices: { inputPerM: 0.75, outputPerM: 4.5 },
+  },
+  {
+    value: "gpt-5.4",
+    label: "GPT-5.4",
+    hint: "Detailed screen tasks",
+    prices: { inputPerM: 2.5, outputPerM: 15 },
+  },
+  {
+    value: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
+    hint: "Complex visual tasks",
+    prices: { inputPerM: 8, outputPerM: 40 },
+  },
+] as const;
+
+/** Account discovery can only return identifiers with known image support and a price. */
+export function parseVisionModels(input: unknown): readonly string[] | null {
+  if (
+    !Array.isArray(input) ||
+    input.length > LIVE_AGENT_VISION_MODELS.length ||
+    new Set(input).size !== input.length ||
+    !input.every((id) => LIVE_AGENT_VISION_MODELS.some((model) => model.value === id))
+  )
+    return null;
+  return input;
+}
 
 export interface LiveAgentPrices {
   /** USD per million input tokens. */
@@ -2083,6 +2121,7 @@ export interface LiveAgentStartResult {
 
 /** What the desktop preload exposes to the settings UI. Only the desktop app on this Mac has it. */
 export interface LiveAgentBridge {
+  visionModels?(version: number): Promise<LiveAgentBridgeResult<readonly string[]>>;
   getConfig(): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
   saveConfig(patch: LiveAgentConfigPatch): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
   status(): Promise<LiveAgentBridgeResult<LiveAgentStatus>>;

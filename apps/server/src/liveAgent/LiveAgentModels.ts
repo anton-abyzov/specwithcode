@@ -19,6 +19,7 @@ import {
   consentCovers,
   encodeStreamChunk,
   LIVE_AGENT_MAX_TURN_TEXT,
+  LIVE_AGENT_VISION_MODELS,
   narrowerMode,
   type LiveAgentConfig,
   type LiveAgentDecider,
@@ -70,7 +71,7 @@ import {
   type Resolve,
 } from "./adapters/endpointAddress.ts";
 import { openaiCompatible } from "./adapters/openaiCompatible.ts";
-import { openaiResponses } from "./adapters/openaiResponses.ts";
+import { openaiModelIds, openaiResponses } from "./adapters/openaiResponses.ts";
 import type { PlannerAdapter, PlannerEvent } from "./adapters/stream.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
@@ -344,6 +345,9 @@ export class LiveAgentModels extends Context.Service<
   LiveAgentModels,
   {
     readonly status: Effect.Effect<LiveAgentStatus>;
+    readonly visionModels: (
+      version: number,
+    ) => Effect.Effect<readonly string[] | LiveAgentRouteError>;
     /** `previous`: the grant this one replaces in the same panel session; its spend carries. */
     readonly start: (mode: LiveAgentMode, previous?: string) => Effect.Effect<StartResult>;
     readonly end: (session: string) => Effect.Effect<boolean>;
@@ -428,6 +432,30 @@ const make = Effect.gen(function* () {
       if (rulesRefusal(yield* teamRules.current, selection)) return "rules_hold" as const;
       if (yield* updateHold.isHeld) return "busy" as const;
       return null;
+    });
+
+  const visionModels = (version: number) =>
+    Effect.gen(function* () {
+      const config = yield* store.read;
+      if (config.version !== version || !config.enabled || config.provider !== "openai")
+        return "not_configured" as const;
+      const allowed = Effect.map(teamRules.current, (rules) =>
+        LIVE_AGENT_VISION_MODELS.filter(
+          ({ value }) => !rulesRefusal(rules, { ...config, model: value }),
+        ),
+      );
+      if (!(yield* allowed).length) return "rules_hold" as const;
+      if (yield* updateHold.isHeld) return "busy" as const;
+      const key = yield* store.apiKey(config);
+      if (key === null) return "not_configured" as const;
+      const ids = yield* Effect.tryPromise((signal) => openaiModelIds(key, send, signal)).pipe(
+        Effect.timeout("6 seconds"),
+        Effect.orElseSucceed(() => null),
+      );
+      if (!ids) return "internal" as const;
+      if ((yield* store.read).version !== version || (yield* updateHold.isHeld))
+        return "busy" as const;
+      return (yield* allowed).map((entry) => entry.value).filter((id) => ids.has(id));
     });
 
   const sessionId = Effect.map(
@@ -773,6 +801,7 @@ const make = Effect.gen(function* () {
     start,
     end,
     revokeAll,
+    visionModels,
     check,
     turn,
     planner,

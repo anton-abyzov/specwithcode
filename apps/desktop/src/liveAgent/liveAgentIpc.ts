@@ -33,6 +33,7 @@ import {
   LIVE_AGENT_SAVE_CONFIG_CHANNEL,
   LIVE_AGENT_START_CHANNEL,
   LIVE_AGENT_STATUS_CHANNEL,
+  LIVE_AGENT_VISION_MODELS_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
@@ -176,6 +177,7 @@ export const make = Effect.gen(function* () {
       );
     yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
+    yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());
     yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, (input) => {

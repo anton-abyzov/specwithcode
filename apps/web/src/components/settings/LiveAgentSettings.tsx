@@ -3,6 +3,7 @@ import {
   LIVE_AGENT_SETTINGS_LABEL,
 } from "@specweave-studio/shared/liveAgent/names";
 import {
+  LIVE_AGENT_VISION_MODELS as VISION_MODELS,
   LIVE_AGENT_CAP_USD,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PERMISSION_NAMES,
@@ -61,30 +62,6 @@ const PROVIDERS: ReadonlyArray<{
     disabled: true,
   },
 ];
-
-// Published standard input/output USD per million tokens, December 16, 2026.
-// https://developers.openai.com/api/docs/models/ — availability depends on the API account.
-// Keep the pair in one patch. Changing a model separately clears its prices and consent.
-const VISION_MODELS = [
-  {
-    value: "gpt-5.4-mini",
-    label: "GPT-5.4 mini",
-    hint: "Fast everyday guidance",
-    prices: { inputPerM: 0.75, outputPerM: 4.5 },
-  },
-  {
-    value: "gpt-5.4",
-    label: "GPT-5.4",
-    hint: "Detailed screen tasks",
-    prices: { inputPerM: 2.5, outputPerM: 15 },
-  },
-  {
-    value: "gpt-6.3-astra",
-    label: "GPT-6.3 Astra",
-    hint: "Complex visual tasks",
-    prices: { inputPerM: 8, outputPerM: 40 },
-  },
-] as const;
 
 const DECIDERS: ReadonlyArray<{
   readonly value: LiveAgentDecider;
@@ -236,6 +213,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const [busy, setBusy] = useState(false);
   const [practice, setPractice] = useState<"idle" | "access" | "opened">("idle");
   const [customModel, setCustomModel] = useState(false);
+  const [listed, setListed] = useState<readonly string[] | null>(null);
+  const [discovery, setDiscovery] = useState<"idle" | "checking" | "failed">("idle");
   const practiceOpen = useRef(false);
   const refreshAfterPractice = useRef(false);
   const checkingVoice = practice === "opened";
@@ -311,6 +290,10 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       }
       setBusy(true);
       setNotice(null);
+      if (patch.apiKey !== undefined || patch.provider !== undefined || patch.enabled === false) {
+        setListed(null);
+        setDiscovery("idle");
+      }
       try {
         const result = await bridge.saveConfig(patch);
         if (!alive.current) return false;
@@ -460,6 +443,26 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         )
       : undefined;
   const manual = config.provider !== "openai" || customModel || (!preset && config.model !== "");
+  const checkModels = async () => {
+    if (!bridge.visionModels || !config.hasKey || busy) return;
+    setBusy(true);
+    setDiscovery("checking");
+    setListed(null);
+    try {
+      const result = await bridge.visionModels(config.version);
+      if (!alive.current) return;
+      if (result.ok) {
+        setListed(result.value);
+        setDiscovery("idle");
+      } else {
+        setDiscovery("failed");
+      }
+    } catch {
+      if (alive.current) setDiscovery("failed");
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
   const recipients = status?.recipients ?? [];
   const consented = recipients.length > 0 && consentCovers(config, recipients);
   const blockingReason =
@@ -574,36 +577,80 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             )}
           >
             <div className="grid gap-2 pb-3" role="group" aria-label={tx("Vision model")}>
-              {VISION_MODELS.map((model) => {
-                const selected = !manual && model === preset;
-                return (
+              {config.enabled && bridge.visionModels ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <Button
-                    key={model.value}
                     variant="outline"
+                    size="sm"
                     disabled={busy}
-                    aria-pressed={selected}
-                    onClick={async () => {
-                      if (selected) return;
-                      if (await save({ model: model.value, prices: model.prices }))
-                        setCustomModel(false);
-                    }}
-                    className="h-auto flex-wrap justify-between gap-y-1 whitespace-normal py-2 text-left aria-pressed:border-primary aria-pressed:bg-primary/8 sm:h-auto"
+                    onClick={config.hasKey ? checkModels : () => goToStep("key")}
                   >
-                    <span className="grid gap-0.5">
-                      <span>{model.label}</span>
-                      <span className="text-xs font-normal text-muted-foreground">
-                        {tx(model.hint)}
-                      </span>
-                    </span>
-                    <span className="text-xs font-normal tabular-nums">
-                      {tx("{input} in · {output} out", {
-                        input: usd.format(model.prices.inputPerM),
-                        output: usd.format(model.prices.outputPerM),
-                      })}
-                    </span>
+                    {!config.hasKey
+                      ? tx("Add key to check availability")
+                      : discovery === "checking"
+                        ? tx("Checking…")
+                        : tx("Check availability")}
                   </Button>
-                );
-              })}
+                  {listed ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setListed(null)}
+                    >
+                      {tx("Show all presets")}
+                    </Button>
+                  ) : null}
+                  <span role="status">
+                    {discovery === "failed"
+                      ? tx("Couldn’t check this key. Showing all presets.")
+                      : listed
+                        ? listed.length === 0
+                          ? tx("No matching presets for this key.")
+                          : tx("Showing presets listed for this key.")
+                        : tx("Checks the model list only. No screen or prompt is sent.")}
+                  </span>
+                </div>
+              ) : null}
+              {listed && preset && !listed.includes(preset.value) ? (
+                <p className="text-xs text-muted-foreground">
+                  {tx("Your saved model, {model}, wasn’t listed. Your selection hasn’t changed.", {
+                    model: preset.label,
+                  })}
+                </p>
+              ) : null}
+              {VISION_MODELS.filter((model) => !listed || listed.includes(model.value)).map(
+                (model) => {
+                  const selected = !manual && model === preset;
+                  return (
+                    <Button
+                      key={model.value}
+                      variant="outline"
+                      disabled={busy}
+                      aria-pressed={selected}
+                      onClick={async () => {
+                        if (selected) return;
+                        if (await save({ model: model.value, prices: model.prices }))
+                          setCustomModel(false);
+                      }}
+                      className="h-auto flex-wrap justify-between gap-y-1 whitespace-normal py-2 text-left aria-pressed:border-primary aria-pressed:bg-primary/8 sm:h-auto"
+                    >
+                      <span className="grid gap-0.5">
+                        <span>{model.label}</span>
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {tx(model.hint)}
+                        </span>
+                      </span>
+                      <span className="text-xs font-normal tabular-nums">
+                        {tx("{input} in · {output} out", {
+                          input: usd.format(model.prices.inputPerM),
+                          output: usd.format(model.prices.outputPerM),
+                        })}
+                      </span>
+                    </Button>
+                  );
+                },
+              )}
               {!manual ? (
                 <Button
                   variant="outline"

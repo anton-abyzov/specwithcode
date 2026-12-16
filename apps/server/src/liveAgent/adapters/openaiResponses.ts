@@ -4,6 +4,7 @@
  * Nothing is stored at OpenAI (`store: false`) and no tools are offered.
  */
 import * as Redacted from "effect/Redacted";
+import { readBoundedJson } from "../../studioFleet.ts";
 
 import {
   finiteCount,
@@ -108,6 +109,34 @@ export async function* responsesEvents(datas: AsyncIterable<string>): AsyncGener
   }
   // The connection closed without a terminal event: the text so far is not a whole answer.
   yield { type: "end", reason: "error", code: "provider_unavailable" };
+}
+
+/** Explicit metadata request only. Never send a frame, user text, or a compatible endpoint key. */
+export async function openaiModelIds(
+  key: Redacted.Redacted<string>,
+  send: typeof fetch,
+  signal: AbortSignal,
+) {
+  const response = await send("https://api.openai.com/v1/models", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${Redacted.value(key)}`, Accept: "application/json" },
+    redirect: "error",
+    credentials: "omit",
+    signal,
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const data = await readBoundedJson(response, 512 * 1024);
+  if (!data || typeof data !== "object" || !("data" in data) || !Array.isArray(data.data))
+    return null;
+  const ids = new Set<string>();
+  for (const item of data.data) {
+    if (typeof item?.id !== "string") return null;
+    ids.add(item.id);
+  }
+  return ids;
 }
 
 export function openaiResponses(key: Redacted.Redacted<string>, send: typeof fetch) {

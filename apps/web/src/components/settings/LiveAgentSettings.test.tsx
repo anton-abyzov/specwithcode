@@ -203,6 +203,28 @@ describe("LiveAgentSettings", () => {
     expect(bridge.start).not.toHaveBeenCalled();
   });
 
+  it("checks the account only on request and never silently changes the saved model", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      model: "gpt-5.4",
+      prices: { inputPerM: 2.5, outputPerM: 15 },
+    });
+    const visionModels = vi.fn(async () => ({ ok: true as const, value: ["gpt-5.4-mini"] }));
+    setBridge({ ...bridge, visionModels });
+    await render();
+    expect(visionModels).not.toHaveBeenCalled();
+    expect(text()).toContain("GPT-6.3 Astra");
+    await click("Check availability");
+    expect(visionModels).toHaveBeenCalledWith(configured.version);
+    expect(text()).toContain("GPT-5.4 mini");
+    expect(text()).not.toContain("GPT-6.3 Astra");
+    expect(text()).toContain("Your saved model, GPT-5.4");
+    await click("Show all presets");
+    expect(text()).toContain("GPT-6.3 Astra");
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("submits the chosen vision model and both rates together without consent or a key", async () => {
     const bridge = fakeBridge({ ...configured, model: "", prices: null });
     setBridge(bridge);
