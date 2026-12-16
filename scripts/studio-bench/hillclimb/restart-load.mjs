@@ -16,6 +16,7 @@
 //   restore_reload_ok                   the position survives a reload
 //   draft_kept                          an unsent draft survives a reload
 //   home_chats                          chats the home summary counts (integrity)
+// --navigation seeds coordinator histories and times sidebar switches plus warm home.
 // --writer-load holds write transactions on the sample's fixture database while the
 // browser runs, as running threads do.
 // Results: <out>/samples.jsonl (one row per sample and build) and <out>/summary.json
@@ -51,6 +52,7 @@ function parseArgs(argv) {
       options.builds.push({ name, entry: NodePath.resolve(rest.join("=")) });
     } else if (flag === "--scale") options.scale = value();
     else if (flag === "--samples") options.samples = Number(value());
+    else if (flag === "--navigation") options.navigation = true;
     else if (flag === "--out") options.out = NodePath.resolve(value());
     else if (flag === "--app-root") options.appRoot = NodePath.resolve(value());
     else if (flag === "--keep-state") options.keep = true;
@@ -286,6 +288,71 @@ async function measureDraft(page, timeoutMs, token) {
   return { draft_kept: kept };
 }
 
+// The warm deep link reloads the document. Measure real sidebar clicks separately.
+// A matching URL alone can leave the preceding conversation visible.
+async function measureNavigation(page, fixture, row, timeout) {
+  await page.reload({ waitUntil: "commit", timeout });
+  row.home_warm_tti_ms = await waitInteractive(page, await waitMark(page, "home", timeout));
+  const last = fixture.projects;
+  const small = (fixture.threads - 1) / last - 1;
+  for (const [name, title, turn, id] of [
+    ["coordinator_first", "load-bench-1", fixture.bigThreadTurns + 1],
+    ["coordinator_next", "load-bench-2", fixture.bigThreadTurns + 2],
+    ["coordinator_return", "load-bench-1", fixture.bigThreadTurns + 1],
+    ["thread_first", fixture.bigThreadTitle, fixture.bigThreadTurns, fixture.bigThreadId],
+    [
+      "thread_next",
+      `Bench thread ${last}.${small}`,
+      1,
+      `load-bench-thread-${last - 1}-${small - 1}`,
+    ],
+    ["thread_return", fixture.bigThreadTitle, fixture.bigThreadTurns, fixture.bigThreadId],
+  ]) {
+    const link = id
+      ? page.locator(".sws-side-row-label").filter({ hasText: title }).first()
+      : page.locator("a.sws-side-row").filter({ hasText: title }).first();
+    await page.evaluate(() => {
+      window.__hc.down = null;
+      document.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (event.isTrusted) window.__hc.down = event.timeStamp;
+        },
+        { capture: true, once: true },
+      );
+    });
+    await link.click({ timeout });
+    await page.waitForFunction(
+      ({ title, id, marker }) => {
+        if (!window.__hc.down) return false;
+        if (id) {
+          const timeline = document.querySelector(".messages-timeline-scroll");
+          return (
+            location.pathname.endsWith("/" + id) &&
+            timeline?.innerText.includes(marker) &&
+            timeline.querySelector(`[data-timeline-row-id*="${id}"]`) &&
+            document.querySelector('[data-testid="composer-editor"]')?.isContentEditable
+          );
+        }
+        return (
+          document.querySelector(".sws-topbar h1")?.innerText === title &&
+          document
+            .querySelector('.project-conversation[aria-busy="false"]')
+            ?.innerText.includes(marker) &&
+          document.querySelector("#project-prompt:enabled:not([readonly])")
+        );
+      },
+      { title, id, marker: `Finished load bench turn ${turn}.` },
+      { timeout: 15000 },
+    );
+    row[name + "_ms"] = await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return performance.now() - window.__hc.down;
+    });
+  }
+}
+
 async function sample({ browser, build, seedDir, scratch, fixture, index }) {
   const baseDir = NodePath.join(scratch, `${build.name}-${index}`);
   NodeFS.cpSync(seedDir, baseDir, { recursive: true });
@@ -324,6 +391,7 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
         const match = document.body.innerText.match(new RegExp(`(\\d+)${text}`));
         return match ? Number(match[1]) : null;
       }, homeText);
+      if (options.navigation) await measureNavigation(page, fixture, row, timeoutMs);
       // Warm deep link: the same window, its cache now filled.
       await page.addInitScript(
         (text) => window.__hc.watch("thread", text),
@@ -340,6 +408,7 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
     const thread = await newContext(browser, origin, session);
     try {
       const page = await thread.newPage();
+      page.on("pageerror", () => row.page_errors++);
       await page.addInitScript(
         (text) => window.__hc.watch("thread", text),
         fixture.lastAnswerMarker,
@@ -362,7 +431,19 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
   return row;
 }
 
+const options = parseArgs(process.argv.slice(2));
 const METRICS = [
+  ...(options.navigation
+    ? [
+        "home_warm_tti_ms",
+        "coordinator_first_ms",
+        "coordinator_next_ms",
+        "coordinator_return_ms",
+        "thread_first_ms",
+        "thread_next_ms",
+        "thread_return_ms",
+      ]
+    : []),
   "server_token_ms",
   "server_ready_ms",
   "home_fmc_ms",
@@ -416,13 +497,12 @@ function summarize(rows, builds) {
   return summary;
 }
 
-const options = parseArgs(process.argv.slice(2));
-
 async function main() {
   NodeFS.mkdirSync(options.out, { recursive: true });
   const scratch = NodeFS.mkdtempSync(NodePath.join(options.out, "state-"));
   const seedDir = NodePath.join(scratch, "seed");
   log(`seeding ${options.scale} into ${seedDir}`);
+  process.env.STUDIO_BENCH_NAVIGATION = options.navigation ? "1" : "0";
   const fixture = seed(options.appRoot, seedDir, options.scale);
   log(`seeded ${fixture.threads} threads, ${fixture.events} events in ${fixture.seedMs} ms`);
   const playwright = loadPlaywright(options.appRoot);
@@ -462,6 +542,7 @@ async function main() {
     if (!options.keep) NodeFS.rmSync(scratch, { recursive: true, force: true });
   }
   const summary = {
+    navigation: Boolean(options.navigation),
     scale: options.scale,
     fixture,
     samples: options.samples,
@@ -475,6 +556,19 @@ async function main() {
     JSON.stringify(summary, null, 2),
   );
   console.log(JSON.stringify(summary.result, null, 2));
+  if (
+    options.navigation &&
+    rows.some(
+      (row) =>
+        row.error ||
+        row.page_errors ||
+        row.home_chats !== fixture.threads ||
+        RATES.some((key) => !row[key]) ||
+        METRICS.some((key) => !Number.isFinite(row[key])),
+    )
+  ) {
+    process.exitCode = 1;
+  }
 }
 
 await main();

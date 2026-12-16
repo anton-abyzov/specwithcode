@@ -8,6 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  ThreadId,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   EventId,
 } from "@specweave-studio/contracts";
@@ -60,6 +61,7 @@ NodeFS.writeFileSync(
   }),
 );
 
+const navigation = process.env.STUDIO_BENCH_NAVIGATION === "1";
 const program = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const acceptedAt = DateTime.makeUnsafe("2026-06-01T00:00:00Z");
@@ -98,6 +100,9 @@ const program = Effect.gen(function* () {
           // The person's own projects: a scratch path alone would list them under Automated.
           workspaceSettings: {
             ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            coordinatorThreadId: navigation
+              ? ThreadId.make(`project-coordinator:${projectId}`)
+              : null,
             kind: "code",
             origin: "user",
           },
@@ -109,7 +114,7 @@ const program = Effect.gen(function* () {
   }
   let threads = 0;
   let events = 0;
-  for (const plan of loadBenchThreads(scale)) {
+  for (const plan of loadBenchThreads(scale, navigation)) {
     yield* sink.write({ events: [plan.created] });
     for (const turn of plan.turns) yield* sink.write({ events: turn });
     threads += 1;
