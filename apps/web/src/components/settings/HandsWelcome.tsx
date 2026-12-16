@@ -193,6 +193,7 @@ export function HandsSteps({
       setReport(result.value);
       return result.value;
     }
+    setReport(null);
     fail(result.error);
   }
   useLayoutEffect(() => {
@@ -246,7 +247,7 @@ export function HandsSteps({
     const cloud = action === "elevenLabsCheck";
     if (!bridge.permissionAction) return fail("unavailable");
     if (missingVoice.length > 0 || (cloud && !paid)) return;
-    if (!bridge.cancelVoiceCheck || !globalThis.crypto?.randomUUID) {
+    if (!bridge.cancelVoiceCheck || !globalThis.crypto?.getRandomValues) {
       setError(tx("Quit and reopen the app to try the new voice check."));
       return;
     }
@@ -400,6 +401,19 @@ export function HandsSteps({
       </div>
     );
   }
+  const checkAgain = (
+    <Button
+      disabled={busy}
+      variant="outline"
+      onClick={() =>
+        void run(async () => {
+          await refresh();
+        })
+      }
+    >
+      {busy ? tx("Checking…") : tx("Check again")}
+    </Button>
+  );
   const titles = {
     welcome: tx("Welcome to {name}", { name: LIVE_AGENT_NAME }),
     access: tx("Allow access on this Mac"),
@@ -425,9 +439,13 @@ export function HandsSteps({
         ? tx("The floating bar will appear when the sample is ready.")
         : practice
           ? tx("Ask “Can you hear me?” Click the square to finish.")
-          : tx(
-              "Ask “Can you hear me?” Your mic opens only when you click it. Practice can’t see your screen or control apps.",
-            ),
+          : !report
+            ? tx(
+                "Check microphone and speech recognition access to try voice. Your mic stays off during this check.",
+              )
+            : tx(
+                "Ask “Can you hear me?” Your mic opens only when you click it. Practice can’t see your screen or control apps.",
+              ),
     model: tx(
       "Persi uses this model to understand your screen. Checking availability sends no screen or prompt.",
     ),
@@ -552,8 +570,10 @@ export function HandsSteps({
         )}
         {page === "voice" && !practice && (
           <>
-            {missingVoice.length > 0 ? (
-              <div className="mt-2 grid w-full gap-2">{report && missingVoice.map(row)}</div>
+            {!report ? (
+              checkAgain
+            ) : missingVoice.length > 0 ? (
+              <div className="mt-2 grid w-full gap-2">{missingVoice.map(row)}</div>
             ) : (
               <>
                 <div className="mt-2 flex flex-wrap justify-center gap-2">
@@ -748,17 +768,7 @@ export function HandsSteps({
               {tx("Continue")}
             </Button>
           ) : (
-            <Button
-              disabled={busy}
-              variant="outline"
-              onClick={() =>
-                void run(async () => {
-                  await refresh();
-                })
-              }
-            >
-              {busy ? tx("Checking…") : tx("Check again")}
-            </Button>
+            checkAgain
           ))}
         {page === "shortcut" && (
           <Button disabled={busy} onClick={() => go("voice")}>

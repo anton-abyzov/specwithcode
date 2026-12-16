@@ -9,6 +9,7 @@ import type {
 
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { useTx } from "../../i18n";
+import { randomUUID } from "../../lib/utils";
 
 /**
  * An optional bridge method for the permission buttons. The frozen bridge only checks; when the
@@ -38,10 +39,10 @@ export function useVoicePractice(bridge: HandsBridge) {
     action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck",
     onReady: () => void,
   ) {
-    if (!bridge.permissionAction || !bridge.cancelVoiceCheck || !globalThis.crypto?.randomUUID)
+    if (!bridge.permissionAction || !bridge.cancelVoiceCheck || !globalThis.crypto?.getRandomValues)
       return { ok: false, error: "unavailable" } as const;
     if (current.current) return { ok: false, error: "busy" } as const;
-    const id = crypto.randomUUID();
+    const id = randomUUID();
     current.current = id;
     try {
       const result = await bridge.permissionAction("microphone", action, {

@@ -286,10 +286,13 @@ export class LiveAgentSessions {
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
     if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
     const current = this.#live;
-    if (ask?.action === "voiceCheck" && current?.probe && (current.reading || current.halted)) {
+    // Reopening setup reads permissions before it asks for another voice check.
+    // Wait for a dismissed helper, but never take over another window's active practice.
+    if (current?.probe && (current.halted || (ask?.action === "voiceCheck" && current.reading))) {
       const stops = this.#stops;
       await this.#exited(current);
       if (this.#stops !== stops) return { ok: false, error: "unavailable" };
+      if (this.#live === current) return { ok: false, error: "busy" };
     }
     const running = this.#live;
     if (running) {

@@ -4042,6 +4042,63 @@ describe("a session on this Mac", () => {
     await expect(check).resolves.toEqual({ ok: false, error: "unavailable" });
   });
 
+  function nextHelper(permissions: LiveAgentPermissions = granted) {
+    const next = helperWire(cancel.promise, undefined, permissions);
+    const stdin = Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() });
+    const second = Object.assign(new NodeEvents.EventEmitter(), {
+      pid: 12346,
+      kill: vi.fn(),
+      exitCode: null,
+      signalCode: null,
+      stdin,
+      stdio: [stdin, null, null, next.socket],
+    });
+    spawn.mockReturnValue(second);
+    return second;
+  }
+
+  it.each([false, true])(
+    "rechecks permissions on reopen after a dismissed voice helper exits (Stop intervenes: %s)",
+    async (stop) => {
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const owner = new AbortController();
+      const check = sessions.permissionAction("microphone", "voiceCheck", {
+        signal: owner.signal,
+        onReady: vi.fn(),
+      });
+      await flush();
+      const request = wire.received.find((r) => r.op === "permissions")!;
+      owner.abort();
+      const reopened = sessions.permissions();
+      const concurrent = sessions.permissions();
+      if (stop) sessions.stop();
+      const second = nextHelper({ ...granted, microphone: "missing" });
+      wire.socket.push(
+        encodeHelperMessage({ id: request.id, op: "permissions", permissions: granted })!,
+      );
+      cancel.resolve();
+      await flush();
+      expect(spawn).toHaveBeenCalledTimes(1);
+      child.emit("close", 0);
+      await flush();
+      second.emit("close", 0);
+      await expect(check).resolves.toMatchObject({ ok: false });
+      await expect(reopened).resolves.toMatchObject(
+        stop
+          ? { ok: false, error: "unavailable" }
+          : { ok: true, value: { permissions: { microphone: "missing" } } },
+      );
+      await expect(concurrent).resolves.toEqual(await reopened);
+      expect(spawn).toHaveBeenCalledTimes(stop ? 1 : 2);
+      expect(server.startSession).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns a voice policy hold without opening practice or using the local voice", async () => {
     const sessions = new LiveAgentSessions({
       host: mac,
@@ -4222,17 +4279,7 @@ describe("a session on this Mac", () => {
             );
       await flush();
       expect(wire.ops()).toContain("hello");
-      const next = helperWire(cancel.promise);
-      const stdin = Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() });
-      const second = Object.assign(new NodeEvents.EventEmitter(), {
-        pid: 12346,
-        kill: vi.fn(),
-        exitCode: null,
-        signalCode: null,
-        stdin,
-        stdio: [stdin, null, null, next.socket],
-      });
-      spawn.mockReturnValue(second);
+      const second = nextHelper();
       if (kind === "failedRequest") {
         // The helper died before replying. Start again before the pending
         // request's rejection handler runs.

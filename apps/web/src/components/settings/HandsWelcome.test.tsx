@@ -71,7 +71,7 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
       }),
     ),
     start: vi.fn(async () => ok({ state: "started" as const })),
-    permissions: vi.fn(async () => ok(report)),
+    permissions: vi.fn<HandsBridge["permissions"]>(async () => ok(report)),
     permissionAction: vi.fn<NonNullable<HandsBridge["permissionAction"]>>(async () => ok(report)),
     cancelVoiceCheck: vi.fn(async () => ok(null)),
     visionModels: vi.fn<NonNullable<HandsBridge["visionModels"]>>(async () => ok(["gpt-5.4"])),
@@ -89,6 +89,21 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
     });
   return { bridge, close, events, click, report };
 }
+
+it("retries a busy permission read in place without opening the mic or starting Hands", async () => {
+  const { bridge, click, close } = await mount();
+  bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });
+  await click("Just try voice");
+  expect(JSON.stringify(tree.toJSON())).toContain("is busy");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Try Mac voice");
+  await click("Check again");
+  expect(bridge.permissions).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(tree.toJSON())).toContain("Try Mac voice");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("is busy");
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+});
 
 it("rehearses the saved sample without a paid synthesis, desktop session or consent", async () => {
   const { bridge, events, click, report } = await mount();
