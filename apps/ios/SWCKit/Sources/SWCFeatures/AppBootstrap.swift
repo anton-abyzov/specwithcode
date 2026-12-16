@@ -37,7 +37,11 @@ public enum AppBootstrap {
     let router = router(for: model, lastOpenedStore: store, coordinatorPicks: store == nil ? nil : CoordinatorPickStore())
     router.appearanceOverride = options.appearance
     router.pendingLaunchRoute = options.route
-    if store != nil { router.approvalHides = ApprovalBlockHideStore() }
+    if store != nil {
+      router.approvalHides = ApprovalBlockHideStore()
+      // Drafts left when the system ended the app come back.
+      router.restoreDrafts(from: ComposerDraftStore())
+    }
     if options.fixture != nil { router.approvalLaunchState = options.approvalBlock }
     if options.route == nil { router.pendingRestore = store?.load() }
     return model
@@ -65,6 +69,12 @@ public enum AppBootstrap {
       return
     }
     router(for: model).handle(link)
+  }
+
+  /// The app is leaving the foreground, or may be force-quit from it: write what
+  /// must survive the system ending it.
+  public static func enteredBackground(model: AppModel) {
+    router(for: model).saveDrafts()
   }
 
   /// Clears notifications of threads that no longer need the person and sets

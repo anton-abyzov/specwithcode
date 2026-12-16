@@ -38,7 +38,12 @@ struct SpecWithCodeApp: App {
         }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .background { wasInBackground = true }
+      // Inactive comes first, also before a force-quit from the foreground.
+      if phase == .inactive { AppBootstrap.enteredBackground(model: model) }
+      if phase == .background {
+        wasInBackground = true
+        AppBootstrap.enteredBackground(model: model)
+      }
       if phase == .active, wasInBackground {
         wasInBackground = false
         backSince = Date()

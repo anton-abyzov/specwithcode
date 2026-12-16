@@ -8,6 +8,14 @@ import * as Path from "effect/Path";
 import { MachineHandoffError } from "@specweave-studio/contracts";
 import * as ServerConfig from "../config.ts";
 
+/**
+ * Where received handoffs check worktrees out: `<state>/machine-handoffs/git/<operation>/`.
+ * The orphan worktree sweep looks here too, so a checkout whose project was deleted goes
+ * under the same terms as any orphan: clean, nothing unpushed, idle, unowned, rules allow.
+ */
+export const machineHandoffWorktreeParent = (path: Path.Path, stateDir: string) =>
+  path.join(stateDir, "machine-handoffs", "git");
+
 /** Private durable state, separate from conversation rows and Git publication. */
 export class MachineHandoffStore extends Context.Service<
   MachineHandoffStore,
@@ -73,7 +81,7 @@ const make = Effect.gen(function* () {
     read,
     prepareWorktreeParent: Effect.gen(function* () {
       yield* prepareRoot;
-      const parent = path.join(root, "git");
+      const parent = machineHandoffWorktreeParent(path, stateDir);
       yield* fs.makeDirectory(parent, { mode: 0o700, recursive: true });
       if ((yield* fs.realPath(parent)) !== parent)
         return yield* new MachineHandoffError({ code: "storage_failed" });
