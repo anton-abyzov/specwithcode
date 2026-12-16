@@ -479,11 +479,13 @@ export function HandsSteps({
         )}
         {page === "welcome" && conflict !== undefined && (
           <div className="mt-2 w-full rounded-xl bg-muted p-3 text-sm">
-            <p role="alert">
-              {tx("{shortcut} is taken. Choose another shortcut to enable Hands.", {
-                shortcut: macShortcut(conflict),
-              })}
-            </p>
+            {!error && (
+              <p role="alert">
+                {tx("{shortcut} is taken. Choose another shortcut to enable Hands.", {
+                  shortcut: macShortcut(conflict),
+                })}
+              </p>
+            )}
             <div className="mt-2 flex flex-wrap justify-center gap-2">
               {["Control+Alt+H", "Control+Alt+K", "Control+Alt+J"]
                 .filter(

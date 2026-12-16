@@ -257,6 +257,19 @@ it("offers a working replacement when another app owns the shortcut", async () =
   expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut is Control + Option + K");
 });
 
+it("shows the latest failure without losing shortcut alternatives", async () => {
+  const { bridge, click } = await mount();
+  bridge.saveConfig
+    .mockResolvedValueOnce({ ok: false, error: "shortcut_taken" })
+    .mockResolvedValueOnce({ ok: false, error: "busy" });
+  await click("Enable Hands");
+  await click("Control + Option + K");
+  expect(JSON.stringify(tree.toJSON())).toContain("is busy");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("is taken");
+  await click("Control + Option + K");
+  expect(bridge.permissions).toHaveBeenCalledOnce();
+});
+
 it("stops offering previously refused shortcuts when all alternatives are taken", async () => {
   const { bridge, click } = await mount();
   bridge.saveConfig.mockResolvedValue({ ok: false, error: "shortcut_taken" });
