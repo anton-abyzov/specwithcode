@@ -18,6 +18,7 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   consentCovers,
   encodeStreamChunk,
+  OPENAI_DECISIONS_MODEL,
   LIVE_AGENT_MAX_TURN_TEXT,
   LIVE_AGENT_VISION_MODELS,
   narrowerMode,
@@ -83,7 +84,7 @@ export const LIVE_AGENT_TURN_OUTPUT_TOKENS = 600;
 /** A turn stream not read within this long is released: its slot and reservation come back. */
 export const TURN_START_MS = 15_000;
 /** The OpenAI Decisions model, as the reviewed live selection uses it. */
-export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
+export { OPENAI_DECISIONS_MODEL };
 /**
  * https://developers.openai.com/api/docs/guides/decisions
  * Reserve at the standard Luna cache-write rate ($0.125 per million tokens), above

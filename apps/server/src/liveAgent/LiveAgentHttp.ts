@@ -155,9 +155,7 @@ export const routeLayer = HttpRouter.use((router) =>
           if (read.value !== "hear-me") return refuse("bad_request");
           if (!(yield* voiceReplyAllowed)) return refuse("rules_hold");
           if (yield* updateHold.isHeld) return refuse("busy");
-          const answer = yield* synthesizeVoiceReply(
-            "Yes, I can hear you. Click the square to finish.",
-          ).pipe(Effect.option);
+          const answer = yield* synthesizeVoiceReply("Yes, I can hear you.").pipe(Effect.option);
           if (!(yield* voiceReplyAllowed)) return refuse("rules_hold");
           if (Option.isNone(answer)) return refuse("not_configured");
           const audio = parseVoiceSample(answer.value.audio);

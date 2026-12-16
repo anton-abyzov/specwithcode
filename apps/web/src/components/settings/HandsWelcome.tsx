@@ -2,6 +2,8 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_VISION_MODELS,
+  LIVE_AGENT_DECIDERS,
+  OPENAI_DECISIONS_MODEL,
   consentCovers,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -16,7 +18,7 @@ import {
   MicIcon,
   MonitorIcon,
   MousePointer2Icon,
-  SettingsIcon,
+  Volume2Icon,
   KeyboardIcon,
   AudioLinesIcon,
 } from "lucide-react";
@@ -30,6 +32,8 @@ import { VoiceSettings } from "../studio/VoiceSettings";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
+import accessArt from "../../assets/hands-access.webp";
+import { HandsScene, type Light, type Listening } from "./HandsScene";
 import { HandsArtwork, macShortcut } from "./HandsArtwork";
 import { statusReasonText } from "./LiveAgentSettings";
 import {
@@ -45,7 +49,7 @@ type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
 const descriptions = {
   accessibility: [
     "Device Control and Data Access",
-    "Allow clicks and typing in Act mode.",
+    "Let Persi click and type when you ask.",
     MousePointer2Icon,
   ],
   screen: ["Screen Recording", "Let Persi see the screen while helping you.", MonitorIcon],
@@ -80,9 +84,12 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
           <HandsSteps
             bridge={bridge}
             onClose={onClose}
-            advanced={() => {
+            advanced={(destination) => {
               onClose();
-              void navigate(handsSettingsLocation(primary.environmentId));
+              const location = handsSettingsLocation(primary.environmentId);
+              void navigate(
+                destination === "jev" ? { ...location, hash: "model-advanced" } : location,
+              );
             }}
           />
         ) : (
@@ -103,21 +110,25 @@ export function HandsSteps({
 }: {
   bridge: HandsBridge;
   onClose: () => void;
-  advanced: () => void;
+  advanced: (destination?: "jev") => void;
 }) {
   const tx = useTx();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [report, setReport] = useState<LiveAgentPermissionReport | null>(null);
   const [page, setPage] = useState<Page>("welcome");
-  const [found, setFound] = useState(false);
-  const [voiceOnly, setVoiceOnly] = useState(false);
+  const [light, setLight] = useState<Light>("day");
+  const [phase, setPhase] = useState<Listening>(null);
+  const level = useRef(0);
+  const [playing, setPlaying] = useState(false);
+  const [showVoiceAccess, setShowVoiceAccess] = useState(false);
+  const practiceTask = useRef<Promise<void> | null>(null);
+  const [practicing, setPracticing] = useState(false);
+  const practiceTicket = useRef(0);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [practice, setPractice] = useState<"preparing" | "ready" | null>(null);
   const voicePractice = useVoicePractice(bridge);
   const [conflicts, setConflicts] = useState<string[]>([]);
   const conflict = conflicts.at(-1);
   const canEditVoice = !!window.desktopBridge?.synthesizeVoice && canHostVoiceCall();
-  const [tested, setTested] = useState(false);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -138,11 +149,13 @@ export function HandsSteps({
     (name) => report?.permissions[name] !== "granted",
   );
   const ready = !!status && (status.ready || status.reason === "consent_required");
+  const canReview =
+    ready || status?.reason === "no_decision_key" || status?.reason === "no_decision_price";
   const fail = (code: string) => setError(liveAgentErrorText(code, tx));
   // A single owner for probes and practice. A focus change while a mic or a
   // permission sheet is up must never launch a second helper.
   async function run(task: () => Promise<void>) {
-    if (lock.current) return;
+    if (lock.current || practiceTask.current) return;
     lock.current = true;
     setBusy(true);
     setError("");
@@ -157,6 +170,8 @@ export function HandsSteps({
   }
   function go(next: Page) {
     setVoiceOpen(false);
+    setPhase(null);
+    setShowVoiceAccess(false);
     setError("");
     setKey("");
     setPendingPane(null);
@@ -203,10 +218,11 @@ export function HandsSteps({
     });
     return () => {
       active.current = false;
+      practiceTicket.current++;
     };
   }, [bridge]);
   useEffect(() => {
-    if (page !== "access" && page !== "voice") return;
+    if (page !== "access" && page !== "voice" && !showVoiceAccess) return;
     if (voiceOpen) return;
     const check = () =>
       void run(async () => {
@@ -214,9 +230,12 @@ export function HandsSteps({
       });
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [bridge, page, voiceOpen]);
+  }, [bridge, page, voiceOpen, showVoiceAccess]);
+  useEffect(() => {
+    if (page === "access" && report?.ready && !busy) go("shortcut");
+  }, [busy, page, report]);
+
   async function begin(only: boolean, shortcut?: string) {
-    setVoiceOnly(only);
     if (
       !only &&
       !config?.enabled &&
@@ -224,8 +243,14 @@ export function HandsSteps({
     )
       return;
     if (!active.current) return;
-    go(only ? "voice" : "access");
-    await refresh();
+    // Do not render a checklist from a previous reading, even for one frame.
+    const current = await refresh();
+    if (!active.current) return;
+    if (!current) {
+      setPage(only ? "voice" : "access");
+      return;
+    }
+    go(only ? "voice" : current.ready ? "shortcut" : "access");
   }
   async function allow(name: LiveAgentPermissionName, reveal = false) {
     if (!bridge.permissionAction) return fail("unavailable");
@@ -243,43 +268,118 @@ export function HandsSteps({
     setReport(result.value);
     if (action === "openPane" && document.hasFocus()) await refresh();
   }
-  async function rehearse(action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck") {
-    const cloud = action === "elevenLabsCheck";
-    if (!bridge.permissionAction) return fail("unavailable");
-    if (missingVoice.length > 0 || (cloud && !paid)) return;
-    if (!bridge.cancelVoiceCheck || !globalThis.crypto?.getRandomValues) {
-      setError(tx("Quit and reopen the app to try the new voice check."));
-      return;
-    }
-    setPractice("preparing");
-    setTested(false);
-    try {
-      const result = await voicePractice.start(action, () => setPractice("ready"));
-      if (!active.current || !result) return;
-      if (!result.ok) {
-        if (cloud && result.error === "unavailable") {
-          // Access can change after the wizard's last check. Show the rows
-          // for revoked permissions before suggesting a provider issue.
-          const latest = await refresh();
-          if (
-            !latest ||
-            latest.permissions.microphone !== "granted" ||
-            latest.permissions.speech !== "granted"
-          )
+  async function leavePractice(then?: () => void) {
+    const task = practiceTask.current;
+    practiceTicket.current++;
+    voicePractice.stop();
+    setPhase(null);
+    setPlaying(false);
+    if (task) await task;
+    if (active.current) then?.();
+  }
+  function rehearse(
+    action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck" = "voiceCheck",
+    reply = false,
+  ) {
+    if (lock.current || practiceTask.current || (action === "elevenLabsCheck" && !paid)) return;
+    const ticket = ++practiceTicket.current;
+    const current = () => active.current && practiceTicket.current === ticket;
+    setPracticing(true);
+    setError("");
+    setPhase("preparing");
+    level.current = 0;
+    async function listen() {
+      if (page === "welcome") {
+        const fresh = await bridge.permissions();
+        if (!current()) return;
+        if (!fresh.ok) {
+          fail(fresh.error);
+          setPhase(null);
+          return;
+        }
+        setReport(fresh.value);
+        if (
+          fresh.value.permissions.microphone !== "granted" ||
+          fresh.value.permissions.speech !== "granted"
+        ) {
+          setPhase(null);
+          setShowVoiceAccess(true);
+          return;
+        }
+        setShowVoiceAccess(false);
+      }
+      let heard = false;
+      let failed = false;
+      const result = await voicePractice.start(action, () => {}, {
+        mode: reply ? "reply" : "silent",
+        onSignal: (signal) => {
+          if (!current()) return;
+          if (typeof signal === "number") {
+            level.current = signal / 100;
             return;
-          setError(
-            tx(
-              "ElevenLabs could not play the sample. Check your voice, key and usage, or try the Mac voice.",
-            ),
-          );
-        } else fail(result.error);
+          }
+          if (signal === "playbackFailed") {
+            failed = true;
+            setPlaying(false);
+            setError(tx("I heard you, but couldn’t play the reply. Check your audio output."));
+            return;
+          }
+          if (heard) return;
+          if (signal === "sunset" || signal === "night" || signal === "day") setLight(signal);
+          heard = ["sunset", "night", "day", "heard"].includes(signal);
+          if (heard && reply) setPlaying(true);
+          if (signal === "unavailable") failed = true;
+          setPhase(signal);
+        },
+      });
+      if (!current() || !result) return;
+      if (!result.ok) {
+        setPhase(null);
+        if (result.error === "unavailable") {
+          const latest = await bridge.permissions();
+          if (!current()) return;
+          if (latest.ok) {
+            setReport(latest.value);
+            if (
+              latest.value.permissions.microphone !== "granted" ||
+              latest.value.permissions.speech !== "granted"
+            ) {
+              setShowVoiceAccess(true);
+              return;
+            }
+          }
+          if (action === "elevenLabsCheck") {
+            setError(tx("ElevenLabs couldn’t prepare the reply. Check your voice, key and usage."));
+            return;
+          }
+        }
+        fail(result.error);
         return;
       }
-      setTested(true);
-      await refresh(); // the practice report describes Guide, even for an Act setup
-    } finally {
-      if (active.current) setPractice(null);
+      if (!heard && !failed) setPhase("missed");
+      // A practice report is for Guide. Never use it to authorize a live session.
+      if (
+        result.value.permissions.microphone !== "granted" ||
+        result.value.permissions.speech !== "granted"
+      ) {
+        setReport(result.value);
+        setShowVoiceAccess(true);
+      }
     }
+    practiceTask.current = listen()
+      .catch(() => {
+        if (current()) {
+          setPhase(null);
+          fail("unavailable");
+        }
+      })
+      .finally(() => {
+        practiceTask.current = null;
+        if (active.current) {
+          setPlaying(false);
+          setPracticing(false);
+        }
+      });
   }
   async function checkModels() {
     if (!bridge.visionModels || !config) return;
@@ -313,7 +413,13 @@ export function HandsSteps({
     }
     const next = await read({ model: selected.value, prices: selected.prices });
     if (!next) return;
-    if (next.status.ready || next.status.reason === "consent_required") go("review");
+    if (
+      next.status.ready ||
+      ["consent_required", "no_decision_key", "no_decision_price"].includes(
+        next.status.reason ?? "",
+      )
+    )
+      go("review");
     else if (next.status.reason)
       setError(statusReasonText(next.status.reason, next.config.decider, tx));
   }
@@ -350,11 +456,26 @@ export function HandsSteps({
     const state = report?.permissions[name];
     const granted = state === "granted";
     const canDrag = name === "accessibility" || name === "screen";
-    const pane = pendingPane === name && !granted;
+    const pane = pendingPane === name && (state === "missing" || state === "denied");
     return (
-      <div key={name} className="rounded-xl border bg-background/80 p-4 text-left shadow-xs">
+      <div
+        key={name}
+        className="rounded-xl border bg-background/80 p-3.5 text-left shadow-xs motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
+      >
         <div className="flex items-center gap-3">
-          <Icon aria-hidden className="size-5 shrink-0 text-primary" />
+          <span
+            className="grid size-10 shrink-0 place-items-center rounded-xl text-white shadow-sm"
+            style={{
+              background:
+                name === "screen"
+                  ? "linear-gradient(145deg,#44b6ff,#3356d9)"
+                  : name === "accessibility"
+                    ? "linear-gradient(145deg,#b998fd,#6541c6)"
+                    : "linear-gradient(145deg,#60cbb4,#067583)",
+            }}
+          >
+            <Icon aria-hidden className="size-5" />
+          </span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{tx(title)}</div>
             <p className="mt-0.5 text-xs text-muted-foreground">
@@ -370,17 +491,41 @@ export function HandsSteps({
               <CheckCircle2Icon className="size-4" />
               {tx("Allowed")}
             </span>
+          ) : state === "relaunch" ? (
+            window.desktopBridge?.relaunchForComputerUse && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await window.desktopBridge?.relaunchForComputerUse?.();
+                  })
+                }
+              >
+                {tx("Quit and reopen")}
+              </Button>
+            )
           ) : (
             <Button
               size="sm"
-              variant="outline"
-              disabled={busy || !state || state === "restricted" || state === "relaunch"}
+              variant="default"
+              disabled={busy || !state || state === "restricted"}
               onClick={() => void run(() => allow(name))}
             >
-              {state === "denied" || pane ? tx("Open list") : tx("Allow")}
+              {tx("Allow")}
             </Button>
           )}
         </div>
+        {state === "relaunch" && canDrag && (
+          <Button
+            variant="link"
+            size="sm"
+            disabled={busy}
+            onClick={() => void run(() => allow(name, true))}
+          >
+            {tx("Show in Finder")}
+          </Button>
+        )}
         {pane && (
           <div className="mt-3 border-t pt-3 text-xs text-muted-foreground">
             {canDrag
@@ -414,45 +559,81 @@ export function HandsSteps({
       {busy ? tx("Checking…") : tx("Check again")}
     </Button>
   );
+  const voiceReady = !!report && !missingVoice.length;
+  const instruction =
+    light === "day"
+      ? tx("Make it sunset")
+      : light === "sunset"
+        ? tx("Make it night")
+        : tx("Make it daytime");
+  const phrase = page === "voice" ? tx("Can you hear me?") : instruction;
+  const listening = phase === "listening" || phase === "recognizing";
+  const recognized =
+    phase === "heard" || phase === "day" || phase === "sunset" || phase === "night";
+  const title =
+    phase === "preparing"
+      ? tx("Getting ready…")
+      : listening
+        ? tx("Listening…")
+        : phase === "missed"
+          ? tx("I didn’t catch that")
+          : phase === "unavailable"
+            ? tx("Speech is unavailable")
+            : recognized
+              ? phase === "heard"
+                ? tx("I can hear you")
+                : phase === "day"
+                  ? tx("It’s daytime")
+                  : phase === "night"
+                    ? tx("Night has fallen")
+                    : tx("The sun is setting")
+              : page === "voice"
+                ? tx("Hear a sample reply")
+                : tx("Welcome to {name}", { name: LIVE_AGENT_NAME });
+  const hint =
+    phase === "preparing"
+      ? tx("Select the square to cancel.")
+      : listening
+        ? tx("Say “{phrase}”. Pause to finish or select the square to cancel.", { phrase })
+        : phase === "unavailable"
+          ? tx("Check your microphone and on-device dictation, then try again.")
+          : phase === "missed"
+            ? tx("Select the mic and say “{phrase}”.", { phrase })
+            : playing
+              ? tx("Your microphone is off. Select the square to end playback.")
+              : page === "voice"
+                ? recognized
+                  ? tx("Your microphone is off. You can try another voice or go back.")
+                  : tx("Choose a voice, then ask “Can you hear me?” This only plays a sample.")
+                : showVoiceAccess && !voiceReady
+                  ? tx("Allow voice on this Mac to try the scene, or continue without it.")
+                  : phase === "heard"
+                    ? tx("To change this scene, try saying “{phrase}”.", { phrase })
+                    : recognized
+                      ? tx("Your mic is off. Try “{phrase}” next.", { phrase })
+                      : tx(
+                          "Click the mic and say “{phrase}” or pick a time of day. Only this scene changes.",
+                          { phrase },
+                        );
   const titles = {
-    welcome: tx("Welcome to {name}", { name: LIVE_AGENT_NAME }),
+    welcome: title,
     access: tx("Allow access on this Mac"),
-    voice:
-      practice === "preparing"
-        ? tx("Preparing your voice check…")
-        : practice
-          ? tx("Click the mic in the floating bar")
-          : tx("Try your voice"),
+    voice: title,
     model: tx("Choose a vision model"),
-    review: tx("Ready to help on this Mac"),
+    review: tx("Review your setup"),
     shortcut: tx("Your shortcut is {keys}", { keys: macShortcut(config?.shortcut ?? "") }),
   };
   const copy = {
-    welcome: tx(
-      "Ask Persi to show you where to click or do it for you. Try the sample calendar without touching your apps.",
-    ),
-    access: tx("Choose how Persi can help. Allow access for {host} in the list that opens.", {
-      host,
-    }),
-    voice:
-      practice === "preparing"
-        ? tx("The floating bar will appear when the sample is ready.")
-        : practice
-          ? tx("Ask “Can you hear me?” Click the square to finish.")
-          : !report
-            ? tx(
-                "Check microphone and speech recognition access to try voice. Your mic stays off during this check.",
-              )
-            : tx(
-                "Ask “Can you hear me?” Your mic opens only when you click it. Practice can’t see your screen or control apps.",
-              ),
+    welcome: hint,
+    access: tx("Turn on {host} in System Settings. Persi will bring you back here.", { host }),
+    voice: hint,
     model: tx(
       "Persi uses this model to understand your screen. Checking availability sends no screen or prompt.",
     ),
     review:
       config?.mode === "act"
         ? tx(
-            "Act can click and type for you. Move the pointer to pause, or press Esc twice to stop.",
+            "Persi can click and type for you. Move the pointer to pause, or press Esc twice to stop.",
           )
         : tx("Start in {mode}. Press Esc twice to stop.", {
             mode: config?.mode === "guide" ? "Guide" : "Dry run",
@@ -461,25 +642,36 @@ export function HandsSteps({
       "After setup, press it in the app you want help with. Move the pointer to pause. Press Esc twice to stop.",
     ),
   };
-  const artwork = page === "welcome" || page === "voice" || page === "shortcut";
-  const goFromVoice = () => {
-    if (voiceOnly) {
-      onClose();
-      return;
-    }
-    go(report?.ready ? (ready ? "review" : "model") : "access");
-  };
   return (
     <>
-      {artwork ? (
-        <HandsArtwork kind={page} found={found} shortcut={config?.shortcut ?? ""} />
+      {page === "welcome" || page === "voice" ? (
+        <HandsScene
+          light={light}
+          change={(next) => {
+            setPhase(null);
+            setLight(next);
+          }}
+          phase={phase}
+          level={level}
+          busy={busy || practicing || (page === "voice" && !voiceReady)}
+          playing={playing}
+          onMic={() =>
+            practicing ? void leavePractice() : rehearse("voiceCheck", page === "voice")
+          }
+        />
+      ) : page === "shortcut" ? (
+        <HandsArtwork shortcut={config?.shortcut ?? ""} />
+      ) : page === "access" ? (
+        <div aria-hidden className="relative h-44 shrink-0 overflow-hidden bg-primary sm:h-52">
+          <img
+            src={accessArt}
+            alt=""
+            className="size-full object-cover motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:duration-500"
+          />
+        </div>
       ) : (
         <div className="mx-auto mt-10 grid size-14 place-items-center rounded-dialog bg-primary/10 text-primary">
-          {page === "access" ? (
-            <SettingsIcon className="size-8" />
-          ) : (
-            <MonitorIcon className="size-8" />
-          )}
+          <MonitorIcon className="size-8" />
         </div>
       )}
       <div
@@ -490,11 +682,14 @@ export function HandsSteps({
         <DialogDescription className="max-w-sm text-sm text-muted-foreground">
           {copy[page]}
         </DialogDescription>
-        {page === "welcome" && (
-          <Button variant="link" aria-pressed={found} onClick={() => setFound(!found)}>
-            {found ? tx("Reset sample") : tx("Find 30 minutes")}
-          </Button>
-        )}
+        {page === "welcome" &&
+          showVoiceAccess &&
+          !voiceReady &&
+          (report ? (
+            <div className="mt-2 grid w-full gap-2">{missingVoice.map(row)}</div>
+          ) : (
+            checkAgain
+          ))}
         {page === "welcome" && conflict !== undefined && (
           <div className="mt-2 w-full rounded-xl bg-muted p-3 text-sm">
             {!error && (
@@ -519,7 +714,7 @@ export function HandsSteps({
                     {macShortcut(shortcut)}
                   </Button>
                 ))}
-              <Button variant="link" disabled={busy} onClick={advanced}>
+              <Button variant="link" disabled={busy} onClick={() => advanced()}>
                 {tx("More shortcuts")}
               </Button>
             </div>
@@ -527,48 +722,27 @@ export function HandsSteps({
         )}
         {page === "access" && config && (
           <>
-            <div role="group" aria-label={tx("Mode")} className="my-2 flex gap-2">
-              {(["guide", "act", "dry-run"] as const).map((mode) => (
-                <Button
-                  key={mode}
-                  disabled={busy}
-                  aria-pressed={mode === config.mode}
-                  variant={mode === config.mode ? "default" : "outline"}
-                  onClick={() =>
-                    void run(async () => {
-                      if (mode === config.mode) return;
-                      if (await read({ mode })) {
-                        setPendingPane(null);
-                        setReport(null);
-                        await refresh();
-                      }
-                    })
-                  }
-                >
-                  {mode === "guide" ? tx("Guide") : mode === "act" ? tx("Act") : tx("Dry run")}
-                </Button>
-              ))}
-            </div>
-            <p className="mb-2 text-xs text-muted-foreground">
-              {config.mode === "guide"
-                ? tx("Persi points to controls. You make every click.")
-                : config.mode === "act"
-                  ? tx("Persi can click and type for you after you ask.")
+            {config.mode !== "act" && (
+              <p className="mb-2 text-xs text-muted-foreground">
+                {config.mode === "guide"
+                  ? tx("Persi points to controls. You make every click.")
                   : tx("Persi previews actions without clicking or typing.")}
-            </p>
+              </p>
+            )}
             <div className="grid w-full gap-2">
               {report?.required
                 .filter(
                   (name) =>
-                    name !== "inputMonitoring" ||
-                    config.mode === "guide" ||
-                    report.permissions.accessibility === "granted",
+                    report.permissions[name] !== "granted" &&
+                    (name !== "inputMonitoring" ||
+                      config.mode === "guide" ||
+                      report.permissions.accessibility === "granted"),
                 )
                 .map(row)}
             </div>
           </>
         )}
-        {page === "voice" && !practice && (
+        {page === "voice" && !practicing && (
           <>
             {!report ? (
               checkAgain
@@ -578,10 +752,7 @@ export function HandsSteps({
               <>
                 <div className="mt-2 flex flex-wrap justify-center gap-2">
                   {report?.hasRehearsal && (
-                    <Button
-                      disabled={busy}
-                      onClick={() => void run(() => rehearse("rehearsalCheck"))}
-                    >
+                    <Button disabled={busy} onClick={() => rehearse("rehearsalCheck", true)}>
                       {tx("Try ElevenLabs demo")}
                     </Button>
                   )}
@@ -589,7 +760,7 @@ export function HandsSteps({
                     <Button
                       variant={report?.hasRehearsal ? "outline" : "default"}
                       disabled={busy}
-                      onClick={() => void run(() => rehearse("elevenLabsCheck"))}
+                      onClick={() => rehearse("elevenLabsCheck", true)}
                     >
                       {tx("Try ElevenLabs")}
                     </Button>
@@ -597,7 +768,7 @@ export function HandsSteps({
                   <Button
                     variant={paid || report?.hasRehearsal ? "outline" : "default"}
                     disabled={busy}
-                    onClick={() => void run(() => rehearse("voiceCheck"))}
+                    onClick={() => rehearse("voiceCheck", true)}
                   >
                     {tx("Try Mac voice")}
                   </Button>
@@ -615,7 +786,7 @@ export function HandsSteps({
                     : report?.hasRehearsal
                       ? null
                       : canEditVoice
-                        ? tx("The Mac voice is free. Connect ElevenLabs to try your saved voice.")
+                        ? tx("The Mac voice is free. ElevenLabs is optional.")
                         : tx("The Mac voice is free.")}
                 </p>
               </>
@@ -626,7 +797,11 @@ export function HandsSteps({
               </Button>
             )}
             {canEditVoice && voiceOpen && (
-              <VoiceSettings controlledOpen onControlledOpenChange={setVoiceOpen} />
+              <VoiceSettings
+                startWithElevenLabs
+                controlledOpen
+                onControlledOpenChange={setVoiceOpen}
+              />
             )}
           </>
         )}
@@ -694,7 +869,7 @@ export function HandsSteps({
                 "ChatGPT subscription access for screen tasks is unavailable in this build. Try voice without a key or use a compatible server.",
               )}
             </p>
-            <Button variant="link" onClick={advanced} disabled={busy}>
+            <Button variant="link" onClick={() => advanced()} disabled={busy}>
               {config.provider === "openai-compatible"
                 ? tx("Configure compatible server")
                 : tx("Compatible server and advanced options")}
@@ -702,14 +877,86 @@ export function HandsSteps({
           </div>
         )}
         {page === "review" && config && status && (
-          <div className="mt-2 rounded-lg bg-muted p-3 text-left text-sm">
+          <div className="mt-2 grid w-full gap-3 rounded-lg bg-muted p-4 text-left text-sm">
+            <div>
+              <p className="font-medium">
+                {tx("Vision model")} · {config.model}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {tx(
+                  "The planner receives your screen, request and control names. Audio stays on this Mac.",
+                )}
+              </p>
+            </div>
+            <label className="flex flex-wrap items-center justify-between gap-2 font-medium">
+              {tx("Action checks")}
+              <select
+                className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-sm font-normal"
+                value={config.decider}
+                disabled={busy}
+                onChange={(event) => {
+                  const decider = LIVE_AGENT_DECIDERS.find((value) => value === event.target.value);
+                  if (!decider || decider === config.decider) return;
+                  void run(async () => {
+                    await read({ decider });
+                  });
+                }}
+              >
+                <option value="planner">{tx("Same as vision model")}</option>
+                <option value="openai-decisions">{tx("OpenAI Decisions")}</option>
+                <option value="jev">Jev</option>
+                <option value="off">{tx("Built-in rules only")}</option>
+              </select>
+            </label>
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {config.decider === "planner"
+                ? tx("{model} checks proposed actions using the same connection.", {
+                    model: config.model,
+                  })
+                : config.decider === "openai-decisions"
+                  ? config.hasDecisionsKey
+                    ? tx("{model} uses the separate OpenAI key saved for checks.", {
+                        model: OPENAI_DECISIONS_MODEL,
+                      })
+                    : config.provider === "openai" && config.hasKey
+                      ? tx("{model} uses your vision model’s OpenAI key.", {
+                          model: OPENAI_DECISIONS_MODEL,
+                        })
+                      : tx("{model} needs an OpenAI key for checks.", {
+                          model: OPENAI_DECISIONS_MODEL,
+                        })
+                  : config.decider === "jev"
+                    ? tx(
+                        "Jev uses the provider and key saved on this Mac in Models › Tracks › Advanced.",
+                      )
+                    : tx("No model receives action checks. Built-in rules still apply.")}
+              {config.decider !== "off" &&
+                " " +
+                  tx(
+                    "The checker receives your request, the action and its target. API charges may apply.",
+                  )}
+            </p>
+            {(config.decider === "jev" || config.decider === "openai-decisions") && (
+              <Button
+                size="sm"
+                variant="link"
+                className="justify-self-start"
+                disabled={busy}
+                onClick={() => advanced(config.decider === "jev" ? "jev" : undefined)}
+              >
+                {config.decider === "jev" ? tx("Configure Jev") : tx("Manage OpenAI key")}
+              </Button>
+            )}
+            {!ready && status.reason && (
+              <p role="alert">{statusReasonText(status.reason, config.decider, tx)}</p>
+            )}
             <p className="font-medium">
-              {config.model} · {status.recipients.join(", ")}
+              {tx("Recipients")} · {status.recipients.join(", ") || tx("This Mac only")}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {tx(
-                "The planner receives your screen, request and control names. Risk checks receive the proposed action, target and request. Audio stays on this Mac. Live replies use the Mac voice.",
-              )}
+              {config.speak
+                ? tx("Spoken replies use your Mac voice.")
+                : tx("Replies appear on screen. Speech is off.")}
             </p>
           </div>
         )}
@@ -721,24 +968,27 @@ export function HandsSteps({
       </div>
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 p-5 pt-7">
         {page === "welcome" ? (
-          <Button variant="outline" disabled={busy} onClick={() => void run(() => begin(true))}>
-            {tx("Just try voice")}
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void leavePractice(() => void run(() => begin(true)))}
+          >
+            <Volume2Icon />
+            {tx("Voice options")}
           </Button>
         ) : (
           <Button
             disabled={busy}
-            variant="outline"
+            variant="ghost"
             onClick={() =>
-              go(
-                page === "access" || voiceOnly
-                  ? "welcome"
-                  : page === "shortcut"
-                    ? "access"
-                    : page === "voice"
-                      ? "shortcut"
-                      : page === "review" && models
-                        ? "model"
-                        : "voice",
+              void leavePractice(() =>
+                go(
+                  page === "access" || page === "voice" || page === "shortcut"
+                    ? "welcome"
+                    : page === "review" && models
+                      ? "model"
+                      : "shortcut",
+                ),
               )
             }
           >
@@ -750,45 +1000,25 @@ export function HandsSteps({
           <Button
             disabled={busy}
             onClick={() =>
-              void run(async () => {
-                if (!config) {
-                  await read();
-                  return;
-                }
-                await begin(false);
-              })
+              void leavePractice(
+                () =>
+                  void run(async () => {
+                    if (!config) {
+                      await read();
+                      return;
+                    }
+                    await begin(false);
+                  }),
+              )
             }
           >
             {!config && error ? tx("Retry") : config?.enabled ? tx("Continue") : tx("Enable Hands")}
           </Button>
         )}
-        {page === "access" &&
-          (report?.ready ? (
-            <Button disabled={busy} onClick={() => go("shortcut")}>
-              {tx("Continue")}
-            </Button>
-          ) : (
-            checkAgain
-          ))}
+        {page === "access" && !report?.ready && checkAgain}
         {page === "shortcut" && (
-          <Button disabled={busy} onClick={() => go("voice")}>
+          <Button disabled={busy} onClick={() => go(canReview ? "review" : "model")}>
             {tx("Continue")}
-          </Button>
-        )}
-        {page === "voice" && !practice && (
-          <Button variant="outline" disabled={busy} onClick={goFromVoice}>
-            {voiceOnly ? tx("Finish") : tested ? tx("Continue") : tx("Skip voice")}
-          </Button>
-        )}
-        {page === "voice" && practice && (
-          <Button
-            variant="outline"
-            onClick={() => {
-              voicePractice.stop();
-              setPractice(null);
-            }}
-          >
-            {tx("Stop voice check")}
           </Button>
         )}
         {page === "model" && config?.provider === "openai" && (
@@ -798,7 +1028,7 @@ export function HandsSteps({
         )}
         {page === "review" && (
           <Button
-            disabled={busy || !report?.ready || !status?.recipients.length}
+            disabled={busy || !ready || !report?.ready || !status?.recipients.length}
             onClick={() => void run(launch)}
           >
             {consent ? tx("Start Hands") : tx("Agree and start")}

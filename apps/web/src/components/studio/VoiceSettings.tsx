@@ -15,6 +15,16 @@ import { Tip } from "./shell/Tip";
 import { playCallAudio } from "../../studio/voiceCallAudio";
 import { canHostVoiceCall, isLinuxVoiceHost, voiceHostName } from "../../studio/voiceCallSupport";
 
+// Named ElevenLabs defaults. Only applied on explicit save, never to an existing custom voice.
+const presets = [
+  { id: "OZ0L6eISlOejga3XjDFt", label: "Talia · Warm and soft" },
+  { id: "gOupLcAkjEnguROwi4oS", label: "Darian · Warm and grounded" },
+  { id: "WQP7cQUF5aAS6Axh5yaa", label: "Elara · Clear narration" },
+] as const;
+function presetFor(id: string) {
+  return id ? (presets.find((p) => p.id === id)?.id ?? "custom") : presets[0].id;
+}
+
 let legacyImport: Promise<void> | null = null;
 
 /**
@@ -63,10 +73,12 @@ const fieldClass = "w-full rounded-md border border-border bg-background px-3 py
 export function VoiceSettings({
   disabled = false,
   controlledOpen,
+  startWithElevenLabs = false,
   onControlledOpenChange,
 }: {
   disabled?: boolean;
   controlledOpen?: boolean;
+  startWithElevenLabs?: boolean;
   onControlledOpenChange?: (open: boolean) => void;
 }) {
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
@@ -81,6 +93,7 @@ export function VoiceSettings({
   const setOpen = onControlledOpenChange ?? setLocalOpen;
   const [value, setValue] = useState<VoiceSettingsValue>(saved);
   const [voices, setVoices] = useState<readonly DesktopLocalVoice[]>([]);
+  const [preset, setPreset] = useState<string>(() => presetFor(saved.elevenLabsVoiceId));
   const [apiKey, setApiKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -114,11 +127,12 @@ export function VoiceSettings({
   };
   useEffect(() => {
     if (!open) return;
-    setValue(saved);
+    setValue(startWithElevenLabs ? { ...saved, provider: "elevenlabs" } : saved);
+    setPreset(presetFor(saved.elevenLabsVoiceId));
     setError(null);
     setApiKey("");
     setClearKey(false);
-  }, [open, saved]);
+  }, [open, saved, startWithElevenLabs]);
   useEffect(() => {
     if (!open || !bridge) return;
     let alive = true;
@@ -163,10 +177,15 @@ export function VoiceSettings({
   const save = async () => {
     if (environmentId === null) return;
     const key = apiKey.trim();
-    const voiceId = value.elevenLabsVoiceId.trim();
+    const voiceId =
+      value.provider === "elevenlabs" && preset !== "custom"
+        ? preset
+        : value.elevenLabsVoiceId.trim();
     if (value.provider === "elevenlabs") {
       if ((!key && (!hasApiKey || clearKey)) || !voiceId) {
-        setError("Add your own ElevenLabs API key and voice ID first.");
+        setError(
+          !voiceId ? "Enter a custom voice ID or choose a voice." : "Add your ElevenLabs API key.",
+        );
         return;
       }
       if (!/^[a-zA-Z0-9_-]+$/.test(voiceId)) {
@@ -281,8 +300,9 @@ export function VoiceSettings({
         <DialogPopup className="max-h-[calc(100dvh-3rem)] w-full space-y-4 overflow-y-auto p-6">
           <DialogTitle>Voice</DialogTitle>
           <DialogDescription>
-            Speak naturally, without a speech subscription. Your agent’s usual text usage still
-            applies.
+            {value.provider === "elevenlabs"
+              ? "Choose a voice for all projects on this computer."
+              : "Use a free voice on this computer. Your agent’s usual text usage still applies."}
           </DialogDescription>
           <label className="block space-y-1 text-sm">
             Voice service
@@ -348,8 +368,8 @@ export function VoiceSettings({
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                ElevenLabs receives reply text and charges your ElevenLabs account. Your microphone
-                audio stays on {host}. Persi does not cover these charges.
+                ElevenLabs receives reply text and charges your account. Microphone audio stays on{" "}
+                {host}.
               </p>
               <label className="block space-y-1 text-sm">
                 Your ElevenLabs API key
@@ -372,80 +392,97 @@ export function VoiceSettings({
                 />
               </label>
               <label className="block space-y-1 text-sm">
-                Voice ID
-                <input
+                Reply voice
+                <select
+                  aria-label="Reply voice"
                   className={fieldClass}
-                  aria-label="ElevenLabs voice ID"
-                  value={value.elevenLabsVoiceId}
-                  onChange={(e) => setValue({ ...value, elevenLabsVoiceId: e.target.value })}
-                  placeholder="Copy from your ElevenLabs voice library"
-                />
+                  disabled={busy || !loaded}
+                  value={preset}
+                  onChange={(e) => setPreset(e.target.value)}
+                >
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                  <option value="custom">Custom voice…</option>
+                </select>
               </label>
+              {preset === "custom" && (
+                <label className="block space-y-1 text-sm">
+                  Voice ID
+                  <input
+                    className={fieldClass}
+                    aria-label="ElevenLabs voice ID"
+                    value={value.elevenLabsVoiceId}
+                    onChange={(e) => setValue({ ...value, elevenLabsVoiceId: e.target.value })}
+                    placeholder="Copy from your ElevenLabs voice library"
+                  />
+                </label>
+              )}
               <p className="text-xs text-muted-foreground">
-                One setting for every project. The key stays in the Persi service's secret store on{" "}
-                {host} and is never shown again or synced to other machines.
+                Your key is stored securely on {host} and never synced.
               </p>
             </>
           )}
-          {hasApiKey && !clearKey ? (
-            <Button
-              variant="destructive-outline"
-              onClick={() => {
-                setClearKey(true);
-                setApiKey("");
-                setValue({ ...value, provider: "local" });
-              }}
-            >
-              Remove saved key and use free voice
-            </Button>
-          ) : null}
-          {bridge.saveVoiceVocabulary ? (
-            <label className="block space-y-1 text-sm">
-              Your vocabulary
-              <textarea
-                className={`${fieldClass} min-h-28 font-mono text-xs`}
-                aria-label="Your vocabulary"
-                spellCheck={false}
-                value={vocabulary}
-                onChange={(e) => setVocabulary(e.target.value)}
-                placeholder={"SpecWeave\npasta => Postiz"}
-              />
-              <span className="block text-xs text-muted-foreground">
-                Names and terms to recognize, one per line, or heard =&gt; written. Earlier lines
-                count most. Kept only on {host}. Lines that look like passwords or keys are refused.
-              </span>
-              {builtInWords.length > 0 ? (
-                <span className="block text-xs text-muted-foreground" data-voice-built-in-words>
-                  Always recognized: {builtInWords.join(", ")}. A line of your own for the same word
-                  wins.
-                </span>
+          {(hasApiKey || bridge.saveVoiceVocabulary) && (
+            <details className="space-y-3 border-t pt-3">
+              <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
+              {hasApiKey && !clearKey ? (
+                <Button
+                  variant="destructive-outline"
+                  onClick={() => {
+                    setClearKey(true);
+                    setApiKey("");
+                    setValue({ ...value, provider: "local" });
+                  }}
+                >
+                  Remove saved key and use free voice
+                </Button>
               ) : null}
-            </label>
-          ) : null}
-          {canUseWatch && bridge.saveVoiceVocabulary ? (
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={watchLive}
-                onChange={(event) => setWatchLive(event.target.checked)}
-              />
-              <span>
-                Use my vocabulary for Apple Watch live requests on {host}
-                <span className="block text-xs text-muted-foreground">
-                  Applies from the next call served here, including while locked. Matching words
-                  become part of requests sent to Persi and saved in transcripts. The list stays
-                  here.
-                </span>
-              </span>
-            </label>
-          ) : null}
-          <div className="rounded-lg border border-border p-3 text-sm">
-            <span className="font-medium">Managed premium voice</span>
-            <span className="ml-2 text-xs text-muted-foreground">Coming soon</span>
-            <p className="mt-1 text-muted-foreground">
-              Included usage and spending controls. No payment or sign-up is available yet.
-            </p>
-          </div>
+              {bridge.saveVoiceVocabulary ? (
+                <label className="block space-y-1 text-sm">
+                  Your vocabulary
+                  <textarea
+                    className={`${fieldClass} min-h-28 font-mono text-xs`}
+                    aria-label="Your vocabulary"
+                    spellCheck={false}
+                    value={vocabulary}
+                    onChange={(e) => setVocabulary(e.target.value)}
+                    placeholder={"SpecWeave\npasta => Postiz"}
+                  />
+                  <span className="block text-xs text-muted-foreground">
+                    Names and terms to recognize, one per line, or heard =&gt; written. Earlier
+                    lines count most. Kept only on {host}. Lines that look like passwords or keys
+                    are refused.
+                  </span>
+                  {builtInWords.length > 0 ? (
+                    <span className="block text-xs text-muted-foreground" data-voice-built-in-words>
+                      Always recognized: {builtInWords.join(", ")}. A line of your own for the same
+                      word wins.
+                    </span>
+                  ) : null}
+                </label>
+              ) : null}
+              {canUseWatch && bridge.saveVoiceVocabulary ? (
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={watchLive}
+                    onChange={(event) => setWatchLive(event.target.checked)}
+                  />
+                  <span>
+                    Use my vocabulary for Apple Watch live requests on {host}
+                    <span className="block text-xs text-muted-foreground">
+                      Applies from the next call served here, including while locked. Matching words
+                      become part of requests sent to Persi and saved in transcripts. The list stays
+                      here.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
+            </details>
+          )}
           {error ? (
             <p role="alert" className="text-sm text-destructive-foreground">
               {error}

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "vite-plus/test";
 
 import {
+  macBundleExecutable,
   makeDevelopmentEnvironmentScript,
   resolveMacBundleInfoPlistStrings,
   writeDevelopmentLauncherScript,
@@ -57,4 +58,10 @@ describe("electron development launcher", () => {
       }
     },
   );
+});
+
+it("binds preview permissions to the native host and preserves the ordinary protocol launcher", () => {
+  assert.equal(macBundleExecutable("Launcher", true, true), "Electron");
+  assert.equal(macBundleExecutable("Launcher", true, false), "Launcher");
+  assert.equal(macBundleExecutable("Launcher", false, false), "Electron");
 });

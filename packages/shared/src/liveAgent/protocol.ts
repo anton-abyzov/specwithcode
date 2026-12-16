@@ -39,7 +39,7 @@ export * from "./limits.ts";
 // Version and limits
 
 /** Bumped on any change a peer built against the previous version would misread. */
-export const LIVE_AGENT_PROTOCOL_VERSION = 2;
+export const LIVE_AGENT_PROTOCOL_VERSION = 3;
 /** Bumped when the consent text changes; older consent no longer covers a session. */
 export const LIVE_AGENT_CONSENT_VERSION = 1;
 
@@ -84,6 +84,7 @@ export function narrowerMode(a: LiveAgentMode, b: LiveAgentMode): LiveAgentMode 
   return MODE_RANK[b] < MODE_RANK[a] ? b : a;
 }
 
+export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
 export const LIVE_AGENT_DECIDERS = ["planner", "openai-decisions", "jev", "off"] as const;
 export type LiveAgentDecider = (typeof LIVE_AGENT_DECIDERS)[number];
 
@@ -383,6 +384,7 @@ export type HelperRequest =
         readonly action: LiveAgentPermissionAction;
         readonly name?: LiveAgentPermissionName;
         readonly sample?: string;
+        readonly inline?: "silent" | "reply";
       }
     >
   | Req<
@@ -548,7 +550,21 @@ export type HelperReply =
     >
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
+// No transcripts or audio cross the practice boundary.
+export const PRACTICE_PHASES = [
+  "listening",
+  "recognizing",
+  "heard",
+  "day",
+  "sunset",
+  "night",
+  "missed",
+  "unavailable",
+  "playbackFailed",
+] as const;
+export type PracticeSignal = number | (typeof PRACTICE_PHASES)[number];
 export type HelperEvent =
+  | { readonly event: "practice"; readonly signal: PracticeSignal }
   | { readonly event: "finishDictation"; readonly utterance: number }
   | {
       readonly event: "partial" | "final";
@@ -884,7 +900,10 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "permissions": {
         if (
-          !keys(v, ["id", "op", "action"], ["name", "sample"]) ||
+          !keys(v, ["id", "op", "action"], ["name", "sample", "inline"]) ||
+          (v.inline !== undefined &&
+            (v.action !== "voiceCheck" ||
+              (v.inline !== "reply" && (v.inline !== "silent" || v.sample !== undefined)))) ||
           (v.sample !== undefined &&
             (v.action !== "voiceCheck" || parseVoiceSample(v.sample) === null)) ||
           !oneOf(LIVE_AGENT_PERMISSION_ACTIONS, v.action)
@@ -1120,6 +1139,11 @@ function readReply(v: Rec): HelperReply | null {
 function readEvent(v: Rec): HelperEvent | null {
   const ok = (() => {
     switch (v.event) {
+      case "practice":
+        return (
+          keys(v, ["event", "signal"]) &&
+          (int(v.signal, 0, 100) || oneOf(PRACTICE_PHASES, v.signal))
+        );
       case "finishDictation":
         return keys(v, ["event", "utterance"]) && int(v.utterance, 1, MAX_ID);
       case "partial":
@@ -1389,7 +1413,7 @@ export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
   prices: null,
   decider: "planner",
   mode: "act",
-  speak: true,
+  speak: false,
   capUsd: LIVE_AGENT_CAP_USD.default,
   confirmSeconds: LIVE_AGENT_CONFIRM_SECONDS.default,
   shortcut: LIVE_AGENT_DEFAULT_SHORTCUT,

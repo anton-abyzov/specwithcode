@@ -156,7 +156,7 @@ export function statusReasonText(
     case "no_decision_key":
       return decider === "jev"
         ? tx(
-            "Set up Jev in Settings > Providers > Decision model with its API key and default model, or pick another check.",
+            "Set up Jev in Settings > Models > Tracks > Advanced with its API key and default model, or pick another check.",
           )
         : tx("Add an OpenAI API key for OpenAI Decisions, or pick another check.");
     case "consent_required":

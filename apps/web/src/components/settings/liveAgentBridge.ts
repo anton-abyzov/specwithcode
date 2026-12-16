@@ -1,5 +1,6 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type {
+  PracticeSignal,
   LiveAgentBridge,
   LiveAgentBridgeResult,
   LiveAgentPermissionAction,
@@ -19,7 +20,12 @@ type PermissionActions = {
   readonly permissionAction?: (
     name: LiveAgentPermissionName,
     action: Exclude<LiveAgentPermissionAction, "check"> | "elevenLabsCheck" | "rehearsalCheck",
-    practice?: { readonly id: string; readonly onReady: () => void },
+    practice?: {
+      readonly id: string;
+      readonly onReady: () => void;
+      readonly inline?: "silent" | "reply";
+      readonly onSignal?: (signal: PracticeSignal) => void;
+    },
   ) => Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
   readonly cancelVoiceCheck?: (id: string) => Promise<unknown>;
 };
@@ -38,6 +44,7 @@ export function useVoicePractice(bridge: HandsBridge) {
   async function start(
     action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck",
     onReady: () => void,
+    inline?: { mode: "silent" | "reply"; onSignal: (signal: PracticeSignal) => void },
   ) {
     if (!bridge.permissionAction || !bridge.cancelVoiceCheck || !globalThis.crypto?.getRandomValues)
       return { ok: false, error: "unavailable" } as const;
@@ -47,6 +54,14 @@ export function useVoicePractice(bridge: HandsBridge) {
     try {
       const result = await bridge.permissionAction("microphone", action, {
         id,
+        ...(inline
+          ? {
+              inline: inline.mode,
+              onSignal: (signal: PracticeSignal) => {
+                if (current.current === id) inline.onSignal(signal);
+              },
+            }
+          : {}),
         onReady: () => {
           if (current.current === id) onReady();
         },

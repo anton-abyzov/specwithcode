@@ -4115,6 +4115,40 @@ describe("a session on this Mac", () => {
     expect(wire.ops()).not.toContain("permissions");
   });
 
+  it("only forwards inline signals to the current practice owner", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const controller = new AbortController();
+    const onSignal = vi.fn();
+    const check = sessions.permissionAction("microphone", "voiceCheck", {
+      signal: controller.signal,
+      inline: "silent",
+      onReady: vi.fn(),
+      onSignal,
+    });
+    await flush();
+    expect(wire.received.find((r) => r.op === "permissions")).toMatchObject({
+      action: "voiceCheck",
+      inline: "silent",
+    });
+    wire.socket.push(encodeHelperMessage({ event: "practice", signal: 62 })!);
+    await flush();
+    expect(onSignal).toHaveBeenCalledWith(62);
+    controller.abort();
+    wire.socket.push(encodeHelperMessage({ event: "practice", signal: "sunset" })!);
+    await flush();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(check).resolves.toMatchObject({ ok: false });
+    expect(onSignal).toHaveBeenCalledOnce();
+    expect(server.startSession).not.toHaveBeenCalled();
+  });
+
   it("only sends a fixed ElevenLabs answer to an exclusive microphone practice helper", async () => {
     const voiceSample = vi.fn(async () => ({ ok: true, value: "SUQz" }) as const);
     const sessions = new LiveAgentSessions({

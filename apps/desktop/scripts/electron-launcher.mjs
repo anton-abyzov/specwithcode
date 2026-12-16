@@ -9,6 +9,9 @@ import * as NodeURL from "node:url";
 import { ensureElectronRuntime } from "./ensure-electron-runtime.mjs";
 
 const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
+// Permission rehearsals need the identity of the actual Mach-O host when the
+// user drags the bundle into System Settings. Keep the URL handler untouched.
+const handsPreview = isDevelopment && process.env.PERSI_HANDS_PREVIEW === "1";
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 export const desktopDir = NodePath.resolve(__dirname, "..");
 const repoRoot = NodePath.resolve(desktopDir, "..", "..");
@@ -17,7 +20,7 @@ const devBundleIdSuffix = NodePath.basename(repoRoot)
   .replaceAll(/[^a-z0-9]+/g, "");
 const APP_DISPLAY_NAME = isDevelopment ? "Persi (Dev)" : "Persi";
 const APP_BUNDLE_ID = isDevelopment
-  ? `com.specweave.studio.dev.${devBundleIdSuffix || "local"}`
+  ? `com.specweave.studio.dev.${devBundleIdSuffix || "local"}${handsPreview ? ".hands" : ""}`
   : "com.specweave.studio";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["studio-dev"] : ["studio"];
 const LAUNCHER_VERSION = 20;
@@ -143,11 +146,8 @@ export function makeDevelopmentLauncherScript({
   ].join("\n");
 }
 
-const developmentEnvironmentFilePath = NodePath.join(
-  desktopDir,
-  ".electron-runtime",
-  "dev-environment.sh",
-);
+const runtimeRoot = NodePath.join(desktopDir, ".electron-runtime", handsPreview ? "hands" : "");
+const developmentEnvironmentFilePath = NodePath.join(runtimeRoot, "dev-environment.sh");
 
 function writeDevelopmentEnvironmentScript() {
   NodeFS.mkdirSync(NodePath.dirname(developmentEnvironmentFilePath), { recursive: true });
@@ -346,9 +346,13 @@ export function resolveMacLauncherPaths(appBundlePath, displayName = APP_DISPLAY
   };
 }
 
+export function macBundleExecutable(launcher, development, preview) {
+  return development && !preview ? launcher : "Electron";
+}
+
 function buildMacLauncher(electronBinaryPath) {
   const sourceAppBundlePath = NodePath.resolve(NodePath.dirname(electronBinaryPath), "../..");
-  const runtimeDir = NodePath.join(desktopDir, ".electron-runtime");
+  const runtimeDir = runtimeRoot;
   const targetAppBundlePath = NodePath.join(runtimeDir, `${APP_DISPLAY_NAME}.app`);
   const developmentPaths = resolveMacLauncherPaths(targetAppBundlePath);
   const runtimeElectronBinaryPath = developmentPaths.runtimeElectronBinaryPath;
@@ -385,7 +389,7 @@ function buildMacLauncher(electronBinaryPath) {
         signMacLauncherBundle(targetAppBundlePath);
       }
     }
-    registerMacLauncherBundle(targetAppBundlePath);
+    if (!handsPreview) registerMacLauncherBundle(targetAppBundlePath);
     return launcherBinaryPath;
   }
 
@@ -401,7 +405,7 @@ function buildMacLauncher(electronBinaryPath) {
   patchMainBundleInfoPlist(
     targetAppBundlePath,
     iconPath,
-    isDevelopment ? developmentPaths.launcherExecutableName : "Electron",
+    macBundleExecutable(developmentPaths.launcherExecutableName, isDevelopment, handsPreview),
   );
   patchHelperBundleInfoPlists(targetAppBundlePath);
   if (isDevelopment) {
@@ -415,7 +419,7 @@ function buildMacLauncher(electronBinaryPath) {
   }
   signMacLauncherBundle(targetAppBundlePath);
   NodeFS.writeFileSync(metadataPath, `${JSON.stringify(expectedMetadata, null, 2)}\n`);
-  registerMacLauncherBundle(targetAppBundlePath);
+  if (!handsPreview) registerMacLauncherBundle(targetAppBundlePath);
 
   return launcherBinaryPath;
 }

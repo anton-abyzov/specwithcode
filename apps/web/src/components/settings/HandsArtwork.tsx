@@ -1,13 +1,4 @@
-import {
-  AudioLinesIcon,
-  CalendarDaysIcon,
-  CheckIcon,
-  MicIcon,
-  MousePointer2Icon,
-} from "lucide-react";
 import shortcutArt from "../../assets/hands-shortcut.webp";
-import { useTx } from "../../i18n";
-import { PersiMark } from "../PersiMark";
 
 const glyphs: Record<string, string> = {
   Control: "⌃",
@@ -72,73 +63,7 @@ function Keycaps({ shortcut }: { shortcut: string }) {
   );
 }
 
-function SampleCalendar({ found }: { found: boolean }) {
-  const tx = useTx();
-  return (
-    <div className="flex w-full flex-col items-center gap-4 px-6 pt-4">
-      <div className="flex max-w-full items-center gap-3 rounded-full border border-white/40 bg-white/15 px-4 py-2 text-sm font-medium text-white shadow-lg backdrop-blur-md">
-        <PersiMark ground="artwork" className="w-6 shrink-0" />
-        <span className="truncate">{tx("Find 30 minutes for us")}</span>
-        <AudioLinesIcon className="size-4" />
-      </div>
-      <div className="relative w-full max-w-sm rounded-dialog border border-white/60 bg-popover p-4 text-xs text-popover-foreground shadow-2xl">
-        <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
-          <CalendarDaysIcon className="size-4 text-primary" />
-          {tx("Team sync")}
-          <span className="ml-auto text-xs font-normal text-muted-foreground">
-            {tx("Sample calendar")}
-          </span>
-        </div>
-        <div className="grid grid-cols-[auto_repeat(3,minmax(0,1fr))] items-center gap-1 text-center">
-          <span />
-          {[tx("You"), "Mia", "Leo"].map((name) => (
-            <span key={name} className="pb-1 font-medium">
-              {name}
-            </span>
-          ))}
-          <span className="mr-1 text-muted-foreground">10:00</span>
-          <div className="truncate rounded-md bg-primary/15 p-1.5 text-primary">{tx("Focus")}</div>
-          <span />
-          <div className="truncate rounded-md bg-muted p-1.5">{tx("Design")}</div>
-          <span className="mr-1 text-muted-foreground">10:30</span>
-          <span />
-          <div className="truncate rounded-md bg-muted p-1.5">{tx("Review")}</div>
-          <span />
-          <span className="mr-1 text-muted-foreground">11:00</span>
-          <div
-            className={
-              found
-                ? "col-span-3 flex items-center justify-center gap-2 rounded-md bg-primary p-1.5 font-medium text-primary-foreground"
-                : "col-span-3 rounded-md border border-dashed p-1.5 text-muted-foreground"
-            }
-          >
-            {found ? (
-              <>
-                <CheckIcon className="size-3.5" />
-                {tx("11:00 – 11:30 · Everyone is free")}
-              </>
-            ) : (
-              tx("Open")
-            )}
-          </div>
-        </div>
-        {found && (
-          <MousePointer2Icon className="absolute -bottom-1 right-[13%] size-8 fill-black text-white drop-shadow-lg motion-safe:animate-bounce" />
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function HandsArtwork({
-  kind,
-  shortcut,
-  found = false,
-}: {
-  kind: "welcome" | "shortcut" | "voice";
-  shortcut: string;
-  found?: boolean;
-}) {
+export function HandsArtwork({ shortcut }: { shortcut: string }) {
   return (
     <div
       aria-hidden="true"
@@ -181,36 +106,7 @@ export function HandsArtwork({
           opacity=".85"
         />
       </svg>
-      {kind === "welcome" ? (
-        <SampleCalendar found={found} />
-      ) : kind === "shortcut" ? (
-        <Keycaps shortcut={shortcut} />
-      ) : (
-        <div className="flex items-center gap-5 text-white">
-          {[1, -1].map((side) => (
-            <div
-              key={side}
-              className="flex items-center gap-1"
-              style={{ order: side, transform: side === 1 ? "scaleX(-1)" : undefined }}
-            >
-              {Array.from({ length: 16 }, (_, i) => (
-                <span
-                  key={i}
-                  className="w-1 rounded-full bg-white motion-safe:animate-pulse"
-                  style={{
-                    height: 4 + Math.abs(Math.sin(i * 1.1)) * i * 4,
-                    opacity: 0.2 + i / 20,
-                    animationDelay: i * 80 + "ms",
-                  }}
-                />
-              ))}
-            </div>
-          ))}
-          <div className="grid size-20 place-items-center rounded-full border border-white/70 bg-white/20 shadow-2xl ring-8 ring-white/15">
-            <MicIcon className="size-10" />
-          </div>
-        </div>
-      )}
+      <Keycaps shortcut={shortcut} />
     </div>
   );
 }

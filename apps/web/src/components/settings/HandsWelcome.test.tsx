@@ -82,7 +82,9 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
   });
   const click = (label: string) =>
     act(async () => {
-      const button = tree.root.findAllByType("button").find((el) => el.children.includes(label));
+      const button = tree.root
+        .findAllByType("button")
+        .find((el) => el.children.includes(label) || el.props["aria-label"] === label);
       expect(button, label).toBeDefined();
       expect(button!.props.disabled).not.toBe(true);
       button!.props.onClick();
@@ -93,7 +95,7 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
 it("retries a busy permission read in place without opening the mic or starting Hands", async () => {
   const { bridge, click, close } = await mount();
   bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });
-  await click("Just try voice");
+  await click("Voice options");
   expect(JSON.stringify(tree.toJSON())).toContain("is busy");
   expect(JSON.stringify(tree.toJSON())).not.toContain("Try Mac voice");
   await click("Check again");
@@ -108,7 +110,7 @@ it("retries a busy permission read in place without opening the mic or starting 
 it("rehearses the saved sample without a paid synthesis, desktop session or consent", async () => {
   const { bridge, events, click, report } = await mount();
   expect(bridge.permissions).not.toHaveBeenCalled();
-  await click("Just try voice");
+  await click("Voice options");
   const deferred = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(deferred.promise);
   await click("Try ElevenLabs demo");
@@ -140,7 +142,6 @@ it("opens the macOS list and rechecks on focus, without assuming a grant", async
   await act(async () => {
     events.dispatchEvent(new Event("focus"));
   });
-  await click("Continue");
   expect(JSON.stringify(tree.toJSON())).toContain("Control + Option + H");
   expect(bridge.start).not.toHaveBeenCalled();
 });
@@ -151,10 +152,8 @@ it("uses only listed models, binds the rate pair and waits for explicit consent"
     shortcut: "Control+Alt+K",
   });
   await click("Continue");
-  await click("Continue");
   expect(JSON.stringify(tree.toJSON())).toContain("Control + Option + K");
   await click("Continue");
-  await click("Skip voice");
   expect(bridge.visionModels).not.toHaveBeenCalled();
   await click("Check available models");
   expect(JSON.stringify(tree.toJSON())).not.toContain("Astra");
@@ -175,8 +174,7 @@ it("will not approve a different model saved during review", async () => {
   const { bridge, click } = await mount({ enabled: true, hasKey: true, model: "gpt-5.4" });
   await click("Continue");
   await click("Continue");
-  await click("Continue");
-  await click("Skip voice");
+
   bridge.getConfig.mockResolvedValueOnce(ok({ ...LIVE_AGENT_DEFAULT_CONFIG, version: 12 }));
   await click("Agree and start");
   expect(bridge.start).not.toHaveBeenCalled();
@@ -185,15 +183,17 @@ it("will not approve a different model saved during review", async () => {
 
 it("cancels only its own mic check on dismissal and ignores late callbacks", async () => {
   const { bridge, click, report } = await mount();
-  await click("Just try voice");
+  await click("Voice options");
   const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(delayed.promise);
   await click("Try ElevenLabs");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
-  expect(JSON.stringify(tree.toJSON())).toContain("Preparing your voice check");
+  expect(JSON.stringify(tree.toJSON())).toContain("Getting ready");
   expect(JSON.stringify(tree.toJSON())).not.toContain("Click the mic in the floating bar");
   act(() => ticket.onReady());
-  expect(JSON.stringify(tree.toJSON())).toContain("Click the mic in the floating bar");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Listening…");
+  act(() => ticket.onSignal?.("listening"));
+  expect(JSON.stringify(tree.toJSON())).toContain("Listening…");
   act(() => tree.unmount());
   expect(bridge.cancelVoiceCheck).toHaveBeenCalledWith(ticket.id);
   await act(async () => {
@@ -205,13 +205,13 @@ it("cancels only its own mic check on dismissal and ignores late callbacks", asy
 
 it("stops in place, ignores late events and can retry with a different voice", async () => {
   const { bridge, click, close } = await mount();
-  await click("Just try voice");
+  await click("Voice options");
   const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try ElevenLabs demo");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
   act(() => ticket.onReady());
-  await click("Stop voice check");
+  await click("Cancel");
   expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
   expect(close).not.toHaveBeenCalled();
   await act(async () => {
@@ -226,7 +226,7 @@ it("stops in place, ignores late events and can retry with a different voice", a
 
 it("shows revoked speech access before blaming the ElevenLabs account", async () => {
   const { bridge, click, report } = await mount();
-  await click("Just try voice");
+  await click("Voice options");
   bridge.permissionAction.mockResolvedValueOnce({ ok: false, error: "unavailable" });
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, permissions: { ...report.permissions, speech: "missing" } }),
@@ -236,23 +236,82 @@ it("shows revoked speech access before blaming the ElevenLabs account", async ()
   expect(JSON.stringify(tree.toJSON())).not.toContain("Check your voice, key and usage");
 });
 
-it("keeps the prior mode and its checklist when the new mode cannot be saved", async () => {
-  const { bridge, click } = await mount({}, false);
+it.each(["guide", "dry-run"] as const)(
+  "preserves %s without showing mode tabs or requesting granted access",
+  async (mode) => {
+    const { bridge, click } = await mount({ mode }, false);
+    await click("Enable Hands");
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ enabled: true });
+    expect(tree.root.findAllByProps({ "aria-label": "Mode" })).toHaveLength(0);
+    expect(JSON.stringify(tree.toJSON())).not.toContain("Device Control and Data Access");
+    await click("Allow");
+    expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
+  },
+);
+
+it("waits for the native preflight and skips access when the current grants suffice", async () => {
+  const { bridge, click, report } = await mount();
+  const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissions.mockReturnValueOnce(delayed.promise);
   await click("Enable Hands");
-  bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "busy" });
-  await click("Guide");
-  expect(JSON.stringify(tree.toJSON())).toContain("Screen Recording");
-  expect(bridge.permissions).toHaveBeenCalledTimes(1);
-  await click("Allow");
-  expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Allow access");
+  await act(async () => delayed.resolve(ok(report)));
+  expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut");
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+});
+
+it("only transforms the scene on a spoken final, never on readiness, noise, or a successful IPC reply", async () => {
+  const { bridge, click, report } = await mount();
+  const state = () =>
+    tree.root.findAllByType("div").find((el) => el.props["data-light"])?.props["data-light"];
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try the mic");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  expect(ticket.inline).toBe("silent");
+  act(() => {
+    ticket.onReady();
+    ticket.onSignal?.("listening");
+    ticket.onSignal?.(100);
+    ticket.onSignal?.("recognizing");
+  });
+  expect(state()).toBe("day");
+  await act(async () => pending.resolve(ok(report)));
+  expect(JSON.stringify(tree.toJSON())).toContain("didn’t catch");
+  bridge.permissionAction.mockImplementationOnce(async (_name, _action, p) => {
+    p?.onSignal?.("sunset");
+    return ok(report);
+  });
+  await click("Try the mic");
+  expect(state()).toBe("sunset");
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  act(() => ticket.onSignal?.("day"));
+  expect(state()).toBe("sunset");
+});
+
+it("can continue setup during a sample without reviving a cancelled response", async () => {
+  const { bridge, click, report } = await mount();
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try the mic");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  await click("Enable Hands");
+  expect(bridge.cancelVoiceCheck).toHaveBeenCalledWith(ticket.id);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await act(async () => {
+    ticket.onSignal?.("night");
+    pending.resolve(ok(report));
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut");
+  expect(bridge.saveConfig).toHaveBeenCalledOnce();
 });
 
 it("explains a decision model refusal after consent without starting a session", async () => {
   const { bridge, click } = await mount({ enabled: true, hasKey: true, model: "gpt-5.4" });
   await click("Continue");
   await click("Continue");
-  await click("Continue");
-  await click("Skip voice");
+
   const status = await bridge.status();
   bridge.status.mockResolvedValueOnce(
     ok<LiveAgentStatus>({ ...status.value, ready: false, reason: "no_decision_key" }),
@@ -269,7 +328,6 @@ it("offers a working replacement when another app owns the shortcut", async () =
   expect(bridge.permissions).not.toHaveBeenCalled();
   await click("Control + Option + K");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ enabled: true, shortcut: "Control+Alt+K" });
-  await click("Continue");
   expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut is Control + Option + K");
 });
 
@@ -302,8 +360,7 @@ it("explains missing compatible model settings without an unusable Continue", as
   const { click } = await mount({ provider: "openai-compatible" });
   await click("Enable Hands");
   await click("Continue");
-  await click("Continue");
-  await click("Skip voice");
+
   expect(JSON.stringify(tree.toJSON())).toContain("check setup");
   expect(tree.root.findAllByType("button").some((b) => b.children.includes("Continue"))).toBe(
     false,
@@ -316,7 +373,7 @@ it("does not suggest a System Settings list for a pending microphone prompt or I
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, permissions: { ...report.permissions, microphone: "missing" } }),
   );
-  await click("Just try voice");
+  await click("Voice options");
   const prompt = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(prompt.promise);
   await click("Allow");
@@ -342,12 +399,52 @@ it("does not reload configuration after closing during model discovery", async (
   const { bridge, click } = await mount({ enabled: true, hasKey: true });
   await click("Continue");
   await click("Continue");
-  await click("Continue");
-  await click("Skip voice");
+
   const delayed = deferredPromise<{ ok: false; error: "busy" }>();
   bridge.visionModels.mockReturnValueOnce(delayed.promise);
   await click("Check available models");
   act(() => tree.unmount());
   await act(async () => delayed.resolve({ ok: false, error: "busy" }));
   expect(bridge.getConfig).toHaveBeenCalledTimes(1);
+});
+
+it("names the risk checker before consent and blocks a missing Jev connection", async () => {
+  const { click, bridge } = await mount({
+    enabled: true,
+    hasKey: true,
+    model: "gpt-5.4",
+    decider: "openai-decisions",
+  });
+  await click("Continue");
+  await click("Continue");
+  expect(JSON.stringify(tree.toJSON())).toContain("gpt-6-luna uses your vision");
+  const status = await bridge.status();
+  if (!status.ok) throw Error();
+  bridge.status.mockResolvedValueOnce(
+    ok({ ...status.value, decider: "jev", ready: false, reason: "no_decision_key" }),
+  );
+  await act(async () =>
+    tree.root.findByType("select").props.onChange({ target: { value: "jev" } }),
+  );
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "jev" });
+  expect(
+    tree.root.findAllByType("button").find((el) => el.children.includes("Agree and start"))?.props
+      .disabled,
+  ).toBe(true);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("offers an explicit restart instead of asking for an applied grant again", async () => {
+  const { bridge, click, report } = await mount({}, false);
+  const restart = vi.fn(async () => {});
+  Object.assign(window, { desktopBridge: { relaunchForComputerUse: restart } });
+  bridge.permissions.mockResolvedValueOnce(
+    ok({ ...report, permissions: { ...report.permissions, screen: "relaunch" } }),
+  );
+  await click("Enable Hands");
+  expect(restart).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType("button").some((el) => el.children.includes("Allow"))).toBe(false);
+  await click("Quit and reopen");
+  expect(restart).toHaveBeenCalledOnce();
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
 });

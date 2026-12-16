@@ -62,8 +62,8 @@ export function helperHtml(permission: MacPermission, icon: string, itemName = "
   const title = MAC_PERMISSION_TITLES[permission];
   const name = escapeHtml(itemName);
   const body = MAC_PERMISSION_ACCEPTS_DRAG[permission]
-    ? `<header>↑ Drag ${name} into the list above</header>
-<button id="app" draggable="true" aria-label="Drag ${name} to System Settings, or click to reveal in Finder"><img src="${escapeHtml(icon)}" alt="" draggable="false">${name}</button>`
+    ? `<header><span aria-hidden="true">↑</span> Drag ${name} into the list above</header>
+<button id="app" draggable="true" aria-label="Drag ${name} to System Settings, or click to reveal in Finder"><img src="${escapeHtml(icon)}" alt="" draggable="false">${name}<small>Drag to allow</small></button>`
     : `<header>Turn on ${name} in the list above</header>
 <p id="hint">It appears there after macOS asks once. Turn its switch on, then come back.</p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -75,7 +75,15 @@ export function helperHtml(permission: MacPermission, icon: string, itemName = "
 html { background: transparent; }
 body { margin: 0; background: transparent; color: var(--text); font: 15px/22px -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; }
 #panel { position: relative; margin: 2px; padding: 20px; height: 136px; border: 1px solid var(--line); border-radius: 24px; background: var(--base); }
-header { font-weight: 600; white-space: nowrap; }
+header { display:flex; align-items:center; gap:8px; font-weight: 600; white-space: nowrap; }
+header span { color: #8871f3; font-size: 24px; }
+small { margin-left:auto; font-weight:500; font-size:13px; opacity:.75; }
+@media(prefers-reduced-motion:no-preference) {
+  header span { animation: lift 1.5s ease-in-out 3; }
+  @keyframes lift { 50% { transform:translateY(-4px) } }
+  #app { transition: transform .16s; }
+  #app:hover { transform:translateY(-2px) }
+}
 button { font: inherit; color: inherit; }
 button:focus-visible { outline: 2px solid #007aff; outline-offset: 3px; }
 #close { position: absolute; right: 8px; top: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--base); font-size: 18px; cursor: pointer; opacity: 0; }
@@ -111,8 +119,15 @@ export class MacPermissionHelper {
   ) {
     this.close();
     const generation = this.generation;
-    if (await isGranted()) return;
-    if (generation !== this.generation) return;
+    const ready = await isGranted();
+    if (generation !== this.generation || owner?.isDestroyed()) return;
+    if (ready) {
+      if (owner && !dragItem) {
+        owner.show();
+        owner.focus();
+      }
+      return;
+    }
     const appBundle = macAppBundlePath(Electron.app.getPath("exe"));
     if (!appBundle) return;
     const bundle = dragItem?.path ?? appBundle;
@@ -161,10 +176,12 @@ export class MacPermissionHelper {
     };
     let checking = false;
     const check = async () => {
-      if (checking || window.isDestroyed()) return;
+      if (checking || window.isDestroyed() || generation !== this.generation) return;
+      if (foundSettings && !settingsWindow?.frontmost && !window.isFocused()) return;
       checking = true;
       try {
-        if ((await isGranted()) && !window.isDestroyed()) finish();
+        if ((await isGranted()) && generation === this.generation && !window.isDestroyed())
+          finish();
       } catch {
         // An unavailable probe is not evidence of a grant; the wizard can retry.
       } finally {
@@ -177,6 +194,7 @@ export class MacPermissionHelper {
       if (action === "drag") {
         try {
           window.webContents.startDrag({ file: bundle, icon });
+          void check();
         } catch {
           Electron.shell.showItemInFolder(bundle);
         }
@@ -221,11 +239,16 @@ export class MacPermissionHelper {
     Electron.ipcMain.on(MAC_PERMISSION_HELPER_CHANNEL, onMessage);
     const timer = setInterval(check, 1_000);
     owner?.once("closed", onOwnerClosed);
+    const onReturn = () => {
+      if (!window.isDestroyed() && !window.isFocused()) window.close();
+    };
+    owner?.once("focus", onReturn);
     window.once("closed", () => {
       clearInterval(timer);
       stopTracking();
       Electron.ipcMain.removeListener(MAC_PERMISSION_HELPER_CHANNEL, onMessage);
       owner?.removeListener("closed", onOwnerClosed);
+      owner?.removeListener("focus", onReturn);
       if (this.window === window) this.window = undefined;
     });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

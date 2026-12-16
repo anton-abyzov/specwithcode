@@ -978,6 +978,13 @@ struct AgentTests {
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","sample":"SUQz"}"#) != nil, "bounded practice sample")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"request","name":"microphone","sample":"SUQz"}"#) == nil, "no audio for permissions")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","sample":"!"}"#) == nil, "invalid practice audio")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","inline":"silent"}"#) != nil, "explicit inline mic")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"check","inline":"silent"}"#) == nil, "no listening on passive reads")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","inline":"silent","sample":"SUQz"}"#) == nil, "quiet practice cannot play a sample")
+    expect(AgentVoiceCheck.scene("Make it sunset!") == "sunset" && AgentVoiceCheck.scene("Please make it night") == "night" && AgentVoiceCheck.scene("Daytime") == "day", "spoken scenes")
+    expect(AgentVoiceCheck.scene("Don't make it sunset") == "heard" && AgentVoiceCheck.scene("...") == "missed", "no command on negation or silence")
+    expect(AgentVoiceCheck.meter(-82) == 0 && AgentVoiceCheck.meter(-5) == 100 && AgentVoiceCheck.meter(.nan) == 0, "finite bounded meter")
+    expect(AgentMessages.event(["event":"practice", "signal":"sunset"]) && !AgentMessages.event(["event":"practice", "signal":"private words"]), "closed practice vocabulary")
     expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")
     expect(AgentVoiceCheck.answer("Find 30 minutes for us.") == AgentVoiceCheck.answer("Find thirty minutes for us") &&
            !AgentVoiceCheck.answer("Find 90 minutes for us").contains("Everyone is free"), "only the sample duration matches")

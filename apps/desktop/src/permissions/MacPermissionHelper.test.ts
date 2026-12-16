@@ -170,6 +170,24 @@ it("rechecks permissions and releases resources when granted", async () => {
   expect(Electron.ipcMain.listenerCount(MAC_PERMISSION_HELPER_CHANNEL)).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
 });
+it("checks the effective grant before drawing and returns to its owner after a verified drop", async () => {
+  const owner = new Electron.BrowserWindow();
+  const grant = vi.fn(async () => false);
+  mocks.granted = true;
+  await helper.show("accessibility", "/preload.cjs", owner, iconPaths, grant);
+  const panel = windows.at(-1)!;
+  send("drag");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(panel.destroyed).toBe(false);
+  expect(owner.focus).not.toHaveBeenCalled();
+  grant.mockResolvedValue(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(panel.destroyed).toBe(true);
+  expect(owner.focus).toHaveBeenCalledOnce();
+  await helper.show("accessibility", "/preload.cjs", owner, iconPaths, grant);
+  expect(windows).toHaveLength(2);
+  expect(owner.focus).toHaveBeenCalledTimes(2);
+});
 it("keeps only one helper and cleans up on dismissal", async () => {
   await open();
   await helper.show("screen-recording", "/preload.cjs", null, iconPaths);

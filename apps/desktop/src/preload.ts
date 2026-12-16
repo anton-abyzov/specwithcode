@@ -252,12 +252,35 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           permissionAction: async (name, action, practice) => {
             const channel = IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL;
             if (!practice) return liveAgentCall(channel, { name, action });
-            const ready = (_event: unknown, id: unknown) => {
-              if (id === practice.id) practice.onReady();
+            const ready = (_event: unknown, id: unknown, signal?: number | string) => {
+              if (id !== practice.id) return;
+              if (signal === undefined) practice.onReady();
+              else if (
+                practice.inline &&
+                (typeof signal === "number"
+                  ? Number.isInteger(signal) && signal >= 0 && signal <= 100
+                  : [
+                      "listening",
+                      "recognizing",
+                      "heard",
+                      "day",
+                      "sunset",
+                      "night",
+                      "missed",
+                      "unavailable",
+                      "playbackFailed",
+                    ].includes(signal))
+              )
+                practice.onSignal?.(signal);
             };
             ipcRenderer.on(channel, ready);
             try {
-              return await liveAgentCall(channel, { name, action, practiceId: practice.id });
+              return await liveAgentCall(channel, {
+                name,
+                action,
+                practiceId: practice.id,
+                ...(practice.inline ? { inline: practice.inline } : {}),
+              });
             } finally {
               ipcRenderer.removeListener(channel, ready);
             }

@@ -18,7 +18,7 @@ enum AgentNames {
 // MARK: - Contract mirror
 
 enum AgentWire {
-  static let version = 2
+  static let version = 3
   static let maxRecordBytes = 4 * 1024 * 1024
   static let maxFrameEdge = 1280
   static let maxFrameBase64 = maxRecordBytes - 64 * 1024
@@ -580,7 +580,7 @@ enum AgentInk: Equatable {
 struct AgentRequest {
   enum Body {
     case hello(version: Int, mode: AgentMode)
-    case permissions(action: String, name: AgentPermission?, sample: Data? = nil)
+    case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
     case observe(elements: Bool)
     /// `focusObs`: a newer look (often a focus recheck) whose focus keys and text must go to.
@@ -623,7 +623,8 @@ struct AgentRequest {
     case .hello(let version, let mode):
       result["version"] = version
       result["mode"] = mode.rawValue
-    case .permissions(let action, let name, let sample):
+    case .permissions(let action, let name, let sample, let inline):
+      if let inline { result["inline"] = inline }
       if let sample { result["sample"] = sample.base64EncodedString() }
       result["action"] = action
       if let name { result["name"] = name.rawValue }
@@ -704,10 +705,13 @@ struct AgentRequest {
             let mode = J.oneOf(AgentWire.modes, v["mode"]).flatMap(AgentMode.init(rawValue:)) else { return nil }
       return make(.hello(version: version, mode: mode))
     case "permissions":
-      guard J.keys(v, ["id", "op", "action"], ["name", "sample"]),
+      guard J.keys(v, ["id", "op", "action"], ["name", "sample", "inline"]),
             let action = J.oneOf(AgentWire.permissionActions, v["action"]) else { return nil }
+      let inline = J.oneOf(["silent", "reply"], v["inline"])
+      if v["inline"] != nil && (action != "voiceCheck" || inline == nil) { return nil }
       var sample: Data?
       if v["sample"] != nil {
+        guard inline != "silent" else { return nil }
         guard action == "voiceCheck", let encoded = v["sample"] as? String,
               encoded.utf8.count <= 256 * 1024, !encoded.isEmpty,
               let decoded = Data(base64Encoded: encoded), !decoded.isEmpty else { return nil }
@@ -717,7 +721,7 @@ struct AgentRequest {
       guard let name = J.oneOf(AgentWire.permissionNames, v["name"]).flatMap(AgentPermission.init(rawValue:)),
             action != "voiceCheck" || name == .microphone,
             action != "reveal" || name.canReveal else { return nil }
-      return make(.permissions(action: action, name: name, sample: sample))
+      return make(.permissions(action: action, name: name, sample: sample, inline: inline))
     case "start":
       guard J.keys(v, ["id", "op", "mode", "speak", "recipients"]),
             let mode = J.oneOf(AgentWire.modes, v["mode"]).flatMap(AgentMode.init(rawValue:)),
@@ -938,6 +942,10 @@ enum AgentMessages {
 
   static func event(_ v: AgentJSONObject) -> Bool {
     switch v["event"] as? String {
+    case "practice":
+      return J.keys(v, ["event", "signal"]) &&
+        (J.int(v["signal"], 0, 100) != nil ||
+          J.oneOf(["listening", "recognizing", "heard", "day", "sunset", "night", "missed", "unavailable", "playbackFailed"], v["signal"]) != nil)
     case "finishDictation":
       return J.keys(v, ["event", "utterance"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
     case "partial", "final":
@@ -1638,13 +1646,73 @@ enum AgentRules {
 }
 
 /// Standalone voice practice has no channel, grant, screen, planner or input driver.
-/// Only the floating mic button starts one utterance. The reply never reads private words aloud.
+/// Each explicit mic click starts one utterance. The reply never reads private words aloud.
 @available(macOS 14, *)
 @MainActor
 final class AgentVoiceCheck {
   private let panel = LiveCompanion()
   private let sample: Data?
-  init(sample: Data? = nil) { self.sample = sample }
+  private let inline: String?
+  var onSignal: ((Any) -> Void)?
+  init(sample: Data? = nil, inline: String? = nil) {
+    self.sample = sample
+    self.inline = inline
+  }
+
+  // Only a final can change the scene. Keep words in the recognizer process.
+  nonisolated static func scene(_ words: String) -> String {
+    let parts = words.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+    if parts.isEmpty { return "missed" }
+    let phrase = parts.joined(separator: " ")
+    for (scene, names) in [("sunset", ["sunset", "sun set", "dusk"]), ("night", ["night", "nighttime", "night time", "midnight"]), ("day", ["day", "daytime", "day time", "morning", "sunrise"])] {
+      for name in names where ["", "make it ", "make it a ", "show ", "show me ", "change it to ", "switch to ", "turn it to ", "turn it into "].contains(where: {
+        let command = $0 + name
+        return phrase == command || phrase == "please " + command || phrase == command + " please" || phrase == "can you " + command
+      }) { return scene }
+    }
+    return "heard"
+  }
+
+  nonisolated static func meter(_ db: Float) -> Int {
+    db.isFinite ? Int(min(100, max(0, (db + 56) * 2.3)).rounded()) : 0
+  }
+
+  private func listenInline() {
+    guard LiveAgentSpeech.available else { onSignal?("unavailable"); finish(); return }
+    let input = LiveAgentSpeech()
+    mic = input
+    listenUntil = now + 18
+    input.onListening = { [weak self, weak input] on in
+      guard on, let self, let input, self.mic === input else { return }
+      self.onSignal?("listening")
+    }
+    input.onLevel = { [weak self, weak input] db in
+      guard let self, let input, self.mic === input else { return }
+      self.onSignal?(Self.meter(db))
+    }
+    input.onPartial = { [weak self, weak input] _, _, words in
+      guard let self, let input, self.mic === input, !words.isEmpty else { return }
+      self.onSignal?("recognizing")
+    }
+    input.onFailure = { [weak self, weak input] _ in
+      guard let self, let input, self.mic === input else { return }
+      self.onSignal?("unavailable")
+      self.finish()
+    }
+    input.onFinal = { [weak self, weak input] _, _, words, _ in
+      guard let self, let input, self.mic === input else { return }
+      self.endMic()
+      let result = Self.scene(words)
+      self.onSignal?(result)
+      guard result != "missed", self.inline == "reply" else { self.finish(); return }
+      self.panel.say("Yes, I can hear you.", speak: true, sample: self.sample, showBubble: false) { [weak self] played in
+        guard let self, self.done != nil else { return }
+        if !played { self.onSignal?("playbackFailed") }
+        self.finish()
+      }
+    }
+    input.start()
+  }
 
   nonisolated static let heardReply = "Yes, I can hear you. Click the square to finish."
   private var mic: LiveAgentSpeech?
@@ -1679,6 +1747,7 @@ final class AgentVoiceCheck {
   func show(done: @escaping () -> Void) {
     self.done = done
     until = now + 55
+    if inline != nil { listenInline(); return }
     panel.onStop = { [weak self] in self?.finish() }
     panel.onEnableVoice = { [weak self] in self?.listen() }
     panel.onMute = { [weak self] _ in self?.endMic() }
@@ -1751,14 +1820,16 @@ final class AgentVoiceCheck {
   }
 
   private func endMic() {
-    mic?.stop()
+    let input = mic
     mic = nil
-    panel.voiceDisabled()
+    input?.stop()
+    if inline == nil { panel.voiceDisabled() }
   }
 
   func tick() {
     if now >= until || (mic != nil && !LiveAgentSpeech.authorized) { finish(); return }
     if mic != nil && now >= listenUntil {
+      if inline != nil { onSignal?("missed"); finish(); return }
       endMic()
       panel.say("I didn’t hear a question. Check Sound → Input, then click the mic to retry.", speak: false) { _ in }
     }
@@ -2030,7 +2101,7 @@ final class AgentController {
     }
     switch request.body {
     case .hello: fail(id, op, "bad_request")
-    case .permissions(let action, let name, let sample): permissionsRequest(id, action: action, name: name, sample: sample)
+    case .permissions(let action, let name, let sample, let inline): permissionsRequest(id, action: action, name: name, sample: sample, inline: inline)
     case .start(let mode, let speak, let recipients): start(id, mode: mode, speak: speak, recipients: recipients)
     case .state(let state, let label, let transcript, let recipient):
       guard phase == .running else { return }
@@ -2270,7 +2341,7 @@ final class AgentController {
     speech.start()
   }
 
-  private func permissionsRequest(_ id: Int, action: String, name: AgentPermission?, sample: Data?) {
+  private func permissionsRequest(_ id: Int, action: String, name: AgentPermission?, sample: Data?, inline: String?) {
     let report = { [weak self] in
       guard let self else { return }
       let map = self.permissions.snapshot()
@@ -2283,8 +2354,12 @@ final class AgentController {
         fail(id, "permissions", "busy")
         return
       }
-      let check = AgentVoiceCheck(sample: sample)
+      let check = AgentVoiceCheck(sample: sample, inline: inline)
       practice = check
+      check.onSignal = { [weak self, weak check] signal in
+        guard let self, let check, self.practice === check, self.phase == .ready else { return }
+        self.emit(["event": "practice", "signal": signal])
+      }
       // Stop and cancel settle this request through abortPending. Detach first so
       // the panel's synchronous completion cannot report an interrupted check as successful.
       pending[id] = Pending(op: "permissions") { [weak self] in

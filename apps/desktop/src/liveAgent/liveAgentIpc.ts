@@ -25,6 +25,7 @@ import { DesktopWindow } from "../window/DesktopWindow.ts";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type {
   LiveAgentBridgeError,
+  LiveAgentPermissionReport,
   LiveAgentStartRefusal,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
@@ -227,7 +228,26 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
-    yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());
+    // An app-level grant cannot prove that the separate native helper can use it.
+    const withHostStatus = (report: LiveAgentPermissionReport) => {
+      const permissions = { ...report.permissions };
+      if (
+        permissions.accessibility === "missing" &&
+        Electron.systemPreferences.isTrustedAccessibilityClient(false)
+      )
+        permissions.accessibility = "relaunch";
+      if (
+        permissions.screen === "missing" &&
+        Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
+      )
+        permissions.screen = "relaunch";
+      return { ...report, permissions };
+    };
+    const readPermissions = async () => {
+      const result = await sessions.permissions();
+      return result.ok ? { ok: true as const, value: withHostStatus(result.value) } : result;
+    };
+    yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, readPermissions);
     // Either setup surface may close during helper startup or a voice download. Its
     // cancellation is confined to this invocation in this window, never a live session.
     const checks = new Map<Electron.WebContents, { id: string; controller: AbortController }>();
@@ -235,6 +255,7 @@ export const make = Effect.gen(function* () {
       const ask =
         typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
       if (
+        ask.inline !== undefined ||
         ask.practiceId !== undefined ||
         ask.action === "cancelVoiceCheck" ||
         ask.action === "voiceCheck" ||
@@ -244,6 +265,13 @@ export const make = Effect.gen(function* () {
         const id = ask.practiceId;
         const sender = owner.webContents;
         if (ask.name !== "microphone" || typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id))
+          return { ok: false, error: "bad_request" };
+        const inline = ask.inline;
+        if (
+          inline !== undefined &&
+          inline !== "reply" &&
+          !(inline === "silent" && ask.action === "voiceCheck")
+        )
           return { ok: false, error: "bad_request" };
         const current = checks.get(sender);
         if (ask.action === "cancelVoiceCheck") {
@@ -266,18 +294,20 @@ export const make = Effect.gen(function* () {
         sender.once("render-process-gone", stop);
         sender.once("did-navigate", stop);
         try {
+          const publish = (...payload: (number | string)[]) => {
+            if (sender.isDestroyed()) return stop();
+            if (!controller.signal.aborted) {
+              try {
+                sender.send(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, id, ...payload);
+              } catch {
+                stop();
+              }
+            }
+          };
           return await sessions.permissionAction(ask.name, ask.action, {
             signal: controller.signal,
-            onReady: () => {
-              if (sender.isDestroyed()) return stop();
-              if (!controller.signal.aborted) {
-                try {
-                  sender.send(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, id);
-                } catch {
-                  stop();
-                }
-              }
-            },
+            onReady: () => publish(),
+            ...(inline ? { inline, onSignal: publish } : {}),
           });
         } finally {
           if (checks.get(sender)?.controller === controller) checks.delete(sender);
@@ -286,18 +316,36 @@ export const make = Effect.gen(function* () {
           sender.removeListener("did-navigate", stop);
         }
       }
-      const result = await sessions.permissionAction(ask.name, ask.action);
+      const name = ask.name;
+      if (ask.action === "openPane" && (name === "screen" || name === "accessibility")) {
+        const fresh = await readPermissions();
+        if (
+          !fresh.ok ||
+          owner.isDestroyed() ||
+          !["missing", "denied"].includes(fresh.value.permissions[name])
+        )
+          return fresh;
+      }
+      const result = await sessions.permissionAction(name, ask.action);
       // The native checklist opens the pane. Only the running bundle may be
       // dragged from the companion card. Never accept a renderer-supplied path.
       if (
         result.ok &&
         ask.action === "openPane" &&
         !owner.isDestroyed() &&
-        (ask.name === "screen" || ask.name === "accessibility") &&
-        result.value.permissions[ask.name] !== "granted"
+        (name === "screen" || name === "accessibility") &&
+        ["missing", "denied"].includes(result.value.permissions[name])
       ) {
-        const pane = ask.name === "screen" ? "screen-recording" : "accessibility";
-        await run(macPermissions.showHelper(pane, owner, undefined, undefined, true));
+        const pane = name === "screen" ? "screen-recording" : "accessibility";
+        let latest = withHostStatus(result.value);
+        const finished = async () => {
+          const current = await readPermissions();
+          if (!current.ok) return false;
+          latest = current.value;
+          return !["missing", "denied"].includes(latest.permissions[name]);
+        };
+        await run(macPermissions.showHelper(pane, owner, finished, undefined, true));
+        return { ok: true, value: latest };
       }
       return result;
     });

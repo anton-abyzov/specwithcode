@@ -1268,9 +1268,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + readingTime, execute: hide)
   }
 
-  func say(_ text: String, speak: Bool, sample: Data? = nil, completion: @escaping (Bool) -> Void) {
+  func say(_ text: String, speak: Bool, sample: Data? = nil, showBubble: Bool = true, completion: @escaping (Bool) -> Void) {
     silence()
-    showReply(text)
+    if showBubble { showReply(text) }
     guard speak else {
       completion(false)
       return

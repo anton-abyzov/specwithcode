@@ -15,9 +15,6 @@ vi.mock("../../state/environments", () => ({
   usePrimaryEnvironment: () => ({ environmentId: "this-mac", entry: { target: host } }),
 }));
 vi.mock("../../i18n", () => ({ useTx: () => (s: string) => s }));
-vi.mock("../ui/button", () => ({
-  Button: (props: React.ComponentProps<"button">) => <button type="button" {...props} />,
-}));
 vi.mock("../ui/toast", () => ({
   toastManager: { add: notify },
   stackedThreadToast: (toast: unknown) => toast,
@@ -76,4 +73,32 @@ it("does not offer local control from a remote primary even with the Mac preload
   host.httpBaseUrl = "https://another-machine.example";
   await mount();
   expect(tree.toJSON()).toBeNull();
+});
+
+it("retains focus and avoids launching twice during a slow start", async () => {
+  vi.useFakeTimers();
+  try {
+    const bridge = await mount();
+    const result = Promise.withResolvers<{ ok: true }>();
+    bridge.start.mockReturnValue(result.promise);
+    const button = tree.root.findByType("button");
+    act(() => button.props.onClick());
+    expect(button.props["aria-disabled"]).toBe(true);
+    expect(button.props.disabled).toBeFalsy();
+    act(() => button.props.onClick());
+    expect(bridge.start).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(tree.toJSON())).not.toContain("Opening…");
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(JSON.stringify(tree.toJSON())).toContain("Opening…");
+    await act(async () => {
+      result.resolve({ ok: true });
+      await result.promise;
+    });
+    expect(button.props["aria-busy"]).toBe(false);
+    expect(JSON.stringify(tree.toJSON())).not.toContain("Opening…");
+  } finally {
+    vi.useRealTimers();
+  }
 });

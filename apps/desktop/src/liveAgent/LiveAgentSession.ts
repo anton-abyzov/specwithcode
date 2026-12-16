@@ -31,6 +31,7 @@ import {
   possibleModes,
   requiredPermissions,
   type HelperEvent,
+  type PracticeSignal,
   type LiveAgentBridgeError,
   type LiveAgentBridgeResult,
   type LiveAgentConfig,
@@ -112,6 +113,8 @@ function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRe
 interface PracticeOwner {
   readonly signal: AbortSignal;
   readonly onReady: () => void;
+  readonly inline?: "silent" | "reply";
+  readonly onSignal?: (signal: PracticeSignal) => void;
 }
 
 interface PermissionAction {
@@ -126,6 +129,7 @@ interface Live {
   readonly controller: AbortController;
   readonly grants: GrantKeeper;
   readonly probe: false | "permissions" | "voiceCheck";
+  practice?: PracticeOwner;
   /** Concurrent readers share only a passive checklist probe, never a permission action. */
   reading?: Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
   config: LiveAgentConfig | null;
@@ -367,7 +371,10 @@ export class LiveAgentSessions {
         return { ok: false, error: failure };
       }
     }
-    if (hello && !live.halted && live.pipe) ask?.owner?.onReady();
+    if (hello && !live.halted && live.pipe) {
+      if (ask?.owner?.inline) live.practice = ask.owner;
+      ask?.owner?.onReady();
+    }
     if (hello && ask !== null && live.pipe && !live.halted) {
       const reply = await live.pipe
         .request({
@@ -375,6 +382,7 @@ export class LiveAgentSessions {
           action: ask.action,
           name: ask.name,
           ...(sample ? { sample } : {}),
+          ...(live.practice?.inline ? { inline: live.practice.inline } : {}),
         })
         .catch(() => null);
       if (!reply || ("error" in reply && reply.error === "stopped")) hello = false;
@@ -561,6 +569,15 @@ export class LiveAgentSessions {
     }
     if (live.halted) return;
     switch (event.event) {
+      case "practice":
+        if (
+          this.#live === live &&
+          live.probe === "voiceCheck" &&
+          live.practice &&
+          !live.practice.signal.aborted
+        )
+          live.practice.onSignal?.(event.signal);
+        return;
       case "stop":
         this.#stop(live);
         return;

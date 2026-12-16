@@ -671,6 +671,26 @@ describe("voice intent", () => {
 });
 
 describe("helper wire", () => {
+  it("keeps inline signals closed and passive permission checks silent", () => {
+    const mic = {
+      id: 1,
+      op: "permissions",
+      action: "voiceCheck",
+      name: "microphone",
+      inline: "silent",
+    };
+    expect(parseHelperRequest(JSON.stringify(mic))).not.toBeNull();
+    expect(parseHelperRequest(JSON.stringify({ ...mic, sample: "SUQz" }))).toBeNull();
+    expect(parseHelperRequest(JSON.stringify({ ...mic, action: "openPane" }))).toBeNull();
+    for (const signal of [0, 100, "recognizing", "night", "heard"])
+      expect(parseHelperMessage(JSON.stringify({ event: "practice", signal }))).not.toBeNull();
+    for (const signal of [101, -1, 2.7, "private transcript", null, true])
+      expect(parseHelperMessage(JSON.stringify({ event: "practice", signal }))).toBeNull();
+    expect(
+      parseHelperMessage(JSON.stringify({ event: "practice", signal: "heard", text: "private" })),
+    ).toBeNull();
+  });
+
   it("allows local voice practice only as an explicit microphone request", () => {
     const parse = (name?: string) =>
       parseHelperRequest(JSON.stringify({ id: 1, op: "permissions", action: "voiceCheck", name }));
