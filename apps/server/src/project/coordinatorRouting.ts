@@ -1,5 +1,8 @@
 import { formatStudioThreadLink } from "@specweave-studio/shared/studioThreadLinks";
-import type { OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2Subagent,
+} from "@specweave-studio/contracts";
 import { lastingThreadTitle } from "../orchestration-v2/LastingThreadTitle.ts";
 
 type Topic = Pick<
@@ -48,7 +51,7 @@ export function topicOwner(
 }
 
 export function topicRefusal(owner: Topic): string {
-  return owner.status === "interrupted" || owner.status === "cancelled" || owner.heldQueuedCount
+  return held(owner)
     ? "The matching topic is stopped or held. Respect Stop. Do not resume it or start a replacement without an explicit user request."
     : `This coordinator already has a topic with that title. Check ${formatStudioThreadLink(owner.id, owner.title)} with studio_thread_read for ${owner.id}. For the same work, use studio_thread_send there once unless already sent. For distinct work choose a distinct title. Respect Stop.`;
 }
@@ -64,12 +67,66 @@ const short =
 export function coordinatorTurnNote(input: {
   readonly coordinator: boolean | undefined;
   readonly completion: boolean;
+  readonly followUp?: boolean;
   readonly words: string | null;
 }): string {
   if (!input.coordinator) return "";
   if (input.completion)
     return "[Persi coordinator] Worker event. Track delivery and any remaining work. Keep the result in its thread. End silently unless a new user action is needed or a destination link is missing. Give only that action or one short line with the thread link.";
   const words = input.words;
-  if (!words || short.test(words) || !detailed.test(words)) return "";
+  if (!words) return "";
+  if (input.followUp)
+    return "[Persi coordinator] Check project ownership first. Unless misdirected, forward this follow-up once to its original worker with forwardMessageId. Respect Stop. When forwarded there, end silently.";
+  if (short.test(words) || !detailed.test(words)) return "";
   return "[Persi coordinator] Route this substantial request, even for familiar facts. Check project ownership first. For local work use studio_thread_list and check the matching topic, regardless of which pane is open. Continue its worker with studio_thread_send. Only if none owns it, start one async worker now using the project's placement rules. Respect Stop and decisions. Presentation rules apply to the worker only. Keep all explanation and visuals there. Reply only with one short acknowledgement and its returned threadLink.";
+}
+
+const held = (t: Topic) =>
+  t.status === "interrupted" || t.status === "cancelled" || (t.heldQueuedCount ?? 0) > 0;
+
+// Look up at most one shell, using the coordinator's own delegation index.
+// A name match is a candidate for inspection, never a routing grant.
+function mentionsTitle(words: string, title: string) {
+  const tokens = title.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return (
+    (title.length >= 5 && words.includes(title.toLowerCase())) ||
+    tokens.some(
+      (token) =>
+        /^[A-Z]{4,}$/u.test(token) && words.match(/[\p{L}\p{N}]+/gu)?.includes(token.toLowerCase()),
+    )
+  );
+}
+
+export function matchingDelegation(
+  words: string,
+  tasks: readonly Pick<OrchestrationV2Subagent, "origin" | "purpose" | "childThreadId" | "title">[],
+) {
+  const query = words.toLowerCase();
+  const matches = tasks.filter(
+    (t) =>
+      t.origin === "app_owned" &&
+      !t.purpose &&
+      t.childThreadId &&
+      t.title &&
+      mentionsTitle(query, t.title),
+  );
+  return matches.length === 1 ? matches[0]!.childThreadId : null;
+}
+
+export function verifiedTopicHint(
+  parent: { id: string; projectId: string },
+  words: string,
+  shell: Topic | null,
+) {
+  if (
+    !shell ||
+    !topicOwner(parent, shell.title, [shell]) ||
+    !mentionsTitle(words.toLowerCase(), shell.title)
+  )
+    return "";
+  if (held(shell)) return topicRefusal(shell);
+  return (
+    "For local work only, check this possible owner with studio_thread_read before launching: " +
+    JSON.stringify(shell.id)
+  );
 }

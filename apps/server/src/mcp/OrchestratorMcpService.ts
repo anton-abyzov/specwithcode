@@ -148,7 +148,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-
 import * as Stream from "effect/Stream";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -158,6 +157,7 @@ import {
   subagentResultForRun,
   delegatedTaskProgress,
   taskSummary,
+  subagentThreadTitle,
 } from "../orchestration-v2/SubagentProjection.ts";
 import {
   DispatchModeLimit,
@@ -4377,7 +4377,12 @@ const make = Effect.gen(function* () {
               {
                 threads: threadManagement,
                 parent: parent.thread,
-                title: input.title,
+                title: subagentThreadTitle({
+                  parentTitle: parent.thread.title,
+                  title: input.title ?? null,
+                  prompt: promptWithRoutingNote(prompt, routing),
+                  ordinal: parent.subagents.length + 1,
+                }),
                 coordinator: isProjectCoordinatorThreadId(parent.thread.id, project),
                 threadId: retriedChildThreadId,
               },
@@ -4816,7 +4821,7 @@ const make = Effect.gen(function* () {
                 {
                   threads: threadManagement,
                   parent: parent.thread,
-                  title: request.title,
+                  title,
                   coordinator:
                     request.taskClass !== "review" &&
                     isProjectCoordinatorThreadId(parent.thread.id, project),

@@ -195,6 +195,7 @@ it.effect("binds a launched thread to the increment it names, and refuses a bad 
         capabilities: new Set(["orchestration" as const]),
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
+        listProjectThreads: () => Effect.succeed([]),
         getThreadShell: () => Effect.succeed({ ...caller, worktreePath: callerWorktree }),
       }),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -384,6 +385,7 @@ it.effect("a coordinator's launch falls back to the host's worker model like del
           capabilities: new Set(["orchestration" as const]),
         }),
         Layer.mock(ThreadManagement.ThreadManagementService)({
+          listProjectThreads: () => Effect.succeed([]),
           getThreadShell: () => Effect.succeed(caller),
         }),
         Layer.mock(ThreadLaunch.ThreadLaunchService)({

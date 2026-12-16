@@ -13,6 +13,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
   type ServerProvider,
   type TaskRoutingDecision,
   type TaskRoutingSettings,
@@ -170,6 +171,7 @@ const childProjection = {
 } as unknown as OrchestrationV2ThreadProjection;
 
 interface Harness {
+  readonly topics?: readonly OrchestrationV2ThreadShell[];
   readonly policy?: Partial<TaskRoutingSettings>;
   /** The calling thread coordinates the project. */
   readonly coordinator?: boolean;
@@ -243,6 +245,7 @@ const run = <A, E>(
     const layer = Layer.mergeAll(
       NodeServices.layer,
       Layer.mock(ThreadManagementService.ThreadManagementService)({
+        listProjectThreads: () => Effect.succeed(harness.topics ?? []),
         getThreadRecords: (threadId, fields) =>
           harness.parent?.failTaskRefresh === true &&
           threadId === parentThreadId &&
@@ -351,6 +354,48 @@ const delegated = (dispatched: Ref.Ref<ReadonlyArray<Dispatched>>) =>
   );
 
 describe("OrchestratorMcpService task routing", () => {
+  it.effect("returns the idle topic link instead of dispatching a duplicate from either tool", () =>
+    run(
+      {
+        topics: [
+          {
+            id: childThreadId,
+            projectId,
+            title: "RLHF rewards",
+            lineage: { parentThreadId },
+            archivedAt: null,
+            deletedAt: null,
+            status: "completed",
+          } as OrchestrationV2ThreadShell,
+        ],
+      },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          const title = "RLHF rewards";
+          const task = "Explain reward hacking in detail.";
+          const delegation = yield* Effect.flip(
+            service.delegateTask(scope, {
+              title,
+              task,
+              mode: "async",
+              clientRequestId: "same-topic",
+            }),
+          );
+          const creation = yield* Effect.flip(
+            service.createThreads(scope, {
+              threads: [{ title, prompt: task }],
+              clientRequestId: "same-topic-thread",
+            }),
+          );
+          for (const refusal of [delegation, creation]) {
+            assert.include(refusal.message, "studio_thread_send");
+            assert.include(refusal.message, "[RLHF rewards](studio://thread/");
+          }
+          assert.isEmpty(yield* Ref.get(dispatched));
+        }),
+    ),
+  );
+
   it.effect(
     "moves a coordinator's translation worker from Opus 5.5 to Sonnet 5.5 and records why",
     () =>

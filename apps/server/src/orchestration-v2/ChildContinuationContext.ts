@@ -63,7 +63,7 @@ export function childContinuationPointer(input: {
   const child = input.child;
   const thread = child.childThreadId ?? child.threadId;
   return [
-    `Child continuation ${child.id} (pointer only; retrieve the full brief from the worker). Status ${child.status}; receipt revision ${DateTime.formatIso(child.updatedAt)}; parent ${child.threadId}; child ${child.childThreadId ?? "unavailable"}.`,
+    `Child continuation ${child.id} (pointer only; the full brief did not fit this session's context). Status ${child.status}; receipt revision ${DateTime.formatIso(child.updatedAt)}; parent ${child.threadId}; child ${child.childThreadId ?? "unavailable"}.`,
     `Before acting, read its brief, progress and evidence with studio_thread_read({threadId:"${thread}",view:"activity"}).`,
     `NEVER REPLAY committed operations: ${input.effectIds?.length ? input.effectIds.join(", ") : "none listed; absence is not proof that none ran"}. A person's Stop stays final.`,
   ].join("\n");
@@ -93,8 +93,7 @@ export function fitChildContinuations(input: {
   readonly children: ReadonlyArray<{
     readonly id: string;
     readonly revision: string;
-    /** A completed coordinator worker keeps its full report in its own thread. */
-    readonly full: string | null;
+    readonly full: string;
     readonly pointer: string;
   }>;
   readonly budget: number;
@@ -113,11 +112,11 @@ export function fitChildContinuations(input: {
     const parts: Array<string> = [];
     const included: Array<ChildContinuationDelivery> = [];
     for (const child of input.children) {
-      const full = child.full === null ? Infinity : Buffer.byteLength(child.full) + separator;
+      const full = Buffer.byteLength(child.full) + separator;
       const pointer = Buffer.byteLength(child.pointer) + separator;
       const form = full <= remaining ? "full" : pointer <= remaining ? "pointer" : null;
       if (form === null) continue;
-      parts.push(form === "full" ? child.full! : child.pointer);
+      parts.push(form === "full" ? child.full : child.pointer);
       included.push({ id: child.id, revision: child.revision, form });
       remaining -= form === "full" ? full : pointer;
     }

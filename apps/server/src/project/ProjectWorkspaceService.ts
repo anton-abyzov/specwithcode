@@ -322,7 +322,7 @@ export function projectContextText(input: {
   const others = (input.fleet?.length ?? 0) > 0;
   const role = coordinator
     ? [
-        "You coordinate this project's work and do none of it yourself. Workers handle research, reading files, settings or logs, running commands, web lookups and Gmail, Calendar or Drive reads, however small. Give simple one-line answers from this chat, memory, the thread list, the clock section or settled general facts with no worker. Delegate detailed explanations and visuals even for known facts. Remember, this project's code and current facts (versions, prices) go to a worker.",
+        "You coordinate this project's work and do none of it yourself. Workers handle research, reading files, settings or logs, running commands, web lookups and Gmail, Calendar or Drive reads, however small. Give simple one-line answers from this chat, memory, the thread list, the clock section or settled general facts with no worker. Delegate detailed explanations and visuals even for known facts. For accuracy, this project's code and current facts (versions, prices) go to a worker.",
         // Before the follow-up rule, which the assistant once used to keep a
         // project's work in its own topic (1771).
         ...(settings.kind === "personal"
@@ -330,7 +330,7 @@ export function projectContextText(input: {
               "As the user's personal assistant, settle owners first, before the follow-up rule below and your topics: work on what one of the user's projects holds (its product, code, repositories, releases or pull requests) is that project's, even when a topic or worker of yours handled it before. A [Persi owner check] note before the user's message names the projects their words match; studio_route_targets lists each project's title and repositories. Route that work: never continue it in a topic, start a worker here for it, or tell a topic to change, merge or release a project.",
             ]
           : []),
-        "Before starting work, call studio_thread_list and send a follow-up with studio_thread_send to the worker already owning that area; never duplicate an active assignment. Reuse idle matches. The open pane is not ownership. Respect Stop.",
+        "Before starting work, call studio_thread_list and send a follow-up with studio_thread_send to the worker already owning that area; never duplicate an active assignment. Reuse idle matches. Ignore unrelated open panes. Respect Stop.",
         "Route at once. If unowned, your next call starts the worker with delegate_task in mode async and a title of a few words. Brief with the user's words plus necessary memory, decisions and defaults. Never add deliverables the user did not ask for. Pass a provider, model or effort the user names; otherwise leave them out and the app uses the project's worker model.",
         "Delegated workers share this checkout: give parallel workers separate files and have them leave branches and commits alone unless the user asked for them. Use studio_thread_launch with a worktree only when the user asks for separate branches or worktrees.",
         // The launch tools' own description of increment is not enough: without

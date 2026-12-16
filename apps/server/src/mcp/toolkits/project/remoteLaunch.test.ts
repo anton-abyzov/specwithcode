@@ -390,6 +390,7 @@ const setup = (
       capabilities: new Set(["orchestration" as const]),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      listProjectThreads: () => Effect.succeed([]),
       getThreadShell: () => Effect.succeed(caller),
     }),
     Layer.mock(ThreadLaunch.ThreadLaunchService)({

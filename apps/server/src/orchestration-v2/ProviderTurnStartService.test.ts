@@ -7,6 +7,7 @@ import {
   MessageId,
   RuntimeRequestId,
   TurnItemId,
+  EnvironmentId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
@@ -1866,6 +1867,51 @@ effectIt.effect(
         expect(sent.endsWith(text)).toBe(true);
         expect(sent.includes("studio_thread_send")).toBe(coordinator);
       }
+    }),
+);
+
+effectIt.effect.each(["delegated", "local", "remote"] as const)(
+  "keeps a %s worker completion in the worker thread",
+  (source) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Worker finished",
+        startsRootRun: true,
+        coordinator: true,
+      });
+      harness.editProjection((value) => ({
+        ...value,
+        messages: value.messages.map((message) => ({
+          ...message,
+          createdBy: "agent",
+          creationSource: "server",
+          ...(source === "delegated"
+            ? {
+                delegatedCompletion: {
+                  parentRunId: RunId.make("parent"),
+                  generation: 1,
+                  taskIds: [NodeId.make("task")],
+                },
+              }
+            : {
+                notification: {
+                  source: { kind: "background_task" as const },
+                  summary: "finished",
+                  outcome: "completed" as const,
+                  replySources: [
+                    {
+                      kind: "thread" as const,
+                      threadId: AGENT_SENDER,
+                      title: "Worker",
+                      ...(source === "remote" ? { environmentId: EnvironmentId.make("peer") } : {}),
+                    },
+                  ],
+                },
+              }),
+        })),
+      }));
+      yield* harness.start;
+      expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toContain("End silently");
     }),
 );
 

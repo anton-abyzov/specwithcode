@@ -2,7 +2,13 @@ import { describe, expect, it } from "@effect/vitest";
 import { ProjectId, ThreadId, type OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import { guardTopicLaunch } from "../mcp/topicLaunch.ts";
-import { coordinatorTurnNote, topicOwner, topicRefusal } from "./coordinatorRouting.ts";
+import {
+  matchingDelegation,
+  verifiedTopicHint,
+  coordinatorTurnNote,
+  topicOwner,
+  topicRefusal,
+} from "./coordinatorRouting.ts";
 
 const parent = { id: ThreadId.make("coordinator"), projectId: ProjectId.make("p") };
 const topic = {
@@ -40,6 +46,30 @@ describe("coordinator routing", () => {
     expect(topicRefusal({ ...topic, heldQueuedCount: 1 })).not.toContain("studio_thread_send");
     expect(topicRefusal({ ...topic, status: "interrupted" })).toContain("Respect Stop");
   });
+  it("finds a single matching owner and checks current ownership before suggesting the thread", () => {
+    const words = "Explain RLHF in detail";
+    const task = { origin: "app_owned" as const, childThreadId: topic.id, title: topic.title };
+    expect(matchingDelegation(words, [{ ...task, title: "Screenshot identification" }, task])).toBe(
+      topic.id,
+    );
+    expect(matchingDelegation(words, [task, { ...task, title: "RLHF paper" }])).toBeNull();
+    expect(verifiedTopicHint(parent, words, topic)).toContain(topic.id);
+    expect(verifiedTopicHint(parent, words, { ...topic, projectId: ProjectId.make("other") })).toBe(
+      "",
+    );
+    expect(verifiedTopicHint(parent, words, { ...topic, heldQueuedCount: 1 })).toContain(
+      "Respect Stop",
+    );
+    expect(
+      coordinatorTurnNote({
+        words: "Give another example",
+        coordinator: true,
+        followUp: true,
+        completion: false,
+      }),
+    ).toContain("forwardMessageId");
+  });
+
   it.effect("serializes competing starts and lets a replay reach its command receipt", () =>
     Effect.gen(function* () {
       const peers: OrchestrationV2ThreadShell[] = [];
