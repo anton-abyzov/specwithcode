@@ -440,12 +440,13 @@ async function captureSource({
 
     let source: MacSnapShotSource | RegionSnapShotSource | Electron.DesktopCapturerSource;
     let png: Buffer;
+    let imageSize: Electron.Size | undefined;
     let imageTempReady = false;
     if (platform === "darwin") {
       if (!active) {
         throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
       }
-      ({ source, png } = await captureMacWindowSnapshot(active, imageTempPath));
+      ({ source, png, imageSize } = await captureMacWindowSnapshot(active, imageTempPath));
       imageTempReady = true;
     } else if (mode === "direct") {
       if (!active) {
@@ -511,7 +512,8 @@ async function captureSource({
             active: accessibleIdentity,
             platform,
             sourceTitle: source.name,
-            imageSize: snapShotImageSize(png, active?.bounds ?? accessibleIdentity.bounds),
+            imageSize:
+              imageSize ?? snapShotImageSize(png, active?.bounds ?? accessibleIdentity.bounds),
           })
         : undefined;
     if (accessibilityRead) {

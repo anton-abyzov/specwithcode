@@ -1019,20 +1019,24 @@ function reuseTimelineEntries(
     OrchestrationV2ProjectedTurnItem,
     OrchestrationV2ProjectedTurnItem
   >();
-  for (const [index, previousItem] of before.visibleTurnItems.entries()) {
+  // Avoid allocating an iterator pair per history item on each text delta.
+  for (let index = 0; index < before.visibleTurnItems.length; index++) {
+    const previousItem = before.visibleTurnItems[index]!;
     const item = input.visibleTurnItems[index]!;
     if (item === previousItem) continue;
     if (!isStreamingTurnItemTextUpdate(previousItem, item)) return null;
     replacements.set(previousItem, item);
   }
   if (replacements.size === 0 && !appended) return previous.entries;
-  const entries = previous.entries.map((entry): TimelineEntry => {
+  const entries = previous.entries.slice();
+  for (let index = 0; index < entries.length && replacements.size > 0; index++) {
+    const entry = entries[index]!;
     const row =
       entry.kind === "message" && entry.projectedItem !== undefined
         ? replacements.get(entry.projectedItem)
         : undefined;
-    if (entry.kind !== "message" || row?.item.type !== "assistant_message") return entry;
-    return {
+    if (entry.kind !== "message" || row?.item.type !== "assistant_message") continue;
+    entries[index] = {
       ...entry,
       projectedItem: row,
       message: {
@@ -1041,7 +1045,7 @@ function reuseTimelineEntries(
         updatedAt: DateTime.formatIso(row.item.updatedAt),
       },
     };
-  });
+  }
   if (appended) {
     entries.push(
       ...deriveTimelineEntriesFromVisibleTurnItems({

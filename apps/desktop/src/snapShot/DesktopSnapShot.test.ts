@@ -1715,6 +1715,7 @@ it.effect("uses display-local macOS capture surfaces across the source and main 
   accessibilityByPidMock.mockReset().mockResolvedValue({ children: async () => [] });
   macCaptureMock.mockReset().mockResolvedValue({
     source: { name: "Terminal" },
+    imageSize: { width: 1600, height: 1200 },
     png,
   });
   animationSettingsMock.mockReturnValueOnce({
@@ -1738,6 +1739,10 @@ it.effect("uses display-local macOS capture surfaces across the source and main 
       yield* service.configure(enabledSettings());
       yield* service.capture;
 
+      assert.deepEqual(accessibilityProcessReadMock.mock.calls.at(-1)?.[0].imageSize, {
+        width: 1600,
+        height: 1200,
+      });
       const transitionWindows = flashWindows.filter((window) => window.kind === "browser");
       assert.deepEqual(
         transitionWindows.map((window) => window.bounds),
