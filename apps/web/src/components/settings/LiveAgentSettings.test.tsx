@@ -9,6 +9,7 @@ import { LIVE_AGENT_DEFAULT_CONFIG } from "@specweave-studio/shared/liveAgent/pr
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { deferredPromise } from "../../../test/deferredPromise";
 
 vi.mock("../../i18n", () => {
   const tx = (text: string, values?: Record<string, string>): string =>
@@ -186,7 +187,7 @@ describe("LiveAgentSettings", () => {
 
   it("cancels only the Settings microphone check on navigation while it is starting", async () => {
     const bridge = fakeBridge(configured);
-    const pending = Promise.withResolvers<Awaited<ReturnType<typeof bridge.permissions>>>();
+    const pending = deferredPromise<Awaited<ReturnType<typeof bridge.permissions>>>();
     const permissionAction = vi.fn<NonNullable<HandsBridge["permissionAction"]>>(
       () => pending.promise,
     );

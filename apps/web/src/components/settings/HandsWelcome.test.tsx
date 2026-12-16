@@ -8,6 +8,7 @@ import {
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, it, expect, vi } from "vite-plus/test";
+import { deferredPromise } from "../../../test/deferredPromise";
 import type { HandsBridge } from "./liveAgentBridge";
 import { HandsSteps } from "./HandsWelcome";
 
@@ -93,7 +94,7 @@ it("rehearses the saved sample without a paid synthesis, desktop session or cons
   const { bridge, events, click, report } = await mount();
   expect(bridge.permissions).not.toHaveBeenCalled();
   await click("Just try voice");
-  const deferred = Promise.withResolvers<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  const deferred = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(deferred.promise);
   await click("Try ElevenLabs demo");
   expect(bridge.permissionAction).toHaveBeenCalledWith(
@@ -170,7 +171,7 @@ it("will not approve a different model saved during review", async () => {
 it("cancels only its own mic check on dismissal and ignores late callbacks", async () => {
   const { bridge, click, report } = await mount();
   await click("Just try voice");
-  const delayed = Promise.withResolvers<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(delayed.promise);
   await click("Try ElevenLabs");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
@@ -190,7 +191,7 @@ it("cancels only its own mic check on dismissal and ignores late callbacks", asy
 it("stops in place, ignores late events and can retry with a different voice", async () => {
   const { bridge, click, close } = await mount();
   await click("Just try voice");
-  const pending = Promise.withResolvers<{ ok: false; error: "unavailable" }>();
+  const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try ElevenLabs demo");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
@@ -301,7 +302,7 @@ it("does not suggest a System Settings list for a pending microphone prompt or I
     ok({ ...report, permissions: { ...report.permissions, microphone: "missing" } }),
   );
   await click("Just try voice");
-  const prompt = Promise.withResolvers<{ ok: false; error: "unavailable" }>();
+  const prompt = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(prompt.promise);
   await click("Allow");
   expect(bridge.permissionAction).toHaveBeenCalledWith("microphone", "request");
@@ -314,7 +315,7 @@ it("does not refresh permissions when a pane opens after leaving the wizard", as
   const { bridge, click, report } = await mount({}, false);
   vi.stubGlobal("document", { hasFocus: () => true });
   await click("Enable Hands");
-  const delayed = Promise.withResolvers<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(delayed.promise);
   await click("Allow");
   act(() => tree.unmount());
@@ -328,7 +329,7 @@ it("does not reload configuration after closing during model discovery", async (
   await click("Continue");
   await click("Continue");
   await click("Skip voice");
-  const delayed = Promise.withResolvers<{ ok: false; error: "busy" }>();
+  const delayed = deferredPromise<{ ok: false; error: "busy" }>();
   bridge.visionModels.mockReturnValueOnce(delayed.promise);
   await click("Check available models");
   act(() => tree.unmount());
