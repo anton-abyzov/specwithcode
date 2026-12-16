@@ -1,5 +1,5 @@
 import { renderRich } from "../../i18n/rich";
-import { useTx } from "../../i18n";
+import { useLocale, useTx } from "../../i18n";
 import {
   isPersonOnlyQuestionCard,
   isPersonOnlyQuestionDecline,
@@ -181,6 +181,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   collapseKey: string | undefined;
 }) {
   const tx = useTx();
+  const locale = useLocale();
+  const dismissLabel = locale === "ru" ? "Закрыть уведомление" : tx("Dismiss");
+  const dismissContext =
+    locale === "ru"
+      ? "Закрыть уведомление о заблокированном действии в Preview"
+      : locale === "en"
+        ? tx("Dismiss blocked Preview action")
+        : `${dismissLabel} (${tx("Preview")}, ${tx("Blocked")})`;
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
@@ -978,6 +986,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             variant="outline"
             size="sm"
             data-dismiss-blocked-preview
+            aria-label={blockedIds.length === 1 ? dismissContext : undefined}
             disabled={responseDisabled || blockedBusy}
             onKeyDown={(event) => {
               if (event.repeat && (event.key === "Enter" || event.key === " "))
@@ -986,7 +995,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             onClick={() => dismiss(blockedIds)}
           >
             {blockedIds.length === 1
-              ? tx("Dismiss blocked Preview action")
+              ? dismissLabel
               : renderRich(tx("Dismiss {count} blocked Preview actions"), {
                   count: blockedIds.length,
                 })}
