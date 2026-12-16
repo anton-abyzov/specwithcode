@@ -66,7 +66,8 @@ vi.mock("../ui/radio-group", () => ({
   ),
 }));
 
-import { LiveAgentSettings, liveAgentErrorText } from "./LiveAgentSettings";
+import { LiveAgentSettings } from "./LiveAgentSettings";
+import { liveAgentErrorText } from "./liveAgentBridge";
 
 const SECRET = "sk-test-SYNTHETIC-0000";
 

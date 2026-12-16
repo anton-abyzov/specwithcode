@@ -137,7 +137,8 @@ it on.
 
 ### Try your voice first
 
-Choose **File → Persi Hands…** on your Mac. The first time, it takes you to
+On your Mac, click **Persi Hands** just above your account at the bottom
+of the sidebar. The first time, it takes you to
 **Settings → Models → Persi Hands**. After setup it opens the session. Only
 the app on that Mac can change these settings. A phone, a web page or
 another machine cannot.
@@ -191,7 +192,7 @@ within a minute. If you hear the prompt but the meter stays still, check
    ceiling, gets no more calls in that session.
 7. Read **Who receives your screen** and choose **Agree and allow**.
 
-Start a session with **File → Persi Hands…**, the shortcut
+Start a session with **Persi Hands** in the sidebar, **File → Persi Hands…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
 settings. A second start brings the running session to the front. A shortcut
 that another feature or app already uses is not saved, and the old one keeps

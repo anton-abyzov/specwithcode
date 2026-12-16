@@ -22,6 +22,7 @@ import {
   useSidebar,
 } from "../ui/sidebar";
 import { SidebarAccountMenu } from "../account/SidebarAccountMenu";
+import { SidebarHands } from "./SidebarHands";
 import { SidebarJoinCodePill } from "./SidebarJoinCodePill";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -193,6 +194,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       <ModStatusItems />
       <SidebarRestartToUpdate machine={windowMachine} />
       <DesktopUpdateDownloadedToast />
+      <SidebarHands />
       <SidebarUtilityMenu />
     </SidebarFooter>
   );
