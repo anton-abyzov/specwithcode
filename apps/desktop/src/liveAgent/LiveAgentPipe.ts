@@ -118,6 +118,7 @@ export class LiveAgentPipe {
   // One act normally runs at a time. Key by wire ID so an earlier release
   // can never discharge a later act, even when replies arrive out of order.
   readonly #unreleased = new Set<number>();
+  #lastCancelId = 0;
   #releasedThrough = 0;
   #releasedOnStop = false;
   readonly #decoder = new TextDecoder("utf-8", { fatal: true });
@@ -167,6 +168,7 @@ export class LiveAgentPipe {
     if (line === null) return Promise.reject(new Error(`Refused to send an invalid ${body.op}.`));
     this.#nextId++;
     if (body.op === "act" && !body.dryRun && body.command.verb !== "wait") this.#unreleased.add(id);
+    if (body.op === "cancel") this.#lastCancelId = id;
     return new Promise<ReplyFor<R["op"]>>((resolve, reject) => {
       const timer = setTimeout(() => this.close("timeout"), replyTimeoutMs(body));
       this.#waiting.set(id, {
@@ -315,7 +317,9 @@ export class LiveAgentPipe {
             ].includes(reply.error)
           : ["done", "refused", "stale_target"].includes(reply.outcome) &&
             reply.reason !== "release_failed";
-      if (clean) this.#unreleased.delete(reply.id);
+      // Once a cancel is on the wire, even a crossing "done" is not the
+      // release receipt. A later act still handles its own clean reply.
+      if (clean && reply.id > this.#lastCancelId) this.#unreleased.delete(reply.id);
       else if (!("error" in reply) && reply.reason === "release_failed")
         this.#options.onReleaseFailure?.([]);
     } else if (reply.op === "cancel" && reply.id > this.#releasedThrough) {

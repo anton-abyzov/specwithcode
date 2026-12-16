@@ -268,7 +268,7 @@ describe("the helper pipe", () => {
     dryRun: false,
   } as const;
 
-  it.each(["stopped", "unknown_effect"] as const)(
+  it.each(["stopped", "unknown_effect", "done"] as const)(
     "retains input ownership after an early %s until cancellation drains",
     async (outcome) => {
       const r = pipeRig();
