@@ -461,6 +461,18 @@ struct AgentTests {
   }
 
   static func takeover() {
+    var guide = GuideClick()
+    let row = CGRect(x: 50, y: 100, width: 600, height: 30)
+    guide.watch(row)
+    guide.down(CGPoint(x: 56, y: 110), at: 500, primary: true)
+    expect(guide.hit(through: 499) == nil && guide.hit(through: 500) == true,
+           "the edge of a wide marked row counts only after the click")
+    guide.watch(row)
+    guide.down(CGPoint(x: 55, y: 99), at: 501, primary: true)
+    guide.down(CGPoint(x: 55, y: 110), at: 502, primary: true)
+    expect(guide.hit(through: 503) == false, "a wrong click cannot become a hit")
+    guide.watch(nil)
+    expect(guide.hit(through: 504) == nil, "a new observation clears the last click")
     var machine = TakeoverMachine()
     let escape = Int64(53)
     expect(machine.feed(.key(escape), at: 10) == [.escape], "first Esc while idle")
@@ -581,13 +593,25 @@ struct AgentTests {
     context.setFillColor(gray: 1, alpha: 1)
     context.fill(CGRect(x: 300, y: 800-216, width: 16, height: 16))
     let lit = context.makeImage()!
-    let sampled = AgentFrame(image: dark, t: 100, map: tiny, view: CaptureView(pid: 10, window: 81), epoch: 5)
-    expect(sampled.usable(in: sampled.view, epoch: 5, nowMs: 200)
-      && !sampled.usable(in: sampled.view, epoch: 5, nowMs: 3000)
-      && !sampled.usable(in: sampled.view, epoch: 6, nowMs: 200)
-      && !sampled.usable(in: CaptureView(pid: 10, window: 83), epoch: 5, nowMs: 200),
+    let sampled = AgentFrame(image: dark, t: 100, map: tiny, view: CaptureView(pid: 10, windows: [81]), owners: [10,11], epoch: 5)
+    expect(sampled.usable(in: sampled.view, owners: [10,11], epoch: 5, nowMs: 200)
+      && !sampled.usable(in: sampled.view, owners: [10,11], epoch: 5, nowMs: 3000)
+      && !sampled.usable(in: sampled.view, owners: [10,11], epoch: 6, nowMs: 200)
+      && !sampled.usable(in: CaptureView(pid: 10, windows: [83]), owners: [10,11], epoch: 5, nowMs: 200),
       "reject old, invalidated and mismatched frames even after warm reads")
     var detail = FrameStore()
+    expect(!sampled.usable(in: sampled.view, owners: [10], epoch: 5, nowMs: 120),
+           "leaving the front view unchanged cannot hide a lost background owner")
+    expect(!LiveCapture.reusable(nil, nowMs: 300, current: { _ in true })
+      && !LiveCapture.reusable(sampled, nowMs: 1600, current: { _ in true })
+      && !LiveCapture.reusable(sampled, nowMs: 300, current: { _ in false })
+      && LiveCapture.reusable(sampled, nowMs: 300, current: { _ in true }),
+      "a static screen with an empty, expired or invalid cache needs a fresh stream")
+    expect(!LiveInput.beginsEffect(.mouseMoved, positioning: true)
+      && LiveInput.beginsEffect(.mouseMoved, positioning: false)
+      && LiveInput.beginsEffect(.leftMouseDown, positioning: false)
+      && LiveInput.beginsEffect(.scrollWheel, positioning: false),
+      "click and scroll verification start after the positioning event")
     detail.add(AgentFrame(image: dark, t: 300, map: tiny), grid: grid(10), admitted: true, epoch: 0)
     detail.watch(AgentInk.point(x: 308, y: 208, label: nil).guideArea)
     detail.add(AgentFrame(image: lit, t: 400, map: tiny), grid: grid(10), admitted: true, epoch: 0)
@@ -664,8 +688,21 @@ struct AgentTests {
                                    allowed: allowed) == .skip, "an epoch ended between the reads")
     expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 1]), displayed: 200, allowed: allowed)
       == .withhold, "invalidate cached frames even for a change among allowed owners")
-    let first = CaptureView(pid: 10, window: 81)
-    let second = CaptureView(pid: 10, window: 83)
+    let first = CaptureView(pid: 10, windows: [81])
+    let second = CaptureView(pid: 10, windows: [83])
+    func row(_ id: UInt32, x: Int = 30, size: Int = 150, alpha: Double = 1) -> [String: Any] {
+      [kCGWindowNumber as String: id, kCGWindowLayer as String: 0, kCGWindowAlpha as String: alpha,
+       kCGWindowOwnerPID as String: pid_t(10),
+       kCGWindowBounds as String: CGRect(x: x, y: 30, width: size, height: size).dictionaryRepresentation]
+    }
+    let display = CGRect(x: 0, y: 0, width: 1200, height: 900)
+    let windows = CaptureOwners.view(pid: 10, rows: [row(90, size: 2), row(89, x: -400), row(88, alpha: 0),
+      row(82), row(81)], display: display)
+    expect(windows.windows == [82,81] && windows.matches(pid: 10, window: 81)
+      && !windows.matches(pid: 10, window: 89) && !windows.matches(pid: 11, window: 81),
+      "bind AX to an on-display window of this owner without guessing the first CG row")
+    expect(windows != CaptureOwners.view(pid: 10, rows: [row(81),row(82)], display: display),
+      "a reordered pair invalidates the old view")
     var old = before
     var next = after
     old.view = first

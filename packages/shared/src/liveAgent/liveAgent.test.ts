@@ -686,6 +686,7 @@ describe("helper wire", () => {
     expect(inkToWire({ shape: "pointElement", n: 3, label: "Here" }, elements)).toEqual({
       shape: "point",
       geometry: { x: 125, y: 50 },
+      target: 3,
       label: "Here",
     });
     expect(inkToWire({ shape: "pointElement", n: 4 }, elements)).toBeNull();

@@ -252,6 +252,9 @@ struct AgentExpectedFocus {
 /// When an act's first event was posted and when the tap saw its last one pass, on the uptime clock.
 struct AgentInputTimes {
   var posted: TimeInterval?
+  /// Click down, first wheel event or first insertion, excluding setup.
+  var effect: TimeInterval?
+  var focusedTarget = false
   var acked: TimeInterval?
 }
 
@@ -306,7 +309,9 @@ final class LiveInput {
     locked {
       guard generation == token, !paused(), !AgentStopLatch.shared.tripped else { return false }
       touched = true
-      if times.posted == nil { times.posted = now }
+      let time = now
+      if times.posted == nil { times.posted = time }
+      times.effect = time
       return true
     }
   }
@@ -394,6 +399,11 @@ final class LiveInput {
       var result = blocked && !simulate ? ("refused", "uncertain_effect")
         : run(command, observation, simulate: simulate, token: token, focus: focus, terminalHost: terminalHost,
               approved: approved)
+      if !simulate, result.0 == "done", case .focusElement(let n) = command,
+         let target = observation.element(n),
+         stillFocused(target.element, pid: target.pid, role: target.role, name: target.name) {
+        locked { times.focusedTarget = true }
+      }
       result = Self.settle(result, attempted: attempted, simulate: simulate)
       if result.0 != "done" && result.0 != "refused" && result.0 != "stale_target",
          !AgentInputLedger.shared.releaseAll(tries: 3, pause: 0.02) {
@@ -621,6 +631,8 @@ final class LiveInput {
         if let reason = AgentRules.credentialGate(typing: true, keys: [], names: [now.facts.name], approved: approved) {
           return ("unknown_effect", reason)
         }
+        // The click just focused the editor. Verify the insertion separately.
+        locked { times.effect = nil }
         return type(text, token, focused: now.element, pid: reading.pid, role: now.facts.role, name: now.facts.name)
       default:
         return outcome(click(centre, .left, 1, token) { clickCheck() == nil }, token, changed: "target_changed")
@@ -715,8 +727,14 @@ final class LiveInput {
   /// One event. A down or any other new input posts only while the act is live; an up that
   /// releases what this act pressed always goes (round 2, H1), and the ledger keeps it out only
   /// after a stop, when `releaseAll` posts it instead. A down never posts without its up built.
+  /// A pre-click or pre-scroll hover can change the picture by itself.
+  /// It still counts for cancellation, but never starts effect verification.
+  static func beginsEffect(_ event: CGEventType, positioning: Bool) -> Bool {
+    event != .mouseMoved || !positioning
+  }
+
   private func send(_ event: CGEvent?, _ token: Int, down: AgentInputLedger.Entry? = nil,
-                    releasing upEvent: CGEvent? = nil, up: AgentInputLedger.Entry? = nil) -> Bool {
+                    releasing upEvent: CGEvent? = nil, up: AgentInputLedger.Entry? = nil, positioning: Bool = false) -> Bool {
     guard let event else { return false }
     if down != nil && upEvent == nil { return false }
     sequence &+= 1
@@ -731,7 +749,11 @@ final class LiveInput {
       // Secure input can switch on between two keys; nothing more is typed once it does.
       posted = AgentInputLedger.shared.post(event, down: down, releasing: upEvent) {
         guard live(token), !(keyboard && IsSecureEventInputEnabled()) else { return false }
-        locked { if times.posted == nil { times.posted = now } }
+        locked {
+          let time = now
+          if times.posted == nil { times.posted = time }
+          if times.effect == nil && Self.beginsEffect(event.type, positioning: positioning) { times.effect = time }
+        }
         return true
       }
     }
@@ -755,15 +777,15 @@ final class LiveInput {
   /// How long the app gets to handle one run of typed text before focus and the field are read.
   static let typingSettleMicros: useconds_t = 60_000
 
-  private func move(_ point: CGPoint, _ token: Int) -> Bool {
+  private func move(_ point: CGPoint, _ token: Int, positioning: Bool = false) -> Bool {
     send(CGEvent(mouseEventSource: source(), mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left),
-         token)
+         token, positioning: positioning)
   }
 
   /// `recheck` runs after hover and before every button down.
   private func click(_ point: CGPoint, _ button: AgentButton, _ count: Int, _ token: Int,
                      recheck: () -> Bool) -> Posted {
-    guard move(point, token) else { return .stopped }
+    guard move(point, token, positioning: true) else { return .stopped }
     for index in 1...count {
       guard live(token) else { return .stopped }
       guard recheck() else { return .changed }
@@ -784,7 +806,7 @@ final class LiveInput {
   }
 
   private func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int, _ token: Int) -> Bool {
-    guard move(point, token) else { return false }
+    guard move(point, token, positioning: true) else { return false }
     let steps = max(1, min(25, Int((Double(max(abs(dx), abs(dy))) / 240).rounded(.up))))
     var sentX = 0
     var sentY = 0

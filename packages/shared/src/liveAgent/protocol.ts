@@ -211,6 +211,7 @@ export const LIVE_AGENT_INK_SHAPES = ["point", "highlight", "circle", "arrow", "
 export type InkWire =
   | {
       readonly shape: "point";
+      readonly target?: number;
       readonly geometry: { readonly x: number; readonly y: number };
       readonly label?: string;
     }
@@ -470,6 +471,8 @@ export type ObserveFrame = Req<
     readonly elements: readonly ScreenElement[];
     /** Helper-only evidence for local named clicks. Missing means unknown. */
     readonly controlsComplete?: boolean;
+    /** Same-owner windows visible on this display, for local checks only. */
+    readonly visibleWindows?: readonly number[];
     /** Age since the compositor displayed the sample, at helper reply time. */
     readonly ageMs?: number;
   }
@@ -496,6 +499,10 @@ export type HelperReply =
         readonly t: number;
         /** Optional: when the first event or AX write of this act posted, on the helper's clock. */
         readonly postT?: number;
+        /** Dispatch that can produce the intended effect, excluding hover and setup. */
+        readonly effectT?: number;
+        /** The original AX object was re-read as the focused target. */
+        readonly focusedTarget?: true;
         /** Optional: when the takeover tap saw the act's last event pass, on the helper's clock. */
         readonly ackT?: number;
       }
@@ -511,6 +518,8 @@ export type HelperReply =
         readonly t: number;
         readonly lost?: true;
         readonly atTarget?: true;
+        /** First physical click after this Guide mark. No click coordinates cross the pipe. */
+        readonly clickedTarget?: boolean;
       }
     >
   | Req<"fly", { readonly landed: boolean }>
@@ -729,7 +738,8 @@ function readInkWire(v: Rec, extra: readonly string[]): boolean {
   switch (v.shape) {
     case "point":
       return (
-        keys(v, [...extra, "shape", "geometry"], ["label"]) &&
+        keys(v, [...extra, "shape", "geometry"], ["label", "target"]) &&
+        optional(v.target, elementN) &&
         keys(g, ["x", "y"]) &&
         coord(g.x) &&
         coord(g.y) &&
@@ -799,7 +809,7 @@ export function inkToWire(
       const clamp = (value: number, size: number) => Math.min(size - 1, Math.max(0, value));
       const x = clamp(Math.round(element.x + element.w / 2), frame.width);
       const y = clamp(Math.round(element.y + element.h / 2), frame.height);
-      return withLabel({ shape: "point", geometry: { x, y } } as const, ink.label);
+      return withLabel({ shape: "point", target: ink.n, geometry: { x, y } } as const, ink.label);
     }
     case "highlight":
       return withLabel(
@@ -964,7 +974,12 @@ function readObserve(v: Rec): boolean {
     !keys(
       v,
       ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-      ["controlsComplete", "ageMs"],
+      ["controlsComplete", "ageMs", "visibleWindows"],
+    ) ||
+    !optional(
+      v.visibleWindows,
+      (ids) =>
+        Array.isArray(ids) && ids.length <= 64 && ids.every((id) => int(id, 0, 4_294_967_295)),
     ) ||
     !optional(v.ageMs, (value) => int(value, 0, 600_000)) ||
     !optional(v.controlsComplete, bool)
@@ -1030,16 +1045,23 @@ function readReply(v: Rec): HelperReply | null {
         return readObserve(v);
       case "act":
         return (
-          keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT"]) &&
+          keys(
+            v,
+            ["id", "op", "outcome", "t"],
+            ["reason", "postT", "ackT", "effectT", "focusedTarget"],
+          ) &&
           oneOf(ACT_OUTCOMES, v.outcome) &&
           num(v.t, 0, MAX_T) &&
           optional(v.reason, reason) &&
+          optional(v.effectT, (x) => num(x, 0, MAX_T)) &&
+          optional(v.focusedTarget, (x) => x === true && v.outcome === "done") &&
           optional(v.postT, (x) => num(x, 0, MAX_T)) &&
           optional(v.ackT, (x) => num(x, 0, MAX_T))
         );
       case "waitChange":
         return (
-          keys(v, ["id", "op", "changed", "t"], ["lost", "atTarget"]) &&
+          keys(v, ["id", "op", "changed", "t"], ["lost", "atTarget", "clickedTarget"]) &&
+          optional(v.clickedTarget, bool) &&
           bool(v.changed) &&
           num(v.t, 0, MAX_T) &&
           optional(v.lost, (x) => x === true) &&

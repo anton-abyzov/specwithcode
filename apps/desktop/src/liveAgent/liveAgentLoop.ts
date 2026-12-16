@@ -253,7 +253,7 @@ interface Turn {
   /** Generated locally from simulated commands, never the model's success claims. */
   readonly preview: string[];
   lostFrames: boolean;
-  changedAtTarget?: boolean;
+  clickedTarget?: boolean | undefined;
   /** When the screen state this turn rests on was last read, on the desktop clock. */
   checkedAt: number;
   lastT: number;
@@ -408,100 +408,102 @@ function viewOf(obs: ObserveFrame): StepView {
   };
 }
 
-/** How far outside a step's mark the pointer may rest and still be at it, in frame pixels. */
-const TARGET_PAD = 12;
-/** The half size of the spot a bare `point` marks. */
-const POINT_REACH = 24;
-
-interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
+/** A verified link may legitimately hand off to the default browser. */
+function linkDestination(look: ObserveFrame): boolean {
+  return /^(?:com\.apple\.safari(?:technologypreview)?|com\.google\.chrome(?:\.canary)?|com\.brave\.browser|org\.mozilla\.firefox|com\.microsoft\.edgemac|company\.thebrowser\.browser)$/i.test(
+    look.app.bundleId,
+  );
 }
 
-/** What a shown Guide step pointed at: frame areas, and elements by role and name. */
-function lessonTargets(
-  lines: readonly LessonLine[],
-  shown: ObserveFrame,
-): { readonly areas: Rect[]; readonly elements: { role: string; name: string }[] } {
-  const areas: Rect[] = [];
-  const elements: { role: string; name: string }[] = [];
-  for (const line of lines) {
-    if (line.kind !== "ink") continue;
-    const ink = line.ink;
-    switch (ink.shape) {
-      case "pointElement": {
-        const element = shown.elements.find((item) => item.n === ink.n);
-        if (element) areas.push(element);
-        if (line.element) elements.push(line.element);
-        break;
-      }
-      case "point":
-        areas.push({
-          x: ink.x - POINT_REACH,
-          y: ink.y - POINT_REACH,
-          w: POINT_REACH * 2,
-          h: POINT_REACH * 2,
-        });
-        break;
-      case "highlight":
-        areas.push(ink);
-        break;
-      case "circle":
-        areas.push({ x: ink.x - ink.r, y: ink.y - ink.r, w: ink.r * 2, h: ink.r * 2 });
-        break;
-      case "arrow":
-        // The arrow's head is where it points.
-        areas.push({
-          x: ink.x2 - POINT_REACH,
-          y: ink.y2 - POINT_REACH,
-          w: POINT_REACH * 2,
-          h: POINT_REACH * 2,
-        });
-        break;
-      case "clear":
-        break;
-    }
-  }
-  return { areas, elements };
-}
-
-/** A new focus on the named control, or a visible change at the
- * last mark. A pointer resting on the mark cannot prove a click. */
+/** A new focus must identify only the most recent mark. A click needs an
+ * independent consequence. A hover, the cursor position, or a mark that
+ * was cleared is never a substitute for a click. */
 export function lessonEvidence(
   lines: readonly LessonLine[],
   shown: ObserveFrame,
   look: ObserveFrame,
   changed: boolean,
-  changedAtTarget = false,
+  clickedTarget?: boolean,
 ): "match" | "elsewhere" | "none" {
-  if (!changed && screenFacts(look) === screenFacts(shown)) return "none";
-  const { areas, elements } = lessonTargets(lines, shown);
-  if (!sameViewOf(viewOf(shown), look) || look.app.bundleId !== shown.app.bundleId)
+  const different = screenFacts(look) !== screenFacts(shown);
+  if (!changed && !different && clickedTarget === undefined) return "none";
+  const last = lines.findLast((line) => line.kind === "ink");
+  if (!last || last.kind !== "ink" || last.ink.shape === "clear" || clickedTarget === false)
     return "elsewhere";
-  const at = look.cursor;
-  const pointed =
-    changed &&
-    changedAtTarget &&
-    at !== null &&
-    areas
-      .slice(-1)
-      .some(
-        (area) =>
-          at.x >= area.x - TARGET_PAD &&
-          at.y >= area.y - TARGET_PAD &&
-          at.x < area.x + area.w + TARGET_PAD &&
-          at.y < area.y + area.h + TARGET_PAD,
-      );
-  const focus = look.focused;
-  const focused =
-    focus !== null &&
-    !sameFocus(focus, shown.focused) &&
-    elements.some((element) => element.role === focus.role && element.name === focus.name);
-  const elsewhere =
-    focus !== null && !sameFocus(focus, shown.focused) && elements.length > 0 && !focused;
-  return (pointed && !elsewhere) || focused ? "match" : "elsewhere";
+  const named = last.element;
+  const sameOwner = look.app.pid === shown.app.pid && look.app.bundleId === shown.app.bundleId;
+  if (!sameOwner)
+    return clickedTarget && named?.role === "AXLink" && linkDestination(look)
+      ? "match"
+      : "elsewhere";
+  if (clickedTarget && (changed || different)) return "match";
+  if (
+    !sameViewOf(viewOf(shown), look) ||
+    !named ||
+    !named.name ||
+    !look.focused ||
+    sameFocus(look.focused, shown.focused)
+  )
+    return "elsewhere";
+  const matches = (e: { role: string; name: string }) =>
+    e.role === named.role && e.name === named.name;
+  const prior = shown.elements.filter(matches);
+  const next = look.elements.filter(matches);
+  if (
+    shown.controlsComplete === false ||
+    look.controlsComplete === false ||
+    prior.length !== 1 ||
+    next.length !== 1 ||
+    !matches(look.focused)
+  )
+    return "elsewhere";
+  const a = prior[0]!,
+    b = next[0]!;
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h ? "match" : "elsewhere";
+}
+
+/** A different window proves only a transition the specific action can
+ * produce. The rest of a multi-command transcript supplies no evidence. */
+function expectedTransition(
+  command: AgentCommand,
+  before: ObserveFrame,
+  look: ObserveFrame,
+): boolean {
+  const sameOwner = look.app.pid === before.app.pid && look.app.bundleId === before.app.bundleId;
+  const target = targetOf(command, before)?.element;
+  const hit = command.verb === "pressElement" || command.verb === "click";
+  if (!sameOwner) return hit && target?.role === "AXLink" && linkDestination(look);
+  if (!before.window || !look.window || look.window.id === before.window.id) return false;
+  const key = command.verb === "press" ? command.keys.join("+").toLowerCase() : "";
+  const label = hit
+    ? (target?.name ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/(?:…|\.\.\.)$/u, "")
+    : "";
+  const title = look.window.title.trim().toLowerCase();
+  const appeared =
+    before.visibleWindows?.includes(look.window.id) === false &&
+    look.visibleWindows?.includes(look.window.id) === true;
+  const closed =
+    before.visibleWindows?.includes(before.window.id) === true &&
+    look.visibleWindows?.includes(before.window.id) === false;
+  if (key === "cmd+w" || key === "escape" || /^(?:close(?: window)?|cancel|dismiss)$/.test(label))
+    return closed;
+  if (label.length > 1 && label === title) return true;
+  if (!appeared) return false;
+  if (
+    key === "cmd+n" ||
+    /^(?:compose(?: mail| message)?|new(?: window| message| document| email)?)$/.test(label)
+  )
+    return /^(?:untitled|new (?:message|document|window|email)|compose|no subject)(?:\b|$)/i.test(
+      title,
+    );
+  if (key === "cmd+o" || label === "open") return !title || /^open\b/.test(title);
+  if (key === "cmd+s" || key === "cmd+shift+s" || /^(?:save|save as)$/.test(label))
+    return !title || /^save\b/.test(title);
+  if (key === "cmd+p" || label === "print") return !title || /^print\b/.test(title);
+  return hit && target?.role === "AXLink" && linkDestination(look);
 }
 
 /** Helper errors that answer an act before anything was posted. */
@@ -862,7 +864,7 @@ export class LiveAgentLoop {
     if (!task || task.finished) return;
     // Input on its way when the person took over may still land (a cancel can release a held
     // button and finish a click): the request goes on read-only, never repeating it (C4).
-    if (task.inFlight > 0) {
+    if (task.inFlight > 0 || task.steps.includes("unproven")) {
       task.steps.push("unknown");
       task.inputClosed = true;
     }
@@ -1386,7 +1388,7 @@ export class LiveAgentLoop {
       .catch(() => null);
     if (this.#stale(gen) || !reply || "error" in reply) return null;
     turn.lostFrames = reply.lost === true;
-    turn.changedAtTarget = reply.atTarget === true;
+    turn.clickedTarget = reply.clickedTarget;
     return !turn.lostFrames && reply.changed && reply.t > turn.lastT ? reply.t : null;
   }
 
@@ -1399,10 +1401,17 @@ export class LiveAgentLoop {
     own: ActionClocks,
     postedAt: number,
     helperPost: number,
+    dispatch: number,
+    focused: boolean,
   ): Promise<void> {
     const index = task.steps.push("unproven") - 1;
-    turn.lastT = helperPost;
+    turn.lastT = dispatch;
     turn.lostFrames = false;
+    if (command.verb === "focusElement" && focused) {
+      task.steps[index] = "proven";
+      // An already focused field needs no visual change and gets no change time.
+      return;
+    }
     let at = command.verb === "move" ? null : await this.#settle(task, turn, gen, CHANGE_WAIT_MS);
     if (this.#stale(gen) || task.finished) return;
     if (command.verb === "open" || command.verb === "move" || turn.lostFrames) {
@@ -1414,38 +1423,12 @@ export class LiveAgentLoop {
         // by the helper after dispatch, even if the screen pixels stayed still.
         if (sameViewOf(viewOf(before), look) && look.cursor && !moved(look.cursor, command))
           at = helperPost + Math.max(0, this.#deps.now() - postedAt);
-      } else if (look && look.t > helperPost) {
-        const sameOwner =
-          look.app.pid === before.app.pid && look.app.bundleId === before.app.bundleId;
-        if (command.verb === "open") {
-          if (sameAppName(look.app.name, command.name)) at = look.t;
-        } else if (look.window && before.window) {
-          // A new window alone cannot prove an unrelated keystroke. Match
-          // an explicitly requested app or a named sheet of this same app.
-          const canOpen =
-            command.verb === "click" ||
-            command.verb === "pressElement" ||
-            (command.verb === "press" &&
-              command.keys.some((k) => k === "cmd" || k === "return" || k === "enter"));
-          const label = (sameOwner ? look.window.title : look.app.name).trim().toLowerCase();
-          const wanted = task.text
-            .toLowerCase()
-            .split(/\b(?:and|then)\b/gu)
-            .some((part) =>
-              part
-                .trim()
-                .replace(/[.!?]$/, "")
-                .split(/\b(?:in|with|to|open|click|show|the)\s+/u)
-                .some((value) => value.trim() === label),
-            );
-          if (
-            canOpen &&
-            label.length > 1 &&
-            wanted &&
-            (!sameOwner || look.window.id !== before.window.id)
-          )
-            at = look.t;
-        }
+      } else if (look && look.t > dispatch) {
+        const matched =
+          command.verb === "open"
+            ? sameAppName(look.app.name, command.name)
+            : expectedTransition(command, before, look);
+        if (matched) at = look.t;
       }
     }
     if (this.#stale(gen) || task.finished) return;
@@ -1494,11 +1477,24 @@ export class LiveAgentLoop {
     lines: readonly LessonLine[],
     gen: number,
   ): Promise<"end" | ObserveFrame> {
-    const changed = (await this.#settle(task, turn, gen, GUIDE_WAIT_MS)) !== null;
+    let changed = (await this.#settle(task, turn, gen, GUIDE_WAIT_MS)) !== null;
     if (this.#stale(gen) || task.finished) return "end";
-    const look = await this.#observe(task, gen);
+    let look = await this.#observe(task, gen);
     if (!look || this.#stale(gen) || task.finished) return "end";
-    const evidence = lessonEvidence(lines, shown, look, changed, turn.changedAtTarget);
+    let evidence = lessonEvidence(lines, shown, look, changed, turn.clickedTarget);
+    if (evidence === "none" && turn.lostFrames && sameViewOf(viewOf(shown), look)) {
+      // Planning and speech can outlast the idle lease. Restore the mark
+      // on this freshly authorized, unchanged view and wait once more.
+      const marks = lines.filter((line) => line.kind === "ink");
+      turn.lastT = Math.max(look.t, await this.#showLines(marks, viewOf(shown), look, gen));
+      if (this.#stale(gen) || task.finished) return "end";
+      const baseline = look;
+      changed = (await this.#settle(task, turn, gen, GUIDE_WAIT_MS)) !== null;
+      if (this.#stale(gen) || task.finished) return "end";
+      look = await this.#observe(task, gen);
+      if (!look || this.#stale(gen) || task.finished) return "end";
+      evidence = lessonEvidence(lines, baseline, look, changed, turn.clickedTarget);
+    }
     if (evidence === "none") {
       this.#finish(task, "asked");
       return "end";
@@ -1980,7 +1976,9 @@ export class LiveAgentLoop {
       this.#halt(task, turn, "The screen could not be checked before the step. Look again.");
       return null;
     }
-    turn.checkedAt = this.#deps.now() - (reply.ageMs ?? 0);
+    // Focus, pointer and window were read afresh at this check. An older
+    // static JPEG does not make that new focus read old too.
+    turn.checkedAt = this.#deps.now();
     const was = turn.obs;
     if (
       reply.app.pid !== was.app.pid ||
@@ -2270,7 +2268,23 @@ export class LiveAgentLoop {
           task.acts.push({ clocks: own, verb: command.verb });
           const helperPost =
             reply.postT !== undefined && reply.postT <= reply.t ? reply.postT : reply.t;
-          await this.#prove(task, turn, gen, command, own, postedAt, helperPost);
+          const dispatch =
+            reply.effectT === undefined
+              ? helperPost
+              : reply.effectT >= helperPost && reply.effectT <= reply.t
+                ? reply.effectT
+                : reply.t;
+          await this.#prove(
+            task,
+            turn,
+            gen,
+            command,
+            own,
+            postedAt,
+            helperPost,
+            dispatch,
+            reply.focusedTarget === true,
+          );
           if (this.#stale(gen) || task.finished) return;
         } else {
           const name = target?.element?.name.trim();

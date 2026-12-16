@@ -587,7 +587,7 @@ struct AgentRequest {
     case act(obs: String, command: AgentCommand, dryRun: Bool, actId: String?, focusObs: String? = nil)
     case waitChange(after: Double, timeoutMs: Int)
     case fly(obs: String, x: Int, y: Int, label: String?)
-    case ink(obs: String, ink: AgentInk)
+    case ink(obs: String, ink: AgentInk, target: Int?)
     case confirm(obs: String, text: String, seconds: Int, x: Int?, y: Int?, action: AgentCommand?)
     case handoff(text: String, destination: String)
     case say(text: String, speak: Bool)
@@ -645,8 +645,9 @@ struct AgentRequest {
       result["x"] = x
       result["y"] = y
       if let label { result["label"] = label }
-    case .ink(let obs, let ink):
+    case .ink(let obs, let ink, let target):
       result["obs"] = obs
+      if let target { result["target"] = target }
       result["shape"] = ink.shape
       result["geometry"] = ink.geometry
       if let label = ink.label { result["label"] = label }
@@ -734,8 +735,10 @@ struct AgentRequest {
             J.optional(v["label"], { J.label($0, AgentWire.maxInkLabel) != nil }) else { return nil }
       return make(.fly(obs: obs, x: x, y: y, label: v["label"] as? String))
     case "ink":
-      guard let obs = obsID(v["obs"]), let ink = AgentInk.read(v, extra: ["id", "op", "obs"]) else { return nil }
-      return make(.ink(obs: obs, ink: ink))
+      let target = J.int(v["target"], 1, AgentWire.maxElements)
+      guard let obs = obsID(v["obs"]), v["target"] == nil || (target != nil && v["shape"] as? String == "point"),
+            let ink = AgentInk.read(v, extra: ["id", "op", "obs"] + (target == nil ? [] : ["target"])) else { return nil }
+      return make(.ink(obs: obs, ink: ink, target: target))
     case "confirm":
       guard J.keys(v, ["id", "op", "obs", "text", "seconds"], ["x", "y", "action"]), let obs = obsID(v["obs"]),
             let text = J.label(v["text"], 200), let seconds = J.int(v["seconds"], 3, 30),
@@ -824,7 +827,11 @@ enum AgentMessages {
       return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
     }
     guard J.keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-                 ["controlsComplete", "ageMs"]),
+                 ["controlsComplete", "ageMs", "visibleWindows"]),
+          J.optional(v["visibleWindows"], { value in
+            guard let ids = value as? [Any], ids.count <= 64 else { return false }
+            return ids.allSatisfy { J.int($0, 0, 4_294_967_295) != nil }
+          }),
           J.optional(v["ageMs"], { J.int($0, 0, 600_000) != nil }),
           v["controlsComplete"] == nil || J.bool(v["controlsComplete"]) != nil,
           AgentRequest.obsID(v["obs"]) != nil, let frame = v["frame"] as? AgentJSONObject,
@@ -869,14 +876,17 @@ enum AgentMessages {
     case "observe": return observe(v)
     case "act":
       // `postT` and `ackT`: when the first event posted and when the tap saw the last one pass.
-      return J.keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT"])
+      return J.keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT", "effectT", "focusedTarget"])
         && J.oneOf(AgentWire.actOutcomes, v["outcome"]) != nil
         && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["reason"], { reason($0) })
+        && J.optional(v["effectT"], { J.num($0, 0, AgentWire.maxT) != nil })
+        && J.optional(v["focusedTarget"], { J.bool($0) == true && v["outcome"] as? String == "done" })
         && J.optional(v["postT"], { J.num($0, 0, AgentWire.maxT) != nil })
         && J.optional(v["ackT"], { J.num($0, 0, AgentWire.maxT) != nil })
     case "waitChange":
       // `lost`: the frames the wait compared with were dropped, so `changed` false proves nothing.
-      return J.keys(v, ["id", "op", "changed", "t"], ["lost", "atTarget"]) && J.bool(v["changed"]) != nil
+      return J.keys(v, ["id", "op", "changed", "t"], ["lost", "atTarget", "clickedTarget"])
+        && J.bool(v["changed"]) != nil && J.optional(v["clickedTarget"], { J.bool($0) != nil })
         && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["lost"], { J.bool($0) == true })
         && !(v["lost"] != nil && J.bool(v["changed"]) == true)
         && J.optional(v["atTarget"], { J.bool($0) == true && J.bool(v["changed"]) == true })
@@ -1834,7 +1844,12 @@ final class AgentController {
     case .waitChange(let after, let timeout):
       pending[id] = Pending(op: "waitChange") { [weak self] in self?.fail(id, "waitChange", "stopped") }
       capture.waitChange(after: after, timeout: Double(timeout) / 1000) { [weak self] change, t in
-        self?.reply(id, "waitChange", AgentRules.waitChangeReply(change, t: t))
+        guard let self else { return }
+        var body = AgentRules.waitChangeReply(change, t: t)
+        if self.mode == .guide, let at = body["t"] as? Double, let clicked = self.takeover.guideHit(through: at) {
+          body["clickedTarget"] = clicked
+        }
+        self.reply(id, "waitChange", body)
       }
     case .fly(let obs, let x, let y, let label):
       guard let observation = current(id, "fly", obs) else { return }
@@ -1847,14 +1862,28 @@ final class AgentController {
       companion.fly(to: target, label: label) { [weak self] landed in
         self?.reply(id, "fly", ["landed": landed])
       }
-    case .ink(let obs, let shape):
+    case .ink(let obs, let shape, let target):
       guard let observation = current(id, "ink", obs) else { return }
       guard shape.fits(width: observation.map.frameWidth, height: observation.map.frameHeight) else {
         fail(id, "ink", "bad_request")
         return
       }
+      var area = shape.guideArea
+      if let target {
+        guard let element = observation.element(target), case .point(let x, let y, _) = shape,
+              element.pixels.insetBy(dx: -1, dy: -1).contains(CGPoint(x: x, y: y)) else {
+          fail(id, "ink", "bad_request")
+          return
+        }
+        area = element.pixels
+      }
       let drawn = ink.draw(shape, map: observation.map, now: now)
-      if mode == .guide { capture.watchGuide(drawn ? shape.guideArea : nil) }
+      if mode == .guide {
+        let screen = CGRect(x: 0, y: 0, width: observation.map.frameWidth, height: observation.map.frameHeight)
+        let visible = drawn ? area?.intersection(screen) : nil
+        capture.watchGuide(visible)
+        takeover.watchGuide(visible.map { observation.map.quartz($0) })
+      }
       reply(id, "ink", ["drawn": drawn, "t": helperTime])
     case .confirm(let obs, let text, let seconds, let x, let y, let action):
       guard let observation = current(id, "confirm", obs) else { return }
@@ -2167,6 +2196,7 @@ final class AgentController {
     if AgentRules.observeEndsApproval(elements: elements) {
       approval = nil
       capture.watchGuide(nil)
+      takeover.watchGuide(nil)
     }
     guard pending.values.contains(where: { $0.op == "observe" }) == false else {
       fail(id, "observe", "busy")
@@ -2263,6 +2293,8 @@ final class AgentController {
         } else {
           body["cursor"] = NSNull()
         }
+        // Only for local proof of window creation and closure, never sent to a planner.
+        if let ids = frame.view?.windows, ids.count <= 64 { body["visibleWindows"] = ids.map(Int.init) }
         body["window"] = snapshot.window.map { ["id": Int($0.id), "title": $0.title] as AgentJSONObject } ?? NSNull()
         body["focused"] = snapshot.focused?.json ?? NSNull()
         self.reply(id, "observe", body)
@@ -2386,6 +2418,18 @@ final class AgentController {
     if !admission.simulate {
       inputEpoch = requestEpoch
       capture.beginInput()
+      // A short insertion can miss the global grid. Compare only the
+      // bounded field region, and never retain a crop from the prior step.
+      let textArea: CGRect?
+      switch command {
+      case .typeElement(let n, _): textArea = observation.element(n)?.pixels
+      case .type:
+        textArea = observation.focusElement.flatMap { focus in
+          observation.elements.first(where: { CFEqual(focus, $0.element) })?.pixels
+        }
+      default: textArea = nil
+      }
+      capture.watchGuide(textArea)
     }
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
@@ -2409,6 +2453,8 @@ final class AgentController {
         var body: AgentJSONObject = ["outcome": outcome, "t": t()]
         if let reason { body["reason"] = reason }
         if let posted = times.posted { body["postT"] = (posted * 10_000).rounded() / 10 }
+        if let effect = times.effect { body["effectT"] = (effect * 10_000).rounded() / 10 }
+        if times.focusedTarget && outcome == "done" { body["focusedTarget"] = true }
         if let acked = times.acked { body["ackT"] = (acked * 10_000).rounded() / 10 }
         self.reply(id, "act", body)
         // Round 2, H3: a key or button that could not be released ends the session, and the stop

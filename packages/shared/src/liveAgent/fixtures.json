@@ -219,6 +219,16 @@
       "valid": false
     },
     {
+      "name": "point watches the whole target",
+      "line": "{\"id\":5,\"op\":\"ink\",\"obs\":\"o1\",\"shape\":\"point\",\"geometry\":{\"x\":20,\"y\":30},\"target\":3}",
+      "valid": true
+    },
+    {
+      "name": "reject a target beyond the observation limit",
+      "line": "{\"id\":5,\"op\":\"ink\",\"obs\":\"o1\",\"shape\":\"point\",\"geometry\":{\"x\":20,\"y\":30},\"target\":151}",
+      "valid": false
+    },
+    {
       "name": "wait change",
       "line": "{\"id\":6,\"op\":\"waitChange\",\"after\":12.5,\"timeoutMs\":1500}",
       "valid": true
@@ -503,6 +513,21 @@
     {
       "name": "no target proof on a lost frame",
       "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":false,\"lost\":true,\"atTarget\":true,\"t\":400}",
+      "type": null
+    },
+    {
+      "name": "Guide click before the sheet opened",
+      "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":false,\"lost\":true,\"clickedTarget\":true,\"t\":400}",
+      "type": "reply"
+    },
+    {
+      "name": "first pointer event and actual dispatch have separate clocks",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":520,\"postT\":300,\"effectT\":500}",
+      "type": "reply"
+    },
+    {
+      "name": "no focus proof on a refusal",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"refused\",\"t\":520,\"focusedTarget\":true}",
       "type": null
     },
     {

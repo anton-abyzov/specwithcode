@@ -105,12 +105,39 @@ private func takeoverCallback(proxy: CGEventTapProxy, type: CGEventType, event: 
   return Unmanaged.passUnretained(event)
 }
 
+/// Only retain whether the first untagged click after a Guide mark was
+/// inside its displayed target, never the event or the person's position.
+struct GuideClick {
+  private var area: CGRect?
+  private var result: (hit: Bool, at: Double)?
+
+  mutating func watch(_ rect: CGRect?) {
+    area = rect
+    result = nil
+  }
+
+  mutating func down(_ point: CGPoint, at: Double, primary: Bool) {
+    guard let area else { return }
+    result = (primary && area.contains(point), at)
+    self.area = nil
+  }
+
+  func hit(through time: Double) -> Bool? {
+    guard let result, result.at <= time else { return nil }
+    return result.hit
+  }
+}
+
 /// A listen-only session tap on its own thread. Callbacks only update the machine and hand
 /// outputs on; Esc twice trips the local stop latch before anything else runs.
 final class LiveTakeover {
   var onOutput: ((TakeoverMachine.Output) -> Void)?
   private let lock = NSLock()
   private var machine = TakeoverMachine()
+  private var guide = GuideClick()
+
+  func watchGuide(_ rect: CGRect?) { locked { guide.watch(rect) } }
+  func guideHit(through time: Double) -> Bool? { locked { guide.hit(through: time) } }
   private var tap: CFMachPort?
   private var loop: CFRunLoop?
   private var seen: UInt32 = 0
@@ -221,6 +248,7 @@ final class LiveTakeover {
     // A silent disable can lose the user's stop gesture. Pause before any idle transition.
     let (outputs, disabled) = locked { () -> ([TakeoverMachine.Output], Bool) in
       if let tap, !CGEvent.tapIsEnabled(tap: tap) {
+        guide.watch(nil)
         return (machine.gap(at: now), true)
       }
       return (machine.tick(at: now).map { [$0] } ?? [], false)
@@ -240,6 +268,7 @@ final class LiveTakeover {
         timeouts = timeouts.filter { now - $0 < 10 } + [now]
         // Events were missed: any step planned before this is refused, and a step in flight
         // pauses before its next event (the input queue reads `paused`).
+        guide.watch(nil)
         let outputs = machine.gap(at: now)
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         return (timeouts.count >= 3, outputs)
@@ -268,6 +297,11 @@ final class LiveTakeover {
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: input = .move(event.location)
     default: return
     }
-    emit(locked { machine.feed(input, at: now) })
+    emit(locked {
+      if case .click = input {
+        guide.down(event.location, at: (now * 10_000).rounded() / 10, primary: type == .leftMouseDown)
+      }
+      return machine.feed(input, at: now)
+    })
   }
 }
