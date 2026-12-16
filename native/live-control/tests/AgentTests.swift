@@ -252,6 +252,17 @@ struct AgentTests {
     ]
     for (name, mirror) in lists { expect(tsList(protocolText, name) == mirror, "\(name) mirror") }
     expect(AgentMode.allCases.map(\.rawValue) == AgentWire.modes, "mode order")
+    expect(AgentRules.canResumeInput(requestEpoch: 2, inputEpoch: 1, idle: true, released: true),
+           "a replacement command may start after older input drains")
+    expect(!AgentRules.canResumeInput(requestEpoch: 1, inputEpoch: 1, idle: true, released: true),
+           "cancelling a turn is not a new request")
+    expect(!AgentRules.canResumeInput(requestEpoch: 2, inputEpoch: 1, idle: false, released: true)
+      && !AgentRules.canResumeInput(requestEpoch: 2, inputEpoch: 1, idle: true, released: false),
+           "no replacement until the release is proven")
+    expect(LiveElements.coversControls(finished: true, readable: true, actions: 150), "a full scan can fit at the cap")
+    expect(!LiveElements.coversControls(finished: true, readable: true, actions: 151), "the last control was cropped")
+    expect(!LiveElements.coversControls(finished: false, readable: true, actions: 1), "an expired scan is incomplete")
+    expect(!LiveElements.coversControls(finished: true, readable: false, actions: 1), "a missing subtree is incomplete")
     let firstRun = AgentPermissionReport.checklist(.act, [:])
     expect(firstRun == [.accessibility, .screen],
            "Act asks for control and screen before voice, with no premature Input Monitoring prompt")

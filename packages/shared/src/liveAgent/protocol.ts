@@ -468,6 +468,8 @@ export type ObserveFrame = Req<
     readonly window: FrontWindow | null;
     readonly focused: FocusedElement | null;
     readonly elements: readonly ScreenElement[];
+    /** Helper-only evidence for local named clicks. Missing means unknown. */
+    readonly controlsComplete?: boolean;
   }
 >;
 
@@ -948,7 +950,14 @@ const heldList = (value: unknown): boolean =>
 function readObserve(v: Rec): boolean {
   if (Object.hasOwn(v, "withheld"))
     return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
-  if (!keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"]))
+  if (
+    !keys(
+      v,
+      ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
+      ["controlsComplete"],
+    ) ||
+    !optional(v.controlsComplete, bool)
+  )
     return false;
   const { frame, app, cursor, window, focused } = v;
   return (

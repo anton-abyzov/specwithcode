@@ -46,6 +46,8 @@ import {
 import {
   matchInstant,
   matchNamedControl,
+  namedControl,
+  scrollRepeat,
   type InstantMatch,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
 import { typingBudgetMs } from "@specweave-studio/shared/liveAgent/limits";
@@ -123,6 +125,7 @@ export const CONFIRM_SLACK_MS = 500;
 export const UNSURE_TEXT = "I could not confirm that it worked. Check the screen.";
 
 export interface LoopHelper {
+  readonly actOpen?: boolean;
   request<R extends Exclude<HelperRequestBody, { readonly op: "state" }>>(
     body: R,
   ): Promise<ReplyFor<R["op"]>>;
@@ -254,6 +257,7 @@ interface Turn {
   /** Timings of each real act this turn posted, marked `changed` when the change is seen (M4). */
   readonly actClocks: ActionClocks[];
   readonly postedSteps: number[];
+  pendingScroll?: { dy: number; atMs: number; view: StepView };
   lostFrames: boolean;
   /** When the screen state this turn rests on was last read, on the desktop clock. */
   checkedAt: number;
@@ -614,6 +618,7 @@ export class LiveAgentLoop {
   readonly #deps: LoopDeps;
   readonly #voice: VoiceIntent;
   #generation = 0;
+  #release: Promise<boolean> | null = null;
   /** Numbers each act request; the helper refuses an act id it already posted. */
   #actSeq = 0;
   /** Keeps ids from two loops on one helper apart. */
@@ -641,8 +646,7 @@ export class LiveAgentLoop {
    * A plan on partial speech that could not go on (no frame, a broken answer): dropped without a
    * word, and run again from the start when its final promotes it (H-10).
    */
-  #retry: { readonly utterance: number; readonly revision: number; readonly text: string } | null =
-    null;
+  #retry: { readonly utterance: number; readonly revision: number } | null = null;
   /** The Guide lesson so far, and the step last shown; "repeat" and "back" move over it. */
   #lesson: LessonStep[] = [];
   #lessonAt = -1;
@@ -789,8 +793,7 @@ export class LiveAgentLoop {
             this.#retry.revision === action.revision
           ) {
             // The plan on partial speech was dropped quietly: the final words run from the start.
-            const text = this.#retry.text;
-            void this.#request(text, null, null, action.utterance, this.#finalAudioEnd);
+            void this.#request(action.text, null, null, action.utterance, this.#finalAudioEnd);
           }
           break;
         case "replace": {
@@ -829,10 +832,20 @@ export class LiveAgentLoop {
       if (task.speculative) task.promoted = Promise.withResolvers<void>();
       held.resolve();
     }
-    if (cancelHelper)
-      this.#deps.helper
+    if (cancelHelper) {
+      const mustDrain =
+        this.#release !== null || this.#deps.helper.actOpen || (task?.inFlight ?? 0) > 0;
+      const release = this.#deps.helper
         .request({ op: "cancel", generation: this.#generation })
-        .catch(() => undefined);
+        .then((reply) => !("error" in reply) && reply.stopped && reply.released)
+        .catch(() => false);
+      if (mustDrain) {
+        this.#release = release;
+        void release.then((ok) => {
+          if (ok && this.#release === release) this.#release = null;
+        });
+      }
+    }
     return this.#generation;
   }
 
@@ -896,7 +909,7 @@ export class LiveAgentLoop {
     audioEndAt: number | null = null,
   ): Promise<void> {
     const previous = this.#task;
-    const gen = this.#invalidate(previous !== null);
+    const gen = this.#invalidate(previous !== null || this.#deps.helper.actOpen === true);
     this.#paused = false;
     this.#retry = null;
     if (previous) this.#remember(previous);
@@ -940,6 +953,13 @@ export class LiveAgentLoop {
     task.cancelDeadline = cancel;
     this.#state("thinking", task.text);
 
+    // A replacement must observe after the cancelled input has drained. A
+    // speculative turn, animation or idle cancellation alone adds no delay.
+    if (this.#release) {
+      const released = await this.#release;
+      if (this.#stale(gen) || task.finished) return;
+      if (!released) return this.#finish(task, "unverified");
+    }
     await this.#begin(task, gen);
   }
 
@@ -954,20 +974,28 @@ export class LiveAgentLoop {
       const match = matchInstant(task.text, {
         pointer: first.cursor,
         frame: first.frame,
-        ...(this.#lastScroll && sameViewOf(this.#lastScroll.view, first)
+        ...(this.#lastScroll && first.window && sameViewOf(this.#lastScroll.view, first)
           ? { lastScroll: this.#lastScroll }
           : {}),
         nowMs: this.#deps.now(),
       });
       if (match) return this.#instant(task, match, first, gen);
+      if (scrollRepeat(task.text)) {
+        this.#lastScroll = undefined;
+        this.#clocks(task, "instant");
+        await this.#say("What should I repeat in this window?", gen).catch(() => null);
+        if (!this.#stale(gen)) this.#finish(task, "asked");
+        return;
+      }
       if (this.#mode !== "guide") {
         const named = matchNamedControl(task.text, first.elements);
-        if (named === "ambiguous") {
+        if (named === "ambiguous" || (first.controlsComplete !== true && namedControl(task.text))) {
           this.#clocks(task, "instant");
-          await this.#say(
-            "More than one control has that name. Point to one and say “click here”.",
-            gen,
-          );
+          const why =
+            named === "ambiguous"
+              ? "More than one control has that name."
+              : "I couldn't check all the controls in this window.";
+          await this.#say(why + " Point to one and say “click here”.", gen).catch(() => null);
           if (!this.#stale(gen)) this.#finish(task, "asked");
           return;
         }
@@ -1024,7 +1052,7 @@ export class LiveAgentLoop {
    */
   #dropSpeculative(task: Task): boolean {
     if (!task.speculative || !task.bound) return false;
-    this.#retry = { ...task.bound, text: task.text };
+    this.#retry = task.bound;
     this.#discard(task);
     this.#invalidate(false);
     return true;
@@ -1393,6 +1421,7 @@ export class LiveAgentLoop {
       if (changed) task.clocks?.mark("changed");
     }
     if (this.#stale(gen) || task.finished || !changed) return false;
+    if (turn.pendingScroll) this.#lastScroll = turn.pendingScroll;
     for (const index of turn.postedSteps)
       if (task.steps[index] === "unproven") task.steps[index] = "proven";
     const at = this.#deps.now();
@@ -2130,6 +2159,11 @@ export class LiveAgentLoop {
     // The flight took time: a hold or a revoke in that time stops the act. Every real act asks
     // this Mac's Persi service, instant commands too (H5): a cached answer cannot see a hold that
     // came since. The service is local; no model and no outside host is asked.
+    if (real && this.#release) {
+      const released = await this.#release;
+      if (this.#stale(gen) || task.finished) return;
+      if (!released) return this.#finish(task, "unverified");
+    }
     if (real && !(await this.#grantOk(task, gen))) return;
     if (!enoughTime()) return tooLate();
     task.verbs.push(command.verb);
@@ -2182,10 +2216,10 @@ export class LiveAgentLoop {
           // Only input that really posted is timed; a refusal or a simulation is not an action.
           // The step waits for proof that the screen changed after it (H10).
           turn.posted = true;
-          this.#lastScroll =
-            command.verb === "scroll" && command.dy !== 0
-              ? { dy: command.dy, atMs: this.#deps.now(), view: viewOf(turn.obs) }
-              : undefined;
+          this.#lastScroll = undefined;
+          delete turn.pendingScroll;
+          if (command.verb === "scroll" && command.dy !== 0 && turn.obs.window)
+            turn.pendingScroll = { dy: command.dy, atMs: this.#deps.now(), view: viewOf(turn.obs) };
           turn.postedSteps.push(task.steps.length);
           task.steps.push("unproven");
           if (command.verb === "open") turn.opened = command.name;

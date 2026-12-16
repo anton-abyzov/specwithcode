@@ -812,7 +812,9 @@ enum AgentMessages {
     if v["withheld"] != nil {
       return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
     }
-    guard J.keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"]),
+    guard J.keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
+                 ["controlsComplete"]),
+          v["controlsComplete"] == nil || J.bool(v["controlsComplete"]) != nil,
           AgentRequest.obsID(v["obs"]) != nil, let frame = v["frame"] as? AgentJSONObject,
           J.keys(frame, ["jpeg", "width", "height"]), base64(frame["jpeg"]),
           J.int(frame["width"], 1, AgentWire.maxFrameEdge) != nil,
@@ -1161,6 +1163,10 @@ enum AgentFocusUpdate: Equatable {
 
 /// Pure rules the controller applies before any effect; AgentTests covers them.
 enum AgentRules {
+  static func canResumeInput(requestEpoch: Int, inputEpoch: Int, idle: Bool, released: Bool) -> Bool {
+    requestEpoch > inputEpoch && idle && released
+  }
+
   /// Keys that move focus.
   static let focusKeys: Set<String> = ["tab", "return", "enter", "space", "escape"]
 
@@ -1592,6 +1598,8 @@ final class AgentController {
   private var expectedFocus: (obs: String, focus: AgentExpectedFocus?)?
   /// Set by an uncertain effect; no more input until the person makes a new request.
   private var uncertain = false
+  private var requestEpoch = 0
+  private var inputEpoch = 0
   /// Step ids already posted. The same step is never posted twice.
   private var postedActs = Set<String>()
   private var postedOrder: [String] = []
@@ -2221,7 +2229,7 @@ final class AgentController {
         var body: AgentJSONObject = [
           "obs": obs, "frame": ["jpeg": jpeg, "width": map.frameWidth, "height": map.frameHeight],
           "t": frame.t, "app": ["name": name, "bundleId": AgentText.line(bundle, max: 255), "pid": Int(pid)],
-          "elements": snapshot.elements.map(\.json),
+          "elements": snapshot.elements.map(\.json), "controlsComplete": snapshot.controlsComplete,
         ]
         if let cursor, cursor.x >= 0, cursor.y >= 0, cursor.x < CGFloat(map.frameWidth),
            cursor.y < CGFloat(map.frameHeight) {
@@ -2349,6 +2357,7 @@ final class AgentController {
     }
     pending[id] = Pending(op: "act") { [weak self] in self?.reply(id, "act", ["outcome": "stopped", "t": t()]) }
     takeover.setWorking(true)
+    if !admission.simulate { inputEpoch = requestEpoch }
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
       [weak self] outcome, reason, times in
@@ -2421,7 +2430,19 @@ final class AgentController {
     input.afterCurrent { [weak self] in
       // Round 3, H3: what stays down comes from the same locked pass that tried to release it.
       let kept = AgentInputLedger.shared.releaseAllReport()
-      DispatchQueue.main.async { self?.reply(id, "cancel", AgentStopReport.cancelReply(kept: kept)) }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        // A final or typed request can arrive before the old act finishes.
+        // A takeover or cancellation alone cannot clear an uncertain effect.
+        if self.phase == .running && AgentRules.canResumeInput(requestEpoch: self.requestEpoch,
+            inputEpoch: self.inputEpoch, idle: self.input.inFlight == 0, released: kept.isEmpty) {
+          self.uncertain = false
+          self.input.clearUncertain()
+          self.expectedFocus = nil
+        }
+        self.reply(id, "cancel", AgentStopReport.cancelReply(kept: kept))
+        if !kept.isEmpty { self.stop("error") }
+      }
     }
   }
 
@@ -2538,8 +2559,11 @@ final class AgentController {
 
   /// A new request from the person: input may follow an uncertain effect again.
   private func newRequest() {
-    uncertain = false
-    input.clearUncertain()
+    requestEpoch += 1
+    if input.inFlight == 0 {
+      uncertain = false
+      input.clearUncertain()
+    }
     approval = nil
   }
 

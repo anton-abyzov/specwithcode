@@ -364,6 +364,12 @@ export class LiveAgentSessions {
         attach: (socket: NodeStream.Duplex) => {
           live.pipe = new LiveAgentPipe(socket, {
             onEvent: (event) => this.#event(live, event),
+            onReleaseFailure: (held) => {
+              if (live.probe) return;
+              this.#mayBeHeld(live, held);
+              this.#warnRelease(live);
+              if (!live.halted && this.#live === live) this.stop();
+            },
             onClose: (reason, { actOpen }) => {
               // The helper went away mid-act (a crash, a kill): it may not have let go of a key.
               // A stop this Mac started counts too (round 3, H3): halting proves no release.
@@ -377,13 +383,15 @@ export class LiveAgentSessions {
           settle(null);
         },
         release: () => this.#release(live),
-        mayBeHeld: () => live.mayBeHeld,
+        // Child close can precede socket EOF. The gate reads this before closed().
+        mayBeHeld: () => live.mayBeHeld ?? (!live.probe && live.pipe?.actOpen ? [] : null),
         probe: live.probe,
         refused: (reason) => {
           live.exited.resolve();
           settle(reason);
         },
         closed: () => {
+          if (!live.probe && live.pipe?.actOpen) this.#warnRelease(live);
           live.pipe?.close();
           if (this.#live === live) this.#live = null;
           live.exited.resolve();
@@ -419,7 +427,7 @@ export class LiveAgentSessions {
     const actOpen = pipe.actOpen && !live.probe;
     const provisional = actOpen ? this.#mayBeHeld(live, []) : null;
     const reply = await pipe.request({ op: "cancel", generation }).catch(() => null);
-    const proven = !!reply && !("error" in reply) && reply.released;
+    const proven = !!reply && !("error" in reply) && reply.stopped && reply.released;
     if (proven) {
       if (provisional && live.mayBeHeld === provisional) live.mayBeHeld = provisional.before;
       return;
@@ -588,6 +596,9 @@ export class LiveAgentSessions {
     live.loop = new LiveAgentLoop(
       {
         helper: {
+          get actOpen() {
+            return pipe.actOpen;
+          },
           request: (body) => pipe.request(body),
           notify: (body) => {
             live.state = body.state;

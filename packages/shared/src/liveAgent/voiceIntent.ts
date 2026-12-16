@@ -49,7 +49,12 @@ export type VoiceAction =
     }
   | { readonly type: "drop"; readonly utterance: number; readonly revision: number }
   /** `revision` is the plan's; the final read the same words. */
-  | { readonly type: "promote"; readonly utterance: number; readonly revision: number }
+  | {
+      readonly type: "promote";
+      readonly utterance: number;
+      readonly revision: number;
+      readonly text: string;
+    }
   | {
       readonly type: "replace";
       readonly utterance: number;
@@ -208,7 +213,10 @@ export class VoiceIntent {
     this.#stableMs = options.stableMs ?? VOICE_STABLE_MS;
     this.#minWords = options.minWords ?? VOICE_MIN_WORDS;
     this.#tailMs = options.speakingTailMs ?? VOICE_SPEAKING_TAIL_MS;
-    this.#isInstant = options.isInstant ?? instantByDefault;
+    // Overrides can add local commands but cannot make the fixed grammar speculative.
+    this.#isInstant = options.isInstant
+      ? (text) => instantByDefault(text) || options.isInstant!(text)
+      : instantByDefault;
   }
 
   /** The open utterance, or null. */
@@ -344,8 +352,10 @@ export class VoiceIntent {
         : out;
     if (!normalized) return [...out, { type: "drop", utterance: u.id, revision: plan.revision }];
     // Promotion compares the plan's exact words: a dropped sign or comma means a new plan.
-    return planKey(text) === plan.key
-      ? [...out, { type: "promote", utterance: u.id, revision: plan.revision }]
+    // Direct finals always re-read the current view and run the local grammar.
+    // A normalized text match alone cannot authorize a speculative target.
+    return !this.#isInstant(text) && planKey(text) === plan.key
+      ? [...out, { type: "promote", utterance: u.id, revision: plan.revision, text: text.trim() }]
       : [
           ...out,
           {

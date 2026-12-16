@@ -581,7 +581,7 @@ describe("voice intent", () => {
     expect(voice.isLive(1, 1)).toBe(false);
     expect(voice.onTick(800)).toMatchObject([{ type: "plan", revision: 3 }]);
     expect(voice.onFinal(1, 4, "Find the email from Anna!", 900)).toEqual([
-      { type: "promote", utterance: 1, revision: 3 },
+      { type: "promote", utterance: 1, revision: 3, text: "Find the email from Anna!" },
     ]);
 
     voice.onPartial(2, 1, "look up A-B", 1000);
@@ -1032,6 +1032,17 @@ describe("review round 1 fixes in the shared rules", () => {
       expect(out[0]).toMatchObject({ reason: "line too long" });
       expect(parser.overLimit).toBe(true);
     }
+  });
+
+  it("replaces an equivalent speculative plan if the final belongs to a local grammar", () => {
+    const voice = new VoiceIntent({ isInstant: (text) => text === "choose the first" });
+    voice.onPartial(1, 1, "choose the first!", 0);
+    expect(voice.onTick(400).map((a) => a.type)).toEqual(["plan"]);
+    expect(voice.onFinal(1, 2, "choose the first", 450)).toMatchObject([
+      { type: "replace", text: "choose the first" },
+    ]);
+    voice.onPartial(2, 1, "click the Search!", 500);
+    expect(voice.onTick(900)).toEqual([]);
   });
 
   it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {

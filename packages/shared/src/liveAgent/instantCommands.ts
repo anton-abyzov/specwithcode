@@ -152,9 +152,16 @@ function openLine(slot: string): InstantMatch | null {
 /** No model sees a possible direct command before the final transcript. Never use a
  * screen label as a command line. Only the integer from this observation crosses over. */
 export function namedControl(text: string): string | null {
-  if (text.length > 120 || /[\r\n,;"!?]/.test(text)) return null;
+  if (text.length > 120 || /[\r\n,;"?]/.test(text)) return null;
+  // Speech recognition often adds a final exclamation mark. Internal punctuation
+  // and questions are not direct commands.
+  const spoken = text
+    .trim()
+    .replace(/[.!]+$/u, "")
+    .trim();
+  if (spoken.includes("!")) return null;
   const match = /^(?:please )?(?:click|press|tap) (?:on )?(?:the )?(.+?)(?: please)?\.?$/i.exec(
-    text.trim().replace(/\s+/g, " "),
+    spoken.replace(/\s+/g, " "),
   );
   if (!match) return null;
   const name = match[1]!.trim().toLowerCase();
@@ -208,12 +215,7 @@ export function matchNamedControl(
   return targets.length === 1 ? { lines: ["press #" + targets[0]!.n] } : null;
 }
 
-/**
- * The lines for a phrase the grammar covers, or null to send it to the planner. Click needs the
- * pointer over the captured display; "again" needs a scroll in the last 15 seconds.
- */
-export function matchInstant(text: string, ctx: InstantContext): InstantMatch | null {
-  if (typeof text !== "string" || text.length > 300 || /[\r\n]/.test(text)) return null;
+function withoutCourtesy(text: string): string {
   let s = text.trim();
   for (;;) {
     // Only a bare "please" is dropped: "please, scroll down" keeps its comma, and a comma sends
@@ -225,6 +227,48 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     if (next === s) break;
     s = next;
   }
+  return s;
+}
+
+/** A repeat is a local reference even if it has expired or the window changed. */
+export function scrollRepeat(text: string): "same" | "smaller" | null {
+  if (text.length > 300 || /[\r\n]/.test(text)) return null;
+  let s = withoutCourtesy(text)
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .trim();
+  // Spoken follow-up after a scroll. Strip fillers only for a complete scroll repeat.
+  s = s.replace(
+    /^(?:ok(?:ay)?,? ){1,2}(?=(?:a (?:little )?bit more|a little more|scroll more)$)/i,
+    "",
+  );
+  const repeat =
+    /^(?:(again|repeat|repeat that|once more|one more time|keep going|keep scrolling|scroll more|more)|((?:a )?(?:little |tiny )?bit more|a little more))$/.exec(
+      s.toLowerCase(),
+    );
+  return repeat ? (repeat[1] ? "same" : "smaller") : null;
+}
+
+/**
+ * The lines for a phrase the grammar covers, or null to send it to the planner. Click needs the
+ * pointer over the captured display; "again" needs a scroll in the last 15 seconds.
+ */
+export function matchInstant(text: string, ctx: InstantContext): InstantMatch | null {
+  if (typeof text !== "string" || text.length > 300 || /[\r\n]/.test(text)) return null;
+  const repeat = scrollRepeat(text);
+  if (repeat) {
+    const last = ctx.lastScroll;
+    if (!last || last.dy === 0) return null;
+    const age = ctx.nowMs - last.atMs;
+    if (age < 0 || age > INSTANT_REPEAT_WINDOW_MS) return null;
+    const size =
+      repeat === "same"
+        ? Math.abs(last.dy)
+        : Math.max(INSTANT_MIN_REPEAT_PX, Math.round(Math.abs(last.dy) / 2));
+    return scrollAt(ctx, Math.sign(last.dy) * size);
+  }
+
+  let s = withoutCourtesy(text);
   // Typed text keeps its own spacing, curly quotes and apostrophes; only delimiters are
   // straightened, and only the rest of the grammar collapses spaces.
   const typed = /^type\s+(.+)$/is.exec(straightenDelimiterQuotes(s));
@@ -235,11 +279,6 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     .replace(/[\u2018\u2019]/g, "'");
 
   s = s.replace(/[.!?]+$/, "").trim();
-  // Spoken follow-up after a scroll. Strip fillers only for a complete scroll repeat.
-  s = s.replace(
-    /^(?:ok(?:ay)?,? ){1,2}(?=(?:a (?:little )?bit more|a little more|scroll more)$)/i,
-    "",
-  );
   if (!s || /[,;"]/.test(s)) return null;
   const lower = s.toLowerCase();
 
@@ -258,21 +297,6 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
           : INSTANT_DEFAULT_NOTCHES;
     if (notches < 1 || notches > INSTANT_MAX_NOTCHES) return null;
     return scrollAt(ctx, (scroll[1] === "up" ? -1 : 1) * notches * INSTANT_NOTCH_PX);
-  }
-
-  const repeat =
-    /^(?:(again|repeat|repeat that|once more|one more time|keep going|keep scrolling|scroll more|more)|((?:a )?(?:little |tiny )?bit more|a little more))$/.exec(
-      lower,
-    );
-  if (repeat) {
-    const last = ctx.lastScroll;
-    if (!last || last.dy === 0) return null;
-    const age = ctx.nowMs - last.atMs;
-    if (age < 0 || age > INSTANT_REPEAT_WINDOW_MS) return null;
-    const size = repeat[1]
-      ? Math.abs(last.dy)
-      : Math.max(INSTANT_MIN_REPEAT_PX, Math.round(Math.abs(last.dy) / 2));
-    return scrollAt(ctx, Math.sign(last.dy) * size);
   }
 
   const tab = /^(?:(?:go|switch) to )?(?:the )?(next|previous|prev) tab$/.exec(lower);

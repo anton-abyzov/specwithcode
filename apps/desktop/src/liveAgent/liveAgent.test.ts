@@ -89,6 +89,7 @@ const textFocus = (name: string, role = "AXTextField") => ({
 
 const frameBody = (over: Partial<ObserveFrame> = {}) => ({
   obs: "obs-1",
+  controlsComplete: true,
   frame: { jpeg: "AAAA", width: 1280, height: 800 },
   t: 10,
   cursor: { x: 100, y: 200 },
@@ -258,6 +259,47 @@ describe("the helper pipe", () => {
     open.socket.emit("end");
     await pending;
     expect(open.pipe.actOpen).toBe(false);
+  });
+
+  const keyAct = {
+    op: "act",
+    obs: "o1",
+    command: { verb: "press", keys: ["cmd", "a"] },
+    dryRun: false,
+  } as const;
+
+  it.each(["stopped", "unknown_effect"] as const)(
+    "retains input ownership after an early %s until cancellation drains",
+    async (outcome) => {
+      const r = pipeRig();
+      const act = r.pipe.request(keyAct);
+      const cancel = r.pipe.request({ op: "cancel", generation: 2 }).catch(() => "closed");
+      r.socket.push(encodeHelperMessage({ id: 1, op: "act", outcome, t: 20 })!);
+      await act;
+      expect(r.pipe.actOpen).toBe(true);
+      r.socket.emit("end");
+      await cancel;
+      expect(r.actOpen).toEqual([true]);
+    },
+  );
+
+  it("applies a release only to input sent before that cancellation", async () => {
+    const r = pipeRig();
+    const first = r.pipe.request(keyAct);
+    const cancel = r.pipe.request({ op: "cancel", generation: 2 });
+    const next = r.pipe.request(keyAct);
+    r.socket.push(encodeHelperMessage({ id: 1, op: "act", outcome: "stopped", t: 20 })!);
+    r.socket.push(encodeHelperMessage({ id: 2, op: "cancel", stopped: true, released: true })!);
+    await Promise.all([first, cancel]);
+    expect(r.pipe.actOpen).toBe(true);
+    r.socket.push(encodeHelperMessage({ id: 3, op: "act", outcome: "done", t: 30 })!);
+    await next;
+    expect(r.pipe.actOpen).toBe(false);
+    const dry = r.pipe.request({ ...keyAct, dryRun: true }).catch(() => "closed");
+    const idle = r.pipe.request({ op: "cancel", generation: 3 }).catch(() => "closed");
+    r.socket.emit("end");
+    await Promise.all([dry, idle]);
+    expect(r.actOpen).toEqual([false]);
   });
 
   it("keeps partial lines and split characters across chunks and numbers requests in order", async () => {
@@ -446,6 +488,35 @@ function loopRig(
 }
 
 describe("the turn loop", () => {
+  it.each([true, false])(
+    "waits for release before observing for a replacement command (released %s)",
+    async (released) => {
+      const pending = Promise.withResolvers<object>();
+      const drain = Promise.withResolvers<object>();
+      let starts = 0;
+      const r = loopRig("act", {
+        answers: {
+          act: () => (++starts === 1 ? pending.promise : { outcome: "done", t: 20 }),
+          cancel: () => drain.promise,
+        },
+      });
+      r.typed("scroll down");
+      await flush();
+      expect(starts).toBe(1);
+      const before = r.count("observe");
+      r.typed("scroll up");
+      pending.resolve({ outcome: "unknown_effect", t: 17 });
+      await flush();
+      expect(r.count("cancel")).toBe(1);
+      expect(r.count("observe")).toBe(before);
+      drain.resolve({ stopped: true, released });
+      await flush();
+      expect(starts).toBe(released ? 2 : 1);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    },
+  );
+
   it("runs an instant command with no model call, asking only this Mac's service about the grant", async () => {
     // Every real act asks the local service about the grant first (H5); nothing else is fetched.
     const fetch = vi.fn(
@@ -501,7 +572,10 @@ describe("the turn loop", () => {
   });
 
   it("continues a planned scroll locally eight seconds later on the same screen", async () => {
-    const r = loopRig("act", { turns: [stream("scroll 100 200 0 300\ndone\n")] });
+    const r = loopRig("act", {
+      answers: { observe: () => frameBody({ window: { id: 21, title: "Results" } }) },
+      turns: [stream("scroll 100 200 0 300\ndone\n")],
+    });
     r.typed("scroll down through these search results");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     r.advance(8000);
@@ -516,6 +590,48 @@ describe("the turn loop", () => {
     expect(r.sent.filter((s) => s.op === "act").at(-1)).toMatchObject({
       command: { verb: "scroll", dy: 150 },
     });
+  });
+
+  it("asks locally for stale, missing, unproven and cross-window repeats", async () => {
+    for (const scenario of ["expired", "unknown", "moved", "unproven", "missing"]) {
+      let windowId = 1;
+      const r = loopRig("act", {
+        answers: {
+          observe: () =>
+            frameBody({
+              window: scenario === "unknown" ? null : { id: windowId, title: "Results" },
+            }),
+          waitChange: () => ({ changed: scenario !== "unproven", t: 30 }),
+        },
+        turns: [stream("scroll 1 2 0 300\ndone\n")],
+      });
+      const previous = scenario === "missing" ? 0 : 1;
+      if (previous) {
+        r.typed("scroll down");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      }
+      if (scenario === "moved") windowId++;
+      if (scenario === "expired") r.advance(16_000);
+      r.typed("again");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(previous + 1));
+      expect(r.rows.at(-1)?.outcome, scenario).toBe("asked");
+      expect(r.count("act"), scenario).toBe(previous);
+      expect(r.server.turn, scenario).not.toHaveBeenCalled();
+    }
+  });
+
+  it("honors a direct final even when the partial had terminal punctuation", async () => {
+    const r = loopRig("act", { turns: [stream("press #2\ndone\n")] });
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "click the Search!" });
+    r.advance(400);
+    await flush();
+    expect(r.sent).toHaveLength(0);
+    r.loop.handle({ event: "final", utterance: 1, revision: 2, text: "click the Search" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.filter((s) => s.op === "act")).toMatchObject([
+      { command: { verb: "pressElement", n: 1 } },
+    ]);
+    expect(r.server.turn).not.toHaveBeenCalled();
   });
 
   it("waits for final speech, then activates a unique named control locally exactly once", async () => {
@@ -534,6 +650,24 @@ describe("the turn loop", () => {
     expect(r.count("confirm")).toBe(0);
     expect(r.server.turn).not.toHaveBeenCalled();
     expect(r.server.decide).not.toHaveBeenCalled();
+  });
+
+  it("never infers uniqueness from a truncated or unverified control list", async () => {
+    for (const count of [1, 150]) {
+      const elements = Array.from({ length: count }, (_, index) => ({
+        ...frameBody().elements[0]!,
+        n: index + 1,
+        name: index ? "Other" : "Edit",
+      }));
+      const r = loopRig("act", {
+        answers: { observe: () => frameBody({ elements, controlsComplete: false }) },
+      });
+      r.typed("click Edit");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]?.outcome).toBe("asked");
+      expect(r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
   });
 
   it("never guesses between duplicate control names or treats a name as approval", async () => {
@@ -2506,6 +2640,41 @@ describe("a session on this Mac", () => {
     expect(wire.ops()).toEqual(["hello", "start"]);
     return sessions;
   };
+
+  it("retains the gate if the child exits before pipe EOF during input", async () => {
+    await started();
+    wire.socket.push(encodeHelperMessage({ event: "typed", text: "scroll down" })!);
+    await flush();
+    const observe = wire.received.find((r) => r.op === "observe")!;
+    wire.socket.push(encodeHelperMessage({ ...frameBody(), id: observe.id, op: "observe" })!);
+    await flush();
+    const fly = wire.received.find((r) => r.op === "fly");
+    if (fly) {
+      wire.socket.push(encodeHelperMessage({ id: fly.id, op: "fly", landed: true })!);
+      await flush();
+    }
+    expect(wire.ops()).toContain("act");
+    child.emit("close", null);
+    await flush();
+    expect(liveControlGate.releasePending).toEqual([]);
+    expect(notify).toHaveBeenCalledWith(RELEASE_FAILED);
+  });
+
+  it("stops on a mid-session cancel that failed to release a key", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, { released: false, held: ["key:55"] });
+    child.stdio[3] = wire.socket;
+    await started();
+    wire.socket.push(encodeHelperMessage({ event: "typed", text: "stop" })!);
+    await flush();
+    expect(wire.ops()).toContain("cancel");
+    cancel.resolve();
+    await flush();
+    expect(notify).toHaveBeenCalledWith(RELEASE_FAILED);
+    child.emit("close", null);
+    await flush();
+    expect(liveControlGate.releasePending).toEqual(["key:55"]);
+    expect(notify.mock.calls.filter(([message]) => message === RELEASE_FAILED)).toHaveLength(1);
+  });
 
   it("launches one agent helper, focuses it on a second start and refuses viewers", async () => {
     const sessions = await started();

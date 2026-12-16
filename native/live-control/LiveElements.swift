@@ -33,6 +33,8 @@ struct AgentSnapshot {
   let elements: [AgentElement]
   /// The focused element itself, so a later key or text can be bound to it.
   var focusElement: AXUIElement? = nil
+  /// True only if the bounded walk and the wire list cover the actionable controls.
+  var controlsComplete = false
 }
 
 /// The element with keyboard focus as a key or text is about to be posted.
@@ -87,14 +89,6 @@ struct AgentAX {
   func element(_ element: AXUIElement, _ key: String) -> AXUIElement? {
     guard let value = value(element, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
     return (value as! AXUIElement)
-  }
-
-  func children(_ element: AXUIElement, limit: Int = 200) -> [AXUIElement] {
-    var values: CFArray?
-    guard !expired,
-          AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, limit, &values) == .success,
-          let list = values as? [AXUIElement] else { return [] }
-    return list
   }
 
   func frame(_ element: AXUIElement) -> CGRect? {
@@ -183,11 +177,6 @@ enum LiveElements {
       || subrole?.range(of: "secure", options: .caseInsensitive) != nil
   }
 
-  /// Actionable entries first, each group in scan order, at most `limit`.
-  static func prioritise<T>(_ items: [T], limit: Int, actionable: (T) -> Bool) -> [T] {
-    Array((items.filter(actionable) + items.filter { !actionable($0) }).prefix(limit))
-  }
-
   /// Whether text may be read from an element with these facts: a readable role, a subrole that
   /// was read or known to be absent, and neither secure. Unreadable counts as secure. Pure.
   static func isOpen(role: String?, subrole: AgentAXRead) -> Bool {
@@ -200,10 +189,19 @@ enum LiveElements {
   }
 
   /// The element as open, or nil when it is secure or cannot be read.
-  static func open(_ ax: AgentAX, _ element: AXUIElement) -> AgentOpenElement? {
-    guard let role = ax.string(element, kAXRoleAttribute) else { return nil }
+  static func open(_ ax: AgentAX, _ element: AXUIElement, unreadable: () -> Void = {}) -> AgentOpenElement? {
+    guard let role = ax.string(element, kAXRoleAttribute) else { unreadable(); return nil }
     let subrole = ax.read(element, kAXSubroleAttribute)
-    guard isOpen(role: role, subrole: subrole) else { return nil }
+    guard isOpen(role: role, subrole: subrole) else {
+      // A known secure subtree is deliberately excluded. An unknown one may
+      // hide another match and cannot be counted as a complete enumeration.
+      switch subrole {
+      case .unknown: unreadable()
+      case .value(let value) where !(value is String): unreadable()
+      default: break
+      }
+      return nil
+    }
     if case .value(let raw) = subrole { return AgentOpenElement(element: element, role: role, subrole: raw as? String) }
     return AgentOpenElement(element: element, role: role, subrole: nil)
   }
@@ -311,6 +309,12 @@ enum LiveElements {
     return matches.count == 1 ? matches[0][kCGWindowNumber as String] as? UInt32 : nil
   }
 
+  /// Static labels may be dropped after prioritization. A missing action or
+  /// unfinished subtree prevents a unique name claim, even on a short wire list.
+  static func coversControls(finished: Bool, readable: Bool, actions: Int) -> Bool {
+    finished && readable && actions <= AgentWire.maxElements
+  }
+
   /// The front app's focused window and up to 150 elements on the observed display. Secure fields
   /// and everything inside them are skipped. Bounded by `budget` seconds of AX traffic.
   static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval) -> AgentSnapshot {
@@ -328,41 +332,51 @@ enum LiveElements {
       return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: [], focusElement: focusElement)
     }
     let display = CGRect(origin: map.origin, size: map.size)
-    var found: [(role: String, name: String, frame: CGRect, element: AXUIElement, actionable: Bool)] = []
+    typealias Found = (role: String, name: String, frame: CGRect, element: AXUIElement)
+    var controls: [Found] = []
+    var labels: [Found] = []
     // Each queued element carries whether a listed control sits above it.
     var queue: [(element: AXUIElement, inControl: Bool)] = [(window, false)]
     var index = 0
-    var visited = 0
-    while index < queue.count, visited < 2500, found.count < 400, !ax.expired {
+    var complete = true
+    while index < queue.count, index < 2500, controls.count <= AgentWire.maxElements, !ax.expired {
       let (element, inControl) = queue[index]
       index += 1
-      visited += 1
-      // A secure element, or one that cannot be read, is skipped with everything inside it.
-      guard let readable = open(ax, element) else { continue }
+      // Keep traversing after filling the label budget. A row can contain a button.
+      guard let readable = open(ax, element, unreadable: { complete = false }) else { continue }
       let role = readable.role
       let act = actionable.contains(role)
       var listed = false
       // A label or image inside a control is never listed on its own: a pixel on it picks the
       // control that handles the click, so the desktop judges that control (round 2, C1).
-      if listsElement(role: role, insideControl: inControl), let frame = ax.frame(element), frame.width >= 1,
+      let wanted = act || labels.count + controls.count < AgentWire.maxElements
+      let bounds = wanted && listsElement(role: role, insideControl: inControl) ? ax.frame(element) : nil
+      if act && bounds == nil { complete = false }
+      if let frame = bounds, frame.width >= 1,
          frame.height >= 1, frame.intersects(display) {
         let label = name(ax, readable)
         if act || !label.isEmpty {
-          found.append((AgentText.line(role, max: AgentWire.maxRole), label, frame, element, act))
+          let item: Found = (AgentText.line(role, max: AgentWire.maxRole), label, frame, element)
           listed = act
+          if act { controls.append(item) } else { labels.append(item) }
         }
       }
-      if queue.count < 4000 {
+      let room = min(200, 4000 - queue.count)
+      // Read one extra child to distinguish a complete list from a bounded prefix.
+      if let children = ax.childrenIfKnown(element, limit: room + 1) {
+        if children.count > room { complete = false }
         let below = inControl || listed
-        queue.append(contentsOf: ax.children(element).map { ($0, below) })
-      }
+        queue.append(contentsOf: children.prefix(room).map { ($0, below) })
+      } else { complete = false }
     }
-    let chosen = prioritise(found, limit: AgentWire.maxElements) { $0.actionable }
+    let chosen = (controls + labels).prefix(AgentWire.maxElements)
     let list = chosen.enumerated().map { offset, item in
       AgentElement(n: offset + 1, role: item.role, name: item.name, frame: item.frame,
                    pixels: pixels(item.frame, map: map), element: item.element, pid: pid)
     }
-    return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: list, focusElement: focusElement)
+    let covered = coversControls(finished: index == queue.count && !ax.expired, readable: complete, actions: controls.count)
+    return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: list, focusElement: focusElement,
+                          controlsComplete: covered)
   }
 
   // MARK: Re-reading a target before an action

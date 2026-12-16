@@ -103,9 +103,10 @@ interface Waiting {
 
 export interface LiveAgentPipeOptions {
   readonly onEvent: (event: HelperEvent) => void;
+  readonly onReleaseFailure?: (held: readonly string[]) => void;
   /**
-   * Once, with the first reason. `actOpen`: an act was still unanswered, so a key or button the
-   * helper pressed may be held if it went away without releasing it.
+   * Once, with the first reason. `actOpen` includes a cancelled act whose
+   * independent release receipt has not arrived.
    */
   readonly onClose: (reason: PipeCloseReason, info: { readonly actOpen: boolean }) => void;
 }
@@ -114,6 +115,10 @@ export class LiveAgentPipe {
   readonly #socket: NodeStream.Duplex;
   readonly #options: LiveAgentPipeOptions;
   readonly #waiting = new Map<number, Waiting>();
+  // One act normally runs at a time. Key by wire ID so an earlier release
+  // can never discharge a later act, even when replies arrive out of order.
+  readonly #unreleased = new Set<number>();
+  #releasedThrough = 0;
   readonly #decoder = new TextDecoder("utf-8", { fatal: true });
   #parts: Buffer[] = [];
   #partBytes = 0;
@@ -137,9 +142,9 @@ export class LiveAgentPipe {
     return this.#closed;
   }
 
-  /** An act is unanswered: a key or button the helper pressed for it may still be down. */
+  /** Input may still be down, including after an early stopped/unknown act answer. */
   get actOpen(): boolean {
-    return [...this.#waiting.values()].some((item) => item.op === "act");
+    return this.#unreleased.size !== 0;
   }
 
   /** One request and its one reply. Rejects with `PipeClosedError` when the pipe closes first. */
@@ -156,6 +161,7 @@ export class LiveAgentPipe {
     // A request the contract refuses is a desktop bug: it is never sent and the pipe stays up.
     if (line === null) return Promise.reject(new Error(`Refused to send an invalid ${body.op}.`));
     this.#nextId++;
+    if (body.op === "act" && !body.dryRun && body.command.verb !== "wait") this.#unreleased.add(id);
     return new Promise<ReplyFor<R["op"]>>((resolve, reject) => {
       const timer = setTimeout(() => this.close("timeout"), replyTimeoutMs(body));
       this.#waiting.set(id, {
@@ -185,7 +191,8 @@ export class LiveAgentPipe {
     this.#partBytes = 0;
     this.#backlog = [];
     const waiting = [...this.#waiting.values()];
-    const actOpen = waiting.some((item) => item.op === "act");
+    const actOpen = this.actOpen;
+    this.#unreleased.clear();
     this.#waiting.clear();
     for (const item of waiting) {
       clearTimeout(item.timer);
@@ -278,6 +285,31 @@ export class LiveAgentPipe {
     if (waiting === undefined || waiting.op !== reply.op) return this.close("unknown_reply");
     this.#waiting.delete(reply.id);
     clearTimeout(waiting.timer);
+    if (reply.op === "act" && this.#unreleased.has(reply.id)) {
+      // A cancellation answers the act first. Even "stopped" can arrive
+      // while the helper's input queue is still draining.
+      const clean =
+        "error" in reply
+          ? [
+              "bad_request",
+              "guide_mode",
+              "stale_observation",
+              "unknown_observation",
+              "busy",
+            ].includes(reply.error)
+          : ["done", "refused", "stale_target"].includes(reply.outcome) &&
+            reply.reason !== "release_failed";
+      if (clean) this.#unreleased.delete(reply.id);
+      else if (!("error" in reply) && reply.reason === "release_failed")
+        this.#options.onReleaseFailure?.([]);
+    } else if (reply.op === "cancel" && reply.id > this.#releasedThrough) {
+      if (!("error" in reply) && reply.stopped && reply.released) {
+        this.#releasedThrough = reply.id;
+        for (const id of this.#unreleased) if (id < reply.id) this.#unreleased.delete(id);
+      } else if (!("error" in reply) || this.actOpen) {
+        this.#options.onReleaseFailure?.("error" in reply ? [] : (reply.held ?? []));
+      }
+    }
     waiting.resolve(reply);
   }
 }
