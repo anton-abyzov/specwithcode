@@ -136,4 +136,27 @@ import Testing
     #expect(!WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false, words: "Tell me more"))
     #expect(WatchQuickQuestions.asksShortAnswer(shortAnswers: true, speaksReplies: false, words: "What needs me?"))
   }
+
+  @Test func marksAVoiceWouldReadAsSymbolsAreLeftOut() {
+    let reply = """
+    ## Board status
+    - **3 items** are idle, see [the board](https://example.com/board).
+    1. `release_build` is _green_.
+    > Nothing needs you.
+    ---
+    ```
+    """
+    #expect(SpokenText.forListening(reply, limit: 700) == "Board status. 3 items are idle, see the board. release_build is green. Nothing needs you.")
+    #expect(SpokenText.withoutMarks("2 * 3 = 6 and a_b_c stay") == "2 * 3 = 6 and a_b_c stay")
+  }
+
+  @Test func aVoiceMessageShowsOnlyThePersonsWords() {
+    let english = "How many items are idle?\n\n" + SpokenText.listeningNote
+    #expect(SpokenText.withoutListeningNote(english) == "How many items are idle?")
+    let phone = "Is it green?\n\n(Sent by voice from iPhone. Answer first in two or three short sentences that work read aloud; give detail only when asked. To find a thread or project, search for it, then name the best match or ask one clarifying question.)"
+    #expect(SpokenText.withoutListeningNote(phone) == "Is it green?")
+    let russian = "Что нового?\n\n" + SpokenText.listeningNote(for: "Что нового?")
+    #expect(SpokenText.withoutListeningNote(russian) == "Что нового?")
+    #expect(SpokenText.withoutListeningNote("Typed (with a note in brackets).") == "Typed (with a note in brackets).")
+  }
 }

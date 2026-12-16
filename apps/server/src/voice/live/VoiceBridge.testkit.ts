@@ -105,6 +105,7 @@ export const makeHarness = (options: {
       readonly mode: string;
       readonly createdBy: string;
       readonly creationSource: string;
+      readonly spoken?: { readonly surface: string; readonly reply: string };
     }> = [];
     const messages: Array<OrchestrationV2ConversationMessage> = [];
     const runs: Array<OrchestrationV2Run> = [];
@@ -232,6 +233,7 @@ export const makeHarness = (options: {
         mode: string;
         createdBy: string;
         creationSource: string;
+        spoken?: { surface: string; reply: string };
       }) =>
         Effect.sync(() => {
           sent.push(input);

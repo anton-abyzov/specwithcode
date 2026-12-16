@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import SWCWatchCore
+import SWCWire
 @testable import SWCSync
 
 @MainActor @Suite struct WatchBridgeTests {
@@ -206,7 +207,7 @@ import SWCWatchCore
   }
 
   @Test func sayingSomethingBringsAReply() async {
-    let (model, bridge, _) = await make()
+    let (model, bridge, engine) = await make()
     let percy = bridge.snapshot().coordinators[0].target
     var pushed: [WatchConversation] = []
     bridge.onPush = { if case let .conversation(chat) = $0 { pushed.append(chat) } }
@@ -218,11 +219,13 @@ import SWCWatchCore
 
     let said = await bridge.handle(.say(text: "  What is running?  ", to: percy, spoken: true))
     #expect(said.ok)
-    // The words reach the assistant trimmed, with the note that asks for a short answer.
+    // The words reach the assistant trimmed and alone; that they were said
+    // aloud on the watch goes beside them (1886).
     let sent = model.session(for: .aide(ProjectRef(environmentId: percy.environmentId, projectId: percy.itemId))).rows.compactMap { row -> String? in
       if case let .user(text, _, _) = row.kind { return text } else { return nil }
     }.last
-    #expect(sent == "What is running?\n\n" + SpokenText.listeningNote)
+    #expect(sent == "What is running?")
+    #expect(engine.spokenSends.last == SpokenOrigin(surface: "watch", locale: "en", reply: .short))
     await wait { bridge.conversation().map { !$0.isRunning && $0.replyId != before } ?? false }
     let chat = bridge.conversation()
     #expect(chat?.replyId != before)
@@ -468,5 +471,30 @@ import SWCWatchCore
     #expect(approval.choices.isEmpty)
     #expect(await bridge.handle(.answer(requestId: "req-card", decision: "deny", in: thread)).ok == false)
     #expect(await bridge.handle(.answer(requestId: "req-card", decision: "cancel", in: thread)).ok == false)
+  }
+}
+
+/// 1886: what a spoken send carries, for a machine that knows it and for one that does not.
+@Suite struct SpokenSendTests {
+  @Test func theOriginAndTheWrittenNoteFollowTheWords() {
+    let watch = SpokenSend.watch("Is it green?")
+    #expect(watch.origin == SpokenOrigin(surface: "watch", locale: "en", reply: .short))
+    #expect(watch.written("Is it green?") == "Is it green?\n\n" + SpokenText.listeningNote)
+    let phone = SpokenSend.phone("что сейчас работает")
+    #expect(phone.origin == SpokenOrigin(surface: "phone", locale: "ru", reply: .short))
+    #expect(phone.note == PhoneVoiceNote.russian)
+    // Asked for the full answer: nothing that keeps it short.
+    let more = SpokenSend.phone("Tell me more")
+    #expect(more.origin.reply == .full)
+    #expect(more.written("Tell me more") == "Tell me more")
+    // Each written note is the exact text the machine strips (`spokenTurnNote.ts`).
+    #expect(SpokenText.withoutListeningNote(phone.written("Что нового?")) == "Что нового?")
+    #expect(SpokenText.withoutListeningNote(watch.written("Is it green?")) == "Is it green?")
+  }
+
+  @Test func onlyAMachineReportingTheCapabilityGetsTheWordsAlone() {
+    #expect(SpokenSend.understood(by: EnvironmentCapabilities(["spokenCoordinatorSend": .bool(true)])))
+    #expect(!SpokenSend.understood(by: EnvironmentCapabilities()))
+    #expect(!SpokenSend.understood(by: nil))
   }
 }

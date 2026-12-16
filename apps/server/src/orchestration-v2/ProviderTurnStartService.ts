@@ -109,6 +109,7 @@ import {
   messageSentByPerson,
   withMessageSenderNote,
 } from "./messageSenderNote.ts";
+import { withSpokenTurnNote } from "./spokenTurnNote.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1527,7 +1528,8 @@ export const layer: Layer.Layer<
       // its report says otherwise, so the agent is told what is open. An
       // unreadable shell costs only the note.
       const providerText = projectComposerContextForProvider({
-        text: message.text,
+        // Words said aloud carry one short instruction for the reply (1886).
+        text: withSpokenTurnNote(message, message.text),
         records: message.context?.records ?? [],
       });
       // The shell is read only when a note could be added: not for a thread

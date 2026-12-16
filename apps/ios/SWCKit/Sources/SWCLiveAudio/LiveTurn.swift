@@ -32,7 +32,24 @@ public final class LiveTurn {
   private var paused = false
   private var capture = 0
   public var allowLevelInterrupt = true
+  /// Opens the microphone before the session is open, so words said right
+  /// after the tap are kept and sent once it is (1886 AC-11).
+  public var captureEarly = false
+  private var opening = false
+  /// Stop arrived while the session was opening.
+  private var abandoned = false
   public var onInterrupt: ((_ local: Bool) -> Void)?
+  /// Called when a reply's first piece of audio starts playing.
+  public var onReplyStarted: (() -> Void)?
+  private let now: () -> ContinuousClock.Instant
+  /// After a flush, answer audio already on its way is not played: until the
+  /// computer confirms the interrupt, or this long for one that never does
+  /// (1886 AC-04).
+  public static let holdAfterFlush: Duration = .milliseconds(1200)
+  private var holdUntil: ContinuousClock.Instant?
+  /// From the first loud frame to the flush, for the last interruption by
+  /// voice; zero for a tap, nil when the computer heard it first.
+  public private(set) var lastInterruptDelay: Duration?
 
   /// What the service heard, in order.
   public private(set) var heard: [String] = []
@@ -46,10 +63,26 @@ public final class LiveTurn {
     self.transport = transport
     self.microphone = microphone
     self.playback = playback
+    self.now = now
     bargeIn = BargeInFlush(output: playback, transport: transport, now: now)
   }
 
   public var isRunning: Bool { running }
+  /// Persi's reply is playing now.
+  public var isSpeaking: Bool { running && !paused && playback.isPlaying }
+
+  /// The person tapped to stop the reply: it stops now, the computer is told,
+  /// and the session keeps listening (1886 AC-03).
+  public func interrupt() {
+    guard running, !paused else { return }
+    bargeIn.stopNow()
+    hold()
+    lastInterruptDelay = .zero
+    onInterrupt?(true)
+  }
+
+  private func hold() { holdUntil = now() + Self.holdAfterFlush }
+  private var held: Bool { holdUntil.map { now() < $0 } ?? false }
 
   /// Opens the session, then the microphone. Throws `LiveUnavailable`, and
   /// the caller falls back to built-in voice.
@@ -59,23 +92,50 @@ public final class LiveTurn {
 
   public func start(_ request: LiveSessionRequest, canCapture: () -> Bool) async throws -> LiveSessionInfo {
     transport.onEvent = { [weak self] event in self?.receive(event) }
-    let info = try await transport.start(request)
+    var early = false
+    if captureEarly, canCapture() {
+      // A microphone that cannot open now is tried again once the session is.
+      early = (try? startCapture()) != nil
+      opening = early
+    }
+    abandoned = false
+    let info: LiveSessionInfo
+    do {
+      info = try await transport.start(request)
+    } catch {
+      closeEarly()
+      throw error
+    }
     // A late server reply must not reopen the mic after the owner stopped.
-    guard canCapture() else {
+    guard canCapture(), !abandoned else {
+      closeEarly()
       transport.onEvent = nil
       transport.stop()
       throw CancellationError()
     }
-    do {
-      try startCapture()
-    } catch {
-      microphoneError = error
-      transport.stop()
-      transport.onEvent = nil
-      throw LiveUnavailable.unsupported
+    if !early {
+      do {
+        try startCapture()
+      } catch {
+        microphoneError = error
+        transport.stop()
+        transport.onEvent = nil
+        throw LiveUnavailable.unsupported
+      }
     }
+    opening = false
     running = true
     return info
+  }
+
+  /// Lets go of a microphone opened before the session was.
+  private func closeEarly() {
+    guard opening else { return }
+    opening = false
+    capture += 1
+    microphone.stop()
+    framer.reset()
+    gate = QuietFrames()
   }
 
   private func startCapture() throws {
@@ -111,16 +171,25 @@ public final class LiveTurn {
 
   /// The driver ended the turn.
   public func stop() {
+    // Stopped while the session opens: the microphone closes now, so the
+    // caller can give the audio session back, and nothing said is sent.
+    if !running {
+      abandoned = true
+      closeEarly()
+      transport.stop()
+    }
     finish(nil, closeTransport: true)
   }
 
   private func microphoneSamples(_ samples: [Int16]) {
-    guard running else { return }
+    guard running || opening else { return }
     for frame in framer.push(samples) {
       if allowLevelInterrupt {
-        let previous = bargeIn.lastFlush
-        bargeIn.microphone(frame, duration: PCMFramer.frameDuration)
-        if previous != bargeIn.lastFlush { onInterrupt?(true) }
+        if bargeIn.microphone(frame, duration: PCMFramer.frameDuration) {
+          hold()
+          if let onset = bargeIn.lastOnset, let flush = bargeIn.lastFlush { lastInterruptDelay = flush - onset } else { lastInterruptDelay = nil }
+          onInterrupt?(true)
+        }
       }
       // The hardware tap filters before the main actor. Other microphones
       // can provide raw frames and use the same gate here.
@@ -134,10 +203,29 @@ public final class LiveTurn {
 
   private func receive(_ event: LiveEvent) {
     switch event {
-    case let .outputAudio(pcm): if running, !paused { playback.play(pcm) }
+    case let .outputAudio(pcm):
+      guard running, !paused else { return }
+      let at = now()
+      if let holdUntil {
+        if at < holdUntil { return }
+        self.holdUntil = nil
+      }
+      let starting = !playback.isPlaying
+      playback.play(pcm)
+      if starting { onReplyStarted?() }
     case .inputSpeechStarted:
-      if playback.isPlaying { onInterrupt?(false) }
+      // Only a reply that is playing is stopped, and only once: after the
+      // phone's own flush the computer already knows. Words heard just after
+      // a reply ended are a normal turn, and stopping there would drop the
+      // start of the answer to them.
+      guard playback.isPlaying, !held else { return }
+      lastInterruptDelay = nil
+      onInterrupt?(false)
       bargeIn.serviceHeardSpeech()
+      hold()
+    case .outputInterrupted:
+      // In order on the stream: everything after it is a new reply.
+      holdUntil = nil
     case let .heard(text): heard.append(text)
     case let .ended(problem): finish(problem, closeTransport: false)
     }

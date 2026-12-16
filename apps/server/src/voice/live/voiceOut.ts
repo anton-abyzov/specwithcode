@@ -12,17 +12,22 @@
  * - Each answer holds GPT-Live's own audio until ElevenLabs speaks it.
  *   Answers reach the phone strictly in order: an answer waits while an
  *   earlier one is still pending or still being voiced.
- * - ElevenLabs failing, or not starting an answer's audio within `SLOW_MS`,
- *   makes the rest of the session GPT-Live's voice: every answer it had not
- *   started plays its held audio, oldest first; one it had started ends where
- *   ElevenLabs stopped, never a switch of voice mid-sentence or a repeat.
+ * - ElevenLabs failing, not starting an answer's audio within `SLOW_MS`, or
+ *   stopping mid-answer for `SLOW_MS`, puts the answers it was given into
+ *   GPT-Live's voice (1886): one it had not started plays its held audio, one
+ *   it had started ends where ElevenLabs stopped, never a switch of voice
+ *   mid-sentence or a repeat. The next answer tries ElevenLabs again.
+ * - Only a refused key or a spent quota (`elFailed(reason, true)`) makes the
+ *   rest of the session GPT-Live's voice.
+ * - Each time the voice the phone hears changes, a `voice` action comes
+ *   before the audio, so the phone can say so (1886 AC-13).
  */
 export const ANSWER_GAP_MS = 1_000;
 /** An answer with no text for ElevenLabs this long after its first output plays in GPT-Live's voice. */
 export const NO_TEXT_MS = 1_500;
-/** ElevenLabs not starting an answer's audio this long after it could: the session falls back. */
+/** ElevenLabs not starting, or not going on with, an answer's audio this long: that answer falls back. */
 export const SLOW_MS = 2_500;
-/** Answers kept at once; more means ElevenLabs is far behind, and the session falls back. */
+/** Answers kept at once; more means ElevenLabs is far behind, and every answer kept falls back. */
 export const ANSWERS_KEPT = 8;
 /** GPT-Live audio held per answer (base64 of 24 kHz PCM16): 15 s; beyond it the newest is dropped. */
 const HELD_MAX_BYTES = 15 * 64_000;
@@ -31,7 +36,11 @@ export type VoiceOutAction =
   /** `heard`: ElevenLabs audio of that answer; report `elHeard` once the phone got it. */
   | { readonly type: "play"; readonly pcm: string; readonly heard?: number }
   | { readonly type: "speak"; readonly text: string; readonly answer: number }
-  | { readonly type: "cancel" }
+  /** `reason`: ElevenLabs gave up on the answers it had, which play in GPT-Live's voice. */
+  | { readonly type: "cancel"; readonly reason?: string }
+  /** The audio after this is in GPT-Live's voice (`own`) or the chosen ElevenLabs voice. */
+  | { readonly type: "voice"; readonly own: boolean }
+  /** ElevenLabs is out for the rest of the session. */
   | { readonly type: "stop"; readonly reason: string };
 
 /**
@@ -55,6 +64,11 @@ interface Answer {
   requested: boolean;
   /** Since when it has been first in line with a request out. */
   headSince: number | null;
+  /** ElevenLabs audio pieces of it, and the count the last tick saw. */
+  audio: number;
+  seen: number;
+  /** Since when ElevenLabs has been speaking it with nothing new. */
+  stallSince: number | null;
 }
 
 export interface VoiceOut {
@@ -68,17 +82,20 @@ export interface VoiceOut {
   /** The phone got ElevenLabs audio of this answer: its held GPT-Live audio goes. */
   readonly elHeard: (answer: number) => Array<VoiceOutAction>;
   readonly elDrained: (answer: number, pushes: number, epoch: number) => Array<VoiceOutAction>;
-  readonly elFailed: (reason: string) => Array<VoiceOutAction>;
+  /** `fatal`: the key is refused or the quota spent, for the rest of the session. */
+  readonly elFailed: (reason: string, fatal: boolean, epoch?: number) => Array<VoiceOutAction>;
   readonly tick: (at: number) => Array<VoiceOutAction>;
 }
 
 export const makeVoiceOut = (): VoiceOut => {
   let epoch = 0;
-  let fallback = false;
+  let disabled = false;
+  /** The phone was told the chosen voice when the session started. */
+  let shownOwn = false;
   let lastOutputAt = Number.NEGATIVE_INFINITY;
   const fresh = (id: number): Answer => ({
     id,
-    phase: fallback ? "own" : "pending",
+    phase: disabled ? "own" : "pending",
     held: [],
     heldBytes: 0,
     firstAt: null,
@@ -86,6 +103,9 @@ export const makeVoiceOut = (): VoiceOut => {
     busy: false,
     requested: false,
     headSince: null,
+    audio: 0,
+    seen: 0,
+    stallSince: null,
   });
   let answers: Array<Answer> = [fresh(0)];
   const current = () => answers.at(-1)!;
@@ -99,11 +119,21 @@ export const makeVoiceOut = (): VoiceOut => {
     return held;
   };
 
+  /** Audio for the phone, told first when its voice is not the one it heard last. */
+  const play = (out: Array<VoiceOutAction>, pcm: string, heard?: number) => {
+    const own = heard === undefined;
+    if (own !== shownOwn) {
+      shownOwn = own;
+      out.push({ type: "voice", own });
+    }
+    out.push(own ? { type: "play", pcm } : { type: "play", pcm, heard });
+  };
+
   /** Plays what is free to play, in answer order, and forgets settled answers. */
   const pump = (out: Array<VoiceOutAction>) => {
     for (const answer of answers) {
       if (answer.phase === "own") {
-        for (const pcm of take(answer)) out.push({ type: "play", pcm });
+        for (const pcm of take(answer)) play(out, pcm);
         continue;
       }
       if (blocks(answer)) break;
@@ -121,17 +151,31 @@ export const makeVoiceOut = (): VoiceOut => {
     return out;
   };
 
-  /** ElevenLabs is out: GPT-Live's voice from here on, every unstarted answer in order. */
-  const fallBack = (reason: string) => {
-    if (fallback) return [];
-    fallback = true;
-    for (const answer of answers) {
-      if (answer.phase === "pending") answer.phase = "own";
-      else if (answer.phase === "eleven") {
-        take(answer);
-        answer.phase = "ended";
-      }
+  /** Moves an answer out of ElevenLabs: its held audio if it had not started, else it ends. */
+  const leave = (answer: Answer) => {
+    if (answer.phase === "pending") answer.phase = "own";
+    else if (answer.phase === "eleven") {
+      take(answer);
+      answer.phase = "ended";
     }
+    answer.busy = false;
+  };
+
+  /**
+   * ElevenLabs gave up on what it had: the answers it was given (`all`: every
+   * answer kept) are GPT-Live's voice, in order. Its later events are stale.
+   */
+  const fallBack = (reason: string, all: boolean) => {
+    epoch += 1;
+    for (const answer of answers) if (all || answer.pushes > 0) leave(answer);
+    return pump([{ type: "cancel", reason }]);
+  };
+
+  /** ElevenLabs is out: GPT-Live's voice from here on, every unstarted answer in order. */
+  const disable = (reason: string) => {
+    if (disabled) return [];
+    disabled = true;
+    for (const answer of answers) leave(answer);
     return pump([{ type: "stop", reason }]);
   };
 
@@ -149,23 +193,22 @@ export const makeVoiceOut = (): VoiceOut => {
   return {
     epoch: () => epoch,
     gptAudio: (pcm, at, squelched) => {
+      // Dropped output belongs to the answer that was interrupted: it must
+      // not start, or mark as GPT-Live's own, the answer that comes next.
+      if (squelched) return [];
       const answer = output(at);
-      if (squelched || answer.phase === "eleven" || answer.phase === "ended") return [];
+      if (answer.phase === "eleven" || answer.phase === "ended") return [];
       if (answer.heldBytes + pcm.length <= HELD_MAX_BYTES) {
         answer.held.push(pcm);
         answer.heldBytes += pcm.length;
       }
-      if (answers.length > ANSWERS_KEPT) return fallBack("behind");
+      if (answers.length > ANSWERS_KEPT) return fallBack("behind", true);
       return pump([]);
     },
     gptText: (text, at, squelched) => {
-      if (text === "") return [];
+      if (text === "" || squelched) return [];
       const answer = output(at);
-      if (answers.length > ANSWERS_KEPT) return fallBack("behind");
-      if (squelched) {
-        if (answer.phase === "pending" && answer.pushes === 0) answer.phase = "own";
-        return pump([]);
-      }
+      if (answers.length > ANSWERS_KEPT) return fallBack("behind", true);
       if (answer.phase !== "pending" && answer.phase !== "eleven") return [];
       answer.pushes += 1;
       answer.busy = true;
@@ -183,21 +226,22 @@ export const makeVoiceOut = (): VoiceOut => {
       return [];
     },
     elAudio: (pcm, id, from) => {
-      if (from !== epoch || fallback) return [];
+      if (from !== epoch || disabled) return [];
       const answer = find(id);
       if (answer === undefined || answer.phase === "own" || answer.phase === "ended") return [];
+      answer.audio += 1;
       // Earlier answers with no text left in ElevenLabs will get none: theirs first.
       for (const earlier of answers) {
         if (earlier === answer) break;
         if (earlier.phase === "pending" && !earlier.busy) earlier.phase = "own";
       }
       const out = pump([]);
-      out.push({ type: "play", pcm, heard: answer.id });
+      play(out, pcm, answer.id);
       return out;
     },
     elHeard: (id) => {
       const answer = find(id);
-      if (fallback || answer?.phase !== "pending") return [];
+      if (disabled || answer?.phase !== "pending") return [];
       answer.phase = "eleven";
       take(answer);
       return pump([]);
@@ -208,16 +252,30 @@ export const makeVoiceOut = (): VoiceOut => {
       if (answer !== undefined && answer.pushes === pushes) answer.busy = false;
       return pump([]);
     },
-    elFailed: (reason) => fallBack(reason),
+    elFailed: (reason, fatal, from) => {
+      if (fatal) return disable(reason);
+      // A failure of an answer that was already stopped leaves the next one alone.
+      if (from !== undefined && from !== epoch) return [];
+      return fallBack(reason, false);
+    },
     tick: (at) => {
-      if (fallback) return [];
+      if (disabled) return [];
       let earlierBusy = false;
       for (const answer of answers) {
+        if (answer.phase === "eleven" && answer.busy && !earlierBusy) {
+          // Speaking it, then nothing more: it ends there.
+          if (answer.audio !== answer.seen) {
+            answer.seen = answer.audio;
+            answer.stallSince = at;
+          }
+          answer.stallSince ??= at;
+          if (at - answer.stallSince > SLOW_MS) return fallBack("stalled", false);
+        } else answer.stallSince = null;
         if (answer.phase === "pending") {
           if (answer.requested && answer.busy) {
             if (!earlierBusy) {
               answer.headSince ??= at;
-              if (at - answer.headSince > SLOW_MS) return fallBack("slow");
+              if (at - answer.headSince > SLOW_MS) return fallBack("slow", false);
             }
           } else if (answer.requested) {
             // ElevenLabs spoke all of it and the phone heard none (it was away): its own voice.

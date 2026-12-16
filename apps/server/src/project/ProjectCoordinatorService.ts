@@ -535,6 +535,8 @@ const make = Effect.gen(function* () {
             text: sender.text(messageId),
             ...(modelSelection ? { modelSelection } : {}),
             attachments: input.attachments ?? [],
+            // Said aloud: the words alone are stored, the turn gets the instruction (1886).
+            ...(input.spoken === undefined ? {} : { spoken: input.spoken }),
             mode: "queue",
             createdBy: "user",
             creationSource: "web",

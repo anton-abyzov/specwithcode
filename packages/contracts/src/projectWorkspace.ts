@@ -24,6 +24,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "./chatAttachment.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { SpokenMessageOrigin } from "./voice.ts";
 import { SpecweaveState } from "./threadIncrementProgress.ts";
 import { SpecweaveSetupRequest } from "./specweaveSetupRequest.ts";
 import {
@@ -551,6 +552,8 @@ export const ProjectCoordinatorSendInput = Schema.Struct({
   prompt: Schema.String.check(Schema.isMaxLength(32_000)),
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   sourceThreadId: Schema.optional(ThreadId),
+  /** The words were said aloud; `prompt` holds them without any note (1886). */
+  spoken: Schema.optional(SpokenMessageOrigin),
   /**
    * A retry: read the coordinator's providers afresh (sign-in and usage)
    * before choosing where the turn runs, past any cached limit or sign-out.

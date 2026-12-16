@@ -9,10 +9,13 @@
  *   `IDLE_FLUSH_MS` is spoken as it is.
  * - `cancel` (the person spoke or interrupted) aborts every request in flight
  *   and drops what they would still deliver.
- * - Any failure (no connection, a refusal, a limit, an unknown voice) calls
- *   `failed` once and the speaker stops; the session then uses GPT-Live's own
- *   voice. The key, the text and ElevenLabs' error bodies are never logged or
- *   passed on.
+ * - A refused key or a spent quota (401, 402, 403, a 429 that says quota)
+ *   calls `failed(reason, true)` once and the speaker stops; the session then
+ *   uses GPT-Live's own voice. Any other failure (no connection, a busy
+ *   service, an unknown voice, silence) drops what the speaker has, as
+ *   `cancel` does, and calls `failed(reason, false)`: only those answers fall
+ *   back, and the next one is tried again (1886). The key, the text and
+ *   ElevenLabs' error bodies are never logged or passed on.
  */
 export const ELEVENLABS_LIVE_MODEL = "eleven_flash_v2_5";
 /** Text that stops arriving for this long is an answer's end. */
@@ -20,12 +23,15 @@ export const IDLE_FLUSH_MS = 450;
 /** A sentence longer than this is cut at the last comma or space before it. */
 const SOFT_CUT = 220;
 /** The first piece of an answer is cut early, at a comma, so it starts sooner. */
-const FIRST_CUT = 90;
+const FIRST_CUT = 45;
 /** A piece worth speaking has a letter or a digit. */
 const SPOKEN = /[\p{L}\p{N}]/u;
 const SENTENCE_END = /[.!?…。！？]+["'”’»)\]]*\s+/g;
 
-export type ElevenLabsFailure = "unreachable" | "refused" | "limit" | "voice" | "invalid";
+export type ElevenLabsFailure = "unreachable" | "refused" | "limit" | "busy" | "voice" | "invalid";
+
+/** Failures that last the session: the key or the account, not this answer. */
+const FATAL: ReadonlySet<ElevenLabsFailure> = new Set(["refused", "limit"]);
 
 /**
  * Splits complete sentences off the front of `buffer`. With `final`, the rest
@@ -86,8 +92,11 @@ export interface ElevenLabsSpeakerEvents {
   readonly audio: (pcm: Uint8Array, tag: number) => void;
   /** Everything given so far has been spoken (or dropped by `cancel`). */
   readonly idle: () => void;
-  /** Once; the speaker then ignores everything. */
-  readonly failed: (reason: ElevenLabsFailure) => void;
+  /**
+   * `fatal`: once, and the speaker then ignores everything. Otherwise what it
+   * had is dropped and it takes new text as before.
+   */
+  readonly failed: (reason: ElevenLabsFailure, fatal: boolean) => void;
   /** A request for text pushed with `tag` went out. */
   readonly requested?: (tag: number) => void;
   /** Everything pushed with `tag` so far (`pushes` pieces) is spoken, skipped or handed to a later tag. */
@@ -117,11 +126,26 @@ class SpeakerFailure extends Error {
 const failureFor = (status: number): ElevenLabsFailure =>
   status === 401 || status === 403
     ? "refused"
-    : status === 429
+    : status === 402
       ? "limit"
-      : status === 404 || status === 422
-        ? "voice"
-        : "invalid";
+      : status === 429
+        ? "busy"
+        : status === 404 || status === 422
+          ? "voice"
+          : "invalid";
+
+/**
+ * A 429 is a spent quota only when its body says so (`quota_exceeded`);
+ * otherwise too many requests at once, which passes. Read, never kept.
+ */
+const failureOf = async (response: Response): Promise<ElevenLabsFailure> => {
+  if (response.status !== 429) {
+    await response.body?.cancel().catch(() => undefined);
+    return failureFor(response.status);
+  }
+  const body = await response.text().catch(() => "");
+  return /quota/i.test(body.slice(0, 2_000)) ? "limit" : "busy";
+};
 
 export const makeElevenLabsSpeaker = (
   config: ElevenLabsSpeakerConfig,
@@ -167,10 +191,15 @@ export const makeElevenLabsSpeaker = (
 
   const fail = (reason: ElevenLabsFailure) => {
     if (dead) return;
+    if (!FATAL.has(reason)) {
+      cancel();
+      events.failed(reason, false);
+      return;
+    }
     dead = true;
     clearTimer();
     controller.abort();
-    events.failed(reason);
+    events.failed(reason, true);
   };
 
   const open = (text: string, previousText: string, signal: AbortSignal) =>
@@ -206,10 +235,7 @@ export const makeElevenLabsSpeaker = (
   /** Reads one sentence's audio and hands it on in even-sized pieces. */
   const play = async (opened: Promise<Response>, mine: number, owner: number) => {
     const response = await opened;
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new SpeakerFailure(failureFor(response.status));
-    }
+    if (!response.ok) throw new SpeakerFailure(await failureOf(response));
     if (response.headers.get("content-type")?.includes("json") === true) {
       await response.body?.cancel().catch(() => undefined);
       throw new SpeakerFailure("invalid");
@@ -316,7 +342,7 @@ export const makeElevenLabsSpeaker = (
     }
   };
 
-  const cancel = () => {
+  function cancel() {
     clearTimer();
     generation += 1;
     controller.abort();
@@ -327,7 +353,7 @@ export const makeElevenLabsSpeaker = (
     inFlight = 0;
     tags = new Map();
     tail = Promise.resolve();
-  };
+  }
 
   return {
     push,

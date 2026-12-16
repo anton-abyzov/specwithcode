@@ -204,14 +204,28 @@ func settle(_ condition: @MainActor () -> Bool) async {
     #expect(rpc.sends == [[frame(0)]])
   }
 
-  @Test func anInterruptGoesUpAtOnceBehindTheAudioBeforeIt() async throws {
+  @Test func anInterruptGoesUpAtOnceAheadOfQueuedAudio() async throws {
     let rpc = scripted()
     let channel = makeChannel(rpc)
     _ = try await channel.open(LiveSessionRequest(turnId: "turn-barge01")) { _ in }
     channel.send(frame(0))
     channel.send(.interrupt)
     await settle { rpc.sends.count == 1 }
-    #expect(rpc.sends[0] == [frame(0), .interrupt])
+    #expect(rpc.sends[0] == [.interrupt, frame(0)])
+  }
+
+  @Test func anInterruptDoesNotWaitForASendInFlight() async throws {
+    let rpc = scripted()
+    let channel = makeChannel(rpc)
+    _ = try await channel.open(LiveSessionRequest(turnId: "turn-barge02")) { _ in }
+    rpc.holdSends = true
+    for seq in 0..<5 { channel.send(frame(seq)) }
+    await settle { rpc.sends.count == 1 }
+    channel.send(.interrupt)
+    await settle { rpc.sends.count == 2 }
+    #expect(rpc.sends.count == 2 && rpc.sends[1] == [.interrupt], "on its own call, with the audio still in flight")
+    rpc.holdSends = false
+    rpc.release()
   }
 
   @Test func aFailedSendGoesAgainFromTheSameSeq() async throws {

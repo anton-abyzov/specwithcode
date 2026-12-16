@@ -278,6 +278,8 @@ const make = Effect.gen(function* () {
         lockedPhoneVoice: snapshot.preferences.lockedPhoneVoice,
         percy,
         voices: liveVoices === null ? gptLiveVoices : yield* liveVoices.list,
+        // The same key test `voice.transcribe` makes (1886).
+        transcribeAvailable: liveVoices !== null && (yield* liveVoices.elevenLabsKey) !== null,
       } satisfies VoiceStatus;
     }),
   );
@@ -316,7 +318,13 @@ const make = Effect.gen(function* () {
             yield* markLockedPhone(previous);
             return startResult(previous, yield* Clock.currentTimeMillis);
           }
-          if (previous !== undefined) yield* endLiveSession(previous, "phone");
+          // Dropped at once (1886 AC-07): waiting for OpenAI to confirm the close
+          // held the new start for up to 15 s.
+          if (previous !== undefined) {
+            yield* previous.relay.stop === null
+              ? endLiveSession(previous, "phone")
+              : stopLiveSession(previous, "phone");
+          }
 
           const surface = input.surface ?? "phone";
           const elevenLabsKey = liveVoices === null ? null : yield* liveVoices.elevenLabsKey;
@@ -432,6 +440,7 @@ const make = Effect.gen(function* () {
                     device,
                     turnId: input.turnId,
                     voice: voice.id,
+                    ownVoice: `gpt:${voice.gptVoice}`,
                     elevenLabs:
                       voice.elevenLabsVoiceId === null || elevenLabsKey === null
                         ? null

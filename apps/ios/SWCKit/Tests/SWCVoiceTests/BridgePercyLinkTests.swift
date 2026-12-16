@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import SWCWatchCore
+import SWCWire
 @testable import SWCSync
 @testable import SWCVoice
 
@@ -14,7 +15,7 @@ import SWCWatchCore
     return (model, BridgePercyLink(model: model))
   }
 
-  @Test func opensPercyAndSendsWithTheVoiceNote() async {
+  @Test func opensPercyAndSendsTheWordsAloneSaidOnThePhone() async {
     let (model, link) = await make()
     var pushed: [WatchConversation] = []
     link.onConversation = { pushed.append($0) }
@@ -26,7 +27,9 @@ import SWCWatchCore
     let sent = model.session(for: .aide(ProjectRef(environmentId: target.environmentId, projectId: target.itemId))).rows.compactMap { row -> String? in
       if case let .user(text, _, _) = row.kind { return text } else { return nil }
     }.last
-    #expect(sent == "What is running?\n\n" + PhoneVoiceNote.english)
+    // The fixture is a machine that knows spoken sends: the words alone (1886).
+    #expect(sent == "What is running?")
+    #expect((model.engine as? FixtureEngine)?.spokenSends.last == SpokenOrigin(surface: "phone", locale: "en", reply: .short))
     for _ in 0..<400 where !(pushed.last.map { !$0.isRunning && $0.replyId != chat?.replyId } ?? false) { try? await Task.sleep(for: .milliseconds(5)) }
     #expect(pushed.last?.reply?.isEmpty == false)
   }

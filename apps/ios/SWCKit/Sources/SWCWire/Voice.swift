@@ -12,6 +12,8 @@ import Foundation
 /// The voice calls on the machine socket. Ids keep `percy`; people read Persi.
 public enum VoiceMethod {
   public static let synthesize = "voice.synthesize"
+  /// One finished built-in utterance to ElevenLabs Scribe on the computer (1886).
+  public static let transcribe = "voice.transcribe"
   public static let ask = "voice.ask"
   public static let reply = "voice.reply"
   public static let liveStart = "voice.liveStart"
@@ -26,6 +28,30 @@ public enum VoiceMethod {
 /// MP3 bytes decoded directly from the server's base64 reply.
 public struct VoiceSynthesizeResult: Decodable, Sendable {
   public let audio: Data
+}
+
+/// `voice.transcribe` (1886): one utterance, 16 kHz mono 16-bit
+/// little-endian PCM, from 100 ms to 60 s, as standard padded base64.
+public struct VoiceTranscribeRequest: Codable, Hashable, Sendable {
+  public static let minBytes = 3_200
+  public static let maxBytes = 60 * 16_000 * 2
+  public var pcm: Data
+  /// The recognizer's locale; the computer sends only its language.
+  public var language: String?
+  public init(pcm: Data, language: String? = nil) {
+    self.pcm = pcm
+    self.language = language
+  }
+}
+
+/// What Scribe heard, and the language it heard it in.
+public struct VoiceTranscribeResult: Codable, Hashable, Sendable {
+  public var text: String
+  public var language: String?
+  public init(text: String, language: String? = nil) {
+    self.text = text
+    self.language = language
+  }
 }
 
 /// Why GPT-Live cannot run a turn now. Each one falls back to built-in voice.
@@ -170,6 +196,13 @@ public enum LiveDownlink: Hashable, Sendable {
   case audio(pcm: Data)
   case speechStarted
   case heard(text: String)
+  /// The computer dropped the reply it was sending: audio after this is a new
+  /// reply (1886 AC-04). Older computers never send it.
+  case interrupted
+  /// The audio after this is in this voice (`gpt:<name>` or
+  /// `elevenlabs:<id>`), sent when it changes: a reply ElevenLabs could not
+  /// speak plays in GPT-Live's voice (1886). Older computers never send it.
+  case voice(id: String)
   /// nil is a normal end; otherwise a `LiveUnavailable` raw value.
   case ended(reason: String?)
 }
@@ -236,8 +269,10 @@ public struct VoiceStatus: Codable, Hashable, Sendable {
   public var percy: String
   /// Voices a live session can use, GPT-Live's first (1705); nil from an older computer.
   public var voices: [LiveVoice]?
+  /// The computer can run `voice.transcribe` (1886); nil from an older one.
+  public var transcribeAvailable: Bool?
 
-  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready", voices: [LiveVoice]? = nil) {
+  public init(liveKeySaved: Bool, liveAvailable: Bool, unavailable: String? = nil, monthlySpentUsd: Double = 0, monthlyCapUsd: Double = 0, sessionLimitMinutes: Double = 0, lockedPhoneVoice: Bool, percy: String = "ready", voices: [LiveVoice]? = nil, transcribeAvailable: Bool? = nil) {
     self.liveKeySaved = liveKeySaved
     self.liveAvailable = liveAvailable
     self.unavailable = unavailable
@@ -247,6 +282,7 @@ public struct VoiceStatus: Codable, Hashable, Sendable {
     self.lockedPhoneVoice = lockedPhoneVoice
     self.percy = percy
     self.voices = voices
+    self.transcribeAvailable = transcribeAvailable
   }
 
   /// A computer without the voice calls.
@@ -356,8 +392,8 @@ public struct VoiceReplyResult: Codable, Hashable, Sendable {
 
 // MARK: - Coding: `{"audio": {...}}`, `{"interrupt": {}}`, PCM as base64
 
-private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, ended }
-private enum FieldKey: String, CodingKey { case seq, pcm, text, reason }
+private enum CaseKey: String, CodingKey { case audio, interrupt, close, speechStarted, heard, interrupted, voice, ended }
+private enum FieldKey: String, CodingKey { case seq, pcm, text, reason, id }
 private struct Empty: Codable {}
 
 /// Only negotiated Watch property lists opt in. RPC and older peers use base64.
@@ -412,7 +448,9 @@ extension LiveDownlink: Codable {
     switch try onlyCase(c) {
     case .audio: self = .audio(pcm: try pcm(decoder, try c.nestedContainer(keyedBy: FieldKey.self, forKey: .audio)))
     case .speechStarted: self = .speechStarted
+    case .interrupted: self = .interrupted
     case .heard: self = .heard(text: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard).decode(String.self, forKey: .text))
+    case .voice: self = .voice(id: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .voice).decode(String.self, forKey: .id))
     case .ended: self = .ended(reason: try c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended).decodeIfPresent(String.self, forKey: .reason))
     default: throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not a downlink message"))
     }
@@ -426,9 +464,13 @@ extension LiveDownlink: Codable {
       if encoder.userInfo[watchBinaryPCM] as? Bool == true { try f.encode(data, forKey: .pcm) }
       else { try f.encode(data.base64EncodedString(), forKey: .pcm) }
     case .speechStarted: try c.encode(Empty(), forKey: .speechStarted)
+    case .interrupted: try c.encode(Empty(), forKey: .interrupted)
     case let .heard(text):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .heard)
       try f.encode(text, forKey: .text)
+    case let .voice(id):
+      var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .voice)
+      try f.encode(id, forKey: .id)
     case let .ended(reason):
       var f = c.nestedContainer(keyedBy: FieldKey.self, forKey: .ended)
       try f.encodeIfPresent(reason, forKey: .reason)

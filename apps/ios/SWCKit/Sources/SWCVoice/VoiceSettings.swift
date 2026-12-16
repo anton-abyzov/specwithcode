@@ -60,11 +60,14 @@ public final class VoiceSettings {
   nonisolated static let engineKey = "swc.voice.engine"
   nonisolated static let lockedKey = "swc.voice.lockedPhone"
   nonisolated static let liveVoiceKey = "swc.voice.liveVoice"
+  nonisolated static let scribeKey = "swc.voice.scribe"
 
   public static let consentLine = "GPT-Live sends what you say to OpenAI, on your own OpenAI key saved on your computer. Built-in keeps speech on this iPhone when your language allows."
   public static let lockedSubtitle = "Anyone who can use Persi from your Lock Screen or paired Watch can ask about your work and request actions. Your usual approvals still require a tap."
   public static let watchPauseLine = "If your iPhone pauses a conversation in the background, start it again on your Apple Watch."
   public static let noSpend = "Shown once your computer counts it"
+  public static let scribeLine = "Built-in sends what you say to ElevenLabs once you stop talking, on the ElevenLabs account saved on your computer."
+  public static let scribeMissingLine = "Add an ElevenLabs key in Persi's voice settings on your computer to use it."
   public enum LockedCheck: Equatable, Sendable {
     case allowed, needsPermission, unavailable
 
@@ -109,6 +112,13 @@ public final class VoiceSettings {
   /// "Marin", or "Default" before the computer has listed its voices.
   public var liveVoiceLabel: String { liveVoice?.name ?? "Default" }
 
+  /// The computer said it can transcribe with ElevenLabs (1886).
+  public var scribeAvailable: Bool { status.transcribeAvailable == true }
+
+  /// A built-in turn sends its words through Scribe: the switch is on and
+  /// the computer can. Never read on a GPT-Live turn, which hears for itself.
+  public var scribeReady: Bool { transcribeWithElevenLabs && scribeAvailable }
+
   /// The engine a turn runs on: GPT-Live only while the computer has it ready.
   public var effectiveEngine: VoiceEngineChoice { engine == .gptLive && gptLiveReady ? .gptLive : .builtIn }
 
@@ -118,6 +128,9 @@ public final class VoiceSettings {
   /// (`explicit: false`) never does (1795 AC-02).
   public func apply(_ status: VoiceStatus, explicit: Bool = true) {
     self.status = status
+    // Never chosen: GPT-Live once the computer has it ready (1886 AC-01). A
+    // person who picked Built-in keeps it.
+    if !engineChosen, status.gptLiveReady { engine = .gptLive }
     if explicit, !status.lockedPhoneVoice, worksWhenLocked { worksWhenLocked = false }
   }
 
@@ -125,6 +138,11 @@ public final class VoiceSettings {
     guard let source else { return apply(.unavailable, explicit: false) }
     let answer = await source.voiceAnswer()
     guard !Task.isCancelled else { return }
+    take(answer)
+  }
+
+  /// Takes one answer to a status read.
+  public func take(_ answer: VoiceStatusAnswer) {
     switch answer {
     case let .answered(status): apply(status)
     // A failed call is not a "no" from the owner: keep the switch.
@@ -137,8 +155,15 @@ public final class VoiceSettings {
   @ObservationIgnored private let defaults: UserDefaults
 
   public var engine: VoiceEngineChoice {
-    didSet { defaults.set(engine.rawValue, forKey: Self.engineKey) }
+    didSet {
+      engineChosen = true
+      defaults.set(engine.rawValue, forKey: Self.engineKey)
+    }
   }
+
+  /// False until an engine was saved, by the person or by the first ready
+  /// answer: an unset engine means "GPT-Live when the computer has it".
+  public private(set) var engineChosen: Bool
 
   /// Off by default (1690 D-02).
   public var worksWhenLocked: Bool {
@@ -150,11 +175,19 @@ public final class VoiceSettings {
     didSet { defaults.set(liveVoiceId, forKey: Self.liveVoiceKey) }
   }
 
+  /// "Transcribe with ElevenLabs" for built-in turns (1886). Off by default:
+  /// every utterance is billed to the owner's ElevenLabs account.
+  public var transcribeWithElevenLabs: Bool {
+    didSet { defaults.set(transcribeWithElevenLabs, forKey: Self.scribeKey) }
+  }
+
   public init(defaults: UserDefaults = VoiceSettings.sharedDefaults()) {
     self.defaults = defaults
+    engineChosen = defaults.string(forKey: Self.engineKey).flatMap(VoiceEngineChoice.init(rawValue:)) != nil
     engine = defaults.string(forKey: Self.engineKey).flatMap(VoiceEngineChoice.init(rawValue:)) ?? .builtIn
     worksWhenLocked = defaults.bool(forKey: Self.lockedKey)
     liveVoiceId = defaults.string(forKey: Self.liveVoiceKey)
+    transcribeWithElevenLabs = defaults.bool(forKey: Self.scribeKey)
   }
 
   public static let shared = VoiceSettings()

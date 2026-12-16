@@ -6,28 +6,39 @@ import Foundation
 public struct BargeInDetector: Sendable {
   /// Level, in dBFS, above which a frame counts as speech.
   public var threshold: Float
-  /// Speech this long in a row counts as speaking over the answer.
+  /// This much speech inside `window` counts as speaking over the answer.
   public var onset: Duration
-  /// The level of answer audio leaking through echo cancellation stays under the threshold.
-  private var speechRun: Duration = .zero
+  /// Speech dips between syllables: loud frames are counted over this long,
+  /// so one quiet frame no longer starts the count again (1886 AC-05).
+  public var window: Duration
+  private var recent: [(loud: Bool, duration: Duration)] = []
+  private var fired = false
 
-  public init(threshold: Float = -38, onset: Duration = .milliseconds(120)) {
+  public init(threshold: Float = -38, onset: Duration = .milliseconds(120), window: Duration = .milliseconds(200)) {
     self.threshold = threshold
     self.onset = onset
+    self.window = window
   }
 
-  /// One frame of 16-bit PCM. Returns true once, when speech has lasted `onset`.
+  /// One frame of 16-bit PCM. Returns true once, when `onset` of speech fell
+  /// inside `window`; again only after a quiet window or `reset()`.
   public mutating func feed(_ samples: [Int16], duration: Duration) -> Bool {
-    if Self.level(samples) >= threshold {
-      let before = speechRun
-      speechRun += duration
-      return before < onset && speechRun >= onset
+    recent.append((Self.level(samples) >= threshold, duration))
+    var span = recent.reduce(Duration.zero) { $0 + $1.duration }
+    while recent.count > 1, span - recent[0].duration >= window {
+      span -= recent.removeFirst().duration
     }
-    speechRun = .zero
-    return false
+    let loud = recent.reduce(Duration.zero) { $1.loud ? $0 + $1.duration : $0 }
+    if loud == .zero { fired = false }
+    guard !fired, loud >= onset else { return false }
+    fired = true
+    return true
   }
 
-  public mutating func reset() { speechRun = .zero }
+  public mutating func reset() {
+    recent.removeAll(keepingCapacity: true)
+    fired = false
+  }
 
   /// RMS level in dBFS; silence is -160.
   public static func level(_ samples: [Int16]) -> Float {
@@ -72,12 +83,13 @@ public final class BargeInFlush {
     self.now = now
   }
 
-  /// A microphone frame arrived.
-  public func microphone(_ samples: [Int16], duration: Duration) {
+  /// A microphone frame arrived. True when it stopped the answer.
+  @discardableResult
+  public func microphone(_ samples: [Int16], duration: Duration) -> Bool {
     guard output.isPlaying else {
       detector.reset()
       speechStart = nil
-      return
+      return false
     }
     let loud = BargeInDetector.level(samples) >= detector.threshold
     if loud, speechStart == nil { speechStart = now() }
@@ -87,14 +99,25 @@ public final class BargeInFlush {
       transport.interruptOutput()
       lastOnset = speechStart
       lastFlush = now()
+      // Armed again at once: late audio that starts playing while the person
+      // still speaks is flushed too (1886 AC-05).
+      detector.reset()
+      return true
     }
+    return false
   }
 
   /// The service heard speech before the phone did: stop just the same.
   public func serviceHeardSpeech() {
     guard output.isPlaying else { return }
+    stopNow()
+  }
+
+  /// The person tapped to stop the reply (1886 AC-03).
+  public func stopNow() {
     output.flush()
     transport.interruptOutput()
     lastFlush = now()
+    detector.reset()
   }
 }

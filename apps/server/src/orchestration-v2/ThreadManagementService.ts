@@ -10,6 +10,7 @@ import {
   MessageId,
   type ModelSelection,
   type OrchestrationV2Actor,
+  type SpokenMessageOrigin,
   type OrchestrationV2Command,
   type OrchestrationV2GetTurnItemInput,
   type OrchestrationV2GetTurnItemResult,
@@ -126,6 +127,8 @@ export interface ThreadManagementSendInput {
   readonly authorityEndsAt?: number;
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
+  /** The words were said aloud (1886): the provider turn gets a short-reply instruction. */
+  readonly spoken?: SpokenMessageOrigin;
 }
 
 export interface ThreadManagementSendResult {
@@ -650,6 +653,7 @@ const make = Effect.gen(function* () {
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.startOnly === true ? { startOnly: true } : {}),
         ...(input.authorityEndsAt === undefined ? {} : { authorityEndsAt: input.authorityEndsAt }),
+        ...(input.spoken === undefined ? {} : { spoken: input.spoken }),
         dispatchMode,
         createdBy: input.createdBy,
         creationSource: input.creationSource,

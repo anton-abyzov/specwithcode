@@ -37,6 +37,20 @@ const VoiceLanguage = Schema.String.check(
   Schema.isPattern(/^[A-Za-z]{2,3}(?:[-_@;=][A-Za-z0-9]{1,16})*$/),
 );
 
+/**
+ * A message the person said aloud (1886): where, in what language, and whether
+ * they want a short reply to hear or the full answer. The message text is their
+ * words alone; the server adds one short instruction to the provider turn only
+ * (`spokenTurnNote.ts`). Sent to a coordinator only where the machine reports
+ * the `spokenCoordinatorSend` capability.
+ */
+export const SpokenMessageOrigin = Schema.Struct({
+  surface: VoiceSurface,
+  locale: Schema.optional(VoiceLanguage),
+  reply: Schema.Literals(["short", "full"]),
+});
+export type SpokenMessageOrigin = typeof SpokenMessageOrigin.Type;
+
 /** Chosen by the phone once per utterance; a retry sends the same id and is not sent twice. */
 export const VoiceUtteranceId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{8,64}$/));
 
@@ -117,16 +131,33 @@ export const VoiceLiveEndReason = Schema.Literals([
 export type VoiceLiveEndReason = typeof VoiceLiveEndReason.Type;
 
 /**
+ * A live voice (1705): `gpt:<name>` for a GPT-Live built-in voice, or
+ * `elevenlabs:<voiceId>` for a voice in the owner's ElevenLabs account, which
+ * the machine speaks GPT-Live's answers in.
+ */
+export const VoiceLiveVoiceId = Schema.String.check(
+  Schema.isPattern(/^(?:gpt|elevenlabs):[A-Za-z0-9_-]{1,100}$/),
+);
+export type VoiceLiveVoiceId = typeof VoiceLiveVoiceId.Type;
+
+/**
  * What the machine sends back on `voice.liveStream`, in the phone's
  * `LiveDownlink` `Codable` shape: `{"audio":{"pcm":"..."}}`,
- * `{"speechStarted":{}}`, `{"heard":{"text":"..."}}`, `{"ended":{}}` or
- * `{"ended":{"reason":"spendLimit"}}`. `heard` carries transcript fragments in
- * order; `ended` is always the last value.
+ * `{"speechStarted":{}}`, `{"heard":{"text":"..."}}`, `{"interrupted":{}}`,
+ * `{"ended":{}}` or `{"ended":{"reason":"spendLimit"}}`. `heard` carries
+ * transcript fragments in order; `ended` is always the last value.
+ * `interrupted` (1886) confirms an interrupt: the machine dropped what it had
+ * queued, and audio after it belongs to a new answer. A phone that does not
+ * know it skips it. `voice` (1886) names the voice the audio after it is in,
+ * sent when that changes: an answer ElevenLabs could not speak plays in
+ * GPT-Live's voice, and the next one is the chosen voice again.
  */
 export const VoiceLiveDownlink = Schema.Union([
   Schema.Struct({ audio: Schema.Struct({ pcm: VoicePcm }) }),
   Schema.Struct({ speechStarted: Empty }),
   Schema.Struct({ heard: Schema.Struct({ text: bounded(1, 2_000) }) }),
+  Schema.Struct({ interrupted: Empty }),
+  Schema.Struct({ voice: Schema.Struct({ id: VoiceLiveVoiceId }) }),
   Schema.Struct({ ended: Schema.Struct({ reason: Schema.optionalKey(VoiceLiveEndReason) }) }),
 ]);
 export type VoiceLiveDownlink = typeof VoiceLiveDownlink.Type;
@@ -139,16 +170,6 @@ const VoiceLocale = VoiceLanguage;
  * same phone and turn get the session already open. `surface` defaults to
  * `phone`.
  */
-/**
- * A live voice (1705): `gpt:<name>` for a GPT-Live built-in voice, or
- * `elevenlabs:<voiceId>` for a voice in the owner's ElevenLabs account, which
- * the machine speaks GPT-Live's answers in.
- */
-export const VoiceLiveVoiceId = Schema.String.check(
-  Schema.isPattern(/^(?:gpt|elevenlabs):[A-Za-z0-9_-]{1,100}$/),
-);
-export type VoiceLiveVoiceId = typeof VoiceLiveVoiceId.Type;
-
 /** One voice the phone may pick for a live session (1705 AC-01). */
 export const VoiceLiveVoice = Schema.Struct({
   id: VoiceLiveVoiceId,
@@ -239,6 +260,11 @@ export const VoiceStatus = Schema.Struct({
   percy: VoicePercyState,
   /** Voices a live session can use, GPT-Live's first (1705 AC-01). */
   voices: Schema.optionalKey(Schema.Array(VoiceLiveVoice).check(Schema.isMaxLength(200))),
+  /**
+   * `voice.transcribe` can run here: an ElevenLabs key is saved and team rules
+   * allow ElevenLabs (1886). Absent from an older computer, which reads as no.
+   */
+  transcribeAvailable: Schema.optionalKey(Schema.Boolean),
 });
 export type VoiceStatus = typeof VoiceStatus.Type;
 

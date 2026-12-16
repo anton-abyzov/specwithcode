@@ -1,7 +1,11 @@
 import { teamRulesProviderAllowed } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import {
+  VOICE_TRANSCRIBE_MAX_PCM_BYTES,
   VoiceSpeechError,
+  VoiceTranscribeError,
+  type VoiceTranscribeInput,
+  type VoiceTranscribeResult,
   voiceTraceLanguage,
   WS_METHODS,
   WsVoiceRpcGroup,
@@ -12,6 +16,8 @@ import * as Result from "effect/Result";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { elevenLabsConfigFromSettings, synthesizeElevenLabsVoice } from "./elevenLabsVoice.ts";
+import { SCRIBE_TIMEOUT_MS, ScribeFailure, transcribeElevenLabs } from "./elevenLabsTranscribe.ts";
+import { elevenLabsSettingsKey } from "./live/liveVoices.ts";
 
 const messageOf = (cause: unknown) =>
   cause instanceof Error && cause.message ? cause.message : "Could not read the reply aloud.";
@@ -55,6 +61,62 @@ export const synthesizeVoiceReply = (
     });
     return { audio: Buffer.from(audio).toString("base64") };
   });
+
+/**
+ * Turns one utterance from the phone's built-in voice into text with
+ * ElevenLabs Scribe, on the key saved here (1886). Only when a key is saved
+ * and team rules allow ElevenLabs, the same test `voice.status` reports as
+ * `transcribeAvailable`. One request, no retry; a hang-up or `timeoutMs`
+ * ends it. The audio is never kept or logged.
+ */
+export const transcribeVoiceUtterance = (
+  input: VoiceTranscribeInput,
+  request: typeof fetch = fetch,
+  timeoutMs: number = SCRIBE_TIMEOUT_MS,
+): Effect.Effect<
+  VoiceTranscribeResult,
+  VoiceTranscribeError,
+  ServerSettings.ServerSettingsService
+> =>
+  Effect.gen(function* () {
+    // Checked before decoding, so an oversized string is never copied.
+    if (input.pcm.length > Math.ceil(VOICE_TRANSCRIBE_MAX_PCM_BYTES / 3) * 4) {
+      return yield* new VoiceTranscribeError({ reason: "too-large" });
+    }
+    const key = yield* elevenLabsSettingsKey;
+    if (key === null) return yield* new VoiceTranscribeError({ reason: "unavailable" });
+    const pcm = new Uint8Array(Buffer.from(input.pcm, "base64"));
+    return yield* Effect.tryPromise({
+      try: (signal) =>
+        transcribeElevenLabs(
+          { pcm, language: input.language },
+          key,
+          AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+          request,
+        ),
+      catch: (cause) =>
+        new VoiceTranscribeError({
+          reason: cause instanceof ScribeFailure ? cause.reason : "failed",
+        }),
+    });
+  });
+
+/** The transcription's span: audio length, engine time and outcome; never the words or audio. */
+export function scribeTrace(input: {
+  readonly pcmBase64Length: number;
+  readonly engineMs: number;
+  readonly result: Result.Result<VoiceTranscribeResult, VoiceTranscribeError>;
+}): Record<string, string | number> {
+  const bytes = Math.floor((input.pcmBase64Length * 3) / 4);
+  const base = {
+    "voice.engine": "elevenlabs-scribe",
+    "voice.audioMs": Math.round(bytes / 32),
+    "voice.engineMs": Math.round(input.engineMs),
+  };
+  return Result.isFailure(input.result)
+    ? { ...base, "voice.outcome": "error", "voice.error": input.result.failure.reason }
+    : { ...base, "voice.outcome": "text", "voice.characters": input.result.success.text.length };
+}
 
 /**
  * The reply's span in the trace, like the desktop's for an on-device voice:
@@ -106,6 +168,24 @@ export const layerRpcHandlers = WsVoiceRpcGroup.middleware(RpcInstrumentation).t
             elevenLabsReplyTrace({
               text,
               language,
+              engineMs: performance.now() - started,
+              result,
+            }),
+          );
+          return yield* Result.isFailure(result)
+            ? Effect.fail(result.failure)
+            : Effect.succeed(result.success);
+        }),
+      [WS_METHODS.voiceTranscribe]: (input) =>
+        Effect.gen(function* () {
+          const started = performance.now();
+          const result = yield* transcribeVoiceUtterance(input).pipe(
+            Effect.provideService(ServerSettings.ServerSettingsService, settings),
+            Effect.result,
+          );
+          yield* Effect.annotateCurrentSpan(
+            scribeTrace({
+              pcmBase64Length: input.pcm.length,
               engineMs: performance.now() - started,
               result,
             }),
