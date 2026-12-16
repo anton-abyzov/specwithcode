@@ -148,15 +148,16 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { guardTopicLaunch, makeThreadLock } from "./topicLaunch.ts";
 import { lastingThreadTitle } from "../orchestration-v2/LastingThreadTitle.ts";
 import {
   subagentResultForRun,
   delegatedTaskProgress,
   taskSummary,
+  subagentThreadTitle,
 } from "../orchestration-v2/SubagentProjection.ts";
 import {
   DispatchModeLimit,
@@ -1445,31 +1446,13 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   // Read only to find where a review worker can load sw-review (reviewSkillHint.ts).
   const reviewSkillFs = yield* Effect.serviceOption(FileSystem.FileSystem);
-  // One lock per thread, dropped when no call holds or waits on it.
-  const makeThreadLock = () => {
-    const locks = new Map<ThreadId, { readonly lock: Semaphore.Semaphore; users: number }>();
-    return <A, E, R>(threadId: ThreadId, effect: Effect.Effect<A, E, R>) =>
-      Effect.acquireUseRelease(
-        Effect.sync(() => {
-          const entry = locks.get(threadId) ?? { lock: Semaphore.makeUnsafe(1), users: 0 };
-          entry.users += 1;
-          locks.set(threadId, entry);
-          return entry;
-        }),
-        (entry) => entry.lock.withPermits(1)(effect),
-        (entry) =>
-          Effect.sync(() => {
-            entry.users -= 1;
-            if (entry.users === 0) locks.delete(threadId);
-          }),
-      );
-  };
   // An advisor call reads its thread's consults and starts one under that
   // thread's lock, so calls from one thread cannot both start a child.
   const withAdvisorStartLock = makeThreadLock();
   // A review delegation checks its round limit and creates its child under
   // the delegating thread's lock, so parallel calls cannot share one slot.
   const withReviewStartLock = makeThreadLock();
+
   // Who answered an ask_user card, read from the card on the thread.
   const cardAnswers = {
     getRuntimeResponseContext: (threadId: ThreadId, requestId: RuntimeRequestId) =>
@@ -4390,7 +4373,21 @@ const make = Effect.gen(function* () {
                 reviewRoundGate.pipe(Effect.andThen(seedBinding), Effect.andThen(dispatchChild)),
               ),
             )
-          : yield* seedBinding.pipe(Effect.andThen(dispatchChild));
+          : yield* guardTopicLaunch(
+              {
+                threads: threadManagement,
+                parent: parent.thread,
+                title: subagentThreadTitle({
+                  parentTitle: parent.thread.title,
+                  title: input.title ?? null,
+                  prompt: promptWithRoutingNote(prompt, routing),
+                  ordinal: parent.subagents.length + 1,
+                }),
+                coordinator: isProjectCoordinatorThreadId(parent.thread.id, project),
+                threadId: retriedChildThreadId,
+              },
+              seedBinding.pipe(Effect.andThen(dispatchChild)),
+            );
         const taskEvent = result.storedEvents.find(
           (stored) =>
             stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",
@@ -4808,49 +4805,62 @@ const make = Effect.gen(function* () {
                 title: request.title,
                 index,
               });
-              // The thread shares the parent's checkout, where the increment resolved.
-              if (increment.increment !== undefined) {
-                const seeded = increment.increment;
-                yield* Effect.promise(() => writeLaunchBinding(threadId, seeded));
-              }
-              // The new thread is top-level, so its own record must carry the
-              // grant's origin before it can run: otherwise it, and everything
-              // it starts, would be this machine's own work and revoking the
-              // grant would never interrupt it.
-              yield* recordLaunchOrigin(work, threadId);
               // Only another machine's work stamps it: the parent is this machine's thread.
               const origin = launchOriginOf({ scope, caller: parent.thread }, work);
-              yield* threadManagement
-                .dispatch({
-                  type: "thread.create",
-                  createdBy: "agent",
-                  creationSource: "mcp",
-                  commandId: stableCommandId({
-                    scope,
-                    requestKey: key,
-                    operation: "create-thread",
-                    index,
-                  }),
-                  threadId,
-                  projectId: parent.thread.projectId,
+              yield* guardTopicLaunch(
+                {
+                  threads: threadManagement,
+                  parent: parent.thread,
                   title,
-                  modelSelection: target.modelSelection,
-                  ...(routing === null ? {} : { routing }),
-                  ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
-                  ...(origin === undefined ? {} : { origin }),
-                  runtimeMode,
-                  interactionMode,
-                  branch: parent.thread.branch,
-                  worktreePath: parent.thread.worktreePath,
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to create thread ${index + 1}: ${errorMessage(error)}`,
-                    ),
-                  ),
-                );
+                  coordinator:
+                    request.taskClass !== "review" &&
+                    isProjectCoordinatorThreadId(parent.thread.id, project),
+                  threadId,
+                },
+                Effect.gen(function* () {
+                  // The thread shares the parent's checkout, where the increment resolved.
+                  if (increment.increment !== undefined) {
+                    const seeded = increment.increment;
+                    yield* Effect.promise(() => writeLaunchBinding(threadId, seeded));
+                  }
+                  // The new thread is top-level, so its own record must carry the
+                  // grant's origin before it can run: otherwise it, and everything
+                  // it starts, would be this machine's own work and revoking the
+                  // grant would never interrupt it.
+                  yield* recordLaunchOrigin(work, threadId);
+                  return yield* threadManagement
+                    .dispatch({
+                      type: "thread.create",
+                      createdBy: "agent",
+                      creationSource: "mcp",
+                      commandId: stableCommandId({
+                        scope,
+                        requestKey: key,
+                        operation: "create-thread",
+                        index,
+                      }),
+                      threadId,
+                      projectId: parent.thread.projectId,
+                      title,
+                      modelSelection: target.modelSelection,
+                      ...(routing === null ? {} : { routing }),
+                      ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
+                      ...(origin === undefined ? {} : { origin }),
+                      runtimeMode,
+                      interactionMode,
+                      branch: parent.thread.branch,
+                      worktreePath: parent.thread.worktreePath,
+                    })
+                    .pipe(
+                      Effect.mapError((error) =>
+                        failure(
+                          "orchestration_error",
+                          `Unable to create thread ${index + 1}: ${errorMessage(error)}`,
+                        ),
+                      ),
+                    );
+                }),
+              );
               if (request.prompt !== undefined) {
                 yield* threadManagement
                   .dispatch({

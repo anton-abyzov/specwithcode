@@ -77,6 +77,7 @@ import { confirmScratchHelper } from "./scratchHelper.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { guardTopicLaunch } from "../../topicLaunch.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { launchOriginOf } from "../../threadOrigin.ts";
 import { projectInGrant } from "../../../fleet/workGrantPolicy.ts";
@@ -787,20 +788,34 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               message:
                 "provider and tier pick a model on this machine. For another machine, pass modelSelection with that machine's instance id and model from orchestrator_capabilities.",
             });
-          const launched = yield* launchRemote({
-            context,
-            machine,
-            params: input,
-            project: assistantWorker ? undefined : targetProject,
-            assistantWorker,
-            commandId,
-            runtimeMode,
-            interactionMode,
-          }).pipe(
-            Effect.map((result) => ({ ok: true as const, result })),
-            Effect.catchIf(
-              (error) => !explicit && placementSkippable(error),
-              (error) => Effect.succeed({ ok: false as const, error }),
+          const launched = yield* guardTopicLaunch(
+            {
+              threads: context.threads,
+              parent: caller,
+              title: input.title,
+              coordinator:
+                caller !== undefined &&
+                targetProject?.id === caller.projectId &&
+                targetProject.workspaceSettings?.coordinatorThreadId === caller.id &&
+                input.taskClass !== "review" &&
+                input.scratch !== true,
+              threadId: ThreadId.make(commandId),
+            },
+            launchRemote({
+              context,
+              machine,
+              params: input,
+              project: assistantWorker ? undefined : targetProject,
+              assistantWorker,
+              commandId,
+              runtimeMode,
+              interactionMode,
+            }).pipe(
+              Effect.map((result) => ({ ok: true as const, result })),
+              Effect.catchIf(
+                (error) => !explicit && placementSkippable(error),
+                (error) => Effect.succeed({ ok: false as const, error }),
+              ),
             ),
           );
           if (launched.ok)
@@ -1173,55 +1188,68 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               ? { strategy: { type: "root" as const } }
               : yield* projectLaunchWorkspace(planProject, increment.increment);
         const workspaceStrategy = workspace.strategy;
-        const result = yield* ThreadMessageIntake.launchThread({
-          commandId,
-          threadId,
-          projectId,
-          title: lastingThreadTitle(input.title),
-          modelSelection: launchSelection,
-          ...(routing === undefined ? {} : { routing }),
-          ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
-          ...(origin === undefined ? {} : { origin }),
-          runtimeMode,
-          interactionMode,
-          workspaceStrategy,
-          ...(increment.increment === undefined
-            ? {}
-            : {
-                increment: {
-                  root: increment.increment.root,
-                  incrementId: increment.increment.incrementId,
-                  ...(increment.increment.registered ? { registered: true as const } : {}),
-                },
-              }),
-          ...(input.message === undefined && attachments.length === 0
-            ? {}
-            : {
-                initialMessage: {
-                  messageId,
-                  ...(caller === undefined ? {} : { senderThreadId: caller.id }),
-                  text: promptWithRoutingNote(
-                    withWorktreeSetBrief(
-                      withIncrementBrief(input.message ?? "", increment),
-                      workspaceStrategy,
-                      "notice" in workspace ? workspace.notice : undefined,
+        const result = yield* guardTopicLaunch(
+          {
+            threads: context.threads,
+            parent: caller,
+            title: input.title,
+            coordinator:
+              isCoordinator && caller?.projectId === projectId && input.taskClass !== "review",
+            threadId,
+          },
+          ThreadMessageIntake.launchThread({
+            commandId,
+            threadId,
+            projectId,
+            title: lastingThreadTitle(input.title),
+            modelSelection: launchSelection,
+            ...(routing === undefined ? {} : { routing }),
+            ...(launchFallbackFrom === null ? {} : { launchFallbackFrom }),
+            ...(origin === undefined ? {} : { origin }),
+            runtimeMode,
+            interactionMode,
+            workspaceStrategy,
+            ...(increment.increment === undefined
+              ? {}
+              : {
+                  increment: {
+                    root: increment.increment.root,
+                    incrementId: increment.increment.incrementId,
+                    ...(increment.increment.registered ? { registered: true as const } : {}),
+                  },
+                }),
+            ...(input.message === undefined && attachments.length === 0
+              ? {}
+              : {
+                  initialMessage: {
+                    messageId,
+                    ...(caller === undefined ? {} : { senderThreadId: caller.id }),
+                    text: promptWithRoutingNote(
+                      withWorktreeSetBrief(
+                        withIncrementBrief(input.message ?? "", increment),
+                        workspaceStrategy,
+                        "notice" in workspace ? workspace.notice : undefined,
+                      ),
+                      routing ?? null,
                     ),
-                    routing ?? null,
-                  ),
-                  attachments,
-                },
-              }),
-          createdBy: "agent",
-          creationSource: "mcp",
-        }).pipe(
-          Effect.mapError((error) =>
-            error._tag === "AttachmentClaimError"
-              ? new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message })
-              : error._tag === "ThreadLaunchError" &&
-                  error.operation === "resolve-repository" &&
-                  typeof error.cause === "string"
-                ? new OrchestratorMcpFailure({ code: "invalid_request", message: error.cause })
-                : unavailable(),
+                    attachments,
+                  },
+                }),
+            createdBy: "agent",
+            creationSource: "mcp",
+          }).pipe(
+            Effect.mapError((error) =>
+              error._tag === "AttachmentClaimError"
+                ? new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message: error.message,
+                  })
+                : error._tag === "ThreadLaunchError" &&
+                    error.operation === "resolve-repository" &&
+                    typeof error.cause === "string"
+                  ? new OrchestratorMcpFailure({ code: "invalid_request", message: error.cause })
+                  : unavailable(),
+            ),
           ),
         );
         const thread = result.projection.thread;

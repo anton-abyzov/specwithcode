@@ -133,6 +133,7 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
         capabilities: new Set(["orchestration" as const]),
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
+        listProjectThreads: () => Effect.succeed([]),
         getThreadShell: () => Effect.succeed(caller),
       }),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({

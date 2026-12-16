@@ -193,6 +193,9 @@ describe("Persi orchestration provider instructions", () => {
     assert.include(coordinator, "you route work, you do not do it");
     assert.include(coordinator, "`delegate_task` in mode async");
     assert.include(coordinator, "Never use native subagents, native workflows");
+    assert.include(coordinator, "detailed explanations");
+    assert.include(coordinator, "studio_thread_send to continue");
+    assert.notInclude(coordinator, "summarizing or outputting a result");
     assert.include(coordinator, "recording delivery for an answer-only task");
     assert.include(coordinator, "forwarding a user's answer to its owning worker");
     assert.notInclude(coordinator, "use your native subagent tool when it supports");

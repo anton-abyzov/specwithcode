@@ -107,6 +107,7 @@ const setup = (
     readonly platforms?: Partial<Record<"local" | "m1" | "m3", OrchestratorMcpMachinePlatform>>;
     /** The caller is a worker of the project, not its coordinator. */
     readonly workerCaller?: boolean;
+    readonly existingTopic?: "local" | "remote" | "interrupted" | "cancelled";
     /** This machine's settings for the project, with the sign-ins it lists. */
     readonly projectSettings?: {
       readonly overrides: Record<string, unknown>;
@@ -192,6 +193,20 @@ const setup = (
   });
   const remote: RemoteWorkers.RemoteWorkersShape = {
     ...RemoteWorkers.RemoteWorkers.defaultValue(),
+    workersForProject: () =>
+      Effect.succeed(
+        options.existingTopic && options.existingTopic !== "local"
+          ? [
+              {
+                callerThreadId: callerId,
+                title: "Fix CI",
+                state: options.existingTopic === "remote" ? "following" : "idle",
+                lastStatus: options.existingTopic === "remote" ? "running" : options.existingTopic,
+                threadRef: "studio://thread/peer/worker",
+              } as never,
+            ]
+          : [],
+      ),
     enabled: true,
     listMachines: (input) => {
       machineListings.push({
@@ -390,6 +405,22 @@ const setup = (
       capabilities: new Set(["orchestration" as const]),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      listProjectThreads: () =>
+        Effect.succeed(
+          options.existingTopic === "local"
+            ? [
+                {
+                  id: "held",
+                  projectId,
+                  title: "Fix CI",
+                  lineage: { parentThreadId: callerId },
+                  archivedAt: null,
+                  deletedAt: null,
+                  status: "interrupted",
+                } as never,
+              ]
+            : [],
+        ),
       getThreadShell: () => Effect.succeed(caller),
     }),
     Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -553,6 +584,27 @@ it.effect("tells the coordinator which mode the remote worker runs on and what i
     expect(same).not.toHaveProperty("runtimeModeLoweredFrom");
   });
 });
+
+it.effect.each(["local", "remote", "interrupted", "cancelled"] as const)(
+  "checks the %s owner before remote placement",
+  (existingTopic) =>
+    Effect.gen(function* () {
+      const { launch, remoteLaunches, localLaunches } = setup({
+        workerMachine: true,
+        existingTopic,
+      });
+      const refusal = yield* launch({ title: "Fix CI", message: "Fix it" });
+      expect(refusal).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining(
+          existingTopic === "remote" ? "studio_thread_send" : "Respect Stop",
+        ),
+      });
+      if (existingTopic !== "remote") expect(refusal.message).not.toContain("studio_thread_send");
+      expect(remoteLaunches).toEqual([]);
+      expect(localLaunches).toEqual([]);
+    }),
+);
 
 it.effect("sends a coordinator's workers to the project's worker machine unless told local", () => {
   const { launch, remoteLaunches, localLaunches } = setup({ workerMachine: true });
