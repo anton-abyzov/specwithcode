@@ -1,4 +1,4 @@
-import { teamRulesProviderAllowed } from "@specweave-studio/shared/teamRules";
+import { teamRulesHoldRefusal, teamRulesProviderAllowed } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import {
   VOICE_TRANSCRIBE_MAX_PCM_BYTES,
@@ -18,6 +18,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import { elevenLabsConfigFromSettings, synthesizeElevenLabsVoice } from "./elevenLabsVoice.ts";
 import { SCRIBE_TIMEOUT_MS, ScribeFailure, transcribeElevenLabs } from "./elevenLabsTranscribe.ts";
 import { elevenLabsSettingsKey } from "./live/liveVoices.ts";
+
+/** Check both a broken rules file and the active provider allowlist before synthesis. */
+export const voiceReplyAllowed = currentTeamRules.pipe(
+  Effect.map(
+    (rules) => !teamRulesHoldRefusal(rules) && teamRulesProviderAllowed(rules, "elevenLabs"),
+  ),
+);
 
 const messageOf = (cause: unknown) =>
   cause instanceof Error && cause.message ? cause.message : "Could not read the reply aloud.";
@@ -49,8 +56,7 @@ export const synthesizeVoiceReply = (
         detail: "ElevenLabs is not selected in Voice settings.",
       });
     }
-    const rules = yield* currentTeamRules;
-    if (!teamRulesProviderAllowed(rules, "elevenLabs")) {
+    if (!(yield* voiceReplyAllowed)) {
       return yield* new VoiceSpeechError({
         detail: "Your team's rules do not approve ElevenLabs for spoken replies.",
       });

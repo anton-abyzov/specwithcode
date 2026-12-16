@@ -228,9 +228,61 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());
+    // A wizard may close while the helper starts or a voice sample downloads. Its
+    // cancellation is confined to this invocation in this window, never a live session.
+    const checks = new Map<Electron.WebContents, { id: string; controller: AbortController }>();
     yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, async (input, owner) => {
       const ask =
         typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+      if (
+        ask.practiceId !== undefined ||
+        ask.action === "cancelVoiceCheck" ||
+        ask.action === "elevenLabsCheck" ||
+        ask.action === "rehearsalCheck"
+      ) {
+        const id = ask.practiceId;
+        const sender = owner.webContents;
+        if (ask.name !== "microphone" || typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id))
+          return { ok: false, error: "bad_request" };
+        const current = checks.get(sender);
+        if (ask.action === "cancelVoiceCheck") {
+          if (current?.id === id) current.controller.abort();
+          return { ok: true, value: null };
+        }
+        if (
+          ask.action !== "voiceCheck" &&
+          ask.action !== "elevenLabsCheck" &&
+          ask.action !== "rehearsalCheck"
+        )
+          return { ok: false, error: "bad_request" };
+        if (current) return { ok: false, error: "busy" };
+        const controller = new AbortController();
+        checks.set(sender, { id, controller });
+        const stop = () => controller.abort();
+        sender.once("destroyed", stop);
+        sender.once("render-process-gone", stop);
+        sender.once("did-navigate", stop);
+        try {
+          return await sessions.permissionAction(ask.name, ask.action, {
+            signal: controller.signal,
+            onReady: () => {
+              if (sender.isDestroyed()) return stop();
+              if (!controller.signal.aborted) {
+                try {
+                  sender.send(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, id);
+                } catch {
+                  stop();
+                }
+              }
+            },
+          });
+        } finally {
+          checks.delete(sender);
+          sender.removeListener("destroyed", stop);
+          sender.removeListener("render-process-gone", stop);
+          sender.removeListener("did-navigate", stop);
+        }
+      }
       const result = await sessions.permissionAction(ask.name, ask.action);
       // The native checklist opens the pane. Only the running bundle may be
       // dragged from the companion card. Never accept a renderer-supplied path.

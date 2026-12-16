@@ -249,8 +249,25 @@ contextBridge.exposeInMainWorld("desktopBridge", {
             liveAgentCall(IpcChannels.LIVE_AGENT_VISION_MODELS_CHANNEL, version),
           status: () => liveAgentCall(IpcChannels.LIVE_AGENT_STATUS_CHANNEL),
           permissions: () => liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSIONS_CHANNEL),
-          permissionAction: (name, action) =>
-            liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL, { name, action }),
+          permissionAction: async (name, action, practice) => {
+            const channel = IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL;
+            if (!practice) return liveAgentCall(channel, { name, action });
+            const ready = (_event: unknown, id: unknown) => {
+              if (id === practice.id) practice.onReady();
+            };
+            ipcRenderer.on(channel, ready);
+            try {
+              return await liveAgentCall(channel, { name, action, practiceId: practice.id });
+            } finally {
+              ipcRenderer.removeListener(channel, ready);
+            }
+          },
+          cancelVoiceCheck: (practiceId) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL, {
+              name: "microphone",
+              action: "cancelVoiceCheck",
+              practiceId,
+            }),
           start: () => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL),
         } satisfies DesktopLiveAgentBridge,
       }

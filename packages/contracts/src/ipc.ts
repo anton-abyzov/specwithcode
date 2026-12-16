@@ -1283,7 +1283,9 @@ export interface DesktopLiveAgentBridge {
   readonly permissionAction: (
     name: string,
     action: "request" | "openPane" | "reveal" | "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck",
+    practice?: { readonly id: string; readonly onReady: () => void },
   ) => Promise<DesktopLiveAgentResult>;
+  readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
   readonly start: () => Promise<DesktopLiveAgentResult>;
 }
 

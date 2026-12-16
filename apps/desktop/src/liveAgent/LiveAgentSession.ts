@@ -109,7 +109,13 @@ function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRe
   return "not_configured";
 }
 
+interface PracticeOwner {
+  readonly signal: AbortSignal;
+  readonly onReady: () => void;
+}
+
 interface PermissionAction {
+  readonly owner?: PracticeOwner | undefined;
   readonly name: LiveAgentPermissionName;
   readonly elevenLabs?: boolean;
   readonly rehearsal?: string;
@@ -246,11 +252,23 @@ export class LiveAgentSessions {
   permissionAction(
     name: unknown,
     action: unknown,
+    owner?: PracticeOwner,
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
+    if (
+      owner &&
+      (name !== "microphone" ||
+        (action !== "voiceCheck" && action !== "elevenLabsCheck" && action !== "rehearsalCheck"))
+    )
+      return Promise.resolve({ ok: false, error: "bad_request" });
     if (action === "rehearsalCheck" && name === "microphone" && this.#deps.rehearsal)
-      return this.#permissions({ name, action: "voiceCheck", rehearsal: this.#deps.rehearsal });
+      return this.#permissions({
+        owner,
+        name,
+        action: "voiceCheck",
+        rehearsal: this.#deps.rehearsal,
+      });
     if (action === "elevenLabsCheck" && name === "microphone" && this.#deps.server.voiceSample)
-      return this.#permissions({ name, action: "voiceCheck", elevenLabs: true });
+      return this.#permissions({ owner, name, action: "voiceCheck", elevenLabs: true });
     const known =
       typeof name === "string" &&
       (LIVE_AGENT_PERMISSION_NAMES as readonly string[]).includes(name) &&
@@ -260,7 +278,7 @@ export class LiveAgentSessions {
         (action === "voiceCheck" && name === "microphone")) &&
       (action !== "reveal" || LIVE_AGENT_REVEAL_PERMISSIONS.includes(name as never));
     if (!known) return Promise.resolve({ ok: false, error: "bad_request" });
-    return this.#permissions({ name: name as LiveAgentPermissionName, action });
+    return this.#permissions({ name: name as LiveAgentPermissionName, action, owner });
   }
 
   async #permissions(
@@ -295,7 +313,18 @@ export class LiveAgentSessions {
       }
       return { ok: true, value: this.#report(running.mode, running.permissions) };
     }
+    const owner = ask?.owner;
+    if (owner?.signal.aborted) return { ok: false, error: "unavailable" };
     const live = this.#newLive(ask?.action === "voiceCheck" ? "voiceCheck" : "permissions");
+    if (owner) {
+      const stop = () => this.#stop(live);
+      owner.signal.addEventListener("abort", stop, { once: true });
+      try {
+        return await this.#probePermissions(live, ask);
+      } finally {
+        owner.signal.removeEventListener("abort", stop);
+      }
+    }
     const result = this.#probePermissions(live, ask);
     if (ask === null) live.reading = result;
     return result;
@@ -319,6 +348,7 @@ export class LiveAgentSessions {
     let refused = false;
     let sample = ask?.rehearsal;
     if (hello && ask?.elevenLabs && !live.halted) {
+      let failure: LiveAgentBridgeError = "unavailable";
       // Hold the practice gate before spending. A denied mic or a stopped check
       // must never submit a request or silently switch to the Mac voice.
       if (live.permissions?.microphone === "granted" && live.permissions.speech === "granted") {
@@ -326,13 +356,15 @@ export class LiveAgentSessions {
           .voiceSample?.(live.controller.signal)
           .catch(() => null);
         if (clip?.ok) sample = clip.value;
+        else if (clip?.error === "rules_hold" || clip?.error === "busy") failure = clip.error;
       }
       if (!sample || live.halted) {
         this.#stop(live);
         await this.#exited(live);
-        return { ok: false, error: "unavailable" };
+        return { ok: false, error: failure };
       }
     }
+    if (hello && !live.halted && live.pipe) ask?.owner?.onReady();
     if (hello && ask !== null && live.pipe && !live.halted) {
       const reply = await live.pipe
         .request({

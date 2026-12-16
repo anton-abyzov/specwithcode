@@ -20,10 +20,11 @@ import {
   KeyboardIcon,
   AudioLinesIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useTx } from "../../i18n";
+import { canHostVoiceCall } from "../../studio/voiceCallSupport";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { VoiceSettings } from "../studio/VoiceSettings";
 import { Button } from "../ui/button";
@@ -106,7 +107,10 @@ export function HandsSteps({
   const [found, setFound] = useState(false);
   const [voiceOnly, setVoiceOnly] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [practice, setPractice] = useState(false);
+  const [practice, setPractice] = useState<"preparing" | "ready" | null>(null);
+  const practiceId = useRef<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const canEditVoice = !!window.desktopBridge?.synthesizeVoice && canHostVoiceCall();
   const [tested, setTested] = useState(false);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
@@ -146,6 +150,7 @@ export function HandsSteps({
     }
   }
   function go(next: Page) {
+    setVoiceOpen(false);
     setError("");
     setKey("");
     setPendingPane(null);
@@ -155,6 +160,10 @@ export function HandsSteps({
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
+      if (saved.error === "shortcut_taken" && patch?.enabled) {
+        setConflict(patch.shortcut ?? config?.shortcut ?? "");
+        return;
+      }
       fail(saved.error);
       return;
     }
@@ -166,6 +175,7 @@ export function HandsSteps({
     }
     const next = { config: saved.value, status: result.value };
     setSetup(next);
+    setConflict(null);
     if (!patch || patch.model !== undefined) setModel(next.config.model);
     return next;
   }
@@ -178,13 +188,16 @@ export function HandsSteps({
     }
     fail(result.error);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     void run(async () => {
       await read();
     });
     return () => {
       active.current = false;
+      const id = practiceId.current;
+      practiceId.current = null;
+      if (id) void bridge.cancelVoiceCheck?.(id).catch(() => undefined);
     };
   }, [bridge]);
   useEffect(() => {
@@ -197,9 +210,14 @@ export function HandsSteps({
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
   }, [bridge, page, voiceOpen]);
-  async function begin(only: boolean) {
+  async function begin(only: boolean, shortcut?: string) {
     setVoiceOnly(only);
-    if (!only && !config?.enabled && !(await read({ enabled: true }))) return;
+    if (
+      !only &&
+      !config?.enabled &&
+      !(await read({ enabled: true, ...(shortcut ? { shortcut } : {}) }))
+    )
+      return;
     if (!active.current) return;
     go(only ? "voice" : "access");
     await refresh();
@@ -212,9 +230,11 @@ export function HandsSteps({
       : mic && report?.permissions[name] === "missing"
         ? "request"
         : "openPane";
-    setPendingPane(name);
+    setPendingPane(null);
     const result = await bridge.permissionAction(name, action);
+    if (!active.current) return;
     if (!result.ok) return fail(result.error);
+    if (action === "openPane" || reveal) setPendingPane(name);
     setReport(result.value);
     if (action === "openPane" && document.hasFocus()) await refresh();
   }
@@ -222,11 +242,23 @@ export function HandsSteps({
     const cloud = action === "elevenLabsCheck";
     if (!bridge.permissionAction) return fail("unavailable");
     if (missingVoice.length > 0 || (cloud && !paid)) return;
-    setPractice(true);
+    if (!bridge.cancelVoiceCheck || !globalThis.crypto?.randomUUID) {
+      setError(tx("Quit and reopen the app to try the new voice check."));
+      return;
+    }
+    const id = crypto.randomUUID();
+    practiceId.current = id;
+    setPractice("preparing");
     setTested(false);
     try {
-      const result = await bridge.permissionAction("microphone", action);
-      if (!active.current) return;
+      const result = await bridge.permissionAction("microphone", action, {
+        id,
+        onReady: () => {
+          if (practiceId.current === id && active.current) setPractice("ready");
+        },
+      });
+      if (!active.current || practiceId.current !== id) return;
+      practiceId.current = null;
       if (!result.ok) {
         if (cloud && result.error === "unavailable")
           setError(
@@ -240,20 +272,22 @@ export function HandsSteps({
       setTested(true);
       await refresh(); // the practice report describes Guide, even for an Act setup
     } finally {
-      setPractice(false);
+      if (practiceId.current === id) practiceId.current = null;
+      if (active.current) setPractice(null);
     }
   }
   async function checkModels() {
     if (!bridge.visionModels || !config) return;
     setModels(null);
     const current = key.trim() ? await read({ apiKey: key.trim() }) : setup;
+    if (!active.current) return;
     setKey("");
     if (!current?.config.hasKey || !active.current) return;
     const result = await bridge.visionModels(current.config.version);
+    if (!active.current) return;
     if (!result.ok) {
       if (result.error === "busy" || result.error === "not_configured") {
-        await read();
-        setError(tx("Setup changed. Check your models again."));
+        if (await read()) setError(tx("Setup changed. Check your models again."));
         return;
       }
       fail(result.error);
@@ -269,8 +303,7 @@ export function HandsSteps({
     if (!fresh.ok) return fail(fresh.error);
     if (fresh.value.version !== config.version) {
       setModels(null);
-      await read();
-      setError(tx("Setup changed. Check your models again."));
+      if (await read()) setError(tx("Setup changed. Check your models again."));
       return;
     }
     const next = await read({ model: selected.value, prices: selected.prices });
@@ -287,8 +320,7 @@ export function HandsSteps({
     if (current.value.version !== setup.config.version) {
       setModels(null);
       go("welcome");
-      await read();
-      setError(tx("Setup changed. Review the new choices before starting."));
+      if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
     }
     if (!consent) {
@@ -296,12 +328,15 @@ export function HandsSteps({
         consent: { recipients: [...status.recipients], version: LIVE_AGENT_CONSENT_VERSION },
       });
       if (!saved?.status.ready) {
-        if (saved) fail(saved.status.reason ?? "unavailable");
+        if (saved?.status.reason)
+          setError(statusReasonText(saved.status.reason, saved.config.decider, tx));
+        else if (saved) fail("unavailable");
         return;
       }
     }
     if (!active.current) return;
     const result = await bridge.start();
+    if (!active.current) return;
     if (result.ok) onClose();
     else fail(result.error);
   }
@@ -364,7 +399,12 @@ export function HandsSteps({
   const titles = {
     welcome: tx("Welcome to {name}", { name: LIVE_AGENT_NAME }),
     access: tx("Allow access on this Mac"),
-    voice: practice ? tx("Click the mic in the floating bar") : tx("Try your voice"),
+    voice:
+      practice === "preparing"
+        ? tx("Preparing your voice check…")
+        : practice
+          ? tx("Click the mic in the floating bar")
+          : tx("Try your voice"),
     model: tx("Choose a vision model"),
     review: tx("Ready to help on this Mac"),
     shortcut: tx("Your shortcut is {keys}", { keys: macShortcut(config?.shortcut ?? "") }),
@@ -376,11 +416,14 @@ export function HandsSteps({
     access: tx("Choose how Persi can help. Allow access for {host} in the list that opens.", {
       host,
     }),
-    voice: practice
-      ? tx("Ask “Can you hear me?” Click the square to finish.")
-      : tx(
-          "Ask “Can you hear me?” Your mic opens only when you click it. Practice can’t see your screen or control apps.",
-        ),
+    voice:
+      practice === "preparing"
+        ? tx("The floating bar will appear when the sample is ready.")
+        : practice
+          ? tx("Ask “Can you hear me?” Click the square to finish.")
+          : tx(
+              "Ask “Can you hear me?” Your mic opens only when you click it. Practice can’t see your screen or control apps.",
+            ),
     model: tx(
       "Persi uses this model to understand your screen. Checking availability sends no screen or prompt.",
     ),
@@ -429,6 +472,32 @@ export function HandsSteps({
           <Button variant="link" aria-pressed={found} onClick={() => setFound(!found)}>
             {found ? tx("Reset sample") : tx("Find 30 minutes")}
           </Button>
+        )}
+        {page === "welcome" && conflict !== null && (
+          <div className="mt-2 w-full rounded-xl bg-muted p-3 text-sm">
+            <p role="alert">
+              {tx("{shortcut} is taken. Choose another shortcut to enable Hands.", {
+                shortcut: macShortcut(conflict),
+              })}
+            </p>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              {["Control+Alt+H", "Control+Alt+K", "Control+Alt+J"]
+                .filter((shortcut) => shortcut !== conflict && shortcut !== config?.shortcut)
+                .map((shortcut) => (
+                  <Button
+                    key={shortcut}
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void run(() => begin(false, shortcut))}
+                  >
+                    {macShortcut(shortcut)}
+                  </Button>
+                ))}
+              <Button variant="link" disabled={busy} onClick={advanced}>
+                {tx("More shortcuts")}
+              </Button>
+            </div>
+          </div>
         )}
         {page === "access" && config && (
           <>
@@ -515,14 +584,20 @@ export function HandsSteps({
                       )
                     : report?.hasRehearsal
                       ? null
-                      : tx("The Mac voice is free. Connect ElevenLabs to try your saved voice.")}
+                      : canEditVoice
+                        ? tx("The Mac voice is free. Connect ElevenLabs to try your saved voice.")
+                        : tx("The Mac voice is free.")}
                 </p>
               </>
             )}
-            <Button variant="link" size="sm" disabled={busy} onClick={() => setVoiceOpen(true)}>
-              {paid ? tx("Change ElevenLabs voice") : tx("Connect ElevenLabs")}
-            </Button>
-            {voiceOpen && <VoiceSettings controlledOpen onControlledOpenChange={setVoiceOpen} />}
+            {canEditVoice && (
+              <Button variant="link" size="sm" disabled={busy} onClick={() => setVoiceOpen(true)}>
+                {paid ? tx("Change ElevenLabs voice") : tx("Connect ElevenLabs")}
+              </Button>
+            )}
+            {canEditVoice && voiceOpen && (
+              <VoiceSettings controlledOpen onControlledOpenChange={setVoiceOpen} />
+            )}
           </>
         )}
         {page === "model" && config && (
@@ -579,16 +654,20 @@ export function HandsSteps({
                 </div>
               </>
             )}
-            {status?.reason && !["no_model", "no_key", "no_price"].includes(status.reason) && (
-              <p>{statusReasonText(status.reason, config.decider, tx)}</p>
-            )}
+            {status?.reason &&
+              (config.provider !== "openai" ||
+                !["no_model", "no_key", "no_price"].includes(status.reason)) && (
+                <p>{statusReasonText(status.reason, config.decider, tx)}</p>
+              )}
             <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
               {tx(
                 "ChatGPT subscription access for screen tasks is unavailable in this build. Try voice without a key or use a compatible server.",
               )}
             </p>
             <Button variant="link" onClick={advanced} disabled={busy}>
-              {tx("Compatible server and advanced options")}
+              {config.provider === "openai-compatible"
+                ? tx("Configure compatible server")
+                : tx("Compatible server and advanced options")}
             </Button>
           </div>
         )}
@@ -681,7 +760,12 @@ export function HandsSteps({
             {voiceOnly ? tx("Finish") : tested ? tx("Continue") : tx("Skip voice")}
           </Button>
         )}
-        {page === "model" && (
+        {page === "voice" && practice && (
+          <Button variant="outline" onClick={onClose}>
+            {tx("Stop voice check")}
+          </Button>
+        )}
+        {page === "model" && config?.provider === "openai" && (
           <Button disabled={busy || !models?.includes(model)} onClick={() => void run(choose)}>
             {tx("Continue")}
           </Button>

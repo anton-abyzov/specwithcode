@@ -17,7 +17,9 @@ type PermissionActions = {
   readonly permissionAction?: (
     name: LiveAgentPermissionName,
     action: Exclude<LiveAgentPermissionAction, "check"> | "elevenLabsCheck" | "rehearsalCheck",
+    practice?: { readonly id: string; readonly onReady: () => void },
   ) => Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
+  readonly cancelVoiceCheck?: (id: string) => Promise<unknown>;
 };
 
 export type HandsBridge = LiveAgentBridge & PermissionActions;

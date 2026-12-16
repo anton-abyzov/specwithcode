@@ -41,7 +41,8 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { isOwnApp, ownAppProofKind } from "../auth/personDevice.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
-import { synthesizeVoiceReply } from "../voice/VoiceSpeech.ts";
+import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
+import { synthesizeVoiceReply, voiceReplyAllowed } from "../voice/VoiceSpeech.ts";
 import * as LiveAgentAskLayer from "./LiveAgentAsk.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
@@ -90,6 +91,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const models = yield* LiveAgentModelsLayer.LiveAgentModels;
     const decider = yield* LiveAgentDeciderLayer.LiveAgentDecider;
     const ask = yield* LiveAgentAskLayer.LiveAgentAsk;
+    const updateHold = yield* ServiceUpdateHold.optional;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -151,9 +153,12 @@ export const routeLayer = HttpRouter.use((router) =>
           const read = yield* body(32);
           if ("error" in read) return refuse(read.error);
           if (read.value !== "hear-me") return refuse("bad_request");
+          if (!(yield* voiceReplyAllowed)) return refuse("rules_hold");
+          if (yield* updateHold.isHeld) return refuse("busy");
           const answer = yield* synthesizeVoiceReply(
             "Yes, I can hear you. Click the square to finish.",
           ).pipe(Effect.option);
+          if (!(yield* voiceReplyAllowed)) return refuse("rules_hold");
           if (Option.isNone(answer)) return refuse("not_configured");
           const audio = parseVoiceSample(answer.value.audio);
           return audio === null ? refuse("too_large") : json(audio);

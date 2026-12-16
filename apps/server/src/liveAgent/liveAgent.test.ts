@@ -180,7 +180,8 @@ function harness(
       }),
     ),
     Layer.provide(Layer.succeed(LiveAgentModels.LiveAgentConnect, () => provider.send)),
-    Layer.provide(
+    // The HTTP voice check and the model services must observe the same changing rules.
+    Layer.provideMerge(
       Layer.succeed(TeamRules, {
         current: Effect.sync(() => rules.state),
         forFolder: () => Effect.sync(() => rules.state),
@@ -364,7 +365,17 @@ it.effect(
       );
       expect(page.status).toBe(403);
       expect((yield* json("POST", path, JSON.stringify("some private text"))).status).toBe(400);
-      expect((yield* json("POST", path, JSON.stringify("hear-me"))).status).toBe(409);
+      const check = () => json("POST", path, JSON.stringify("hear-me"));
+      expect((yield* check()).status).toBe(409);
+      h.rules.state = { status: "hold", issues: ["broken"] };
+      expect(yield* check()).toMatchObject({ status: 403, body: { error: "rules_hold" } });
+      h.rules.state = {
+        status: "active",
+        rules: { ai: { providers: ["codex"] } },
+        fingerprint: "test",
+        warnings: [],
+      } as unknown as TeamRulesState;
+      expect(yield* check()).toMatchObject({ status: 403, body: { error: "rules_hold" } });
       expect(h.provider.calls).toHaveLength(0);
     }).pipe(Effect.provide(h.socket));
   },

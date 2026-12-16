@@ -3955,6 +3955,79 @@ describe("a session on this Mac", () => {
     }
   });
 
+  it("aborts a delayed sample when its wizard closes without displaying practice", async () => {
+    const pending = Promise.withResolvers<{ ok: true; value: string }>();
+    const voiceSample = vi.fn((_signal: AbortSignal) => pending.promise);
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: { ...server, voiceSample } as never,
+      notify,
+      record: () => undefined,
+    });
+    const owner = new AbortController();
+    const onReady = vi.fn();
+    const check = sessions.permissionAction("microphone", "elevenLabsCheck", {
+      signal: owner.signal,
+      onReady,
+    });
+    await flush();
+    expect(voiceSample).toHaveBeenCalledOnce();
+    owner.abort();
+    expect(voiceSample.mock.calls[0]![0].aborted).toBe(true);
+    pending.resolve({ ok: true, value: "SUQz" });
+    await flush();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(check).resolves.toMatchObject({ ok: false });
+    expect(onReady).not.toHaveBeenCalled();
+    expect(wire.ops()).not.toContain("permissions");
+    expect(server.startSession).not.toHaveBeenCalled();
+  });
+
+  it("cancels active rehearsal without reporting a late helper reply as success", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      rehearsal: "SUQz",
+      record: () => undefined,
+    });
+    const owner = new AbortController();
+    const onReady = vi.fn();
+    const check = sessions.permissionAction("microphone", "rehearsalCheck", {
+      signal: owner.signal,
+      onReady,
+    });
+    await flush();
+    expect(onReady).toHaveBeenCalledOnce();
+    const request = wire.received.find((r) => r.op === "permissions")!;
+    owner.abort();
+    wire.socket.push(
+      encodeHelperMessage({ id: request.id, op: "permissions", permissions: granted })!,
+    );
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(check).resolves.toEqual({ ok: false, error: "unavailable" });
+  });
+
+  it("returns a voice policy hold without opening practice or using the local voice", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: { ...server, voiceSample: async () => ({ ok: false, error: "rules_hold" }) } as never,
+      notify,
+      record: () => undefined,
+    });
+    const check = sessions.permissionAction("microphone", "elevenLabsCheck");
+    await flush();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(check).resolves.toEqual({ ok: false, error: "rules_hold" });
+    expect(wire.ops()).not.toContain("permissions");
+  });
+
   it("only sends a fixed ElevenLabs answer to an exclusive microphone practice helper", async () => {
     const voiceSample = vi.fn(async () => ({ ok: true, value: "SUQz" }) as const);
     const sessions = new LiveAgentSessions({
