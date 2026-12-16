@@ -1,3 +1,4 @@
+import * as NodeFS from "node:fs";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -621,8 +622,15 @@ it.effect("core outcomes survive lost acknowledgements across Stop and provider 
         expected,
       );
     }
+    // Never derive verdicts from Vitest's formatted console output.
+    const report = process.env.PERSI_EVAL_REPORT;
+    if (report) {
+      const passed = Object.fromEntries(
+        workflows.map((key) => [key, [...(scores.get(key) ?? [])]]),
+      );
+      NodeFS.writeFileSync(report, JSON.stringify({ seed, passed }), { flag: "wx" });
+    }
     for (const workflow of workflows) {
-      console.log("core-eval", workflow, scores.get(workflow)?.size ?? 0, "/", 5, "seed", seed);
       if (scores.get(workflow)?.size !== 5) failures.push(workflow + " below frozen floor 5/5");
     }
     assert.deepEqual(failures, []);

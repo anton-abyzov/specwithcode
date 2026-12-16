@@ -42,6 +42,9 @@ const file = (name) => "apps/server/src/orchestration-v2/" + name + ".test.ts";
 const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "core-outcomes-"));
 try {
   const report = NodePath.join(home, "results.json");
+  const outcomes = NodePath.join(home, "outcomes.json");
+  const seed = process.env.PERSI_EVAL_SEED ?? "1890";
+  if (!/^\d+$/.test(seed)) throw new Error("PERSI_EVAL_SEED must be numeric");
   const suites = Object.values(controls);
   const result = NodeChildProcess.spawnSync(
     process.execPath,
@@ -49,7 +52,6 @@ try {
       "node_modules/vite-plus/bin/vp",
       "test",
       "run",
-      "--silent=false",
       "--reporter=default",
       "--reporter=json",
       "--outputFile.json=" + report,
@@ -58,12 +60,10 @@ try {
       suites.flatMap(([, titles]) => titles).join("|"),
     ],
     {
-      env: { ...process.env, HOME: home, FORCE_COLOR: "0" },
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
+      env: { ...process.env, HOME: home, PERSI_EVAL_REPORT: outcomes, PERSI_EVAL_SEED: seed },
+      stdio: "inherit",
     },
   );
-  process.stdout.write(result.stdout ?? "");
   if (result.error) throw result.error;
   if (result.status !== 0) process.exitCode = 1;
   const { testResults } = JSON.parse(NodeFS.readFileSync(report, "utf8"));
@@ -83,12 +83,23 @@ try {
     if (workflow !== "lifecycle")
       lines.push("- " + workflow + " " + (titles.length - failed.length) + "/" + titles.length);
   }
+  const lifecycle = NodeFS.existsSync(outcomes)
+    ? JSON.parse(NodeFS.readFileSync(outcomes, "utf8"))
+    : null;
+  const expected = ["control", "mixed-stop", "inherited", "override", "validation-" + seed];
+  if (lifecycle?.seed !== seed) {
+    console.error("Missing lifecycle results or wrong seed", seed);
+    process.exitCode = 1;
+  }
+  lines.push("- Validation seed " + seed);
   for (const key of ["send", "stop", "routing", "retry", "history"]) {
-    const rows = result.stdout
-      .split("\n")
-      .filter((line) => line.startsWith("core-eval " + key + " "));
-    if (rows.length !== 1 || !/^core-eval \w+ 5 \/ 5 seed \d+$/.test(rows[0])) process.exitCode = 1;
-    lines.push("- " + (rows[0] ?? key + " missing"));
+    const rows = lifecycle?.passed?.[key] ?? [];
+    const missing = expected.filter((name) => !rows.includes(name));
+    if (missing.length || rows.length !== expected.length) {
+      console.error(key, "expected exactly one pass per case", { missing, rows });
+      process.exitCode = 1;
+    }
+    lines.push("- " + key + " " + (expected.length - missing.length) + "/" + expected.length);
   }
   const summary = lines.join("\n") + "\n";
   console.log(summary);
