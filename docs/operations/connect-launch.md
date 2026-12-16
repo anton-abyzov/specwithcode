@@ -267,7 +267,7 @@ attached yet. Wait two minutes and try again before reading the deploy log.
 ## 8. Ship a Mac build and try it end to end (60 to 90 minutes, mostly waiting)
 
 1. Run the release: `bash scripts/release/request-release.sh --urgent "Connect launch"` (the workflow picks the version), or leave it to the next scheduled window. The run log prints
-   `build: Persi on (relay https://relay.spec-weave.com)` when it picked up the values.
+   `build: Persi Connect on (relay https://relay.spec-weave.com)` when it picked up the values.
 2. After the update installs, open Persi > Settings > Machines > **Use Persi on
    your phone** and sign in with Apple. The Mac publishes itself and starts its tunnel.
 3. In a terminal on the Mac: `specweave-studio connect status`. It should show the account,
