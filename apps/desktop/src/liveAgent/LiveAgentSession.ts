@@ -110,7 +110,7 @@ function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRe
 interface Live {
   readonly controller: AbortController;
   readonly grants: GrantKeeper;
-  readonly probe: boolean;
+  readonly probe: false | "permissions" | "voiceCheck";
   config: LiveAgentConfig | null;
   pipe: LiveAgentPipe | null;
   loop: LiveAgentLoop | null;
@@ -179,9 +179,13 @@ export class LiveAgentSessions {
   }
 
   async start(): Promise<StartResult> {
-    // A settings probe holds the gate until its helper exits: wait for it, never refuse (M-06).
-    const probe = this.#live?.probe ? this.#live : null;
-    if (probe) await this.#exited(probe);
+    // The person can keep the voice check open for up to 55 s. Only wait for short probes
+    // or a helper that is already shutting down (M-06).
+    const current = this.#live;
+    if (current?.probe === "voiceCheck" && !current.halted) {
+      return { ok: false, error: "voice_check_open" };
+    }
+    if (current?.probe) await this.#exited(current);
     if (this.#live) {
       if (this.focus()) return { ok: true, value: { state: "focused" } };
       return { ok: false, error: "gate_busy" };
@@ -264,7 +268,7 @@ export class LiveAgentSessions {
       }
       return { ok: true, value: this.#report(running.mode, running.permissions) };
     }
-    const live = this.#newLive(true);
+    const live = this.#newLive(ask?.action === "voiceCheck" ? "voiceCheck" : "permissions");
     // Practice has no screen recipient, planner, grant, or desktop session.
     if (ask?.action !== "voiceCheck") {
       const config = await this.#deps.server.getConfig(live.controller.signal);
@@ -312,7 +316,7 @@ export class LiveAgentSessions {
     live.controller.abort();
   }
 
-  #newLive(probe: boolean): Live {
+  #newLive(probe: Live["probe"]): Live {
     const live: Live = {
       controller: new AbortController(),
       grants: new GrantKeeper(this.#deps.server, this.#now),
@@ -391,7 +395,7 @@ export class LiveAgentSessions {
         release: () => this.#release(live),
         // Child close can precede socket EOF. The gate reads this before closed().
         mayBeHeld: () => live.mayBeHeld ?? (!live.probe && live.pipe?.actOpen ? [] : null),
-        probe: live.probe,
+        probe: live.probe !== false,
         refused: (reason) => {
           live.exited.resolve();
           settle(reason);

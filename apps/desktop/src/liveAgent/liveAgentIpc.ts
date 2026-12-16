@@ -65,6 +65,8 @@ export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBrid
       return "Another of your devices is viewing this Mac. End that view first.";
     case "showing_remote":
       return "This Mac shows another machine's screen. Close that view first.";
+    case "voice_check_open":
+      return `Click the square to finish the voice check, then start ${LIVE_AGENT_NAME}.`;
     case "gate_busy":
       return "Stop Live Control, the project call or the running computer action first.";
     case "not_macos":

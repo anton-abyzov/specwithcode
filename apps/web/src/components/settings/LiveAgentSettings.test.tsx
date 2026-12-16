@@ -140,11 +140,8 @@ async function render(onThisMac = true) {
 }
 
 function setBridge(bridge: LiveAgentBridge | undefined) {
-  vi.stubGlobal("window", {
-    desktopBridge: bridge === undefined ? {} : { liveAgent: bridge },
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  });
+  const desktopBridge = bridge === undefined ? {} : { liveAgent: bridge };
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { desktopBridge }));
 }
 
 const text = () => JSON.stringify(renderer.toJSON());
@@ -198,6 +195,11 @@ describe("LiveAgentSettings", () => {
     expect(permissionAction).not.toHaveBeenCalled();
     await click("Allow Microphone");
     expect(permissionAction).toHaveBeenCalledExactlyOnceWith("microphone", "request");
+    bridge.permissions.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(bridge.permissions).not.toHaveBeenCalled();
     expect(bridge.start).not.toHaveBeenCalled();
     await click("Try voice");
     expect(permissionAction).toHaveBeenLastCalledWith("microphone", "voiceCheck");

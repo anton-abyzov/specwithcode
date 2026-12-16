@@ -3966,13 +3966,20 @@ describe("a session on this Mac", () => {
       ok: false,
       error: "bad_request",
     });
-    wire = helperWire(cancel.promise, undefined, granted, { permissionsAfter: granted });
-    child.stdio[3] = wire.socket;
     const check = sessions.permissionAction("microphone", "voiceCheck");
     await flush();
-    expect(wire.ops()).toContain("permissions");
+    const request = wire.received.find((r) => r.op === "permissions");
+    expect(request).toBeDefined();
+    let answer: unknown;
+    void sessions.start().then((value) => (answer = value));
+    await flush();
+    expect(answer).toEqual({ ok: false, error: "voice_check_open" });
     expect(wire.ops()).not.toContain("start");
     expect(server.startSession).not.toHaveBeenCalled();
+    wire.socket.push(
+      encodeHelperMessage({ id: request!.id, op: "permissions", permissions: granted })!,
+    );
+    await flush();
     cancel.resolve();
     await flush();
     child.emit("close", 0);

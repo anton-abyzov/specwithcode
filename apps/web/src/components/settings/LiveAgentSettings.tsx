@@ -236,6 +236,8 @@ export function liveAgentErrorText(error: string, tx: Tx): string {
       return tx("Close every view of this Mac's screen first.");
     case "showing_remote":
       return tx("Close the window that shows another machine's screen first.");
+    case "voice_check_open":
+      return tx("Click the square to finish the voice check, then start {name}.", { name });
     case "gate_busy":
       return tx(
         "Live Control, a project call or an agent's computer action is running. Wait for it to end.",
@@ -336,14 +338,17 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
     void load();
   }, [load]);
 
-  // Coming back from System Settings: read the permissions again.
+  // While Hands is off, only watch for the two permissions the person is granting.
+  const awaitingVoiceAccess =
+    practice === "access" &&
+    VOICE_ACCESS.some((name) => permissions?.permissions[name] !== "granted");
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-    if (busy || (!config?.enabled && practice !== "access")) return;
+    if (busy || (!config?.enabled && !awaitingVoiceAccess)) return;
     const onFocus = () => void refreshPermissions();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [busy, config?.enabled, practice, refreshPermissions]);
+  }, [busy, config?.enabled, awaitingVoiceAccess, refreshPermissions]);
 
   const save = useCallback(
     async (patch: LiveAgentConfigPatch): Promise<boolean> => {
@@ -842,7 +847,7 @@ function VoiceIntroduction(props: {
           <Button
             key={label}
             size="xs"
-            variant={i === example ? "secondary" : "ghost"}
+            variant={i === example ? "secondary" : "outline"}
             aria-pressed={i === example}
             onClick={() => setExample(i)}
           >

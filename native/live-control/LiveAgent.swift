@@ -1636,6 +1636,7 @@ enum AgentRules {
 final class AgentVoiceCheck {
   private let panel = LiveCompanion()
   private var mic: LiveAgentSpeech?
+  private var promptID = 0
   private var done: (() -> Void)?
   private var speaking = false
   private var until: TimeInterval = 0
@@ -1677,8 +1678,10 @@ final class AgentVoiceCheck {
   }
 
   private func say(_ text: String) {
+    promptID += 1
+    let id = promptID
     panel.say(text, speak: true) { [weak self] spoken in
-      guard !spoken, let self, self.done != nil, self.mic == nil else { return }
+      guard !spoken, let self, self.promptID == id, self.done != nil, self.mic == nil else { return }
       self.panel.voiceUnavailable("Check sound output")
     }
   }
@@ -1719,6 +1722,8 @@ final class AgentVoiceCheck {
     panel.voiceEnabled()
     if speaking {
       input.suspend()
+      // didCancel can arrive after a second click has already turned the mic off.
+      promptID += 1
       panel.silence()
     }
     input.start()

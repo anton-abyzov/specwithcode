@@ -2057,6 +2057,7 @@ export const LIVE_AGENT_START_REFUSALS = [
   "remote_control",
   "remote_view",
   "showing_remote",
+  "voice_check_open",
   "gate_busy",
   "not_macos",
   "rules_hold",
