@@ -21,6 +21,7 @@ import {
   raiseErrorStackTraceLimit,
   recordRenderErrorComponentStack,
 } from "./lib/renderErrorDiagnostics";
+import { preloadThreadRouteViewFor } from "./threadRouteViewChunk";
 
 raiseErrorStackTraceLimit();
 prepareProviderAuthDelivery();
@@ -41,6 +42,10 @@ const history = isElectron ? createHashHistory() : createBrowserHistory();
 
 const router = getRouter(history);
 if (isDesktopMainWindow) trackLastLocation(router);
+// A window opening on a thread fetches the thread view now, not after first paint.
+preloadThreadRouteViewFor(
+  router.matchRoutes(router.state.location).map((match) => match.routeId as string),
+);
 
 // Styles and key labels follow the system in the desktop app and in a browser.
 applyPlatform(document.documentElement, platformOf(navigator.platform, navigator.userAgent));
