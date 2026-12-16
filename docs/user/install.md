@@ -259,7 +259,7 @@ release and pnpm 11.10.0. `package.json` pins both, and Corepack runs that pnpm.
 
 ```bash
 git clone https://github.com/anton-abyzov/persi
-cd specwithcode
+cd persi
 corepack pnpm install --frozen-lockfile
 (cd apps/web && node ../../node_modules/vite-plus/bin/vp build)
 node apps/server/scripts/cli.ts build

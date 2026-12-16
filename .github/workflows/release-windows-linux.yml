@@ -7,7 +7,7 @@ name: Release Windows and Linux
 # the upload that latest-mac.yml and SHA256SUMS on both releases are unchanged.
 #
 # Where the feeds have to land: every desktop build bakes resources/app-update.yml with
-# provider github, owner anton-abyzov, repo specwithcode (FEED_REPOSITORY, passed to
+# provider github, owner anton-abyzov, repo persi (FEED_REPOSITORY, passed to
 # scripts/build-desktop-artifact.ts as STUDIO_DESKTOP_UPDATE_REPOSITORY).
 # electron-updater asks that repository for its Latest release and downloads latest.yml (Windows)
 # or latest-linux.yml / latest-linux-arm64.yml (Linux) from it; macOS reads latest-mac.yml from the same release
