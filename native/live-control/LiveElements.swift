@@ -120,9 +120,15 @@ struct AgentAX {
     guard !expired else { return nil }
     let result = AXUIElementCopyActionNames(element, &names)
     guard !expired else { return nil }
-    if result == .noValue { return [] }
-    guard result == .success else { return nil }
-    return names as? [String]
+    return Self.actionList(result, names: names as? [String])
+  }
+
+  static func actionList(_ result: AXError, names: [String]?) -> [String]? {
+    switch result {
+    case .noValue, .actionUnsupported, .attributeUnsupported: return []
+    case .success: return names
+    default: return nil
+    }
   }
 
   func actions(_ element: AXUIElement) -> [String] { knownActions(element) ?? [] }
@@ -427,7 +433,7 @@ enum LiveElements {
     let pressable = byRole || actions?.contains(kAXPressAction as String) == true
     return (AgentHitFacts(roleControl: byRole, pressable: pressable, secure: readable == nil || actions == nil,
                           isTarget: target.map { CFEqual(element, $0) } ?? false,
-                          staticLabel: role == "AXStaticText"), readable)
+                          staticLabel: role == "AXStaticText", icon: role == "AXImage", tab: role == "AXTab"), readable)
   }
 
   /// The hit's chain as facts, or nil when it cannot be read to the window. Names are read only
@@ -511,4 +517,6 @@ struct AgentHitFacts: Equatable {
   /// The visible name, read only for pressable elements.
   var name: String = ""
   var staticLabel: Bool = false
+  var icon: Bool = false
+  var tab: Bool = false
 }

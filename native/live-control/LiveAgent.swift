@@ -1179,13 +1179,12 @@ enum AgentRules {
     return nil
   }
 
-  /// Whether the focus now still has the facts the desktop judged: the same role (a field inside
-  /// its combo box counts) and, for the exact element, the same name. No judged facts: never.
+  /// An editable combo can focus its own named text subfield for insertion. A key
+  /// or a different editor cannot inherit the combo's assessment.
   static func sameFacts(now: AgentFocusFacts, assessed: (role: String, name: String)?, exact: Bool) -> Bool {
-    guard let assessed else { return false }
-    let fields = LiveElements.textRoles
-    let role = now.role == assessed.role || (!exact && fields.contains(now.role) && fields.contains(assessed.role))
-    return role && (!exact || now.name == assessed.name)
+    guard let assessed, now.name == assessed.name else { return false }
+    if exact { return now.role == assessed.role }
+    return assessed.role == "AXComboBox" && now.role == "AXTextField" && now.editable && !now.name.isEmpty
   }
 
   /// Words that name a credential field, as safetyRules.ts `CREDENTIAL_FIELD` lists them.
@@ -1193,13 +1192,15 @@ enum AgentRules {
                                 "debit card", "cvv", "cvc", "security code",
     "one-time code", "one time code", "one-time password", "one time password",
     "one-time passcode", "one time passcode", "verification code", "otp",
-    "2fa", "mfa", "authenticator code"]
+    "2fa", "mfa", "authenticator code", "authentication code", "auth code"]
   private static let credentialPattern = try! NSRegularExpression(
     pattern: "\\b(?:" + credentialWords.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
       + ")\\b", options: [.caseInsensitive])
 
   static func isCredentialName(_ name: String) -> Bool {
-    credentialPattern.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+    let label = name.precomposedStringWithCompatibilityMapping
+      .replacingOccurrences(of: #"[\p{Pd}\s−]+"#, with: " ", options: .regularExpression)
+    return credentialPattern.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)) != nil
   }
 
   static func isPaste(_ keys: [String]) -> Bool { keys.contains("cmd") && keys.contains("v") }
@@ -1257,18 +1258,25 @@ enum AgentRules {
     guard listed else { return click && chain.contains(where: \.pressable) ? "stale_target" : nil }
     guard let target = chain.firstIndex(where: \.isTarget) else { return "stale_target" }
     guard click else { return nil }
+    if chain[target].pressable && chain[target].name != targetName { return "stale_target" }
     return unjudgedPath(chain, target: target, targetName: targetName) ? "unjudged_control" : nil
   }
 
   /// Web controls can expose AXPress on their own text label. Admit that label only
   /// when it identifies the same control and every enclosing press is accounted for.
-  static func unjudgedPath(_ chain: [AgentHitFacts], target: Int, targetName: String) -> Bool {
+  static func unjudgedPath(_ chain: [AgentHitFacts], target: Int, targetName: String,
+                           directPress: Bool = false) -> Bool {
+    let directControl = directPress && chain[target].roleControl && !targetName.isEmpty
     for child in chain[..<target] where child.pressable {
-      guard child.staticLabel, chain[target].roleControl, !targetName.isEmpty,
-            child.name == targetName else { return true }
+      // AXPress goes to the parent itself. Pixel delivery still checks the
+      // actual hit, and a distinct child control is never decorative.
+      let decoration = directControl && !child.roleControl && (child.icon || child.staticLabel)
+      guard (child.staticLabel || decoration), chain[target].roleControl, !targetName.isEmpty,
+            child.name == targetName || (decoration && child.name.isEmpty) else { return true }
     }
     return chain[(target + 1)...].contains { above in
-      above.pressable && (above.roleControl || !(above.name.isEmpty || above.name == targetName))
+      if directControl && above.tab { return false }
+      return above.pressable && (above.roleControl || !(above.name.isEmpty || above.name == targetName))
     }
   }
 
@@ -1287,11 +1295,14 @@ enum AgentRules {
   /// never on a control nested inside it (a Send button inside a message field), and never into
   /// a secure field or along a path that cannot be read.
   /// Round 3, C1: and never on a label whose click a pressable ancestor nobody judged handles.
-  static func elementClickPath(_ chain: [AgentHitFacts]?, targetName: String = "") -> String? {
+  static func elementClickPath(_ chain: [AgentHitFacts]?, targetName: String = "",
+                               directPress: Bool = false) -> String? {
     guard let chain else { return "unknown_target" }
     if chain.contains(where: \.secure) { return "secure_field" }
     guard let target = chain.firstIndex(where: \.isTarget) else { return "stale_target" }
-    return unjudgedPath(chain, target: target, targetName: targetName) ? "unjudged_control" : nil
+    if chain[target].pressable && chain[target].name != targetName { return "stale_target" }
+    return unjudgedPath(chain, target: target, targetName: targetName, directPress: directPress)
+      ? "unjudged_control" : nil
   }
 
   /// Whether the focus now is the element bound before. Nesting counts only for fields (a field
@@ -1598,6 +1609,7 @@ final class AgentController {
   private let input = LiveInput()
   private let takeover = LiveTakeover()
   private let speech = LiveAgentSpeech()
+  private var voiceRequested = false
   private var listeningEnabled = false
   private let companion = LiveCompanion()
   private let ink = LiveInk()
@@ -1632,11 +1644,13 @@ final class AgentController {
       self.lastRequest = self.now
       self.checkPermissions()
       guard self.phase == .running, !self.listeningEnabled else { return }
+      self.voiceRequested = true
       if LiveAgentSpeech.available {
         self.enableVoice()
       } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech] != .granted {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
+        self.voiceRequested = false
         self.companion.voiceUnavailable()
       }
     }
@@ -1650,6 +1664,7 @@ final class AgentController {
     permissions.onChange = { [weak self] in self?.checkPermissions() }
     permissions.onKeepTyping = { [weak self] in
       guard let self else { return }
+      self.voiceRequested = false
       self.lastRequest = self.now
     }
     permissions.tapProbe = { LiveTakeover.probe() }
@@ -1946,10 +1961,11 @@ final class AgentController {
     }
     permissions.updateChecklist(mode: mode, map: map)
     guard phase == .running else { return }
-    switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: permissions.checklistVisible) {
+    switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: voiceRequested && permissions.checklistVisible) {
     case .keep: break
     case .stopSession: stop("permission_revoked")
     case .disableVoice:
+      voiceRequested = false
       listeningEnabled = false
       speech.stop()
       companion.voiceDisabled()
@@ -1958,12 +1974,15 @@ final class AgentController {
     case .finishVoiceSetup:
       lastRequest = now
       permissions.hideChecklist()
-      if LiveAgentSpeech.available { enableVoice() } else { companion.voiceUnavailable() }
+      if LiveAgentSpeech.available { enableVoice() } else {
+        voiceRequested = false
+        companion.voiceUnavailable()
+      }
     }
   }
 
   private func enableVoice() {
-    guard phase == .running, !listeningEnabled, LiveAgentSpeech.available else { return }
+    guard phase == .running, voiceRequested, !listeningEnabled, LiveAgentSpeech.available else { return }
     listeningEnabled = true
     lastRequest = now
     companion.voiceEnabled()
@@ -2093,8 +2112,7 @@ final class AgentController {
       self.permissions.hideChecklist()
       self.input.refreshKeyboardLayout()
       self.companion.show(mode: self.mode, possible: AgentPermissionReport.possibleModes(self.lastPermissions),
-                          recipients: recipients, speechAvailable: LiveAgentSpeech.available)
-      self.enableVoice()
+                          recipients: recipients)
       self.reply(id, "start", ["started": true])
     }
   }
@@ -2416,6 +2434,8 @@ final class AgentController {
     input.afterCurrent { _ = AgentInputLedger.shared.releaseAll() }
     DispatchQueue.global(qos: .userInteractive).async { _ = AgentInputLedger.shared.releaseAll() }
     phase = .stopped
+    voiceRequested = false
+    listeningEnabled = false
     abortPending(before: Int.max)
     poll?.invalidate()
     takeover.stop()

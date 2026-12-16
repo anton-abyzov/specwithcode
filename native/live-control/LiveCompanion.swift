@@ -417,8 +417,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   // MARK: Panel
 
-  func show(mode: AgentMode, possible: [AgentMode], recipients: [String], speechAvailable: Bool) {
-    self.speechAvailable = speechAvailable
+  func show(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
+    speechAvailable = false
     update(mode: mode, possible: possible, recipients: recipients)
     let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
     if let area = screen?.visibleFrame {

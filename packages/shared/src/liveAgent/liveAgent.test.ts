@@ -341,6 +341,34 @@ describe("safety rules", () => {
   const press = (...keys: string[]): AgentCommand => ({ verb: "press", keys });
   const click: AgentCommand = { verb: "click", x: 1, y: 1, button: "left", count: 1 };
 
+  it("keeps web composer submission guarded even on a fresh request", () => {
+    for (const name of ["Message", "Send a message to Sam", "Write a comment", "Reply"]) {
+      const focused = textField(name, "AXTextArea");
+      expect(verdict(press("return"), { focused, task: "press return" })).toBe("confirm");
+      expect(verdict(click, { focused, task: "click here" })).toBe("confirm");
+      expect(verdict(press("space"), { focused, task: "press space" })).toBe("allow");
+    }
+    for (const name of ["Search messages", "Address bar"]) {
+      expect(verdict(press("return"), { focused: textField(name), task: "press return" })).toBe(
+        "allow",
+      );
+    }
+  });
+
+  it("uses the same credential labels as the native input gate", () => {
+    for (const [group, labels] of Object.entries(fixtures.credentialLabels)) {
+      for (const label of labels) {
+        const focused = textField(label);
+        expect(verdict(press("cmd", "v"), { focused }), label).toBe(
+          group === "confirm" ? "deny" : "allow",
+        );
+        expect(verdict(type("123456"), { focused }), label).toBe(
+          group === "confirm" ? "confirm" : "allow",
+        );
+      }
+    }
+  });
+
   it("keeps consequential named controls behind a physical confirmation", () => {
     for (const name of [
       "Merge",

@@ -107,6 +107,13 @@ struct AgentTests {
       return
     }
     expect(fixtures["protocolVersion"] as? Int == AgentWire.version, "protocol version")
+    let labels = fixtures["credentialLabels"] as? [String: [String]] ?? [:]
+    expect(labels.count == 2, "shared credential fixtures")
+    for (group, names) in labels {
+      for name in names {
+        expect(AgentRules.isCredentialName(name) == (group == "confirm"), "shared field classification " + name)
+      }
+    }
     // protocol.ts possibleModes reads the same rows: both sides allow the same modes.
     let readiness = (fixtures["modeReadiness"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
     expect(readiness.count >= 5, "fixtures.json has modeReadiness rows")
@@ -1088,8 +1095,13 @@ struct AgentTests {
     expect(!AgentRules.sameFacts(now: send, assessed: ("AXTextField", "Search"), exact: true),
            "the judged Search field is not the Send button that has focus now")
     expect(!AgentRules.sameFacts(now: field, assessed: nil, exact: true), "no judged facts: never bound")
-    expect(AgentRules.sameFacts(now: field, assessed: ("AXComboBox", "To"), exact: false),
-           "a field inside its combo box")
+    expect(!AgentRules.sameFacts(now: field, assessed: ("AXComboBox", "To"), exact: false),
+           "a different nested editor is never the assessed combo")
+    expect(AgentRules.sameFacts(now: field, assessed: ("AXComboBox", "Search"), exact: false),
+           "the same named field inside its combo box can receive text")
+    let composer = AgentFocusFacts(pid: 7, role: "AXTextField", name: "Send message", secure: false, editable: true)
+    expect(!AgentRules.sameFacts(now: composer, assessed: ("AXComboBox", "Search"), exact: false),
+           "a nested composer does not inherit a Search assessment")
     expect(!AgentRules.sameFacts(now: field, assessed: ("AXTextField", "PIN"), exact: true), "a renamed field is not")
     // Round 2, C2 "the newly assessed focus is passed to the act": a newer look binds its focus
     // only while nothing posted since and the app is the same.
@@ -1462,6 +1474,26 @@ struct AgentTests {
     expect(AgentRules.elementClickPath([judged(sendButton), sendGroup, window], targetName: "Send") == nil,
            "a judged control takes its own press")
     let search = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: true, name: "Search")
+    expect(AgentRules.elementClickPath([judged(sendButton), window], targetName: "Search", directPress: true)
+      == "stale_target", "the judged Search button was relabeled Send before AXPress")
+    expect(hitRule([judged(sendButton), window], true, "Search") == "stale_target", "hover changed the hit label")
+    let icon = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false,
+                             name: "Search", icon: true)
+    let tab = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: false,
+                            name: "Browser tab", tab: true)
+    expect(AgentRules.elementClickPath([icon, search, tab, window], targetName: "Search", directPress: true) == nil,
+           "an explicitly pressed button may sit inside a tab with an inherited icon")
+    expect(AgentRules.elementClickPath([icon, search, sendGroup, window], targetName: "Search", directPress: true)
+      == "unjudged_control", "a differently named handler above a button still blocks it")
+    expect(AgentRules.elementClickPath([icon, judged(sendButton), window], targetName: "Send", directPress: true)
+      == "unjudged_control", "an unrelated icon is not decorative")
+    expect(hitRule([icon, search, tab, window], true, "Search") == "unjudged_control", "pixel clicks stay strict")
+    for code: AXError in [.noValue, .actionUnsupported, .attributeUnsupported] {
+      expect(AgentAX.actionList(code, names: nil) == [], "no supported actions on this node")
+    }
+    for code: AXError in [.cannotComplete, .invalidUIElement, .notImplemented] {
+      expect(AgentAX.actionList(code, names: nil) == nil, "unknown actions still withhold input")
+    }
     let label = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false,
                               name: "Search", staticLabel: true)
     expect(hitRule([label, search, window], true, "Search") == nil, "a link can share AXPress with its label")
@@ -1486,7 +1518,7 @@ struct AgentTests {
     expect(AgentRules.elementClickPath([sendButton, judged(AgentHitFacts(roleControl: false, pressable: false,
                                                                           secure: false, isTarget: false)), window])
       == "unjudged_control", "type #N into a field never clicks the Send button at its centre")
-    expect(AgentRules.elementClickPath([image, judged(sendButton), window]) == nil, "press #N on Send, hit on its image")
+    expect(AgentRules.elementClickPath([image, judged(sendButton), window], targetName: "Send") == nil, "press #N on Send, hit on its image")
     expect(LiveElements.listsElement(role: "AXImage", insideControl: true) == false
       && LiveElements.listsElement(role: "AXImage", insideControl: false)
       && LiveElements.listsElement(role: "AXButton", insideControl: true),

@@ -482,7 +482,7 @@ const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
 ];
 
 const CREDENTIAL_FIELD =
-  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code)\b/;
+  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code|authentication code|auth code)\b/;
 
 /** Names that say "go ahead" without saying what; they inherit the task's category. */
 const GENERIC_APPROVAL = /^(?:ok|okay|yes|continue|confirm|done|next|go|allow|accept|agree|)$/;
@@ -524,7 +524,14 @@ const isSearchOrAddress = (focused: SafetyFocus | null) =>
   !!focused &&
   focused.isTextField &&
   (/search/i.test(focused.role) ||
-    /\b(?:search|find|filter|address|url|to|cc|bcc)\b/i.test(focused.name));
+    /^(?:search|find|filter|address|url|to|cc|bcc)\b/i.test(focused.name.trim()));
+
+// The same composer may live in a browser, and the current request may only be
+// "press return". Reconstruct its context from the freshly observed focus.
+const composerFocused = (focus: SafetyFocus | null) =>
+  !!focus?.isTextField &&
+  !isSearchOrAddress(focus) &&
+  /\b(?:messages?|chat|compose|reply|comment|new post|send|write to|text to)\b/i.test(focus.name);
 
 /** A one-line field where Return usually submits the form; a text area takes a newline. */
 const isSingleLineField = (focused: SafetyFocus | null) =>
@@ -550,7 +557,12 @@ interface Confirm {
 
 /** The name of a credential field the text may land in, among the focus and the aimed target. */
 function credentialField(fields: readonly (SafetyTarget | null)[]): string | null {
-  return fields.map(nameOf).find((name) => CREDENTIAL_FIELD.test(lower(name))) ?? null;
+  return (
+    fields.map(nameOf).find((name) => {
+      const label = lower(name.normalize("NFKC")).replace(/[\p{Pd}\s\u2212]+/gu, " ");
+      return CREDENTIAL_FIELD.test(label);
+    }) ?? null
+  );
 }
 
 /** A paste: Cmd+V, also with Shift or Option ("paste and match style"). */
@@ -600,7 +612,7 @@ function keyText(chord: string, ctx: SafetyContext): string {
 function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | null {
   const has = (key: string) => keys.includes(key);
   const app = lower(ctx.app.bundleId);
-  const sensitive = SUBMIT_SENSITIVE_BUNDLE_IDS.has(app);
+  const sensitive = SUBMIT_SENSITIVE_BUNDLE_IDS.has(app) || composerFocused(ctx.focused);
   const focused = ctx.focused;
   const control: SafetyTarget | null = focused ?? ctx.target;
   const chord = keys.join("+");
@@ -616,7 +628,10 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   if (isPaste(keys) && !focused?.isTextField)
     return { reason: "pastes outside a text field", text: keyText(chord, ctx) };
   if (chord === "cmd+shift+d") {
-    const hit = MAIL_BUNDLE_IDS.has(app) ? "send" : elementCategory(control, ctx.task);
+    const hit =
+      MAIL_BUNDLE_IDS.has(app) || composerFocused(focused)
+        ? "send"
+        : elementCategory(control, ctx.task);
     return hit ? { reason: `${hit} shortcut`, text: `Press ${chord} to ${hit}` } : null;
   }
   const submitKey = has("return") || has("enter");
@@ -670,7 +685,7 @@ function pressText(command: AgentCommand, name: string): string {
 
 /** The confirm-class reason and pill text for the effective gesture, or null. */
 function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null {
-  const sensitive = isSubmitSensitiveApp(ctx.app.bundleId);
+  const sensitive = isSubmitSensitiveApp(ctx.app.bundleId) || composerFocused(ctx.focused);
   switch (command.verb) {
     case "type":
     case "typeElement": {

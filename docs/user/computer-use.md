@@ -305,8 +305,9 @@ On first start, allow **Device Control and Data Access** (called
 **Accessibility** on older macOS versions) and **Screen Recording** for Act
 or Dry run. Guide needs Screen Recording and a working key watch.
 
-You can type a request as soon as those permissions are ready. To speak,
-select the microphone and allow **Microphone** and **Speech Recognition**.
+You can type a request as soon as those permissions are ready. Each session
+starts with the microphone off. To speak, select the microphone. The first
+time, allow **Microphone** and **Speech Recognition**.
 Select **Keep typing** to continue without voice. Revoking microphone or speech
 access turns off listening and keeps typed commands available. Losing screen,
 required control or the key watch ends the session.

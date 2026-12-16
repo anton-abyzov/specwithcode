@@ -1,6 +1,18 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline.",
   "protocolVersion": 1,
+  "credentialLabels": {
+    "confirm": [
+      "One‑time code",
+      "One–time   code",
+      "Verification code",
+      "Authentication code",
+      "Auth code",
+      "One-time password",
+      "OTP"
+    ],
+    "ordinary": ["Search", "Spinner", "Code editor", "Authentication settings"]
+  },
   "denylist": {
     "$comment": "The apps Persi Hands never captures, acts in or opens. safetyRules.ts and the Swift helper (AgentPolicy) must both equal these lists; their tests read them from here.",
     "bundleIds": [
