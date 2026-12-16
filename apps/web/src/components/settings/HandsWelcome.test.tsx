@@ -187,6 +187,32 @@ it("cancels only its own mic check on dismissal and ignores late callbacks", asy
   expect(bridge.permissions).toHaveBeenCalledTimes(1);
 });
 
+it("keeps the prior mode and its checklist when the new mode cannot be saved", async () => {
+  const { bridge, click } = await mount({}, false);
+  await click("Enable Hands");
+  bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "busy" });
+  await click("Guide");
+  expect(JSON.stringify(tree.toJSON())).toContain("Screen Recording");
+  expect(bridge.permissions).toHaveBeenCalledTimes(1);
+  await click("Allow");
+  expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
+});
+
+it("explains a decision model refusal after consent without starting a session", async () => {
+  const { bridge, click } = await mount({ enabled: true, hasKey: true, model: "gpt-5.4" });
+  await click("Continue");
+  await click("Continue");
+  await click("Continue");
+  await click("Skip voice");
+  const status = await bridge.status();
+  bridge.status.mockResolvedValueOnce(
+    ok<LiveAgentStatus>({ ...status.value, ready: false, reason: "no_decision_key" }),
+  );
+  await click("Agree and start");
+  expect(JSON.stringify(tree.toJSON())).toContain("check setup");
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
 it("offers a working replacement when another app owns the shortcut", async () => {
   const { bridge, click } = await mount();
   bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });

@@ -282,7 +282,7 @@ export function HandsSteps({
     const current = key.trim() ? await read({ apiKey: key.trim() }) : setup;
     if (!active.current) return;
     setKey("");
-    if (!current?.config.hasKey || !active.current) return;
+    if (!current?.config.hasKey) return;
     const result = await bridge.visionModels(current.config.version);
     if (!active.current) return;
     if (!result.ok) {
@@ -511,9 +511,11 @@ export function HandsSteps({
                   onClick={() =>
                     void run(async () => {
                       if (mode === config.mode) return;
-                      setPendingPane(null);
-                      setReport(null);
-                      if (await read({ mode })) await refresh();
+                      if (await read({ mode })) {
+                        setPendingPane(null);
+                        setReport(null);
+                        await refresh();
+                      }
                     })
                   }
                 >

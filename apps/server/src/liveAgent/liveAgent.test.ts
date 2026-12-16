@@ -38,6 +38,10 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
+import {
+  ServiceUpdateHold,
+  type ServiceUpdateHoldShape,
+} from "../serviceUpdate/ServiceUpdateHold.ts";
 import { CodexPlanClient, type CodexOpen } from "./adapters/codexPlan.ts";
 import { openaiResponses } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
@@ -378,6 +382,25 @@ it.effect(
       expect(yield* check()).toMatchObject({ status: 403, body: { error: "rules_hold" } });
       expect(h.provider.calls).toHaveLength(0);
     }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect(
+  "does not attempt paid voice practice while the service is draining for an update",
+  () => {
+    const h = harness();
+    const held = Layer.succeed(ServiceUpdateHold, {
+      isHeld: Effect.succeed(true),
+    } as ServiceUpdateHoldShape);
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      expect(yield* json("POST", LIVE_AGENT_ROUTES.voiceSample, JSON.stringify("hear-me"))).toEqual(
+        {
+          status: 429,
+          body: { error: "busy" },
+        },
+      );
+    }).pipe(Effect.provide(h.socket.pipe(Layer.provide(held))));
   },
 );
 
