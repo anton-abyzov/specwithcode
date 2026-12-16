@@ -3990,6 +3990,67 @@ describe("a session on this Mac", () => {
     expect(duringPractice).toEqual({ ok: false, error: "busy" });
   });
 
+  it("does not report a completed voice check after desktop Stop", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const practice = sessions.permissionAction("microphone", "voiceCheck");
+    await flush();
+    const request = wire.received.find((r) => r.op === "permissions")!;
+    sessions.stop();
+    // A successful reply could already be in the pipe when Stop wins.
+    wire.socket.push(
+      encodeHelperMessage({ id: request.id, op: "permissions", permissions: granted })!,
+    );
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(practice).resolves.toEqual({ ok: false, error: "unavailable" });
+  });
+
+  it("shares the permission read when Try voice coincides with a settings refresh", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const refresh = sessions.permissions();
+    const practice = sessions.permissions();
+    await flush();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(refresh).resolves.toMatchObject({ ok: true });
+    await expect(practice).resolves.toEqual(await refresh);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops queued starts and practice when Stop intervenes during a permission read", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const refresh = sessions.permissions();
+    await flush();
+    const waiting = sessions.permissionAction("microphone", "voiceCheck");
+    const start = sessions.start();
+    sessions.stop();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await refresh;
+    await flush();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    await expect(waiting).resolves.toEqual({ ok: false, error: "unavailable" });
+    await expect(start).resolves.toEqual({ ok: false, error: "unavailable" });
+  });
+
   it("refuses to change a live session into a voice test", async () => {
     const sessions = await started();
     try {

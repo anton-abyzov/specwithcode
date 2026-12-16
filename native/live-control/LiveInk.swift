@@ -134,12 +134,14 @@ struct InkFade {
 @MainActor
 final class InkView: NSView {
   private var occupied: [CGRect] = []
+  private var captions: [(layer: CALayer, mark: InkGeometry.Mark, target: CGRect, index: Int)] = []
   private let drawing = CALayer()
   override var isFlipped: Bool { false }
 
   func reset() {
     drawing.sublayers = nil
     occupied = []
+    captions = []
   }
 
   func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool, control: CGRect? = nil,
@@ -156,6 +158,22 @@ final class InkView: NSView {
       layer?.addSublayer(drawing)
     }
     drawing.frame = bounds
+    // The planner can circle a point after its label is already on screen.
+    // Move just that label outside the larger target, keeping the other labels still.
+    if mark.kind == .circle {
+      for caption in captions where mark.rect.intersects(caption.target)
+        && mark.rect.insetBy(dx: -3, dy: -3).intersects(caption.layer.frame) {
+        let target = mark.rect.union(caption.target)
+        var others = occupied
+        others.remove(at: caption.index)
+        others += avoiding
+        let box = InkGeometry.caption(caption.layer.frame.size, mark: caption.mark, bounds: bounds,
+                                      occupied: others, control: target)
+        guard !box.intersects(target), !others.contains(where: { $0.intersects(box) }) else { continue }
+        caption.layer.frame = box
+        occupied[caption.index] = box
+      }
+    }
     let duration = InkGeometry.duration(mark, reduceMotion: reduceMotion)
     func reveal(_ layer: CALayer) {
       guard duration > 0 else { return }
@@ -243,6 +261,8 @@ final class InkView: NSView {
       guard !box.intersects(control ?? mark.rect) else { return }
       let pill = CALayer()
       pill.frame = box
+      // Later strokes must never paint over text, even when the label cannot move.
+      pill.zPosition = 1
       pill.backgroundColor = NSColor(white: 0.025, alpha: 0.97).cgColor
       pill.cornerRadius = min(box.height / 2, pad * 1.3)
       pill.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
@@ -260,6 +280,7 @@ final class InkView: NSView {
       pill.addSublayer(label)
       drawing.addSublayer(pill)
       reveal(pill)
+      captions.append((pill, mark, mark.rect.union(control ?? .null), occupied.count))
       occupied.append(box)
     }
     // A point can label a control inside a highlighted row. The rest

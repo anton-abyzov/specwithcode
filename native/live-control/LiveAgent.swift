@@ -1995,9 +1995,9 @@ final class AgentController {
     let id = request.id
     let op = request.op
     // A voice check is mutually exclusive with all session operations, including start.
-    if practice != nil {
-      if case .cancel = request.body { practice?.finish() }
-      else { if op != "state" { fail(id, op, "busy") }; return }
+    if practice != nil && op != "cancel" {
+      if op != "state" { fail(id, op, "busy") }
+      return
     }
     if phase == .hello {
       guard case .hello(let version, let mode) = request.body else {
@@ -2265,8 +2265,14 @@ final class AgentController {
       }
       let check = AgentVoiceCheck()
       practice = check
-      check.show { [weak self] in
-        guard let self, self.phase == .ready else { return }
+      // Stop and cancel settle this request through abortPending. Detach first so
+      // the panel's synchronous completion cannot report an interrupted check as successful.
+      pending[id] = Pending(op: "permissions") { [weak self] in
+        self?.practice = nil
+        check.finish()
+      }
+      check.show { [weak self, weak check] in
+        guard let self, let check, self.practice === check, self.phase == .ready else { return }
         self.practice = nil
         report()
       }
@@ -2715,7 +2721,8 @@ final class AgentController {
     approval = nil
     // Stop the queue first, so an act read as not yet posting cannot post after the answer.
     input.cancelAll()
-    abortPending(before: id)
+    // Practice is exclusive. Cancel it even if the caller used a lower request ID.
+    abortPending(before: practice == nil ? id : Int.max)
     companion.cancelAll()
     ink.clear()
     takeover.setWorking(false)
@@ -2747,8 +2754,6 @@ final class AgentController {
     input.afterCurrent { _ = AgentInputLedger.shared.releaseAll() }
     DispatchQueue.global(qos: .userInteractive).async { _ = AgentInputLedger.shared.releaseAll() }
     phase = .stopped
-    practice?.finish()
-    practice = nil
     voiceRequested = false
     listeningEnabled = false
     abortPending(before: Int.max)

@@ -107,10 +107,17 @@ function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRe
   return "not_configured";
 }
 
+interface PermissionAction {
+  readonly name: LiveAgentPermissionName;
+  readonly action: "request" | "openPane" | "reveal" | "voiceCheck";
+}
+
 interface Live {
   readonly controller: AbortController;
   readonly grants: GrantKeeper;
   readonly probe: false | "permissions" | "voiceCheck";
+  /** Concurrent readers share only a passive checklist probe, never a permission action. */
+  reading?: Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
   config: LiveAgentConfig | null;
   pipe: LiveAgentPipe | null;
   loop: LiveAgentLoop | null;
@@ -144,6 +151,8 @@ export class LiveAgentSessions {
   readonly #now: () => number;
   readonly #after: (ms: number, run: () => void) => () => void;
   #live: Live | null = null;
+  // An explicit Stop also withdraws starts waiting for another helper to exit.
+  #stops = 0;
 
   constructor(deps: LiveAgentSessionDeps) {
     this.#deps = deps;
@@ -183,7 +192,9 @@ export class LiveAgentSessions {
     // or a helper that is already shutting down (M-06).
     const current = this.#live;
     if (current?.probe && (current.probe === "permissions" || current.halted)) {
+      const stops = this.#stops;
       await this.#exited(current);
+      if (this.#stops !== stops) return { ok: false, error: "unavailable" };
     }
     if (this.#live) {
       if (this.#live.probe === "voiceCheck" && !this.#live.halted) {
@@ -245,14 +256,18 @@ export class LiveAgentSessions {
   }
 
   async #permissions(
-    ask: {
-      readonly name: LiveAgentPermissionName;
-      readonly action: "request" | "openPane" | "reveal" | "voiceCheck";
-    } | null,
+    ask: PermissionAction | null,
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
     if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
+    const current = this.#live;
+    if (ask?.action === "voiceCheck" && current?.probe && (current.reading || current.halted)) {
+      const stops = this.#stops;
+      await this.#exited(current);
+      if (this.#stops !== stops) return { ok: false, error: "unavailable" };
+    }
     const running = this.#live;
     if (running) {
+      if (ask === null && running.reading) return running.reading;
       // Practice always uses Guide. A second window must not use its checklist for Act.
       if (running.probe === "voiceCheck" || ask?.action === "voiceCheck" || !running.permissions)
         return { ok: false, error: "busy" };
@@ -273,6 +288,15 @@ export class LiveAgentSessions {
       return { ok: true, value: this.#report(running.mode, running.permissions) };
     }
     const live = this.#newLive(ask?.action === "voiceCheck" ? "voiceCheck" : "permissions");
+    const result = this.#probePermissions(live, ask);
+    if (ask === null) live.reading = result;
+    return result;
+  }
+
+  async #probePermissions(
+    live: Live,
+    ask: PermissionAction | null,
+  ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
     // Practice has no screen recipient, planner, grant, or desktop session.
     if (ask?.action !== "voiceCheck") {
       const config = await this.#deps.server.getConfig(live.controller.signal);
@@ -289,15 +313,16 @@ export class LiveAgentSessions {
       const reply = await live.pipe
         .request({ op: "permissions", action: ask.action, name: ask.name })
         .catch(() => null);
-      if (!reply) hello = false;
+      if (!reply || ("error" in reply && reply.error === "stopped")) hello = false;
       else if ("error" in reply) refused = true;
       else live.permissions = reply.permissions;
     }
+    const interrupted = live.halted;
     this.#stop(live);
     // The probe gives the gate back before it answers, so a start right after it is not refused.
     await this.#exited(live);
-    if (refused) return { ok: false, error: "bad_request" };
-    return hello && live.permissions
+    if (refused && !interrupted) return { ok: false, error: "bad_request" };
+    return hello && !interrupted && live.permissions
       ? { ok: true, value: this.#report(live.mode, live.permissions) }
       : { ok: false, error: "unavailable" };
   }
@@ -314,6 +339,7 @@ export class LiveAgentSessions {
   }
 
   stop(): void {
+    this.#stops++;
     if (this.#live) this.#stop(this.#live);
   }
 
