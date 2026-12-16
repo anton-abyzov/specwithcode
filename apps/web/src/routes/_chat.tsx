@@ -4,10 +4,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { lazy, Suspense, useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
-import { loadThreadRouteView } from "../threadRouteViewChunk";
 
 const ThreadRouteView = lazy(() =>
-  loadThreadRouteView().then((module) => ({ default: module.ThreadRouteView })),
+  import("../components/ThreadRouteView").then((module) => ({ default: module.ThreadRouteView })),
 );
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useHiddenAideThread } from "../studio/hiddenAideRoute";
