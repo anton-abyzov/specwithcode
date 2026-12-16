@@ -370,8 +370,10 @@ without Accessibility, the checklist lists **Input Monitoring**; allow it.
 Without either, the session does not start, and Persi says why.
 
 Each row opens its page in System Settings. For Screen Recording and
-Accessibility, choose **Find Persi** and drag the selected app from Finder
-into the list. Turn it on and click **Check again**. For **Persi (Dev)**, use
+Accessibility, choose **Open permission list**. If the app is missing,
+drag it from the card beside System Settings into the list. If the card
+doesn’t appear, choose **Find Persi** and drag the selected app from Finder.
+Turn it on and click **Check again**. For **Persi (Dev)**, use
 the development copy selected by Finder. Its permissions are separate from
 the installed app. If macOS asks you to reopen the app, quit Persi and
 open it again. If you decline a permission, the checklist offers the modes

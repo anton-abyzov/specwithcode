@@ -128,6 +128,15 @@ function send(action: string, trusted = true) {
 }
 
 describe("macAppBundlePath", () => {
+  it("offers the exact development copy outside Applications", () => {
+    const bundle = "/preview/.electron-runtime/Persi (Dev).app";
+    const host = macAppBundlePath(bundle + "/Contents/MacOS/Electron");
+    expect(host).toBe(bundle);
+    expect(macAppBundleName(host!)).toBe("Persi (Dev)");
+    expect(helperHtml("screen-recording", "", macAppBundleName(host!))).toContain(
+      "Drag Persi (Dev)",
+    );
+  });
   it("resolves bundles with spaces and refuses non-bundle executables", () => {
     expect(
       macAppBundlePath("/Applications/SpecWeave Studio.app/Contents/MacOS/SpecWeave Studio"),

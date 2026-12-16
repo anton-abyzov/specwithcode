@@ -1430,13 +1430,14 @@ function PermissionsRow(props: {
             </strong>
             <p>
               {tx(
-                "Open the list and turn on {host}. If it’s missing, drag the selected app from Finder into the list, then click Check again.",
+                "Open the list and turn on {host}. If it’s missing, drag the app from the card beside System Settings into the list. Then click Check again.",
                 { host },
               )}
             </p>
-            {host !== "Persi" ? (
-              <p>{tx("This build has its own permissions. Use the copy selected in Finder.")}</p>
-            ) : null}
+            <p>
+              {tx("No card? Choose Find {host} and drag the selected app from Finder.", { host })}
+            </p>
+            {host !== "Persi" ? <p>{tx("This build has its own permissions.")}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button

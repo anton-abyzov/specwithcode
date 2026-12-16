@@ -36,6 +36,7 @@ import {
   LIVE_AGENT_VISION_MODELS_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
+import { MacPermissions } from "../permissions/MacPermissions.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
@@ -148,28 +149,31 @@ export const make = Effect.gen(function* () {
   );
 
   if (environment.platform === "darwin") {
+    const macPermissions = yield* MacPermissions;
     /** Only the app's own windows: an installed page or a screen viewer gets nothing. */
     const fromAppWindow = (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) =>
-      Effect.map(
-        electronWindow.appWindows,
-        (windows) =>
-          event !== undefined &&
-          windows.some(
-            (window) => !window.isDestroyed() && window.webContents.id === event.sender.id,
-          ),
+      Effect.map(electronWindow.appWindows, (windows) =>
+        event === undefined
+          ? undefined
+          : windows.find(
+              (window) => !window.isDestroyed() && window.webContents.id === event.sender.id,
+            ),
       );
     // Every payload is checked here by the shared parsers, so the IPC schema passes it through.
-    const method = (channel: string, call: (input: unknown) => Promise<unknown>) =>
+    const method = (
+      channel: string,
+      call: (input: unknown, owner: Electron.BrowserWindow) => Promise<unknown>,
+    ) =>
       ipc.handle(
         DesktopIpc.makeIpcMethod({
           channel,
           payload: Schema.Unknown,
           result: Schema.Unknown,
           handler: (input, event) =>
-            Effect.flatMap(fromAppWindow(event), (allowed): Effect.Effect<unknown> =>
-              allowed
+            Effect.flatMap(fromAppWindow(event), (owner): Effect.Effect<unknown> =>
+              owner
                 ? Effect.promise(() =>
-                    call(input).catch(() => ({ ok: false as const, error: "unavailable" })),
+                    call(input, owner).catch(() => ({ ok: false as const, error: "unavailable" })),
                   )
                 : Effect.succeed(forbidden),
             ),
@@ -180,10 +184,23 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());
-    yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, (input) => {
+    yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, async (input, owner) => {
       const ask =
         typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
-      return sessions.permissionAction(ask.name, ask.action);
+      const result = await sessions.permissionAction(ask.name, ask.action);
+      // The native checklist opens the pane. Only the running bundle may be
+      // dragged from the companion card. Never accept a renderer-supplied path.
+      if (
+        result.ok &&
+        ask.action === "openPane" &&
+        !owner.isDestroyed() &&
+        (ask.name === "screen" || ask.name === "accessibility") &&
+        result.value.permissions[ask.name] !== "granted"
+      ) {
+        const pane = ask.name === "screen" ? "screen-recording" : "accessibility";
+        await run(macPermissions.showHelper(pane, owner, undefined, undefined, true));
+      }
+      return result;
     });
     yield* method(LIVE_AGENT_START_CHANNEL, start);
 
