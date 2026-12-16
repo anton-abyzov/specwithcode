@@ -11,7 +11,7 @@ import Darwin
 @MainActor
 final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
   let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 300),
-                        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
   let search = NSSearchField()
   let result = NSTextField(labelWithString: "No results")
   let sent = NSTextField(labelWithString: "")

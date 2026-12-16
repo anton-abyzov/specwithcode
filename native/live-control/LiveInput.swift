@@ -273,6 +273,31 @@ struct AgentInputTimes {
   var acked: TimeInterval?
 }
 
+/// Screen coordinates are in points. macOS limits the visible area for the
+/// menu bar, Dock and notch. The right half gets an odd remaining point.
+enum AgentLayout: String {
+  case left, right, fill, pair
+
+  static func quartz(_ frame: CGRect, primaryHeight: CGFloat) -> CGRect {
+    CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
+  }
+
+  func frames(_ area: CGRect) -> [CGRect] {
+    let half = area.divided(atDistance: floor(area.width / 2), from: .minXEdge)
+    switch self {
+    case .left: return [half.slice]
+    case .right: return [half.remainder]
+    case .fill: return [area]
+    case .pair: return [half.slice, half.remainder]
+    }
+  }
+
+  static func matches(_ actual: CGRect, _ target: CGRect) -> Bool {
+    abs(actual.minX - target.minX) <= 2 && abs(actual.minY - target.minY) <= 2 &&
+      abs(actual.maxX - target.maxX) <= 2 && abs(actual.maxY - target.maxY) <= 2
+  }
+}
+
 /// Act only: the desktop and the controller already refused Guide. Dry run reports what it
 /// would post. One delivery is chosen before the attempt and nothing is retried.
 final class LiveInput {
@@ -712,6 +737,8 @@ final class LiveInput {
       let pid = observation.pid
       let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
       return outcome(press(stroke, token, before: still), token, changed: "focus_changed")
+    case .arrange(let layout, let names):
+      return arrange(layout, names, observation, token, simulate)
     case .open(let name):
       if AgentPolicy.isDeniedName(name) { return ("refused", "denied_app") }
       guard let url = Self.resolveApp(name), let bundle = Bundle(url: url)?.bundleIdentifier else {
@@ -731,6 +758,100 @@ final class LiveInput {
     case .wait:
       return ("done", nil)
     }
+  }
+
+  private struct WindowTarget {
+    let app: NSRunningApplication
+    let window: AXUIElement
+    let id: UInt32
+    let frame: CGRect
+    let goal: CGRect
+  }
+
+  // A pair needs two unambiguous running applications, one of them
+  // frontmost. Never pick a background window based on its title or z-order.
+  private func arrange(_ layout: AgentLayout, _ names: [String], _ observation: AgentObservation,
+                       _ token: Int, _ simulate: Bool) -> (String, String?) {
+    guard let area = observation.workArea, !area.isEmpty, let frontID = observation.window,
+          let original = observation.windowFrame, observation.focused?.isSecure != true,
+          let front = NSWorkspace.shared.frontmostApplication,
+          front.processIdentifier == observation.pid, front.bundleIdentifier == observation.bundleID
+    else { return ("stale_target", nil) }
+    var apps: [NSRunningApplication] = []
+    for name in names {
+      guard !AgentPolicy.isDeniedName(name) else { return ("refused", "denied_app") }
+      let matches = NSWorkspace.shared.runningApplications.filter {
+        $0.activationPolicy == .regular && $0.localizedName?.lowercased() == name.lowercased()
+      }
+      guard matches.count == 1 else { return ("refused", "layout_windows") }
+      apps.append(matches[0])
+    }
+    if layout != .pair { apps = [front] }
+    let pids = Set(apps.map(\.processIdentifier))
+    guard pids.contains(observation.pid), pids.count == apps.count else { return ("refused", "layout_windows") }
+    let display = CGRect(origin: observation.map.origin, size: observation.map.size)
+    var targets: [WindowTarget] = []
+    for (app, goal) in zip(apps, layout.frames(area)) {
+      let pid = app.processIdentifier
+      guard let bundle = app.bundleIdentifier, !bundle.isEmpty, !host(pid),
+            !AgentPolicy.isDenied(bundle), !AgentPolicy.isTerminal(bundle),
+            !AgentExclusions.isHost(pid: pid, bundle: bundle, url: app.bundleURL)
+      else { return ("refused", "denied_app") }
+      let ax = AgentAX(budget: 0.35)
+      let owner = AXUIElementCreateApplication(pid)
+      guard let window = ax.element(owner, kAXFocusedWindowAttribute) ?? ax.element(owner, kAXMainWindowAttribute),
+            AgentAX.pid(window) == pid, let frame = ax.frame(window), !frame.isEmpty,
+            display.contains(frame), let id = LiveElements.windowID(pid: pid, frame: frame),
+            ax.string(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
+            ax.bool(window, kAXMinimizedAttribute) == false, ax.bool(window, "AXFullScreen") == false,
+            ax.bool(window, kAXModalAttribute) == false,
+            ax.settable(window, kAXSizeAttribute), ax.settable(window, kAXPositionAttribute)
+      else { return ("refused", "layout_windows") }
+      if layout == .pair {
+        guard let windows = ax.value(owner, kAXWindowsAttribute) as? [AXUIElement],
+              windows.count == 1, CFEqual(windows[0], window) else { return ("refused", "layout_windows") }
+      }
+      if pid == observation.pid && (id != frontID || !AgentLayout.matches(frame, original)) {
+        return ("stale_target", nil)
+      }
+      targets.append(WindowTarget(app: app, window: window, id: id, frame: frame, goal: goal))
+    }
+    guard !simulate else { return ("done", "would_arrange") }
+    // Recheck target identity and Stop before each write. A stop after a
+    // partial resize is uncertain, never an invitation to post a rollback.
+    func current(_ target: WindowTarget) -> CGRect? {
+      let ax = AgentAX(budget: 0.22)
+      let pid = target.app.processIdentifier
+      guard !target.app.isTerminated, let frame = ax.frame(target.window),
+            LiveElements.windowID(pid: pid, frame: frame) == target.id,
+            ax.bool(target.window, "AXFullScreen") == false, ax.bool(target.window, kAXModalAttribute) == false,
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid,
+            !IsSecureEventInputEnabled(), live(token) else { return nil }
+      return frame
+    }
+    for target in targets {
+      guard let frame = current(target), AgentLayout.matches(frame, target.frame) else {
+        return attempted ? ("unknown_effect", "layout_changed") : ("stale_target", nil)
+      }
+      if AgentLayout.matches(frame, target.goal) { continue }
+      var size = target.goal.size, point = target.goal.origin
+      guard let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &point)
+      else { return ("unknown_effect", nil) }
+      let resize = { AXUIElementSetAttributeValue(target.window, kAXSizeAttribute as CFString, dimensions) }
+      let move = { AXUIElementSetAttributeValue(target.window, kAXPositionAttribute as CFString, position) }
+      let result = dispatchAX(token, target.window, { _ in current(target) != nil }, [resize, move, resize])
+      guard result.0 == "done" else { return result }
+    }
+    let deadline = now + 0.32
+    repeat {
+      if targets.allSatisfy({ target in current(target).map { AgentLayout.matches($0, target.goal) } == true }) {
+        locked { times.effect = now }
+        return ("done", nil)
+      }
+      if !live(token) { break }
+      usleep(12_000)
+    } while now < deadline
+    return ("unknown_effect", "layout_unverified")
   }
 
   // MARK: Delivery

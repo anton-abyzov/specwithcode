@@ -35,6 +35,7 @@ struct AgentSnapshot {
   var focusElement: AXUIElement? = nil
   /// True only if the bounded walk and the wire list cover the actionable controls.
   var controlsComplete = false
+  var windowFrame: CGRect? = nil
   var focusOnOtherDisplay = false
 }
 
@@ -413,7 +414,7 @@ enum LiveElements {
     }
     let covered = coversControls(finished: index == queue.count && !ax.expired, readable: complete, actions: controls.count)
     return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: list, focusElement: focusElement,
-                          controlsComplete: covered)
+                          controlsComplete: covered, windowFrame: windowFrame)
   }
 
   // MARK: Re-reading a target before an action

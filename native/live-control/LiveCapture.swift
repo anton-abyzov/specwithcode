@@ -542,6 +542,8 @@ struct AgentObservation {
   /// How many acts this helper had posted when the look began, or -1 when one was in flight.
   /// A focus named by this look binds keys only while no act posted since (round 2, C2).
   var acts: Int = -1
+  var windowFrame: CGRect? = nil
+  var workArea: CGRect? = nil
   var focusOnOtherDisplay = false
 
   func permitsOnDisplay(_ command: AgentCommand) -> Bool {

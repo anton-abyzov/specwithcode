@@ -281,6 +281,7 @@ const MUTATING = new Set<AgentCommand["verb"]>([
   "type",
   "press",
   "open",
+  "arrange",
   "pressElement",
   "typeElement",
   "focusElement",
@@ -792,6 +793,11 @@ const TYPES_OR_PRESSES = new Set<AgentCommand["verb"]>(["type", "typeElement", "
 export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assessment {
   if (command.verb !== "wait" && isDeniedApp(ctx.app.bundleId))
     return deny("never acts in this app");
+  if (
+    command.verb === "arrange" &&
+    (isTerminalApp(ctx.app.bundleId) || ctx.focused?.isSecure || command.apps.some(isDeniedAppName))
+  )
+    return deny("cannot arrange these windows");
   if (command.verb === "open" && isDeniedAppName(command.name)) return deny("never opens this app");
   if (isMutating(command) && (secureRole(ctx.target) || (ctx.reachable ?? []).some(secureRole)))
     return deny("never acts on a secure field");
@@ -907,6 +913,12 @@ export function describeAction(command: AgentCommand, ctx: SafetyContext): strin
       return "Scroll here";
     case "move":
       return "Move the pointer here";
+    case "arrange":
+      return command.layout === "pair"
+        ? "Put " + command.apps.map(quoteName).join(" and ") + " side by side"
+        : command.layout === "fill"
+          ? "Fill the screen"
+          : "Move this window to the " + command.layout + " half";
     case "open":
       return `Open ${quoteName(preview(command.name, 60))}`;
     case "wait":

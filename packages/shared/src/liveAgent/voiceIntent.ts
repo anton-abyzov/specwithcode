@@ -175,6 +175,10 @@ export function lessonCommand(text: string): "repeat" | "back" | null {
 const instantByDefault = (text: string): boolean =>
   lessonCommand(text) !== null ||
   namedControl(text) !== null ||
+  // "Put Safari and Notes" may still become a local split. Wait for the complete phrase.
+  /^(?:please\s+)?(?:put|move|tile|snap|split|arrange|maximize|fill|switch to|bring up)\s/i.test(
+    text.trim(),
+  ) ||
   // A prior scroll is only needed at dispatch. Defer every possible repeat until the final.
   matchInstant(text, {
     pointer: { x: 0, y: 0 },

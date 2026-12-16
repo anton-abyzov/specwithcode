@@ -39,7 +39,7 @@ export * from "./limits.ts";
 // Version and limits
 
 /** Bumped on any change a peer built against the previous version would misread. */
-export const LIVE_AGENT_PROTOCOL_VERSION = 3;
+export const LIVE_AGENT_PROTOCOL_VERSION = 4;
 /** Bumped when the consent text changes; older consent no longer covers a session. */
 export const LIVE_AGENT_CONSENT_VERSION = 1;
 
@@ -183,6 +183,12 @@ export type AgentCommand =
   | { readonly verb: "press"; readonly keys: readonly string[] }
   | { readonly verb: "wait"; readonly ms: number }
   | { readonly verb: "open"; readonly name: string }
+  | {
+      readonly verb: "arrange";
+      readonly layout: "left" | "right" | "fill";
+      readonly apps: readonly [];
+    }
+  | { readonly verb: "arrange"; readonly layout: "pair"; readonly apps: readonly [string, string] }
   | { readonly verb: "pressElement"; readonly n: number }
   | { readonly verb: "typeElement"; readonly n: number; readonly text: string }
   | { readonly verb: "focusElement"; readonly n: number };
@@ -745,6 +751,14 @@ export function readAgentCommand(value: unknown): AgentCommand | null {
         );
       case "wait":
         return keys(c, ["verb", "ms"]) && int(c.ms, 0, LIVE_AGENT_MAX_WAIT_MS);
+      case "arrange":
+        return (
+          keys(c, ["verb", "layout", "apps"]) &&
+          Array.isArray(c.apps) &&
+          (c.layout === "pair"
+            ? c.apps.length === 2 && c.apps.every((name) => label(name, LIVE_AGENT_MAX_OPEN_NAME))
+            : oneOf(["left", "right", "fill"] as const, c.layout) && c.apps.length === 0)
+        );
       case "open":
         return keys(c, ["verb", "name"]) && label(c.name, LIVE_AGENT_MAX_OPEN_NAME);
       case "pressElement":

@@ -202,7 +202,7 @@ export function quoteText(text: string): string {
     .replace(/\t/g, "\\t")}"`;
 }
 
-/** One command as a canonical line. `parseCommandLine` reads it back to the same command. */
+/** One command as a canonical line. Local layouts are never accepted from the planner. */
 export function formatCommand(command: AgentCommand): string {
   switch (command.verb) {
     case "move":
@@ -223,6 +223,8 @@ export function formatCommand(command: AgentCommand): string {
       return `press ${formatKeys(command.keys)}`;
     case "wait":
       return `wait ${command.ms}`;
+    case "arrange":
+      return "arrange " + JSON.stringify([command.layout, ...command.apps]);
     case "open":
       return `open ${quoteText(command.name)}`;
     case "pressElement":

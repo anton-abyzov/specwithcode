@@ -337,6 +337,13 @@ struct AgentTests {
 
   static func maps() {
     // A 1x primary display, a Retina laptop display and a secondary display above and to the left.
+    let area = AgentLayout.quartz(CGRect(x: -1001, y: 36, width: 1001, height: 800), primaryHeight: 980)
+    let halves = AgentLayout.pair.frames(area)
+    expect(area.minY == 144 && halves[0].width == 500 && halves[1].width == 501 &&
+           halves[0].maxX == halves[1].minX && halves[0].union(halves[1]) == area,
+           "odd half on a left display uses visible points without a gap")
+    expect(AgentLayout.fill.frames(area) == [area] && !AgentLayout.matches(area, halves[0]),
+           "a minimum size cannot pass half-screen proof")
     let flat = AgentDisplayMap(displayID: 1, origin: .zero, size: CGSize(width: 1920, height: 1080), backing: 1)
     expect(flat.frameWidth == 1280 && flat.frameHeight == 720, "1x display fits 1280")
     expect(near(flat.quartz(CGPoint(x: 640, y: 360)), CGPoint(x: 960, y: 540)), "1x centre")
@@ -2323,6 +2330,20 @@ enum LiveDriver {
       step("ink", started: t, ["reply": inked ?? NSNull()])
       if inked?["drawn"] as? Bool != true { fail("ink: \(inked?["error"] ?? "not drawn")") }
     }
+    t = clock.systemUptime
+    // The only window this live check may resize is its own disposable fixture.
+    let fresh = send(["op": "observe", "elements": true])
+    guard (fresh?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture),
+          let windowObs = fresh?["obs"] as? String,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture else {
+      fail("lost the fixture before window layout")
+      close()
+    }
+    t = clock.systemUptime
+    let tiled = send(["op": "act", "obs": windowObs, "dryRun": false,
+                      "command": ["verb": "arrange", "layout": "left", "apps": [] as [String]]])
+    step("left half with frame readback", started: t, ["reply": tiled ?? NSNull()])
+    if tiled?["outcome"] as? String != "done" { fail("layout: \(tiled?["reason"] ?? tiled?["error"] ?? "no reply")") }
     t = clock.systemUptime
     let cancelled = send(["op": "cancel", "generation": 1])
     step("cancel", started: t, ["reply": cancelled ?? NSNull()])

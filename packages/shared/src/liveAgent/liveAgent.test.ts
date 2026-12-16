@@ -242,6 +242,9 @@ describe("instant commands", () => {
       lines: ["press #1"],
     });
     expect(matchNamedControl("Tap the Save link", [save, link])).toEqual({ lines: ["press #2"] });
+    expect(matchNamedControl("Find the Save button", [save, link])).toEqual({
+      lines: ["point #1"],
+    });
     expect(matchNamedControl("Click Save", [save, link])).toBe("ambiguous");
     expect(matchNamedControl("Click Save tab", [save])).toBeNull();
     const item = { n: 3, name: "Save", role: "AXMenuItem" };
@@ -268,6 +271,12 @@ describe("instant commands", () => {
       ["type Hello there", ['type "Hello there"']],
       ['type "a   b"', ['type "a   b"']],
       ['type "buy milk, then call Anna"', ['type "buy milk, then call Anna"']],
+      ["Switch to Chrome", ['open "Google Chrome"']],
+      ["Bring up Notes", ['open "Notes"']],
+      ["Put this on the left", ['arrange ["left"]']],
+      ["Snap right", ['arrange ["right"]']],
+      ["Maximize this window", ['arrange ["fill"]']],
+      ["Split Chrome and Notes 50/50", ['arrange ["pair","Google Chrome","Notes"]']],
       ["open Google Chrome", ['open "Google Chrome"']],
     ] as const)
       expect(matchInstant(text, ctx)?.lines, text).toEqual(lines);
@@ -292,8 +301,19 @@ describe("instant commands", () => {
       "type password123 into the search box",
       'type "yes" and "no"',
       "open Safari or Mail",
+      "Put Safari and Safari side by side",
+      "Split Chrome and Google Chrome fifty fifty",
+      "Put Safari and Mail and Notes side by side",
+      "Put it on the right?",
+      "Snap left then send",
     ])
       expect(matchInstant(text, ctx), text).toBeNull();
+  });
+
+  it("does not admit layout as an instruction from the model", () => {
+    const match = matchInstant("put Safari and Notes side by side", ctx)!;
+    expect(isNonActingMatch(match, frame)).toBe(false);
+    expect(parseCommandLine(match.lines[0]!, frame).kind).not.toBe("command");
   });
 
   it("posts nothing in Guide: no instant phrase is non-acting", () => {
@@ -345,6 +365,14 @@ describe("safety rules", () => {
   const assess = (c: AgentCommand, over: Partial<SafetyContext> = {}): Assessment =>
     assessCommand(c, { ...base, ...over });
   const verdict = (c: AgentCommand, over: Partial<SafetyContext> = {}) => assess(c, over).verdict;
+  it("checks both apps before arranging a pair", () => {
+    for (const apps of [
+      ["Safari", "Terminal"],
+      ["Persi", "Notes"],
+      ["Safari", "Keychain Access"],
+    ] as const)
+      expect(verdict({ verb: "arrange", layout: "pair", apps })).toBe("deny");
+  });
   const type = (text: string): AgentCommand => ({ verb: "type", text });
   const press = (...keys: string[]): AgentCommand => ({ verb: "press", keys });
   const click: AgentCommand = { verb: "click", x: 1, y: 1, button: "left", count: 1 };

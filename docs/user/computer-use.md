@@ -179,6 +179,17 @@ practice. Appearance changes in practice last until the walkthrough closes.
 6. Check the recipients, then choose **Agree and start**. Switch to the app
    where you want help. Move the pointer to pause or press Esc twice to stop.
 
+### Try a window command
+
+With a session running, switch to an app other than Persi. In Act, try one request at a time.
+
+- **“Bring up Notes”** opens Notes or brings it forward.
+- **“Put this window on the left”** uses half the available display. **“Maximize this window”** fills the space above the Dock.
+- **“Put Safari and Notes side by side”** places Safari on the left and Notes on the right. Open one resizable window in each app on the same display and bring one to the front first.
+- **“Find the Search button”** points to a uniquely named visible control. It does not press the button. A descriptive search may use your vision model.
+
+Hands matches these direct requests on this Mac. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Hands cannot drive its own app.
+
 ### Advanced options
 
 Open **Settings → Models → Tracks** on this Mac to change an existing setup.

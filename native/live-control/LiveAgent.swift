@@ -18,7 +18,7 @@ enum AgentNames {
 // MARK: - Contract mirror
 
 enum AgentWire {
-  static let version = 3
+  static let version = 4
   static let maxRecordBytes = 4 * 1024 * 1024
   static let maxFrameEdge = 1280
   static let maxFrameBase64 = maxRecordBytes - 64 * 1024
@@ -381,6 +381,7 @@ enum AgentCommand: Equatable {
   case press([String])
   case wait(Int)
   case open(String)
+  case arrange(AgentLayout, [String])
   case pressElement(Int)
   case typeElement(Int, String)
   case focusElement(Int)
@@ -394,6 +395,7 @@ enum AgentCommand: Equatable {
     case .press: return "press"
     case .wait: return "wait"
     case .open: return "open"
+    case .arrange: return "arrange"
     case .pressElement: return "pressElement"
     case .typeElement: return "typeElement"
     case .focusElement: return "focusElement"
@@ -424,6 +426,7 @@ enum AgentCommand: Equatable {
     case .press(let keys): return ["verb": verb, "keys": keys]
     case .wait(let ms): return ["verb": verb, "ms": ms]
     case .open(let name): return ["verb": verb, "name": name]
+    case .arrange(let layout, let apps): return ["verb": verb, "layout": layout.rawValue, "apps": apps]
     case .pressElement(let n), .focusElement(let n): return ["verb": verb, "n": n]
     case .typeElement(let n, let text): return ["verb": verb, "n": n, "text": text]
     }
@@ -462,6 +465,12 @@ enum AgentCommand: Equatable {
     case "wait":
       guard J.keys(c, ["verb", "ms"]), let ms = J.int(c["ms"], 0, AgentWire.maxWaitMs) else { return nil }
       return .wait(ms)
+    case "arrange":
+      guard J.keys(c, ["verb", "layout", "apps"]), let raw = c["layout"] as? String,
+            let layout = AgentLayout(rawValue: raw), let apps = c["apps"] as? [String],
+            apps.count == (layout == .pair ? 2 : 0),
+            apps.allSatisfy({ J.label($0, AgentWire.maxOpenName) != nil }) else { return nil }
+      return .arrange(layout, apps)
     case "open":
       guard J.keys(c, ["verb", "name"]), let name = J.label(c["name"], AgentWire.maxOpenName) else { return nil }
       return .open(name)
@@ -1429,7 +1438,7 @@ enum AgentRules {
     if outcome == "refused" || outcome == "stale_target" { return .keep }
     switch command {
     case .typeElement(let n, _), .focusElement(let n): return outcome == "done" ? .element(n) : .unknown
-    case .click, .pressElement, .open: return .unknown
+    case .click, .pressElement, .open, .arrange: return .unknown
     case .press(let keys):
       guard outcome == "done" else { return .unknown }
       // A caret move or Select All still targets the same editor. For Find,
@@ -1579,6 +1588,9 @@ enum AgentRules {
       step = "\(clickVerb(button, count)) at \(x), \(y)" + (named.map { " on \($0)" } ?? "")
     case .scroll(let x, let y, let dx, let dy): step = "Scroll \(dx), \(dy) at \(x), \(y)"
     case .move(let x, let y): step = "Move the pointer to \(x), \(y)"
+    case .arrange(let layout, let apps):
+      if layout == .pair { return "Place " + apps.joined(separator: " and ") + " side by side" }
+      return layout == .fill ? "Fill the screen" : "Move the window to the " + layout.rawValue + " half"
     case .open(let name): return "Open \(AgentText.line(name, max: 60))"
     case .wait(let ms): return "Wait \(ms) ms"
     }
@@ -2591,11 +2603,14 @@ final class AgentController {
           self.fail(id, "observe", "too_large")
           return
         }
+        let workArea = NSScreen.screens.first { AgentDisplays.id($0) == map.displayID }
+          .map { AgentLayout.quartz($0.visibleFrame, primaryHeight: AgentDisplays.primaryHeight) }
         let observation = AgentObservation(id: obs, map: map, t: frame.t, pid: pid, bundleID: bundle,
                                            window: snapshot.window?.id, elements: snapshot.elements,
                                            focused: snapshot.focused, created: frame.t / 1000,
                                            focusElement: snapshot.focusElement, appName: name, inputs: inputs,
-                                           acts: acts, focusOnOtherDisplay: snapshot.focusOnOtherDisplay)
+                                           acts: acts, windowFrame: snapshot.windowFrame, workArea: workArea,
+                                           focusOnOtherDisplay: snapshot.focusOnOtherDisplay)
         self.remember(observation)
         if AgentRules.renewFocus(elements: elements, observedActs: acts, posted: self.actsPosted) {
           self.expectedFocus = (obs, AgentExpectedFocus.observed(in: observation))

@@ -652,6 +652,62 @@ describe("the turn loop", () => {
     expect(r.server.turn).not.toHaveBeenCalled();
   });
 
+  it("waits for the final pair and uses verified frame readback instead of pixels", async () => {
+    const r = loopRig("act");
+    for (const [revision, text] of [
+      "Put Safari and Notes",
+      "Put Safari and Notes side by side",
+    ].entries()) {
+      r.loop.handle({ event: "partial", utterance: 1, revision: revision + 1, text });
+      r.advance(400);
+      await flush();
+      expect(r.sent).toHaveLength(0);
+    }
+    r.loop.handle({
+      event: "final",
+      utterance: 1,
+      revision: 3,
+      text: "Put Safari and Notes side by side",
+    });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.filter((s) => s.op === "act")).toMatchObject([
+      { command: { verb: "arrange", layout: "pair", apps: ["Safari", "Notes"] }, dryRun: false },
+    ]);
+    expect(r.rows[0]?.outcome).toBe("done");
+    expect(r.count("waitChange")).toBe(0);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+  it("keeps layout out of Guide and only describes it in Dry run", async () => {
+    for (const mode of ["guide", "dry-run"] as const) {
+      const r = loopRig(mode);
+      r.typed("Put this window on the right");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]?.outcome).toBe(mode === "guide" ? "refused" : "simulated");
+      expect(r.sent.some((s) => s.op === "act" && !s.dryRun)).toBe(false);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+  it("never repeats an unverified partial split", async () => {
+    const r = loopRig("act", {
+      answers: { act: () => ({ outcome: "unknown_effect", t: 30, reason: "layout_unverified" }) },
+    });
+    r.typed("Split Safari and Notes 50/50");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(1);
+    expect(r.rows[0]?.outcome).toBe("unverified");
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+  it("points to a unique control without pressing it or calling a model", async () => {
+    for (const mode of ["act", "guide"] as const) {
+      const r = loopRig(mode);
+      r.typed("Find the Search button");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("ink")).toBe(1);
+      expect(r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+
   it("waits for final speech, then activates a unique named control locally exactly once", async () => {
     const r = loopRig("act");
     const phrase = { utterance: 1, revision: 1, text: "Click the Search button." };

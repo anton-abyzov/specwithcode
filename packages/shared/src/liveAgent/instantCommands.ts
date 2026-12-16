@@ -4,9 +4,11 @@
  * ordinary command lines, which still go through the line parser, the safety gate and the mode.
  * Anything with a connector word, a comma or more words than the grammar has goes to the planner.
  */
+import type { AgentCommand } from "./protocol.ts";
 import {
   allowedInMode,
   formatKeys,
+  formatCommand,
   normalizeKey,
   parseChord,
   parseCommandLine,
@@ -34,6 +36,12 @@ export interface InstantContext {
 
 export interface InstantMatch {
   readonly lines: readonly string[];
+  /** Kept typed so that model output can never invoke a layout by writing a command line. */
+  readonly layout?: Extract<AgentCommand, { verb: "arrange" }>;
+}
+
+function arrange(layout: NonNullable<InstantMatch["layout"]>): InstantMatch {
+  return { lines: [formatCommand(layout)], layout };
 }
 
 const CONNECTORS = new Set([
@@ -129,7 +137,7 @@ function chordFromSpeech(slot: string): string | null {
   return keys && keys.length > 0 ? formatKeys(keys) : null;
 }
 
-function openLine(slot: string): InstantMatch | null {
+function appName(slot: string): string | null {
   const name = slot
     .replace(/^up\s+/i, "")
     .replace(/^(?:the|my)\s+/i, "")
@@ -146,7 +154,7 @@ function openLine(slot: string): InstantMatch | null {
     OPEN_REFUSED.has(list.join(" "))
   )
     return null;
-  return { lines: [`open ${quoteText(name)}`] };
+  return name.toLowerCase() === "chrome" ? "Google Chrome" : name;
 }
 
 /** No model sees a possible direct command before the final transcript. Never use a
@@ -160,11 +168,18 @@ export function namedControl(text: string): string | null {
     .replace(/[.!]+$/u, "")
     .trim();
   if (spoken.includes("!")) return null;
-  const match = /^(?:please )?(?:click|press|tap) (?:on )?(?:the )?(.+?)(?: please)?\.?$/i.exec(
-    spoken.replace(/\s+/g, " "),
-  );
+  const match =
+    /^(?:please )?(?:click|press|tap|find) (?:on )?(?:the )?(.+?)(?: please)?\.?$/i.exec(
+      spoken.replace(/\s+/g, " "),
+    );
   if (!match) return null;
   const name = match[1]!.trim().toLowerCase();
+  // Descriptive searches like "find the email from Anna" are planner requests.
+  if (
+    /^(?:please\s+)?find\s/i.test(spoken) &&
+    !/ (button|tab|link|menu item|item|menu)$/.test(name)
+  )
+    return null;
   if (
     !name ||
     /^(?:here|there|it|that|this)$/.test(name) ||
@@ -212,7 +227,8 @@ export function matchNamedControl(
     }
   });
   if (targets.length > 1) return "ambiguous";
-  return targets.length === 1 ? { lines: ["press #" + targets[0]!.n] } : null;
+  const action = /^(?:please )?find /i.test(text.trim().replace(/\s+/g, " ")) ? "point" : "press";
+  return targets.length === 1 ? { lines: [action + " #" + targets[0]!.n] } : null;
 }
 
 function withoutCourtesy(text: string): string {
@@ -282,6 +298,27 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
   if (!s || /[,;"]/.test(s)) return null;
   const lower = s.toLowerCase();
 
+  // Only the explicitly named pair may contain a conjunction. Never infer
+  // a second app from the desktop, a tab, or a planner's suggestion.
+  const pair =
+    /^(?:put|tile|split|arrange) (.+?) and (.+?) (?:side by side|50[\/ -]50|fifty fifty)$/i.exec(s);
+  if (pair && !text.includes("?")) {
+    const left = appName(pair[1]!),
+      right = appName(pair[2]!);
+    if (!left || !right || left.toLowerCase() === right.toLowerCase()) return null;
+    return arrange({ verb: "arrange", layout: "pair", apps: [left, right] });
+  }
+  const half =
+    /^(?:(?:put|move|snap|tile) (?:this(?: window)?|the window|it) (?:on|to) (?:the )?|(?:tile|snap) )(left|right)(?: half)?$/.exec(
+      lower,
+    );
+  if (half && !text.includes("?"))
+    return arrange({ verb: "arrange", layout: half[1] === "left" ? "left" : "right", apps: [] });
+  if (
+    !text.includes("?") &&
+    /^(?:maximize (?:this|this window|the window)|fill the screen)$/.test(lower)
+  )
+    return arrange({ verb: "arrange", layout: "fill", apps: [] });
   const scroll =
     /^scroll (up|down)(?: (?:by )?(\d+)(?: (?:times|notches|steps|lines|clicks))?| (a little bit|a little|a bit|a lot|more))?$/.exec(
       lower,
@@ -324,8 +361,9 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     return { lines: [`click ${p.x} ${p.y}`] };
   }
 
-  const open = /^open (.+)$/i.exec(s);
-  if (open) return openLine(open[1]!);
+  const open = /^(?:open|switch to|bring up) (.+)$/i.exec(s);
+  const name = open && !text.includes("?") ? appName(open[1]!) : null;
+  if (name) return { lines: [`open ${quoteText(name)}`] };
 
   return null;
 }
@@ -335,6 +373,7 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
  * grammar is: in Guide, instant commands post nothing.
  */
 export function isNonActingMatch(match: InstantMatch, frame: FrameSize): boolean {
+  if (match.layout) return false;
   return match.lines.every((line) => {
     const result = parseCommandLine(line, frame);
     const admission = allowedInMode(result, "guide");

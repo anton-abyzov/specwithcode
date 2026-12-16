@@ -554,6 +554,7 @@ const NOT_POSTED_OUTCOMES: ReadonlySet<ActOutcome> = new Set(["refused", "stale_
  * still needs a new frame and 1.5 s of quiet before any act.
  */
 const FINAL_REFUSALS: ReadonlySet<string> = new Set([
+  "layout_windows",
   "unjudged_control",
   "unknown_target",
   "credential_field",
@@ -567,6 +568,8 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
 /** What the person hears when the helper's refusal ends the request. */
 function finalRefusalText(reason: string): string {
   switch (reason) {
+    case "layout_windows":
+      return "Use one resizable window per app on this display. Bring one of them to the front and try again.";
     case "credential_field":
     case "credential_paste":
       return "That is a password or card field, so I stopped. Type it yourself.";
@@ -1030,7 +1033,10 @@ export class LiveAgentLoop {
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
-      if (this.#mode !== "guide" && !first.focusOnOtherDisplay) {
+      if (
+        (this.#mode !== "guide" || /^(?:please\s+)?find\s/i.test(task.text.trim())) &&
+        !first.focusOnOtherDisplay
+      ) {
         const named = matchNamedControl(task.text, first.elements);
         // An omitted match may need a visual search. Never infer uniqueness
         // from a partial scan that has already found a named candidate.
@@ -1219,10 +1225,14 @@ export class LiveAgentLoop {
 
   async #instant(task: Task, match: InstantMatch, obs: ObserveFrame, gen: number): Promise<void> {
     this.#clocks(task, "instant");
-    const results = match.lines.map((line) => ({
-      ...parseCommandLine(line, obs.frame, { elements: obs.elements.map(({ n }) => n) }),
-      line,
-    })) as ParsedLine[];
+    const results = match.lines.map((line): ParsedLine =>
+      match.layout
+        ? { kind: "command", command: match.layout, canonical: line, written: line, line }
+        : {
+            ...parseCommandLine(line, obs.frame, { elements: obs.elements.map(({ n }) => n) }),
+            line,
+          },
+    );
     if (this.#mode === "guide" && results.some((r) => !allowedInMode(r, "guide").admit)) {
       await this.#say(`Guide mode shows the way and never acts. Switch to Act to do it.`).catch(
         () => undefined,
@@ -1494,6 +1504,15 @@ export class LiveAgentLoop {
     turn.lastT = dispatch;
     turn.lostFrames = false;
     turn.atTarget = false;
+    if (command.verb === "arrange") {
+      // For a layout, native done means every AX frame was read back. An
+      // unrelated pixel change cannot prove this, and a no-op may change none.
+      task.steps[index] = "proven";
+      const verifiedAt = Math.min(this.#deps.now(), postedAt + (dispatch - helperPost));
+      own.markAt("changed", verifiedAt);
+      task.clocks?.markAt("changed", verifiedAt);
+      return;
+    }
     if (command.verb === "focusElement") {
       if (!focused) {
         task.inputClosed = true;
@@ -2034,6 +2053,7 @@ export class LiveAgentLoop {
         turn.focusHint = element ? { role: element.role, name: element.name } : null;
         turn.focus = null;
         return;
+      case "arrange":
       case "open":
         turn.focusHint = null;
         turn.focus = null;
@@ -2497,6 +2517,15 @@ export class LiveAgentLoop {
             case "press":
               turn.preview.push("press " + command.keys.join(" + "));
               break;
+            case "arrange":
+              turn.preview.push(
+                command.layout === "pair"
+                  ? "put " + command.apps.join(" and ") + " side by side"
+                  : command.layout === "fill"
+                    ? "fill the screen"
+                    : "move this window to the " + command.layout + " half",
+              );
+              break;
             case "open":
               turn.preview.push("open " + command.name);
               break;
@@ -2509,7 +2538,8 @@ export class LiveAgentLoop {
           command.verb === "click" ||
           command.verb === "pressElement" ||
           command.verb === "focusElement" ||
-          command.verb === "open"
+          command.verb === "open" ||
+          command.verb === "arrange"
         ) {
           task.typedSinceFocus = false;
           task.typedSoFar = "";
@@ -2540,6 +2570,14 @@ export class LiveAgentLoop {
         task.steps.push("unknown");
         task.inputClosed = true;
         this.#history(task, line, "unknown_effect", reply.reason);
+        if (command.verb === "arrange") {
+          await this.#say(
+            "I couldn't verify the window sizes. Check the layout before trying again.",
+            gen,
+          ).catch(() => null);
+          if (!this.#stale(gen)) this.#finish(task, "unverified");
+          return;
+        }
         if (reply.reason === "cancelled") {
           // Cut short by a takeover or a stop: the person is in charge now, so no new plan.
           await this.#say(

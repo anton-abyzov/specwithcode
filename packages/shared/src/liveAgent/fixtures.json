@@ -1,6 +1,6 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline.",
-  "protocolVersion": 3,
+  "protocolVersion": 4,
   "credentialLabels": {
     "confirm": [
       "One‑time code",
@@ -171,8 +171,33 @@
   },
   "helperRequests": [
     {
+      "name": "layout left 0",
+      "line": "{\"id\":51,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"arrange\",\"layout\":\"left\",\"apps\":[]},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "layout pair 1",
+      "line": "{\"id\":52,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"arrange\",\"layout\":\"pair\",\"apps\":[\"Safari\",\"Notes\"]},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "layout pair 2",
+      "line": "{\"id\":53,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"arrange\",\"layout\":\"pair\",\"apps\":[\"Safari\"]},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "layout right 3",
+      "line": "{\"id\":54,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"arrange\",\"layout\":\"right\",\"apps\":[\"Notes\"]},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "layout drag 4",
+      "line": "{\"id\":55,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"arrange\",\"layout\":\"drag\",\"apps\":[]},\"dryRun\":false}",
+      "valid": false
+    },
+    {
       "name": "hello",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":3,\"mode\":\"guide\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":4,\"mode\":\"guide\"}",
       "valid": true
     },
     {
@@ -464,7 +489,7 @@
   "helperMessages": [
     {
       "name": "hello reply",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":3,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":4,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -804,7 +829,7 @@
     },
     {
       "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":3,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":4,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {
