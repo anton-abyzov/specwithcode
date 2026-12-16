@@ -70,6 +70,9 @@ describe("ConnectAdminFilters", () => {
     render({ view: { founder: "yes" }, total: null, loading: false });
     expect(textOf(status())).toBe("");
     expect(status()).toBe(node);
+    // ...and a retry after it does not bring the old count back.
+    render({ view: { founder: "yes" }, total: null, loading: true });
+    expect(textOf(status())).toBe("");
   });
 
   it("shows Clear filters only while a filter is on and names no list roles", () => {

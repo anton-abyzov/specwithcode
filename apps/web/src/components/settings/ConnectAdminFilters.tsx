@@ -271,6 +271,8 @@ function FilterPopover({
   const tx = useTx();
   const body = useRef<HTMLDivElement | null>(null);
   const [lastField, setLastField] = useState<AdminFilterField | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const byTrigger = useRef(false);
   // Each open starts on the first field.
   if (editing === null && lastField !== null) setLastField(null);
   // The first control of what the popover now shows: an input, the chosen
@@ -284,9 +286,20 @@ function FilterPopover({
   return (
     <Popover
       open={editing !== null}
-      onOpenChange={(open) => onEditingChange(open ? (editing ?? "menu") : null)}
+      onOpenChange={(open, details) => {
+        byTrigger.current = !open && details.reason === "trigger-press";
+        if (!open && details.reason === "escape-key") {
+          // Base UI skips its own return when the popover reopened inside its close
+          // animation (a click from one chip straight to another), so focus here.
+          const target = returnFocus();
+          const element = target === true ? trigger.current : target;
+          if (element instanceof HTMLElement) element.focus();
+        }
+        onEditingChange(open ? (editing ?? "menu") : null);
+      }}
     >
       <PopoverTrigger
+        ref={trigger}
         render={<Button size="xs" variant="outline" type="button" data-focus="add" />}
       >
         <PlusIcon aria-hidden />
@@ -298,7 +311,8 @@ function FilterPopover({
         width="md"
         anchor={anchor ?? undefined}
         initialFocus={() => firstControl() ?? true}
-        finalFocus={returnFocus}
+        // Closing with "Add filter" keeps focus on it, even from a chip's editor.
+        finalFocus={() => (byTrigger.current ? true : returnFocus())}
       >
         <div ref={body}>
           {editing === "menu" ? (
@@ -391,6 +405,7 @@ export function ConnectAdminFilters({
   // disappears and the sort beside it never moves.
   const [lastTotal, setLastTotal] = useState(total);
   if (total !== null && total !== lastTotal) setLastTotal(total);
+  else if (total === null && !loading && lastTotal !== null) setLastTotal(null);
   // A failed read shows no count rather than the last view's.
   const shownTotal = total ?? (loading ? lastTotal : null);
 
