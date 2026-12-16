@@ -380,6 +380,7 @@ interface ConnectAdminViewProps {
 function ConnectAdminView(props: ConnectAdminViewProps) {
   const tx = useTx();
   const { overview, list, more, actions } = props;
+  const clearFilters = useRef<(() => void) | null>(null);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     props.onSearch();
@@ -426,6 +427,14 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
             placeholder={tx("Email, name or account id")}
             value={props.draft}
             onChange={(event) => props.onDraftChange(event.target.value)}
+            onKeyDown={(event) => {
+              // Escape clears what is typed, then leaves the field; it never closes Settings.
+              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (props.draft.length > 0) props.onDraftChange("");
+              else event.currentTarget.blur();
+            }}
           />
           <Button size="sm" type="submit" disabled={props.draft.trim().length === 0}>
             {tx("Search")}
@@ -440,8 +449,10 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
         <ConnectAdminFilters
           view={props.view}
           total={list.status === "ready" ? list.value.total : null}
+          loading={list.status === "loading"}
           locale={props.locale}
           onViewChange={props.onViewChange}
+          clearRef={clearFilters}
         />
 
         {list.status === "loading" ? (
@@ -461,13 +472,20 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
               <Notice>{tx("More accounts match than are shown. Narrow the search.")}</Notice>
             ) : null}
             {list.value.accounts.length === 0 ? (
-              <Notice>
-                {props.search !== null
-                  ? tx("No account matches that search.")
-                  : viewFilters(props.view)
-                    ? tx("No account matches these filters.")
-                    : tx("No one has signed in to Persi Connect yet.")}
-              </Notice>
+              <div className={`${ROW} flex flex-wrap items-center gap-3`}>
+                <p className={MUTED}>
+                  {props.search !== null
+                    ? tx("No account matches that search.")
+                    : viewFilters(props.view)
+                      ? tx("No account matches these filters.")
+                      : tx("No one has signed in to Persi Connect yet.")}
+                </p>
+                {viewFilters(props.view) ? (
+                  <Button size="sm" variant="outline" onClick={() => clearFilters.current?.()}>
+                    {tx("Clear filters")}
+                  </Button>
+                ) : null}
+              </div>
             ) : (
               list.value.accounts.map((account) => (
                 <AccountRow

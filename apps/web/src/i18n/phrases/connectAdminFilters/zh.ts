@@ -29,4 +29,8 @@ export const connectAdminFiltersZh: PhraseCatalog = {
   Descending: "降序",
   Ascending: "升序",
   "No account matches these filters.": "没有账户符合这些筛选条件。",
+  "2+ machines": "2 台以上电脑",
+  "Active last 7 days": "过去 7 天活跃",
+  "Has a phone": "有手机",
+  "Joined last 7 days": "过去 7 天新加入",
 };
