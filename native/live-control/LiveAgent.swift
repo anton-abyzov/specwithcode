@@ -2227,7 +2227,13 @@ final class AgentController {
       }
       pending[id] = Pending(op: "fly") { [weak self] in self?.companion.abortFlight() }
       let target = observation.map.appKit(CGPoint(x: x, y: y), primaryHeight: AgentDisplays.primaryHeight)
-      companion.fly(to: target, label: label) { [weak self] landed in
+      // The control under the point, so the pointer parks beside it rather than on it.
+      let under = AgentRules.elementAt(observation.elements.map(\.pixels), x: x, y: y)
+        .map { observation.elements[$0].pixels }
+        .flatMap { $0.width <= CGFloat(observation.map.frameWidth) * 0.4
+          && $0.height <= CGFloat(observation.map.frameHeight) * 0.4 ? $0 : nil }
+      let around = under.map { observation.map.appKit($0, primaryHeight: AgentDisplays.primaryHeight) }
+      companion.fly(to: target, around: around, label: label) { [weak self] landed in
         self?.reply(id, "fly", ["landed": landed])
       }
     case .ink(let obs, let shape, let target):
@@ -3104,11 +3110,12 @@ final class AgentController {
   private func escapeOnce() {
     ink.clear()
     companion.escape()
+    companion.showEscapeHint()
   }
 
   /// Without a tap, Esc works while a panel of this helper has the keyboard.
   private func localEscape() {
-    if now - escapeAt <= 1 { stop("escape") } else {
+    if now - escapeAt <= TakeoverMachine.doubleEscape { stop("escape") } else {
       escapeAt = now
       escapeOnce()
     }

@@ -22,9 +22,12 @@ const stubs = new Set(
   ].map((path) => NodePath.resolve(appSource, path)),
 );
 // Only the window's own files read the stand-ins; anything else they pull in stays real.
-const containers = new Set(
-  ["HandsWelcome.tsx", "DecisionModelSettings.tsx"].map((file) => NodePath.resolve(settings, file)),
-);
+const containers = new Set([
+  ...["HandsWelcome.tsx", "DecisionModelSettings.tsx"].map((file) =>
+    NodePath.resolve(settings, file),
+  ),
+  NodePath.resolve(appSource, "components/sidebar/SidebarHands.tsx"),
+]);
 export default defineConfig({
   root: fixture,
   plugins: [

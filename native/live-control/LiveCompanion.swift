@@ -1,14 +1,44 @@
 import AppKit
 import AVFoundation
 
-/// The companion's flight to a target: an arc, then it lands. Pure.
+/// The companion's flight to a target: an arc on a spring, then it parks. Pure.
 enum CompanionFlight {
+  /// The time the flight reply waits, unchanged by the look: the flight plays alongside the act.
   static func duration(distance: CGFloat) -> TimeInterval { min(max(Double(distance) / 900, 0.55), 1.2) }
 
-  /// A point on a quadratic arc lifted above the straight line, with ease in and out.
-  static func position(from: CGPoint, to: CGPoint, progress: CGFloat) -> CGPoint {
-    let t = min(max(progress, 0), 1)
-    let e = t * t * (3 - 2 * t)
+  /// A damped spring with mass 1, as a closed form, so a flight is a pure function of time.
+  struct Spring: Equatable {
+    let stiffness: Double
+    let damping: Double
+
+    /// From 0 toward 1 after `t` seconds, overshooting once when underdamped.
+    func value(_ t: Double) -> Double {
+      guard t > 0 else { return 0 }
+      let omega = stiffness.squareRoot()
+      let zeta = damping / (2 * omega)
+      guard zeta < 1 else { return 1 - exp(-omega * t) * (1 + omega * t) }
+      let wd = omega * (1 - zeta * zeta).squareRoot()
+      return 1 - exp(-zeta * omega * t) * (cos(wd * t) + zeta * omega / wd * sin(wd * t))
+    }
+  }
+
+  /// From the design handoff: parking at a target, the flight home and the change of size.
+  static let park = Spring(stiffness: 130, damping: 15)
+  static let home = Spring(stiffness: 150, damping: 17)
+  static let grow = Spring(stiffness: 200, damping: 20)
+  /// Spring seconds one whole flight covers, whatever its duration; it has settled by then.
+  static let span = 0.7
+
+  /// Progress through a flight on a spring. Exactly 0 at the start and 1 at the end.
+  static func ease(_ progress: CGFloat, _ spring: Spring = park) -> CGFloat {
+    if progress <= 0 { return 0 }
+    if progress >= 1 { return 1 }
+    return CGFloat(spring.value(Double(progress) * span))
+  }
+
+  /// A point on a quadratic arc lifted above the straight line, moved by the parking spring.
+  static func position(from: CGPoint, to: CGPoint, progress: CGFloat, spring: Spring = park) -> CGPoint {
+    let e = ease(progress, spring)
     let dx = to.x - from.x
     let dy = to.y - from.y
     let distance = hypot(dx, dy)
@@ -23,10 +53,43 @@ enum CompanionFlight {
     return CGPoint(x: a * from.x + b * control.x + c * to.x, y: a * from.y + b * control.y + c * to.y)
   }
 
-  /// The mark sits below and to the right of its tip, so it never covers the point it names.
-  static func markFrame(tip: CGPoint, size: CGSize) -> CGRect {
-    CGRect(x: tip.x + 2, y: tip.y - size.height - 2, width: size.width, height: size.height)
+  /// The pointer's scale beside a target; the chevron in the pill is smaller.
+  static let parkedScale: CGFloat = 1.1
+  /// Space kept between the pointer and its target, outside the highlight ring and its glow.
+  static let gap: CGFloat = 10
+
+  /// The pointer's visible footprint around its centre at `scale`: chevron, orbit and planet.
+  static func footprint(scale: CGFloat) -> CGSize {
+    CGSize(width: ceil(88 * PersiArt.unit * scale), height: ceil(54 * PersiArt.unit * scale))
   }
+
+  /// Where the pointer parks: upright on the target's left, pointing at it. When the left has no
+  /// room it parks on the right, mirrored. It never covers the target. AppKit coordinates.
+  static func park(target: CGRect, scale: CGFloat = parkedScale, in bounds: CGRect) -> (centre: CGPoint, mirrored: Bool) {
+    let size = footprint(scale: scale)
+    let y = min(max(target.midY, bounds.minY + size.height / 2), bounds.maxY - size.height / 2)
+    let left = target.minX - gap - size.width / 2
+    if left - size.width / 2 >= bounds.minX { return (CGPoint(x: left, y: y), false) }
+    let right = target.maxX + gap + size.width / 2
+    if right + size.width / 2 <= bounds.maxX { return (CGPoint(x: right, y: y), true) }
+    // A target wider than the display: sit inside its left edge rather than off screen.
+    return (CGPoint(x: bounds.minX + size.width / 2, y: y), false)
+  }
+
+  /// The parked footprint as a rectangle, for captions and the pill to avoid.
+  static func footprintFrame(centre: CGPoint, scale: CGFloat = parkedScale) -> CGRect {
+    let size = footprint(scale: scale)
+    return CGRect(x: centre.x - size.width / 2, y: centre.y - size.height / 2, width: size.width, height: size.height)
+  }
+
+  /// Weight from velocity: stretch along the flight, up to 30 percent, and a lift up to 26 pt.
+  static func stretch(speed: CGFloat) -> CGFloat { min(0.3, max(0, speed) / 3200) }
+  static func lift(speed: CGFloat) -> CGFloat { min(26, max(0, speed) / 60) }
+}
+
+/// One window for a second Esc, used by the stop logic and the hint that teaches it.
+enum CompanionEscape {
+  static var window: TimeInterval { TakeoverMachine.doubleEscape }
 }
 
 /// The confirmation countdown on the monotonic clock. A late timer never extends it. Pure.
@@ -40,10 +103,10 @@ enum CompanionConfirm {
     now < deadline ? "approve" : "timeout"
   }
 
-  /// A safe floor for 12 pt text in the pill's 428 pt column, so the estimate never runs short.
-  static let charactersPerLine = 56
+  /// A safe floor for 13 pt text in the pill's 428 pt column, so the estimate never runs short.
+  static let charactersPerLine = 50
   static let maxDetailLines = 10
-  static let lineHeight: CGFloat = 16
+  static let lineHeight: CGFloat = 17
 
   /// Lines the step needs, from 2 up to the most a pill shows.
   static func detailLines(_ detail: String) -> Int {
@@ -78,75 +141,343 @@ struct VoiceTurns {
 enum CompanionState: String, CaseIterable {
   case idle, listening, thinking, working, waiting, paused, error, done
 
-  var colour: NSColor {
-    switch self {
-    case .idle: return .systemGray
-    case .listening: return .systemRed
-    case .thinking: return .systemIndigo
-    case .working: return NSColor(srgbRed: 0.36, green: 0.21, blue: 0.88, alpha: 1)
-    case .waiting: return .systemOrange
-    case .paused: return .systemGray
-    case .error: return .systemRed
-    case .done: return .systemGreen
-    }
-  }
-
   var title: String {
     switch self {
     case .idle: return "Ready"
     case .listening: return "Listening"
-    case .thinking: return "Thinking…"
-    case .working: return "Working…"
-    case .waiting: return "Waiting for you"
+    case .thinking: return "Thinking"
+    case .working: return "Working"
+    case .waiting: return "Needs your click"
     case .paused: return "Paused"
     case .error: return "Something went wrong"
     case .done: return "Done"
     }
   }
 
-  var symbol: String? {
-    switch self {
-    case .paused: return "pause.fill"
-    case .error: return "exclamationmark"
-    case .done: return "checkmark"
-    case .waiting: return "hand.raised.fill"
-    default: return nil
+  /// The planet pulses while Persi works out what to do.
+  var busy: Bool { self == .thinking || self == .working }
+}
+
+/// What the pill says, from the session's state. Pure, so every line is checked without a window.
+struct CompanionLine: Equatable {
+  enum Tone: Equatable { case calm, warn, stopped }
+
+  var title: String
+  var detail: String
+  var tone: Tone = .calm
+  var keys = 0
+
+  struct Inputs {
+    var state = CompanionState.idle
+    var paused = false
+    var notice: String?
+    var override: String?
+    var voiceNotice: String?
+    var muted = false
+    var listening = false
+    var speechAvailable = false
+    var transcript = ""
+    var pointing: String?
+    var escapeHint = false
+    var stopped = false
+    var practicing = false
+  }
+
+  static func make(_ input: Inputs) -> CompanionLine {
+    if input.stopped { return CompanionLine(title: "Stopped", detail: "Nothing else will happen", tone: .stopped, keys: 0) }
+    if input.escapeHint { return CompanionLine(title: "Press Esc again to stop", detail: "once more", tone: .calm, keys: 2) }
+    if input.paused { return CompanionLine(title: "Paused", detail: "Paused while you work") }
+    if let notice = input.notice { return CompanionLine(title: input.state.title, detail: notice) }
+    let heard = input.transcript.isEmpty ? nil : "\u{201c}" + input.transcript + "\u{201d}"
+    switch input.state {
+    case .idle, .listening:
+      if let override = input.override { return CompanionLine(title: input.state.title, detail: override) }
+      if input.state == .listening || (input.listening && heard != nil) {
+        return CompanionLine(title: "Listening", detail: heard ?? "Go ahead")
+      }
+      let detail = input.voiceNotice
+        ?? (input.muted ? "Mic muted. Type a request"
+          : input.listening ? (input.practicing ? "Say \u{201c}Can you hear me?\u{201d}" : "Talk or type a request")
+          : "Mic off. Type a request")
+      return CompanionLine(title: "Ready", detail: detail)
+    case .thinking:
+      return CompanionLine(title: "Thinking", detail: input.override ?? heard ?? "Looking at your screen")
+    case .working:
+      if let pointing = input.pointing {
+        return CompanionLine(title: "Pointing", detail: input.override ?? pointing)
+      }
+      return CompanionLine(title: "Working", detail: input.override ?? "Press Esc twice to stop")
+    case .waiting:
+      return CompanionLine(title: "Needs your click", detail: input.override ?? "Only your own click goes ahead", tone: .warn)
+    case .paused:
+      return CompanionLine(title: "Paused", detail: input.override ?? "Paused while you work")
+    case .error:
+      return CompanionLine(title: input.state.title, detail: input.override ?? "Nothing else will happen", tone: .warn)
+    case .done:
+      return CompanionLine(title: "Done", detail: input.override ?? "Talk or type a request")
     }
   }
 }
 
-/// A shape unlike the system pointer: a disc with a short tail toward its tip at the top left.
-private final class MarkView: NSView {
-  var state = CompanionState.idle { didSet { needsDisplay = true } }
+/// The brand colours from the design handoff, light and dark. Only these, no system red.
+enum PersiPalette {
+  static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
+    NSColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+            blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
+  }
+
+  static func pair(_ light: NSColor, _ dark: NSColor) -> NSColor {
+    NSColor(name: nil) { appearance in
+      appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+    }
+  }
+
+  static func isDark(_ appearance: NSAppearance) -> Bool {
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+  }
+
+  static let iris = pair(rgb(0x5B3CC4), rgb(0xA88CF6))
+  static let onIris = pair(rgb(0xFFFFFF), rgb(0x160B33))
+  static let stroke = pair(rgb(0x5B3CC4), rgb(0xB9A2FA))
+  static let character = pair(rgb(0x2C1170), rgb(0xF4F0FF))
+  /// Behind the character, so it reads over any window.
+  static let keyline = pair(rgb(0xFFFFFF, 0.92), rgb(0x160B33, 0.85))
+  static let echo = pair(rgb(0x6D4FB5), rgb(0xA88CF6))
+  static let orbit = echo
+  static let gold = rgb(0xFFC24D)
+  static let planetEdge = rgb(0x9A6200)
+  static let ringGold = pair(rgb(0x8F5B00), rgb(0xFFC24D))
+  static let halo = pair(rgb(0xFFC24D, 0.42), rgb(0xFFC24D, 0.22))
+  static let hud = pair(rgb(0xFAFAFC, 0.96), rgb(0x1C1B22, 0.95))
+  static let hudLine = pair(NSColor.black.withAlphaComponent(0.10), NSColor.white.withAlphaComponent(0.12))
+  static let hudInk = pair(rgb(0x1F1D27), rgb(0xF1F0F6))
+  static let hudSub = pair(rgb(0x55525F), rgb(0xB9B6C6))
+  static let card = pair(rgb(0xFFFFFF), rgb(0x18171D))
+  static let cardInk = pair(rgb(0x24222D), rgb(0xECEBF3))
+  static let cardMuted = pair(rgb(0x55525F), rgb(0xB9B6C6))
+  static let ok = pair(rgb(0x23804F), rgb(0x5FD08F))
+}
+
+/// The Persi mark and its chevron, the character that leaves the mark and points. Drawn with
+/// Core Graphics in flipped coordinates (y down), as the mark's outlines are.
+enum PersiArt {
+  /// Points per character unit at scale 1: the design draws 120 units in 80 pt.
+  static let unit: CGFloat = 80.0 / 120.0
+  /// The chevron's centre in mark units, and the factor from mark to character units.
+  static let chevronCentre = CGPoint(x: 177.9, y: 216.6)
+  static let chevronFactor: CGFloat = 0.16
+
+  private static func cg(_ rings: [[CGFloat]]) -> CGPath {
+    let path = CGMutablePath()
+    for ring in rings where ring.count >= 6 {
+      path.move(to: CGPoint(x: ring[0], y: ring[1]))
+      var index = 2
+      while index + 1 < ring.count {
+        path.addLine(to: CGPoint(x: ring[index], y: ring[index + 1]))
+        index += 2
+      }
+      path.closeSubpath()
+    }
+    return path
+  }
+
+  static let orbit = cg(PersiMarkOutlines.orbit)
+  static let chevron = cg(PersiMarkOutlines.chevron)
+  static let underscore = cg(PersiMarkOutlines.underscore)
+  static let moon = cg(PersiMarkOutlines.moon)
+  static let planet = cg(PersiMarkOutlines.planet)
+  static let planetCentre = CGPoint(x: 443.5, y: 264.8)
+
+  /// The whole mark fitted into `rect`. `chevron` is false while the chevron is out on screen.
+  /// `level` squashes the chevron with the voice; `pulse` grows the planet while Persi thinks.
+  static func mark(_ ctx: CGContext, in rect: CGRect, chevron showChevron: Bool, level: CGFloat = 0, pulse: CGFloat = 0,
+                   appearance: NSAppearance) {
+    var colours: (orbit: CGColor, ink: CGColor, echo: CGColor) = (NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor)
+    appearance.performAsCurrentDrawingAppearance {
+      colours = (PersiPalette.orbit.cgColor, PersiPalette.character.cgColor, PersiPalette.echo.cgColor)
+    }
+    ctx.saveGState()
+    defer { ctx.restoreGState() }
+    ctx.concatenate(PersiMarkOutlines.transform(fitting: rect))
+    func fill(_ path: CGPath, _ colour: CGColor) {
+      ctx.addPath(path)
+      ctx.setFillColor(colour)
+      ctx.fillPath(using: .evenOdd)
+    }
+    fill(orbit, colours.orbit)
+    fill(moon, colours.orbit)
+    fill(underscore, colours.ink)
+    if showChevron {
+      let lv = min(1, max(0, level))
+      if lv > 0.02 {
+        for (step, alpha) in [(CGFloat(2), 0.04 + lv * 0.22), (1, 0.1 + lv * 0.35)] {
+          ctx.saveGState()
+          ctx.translateBy(x: -(4 + lv * 9) * step / chevronFactor, y: 0)
+          ctx.setAlpha(alpha)
+          fill(PersiArt.chevron, colours.echo)
+          ctx.restoreGState()
+        }
+      }
+      ctx.saveGState()
+      ctx.translateBy(x: chevronCentre.x, y: chevronCentre.y)
+      ctx.scaleBy(x: 1 + lv * 0.16, y: 1 - lv * 0.1)
+      ctx.translateBy(x: -chevronCentre.x, y: -chevronCentre.y)
+      fill(PersiArt.chevron, colours.ink)
+      ctx.restoreGState()
+    }
+    let grow = 1 + min(1, max(0, pulse)) * 0.28
+    ctx.translateBy(x: planetCentre.x, y: planetCentre.y)
+    ctx.scaleBy(x: grow, y: grow)
+    ctx.translateBy(x: -planetCentre.x, y: -planetCentre.y)
+    fill(planet, PersiPalette.gold.cgColor)
+    ctx.addPath(planet)
+    ctx.setStrokeColor(PersiPalette.planetEdge.cgColor)
+    ctx.setLineWidth(10)
+    ctx.strokePath()
+  }
+
+  /// The chevron's centre and size in a mark fitted into `rect` (flipped), for the fold back.
+  static func chevronInMark(_ rect: CGRect) -> (centre: CGPoint, scale: CGFloat) {
+    let t = PersiMarkOutlines.transform(fitting: rect)
+    let centre = chevronCentre.applying(t)
+    // Character scale at which its chevron matches the mark's.
+    return (centre, t.a / (chevronFactor * unit))
+  }
+
+  struct Pose: Equatable {
+    var scale: CGFloat = PersiArt.chevronScaleHome
+    var rotation: CGFloat = 0
+    var mirrored = false
+    var level: CGFloat = 0
+    var orbit: CGFloat = 0.62
+    var orbitOpacity: CGFloat = 1
+    var planetAngle: CGFloat = -0.25
+    var stretch: CGFloat = 0
+    var direction: CGFloat = 0
+    var lift: CGFloat = 0
+    var opacity: CGFloat = 1
+  }
+
+  static let chevronScaleHome: CGFloat = 0.58
+
+  /// The character at `centre` (flipped view coordinates): its orbit, echoes, chevron and planet.
+  static func character(_ ctx: CGContext, centre: CGPoint, pose: Pose, appearance: NSAppearance) {
+    var c: (orbit: CGColor, ink: CGColor, echo: CGColor, keyline: CGColor, shadow: CGColor) =
+      (NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor)
+    let dark = PersiPalette.isDark(appearance)
+    appearance.performAsCurrentDrawingAppearance {
+      c = (PersiPalette.orbit.cgColor, PersiPalette.character.cgColor, PersiPalette.echo.cgColor,
+           PersiPalette.keyline.cgColor, NSColor(srgbRed: dark ? 0 : 0.08, green: dark ? 0 : 0.05, blue: dark ? 0 : 0.19,
+                                                 alpha: dark ? 0.55 : 0.32).cgColor)
+    }
+    guard pose.opacity > 0.01 else { return }
+    ctx.saveGState()
+    defer { ctx.restoreGState() }
+    ctx.setAlpha(pose.opacity)
+    let u = unit * pose.scale
+    // A soft shadow that drops away as the character lifts.
+    if pose.lift < 25 {
+      ctx.saveGState()
+      let w = 36 * unit * pose.scale * 0.75 * (1 - pose.lift / 70), h = w / 2
+      let at = CGPoint(x: centre.x + pose.lift * 0.5, y: centre.y + 8 * pose.scale + pose.lift * 0.6)
+      ctx.setAlpha(pose.opacity * max(0, 0.9 - pose.lift / 40))
+      let space = CGColorSpaceCreateDeviceRGB()
+      if let gradient = CGGradient(colorsSpace: space, colors: [c.shadow, c.shadow.copy(alpha: 0)!] as CFArray,
+                                   locations: [0, 1]) {
+        ctx.translateBy(x: at.x, y: at.y)
+        ctx.scaleBy(x: 1, y: h / max(1, w))
+        ctx.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: w,
+                               options: [])
+      }
+      ctx.restoreGState()
+    }
+    ctx.translateBy(x: centre.x, y: centre.y - pose.lift * 0.35)
+    if pose.stretch > 0.001 {
+      ctx.rotate(by: pose.direction)
+      ctx.scaleBy(x: 1 + pose.stretch, y: 1 - pose.stretch * 0.55)
+      ctx.rotate(by: -pose.direction)
+    }
+    ctx.scaleBy(x: u, y: u)
+    if pose.mirrored { ctx.scaleBy(x: -1, y: 1) }
+    // The orbit, a stroke whose length follows the voice, with a keyline for busy screens.
+    let tilt = -18 * CGFloat.pi / 180
+    let length = min(1, max(0, pose.orbit))
+    if pose.orbitOpacity > 0.01 && length > 0.01 {
+      let ellipse = CGMutablePath()
+      let steps = 72
+      let start = pose.planetAngle - length * 2 * .pi
+      for i in 0...steps {
+        let a = start + CGFloat(i) / CGFloat(steps) * length * 2 * .pi
+        let p = CGPoint(x: 40 * cos(a), y: 17 * sin(a)).applying(CGAffineTransform(rotationAngle: tilt))
+        if i == 0 { ellipse.move(to: p) } else { ellipse.addLine(to: p) }
+      }
+      ctx.saveGState()
+      ctx.setAlpha(pose.opacity * pose.orbitOpacity)
+      ctx.setLineCap(.round)
+      ctx.addPath(ellipse)
+      ctx.setStrokeColor(c.keyline)
+      ctx.setLineWidth(4.6)
+      ctx.strokePath()
+      ctx.addPath(ellipse)
+      ctx.setStrokeColor(c.orbit)
+      ctx.setLineWidth(2.4)
+      ctx.strokePath()
+      ctx.restoreGState()
+    }
+    ctx.saveGState()
+    ctx.rotate(by: pose.rotation)
+    let lv = min(1, max(0, pose.level))
+    func body(_ dx: CGFloat, _ colour: CGColor, _ alpha: CGFloat, keyline: Bool) {
+      ctx.saveGState()
+      ctx.setAlpha(pose.opacity * alpha)
+      ctx.translateBy(x: dx, y: 0)
+      if dx == 0 { ctx.scaleBy(x: 1 + lv * 0.16, y: 1 - lv * 0.1) }
+      ctx.scaleBy(x: chevronFactor, y: chevronFactor)
+      ctx.translateBy(x: -chevronCentre.x, y: -chevronCentre.y)
+      if keyline {
+        ctx.addPath(chevron)
+        ctx.setStrokeColor(c.keyline)
+        ctx.setLineJoin(.round)
+        ctx.setLineWidth(18)
+        ctx.strokePath()
+      }
+      ctx.addPath(chevron)
+      ctx.setFillColor(colour)
+      ctx.fillPath(using: .evenOdd)
+      ctx.restoreGState()
+    }
+    if lv > 0.02 {
+      body(-8 - lv * 18, c.echo, 0.04 + lv * 0.22, keyline: false)
+      body(-4 - lv * 9, c.echo, 0.1 + lv * 0.35, keyline: false)
+    }
+    body(0, c.ink, 1, keyline: true)
+    ctx.restoreGState()
+    if pose.orbitOpacity > 0.01 {
+      let a = pose.planetAngle
+      let p = CGPoint(x: 40 * cos(a), y: 17 * sin(a)).applying(CGAffineTransform(rotationAngle: tilt))
+      let planet = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
+      ctx.setAlpha(pose.opacity * pose.orbitOpacity)
+      ctx.setFillColor(PersiPalette.gold.cgColor)
+      ctx.fillEllipse(in: planet)
+      ctx.setStrokeColor(PersiPalette.planetEdge.cgColor)
+      ctx.setLineWidth(1.2)
+      ctx.strokeEllipse(in: planet)
+    }
+  }
+}
+
+/// The pointer: the chevron out of the mark, with its own orbit and planet. Click-through.
+private final class CharacterView: NSView {
+  var pose = PersiArt.Pose() { didSet { if pose != oldValue { needsDisplay = true } } }
+  override var isFlipped: Bool { true }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
 
   override func draw(_ dirtyRect: NSRect) {
-    let disc = CGRect(x: 7, y: 1, width: bounds.width - 9, height: bounds.height - 9)
-    let tail = NSBezierPath()
-    tail.move(to: CGPoint(x: 0, y: bounds.height))
-    tail.line(to: CGPoint(x: disc.minX + 3, y: disc.midY + 4))
-    tail.line(to: CGPoint(x: disc.midX - 4, y: disc.maxY - 3))
-    tail.close()
-    let body = NSBezierPath(ovalIn: disc)
-    let colour = state.colour
-    NSGradient(colors: [NSColor(srgbRed: 0.64, green: 0.95, blue: 1, alpha: 0.95), colour.withAlphaComponent(0.95)])?
-      .draw(in: body, angle: -58)
-    colour.setFill()
-    tail.fill()
-    NSColor.white.withAlphaComponent(0.9).setStroke()
-    body.lineWidth = 1.5
-    body.stroke()
-    if let symbol = state.symbol,
-       let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 9, weight: .bold)) {
-      image.isTemplate = true
-      let tinted = NSImage(size: image.size, flipped: false) { rect in
-        image.draw(in: rect)
-        NSColor.white.set()
-        rect.fill(using: .sourceAtop)
-        return true
-      }
-      tinted.draw(in: CGRect(x: disc.midX - 5, y: disc.midY - 5, width: 10, height: 10))
-    }
+    guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+    PersiArt.character(ctx, centre: CGPoint(x: bounds.midX, y: bounds.midY), pose: pose, appearance: effectiveAppearance)
   }
 }
 
@@ -389,6 +720,12 @@ private final class CompanionBadge: NSView {
   var toggle: (() -> Void)?
   var drag: ((CGPoint, Bool) -> Void)?
   var options: (() -> NSMenu)?
+  /// False while the chevron is out on screen as the pointer.
+  var chevron = true { didSet { if chevron != oldValue { needsDisplay = true } } }
+  var level: CGFloat = 0 { didSet { if abs(level - oldValue) > 0.005 { needsDisplay = true } } }
+  var pulse: CGFloat = 0 { didSet { if abs(pulse - oldValue) > 0.005 { needsDisplay = true } } }
+  /// The mark's own rectangle inside the badge, which is larger so it is easy to click and drag.
+  var markRect: CGRect { bounds.insetBy(dx: 1, dy: 1) }
   private var start: CGPoint?
   private var moved = false
   override var isFlipped: Bool { true }
@@ -411,28 +748,14 @@ private final class CompanionBadge: NSView {
     start = nil
     if moved { drag?(NSEvent.mouseLocation, true) } else { toggle?() }
   }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
 
   override func draw(_ dirtyRect: NSRect) {
-    let tile = bounds.insetBy(dx: 2, dy: 2)
-    let path = NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.32, yRadius: tile.width * 0.32)
-    NSGradient(colors: [NSColor(srgbRed: 0.53, green: 0.39, blue: 0.93, alpha: 1),
-                        NSColor(srgbRed: 0.23, green: 0.10, blue: 0.55, alpha: 1)])?.draw(in: path, angle: 75)
-    NSColor.white.withAlphaComponent(0.4).setStroke()
-    path.stroke()
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-    ctx.saveGState()
-    defer { ctx.restoreGState() }
-    ctx.concatenate(PersiMarkOutlines.transform(fitting: tile.insetBy(dx: tile.width * 0.08, dy: 0)))
-    func fill(_ rings: [[CGFloat]], _ colour: NSColor) {
-      ctx.addPath(PersiMarkOutlines.path(rings).cgPath)
-      ctx.setFillColor(colour.cgColor)
-      ctx.fillPath(using: .evenOdd)
-    }
-    fill(PersiMarkOutlines.orbit, NSColor(srgbRed: 0.78, green: 0.73, blue: 1, alpha: 1))
-    fill(PersiMarkOutlines.chevron, .white)
-    fill(PersiMarkOutlines.underscore, .white)
-    fill(PersiMarkOutlines.moon, .white)
-    fill(PersiMarkOutlines.planet, NSColor(srgbRed: 1, green: 0.84, blue: 0.36, alpha: 1))
+    PersiArt.mark(ctx, in: markRect, chevron: chevron, level: level, pulse: pulse, appearance: effectiveAppearance)
   }
 }
 
@@ -446,11 +769,47 @@ private final class CompanionStatus: NSTextField {
 /// Stop always wins and fires on mouse-down, even on an inactive panel.
 private final class CompanionStop: NSButton {
   var stop: (() -> Void)?
+  var size: CGFloat = 13 { didSet { needsDisplay = true } }
+  /// A gold ring while the voice check teaches where Stop is.
+  var ring = false { didSet { needsDisplay = true } }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with event: NSEvent) { stop?() }
   override func accessibilityPerformPress() -> Bool {
     stop?()
     return true
+  }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  static func width(_ size: CGFloat) -> CGFloat {
+    let text = ("Stop" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: .semibold)])
+    return ceil(text.width + size * 0.77 + size * 0.54 + size * 0.85 + size * 1.0)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let capsule = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+      PersiPalette.hudInk.withAlphaComponent(isHighlighted ? 0.16 : 0.1).setFill()
+      capsule.fill()
+      if ring {
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: bounds.height / 2 - 1.5,
+                                yRadius: bounds.height / 2 - 1.5)
+        edge.lineWidth = 3
+        PersiPalette.ringGold.setStroke()
+        edge.stroke()
+      }
+      let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+      let square = size * 0.77
+      let left = size * 0.85
+      let box = CGRect(x: left, y: bounds.midY - square / 2, width: square, height: square)
+      PersiPalette.hudInk.setFill()
+      NSBezierPath(roundedRect: box, xRadius: square * 0.2, yRadius: square * 0.2).fill()
+      let text = NSAttributedString(string: "Stop", attributes: [.font: font, .foregroundColor: PersiPalette.hudInk])
+      let measured = text.size()
+      text.draw(at: CGPoint(x: box.maxX + size * 0.54, y: bounds.midY - measured.height / 2))
+    }
   }
 }
 
@@ -497,22 +856,129 @@ private final class CompanionSurface: NSPanel {
   }
 }
 
-/// A high-contrast writing surface, including over moving or brightly coloured windows.
+/// A high-contrast writing surface, including over moving or brightly coloured windows. The pill
+/// is a capsule; the reply is a dark card. `warn` rings the pill in gold while it needs a click.
 private final class CompanionCard: NSView {
   var reply = false
+  var capsule = false
+  var warn = false { didSet { if warn != oldValue { needsDisplay = true } } }
+  var appearanceChanged: (() -> Void)?
   override var isFlipped: Bool { true }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+    appearanceChanged?()
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard capsule else {
+      let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 18, yRadius: 18)
+      (reply ? NSColor(white: 0.035, alpha: 0.97) : NSColor.textBackgroundColor).setFill()
+      path.fill()
+      NSColor.separatorColor.setStroke()
+      path.stroke()
+      return
+    }
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      // The halo sits inside the window's bounds, so the shape keeps a margin for it.
+      let margin = CompanionLayout.halo
+      let shape = bounds.insetBy(dx: margin, dy: margin)
+      let radius = shape.height / 2
+      if warn {
+        PersiPalette.halo.setFill()
+        NSBezierPath(roundedRect: shape.insetBy(dx: -margin + 0.5, dy: -margin + 0.5),
+                     xRadius: radius + margin, yRadius: radius + margin).fill()
+      }
+      let path = NSBezierPath(roundedRect: shape, xRadius: radius, yRadius: radius)
+      PersiPalette.hud.setFill()
+      path.fill()
+      if warn {
+        PersiPalette.ringGold.setStroke()
+        path.lineWidth = 1.5
+      } else {
+        PersiPalette.hudLine.setStroke()
+        path.lineWidth = 1
+      }
+      path.stroke()
+    }
+  }
+}
+
+/// The two Esc keys of the hint, the first one already pressed.
+private final class CompanionKeys: NSView {
+  var lit = 1 { didSet { needsDisplay = true } }
+  var size: CGFloat = 13 { didSet { needsDisplay = true } }
+  var trailing = "" { didSet { needsDisplay = true } }
+  override var isFlipped: Bool { true }
+
+  static func width(_ size: CGFloat, trailing: String) -> CGFloat {
+    let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+    let cap = ceil(("esc" as NSString).size(withAttributes: [.font: font]).width + size * 0.8)
+    let tail = ("  " + trailing as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width
+    return ceil(cap * 2 + size * 0.4 + tail)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+      let label = ("esc" as NSString).size(withAttributes: [.font: font])
+      let cap = CGSize(width: ceil(label.width + size * 0.8), height: min(bounds.height, ceil(label.height + 2)))
+      var x: CGFloat = 0
+      for index in 0..<2 {
+        let on = index < lit
+        let rect = CGRect(x: x, y: (bounds.height - cap.height) / 2, width: cap.width, height: cap.height)
+        let shape = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+        (on ? PersiPalette.hudInk : PersiPalette.hudInk.withAlphaComponent(0.1)).setFill()
+        shape.fill()
+        if !on {
+          PersiPalette.hudInk.withAlphaComponent(0.22).setFill()
+          CGRect(x: rect.minX + 3, y: rect.maxY - 1.5, width: rect.width - 6, height: 1.5).fill()
+        }
+        let text = NSAttributedString(string: "esc", attributes: [
+          .font: font, .foregroundColor: on ? PersiPalette.hud.withAlphaComponent(1) : PersiPalette.hudSub,
+        ])
+        text.draw(at: CGPoint(x: rect.midX - label.width / 2, y: rect.midY - label.height / 2))
+        x = rect.maxX + size * 0.4
+      }
+      let tail = NSAttributedString(string: " " + trailing, attributes: [
+        .font: NSFont.systemFont(ofSize: size), .foregroundColor: PersiPalette.hudSub,
+      ])
+      tail.draw(at: CGPoint(x: x, y: (bounds.height - tail.size().height) / 2))
+    }
+  }
+}
+
+/// The round or capsule backing of a pill control, with the microphone's level bar.
+private final class CompanionDisc: NSView {
+  var fill = NSColor.clear { didSet { needsDisplay = true } }
+  var bar = NSColor.clear
+  /// 0 hides the bar; otherwise its share of the width.
+  var level: CGFloat = 0 { didSet { if abs(level - oldValue) > 0.01 { needsDisplay = true } } }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 18, yRadius: 18)
-    (reply ? NSColor(white: 0.035, alpha: 0.97) : NSColor.textBackgroundColor).setFill()
-    path.fill()
-    NSColor.separatorColor.setStroke()
-    path.stroke()
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      fill.setFill()
+      NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+      guard level > 0 else { return }
+      bar.setFill()
+      let width = max(2, min(1, level) * bounds.width * 0.62)
+      NSBezierPath(roundedRect: CGRect(x: (bounds.width - width) / 2, y: bounds.height * 0.86, width: width, height: 2),
+                   xRadius: 1, yRadius: 1).fill()
+    }
   }
+}
+
+/// Sizes of the pill, from the design: a 48 pt capsule at 100 percent that grows with the text.
+enum CompanionLayout {
+  /// Room around the capsule for the gold halo of "Needs your click".
+  static let halo: CGFloat = 5
+  static let minimumText: CGFloat = 13
 }
 
 /// Glass in the Live Control HUD style.
@@ -637,6 +1103,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private lazy var panel = CompanionSurface(size: CGSize(width: Self.width, height: Self.height), keyable: true)
   private let badge = CompanionBadge()
   private let status = CompanionStatus(labelWithString: "")
+  private let detail = NSTextField(labelWithString: "")
+  private let keys = CompanionKeys()
   private let root = NSView()
   private var mode: AgentMode = .guide
   private var possible: [AgentMode] = []
@@ -650,10 +1118,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private static let defaults = UserDefaults(suiteName: (Bundle.main.bundleIdentifier ?? "dev.persi") + ".hands.overlay") ?? .standard
   private var placement = CompanionPlacement(defaults.dictionary(forKey: "appearance") as? [String: Double] ?? [:])
   var calloutScale: CGFloat { placement.scale * placement.font }
-  var occupied: [CGRect] { [panel.frame] + (bubble.isVisible ? [bubble.frame] : []) }
+  /// What a caption must not cover: the pill, the reply and where the pointer rests.
+  var occupied: [CGRect] {
+    [panel.frame] + (bubble.isVisible ? [bubble.frame] : []) + (mark.isVisible ? parked.map { [$0] } ?? [] : [])
+  }
   private let mute = AgentPanelButton()
   private let finish = AgentPanelButton()
-  private let level = CALayer()
+  private let micDisc = CompanionDisc()
+  private let finishDisc = CompanionDisc()
   private var practicing = false
   private var dictation: Int?
   private var finishing: Int?
@@ -663,16 +1135,30 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let field = NSTextField()
   private let recipient = NSTextField(labelWithString: "")
   private var actions: [AgentClosure] = []
+  private var line = CompanionLine(title: "Ready", detail: "")
 
-  private let markView = MarkView(frame: CGRect(x: 0, y: 0, width: 30, height: 30))
+  // The pointer: the chevron out of the mark. Click-through, never captured.
+  private let character = CharacterView(frame: CGRect(x: 0, y: 0, width: 160, height: 140))
   private lazy var mark: CompanionSurface = {
-    let surface = CompanionSurface(size: markView.bounds.size, keyable: false, clickThrough: true)
-    surface.contentView = markView
+    let surface = CompanionSurface(size: character.bounds.size, keyable: false, clickThrough: true)
+    surface.contentView = character
     surface.setAccessibilityElement(false)
     return surface
   }()
-  private var tip: CGPoint?
+  /// The pointer's centre on screen, and the footprint where it rests beside its target.
+  private var spot: CGPoint?
+  private var parked: CGRect?
+  private var pointing: String?
   private var flight: (timer: Timer, done: (Bool) -> Void)?
+  private var homing: Timer?
+  private var pulseTimer: Timer?
+  private var pulsePhase: CGFloat = 0
+  private var voiceLevel: CGFloat = 0
+  private var hinting: DispatchWorkItem?
+  private var flash: (text: String, work: DispatchWorkItem)?
+  private var stopped = false
+  private var exit: DispatchWorkItem?
+  private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
   private let bubbleText = NSTextField(wrappingLabelWithString: "")
   private lazy var bubble: CompanionSurface = {
@@ -727,6 +1213,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     super.init()
     panel.delegate = self
     panel.contentView = root
+    glass.capsule = true
+    glass.appearanceChanged = { [weak self] in self?.updateInput() }
     root.addSubview(glass)
     root.addSubview(badge)
     badge.setAccessibilityElement(true)
@@ -737,26 +1225,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     badge.drag = { [weak self] p, done in self?.drag(to: p, finished: done) }
     status.toggle = badge.toggle
     status.setAccessibilityRole(.button)
-    for button in [mute, stop] {
-      button.isBordered = false
-      button.imagePosition = .imageOnly
-      button.wantsLayer = true
-      button.layer?.cornerRadius = 18
-    }
+    mute.isBordered = false
+    mute.imagePosition = .imageOnly
+    glass.addSubview(micDisc)
+    glass.addSubview(finishDisc)
     let muteAction = closure { [weak self] in self?.toggleMicrophone() }
     mute.target = muteAction
     mute.action = #selector(AgentClosure.fire(_:))
-    place(mute, in: glass, Self.width - 92, 14, 36, 36)
-    level.backgroundColor = NSColor.white.cgColor
-    level.cornerRadius = 1
-    level.isHidden = true
-    mute.layer?.addSublayer(level)
+    place(mute, in: glass, Self.width - 92, 14, 34, 34)
     finish.title = "Finish"
     finish.toolTip = "Finish dictating this request"
     finish.setAccessibilityLabel("Finish dictation")
     finish.isBordered = false
-    finish.wantsLayer = true
-    finish.layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(0.14).cgColor
     finish.target = closure { [weak self] in
       guard let self, let number = self.dictation, self.finishing != number,
             !self.confirming, !self.handingOff, !self.finish.isHidden,
@@ -768,16 +1248,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     finish.action = #selector(AgentClosure.fire(_:))
     glass.addSubview(finish)
-    stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-    stop.contentTintColor = .white
-    stop.layer?.backgroundColor = NSColor.black.cgColor
-    stop.layer?.borderWidth = 1
-    stop.layer?.borderColor = NSColor.white.withAlphaComponent(0.48).cgColor
+    stop.isBordered = false
+    stop.title = ""
     stop.toolTip = AgentNames.stop + " (Esc twice)"
     stop.setAccessibilityLabel(AgentNames.stop)
     stop.stop = { [weak self] in self?.onStop?() }
-    place(stop, in: glass, Self.width - 48, 14, 36, 36)
+    place(stop, in: glass, Self.width - 48, 14, 80, 34)
     field.setAccessibilityLabel("Ask \(AgentNames.name)")
     field.isBordered = false
     field.drawsBackground = false
@@ -785,6 +1261,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     field.usesSingleLineMode = true
     field.lineBreakMode = .byTruncatingTail
     field.font = .systemFont(ofSize: 17)
+    field.textColor = PersiPalette.hudInk
     field.isAutomaticTextCompletionEnabled = false
     field.delegate = self
     field.cell?.sendsActionOnEndEditing = false
@@ -792,13 +1269,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     field.target = typed
     field.action = #selector(AgentClosure.fire(_:))
     place(field, in: glass, 112, 11, Self.width - 214, 25)
-    for label in [status, recipient] {
-      label.font = .systemFont(ofSize: 11, weight: .medium)
-      label.textColor = .secondaryLabelColor
+    for label in [status, detail, recipient] {
+      label.font = .systemFont(ofSize: CompanionLayout.minimumText)
+      label.textColor = PersiPalette.hudSub
       label.lineBreakMode = .byTruncatingTail
+      label.cell?.truncatesLastVisibleLine = true
       place(label, in: glass, 112, 37, 150, 17)
     }
-    status.textColor = .labelColor
+    status.textColor = PersiPalette.hudInk
+    recipient.alignment = .right
+    keys.isHidden = true
+    keys.setAccessibilityElement(false)
+    glass.addSubview(keys)
     updateRecipient([])
     render()
     voice.finished = { [weak self] token, spoken in self?.voiceFinished(token, spoken) }
@@ -822,9 +1304,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                                     fallback: NSScreen.main, busy: false)
     expanded = practice
     field.isEditable = !practice
+    exit?.cancel()
+    exit = nil
+    stopped = false
+    panel.ignoresMouseEvents = false
+    panel.alphaValue = 1
     render()
     panel.orderFrontRegardless()
-    tip = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 24)
     // Read the same point as capture, without installing another global input monitor.
     // Default run-loop mode also leaves an open menu or a drag alone.
     displayTimer?.invalidate()
@@ -856,8 +1342,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     candidate = nil
     display = next
     layoutStatus()
-    // A visible flight and any ink stay at their real, observed target.
-    if !mark.isVisible { tip = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 24) }
+    // A visible flight and any ink stay at their real, observed target. A resting pointer
+    // leaves from the mark in the pill, wherever the pill now is.
   }
 
   func update(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
@@ -893,10 +1379,42 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     transcript = ""
     field.placeholderAttributedString = nil
     bubbleText.stringValue = ""
-    panel.orderOut(nil)
     target = nil
-    mark.orderOut(nil)
     bubble.orderOut(nil)
+    hinting?.cancel()
+    hinting = nil
+    flash?.work.cancel()
+    flash = nil
+    voiceLevel = 0
+    pointing = nil
+    guard panel.isVisible else {
+      endPointer()
+      panel.orderOut(nil)
+      return
+    }
+    // Everything has already stopped. The pill says so, takes no more clicks, folds the
+    // chevron back into its mark and leaves.
+    stopped = true
+    panel.ignoresMouseEvents = true
+    if panel.isKeyWindow { panel.resignKey() }
+    render()
+    foldHome()
+    let leave = DispatchWorkItem { [weak self] in
+      guard let self, self.stopped else { return }
+      NSAnimationContext.runAnimationGroup({ context in
+        context.duration = self.reduceMotion ? 0.15 : 0.28
+        self.panel.animator().alphaValue = 0
+      }, completionHandler: { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, self.stopped else { return }
+          self.endPointer()
+          self.panel.orderOut(nil)
+          self.panel.alphaValue = 1
+        }
+      })
+    }
+    exit = leave
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: leave)
   }
 
   private func toggleInput() {
@@ -1071,20 +1589,37 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private func render() {
-    let shown: CompanionState = paused ? .paused : state
-    markView.state = shown
-    if paused { status.stringValue = "Paused while you work" }
-    else if replyNotice != nil { status.stringValue = "Finish the current step first." }
-    else if let override { status.stringValue = override }
-    else if shown == .idle || shown == .listening {
-      status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Mic off"))
-    } else { status.stringValue = shown.title }
-    if shown == .idle || shown == .listening || shown == .done || shown == .error {
-      mark.orderOut(nil)
-    }
+    let shown: CompanionState = confirming ? .waiting : (paused ? .paused : state)
+    var input = CompanionLine.Inputs()
+    input.state = shown
+    input.paused = paused
+    input.notice = replyNotice != nil ? "Finish the current step first." : flash?.text
+    input.override = override
+    input.voiceNotice = voiceNotice
+    input.muted = muted
+    input.listening = speechAvailable && listening && !muted
+    input.transcript = transcript
+    input.pointing = mark.isVisible || flight != nil ? pointing ?? "Over here" : nil
+    input.escapeHint = hinting != nil
+    input.stopped = stopped
+    input.practicing = practicing
+    line = CompanionLine.make(input)
+    status.stringValue = line.title
+    detail.stringValue = line.detail
+    detail.toolTip = line.detail
+    keys.trailing = line.detail
+    keys.lit = line.keys > 0 ? 1 : 0
+    glass.warn = line.tone == .warn
+    status.setAccessibilityLabel(line.title + ". " + line.detail)
+    if !stopped && (shown == .idle || shown == .listening || shown == .done || shown == .error) { foldHome() }
+    if !(shown == .listening || dictation != nil) { voiceLevel = 0 }
+    badge.level = voiceLevel
+    updatePulse(shown)
     layoutStatus()
     updateInput()
   }
+
+  private static func lineHeight(_ font: NSFont) -> CGFloat { ceil(font.ascender - font.descender + font.leading) + 1 }
 
   private func layoutStatus() {
     lastVisibleFrame = display?.visibleFrame
@@ -1097,68 +1632,116 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       badge.toolTip = "Voice check only. No screen sharing or actions."
       status.toolTip = badge.toolTip
     }
-    recipient.font = .systemFont(ofSize: 10.5 * type, weight: .medium)
-    status.font = expanded ? recipient.font : .systemFont(ofSize: 13 * type, weight: .medium)
-    field.font = .systemFont(ofSize: 16 * type)
-    let mic = 32 * ui, circle = 23 * ui, logo = 52 * ui
-    let pad = 13 * ui, gap = 7 * ui
-    let small = min(350 * ui, ceil(max(status.intrinsicContentSize.width, recipient.intrinsicContentSize.width)) + 6)
-    let width = min(area.width, ceil(expanded ? 435 * ui : max(108 * ui, small + pad * 2 + circle + gap * 2 + mic)))
-    let height = ceil(max((expanded ? 58 : 43) * ui, (expanded ? 41 : 33) * type + 8 * ui))
-    let size = CGSize(width: width, height: height + logo - 3 * ui)
+    // Every word in the pill is at least 13 pt, and grows with the text size setting.
+    let text = max(CompanionLayout.minimumText, 13 * type)
+    let titleFont = NSFont.systemFont(ofSize: text, weight: .semibold)
+    let subFont = NSFont.systemFont(ofSize: text)
+    status.font = expanded ? NSFont.systemFont(ofSize: text, weight: .medium) : titleFont
+    status.textColor = expanded ? PersiPalette.hudSub : PersiPalette.hudInk
+    detail.font = subFont
+    recipient.font = subFont
+    keys.size = text
+    field.font = .systemFont(ofSize: max(16, 16 * type))
+    let m = CompanionLayout.halo
+    let first = expanded ? Self.lineHeight(field.font ?? subFont) + 2 : Self.lineHeight(titleFont)
+    let second = Self.lineHeight(subFont)
+    // A little air between the title and the line under it, so neither reads as one block.
+    let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
+    let h = ceil(max((expanded ? 56 : 48) * ui, first + lead + second + 12 * ui))
+    let markSide = ceil(min(h - 10 * ui, 30 * ui * max(1, type * 0.85)))
+    let controlHeight = ceil(min(h - 14 * ui, max(34 * ui, text * 2.3)))
+    let showControls = !stopped
+    stop.isHidden = !showControls
+    mute.isHidden = !showControls
+    stop.size = text
+    let stopWidth = showControls ? CompanionStop.width(text) : 0
+    let mic = showControls ? controlHeight : 0
+    let pad = 12 * ui, gap = 8 * ui, inner = 10 * ui, right = 7 * ui
+    // Labels need a few points beyond their text so they never truncate at their natural width.
+    let recipientWidth = ceil(recipient.intrinsicContentSize.width) + 4
+    let lineWidth = line.keys > 0 ? CompanionKeys.width(text, trailing: line.detail) : ceil(detail.intrinsicContentSize.width) + 4
+    let titleWidth = ceil(status.intrinsicContentSize.width) + 4 + (expanded ? 0 : gap * 2 + recipientWidth)
+    let textNeed = expanded ? 0 : max(titleWidth, lineWidth) + 4
+    let controls = showControls ? mic + gap + stopWidth : 0
+    let natural = pad + markSide + inner + textNeed + inner + controls + right
+    let widest = min(area.width - 2 * m, ceil(640 * ui * max(1, type * 0.8)))
+    let least = expanded ? ceil(470 * ui * max(1, type * 0.8)) : ceil(260 * ui)
+    let capsule = min(widest, max(least, ceil(natural)))
+    let width = capsule + 2 * m
+    let height = h + 2 * m
     let requested = CGRect(x: area.minX + area.width * placement.x - width / 2,
-                           y: area.minY + area.height * placement.y - size.height + logo / 2,
-                           width: width, height: size.height)
+                           y: area.minY + area.height * placement.y - height / 2,
+                           width: width, height: height)
     let obstacles = [target, confirmSurface?.frame, handoffSurface?.frame].compactMap { $0 }
     let frame = CompanionPlacement.fit(requested, inside: area, avoiding: obstacles)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
+    root.frame = CGRect(origin: .zero, size: frame.size)
     glass.frame = CGRect(x: 0, y: 0, width: width, height: height)
-    badge.frame = CGRect(x: (width - logo) / 2, y: size.height - logo, width: logo, height: logo)
+    badge.frame = CGRect(x: m + pad - 1, y: m + (h - markSide) / 2 - 1, width: markSide + 2, height: markSide + 2)
     // The empty space beside the badge belongs to the app behind us.
     onPanelFrame?(panel.convertToScreen(glass.frame), panel.convertToScreen(badge.frame))
-    stop.frame = CGRect(x: width - circle - 9 * ui, y: (height - circle) / 2, width: circle, height: circle)
-    stop.layer?.cornerRadius = circle / 2
-    stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 10 * ui, weight: .bold))
-    mute.isHidden = false
-    field.isHidden = !expanded
-    mute.frame = CGRect(x: stop.frame.minX - gap - mic, y: (height - mic) / 2, width: mic, height: mic)
-    mute.layer?.cornerRadius = mic / 2
-    let available = mute.frame.minX - gap - pad
-    let top = ceil((expanded ? 22 : 17) * type), bottom = ceil(14 * type)
-    let inset = max(0, (height - top - bottom) / 2)
+    // The glass is flipped: y runs down from the top of the window.
+    stop.frame = CGRect(x: m + capsule - right - stopWidth, y: m + (h - controlHeight) / 2,
+                        width: stopWidth, height: controlHeight)
+    mute.frame = CGRect(x: stop.frame.minX - gap - mic, y: m + (h - mic) / 2, width: mic, height: mic)
+    micDisc.frame = mute.frame
+    micDisc.isHidden = mute.isHidden
+    let x0 = m + pad + markSide + inner
+    let available = max(0, (showControls ? mute.frame.minX : m + capsule - right) - inner - x0)
+    let top = m + floor((h - first - lead - second) / 2)
     finish.isHidden = !expanded || dictation == nil || finishing == dictation || !listening || muted || !field.stringValue.isEmpty
-      || confirming || handingOff || available < 160 * ui
-    finish.font = .systemFont(ofSize: min(16, 12 * type), weight: .medium)
-    let button = max(62 * ui, ceil(finish.intrinsicContentSize.width))
-    finish.frame = CGRect(x: pad + available - button, y: (height - 28 * ui) / 2, width: button, height: 28 * ui)
-    finish.layer?.cornerRadius = finish.frame.height / 2
+      || confirming || handingOff || available < 160 * ui || stopped
+    finish.font = .systemFont(ofSize: text, weight: .medium)
+    let button = max(62 * ui, ceil(finish.intrinsicContentSize.width) + 16 * ui)
+    let buttonHeight = min(first + 6 * ui, h - 12 * ui)
+    finish.frame = CGRect(x: x0 + available - button, y: top + (first - buttonHeight) / 2, width: button, height: buttonHeight)
+    finishDisc.frame = finish.frame
+    finishDisc.isHidden = finish.isHidden
     let inputWidth = finish.isHidden ? available : available - button - gap
-    field.frame = CGRect(x: pad, y: inset, width: max(0, inputWidth), height: top)
-    status.frame = expanded
-      ? CGRect(x: pad, y: inset + top, width: min(inputWidth * 0.46, ceil(status.intrinsicContentSize.width) + 4), height: bottom)
-      : field.frame
-    let left = expanded ? status.frame.maxX + gap : pad
-    recipient.frame = CGRect(x: left, y: inset + top, width: max(0, pad + inputWidth - left), height: bottom)
+    field.isHidden = !expanded || stopped
+    if expanded {
+      field.frame = CGRect(x: x0, y: top, width: max(0, inputWidth), height: first)
+      let statusWidth = min(available * 0.5, ceil(status.intrinsicContentSize.width) + 4)
+      status.frame = CGRect(x: x0, y: top + first, width: statusWidth, height: second)
+      recipient.alignment = .left
+      recipient.frame = CGRect(x: status.frame.maxX + gap, y: top + first,
+                               width: max(0, x0 + available - status.frame.maxX - gap), height: second)
+      detail.isHidden = true
+      keys.isHidden = true
+    } else {
+      let recipientSlot = min(recipientWidth, max(0, available - ceil(status.intrinsicContentSize.width) - 4 - gap))
+      recipient.alignment = .right
+      recipient.frame = CGRect(x: x0 + available - recipientSlot, y: top, width: recipientSlot, height: first)
+      status.frame = CGRect(x: x0, y: top, width: max(0, available - recipientSlot - gap), height: first)
+      detail.frame = CGRect(x: x0, y: top + first + lead, width: available, height: second)
+      keys.frame = detail.frame
+      detail.isHidden = line.keys > 0
+      keys.isHidden = line.keys == 0
+    }
+    recipient.isHidden = stopped
     if bubble.isVisible { layoutReply(bubbleText.stringValue) }
   }
 
   private func updateInput() {
     let live = speechAvailable && listening && !muted
     let symbol = live ? "waveform" : (muted ? "mic.slash.fill" : "mic.fill")
+    let size = max(15, mute.frame.height * 0.44)
     mute.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
-    mute.layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(live ? 1 : 0.13).cgColor
-    mute.contentTintColor = live ? .white : .systemIndigo
+      .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
+    micDisc.fill = live ? PersiPalette.iris : PersiPalette.iris.withAlphaComponent(0.13)
+    micDisc.bar = PersiPalette.onIris
+    finishDisc.fill = PersiPalette.iris.withAlphaComponent(0.14)
+    mute.contentTintColor = live ? PersiPalette.onIris : PersiPalette.iris
+    finish.contentTintColor = PersiPalette.iris
     mute.toolTip = !speechAvailable ? "Start microphone" : (muted ? "Listen again" : "Mute the microphone")
     mute.setAccessibilityLabel(mute.toolTip)
-    if !live { level.isHidden = true }
+    if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
                             : (live ? "Speak or type a request" : "Type or click the mic to speak")
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,
       attributes: [.font: field.font ?? NSFont.systemFont(ofSize: 17),
-                   .foregroundColor: transcript.isEmpty ? NSColor.secondaryLabelColor : NSColor.labelColor])
+                   .foregroundColor: transcript.isEmpty ? PersiPalette.hudSub : PersiPalette.hudInk])
   }
 
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
@@ -1197,20 +1780,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   /// A short, local meter. No sample or level is stored or sent to the desktop.
   func setInputLevel(_ db: Float) {
     guard listening, !muted else { return }
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    defer { CATransaction.commit() }
-    let width = max(2, min(1, CGFloat((db + 65) / 45)) * mute.bounds.width * 0.62)
-    level.frame = CGRect(x: (mute.bounds.width - width) / 2, y: mute.bounds.height * 0.13,
-                         width: width, height: 2)
-    level.isHidden = false
+    micDisc.level = max(0.01, min(1, CGFloat((db + 65) / 45)))
+    // The chevron in the mark squashes with the voice: quick to rise, slower to fall.
+    let heard = min(1, max(0, CGFloat((db + 65) / 45)))
+    voiceLevel = heard > voiceLevel ? voiceLevel * 0.4 + heard * 0.6 : voiceLevel * 0.75 + heard * 0.25
+    if reduceMotion { voiceLevel = min(voiceLevel, 1.0 / 3) }
+    badge.level = state == .listening || dictation != nil ? voiceLevel : 0
   }
 
   /// Teach the real Stop control without sending a click or moving the pointer.
   func showPracticeStop(_ on: Bool) {
     guard practicing else { return }
-    stop.layer?.borderColor = (on ? NSColor.systemYellow : NSColor.white.withAlphaComponent(0.48)).cgColor
-    stop.layer?.borderWidth = on ? 3 : 1
+    stop.ring = on
   }
 
   func setListening(_ on: Bool) {
@@ -1256,34 +1837,110 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   // MARK: Mark and flight
 
-  private func moveMark(to point: CGPoint) {
-    tip = point
-    mark.setFrame(CompanionFlight.markFrame(tip: point, size: markView.bounds.size), display: true)
+  /// The chevron's place in the pill's mark, on screen, and its scale there.
+  private var home: (centre: CGPoint, scale: CGFloat) {
+    let inMark = PersiArt.chevronInMark(badge.markRect)
+    let box = panel.convertToScreen(root.convert(badge.frame, to: nil))
+    return (CGPoint(x: box.minX + inMark.centre.x, y: box.maxY - inMark.centre.y), inMark.scale)
   }
 
-  func fly(to target: CGPoint, label: String?, completion: @escaping (Bool) -> Void) {
+  private var pointerScale: CGFloat { CompanionFlight.parkedScale * placement.scale }
+
+  /// The pointer's window is sized for its largest pose, stretched in flight.
+  private func moveCharacter(to point: CGPoint) {
+    spot = point
+    let side = ceil(150 * max(pointerScale, pose.scale) / CompanionFlight.parkedScale)
+    let size = CGSize(width: side, height: ceil(side * 0.9))
+    mark.setFrame(CGRect(x: round(point.x - size.width / 2), y: round(point.y - size.height / 2),
+                         width: size.width, height: size.height), display: false)
+    character.frame = CGRect(origin: .zero, size: size)
+    character.pose = pose
+    character.displayIfNeeded()
+  }
+
+  private var pose = PersiArt.Pose()
+
+  /// Fly to a target and park beside it, upright on its left, or mirrored on its right when the
+  /// left has no room. The flight is presentation only: it never delays the act it shows, and
+  /// the reply arrives after the same time as before the look changed.
+  func fly(to target: CGPoint, around box: CGRect? = nil, label: String?, completion: @escaping (Bool) -> Void) {
     abortFlight()
-    mark.orderFrontRegardless()
-    let from = tip ?? target
-    if let label, override == nil { status.stringValue = label }
-    avoid(CGRect(x: target.x - 24, y: target.y - 24, width: 48, height: 48))
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || from == target {
-      moveMark(to: target)
+    stopHoming()
+    let area = box.flatMap { $0.isNull || $0.isEmpty ? nil : $0 }
+      ?? CGRect(x: target.x - 12, y: target.y - 12, width: 24, height: 24)
+    let bounds = (AgentDisplays.pointerScreen(at: target) ?? connectedDisplay ?? NSScreen.main)?.frame.insetBy(dx: 4, dy: 4)
+      ?? usable
+    let scale = pointerScale
+    let rest = CompanionFlight.park(target: area, scale: scale, in: bounds)
+    parked = CompanionFlight.footprintFrame(centre: rest.centre, scale: scale)
+    pointing = label.map { AgentText.line($0, max: 80) } ?? "Over here"
+    let leaving = !mark.isVisible
+    let start = leaving ? home : (spot ?? rest.centre, pose.scale)
+    badge.chevron = false
+    avoid(area.union(parked ?? area).insetBy(dx: -4, dy: -4))
+    if leaving {
+      pose = PersiArt.Pose(scale: start.scale, mirrored: false, orbitOpacity: 0)
+      moveCharacter(to: start.centre)
+      mark.alphaValue = 1
+      mark.orderFrontRegardless()
+    }
+    render()
+    let settled = PersiArt.Pose(scale: scale, mirrored: rest.mirrored, orbitOpacity: 1,
+                                planetAngle: pose.planetAngle)
+    if reduceMotion || start.centre == rest.centre {
+      pose = settled
+      moveCharacter(to: rest.centre)
+      if leaving && reduceMotion { fadeIn() }
       completion(true)
       return
     }
-    let duration = CompanionFlight.duration(distance: hypot(target.x - from.x, target.y - from.y))
+    let from = start.centre, to = rest.centre, fromScale = start.scale
+    let duration = CompanionFlight.duration(distance: hypot(to.x - from.x, to.y - from.y))
     let started = ProcessInfo.processInfo.systemUptime
+    var last = from, lastTime = started, lift: CGFloat = 0
     let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self else { return }
-        let progress = CGFloat((ProcessInfo.processInfo.systemUptime - started) / duration)
-        self.moveMark(to: CompanionFlight.position(from: from, to: target, progress: progress))
-        if progress >= 1 { self.land(true) }
+        let now = ProcessInfo.processInfo.systemUptime
+        let progress = CGFloat((now - started) / duration)
+        guard progress < 1 else {
+          self.pose = settled
+          self.moveCharacter(to: to)
+          self.land(true)
+          return
+        }
+        let point = CompanionFlight.position(from: from, to: to, progress: progress)
+        let dt = max(1.0 / 240, now - lastTime)
+        // View coordinates run down, the screen's up.
+        let vx = (point.x - last.x) / dt, vy = -(point.y - last.y) / dt
+        let speed = hypot(vx, vy)
+        last = point
+        lastTime = now
+        lift += (CompanionFlight.lift(speed: speed) - lift) * min(1, dt * 8)
+        var next = settled
+        next.scale = fromScale + (scale - fromScale) * CompanionFlight.ease(progress, CompanionFlight.grow)
+        next.orbitOpacity = leaving ? min(1, progress * 2.2) : 1
+        next.stretch = CompanionFlight.stretch(speed: speed)
+        next.direction = atan2(vy, vx)
+        next.lift = lift
+        next.mirrored = progress > 0.5 ? rest.mirrored : self.pose.mirrored
+        // Lean into the climb or the drop, never more than 25 degrees, upright as it parks.
+        let lean = max(-0.44, min(0.44, atan2(vy, max(1, abs(vx)))))
+        next.rotation = lean * min(1, speed / 900) * (next.mirrored ? -1 : 1)
+        self.pose = next
+        self.moveCharacter(to: point)
       }
     }
     flight = (timer, completion)
     RunLoop.main.add(timer, forMode: .common)
+  }
+
+  private func fadeIn() {
+    mark.alphaValue = 0
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.15
+      self.mark.animator().alphaValue = 1
+    }
   }
 
   private func land(_ landed: Bool) {
@@ -1291,9 +1948,125 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     current.timer.invalidate()
     flight = nil
     current.done(landed)
+    // The session may have moved on while the pointer was in the air.
+    if landed && (stopped || wantsHome) { foldHome() }
+  }
+
+  /// States in which the chevron belongs back in the mark.
+  private var wantsHome: Bool {
+    let shown: CompanionState = confirming ? .waiting : (paused ? .paused : state)
+    return shown == .idle || shown == .listening || shown == .done || shown == .error
   }
 
   func abortFlight() { land(false) }
+
+  private func stopHoming() {
+    homing?.invalidate()
+    homing = nil
+  }
+
+  /// The chevron flies back and folds into the mark in the pill, then the pointer is gone.
+  private func foldHome() {
+    guard mark.isVisible, homing == nil, flight == nil else {
+      if !mark.isVisible { badge.chevron = true; parked = nil; pointing = nil }
+      return
+    }
+    parked = nil
+    pointing = nil
+    let target = home
+    guard !reduceMotion, let from = spot else {
+      NSAnimationContext.runAnimationGroup({ context in
+        context.duration = reduceMotion ? 0.15 : 0
+        self.mark.animator().alphaValue = 0
+      }, completionHandler: { [weak self] in
+        MainActor.assumeIsolated { self?.endPointer() }
+      })
+      return
+    }
+    let startPose = pose
+    let duration = CompanionFlight.duration(distance: hypot(target.centre.x - from.x, target.centre.y - from.y)) * 0.8
+    let started = ProcessInfo.processInfo.systemUptime
+    let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        let progress = CGFloat((ProcessInfo.processInfo.systemUptime - started) / duration)
+        // The pill may have moved; aim at the mark where it is now.
+        let goal = self.home
+        guard progress < 1 else { self.endPointer(); return }
+        let e = CompanionFlight.ease(progress, CompanionFlight.home)
+        var next = startPose
+        next.scale = startPose.scale + (goal.scale - startPose.scale) * CompanionFlight.ease(progress, CompanionFlight.grow)
+        next.orbitOpacity = max(0, 1 - progress * 2.5)
+        next.mirrored = progress > 0.3 ? false : startPose.mirrored
+        next.rotation = 0
+        next.stretch = 0
+        self.pose = next
+        self.moveCharacter(to: CGPoint(x: from.x + (goal.centre.x - from.x) * e, y: from.y + (goal.centre.y - from.y) * e))
+      }
+    }
+    homing = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+
+  /// The pointer is back in the mark.
+  private func endPointer() {
+    stopHoming()
+    abortFlight()
+    mark.orderOut(nil)
+    mark.alphaValue = 1
+    spot = nil
+    parked = nil
+    badge.chevron = true
+  }
+
+  /// While Persi thinks or works, the planet in the mark pulses and the pointer's planet orbits
+  /// faster. Only these small views redraw, at 20 Hz, and never with Reduce Motion.
+  private func updatePulse(_ shown: CompanionState) {
+    let wanted = shown.busy && !stopped && !reduceMotion && panel.isVisible
+    guard wanted != (pulseTimer != nil) else { return }
+    pulseTimer?.invalidate()
+    pulseTimer = nil
+    guard wanted else { badge.pulse = 0; return }
+    let timer = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.pulsePhase += 1.0 / 20
+        self.badge.pulse = (1 - cos(self.pulsePhase * 2 * .pi * 0.8)) / 2
+        if self.mark.isVisible && self.flight == nil && self.homing == nil {
+          self.pose.planetAngle += 1.0 / 20 * 1.8
+          self.character.pose = self.pose
+        }
+      }
+    }
+    timer.tolerance = 0.01
+    pulseTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
+  }
+
+  /// The first Esc: the pill teaches the second for exactly the window the stop logic uses.
+  func showEscapeHint() {
+    guard !stopped else { return }
+    hinting?.cancel()
+    let clear = DispatchWorkItem { [weak self] in
+      self?.hinting = nil
+      self?.render()
+    }
+    hinting = clear
+    render()
+    DispatchQueue.main.asyncAfter(deadline: .now() + CompanionEscape.window, execute: clear)
+  }
+
+  /// A short line after the person's own click, then the pill returns to its state.
+  private func showFlash(_ text: String, seconds: TimeInterval = 1.1) {
+    flash?.work.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      self?.flash = nil
+      self?.render()
+    }
+    flash = (text, work)
+    render()
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+  }
 
   // MARK: Bubble and voice
 
@@ -1375,7 +2148,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // The pill grows so every character of the step shows (finding 24).
     let lines = CompanionConfirm.detailLines(detail)
     let extra = CGFloat(lines - 2) * CompanionConfirm.lineHeight
-    let size = CGSize(width: 460, height: 108 + extra)
+    let size = CGSize(width: 460, height: 112 + extra)
     let surface = CompanionSurface(size: size, keyable: false)
     let view = CompanionGlass(size: size, radius: 16)
     surface.contentView = view
@@ -1385,16 +2158,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     label.toolTip = text
     place(label, in: view, 16, 12, size.width - 32, 20)
     let step = NSTextField(wrappingLabelWithString: detail)
-    step.font = .systemFont(ofSize: 12, weight: .medium)
+    step.font = .systemFont(ofSize: CompanionLayout.minimumText, weight: .medium)
     step.maximumNumberOfLines = lines
     step.lineBreakMode = .byCharWrapping
     step.toolTip = detail
     step.setAccessibilityLabel("Step to approve: \(detail)")
-    place(step, in: view, 16, 34, size.width - 32, 32 + extra)
+    place(step, in: view, 16, 34, size.width - 32, 34 + extra)
     let hint = NSTextField(labelWithString: "")
-    hint.font = .systemFont(ofSize: 11)
+    hint.font = .systemFont(ofSize: CompanionLayout.minimumText)
     hint.textColor = .secondaryLabelColor
-    place(hint, in: view, 16, 80 + extra, 200, 16)
+    place(hint, in: view, 16, 81 + extra, 230, 18)
     let approve = LocalButton()
     approve.title = "Approve"
     approve.bezelStyle = .rounded
@@ -1403,11 +2176,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     approve.confirmation = true
     approve.toolTip = "Click once on this Mac to approve this one step"
     approve.setAccessibilityLabel(approve.toolTip)
-    place(approve, in: view, size.width - 196, 70 + extra, 96, 30)
+    place(approve, in: view, size.width - 196, 74 + extra, 96, 30)
     let cancel = NSButton(title: "Cancel", target: closure { [weak self] in self?.answerConfirm("cancel") },
                           action: #selector(AgentClosure.fire(_:)))
     cancel.bezelStyle = .rounded
-    place(cancel, in: view, size.width - 96, 70 + extra, 80, 30)
+    place(cancel, in: view, size.width - 96, 74 + extra, 80, 30)
     let deadline = ProcessInfo.processInfo.systemUptime + Double(seconds)
     approve.clicked = { [weak self] in
       self?.answerConfirm(CompanionConfirm.answer(clickedAt: ProcessInfo.processInfo.systemUptime, deadline: deadline))
@@ -1416,7 +2189,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     confirmSurface = surface
     confirmDone = completion
     position(surface, near: near)
-    layoutStatus()
+    render()
     surface.orderFrontRegardless()
     approve.arm()
     hint.stringValue = "Cancels in \(seconds) s · Esc cancels"
@@ -1437,7 +2210,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     confirmTimer = nil
     confirmSurface?.orderOut(nil)
     confirmSurface = nil
-    layoutStatus()
+    if answer == "approve" { showFlash("Approved by you") } else { render() }
     done(answer)
   }
 
@@ -1447,7 +2220,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func handoff(text: String, destination: String, completion: @escaping (String, String) -> Void) {
     dismissHandoff()
-    let size = CGSize(width: 460, height: 214)
+    let size = CGSize(width: 460, height: 216)
     let surface = CompanionSurface(size: size, keyable: true)
     let view = CompanionGlass(size: size, radius: 16)
     surface.contentView = view
@@ -1469,9 +2242,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     view.addSubview(scroll)
     let note = NSTextField(wrappingLabelWithString:
       "Only this text is sent. No screenshot, history or screen text is included.")
-    note.font = .systemFont(ofSize: 11)
+    note.font = .systemFont(ofSize: CompanionLayout.minimumText)
     note.textColor = .secondaryLabelColor
-    place(note, in: view, 16, 144, size.width - 32, 28)
+    place(note, in: view, 16, 142, size.width - 32, 32)
     let send = LocalButton()
     send.title = "Send"
     send.bezelStyle = .rounded
@@ -1479,11 +2252,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     send.confirmation = true
     send.toolTip = "Click once on this Mac to send this message"
     send.setAccessibilityLabel(send.toolTip)
-    place(send, in: view, size.width - 196, 176, 96, 30)
+    place(send, in: view, size.width - 196, 178, 96, 30)
     let cancel = NSButton(title: "Cancel", target: closure { [weak self] in self?.answerHandoff("cancel", "") },
                           action: #selector(AgentClosure.fire(_:)))
     cancel.bezelStyle = .rounded
-    place(cancel, in: view, size.width - 96, 176, 80, 30)
+    place(cancel, in: view, size.width - 96, 178, 80, 30)
     send.clicked = { [weak self] in
       guard !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
       // Sent exactly as shown, or not at all: a cut could drop a restriction at its end.
@@ -1532,4 +2305,151 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     abortFlight()
     bubbleHide?.cancel()
   }
+
 }
+
+#if COMPANION_RENDER
+/// Offscreen only: lays out the real pill, pointer and ink for one state and draws them into an
+/// image over a plain stand-in desktop. Never orders a window, speaks, listens or posts input.
+extension LiveCompanion {
+  enum Look: String, CaseIterable {
+    case ready, listening, thinking, pointing, pointingRight, needsClick, escape, stopped, typing
+  }
+
+  func renderLook(_ look: Look, dark: Bool, font: CGFloat) -> NSBitmapImageRep {
+    let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+    panel.appearance = appearance
+    mark.appearance = appearance
+    placement = CompanionPlacement(["font": Double(font), "scale": 1, "x": 0.5, "y": 1])
+    practicing = false
+    expanded = look == .typing
+    stopped = look == .stopped
+    speechAvailable = true
+    listening = true
+    muted = false
+    voiceNotice = nil
+    override = nil
+    transcript = ""
+    hinting = nil
+    pointing = nil
+    updateRecipient([])
+    switch look {
+    case .ready, .typing, .stopped: state = .idle
+    case .listening:
+      state = .listening
+      transcript = "Find the Search button"
+    case .thinking:
+      state = .thinking
+      transcript = "Find the Search button"
+    case .pointing, .pointingRight:
+      state = .working
+      pointing = "Search is here"
+    case .needsClick:
+      state = .waiting
+      override = "Approve sending to Sam on this Mac"
+    case .escape:
+      state = .working
+      hinting = DispatchWorkItem {}
+    }
+    badge.chevron = !(look == .pointing || look == .pointingRight)
+    // Draw what render() shows, without the timers or windows it would start.
+    let flying = look == .pointing || look == .pointingRight
+    if flying { pointing = "Search is here" }
+    var input = CompanionLine.Inputs()
+    input.state = state
+    input.override = override
+    input.listening = true
+    input.transcript = transcript
+    input.pointing = flying ? pointing : nil
+    input.escapeHint = hinting != nil
+    input.stopped = stopped
+    line = CompanionLine.make(input)
+    status.stringValue = line.title
+    detail.stringValue = line.detail
+    keys.trailing = line.detail
+    keys.lit = line.keys > 0 ? 1 : 0
+    glass.warn = line.tone == .warn
+    layoutStatus()
+    updateInput()
+    badge.level = look == .listening ? 0.7 : 0
+    badge.pulse = look == .thinking ? 0.7 : 0
+    if look == .listening { micDisc.level = 0.6 }
+
+    let canvas = CGSize(width: max(860, panel.frame.width + 80), height: 440)
+    let scale: CGFloat = 2
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(canvas.width * scale),
+                               pixelsHigh: Int(canvas.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                               bitsPerPixel: 0)!
+    rep.size = canvas
+    let context = NSGraphicsContext(bitmapImageRep: rep)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    let ctx = context.cgContext
+    let bounds = CGRect(origin: .zero, size: canvas)
+    appearance.performAsCurrentDrawingAppearance {
+      // A stand-in desktop and one window with a Search button.
+      NSGradient(colors: dark ? [PersiPalette.rgb(0x1B2233), PersiPalette.rgb(0x3A3550)]
+                              : [PersiPalette.rgb(0x9DB0C8), PersiPalette.rgb(0xE9D9C6)])?.draw(in: bounds, angle: 90)
+      let window = CGRect(x: look == .pointingRight ? 20 : 150, y: 40, width: 600, height: 280)
+      let frame = NSBezierPath(roundedRect: window, xRadius: 12, yRadius: 12)
+      (dark ? PersiPalette.rgb(0x1D1C23) : PersiPalette.rgb(0xFBFBFD)).setFill()
+      frame.fill()
+      (dark ? PersiPalette.rgb(0x2F2D37) : PersiPalette.rgb(0xE2E0E8)).setStroke()
+      frame.stroke()
+      let ink = dark ? PersiPalette.rgb(0xECEBF3) : PersiPalette.rgb(0x24222D)
+      NSAttributedString(string: "Guides", attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold),
+                                                      .foregroundColor: ink])
+        .draw(at: CGPoint(x: window.minX + 24, y: window.maxY - 46))
+      for row in 0..<3 {
+        (dark ? PersiPalette.rgb(0x2A2931) : PersiPalette.rgb(0xEDECF1)).setFill()
+        NSBezierPath(roundedRect: CGRect(x: window.minX + 24, y: window.maxY - 100 - CGFloat(row) * 22,
+                                         width: 420 - CGFloat(row) * 60, height: 9), xRadius: 4, yRadius: 4).fill()
+      }
+    }
+    let search = CGRect(x: look == .pointingRight ? 26 : 600, y: 262, width: 72, height: 28)
+    appearance.performAsCurrentDrawingAppearance {
+      if look == .pointingRight {
+        // A target at the window's left edge, so the pointer has no room on its left.
+      }
+      PersiPalette.rgb(0x3D6F9D).setFill()
+      NSBezierPath(roundedRect: search, xRadius: 7, yRadius: 7).fill()
+      let label = NSAttributedString(string: "Search", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                                                                   .foregroundColor: NSColor.white])
+      let size = label.size()
+      label.draw(at: CGPoint(x: search.midX - size.width / 2, y: search.midY - size.height / 2))
+    }
+    // The pill, as laid out for this state, at the top centre.
+    let pillOrigin = CGPoint(x: round((canvas.width - panel.frame.width) / 2), y: canvas.height - panel.frame.height - 10)
+    root.appearance = appearance
+    let pill = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
+    root.cacheDisplay(in: root.bounds, to: pill)
+    pill.draw(in: CGRect(origin: pillOrigin, size: root.bounds.size), from: .zero, operation: .sourceOver,
+              fraction: 1, respectFlipped: true, hints: nil)
+    // The pointer parks beside the target and the ink rings it, with its callout.
+    if flying {
+      let pointerScale = CompanionFlight.parkedScale
+      let rest = CompanionFlight.park(target: search, scale: pointerScale, in: bounds.insetBy(dx: 4, dy: 4))
+      let pose = PersiArt.Pose(scale: pointerScale, mirrored: rest.mirrored, orbitOpacity: 1, planetAngle: -0.25)
+      let view = InkView(frame: bounds)
+      view.appearance = appearance
+      let item = InkGeometry.Mark(kind: .point, rect: CGRect(x: search.midX - 9, y: search.midY - 9, width: 18, height: 18),
+                                  from: CGPoint(x: search.midX, y: search.midY), to: CGPoint(x: search.midX, y: search.midY),
+                                  label: "Search is here. Click it when you are ready.")
+      view.append(item, scale: scale, reduceMotion: true, control: search, textScale: font,
+                  avoiding: [CompanionFlight.footprintFrame(centre: rest.centre, scale: pointerScale),
+                             CGRect(origin: pillOrigin, size: panel.frame.size)])
+      view.layer?.render(in: ctx)
+      ctx.saveGState()
+      ctx.translateBy(x: 0, y: canvas.height)
+      ctx.scaleBy(x: 1, y: -1)
+      PersiArt.character(ctx, centre: CGPoint(x: rest.centre.x, y: canvas.height - rest.centre.y), pose: pose,
+                         appearance: appearance)
+      ctx.restoreGState()
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    precondition(!panel.isVisible && !mark.isVisible && !bubble.isVisible, "Rendering never shows a window")
+    return rep
+  }
+}
+#endif

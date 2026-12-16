@@ -132,6 +132,13 @@ case "${1:-all}" in
     fixture Panel "${panel[@]}"
     "$out" --render "${1:?Provide an absolute PNG path}" "${@:2}"
     ;;
+  render-companion)
+    # Every pill state, the pointer and its ink, offscreen to PNG in light and dark at text
+    # sizes 100% and 175%. No window is ordered and nothing listens, speaks or posts input.
+    "${compiler[@]}" -target "$agent_host" -parse-as-library -D COMPANION_RENDER "${panel[@]}" "${agent[@]}" \
+      "$src/tests/CompanionRender.swift" -o "$out"
+    "$out" "${2:?Provide an absolute output directory}"
+    ;;
   all)
     fixture Access "$src/LiveAccess.swift"
     "$out"
@@ -172,5 +179,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|agent|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|bench|agent|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

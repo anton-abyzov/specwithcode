@@ -403,12 +403,13 @@ it("waits for the native preflight and skips access when the current grants suff
   expect(bridge.permissionAction).not.toHaveBeenCalled();
 });
 
-it("only transforms the scene on a spoken final, never on readiness, noise, or a successful IPC reply", async () => {
+it("only marks the practice as heard on a spoken final, never on readiness, noise, or a successful IPC reply", async () => {
   const { bridge, click, report } = await mount();
-  const state = () =>
-    tree.root.findAllByType("div").find((el) => el.props["data-light"])?.props["data-light"];
+  const moment = () =>
+    tree.root.findAllByType("div").find((el) => el.props["data-moment"])?.props["data-moment"];
   const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  expect(moment()).toBe("rest");
   await click("Try the mic");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
   expect(ticket.inline).toBe("silent");
@@ -418,19 +419,23 @@ it("only transforms the scene on a spoken final, never on readiness, noise, or a
     ticket.onSignal?.(100);
     ticket.onSignal?.("recognizing");
   });
-  expect(state()).toBe("day");
+  expect(moment()).toBe("listening");
   await act(async () => pending.resolve(ok(report)));
   expect(text()).toContain("didn’t catch");
+  expect(moment()).toBe("rest");
+  // A scene word from the old practice still counts as being heard.
   bridge.permissionAction.mockImplementationOnce(async (_name, _action, p) => {
     p?.onSignal?.("sunset");
     return ok(report);
   });
   await click("Try the mic");
-  expect(state()).toBe("sunset");
+  expect(moment()).toBe("heard");
+  expect(text()).toContain("I can hear you");
   expect(bridge.start).not.toHaveBeenCalled();
   expect(bridge.saveConfig).not.toHaveBeenCalled();
-  act(() => ticket.onSignal?.("day"));
-  expect(state()).toBe("sunset");
+  // A late signal from the first, finished practice changes nothing.
+  act(() => ticket.onSignal?.("missed"));
+  expect(moment()).toBe("heard");
 });
 
 it("can continue setup during a sample without reviving a cancelled response", async () => {
@@ -571,6 +576,26 @@ it("drops a key's model list on Replace key or another provider, and asks again 
   expect(text()).not.toContain("Something went wrong");
   expect(disabled(first.label)).toBe(false);
   expect(tree.root.findAllByProps({ placeholder: "Paste your OpenAI API key" })).toHaveLength(1);
+});
+
+it("checks a replaced key even when the chosen model is already saved", async () => {
+  const { bridge, click } = await mount({
+    enabled: true,
+    hasKey: true,
+    decider: "openai-decisions",
+    model: first.value,
+    prices: first.prices,
+  });
+  await click("Continue");
+  await click("Continue");
+  await click("Back");
+  expect(text()).toContain("Choose a model");
+  await click("Replace key");
+  const field = tree.root.findByProps({ placeholder: "Paste your OpenAI API key" });
+  await act(async () => field.props.onChange({ target: { value: "sk-other" } }));
+  bridge.visionModels.mockResolvedValueOnce({ ok: false, error: "key_rejected" as never });
+  await click("Continue");
+  expect(text()).toContain("OpenAI did not accept this API key");
 });
 
 it("sets up a compatible server in place with the same validation as the settings page", async () => {

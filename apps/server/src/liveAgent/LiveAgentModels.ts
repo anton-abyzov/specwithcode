@@ -504,7 +504,8 @@ const make = Effect.gen(function* () {
   const status = Effect.gen(function* () {
     const config = yield* store.read;
     const recipients = recipientsOf(config, yield* jevLabel);
-    let reason: LiveAgentStatusReason | null = configReason(config, yield* codexAvailable);
+    const codex = yield* codexAvailable;
+    let reason: LiveAgentStatusReason | null = configReason(config, codex);
     if (reason === null) reason = yield* jevReason(config);
     if (reason === null && (yield* policy(config)) !== null) reason = "rules_hold";
     if (reason === null && !consentCovers(config, recipients)) reason = "consent_required";
@@ -531,6 +532,8 @@ const make = Effect.gen(function* () {
       spentUsd: session === null ? 0 : yield* spend.spent(session),
       capUsd: config.capUsd,
       session,
+      // Named only once the installed client may plan, so a reader that predates it still parses.
+      ...(CODEX_PLAN_INSTALLED_ENABLED && codex ? { planAvailable: true } : {}),
     } satisfies LiveAgentStatus;
   });
 

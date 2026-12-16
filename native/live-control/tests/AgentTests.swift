@@ -585,9 +585,11 @@ struct AgentTests {
     var machine = TakeoverMachine()
     let escape = Int64(53)
     expect(machine.feed(.key(escape), at: 10) == [.escape], "first Esc while idle")
-    expect(machine.feed(.key(escape), at: 10.9) == [.stop], "second Esc within 1 s stops")
+    expect(TakeoverMachine.doubleEscape == 1.5 && CompanionEscape.window == TakeoverMachine.doubleEscape,
+           "one 1.5 s window for the stop and its hint")
+    expect(machine.feed(.key(escape), at: 11.45) == [.stop], "second Esc within 1.5 s stops")
     expect(machine.feed(.key(escape), at: 20) == [.escape], "Esc again")
-    expect(machine.feed(.key(escape), at: 21.2) == [.escape], "Esc after more than 1 s is a new first")
+    expect(machine.feed(.key(escape), at: 21.6) == [.escape], "Esc after more than 1.5 s is a new first")
 
     machine = TakeoverMachine()
     machine.setWorking(true, pointer: CGPoint(x: 100, y: 100))
@@ -1625,10 +1627,50 @@ struct AgentTests {
     let to = CGPoint(x: 400, y: 0)
     expect(CompanionFlight.position(from: from, to: to, progress: 0) == from, "starts at the origin")
     expect(near(CompanionFlight.position(from: from, to: to, progress: 1), to), "lands on the target")
-    let middle = CompanionFlight.position(from: from, to: to, progress: 0.5)
-    expect(middle.y > 49 && abs(middle.x - 200) < 0.01, "the path arcs upward")
-    let frame = CompanionFlight.markFrame(tip: CGPoint(x: 10, y: 10), size: CGSize(width: 30, height: 30))
-    expect(!frame.contains(CGPoint(x: 10, y: 10)), "the mark never covers the point it names")
+    let path = stride(from: 0.0, through: 1.0, by: 0.01).map { CompanionFlight.position(from: from, to: to, progress: CGFloat($0)) }
+    expect(path.contains { $0.y > 40 }, "the path arcs upward")
+    let eased = stride(from: 0.0, through: 1.0, by: 0.005).map { CompanionFlight.ease(CGFloat($0)) }
+    expect(eased.max()! > 1.01 && eased.max()! < 1.08, "the parking spring overshoots once, a little")
+    expect(abs(CompanionFlight.ease(0.97) - 1) < 0.01, "the flight has settled before its reply")
+    let spring = CompanionFlight.Spring(stiffness: 130, damping: 15)
+    expect(spring.value(0) == 0 && abs(spring.value(3) - 1) < 1e-6, "a spring starts at 0 and settles at 1")
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let search = CGRect(x: 700, y: 600, width: 70, height: 28)
+    let parked = CompanionFlight.park(target: search, in: screen)
+    let body = CompanionFlight.footprintFrame(centre: parked.centre)
+    expect(!parked.mirrored && body.maxX <= search.minX - CompanionFlight.gap + 0.5
+      && abs(parked.centre.y - search.midY) < 0.5, "the pointer parks upright on the target's left")
+    let edge = CGRect(x: 4, y: 600, width: 60, height: 28)
+    let right = CompanionFlight.park(target: edge, in: screen)
+    let rightBody = CompanionFlight.footprintFrame(centre: right.centre)
+    expect(right.mirrored && rightBody.minX >= edge.maxX + CompanionFlight.gap - 0.5 && screen.contains(rightBody),
+           "with no room on the left it parks on the right, mirrored")
+    for target in [search, edge, CGRect(x: 1380, y: 880, width: 60, height: 20), CGRect(x: 0, y: 0, width: 30, height: 30)] {
+      let spot = CompanionFlight.park(target: target, in: screen)
+      let foot = CompanionFlight.footprintFrame(centre: spot.centre)
+      expect(!foot.intersects(target) && screen.contains(foot), "the pointer never covers its target")
+    }
+    expect(CompanionFlight.stretch(speed: 1e6) == 0.3 && CompanionFlight.lift(speed: 1e6) == 26,
+           "stretch and lift are capped")
+    var pill = CompanionLine.Inputs()
+    expect(CompanionLine.make(pill).title == "Ready", "Ready")
+    pill.state = .listening
+    pill.transcript = "Find the Search"
+    expect(CompanionLine.make(pill) == CompanionLine(title: "Listening", detail: "\u{201c}Find the Search\u{201d}"),
+           "Listening shows the words heard")
+    pill.state = .thinking
+    expect(CompanionLine.make(pill).title == "Thinking", "Thinking")
+    pill.state = .working
+    pill.pointing = "Search is here"
+    expect(CompanionLine.make(pill) == CompanionLine(title: "Pointing", detail: "Search is here"), "Pointing")
+    pill.state = .waiting
+    expect(CompanionLine.make(pill).title == "Needs your click" && CompanionLine.make(pill).tone == .warn,
+           "Needs your click is ringed in gold")
+    pill.escapeHint = true
+    expect(CompanionLine.make(pill).title == "Press Esc again to stop" && CompanionLine.make(pill).keys == 2, "Esc hint")
+    pill.stopped = true
+    expect(CompanionLine.make(pill) == CompanionLine(title: "Stopped", detail: "Nothing else will happen", tone: .stopped),
+           "Stopped wins over every other line")
   }
 
   // MARK: Channel

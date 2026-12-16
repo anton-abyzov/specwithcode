@@ -1976,6 +1976,57 @@
           "session": null
         },
         "valid": false
+      },
+      {
+        "name": "plan available",
+        "body": {
+          "enabled": true,
+          "ready": true,
+          "provider": "openai",
+          "model": "gpt-test",
+          "mode": "guide",
+          "decider": "off",
+          "recipients": ["OpenAI"],
+          "spentUsd": 0.12,
+          "capUsd": 2,
+          "session": null,
+          "planAvailable": true
+        },
+        "valid": true
+      },
+      {
+        "name": "plan not available",
+        "body": {
+          "enabled": true,
+          "ready": true,
+          "provider": "openai",
+          "model": "gpt-test",
+          "mode": "guide",
+          "decider": "off",
+          "recipients": ["OpenAI"],
+          "spentUsd": 0.12,
+          "capUsd": 2,
+          "session": null,
+          "planAvailable": false
+        },
+        "valid": true
+      },
+      {
+        "name": "plan availability not a boolean",
+        "body": {
+          "enabled": true,
+          "ready": true,
+          "provider": "openai",
+          "model": "gpt-test",
+          "mode": "guide",
+          "decider": "off",
+          "recipients": ["OpenAI"],
+          "spentUsd": 0.12,
+          "capUsd": 2,
+          "session": null,
+          "planAvailable": "yes"
+        },
+        "valid": false
       }
     ],
     "routeError": [

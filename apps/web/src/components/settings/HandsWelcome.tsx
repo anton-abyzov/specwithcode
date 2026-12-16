@@ -25,7 +25,15 @@ import {
   MonitorIcon,
   MousePointer2Icon,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useTx } from "../../i18n";
@@ -38,18 +46,20 @@ import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import accessArt from "../../assets/hands-access.webp";
 import { JevConnection } from "./DecisionModelSettings";
-import { HandsScene, type Light, type Listening } from "./HandsScene";
+import { AskPersiHero, type FlightOrigin, type Listening } from "./AskPersiHero";
+import { reducedMotion, springCurve } from "./askPersiMotion";
 import { macShortcut } from "./HandsArtwork";
 import { holdAppShortcuts } from "./appShortcutHold";
 import { HandsKeyboard } from "./HandsKeyboard";
 import { statusReasonText } from "./LiveAgentSettings";
 import {
+  HANDS_WELCOME_CLOSED,
   readLiveAgentBridge,
   keyRejected,
   liveAgentErrorText,
   type HandsBridge,
+  takeHandsFlight,
   useVoicePractice,
 } from "./liveAgentBridge";
 
@@ -159,6 +169,14 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const tx = useTx();
   const local =
     primary?.entry.target._tag === "PrimaryConnectionTarget" && isThisMachineTarget(primary.entry);
+  // The chevron left the sidebar button to open this window; it goes home when the window closes.
+  const [flight] = useState(takeHandsFlight);
+  useEffect(
+    () => () => {
+      window.dispatchEvent?.(new Event(HANDS_WELCOME_CLOSED));
+    },
+    [],
+  );
   return (
     <Dialog
       open
@@ -170,10 +188,16 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
         bottomStickOnMobile={false}
         // Above the toast stack, so an update notice never covers this window.
         viewportClassName="z-[101]"
-        className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto bg-popover p-0 [&_[data-slot=dialog-close]]:bg-popover/90"
+        // Opaque, so its glass blur would show nothing; without it the hero's motion stays cheap.
+        className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto bg-popover p-0 [-webkit-backdrop-filter:none]! [backdrop-filter:none]! [&_[data-slot=dialog-close]]:bg-popover/90"
       >
         {bridge && local ? (
-          <HandsSteps bridge={bridge} onClose={onClose} environmentId={primary.environmentId} />
+          <HandsSteps
+            bridge={bridge}
+            onClose={onClose}
+            environmentId={primary.environmentId}
+            flight={flight}
+          />
         ) : (
           <div className="space-y-2 p-7">
             <DialogTitle>{LIVE_AGENT_NAME}</DialogTitle>
@@ -200,7 +224,7 @@ function SummaryRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-2.5 max-sm:grid-cols-[1fr_auto]">
+    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-2 max-sm:grid-cols-[1fr_auto]">
       <dt className="pt-0.5 text-sm text-muted-foreground max-sm:col-span-2">{label}</dt>
       <dd className="min-w-0">
         {value && <p className="text-base font-medium leading-snug">{value}</p>}
@@ -303,17 +327,20 @@ export function HandsSteps({
   bridge,
   onClose,
   environmentId,
+  flight = null,
 }: {
   bridge: HandsBridge;
   onClose: () => void;
   /** Where Jev's provider and key are saved; without it the window cannot set up Jev. */
   environmentId?: EnvironmentId;
+  /** Where the chevron was on screen when the sidebar button opened this window. */
+  flight?: FlightOrigin | null;
 }) {
   const tx = useTx();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [report, setReport] = useState<LiveAgentPermissionReport | null>(null);
   const [page, setPage] = useState<Page>("welcome");
-  const [light, setLight] = useState<Light>("day");
+  const pageMotion = usePageMotion(page);
   const [phase, setPhase] = useState<Listening>(null);
   const level = useRef(0);
   const [playing, setPlaying] = useState(false);
@@ -610,7 +637,6 @@ export function HandsSteps({
             return;
           }
           if (heard) return;
-          if (signal === "sunset" || signal === "night" || signal === "day") setLight(signal);
           heard = ["sunset", "night", "day", "heard"].includes(signal);
           if (heard && reply) setPlaying(true);
           if (signal === "unavailable") failed = true;
@@ -701,7 +727,7 @@ export function HandsSteps({
       return;
     }
     const firstRun = current.config.decider === "planner" && current.config.consent === null;
-    if (savedPreset(current.config) === preset && !firstRun) return afterSave(current);
+    if (savedPreset(current.config) === preset && !firstRun && !typed) return afterSave(current);
     if (bridge.visionModels) {
       const result = await bridge.visionModels(current.config.version);
       if (!active.current) return;
@@ -810,25 +836,24 @@ export function HandsSteps({
     return (
       <div
         key={name}
-        className="rounded-xl border bg-background/80 p-3.5 text-left shadow-xs motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
+        data-granted={granted || undefined}
+        className={cn(
+          "rounded-xl border bg-background/80 px-3.5 py-3 text-left shadow-xs motion-safe:transition-colors motion-safe:duration-300",
+          granted && "border-success/30 bg-success/5",
+        )}
       >
         <div className="flex items-center gap-3">
           <span
-            className="grid size-10 shrink-0 place-items-center rounded-xl text-white shadow-sm"
-            style={{
-              background:
-                name === "screen"
-                  ? "linear-gradient(145deg,#44b6ff,#3356d9)"
-                  : name === "accessibility"
-                    ? "linear-gradient(145deg,#b998fd,#6541c6)"
-                    : "linear-gradient(145deg,#60cbb4,#067583)",
-            }}
+            className={cn(
+              "grid size-9 shrink-0 place-items-center rounded-lg motion-safe:transition-colors motion-safe:duration-300",
+              granted ? "bg-success/12 text-success-foreground" : "bg-primary/10 text-primary",
+            )}
           >
-            <Icon aria-hidden className="size-5" />
+            <Icon aria-hidden className="size-4.5" strokeWidth={1.9} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{tx(title)}</div>
-            <p className="mt-0.5 text-sm text-muted-foreground">
+            <p className="mt-0.5 text-compact text-muted-foreground">
               {state === "relaunch"
                 ? tx("Quit and reopen {host} to apply this change.", { host })
                 : state === "restricted"
@@ -839,9 +864,9 @@ export function HandsSteps({
           {granted ? (
             <span
               role="status"
-              className="flex items-center gap-1 text-sm font-medium text-success-foreground motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-300"
+              className="flex items-center gap-1.5 text-sm font-medium text-success-foreground"
             >
-              <CheckCircle2Icon className="size-4" />
+              <Tick />
               {tx("Allowed")}
             </span>
           ) : state === "relaunch" ? (
@@ -923,13 +948,8 @@ export function HandsSteps({
     </Button>
   );
   const voiceReady = !!report && !missingVoice.length;
-  const instruction =
-    light === "day"
-      ? tx("Make it sunset")
-      : light === "sunset"
-        ? tx("Make it night")
-        : tx("Make it daytime");
-  const phrase = page === "voice" ? tx("Can you hear me?") : instruction;
+  // Any words will do: the practice only says that it heard you, never what you said.
+  const phrase = page === "voice" ? tx("Can you hear me?") : tx("Hello Persi");
   const listening = phase === "listening" || phase === "recognizing";
   const recognized =
     phase === "heard" || phase === "day" || phase === "sunset" || phase === "night";
@@ -943,13 +963,7 @@ export function HandsSteps({
           : phase === "unavailable"
             ? tx("Speech is unavailable")
             : recognized
-              ? phase === "heard"
-                ? tx("I can hear you")
-                : phase === "day"
-                  ? tx("It’s daytime")
-                  : phase === "night"
-                    ? tx("Night has fallen")
-                    : tx("The sun is setting")
+              ? tx("I can hear you")
               : page === "voice"
                 ? tx("Hear a sample reply")
                 : tx("Welcome to {name}", { name: LIVE_AGENT_NAME });
@@ -969,15 +983,13 @@ export function HandsSteps({
                   ? tx("Your microphone is off. You can try another voice or go back.")
                   : tx("Choose a voice, then ask “Can you hear me?” This only plays a sample.")
                 : showVoiceAccess && !voiceReady
-                  ? tx("Allow voice on this Mac to try the scene, or continue without it.")
-                  : phase === "heard"
-                    ? tx("To change this scene, try saying “{phrase}”.", { phrase })
-                    : recognized
-                      ? tx("Your mic is off. Try “{phrase}” next.", { phrase })
-                      : tx(
-                          "Ask out loud or type, and {name} does it on your screen. Try it here: click the mic and say “{phrase}”.",
-                          { phrase, name: LIVE_AGENT_NAME },
-                        );
+                  ? tx("Allow voice on this Mac to try it, or continue without it.")
+                  : recognized
+                    ? tx("That is all it takes. The microphone is off again.")
+                    : tx(
+                        "Ask out loud or type, and {name} does it on your screen. Try it here: click the mic and say “{phrase}”.",
+                        { phrase, name: LIVE_AGENT_NAME },
+                      );
   const shortcutKeys = macShortcut(config?.shortcut ?? "");
   const titles = {
     welcome: title,
@@ -1192,7 +1204,7 @@ export function HandsSteps({
             : tx("Your OpenAI key is saved.")}
           <Button
             size="xs"
-            variant="ghost"
+            variant="outline"
             disabled={busy}
             onClick={() => {
               setListed(null);
@@ -1579,19 +1591,18 @@ export function HandsSteps({
     </div>
   );
 
+  // Each grant makes the planet pulse once.
+  const grants = page === "access" ? asked.filter((n) => report?.permissions[n] === "granted") : [];
   return (
-    <>
+    <div ref={pageMotion} className="flex min-h-0 flex-1 flex-col">
       {page === "welcome" || page === "voice" ? (
-        <HandsScene
-          light={light}
-          change={(next) => {
-            setPhase(null);
-            setLight(next);
-          }}
+        <AskPersiHero
           phase={phase}
           level={level}
           busy={busy || practicing || (page === "voice" && !voiceReady)}
           playing={playing}
+          phrase={phrase}
+          flightFrom={page === "welcome" ? flight : null}
           onMic={() =>
             practicing ? void leavePractice() : rehearse("voiceCheck", page === "voice")
           }
@@ -1601,20 +1612,14 @@ export function HandsSteps({
           <HandsKeyboard key={config?.shortcut} shortcut={config?.shortcut ?? ""} />
         </div>
       ) : page === "access" ? (
-        <div aria-hidden className="relative h-44 shrink-0 overflow-hidden bg-primary sm:h-52">
-          <img
-            src={accessArt}
-            alt=""
-            className="size-full object-cover motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:duration-500"
-          />
-        </div>
+        <AskPersiHero compact phase={null} pulse={grants.length} />
       ) : null}
       <div
         className={cn(
           "flex flex-col gap-2 px-6 sm:px-10",
           page === "model" || page === "review"
-            ? "items-start pt-7"
-            : "items-center pt-6 text-center",
+            ? "items-start pt-6"
+            : "items-center pt-5 text-center",
         )}
         aria-live="polite"
       >
@@ -1719,7 +1724,7 @@ export function HandsSteps({
           </p>
         )}
       </div>
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 p-5 pt-6">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 p-5 pt-5">
         {page === "welcome" ? (
           <span />
         ) : editing ? (
@@ -1799,8 +1804,74 @@ export function HandsSteps({
             </Button>
           ))}
       </div>
-    </>
+    </div>
   );
+}
+
+/** A tick that draws itself once, as macOS reports the grant. Whole at once with reduced motion. */
+function Tick() {
+  const path = useRef<SVGPathElement>(null);
+  useEffect(() => {
+    const el = path.current;
+    if (!el || typeof el.animate !== "function" || reducedMotion()) return;
+    el.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
+      duration: 300,
+      easing: "cubic-bezier(.2,.7,.3,1)",
+    });
+  }, []);
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none">
+      <circle cx="8" cy="8" r="7.2" fill="currentColor" opacity=".14" />
+      <path
+        ref={path}
+        d="m4.6 8.3 2.3 2.3 4.5-4.9"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={1}
+        strokeDasharray="1 1"
+      />
+    </svg>
+  );
+}
+
+const PAGE_ORDER: readonly Page[] = ["welcome", "access", "voice", "shortcut", "model", "review"];
+/**
+ * The window's content settles on the handoff's sheet spring (k 220, c 22) when it opens, and
+ * pages slide in on its step spring (k 200, c 24) from the side they come from. With reduced
+ * motion pages only fade. The dialog keeps its own short entrance, so focus lands on time.
+ */
+function usePageMotion(page: Page): RefObject<HTMLDivElement | null> {
+  const root = useRef<HTMLDivElement>(null);
+  const previous = useRef(page);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || typeof el.animate !== "function" || reducedMotion()) return;
+    const { easing, duration } = springCurve(220, 22);
+    el.animate([{ transform: "translateY(10px) scale(0.97)" }, { transform: "none" }], {
+      duration,
+      easing,
+    });
+  }, []);
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = page;
+    const el = root.current;
+    if (from === page || !el || typeof el.animate !== "function") return;
+    if (reducedMotion()) {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+      return;
+    }
+    const side = PAGE_ORDER.indexOf(page) < PAGE_ORDER.indexOf(from) ? -1 : 1;
+    const { easing, duration } = springCurve(200, 24);
+    el.animate([{ transform: `translateX(${side * 24}px)` }, { transform: "none" }], {
+      duration,
+      easing,
+    });
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  }, [page]);
+  return root;
 }
 
 const MODIFIER_NAMES: Readonly<Record<string, string>> = {
@@ -1881,7 +1952,7 @@ function ShortcutRecorder({
   }, [recording]);
   return (
     <Button
-      variant={recording ? "default" : "ghost"}
+      variant={recording ? "default" : "outline"}
       disabled={disabled}
       aria-pressed={recording}
       onClick={() => setRecording(!recording)}

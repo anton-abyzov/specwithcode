@@ -79,8 +79,30 @@ export function useVoicePractice(bridge: HandsBridge) {
 }
 
 export const HANDS_WELCOME = "persi-hands-welcome";
-export function showHandsWelcome() {
+/** Sent when the first-run window closes, so the sidebar's chevron can come home. */
+export const HANDS_WELCOME_CLOSED = "persi-hands-welcome-closed";
+type Origin = { x: number; y: number; width: number; height: number };
+let flight: { origin: Origin; at: number } | null = null;
+const clock = () => (typeof performance === "undefined" ? Date.now() : performance.now());
+/** Opens the first-run window. `origin` is where the chevron leaves from, on screen. */
+export function showHandsWelcome(origin?: Origin) {
+  flight = origin
+    ? {
+        origin: { x: origin.x, y: origin.y, width: origin.width, height: origin.height },
+        at: clock(),
+      }
+    : null;
   window.dispatchEvent(new Event(HANDS_WELCOME));
+}
+/** The chevron's starting point, once, if the window opened from it in the last few seconds. */
+export function takeHandsFlight(): Origin | null {
+  const taken = flight;
+  flight = null;
+  return taken && clock() - taken.at < 4_000 ? taken.origin : null;
+}
+/** Whether a flight is still waiting for the window to take it, as when the window never opened. */
+export function handsFlightPending(): boolean {
+  return flight !== null;
 }
 
 const BRIDGE_METHODS = ["getConfig", "saveConfig", "status", "permissions", "start"] as const;

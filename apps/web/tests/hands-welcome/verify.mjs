@@ -2,7 +2,10 @@
 //   node node_modules/vite-plus/bin/vp build --config apps/web/tests/hands-welcome/vite.config.ts --outDir /absolute/site
 //   node apps/web/tests/hands-welcome/verify.mjs /absolute/site /absolute/owned/report-dir
 // Set STUDIO_TEST_CHROMIUM (or STUDIO_CHROME) to a headless Chromium. Exits non-zero when a page
-// misses an expected text, shows a retired one, or scrolls at a normal window size.
+// misses an expected text, shows a retired one, or scrolls at 960 by 700. It runs in light, dark
+// and light with reduced motion, shoots the sidebar button, the chevron's flight into the window,
+// the voice practice and the permission ticks, and writes the frame times of the opening and of
+// the hero's recognition moment to frames.json.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
@@ -40,6 +43,15 @@ const browser = await chromium.launch({
   headless: true,
   ...(executablePath ? { executablePath } : {}),
 });
+// Headless Chromium draws in software, where every backdrop blur is redrawn each frame. Frame
+// times are also taken with the GPU, closer to the Mac app; this one is only for timing.
+const gpu = await chromium
+  .launch({
+    headless: true,
+    ...(executablePath ? { executablePath } : {}),
+    args: ["--use-angle=metal", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"],
+  })
+  .catch(() => null);
 
 const RETIRED = [
   "Vision model",
@@ -62,14 +74,33 @@ const SIZES = [
 const START = /^(Continue|Agree and start|Start Ask Persi)$/;
 const failures = [];
 const notes = [];
-for (const theme of ["light", "dark"]) {
-  for (const [width, height] of SIZES) {
-    const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme });
-    page.on("pageerror", (error) => failures.push(`${theme} ${width}: ${error.message}`));
+const timings = [];
+const stats = (frames) => {
+  const sorted = [...frames].sort((a, b) => a - b);
+  const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
+  return {
+    frames: sorted.length,
+    medianMs: +at(0.5).toFixed(2),
+    p95Ms: +at(0.95).toFixed(2),
+    maxMs: +(sorted.at(-1) ?? 0).toFixed(2),
+  };
+};
+// HANDS_ONLY=light,960 runs a single pass and size while working on the window.
+const only = (process.env.HANDS_ONLY ?? "").split(",").filter(Boolean);
+for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.includes(p))) {
+  const theme = pass === "dark" ? "dark" : "light";
+  const reduced = pass === "reduced";
+  for (const [width, height] of SIZES.filter(([w]) => !only[1] || only.includes(String(w)))) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      colorScheme: theme,
+      reducedMotion: reduced ? "reduce" : "no-preference",
+    });
+    page.on("pageerror", (error) => failures.push(`${pass} ${width}: ${error.message}`));
     const dialog = page.locator("[data-slot=dialog-popup]");
     const shot = async (name, expect = [], refuse = []) => {
       await page.waitForTimeout(350);
-      const where = `${name} ${theme} ${width}`;
+      const where = `${name} ${pass} ${width}`;
       const text = await dialog.innerText();
       for (const want of expect)
         if (!text.includes(want)) failures.push(`${where}: missing "${want}"`);
@@ -89,15 +120,22 @@ for (const theme of ["light", "dark"]) {
       const keys = await dialog.locator("input[type=password]").count();
       if (keys > 1) failures.push(`${where}: ${keys} key fields`);
       const scroll = await dialog.evaluate((el) => el.scrollHeight - el.clientHeight);
-      if (scroll > 1) notes.push(`${name} ${theme} ${width}x${height}: scrolls ${scroll}px`);
-      await page.screenshot({ path: NodePath.join(output, `${name}-${theme}-${width}.png`) });
+      if (scroll > 1)
+        (width === 960 ? failures : notes).push(`${where}x${height}: scrolls ${scroll}px`);
+      await page.screenshot({ path: NodePath.join(output, `${name}-${pass}-${width}.png`) });
     };
+    // A frame of an animation, taken at once.
+    const still = (name, clip) =>
+      page.screenshot({ path: NodePath.join(output, `${name}-${pass}-${width}.png`), clip });
+
     const button = (name) => dialog.getByRole("button", { name, exact: true });
     const radio = (name) => dialog.getByRole("radio", { name: new RegExp(`^${name}`) });
     const open = async (state, extra = "") => {
       await page.goto(`${origin}/?state=${state}&theme=${theme}${extra}`);
       await dialog.waitFor();
-      await page.waitForTimeout(150);
+      // The dialog moves focus to its first control once its entrance ends; wait for that, or a
+      // Tab pressed before it is undone.
+      await page.waitForTimeout(400);
     };
     const toReview = async () => {
       await button("Continue").click();
@@ -110,11 +148,159 @@ for (const theme of ["light", "dark"]) {
       for (let i = 0; i < 40; i++) {
         await page.keyboard.press("Tab");
         const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+        // A moment for the page to settle, so a busy machine does not drop the next key.
         if (focused?.startsWith(name)) return true;
       }
-      failures.push(`keyboard ${theme} ${width}: Tab never reaches "${name}"`);
+      failures.push(`keyboard ${pass} ${width}: Tab never reaches "${name}"`);
       return false;
     };
+
+    // The sidebar button, its chevron leaning toward the pointer, and the flight into the window.
+    const sidebarButton = page.getByRole("button", { name: "Open Ask Persi" });
+    const fromSidebar = async () => {
+      await page.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
+      await sidebarButton.waitFor();
+      await page.waitForTimeout(150);
+    };
+    // Timing first, with no screenshot in the way: the opening, then the recognition moment.
+    for (const [renderer, engine] of [
+      ["software", browser],
+      ["gpu", gpu],
+    ]) {
+      if (!engine) continue;
+      const timed =
+        engine === browser
+          ? page
+          : await engine.newPage({
+              viewport: { width, height },
+              colorScheme: theme,
+              reducedMotion: reduced ? "reduce" : "no-preference",
+            });
+      const frames = () =>
+        timed.evaluate(() => {
+          const list = [];
+          let last = performance.now();
+          window.__frames = list;
+          window.__recording = true;
+          const loop = (time) => {
+            list.push(time - last);
+            last = time;
+            if (window.__recording) requestAnimationFrame(loop);
+          };
+          requestAnimationFrame(loop);
+        });
+      const stop = () =>
+        timed.evaluate(() => {
+          window.__recording = false;
+          return window.__frames.slice(1);
+        });
+      await timed.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
+      await timed.getByRole("button", { name: "Open Ask Persi" }).waitFor();
+      await timed.waitForTimeout(150);
+      await frames();
+      await timed.getByRole("button", { name: "Open Ask Persi" }).click();
+      await timed.waitForTimeout(1400);
+      timings.push({ renderer, pass, width, moment: "opening", ...stats(await stop()) });
+      await timed.getByRole("button", { name: "Try the mic" }).click();
+      await timed.waitForTimeout(80);
+      await frames();
+      await timed.evaluate(() => window.__practice.speak());
+      await timed.waitForTimeout(2000);
+      timings.push({ renderer, pass, width, moment: "hero", ...stats(await stop()) });
+      if (timed !== page) await timed.close();
+    }
+
+    // The button up close, at three times the size, at rest and with the pointer on it.
+    const zoom = await browser.newPage({
+      viewport: { width, height },
+      colorScheme: theme,
+      reducedMotion: reduced ? "reduce" : "no-preference",
+      deviceScaleFactor: 3,
+    });
+    await zoom.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
+    const zoomed = zoom.getByRole("button", { name: "Open Ask Persi" });
+    await zoomed.waitFor();
+    const zbox = await zoomed.boundingBox();
+    const area = { x: zbox.x - 200, y: zbox.y - 50, width: 420, height: 92 };
+    await zoom.waitForTimeout(150);
+    await zoom.screenshot({
+      path: NodePath.join(output, `00-sidebar-idle-${pass}-${width}.png`),
+      clip: area,
+    });
+    // From above right, onto the button's upper right: the chevron leans that way.
+    await zoom.mouse.move(zbox.x + zbox.width + 12, zbox.y - 12, { steps: 4 });
+    await zoom.mouse.move(zbox.x + zbox.width * 0.82, zbox.y + zbox.height * 0.22, { steps: 3 });
+    await zoom.waitForTimeout(900);
+    await zoom.screenshot({
+      path: NodePath.join(output, `00-sidebar-hover-${pass}-${width}.png`),
+      clip: area,
+    });
+    const lean = await zoom.evaluate(() =>
+      [...document.querySelectorAll("aside [data-chevron]")]
+        .map((g) => g.getAttribute("transform") ?? "")
+        .join(" "),
+    );
+    if (!/translate\((?!0\.0 0\.0)/.test(lean))
+      failures.push(`hover ${pass} ${width}: no lean (${lean})`);
+    await zoom.close();
+
+    await fromSidebar();
+    const box = await sidebarButton.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    const flyer = page.locator(".z-\\[102\\] > div").nth(1);
+    await page.waitForTimeout(70);
+    await still("00-opening-flight-a");
+    const flying = await flyer.evaluate((el) => +getComputedStyle(el).opacity).catch(() => 0);
+    if (reduced && flying > 0) failures.push(`opening ${pass} ${width}: the chevron flies`);
+    if (!reduced && !flying) failures.push(`opening ${pass} ${width}: no flight`);
+    await page.waitForTimeout(110);
+    await still("00-opening-flight-b");
+    await dialog.waitFor();
+    await shot("00-opening-landed", ["Welcome to Ask Persi", "Try the mic", "“Hello Persi”"]);
+    const hidden = await page.evaluate(
+      () => getComputedStyle(document.querySelector("aside [data-chevron]")).opacity,
+    );
+    if (!reduced && hidden !== "0")
+      failures.push(`opening ${pass} ${width}: the sidebar keeps its chevron`);
+    // The voice practice: the level, the words arriving, the signature and the moment after.
+    await page.getByRole("button", { name: "Try the mic" }).click();
+    const spoken = page.evaluate(() => window.__practice.speak());
+    await page.waitForTimeout(950);
+    await still("01a-listening");
+    await spoken;
+    await page.waitForTimeout(reduced ? 60 : 420);
+    await still("01b-signing");
+    if (reduced) {
+      const line = await dialog.evaluate((el) => {
+        const path = el.querySelector("svg path[stroke-linecap=round][stroke-width='2.6']");
+        return { opacity: path?.style.opacity, offset: path?.style.strokeDashoffset };
+      });
+      if (line.opacity !== "1" || line.offset !== "0")
+        failures.push(`heard ${pass} ${width}: the signature is not whole at once`);
+    }
+    await page.waitForTimeout(reduced ? 300 : 650);
+    await still("01c-heard-moment");
+    if (reduced && (await dialog.locator(".z-20.rounded-dialog").count()))
+      failures.push(`heard ${pass} ${width}: a wave of light runs with reduced motion`);
+    await shot("01d-heard", ["I can hear you", "Heard you", "Try again"]);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await still("01e-closed-chevron-home");
+    if (await dialog.count())
+      failures.push(`close ${pass} ${width}: Escape leaves the window open`);
+    // Each permission ticks as macOS grants it.
+    await open("access");
+    await button("Turn on Ask Persi").click();
+    await dialog.getByText("Allow access on this Mac").waitFor();
+    await shot("01f-access", ["Screen Recording", "Device Control and Data Access"]);
+    await button("Allow").first().click();
+    await page.waitForTimeout(130);
+    await still("01g-access-ticking");
+    await button("Allow").click();
+    await dialog.getByText("Access is ready").waitFor();
+    await shot("01h-access-ready", ["Access is ready", "Allowed"]);
 
     // A first setup: no key yet.
     await open("fresh");
@@ -131,7 +317,7 @@ for (const theme of ["light", "dark"]) {
     await page.keyboard.up("Alt");
     await page.keyboard.up("Control");
     const stuck = await page.locator("[data-down]").count();
-    if (stuck) failures.push(`04 ${theme} ${width}: ${stuck} keys stay lit after release`);
+    if (stuck) failures.push(`04 ${pass} ${width}: ${stuck} keys stay lit after release`);
     await button("Continue").click();
     await dialog.getByText("Choose a model").waitFor();
     await shot(
@@ -179,6 +365,11 @@ for (const theme of ["light", "dark"]) {
       "OpenRouter gets each step and your request",
       "Jev checks bill your OpenRouter key",
     ]);
+    // Voice options: the same character, asking "Can you hear me?" for a sample reply.
+    await button("More options").click();
+    await button("Voice options").click();
+    await dialog.getByText("Hear a sample reply").waitFor();
+    await shot("14b-voice", ["Hear a sample reply", "“Can you hear me?”", "Try Mac voice"]);
 
     // A saved OpenAI key and Terra; then a saved Astra choice.
     await open("configured");
@@ -283,10 +474,12 @@ for (const theme of ["light", "dark"]) {
         await dialog.getByText("Choose a model").waitFor();
         await tabTo("GPT-6.3 Astra");
         await page.keyboard.press("Enter");
-        for (let i = 0; i < 10; i++) {
+        let typed = false;
+        for (let i = 0; i < 20 && !typed; i++) {
           await page.keyboard.press("Tab");
-          if (await page.evaluate(() => document.activeElement?.type === "password")) break;
+          typed = await page.evaluate(() => document.activeElement?.type === "password");
         }
+        if (!typed) failures.push(`keyboard ${pass} ${width}: Tab never reaches the key field`);
         await page.keyboard.type("sk-fixture-not-real");
         await shot("33-keyboard-model", ["GPT-6.3 Astra"]);
         if (await tabTo("Continue")) {
@@ -301,7 +494,13 @@ for (const theme of ["light", "dark"]) {
   }
 }
 await browser.close();
+await gpu?.close();
 server.close();
+await NodeFSP.writeFile(NodePath.join(output, "frames.json"), JSON.stringify(timings, null, 2));
+for (const t of timings)
+  console.log(
+    `frames ${t.renderer} ${t.pass} ${t.width} ${t.moment}: median ${t.medianMs} ms, p95 ${t.p95Ms} ms, max ${t.maxMs} ms (${t.frames})`,
+  );
 await NodeFSP.writeFile(
   NodePath.join(output, "result.txt"),
   [...failures.map((f) => `fail: ${f}`), ...notes.map((n) => `note: ${n}`), "end"].join("\n"),

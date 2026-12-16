@@ -2222,6 +2222,11 @@ export interface LiveAgentStatus {
   readonly capUsd: number;
   /** The running session, if any. */
   readonly session: string | null;
+  /**
+   * Whether the setup window may offer the ChatGPT plan through the installed Codex CLI. Absent
+   * means false: a server from before this field, or one where the plan is still off, omits it.
+   */
+  readonly planAvailable?: boolean;
 }
 
 export function parseStatusResponse(value: unknown): LiveAgentStatus | null {
@@ -2241,11 +2246,12 @@ export function parseStatusResponse(value: unknown): LiveAgentStatus | null {
         "capUsd",
         "session",
       ],
-      ["reason"],
+      ["reason", "planAvailable"],
     )
   )
     return null;
   return bool(value.enabled) &&
+    (value.planAvailable === undefined || bool(value.planAvailable)) &&
     bool(value.ready) &&
     (value.ready ? value.reason === undefined : oneOf(LIVE_AGENT_STATUS_REASONS, value.reason)) &&
     oneOf(LIVE_AGENT_PROVIDERS, value.provider) &&

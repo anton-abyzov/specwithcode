@@ -17,7 +17,8 @@ struct TakeoverMachine {
   enum Output: Equatable { case escape, stop, takeover, idle, tapLost }
 
   static let tolerance: CGFloat = 12
-  static let doubleEscape: Double = 1
+  /// The window for a second Esc to stop. The pill's hint shows for exactly this long.
+  static let doubleEscape: Double = 1.5
   static let idleAfter: Double = 1.5
 
   private(set) var working = false

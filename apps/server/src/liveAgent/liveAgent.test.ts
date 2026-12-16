@@ -12,6 +12,7 @@ import {
   LIVE_AGENT_ROUTES,
   LIVE_AGENT_VISION_MODELS,
   visionModelEffort,
+  parseStatusResponse,
   parseStreamChunk,
   parseTurnRequest,
   type LiveAgentStreamChunk,
@@ -45,7 +46,7 @@ import {
   ServiceUpdateHold,
   type ServiceUpdateHoldShape,
 } from "../serviceUpdate/ServiceUpdateHold.ts";
-import { CodexPlanClient, type CodexOpen } from "./adapters/codexPlan.ts";
+import { CodexPlanClient, codexArgs, type CodexOpen } from "./adapters/codexPlan.ts";
 import { openaiResponses, responsesBody } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
 import {
@@ -835,9 +836,14 @@ it("reads chat-completion streams with the usage chunk after the finish reason",
 
 type Rpc = { method?: string; id?: number; params?: Record<string, unknown> };
 
+/** The `initialize` user agent of the tested client line. */
+const TESTED_USER_AGENT =
+  "persi_live_agent/0.177.3 (Mac OS 27.2.1; arm64) unknown (persi_live_agent; 1.0.0)";
+
 function stubAppServer(
   script: (turn: string, thread: string) => readonly unknown[],
   account = "chatgpt",
+  replies: Record<string, unknown> = {},
 ) {
   const seen: Rpc[] = [];
   let threads = 0;
@@ -867,10 +873,11 @@ function stubAppServer(
           return;
         }
         const results: Record<string, unknown> = {
-          initialize: {},
+          initialize: { userAgent: TESTED_USER_AGENT },
           "config/read": { config: {} },
           "account/read": { account: { type: account } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
+          ...replies,
         };
         emit({ id: rpc.id, result: results[rpc.method!] ?? {} });
       },
@@ -965,7 +972,11 @@ it("forwards only this turn's completed answer from an isolated ephemeral thread
     sandbox: "read-only",
     approvalPolicy: "untrusted",
     baseInstructions: "fixed system text",
-    config: { mcp_servers: {}, "shell_environment_policy.inherit": "none" },
+    config: {
+      mcp_servers: {},
+      "shell_environment_policy.inherit": "none",
+      thread_unload_delay_secs: 0,
+    },
   });
   const input = stub.seen.find((rpc) => rpc.method === "turn/start")!.params!.input;
   // The screenshot travels in memory; no local file path is ever named.
@@ -1008,6 +1019,150 @@ it("refuses and interrupts a plan turn that starts a command or asks for approva
     await collect(new CodexPlanClient(keyed.open, "/Users/example/plan").run(planCall())),
   ).toEqual([{ type: "end", reason: "error", code: "provider_auth" }]);
   expect(keyed.seen.some((rpc) => rpc.method === "thread/start")).toBe(false);
+});
+
+// The ChatGPT plan route on the installed client (t63 verdict, changes 1 to 4) -----------------
+
+it("starts the plan client with every switch the tested client honours turned off", () => {
+  const args = codexArgs();
+  const settings = args.flatMap((arg, index) =>
+    args[index - 1] === "-c" || args[index - 1] === "--config" ? [arg] : [],
+  );
+  // The tested strict set: local image reads, code mode, sleep, goals, computer, browser,
+  // tool suggestions, memories, analytics, the update check, project docs and skills.
+  for (const setting of [
+    "features.view_image=false",
+    "features.code_mode_host=false",
+    "features.sleep_tool=false",
+    "features.goals=false",
+    "features.computer_use=false",
+    "features.browser_use=false",
+    "features.browser_use_external=false",
+    "features.in_app_browser=false",
+    "features.tool_suggest=false",
+    "features.memories=false",
+    "analytics.enabled=false",
+    "check_for_update_on_startup=false",
+    "project_doc_max_bytes=0",
+    "skills.include_instructions=false",
+    "skills.bundled.enabled=false",
+  ])
+    expect(settings).toContain(setting);
+  expect(settings.some((setting) => /=true$/.test(setting))).toBe(false);
+});
+
+it("refuses a plan client whose settings read back with a tool, project docs or skills on", async () => {
+  for (const config of [
+    { features: { view_image: true } },
+    { features: { code_mode_host: true } },
+    { features: { memories: true } },
+    { project_doc_max_bytes: 32768 },
+    { skills: { include_instructions: true } },
+    { skills: { bundled: { enabled: true } } },
+    { analytics: { enabled: true } },
+  ]) {
+    const stub = stubAppServer(() => [], "chatgpt", { "config/read": { config } });
+    const events = await collect(
+      new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()),
+    );
+    expect(events, JSON.stringify(config)).toEqual([
+      { type: "end", reason: "error", code: "provider_unavailable" },
+    ]);
+    expect(stub.seen.some((rpc) => rpc.method === "thread/start")).toBe(false);
+  }
+});
+
+it("plans only on a tested Codex client version, read from the initialize user agent", async () => {
+  const runWith = async (initialize: unknown) => {
+    const stub = stubAppServer(
+      (turn, thread) => [
+        agentItem("item/started", turn, thread, "final_answer"),
+        agentDelta(turn, thread, "click 1 2\n"),
+        agentItem("item/completed", turn, thread, "final_answer"),
+        turnDone(turn, thread),
+      ],
+      "chatgpt",
+      { initialize },
+    );
+    const events = await collect(
+      new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()),
+    );
+    return { events, started: stub.seen.some((rpc) => rpc.method === "thread/start") };
+  };
+  const passed = await runWith({ userAgent: "persi_live_agent/0.177.9 (Linux; x86_64) unknown" });
+  expect(passed.events.at(-1)).toEqual({ type: "end", reason: "stop" });
+  for (const initialize of [
+    {},
+    { userAgent: 177 },
+    { userAgent: "persi_live_agent/0.178.0 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.176.9 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.177.3-alpha.1 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent/0.1770.1 (Mac OS 27.2.1; arm64)" },
+    { userAgent: "persi_live_agent (0.177.3)" },
+  ]) {
+    const refused = await runWith(initialize);
+    expect(refused.events, JSON.stringify(initialize)).toEqual([
+      { type: "end", reason: "error", code: "provider_unavailable" },
+    ]);
+    // Refused at the handshake: no thread, so no screen, ever reaches the client.
+    expect(refused.started).toBe(false);
+  }
+});
+
+it("refuses and interrupts a plan turn whose agent message has a delivery", async () => {
+  for (const delivery of ["async", "sync", {}]) {
+    for (const where of ["item/started", "item/completed"] as const) {
+      const stub = stubAppServer((turn, thread) => [
+        ...(where === "item/started"
+          ? []
+          : [agentItem("item/started", turn, thread, "final_answer")]),
+        agentDelta(turn, thread, "click 1 2\n"),
+        {
+          method: where,
+          params: {
+            threadId: thread,
+            turnId: turn,
+            item: { type: "agentMessage", id: "m1", phase: "final_answer", text: "", delivery },
+          },
+        },
+        turnDone(turn, thread),
+      ]);
+      const events = await collect(
+        new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()),
+      );
+      const label = `${where} ${JSON.stringify(delivery)}`;
+      expect(
+        events.filter((event) => event.type === "text"),
+        label,
+      ).toEqual([]);
+      expect(events.at(-1), label).toEqual({
+        type: "end",
+        reason: "refused",
+        code: "provider_bad_output",
+      });
+      expect(
+        stub.seen.some((rpc) => rpc.method === "turn/interrupt"),
+        label,
+      ).toBe(true);
+    }
+  }
+  // A null delivery is an ordinary answer.
+  const plain = stubAppServer((turn, thread) => [
+    agentItem("item/started", turn, thread, "final_answer"),
+    agentDelta(turn, thread, "click 1 2\n"),
+    {
+      method: "item/completed",
+      params: {
+        threadId: thread,
+        turnId: turn,
+        item: { type: "agentMessage", id: "m1", phase: "final_answer", text: "", delivery: null },
+      },
+    },
+    turnDone(turn, thread),
+  ]);
+  expect(
+    await collect(new CodexPlanClient(plain.open, "/Users/example/plan").run(planCall())),
+  ).toContainEqual({ type: "text", text: "click 1 2\n" });
 });
 
 // Review fixes ------------------------------------------------------------------------------
@@ -1398,7 +1553,7 @@ function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
           return;
         }
         const results: Record<string, unknown> = {
-          initialize: {},
+          initialize: { userAgent: TESTED_USER_AGENT },
           "config/read": { config: {} },
           "account/read": { account: { type: "chatgpt" } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
@@ -2177,6 +2332,10 @@ it.effect("round 5 H-02: the plan planner cannot be chosen while the Codex CLI i
     yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
     const chosen = yield* json("PUT", LIVE_AGENT_ROUTES.config, { provider: "codex-plan" });
     expect(chosen).toEqual({ status: 409, body: { error: "codex_unavailable" } });
+    // The setup window is not offered the plan while the installed client stays off.
+    const status = yield* json("GET", LIVE_AGENT_ROUTES.status);
+    expect(status.body.planAvailable ?? false).toBe(false);
+    expect(parseStatusResponse(status.body)).not.toBeNull();
     const read = yield* json("GET", LIVE_AGENT_ROUTES.config);
     expect(read.body.provider).toBe("openai");
     // Other changes still save.

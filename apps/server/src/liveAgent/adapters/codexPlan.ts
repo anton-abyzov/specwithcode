@@ -12,8 +12,14 @@
  * that disagree, a completion with no phase, text after completion, and a turn that completes
  * with an item still open or text bound to no started item all refuse the turn. Any other item (a
  * command, a file change, a tool call) or any request from the server (an approval) refuses the
- * turn and interrupts it. The screenshot goes in
- * as a data URL, so nothing is written to disk. Plan limits apply; there is no spend meter.
+ * turn and interrupts it. So does an agent message with a `delivery` (the async user-message tools
+ * the model catalog adds and no flag removes). The screenshot goes in as a data URL, so nothing is
+ * written to disk, and each thread unloads as soon as it is let go, so the screen never stays in
+ * the warm process. Plan limits apply; there is no spend meter.
+ *
+ * The client's tool set comes from OpenAI's model catalog, not from these flags, and a new client
+ * version can change it without Persi seeing the outgoing tool list. So only a tested version
+ * (`TESTED_CODEX_VERSIONS`, read from the `initialize` user agent) may plan; any other is refused.
  *
  * A cancel or the deadline rejects every pending request at once and is checked after each await,
  * before anything is sent: a turn cancelled while its thread starts never sends the screen, and a
@@ -50,8 +56,40 @@ const DISABLED_FEATURES = [
   "plugin_hooks",
   "enable_mcp_apps",
 ];
+/**
+ * Tools and context the model catalog would otherwise add on the tested client: local image
+ * reads (direct and through code mode), sleep, goals, computer, browser and in-app browser use,
+ * tool suggestions and memories. `view_image` and `code_mode_host` are the two that read a local
+ * file the model names and send it out.
+ */
+const STRICT_FEATURES = [
+  "view_image",
+  "code_mode_host",
+  "sleep_tool",
+  "goals",
+  "computer_use",
+  "browser_use",
+  "browser_use_external",
+  "in_app_browser",
+  "tool_suggest",
+  "memories",
+];
+/** No analytics, no update check, no AGENTS.md from parent folders, no skills list. */
+const STRICT_SETTINGS = [
+  "analytics.enabled=false",
+  "check_for_update_on_startup=false",
+  "project_doc_max_bytes=0",
+  "skills.include_instructions=false",
+  "skills.bundled.enabled=false",
+];
+/**
+ * Client versions whose tool set and refusals were measured offline. A version is added only
+ * after the tool-call and disk checks are rerun on it.
+ */
+export const TESTED_CODEX_VERSIONS: readonly string[] = ["0.177."];
 const GUARDED_FEATURES = [
   ...DISABLED_FEATURES,
+  ...STRICT_FEATURES,
   ...CODEX_TEXT_GENERATION_FEATURES_OFF.flatMap((arg) => {
     const match = /^features\.(\w+)=false$/.exec(arg);
     return match ? [match[1]!] : [];
@@ -68,7 +106,8 @@ const LATE_REPLY_MS = PLANNER_DEADLINE_MS;
 export const codexArgs = (): string[] => [
   "app-server",
   ...CODEX_TEXT_GENERATION_FEATURES_OFF,
-  ...DISABLED_FEATURES.flatMap((key) => ["-c", `features.${key}=false`]),
+  ...[...DISABLED_FEATURES, ...STRICT_FEATURES].flatMap((key) => ["-c", `features.${key}=false`]),
+  ...STRICT_SETTINGS.flatMap((setting) => ["-c", setting]),
   "-c",
   "mcp_servers={}",
   "-c",
@@ -244,17 +283,19 @@ export class CodexPlanClient {
   private handshake(): Promise<void> {
     this.transport = this.open({ line: this.onLine, closed: this.onClosed });
     const steps = (async () => {
-      await this.request("initialize", {
+      const hello = await this.request("initialize", {
         clientInfo: { name: "persi_live_agent", version: "1.0.0" },
         capabilities: null,
       });
+      if (!testedCodexVersion(hello.userAgent)) throw new CodexRefused("provider_unavailable");
       this.notifyServer("initialized", null);
       const read = await this.request("config/read", { cwd: this.cwd, includeLayers: false });
       const config = rec(read.config);
       if (
         config === null ||
         !codexNativeRouteVerified(config as never) ||
-        GUARDED_FEATURES.some((key) => rec(config.features)?.[key] === true)
+        GUARDED_FEATURES.some((key) => rec(config.features)?.[key] === true) ||
+        !strictSettingsHeld(config)
       )
         throw new CodexRefused("provider_unavailable");
       const configured = rec(config.mcp_servers ?? {});
@@ -353,7 +394,12 @@ export class CodexPlanClient {
           approvalPolicy: "untrusted",
           ephemeral: true,
           baseInstructions: call.system,
-          config: { mcp_servers: this.servers, "shell_environment_policy.inherit": "none" },
+          config: {
+            mcp_servers: this.servers,
+            "shell_environment_policy.inherit": "none",
+            // The thread, and the screen in it, leaves memory as soon as it is unsubscribed.
+            thread_unload_delay_secs: 0,
+          },
         },
         signal,
         unsubscribeLate,
@@ -430,7 +476,10 @@ export class CodexPlanClient {
             const item = rec(params.item);
             if (item === null || typeof item.type !== "string" || !ANSWER_ITEMS.has(item.type))
               return refuse();
-            if (item.type !== "agentMessage" || typeof item.id !== "string") return;
+            if (item.type !== "agentMessage") return;
+            // A message with a delivery came from a user-message tool, not the answer.
+            if (item.delivery !== undefined && item.delivery !== null) return refuse();
+            if (typeof item.id !== "string") return;
             const phase = item.phase ?? null;
             if (phase !== null && !KNOWN_PHASES.has(phase as string)) return refuse();
             const known = items.get(item.id);
@@ -585,6 +634,25 @@ export class CodexPlanClient {
 }
 
 const KNOWN_PHASES = new Set(["commentary", "partial_answer", "final_answer"]);
+
+/**
+ * The version in an `initialize` user agent such as `persi_live_agent/0.177.3 (Mac OS ...)`. Only
+ * a plain release of a tested line passes; a pre-release, a missing or a malformed agent does not.
+ */
+export function testedCodexVersion(userAgent: unknown): boolean {
+  if (typeof userAgent !== "string") return false;
+  const version = /^[A-Za-z0-9_.-]+\/(\d+\.\d+\.\d+)(?:\s|$)/.exec(userAgent)?.[1];
+  return version !== undefined && TESTED_CODEX_VERSIONS.some((line) => version.startsWith(line));
+}
+
+/** The settings read back must be the strict ones: no project docs, no skills, no analytics. */
+function strictSettingsHeld(config: Rec): boolean {
+  const docBytes = config.project_doc_max_bytes;
+  if (docBytes !== undefined && docBytes !== null && docBytes !== 0) return false;
+  const skills = rec(config.skills);
+  if (skills?.include_instructions === true || rec(skills?.bundled)?.enabled === true) return false;
+  return rec(config.analytics)?.enabled !== true;
+}
 
 /** The promise, or a rejection as soon as the signal aborts. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {

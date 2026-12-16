@@ -176,111 +176,211 @@ final class InkView: NSView {
     }
     let duration = InkGeometry.duration(mark, reduceMotion: reduceMotion)
     func reveal(_ layer: CALayer) {
-      guard duration > 0 else { return }
       let appear = CABasicAnimation(keyPath: "opacity")
       appear.fromValue = 0
       appear.toValue = 1
-      appear.duration = min(0.12, duration)
+      appear.duration = reduceMotion ? 0.15 : min(0.12, max(duration, 0.12))
       layer.add(appear, forKey: "reveal")
     }
-    let path = CGMutablePath()
-    let tint = NSColor(srgbRed: 0.50, green: 0.39, blue: 0.93, alpha: 1)
-    switch mark.kind {
-    case .point where control != nil:
-      if let control {
-        let box = control.insetBy(dx: -3, dy: -3)
-        let radius = min(10, min(box.width, box.height) / 2)
-        path.addRoundedRect(in: box, cornerWidth: radius, cornerHeight: radius)
-      }
-    case .point, .circle:
-      path.addEllipse(in: mark.rect)
-    case .highlight:
-      path.addRoundedRect(in: mark.rect.insetBy(dx: -3, dy: -3), cornerWidth: 8, cornerHeight: 8)
-    case .arrow:
-      let dx = mark.to.x - mark.from.x, dy = mark.to.y - mark.from.y
-      let length = max(1, hypot(dx, dy))
-      let bend = min(18, length * 0.085)
-      let middle = CGPoint(x: mark.rect.midX - dy * bend / length,
-                           y: mark.rect.midY + dx * bend / length)
-      path.move(to: mark.from)
-      path.addQuadCurve(to: mark.to, control: middle)
-      let angle = atan2(mark.to.y - middle.y, mark.to.x - middle.x)
-      let head = min(16, length * 0.36)
-      for offset in [CGFloat.pi * 0.83, -CGFloat.pi * 0.83] {
-        path.move(to: mark.to)
-        path.addLine(to: CGPoint(x: mark.to.x + head * cos(angle + offset),
-                                 y: mark.to.y + head * sin(angle + offset)))
-      }
+    var colours: (stroke: CGColor, keyline: CGColor, gold: CGColor, halo: CGColor, card: CGColor, ink: NSColor,
+                  muted: NSColor, edge: CGColor) =
+      (NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor,
+       NSColor.clear.cgColor, .labelColor, .secondaryLabelColor, NSColor.clear.cgColor)
+    let dark = PersiPalette.isDark(effectiveAppearance)
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      colours = (PersiPalette.stroke.cgColor, NSColor.white.withAlphaComponent(dark ? 0.55 : 0.92).cgColor,
+                 PersiPalette.ringGold.cgColor, PersiPalette.halo.cgColor, PersiPalette.card.cgColor,
+                 // A text layer has no appearance of its own: resolve the colours now.
+                 NSColor(cgColor: PersiPalette.cardInk.cgColor) ?? .labelColor,
+                 NSColor(cgColor: PersiPalette.cardMuted.cgColor) ?? .secondaryLabelColor,
+                 (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.14)).cgColor)
     }
-    // A white keyline keeps the ink legible on dark and busy screens.
-    for outline in [true, false] {
-      let line = CAShapeLayer()
-      line.frame = bounds
-      line.contentsScale = scale
-      line.path = path
-      line.lineCap = .round
-      line.lineJoin = .round
-      line.lineWidth = outline ? 5.5 : 2.75
-      line.strokeColor = (outline ? NSColor.white.withAlphaComponent(0.92) : tint).cgColor
-      line.fillColor = nil
-      if !outline && mark.kind == .highlight { line.fillColor = tint.withAlphaComponent(0.10).cgColor }
-      drawing.addSublayer(line)
-      if duration > 0 {
-        let draw = CABasicAnimation(keyPath: "strokeEnd")
-        draw.fromValue = 0
-        draw.toValue = 1
-        draw.duration = duration
-        draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.22, 1)
-        line.add(draw, forKey: "draw")
+    // A control or a highlighted box gets a gold ring 5 pt outside it, glowing outward, so the
+    // target's own label keeps its contrast. It pops in from 1.22 on a spring.
+    let ringed: CGRect? = {
+      switch mark.kind {
+      case .point: return control
+      case .highlight: return mark.rect
+      default: return nil
       }
-    }
-    if mark.kind == .point && control == nil {
-      let core = CAShapeLayer()
-      core.frame = bounds
-      core.contentsScale = scale
-      core.path = CGPath(ellipseIn: mark.rect.insetBy(dx: 5, dy: 5), transform: nil)
-      core.strokeColor = NSColor.white.cgColor
-      core.fillColor = tint.cgColor
-      drawing.addSublayer(core)
-      reveal(core)
+    }()
+    if let box = ringed {
+      let ring = box.insetBy(dx: -5, dy: -5)
+      let radius = min(10, min(box.width, box.height) / 2) + 5
+      let group = CALayer()
+      group.frame = bounds
+      let centre = CGPoint(x: ring.midX, y: ring.midY)
+      group.anchorPoint = CGPoint(x: centre.x / max(1, bounds.width), y: centre.y / max(1, bounds.height))
+      group.position = centre
+      for (inset, width, colour) in [(CGFloat(-4), CGFloat(6), colours.halo), (0, 2, colours.gold)] {
+        let line = CAShapeLayer()
+        line.frame = bounds
+        line.contentsScale = scale
+        let shape = ring.insetBy(dx: inset, dy: inset)
+        line.path = CGPath(roundedRect: shape, cornerWidth: radius - inset, cornerHeight: radius - inset, transform: nil)
+        line.lineWidth = width
+        line.strokeColor = colour
+        line.fillColor = nil
+        group.addSublayer(line)
+      }
+      drawing.addSublayer(group)
+      reveal(group)
+      if !reduceMotion {
+        let pop = CASpringAnimation(keyPath: "transform.scale")
+        pop.mass = 1
+        pop.stiffness = 230
+        pop.damping = 18
+        pop.fromValue = 1.22
+        pop.toValue = 1
+        pop.duration = pop.settlingDuration
+        group.add(pop, forKey: "pop")
+      }
+    } else {
+      let path = CGMutablePath()
+      switch mark.kind {
+      case .point, .circle:
+        path.addEllipse(in: mark.rect)
+      case .highlight:
+        break
+      case .arrow:
+        let dx = mark.to.x - mark.from.x, dy = mark.to.y - mark.from.y
+        let length = max(1, hypot(dx, dy))
+        let bend = min(18, length * 0.085)
+        let middle = CGPoint(x: mark.rect.midX - dy * bend / length,
+                             y: mark.rect.midY + dx * bend / length)
+        path.move(to: mark.from)
+        path.addQuadCurve(to: mark.to, control: middle)
+        let angle = atan2(mark.to.y - middle.y, mark.to.x - middle.x)
+        let head = min(16, length * 0.36)
+        for offset in [CGFloat.pi * 0.83, -CGFloat.pi * 0.83] {
+          path.move(to: mark.to)
+          path.addLine(to: CGPoint(x: mark.to.x + head * cos(angle + offset),
+                                   y: mark.to.y + head * sin(angle + offset)))
+        }
+      }
+      // A light keyline keeps the ink legible on dark and busy screens.
+      for outline in [true, false] {
+        let line = CAShapeLayer()
+        line.frame = bounds
+        line.contentsScale = scale
+        line.path = path
+        line.lineCap = .round
+        line.lineJoin = .round
+        line.lineWidth = outline ? 5.5 : 2.75
+        line.strokeColor = outline ? colours.keyline : colours.stroke
+        line.fillColor = nil
+        drawing.addSublayer(line)
+        if duration > 0 {
+          let draw = CABasicAnimation(keyPath: "strokeEnd")
+          draw.fromValue = 0
+          draw.toValue = 1
+          draw.duration = duration
+          draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.22, 1)
+          line.add(draw, forKey: "draw")
+        }
+      }
+      if mark.kind == .point {
+        let core = CAShapeLayer()
+        core.frame = bounds
+        core.contentsScale = scale
+        core.path = CGPath(ellipseIn: mark.rect.insetBy(dx: 5, dy: 5), transform: nil)
+        core.strokeColor = NSColor.white.cgColor
+        core.fillColor = colours.stroke
+        drawing.addSublayer(core)
+        reveal(core)
+      }
     }
     if let text = mark.label {
       let paragraph = NSMutableParagraphStyle()
       paragraph.lineBreakMode = .byWordWrapping
+      paragraph.paragraphSpacing = 2
       let fontSize = min(25, max(13, 16 * textScale))
-      let caption = NSAttributedString(string: text, attributes: [
-        .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
-        .paragraphStyle: paragraph, .foregroundColor: NSColor.white,
+      // "Search is here. Click it when you are ready." reads as a title and a line under it.
+      let split = text.range(of: ". ").map { (String(text[..<$0.lowerBound]) + ".", String(text[$0.upperBound...])) }
+      let parts = split.flatMap { $0.0.count > 1 && !$0.1.isEmpty ? $0 : nil }
+      let caption = NSMutableAttributedString(string: parts.map { String($0.0.dropLast()) } ?? text, attributes: [
+        .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+        .paragraphStyle: paragraph, .foregroundColor: colours.ink,
       ])
+      if let parts {
+        caption.append(NSAttributedString(string: "\n" + parts.1, attributes: [
+          .font: NSFont.systemFont(ofSize: max(13, fontSize - 1)), .paragraphStyle: paragraph,
+          .foregroundColor: colours.muted,
+        ]))
+      }
       let pad = ceil(fontSize * 0.8)
-      let limit = max(1, min(bounds.width - 2 * pad - 24, 340 * textScale))
+      let limit = max(1, min(bounds.width - 2 * pad - 24, 300 * max(1, textScale)))
       let measured = caption.boundingRect(with: CGSize(width: limit, height: .greatestFiniteMagnitude),
                                           options: [.usesLineFragmentOrigin, .usesFontLeading])
       let size = CGSize(width: ceil(measured.width) + 2 * pad + 2, height: ceil(measured.height) + 1.5 * pad + 2)
-      let box = InkGeometry.caption(size, mark: mark, bounds: bounds, occupied: occupied + avoiding, control: control)
+      // Place the callout clear of the ring and its glow, never over the target.
+      let clear = ringed.map { $0.insetBy(dx: -11, dy: -11) } ?? control
+      let box = InkGeometry.caption(size, mark: mark, bounds: bounds, occupied: occupied + avoiding, control: clear)
       guard !box.intersects(control ?? mark.rect) else { return }
-      let pill = CALayer()
-      pill.frame = box
+      let card = CALayer()
+      card.frame = box
       // Later strokes must never paint over text, even when the label cannot move.
-      pill.zPosition = 1
-      pill.backgroundColor = NSColor(white: 0.025, alpha: 0.97).cgColor
-      pill.cornerRadius = min(box.height / 2, pad * 1.3)
-      pill.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
-      pill.borderWidth = 1
-      pill.shadowOffset = CGSize(width: 0, height: -2)
-      pill.shadowRadius = 5
-      pill.shadowOpacity = 0.18
+      card.zPosition = 1
+      card.backgroundColor = colours.card
+      card.cornerRadius = min(14, max(11, pad))
+      card.borderColor = colours.edge
+      card.borderWidth = 0.5
+      card.shadowOffset = CGSize(width: 0, height: -8)
+      card.shadowRadius = 14
+      card.shadowOpacity = dark ? 0.6 : 0.22
       let label = CATextLayer()
       label.contentsScale = scale
-      label.frame = pill.bounds.insetBy(dx: pad, dy: pad * 0.75)
+      label.frame = card.bounds.insetBy(dx: pad, dy: pad * 0.75)
       label.isWrapped = true
       label.alignmentMode = .left
       label.truncationMode = .end
       label.string = caption
-      pill.addSublayer(label)
-      drawing.addSublayer(pill)
-      reveal(pill)
-      captions.append((pill, mark, mark.rect.union(control ?? .null), occupied.count))
+      card.addSublayer(label)
+      drawing.addSublayer(card)
+      // A hairline joins the callout to its ring.
+      if let ring = ringed?.insetBy(dx: -5, dy: -5) {
+        let join = CGMutablePath()
+        if box.minY >= ring.maxY {
+          let x = min(max(ring.midX, box.minX + 14), box.maxX - 14)
+          join.move(to: CGPoint(x: x, y: box.minY))
+          join.addLine(to: CGPoint(x: x, y: ring.maxY + 3))
+        } else if box.maxY <= ring.minY {
+          let x = min(max(ring.midX, box.minX + 14), box.maxX - 14)
+          join.move(to: CGPoint(x: x, y: box.maxY))
+          join.addLine(to: CGPoint(x: x, y: ring.minY - 3))
+        } else if box.minX >= ring.maxX {
+          let y = min(max(ring.midY, box.minY + 10), box.maxY - 10)
+          join.move(to: CGPoint(x: box.minX, y: y))
+          join.addLine(to: CGPoint(x: ring.maxX + 3, y: y))
+        } else if box.maxX <= ring.minX {
+          let y = min(max(ring.midY, box.minY + 10), box.maxY - 10)
+          join.move(to: CGPoint(x: box.maxX, y: y))
+          join.addLine(to: CGPoint(x: ring.minX - 3, y: y))
+        }
+        if !join.isEmpty {
+          let hair = CAShapeLayer()
+          hair.frame = bounds
+          hair.contentsScale = scale
+          hair.path = join
+          hair.lineWidth = 1
+          hair.strokeColor = colours.gold
+          hair.opacity = 0.9
+          drawing.addSublayer(hair)
+          reveal(hair)
+        }
+      }
+      reveal(card)
+      if !reduceMotion {
+        let slide = CASpringAnimation(keyPath: "position.y")
+        slide.mass = 1
+        slide.stiffness = 170
+        slide.damping = 22
+        slide.fromValue = card.position.y + (box.midY > (ringed ?? mark.rect).midY ? -8 : 8)
+        slide.toValue = card.position.y
+        slide.duration = slide.settlingDuration
+        card.add(slide, forKey: "slide")
+      }
+      captions.append((card, mark, mark.rect.union(control ?? .null), occupied.count))
       occupied.append(box)
     }
     // A point can label a control inside a highlighted row. The rest
