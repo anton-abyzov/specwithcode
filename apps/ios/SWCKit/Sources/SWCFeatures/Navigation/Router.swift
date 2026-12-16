@@ -108,21 +108,22 @@ final class AppRouter {
   }
 
   /// Writes pending drafts now, as the app leaves the foreground. Drafts of
-  /// machines no longer paired are dropped from the file.
+  /// machines no longer paired are forgotten, in memory and on disk.
   func saveDrafts() {
     guard let draftStore else { return }
-    let pending = draftSave != nil
-    draftSave?.cancel()
-    draftSave = nil
-    var kept = drafts
     // An empty list may only mean the machines are still loading: keep everything then.
     if let model, !model.isLoading, !model.machines.isEmpty {
       let paired = Set(model.machines.map(\.id))
-      kept = kept.filter { paired.contains($0.key.environmentId) }
+      let unpaired = drafts.keys.filter { !paired.contains($0.environmentId) }
+      // Removing them schedules a save, written just below.
+      for target in unpaired { drafts[target] = nil }
     }
-    guard pending || kept.count != savedDraftCount else { return }
-    draftStore.save(kept, recent: recentDraftTargets)
-    savedDraftCount = kept.count
+    let pending = draftSave != nil
+    draftSave?.cancel()
+    draftSave = nil
+    guard pending || drafts.count != savedDraftCount else { return }
+    draftStore.save(drafts, recent: recentDraftTargets)
+    savedDraftCount = drafts.count
   }
 
   init(lastOpenedStore: LastOpenedStore? = nil, coordinatorPicks: CoordinatorPickStore? = nil, model: AppModel? = nil) {
