@@ -399,6 +399,7 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
 @MainActor
 final class LiveCompanion: NSObject, NSTextFieldDelegate {
   var onStop: (() -> Void)?
+  var onPanelFrame: ((CGRect) -> Void)?
   var onMute: ((Bool) -> Void)?
   var onEnableVoice: (() -> Void)?
   var onTyped: ((String) -> Void)?
@@ -506,10 +507,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
       button.wantsLayer = true
       button.layer?.cornerRadius = 18
     }
-    let muteAction = closure { [weak self] in
-      guard let self else { return }
-      if self.speechAvailable { self.onMute?(!self.muted) } else { self.onEnableVoice?() }
-    }
+    let muteAction = closure { [weak self] in self?.toggleMicrophone() }
     mute.target = muteAction
     mute.action = #selector(AgentClosure.fire(_:))
     place(mute, in: glass, Self.width - 92, 14, 36, 36)
@@ -642,6 +640,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     return menu
   }
 
+  private func toggleMicrophone() {
+    if speechAvailable { onMute?(!muted) } else { onEnableVoice?() }
+  }
+
   @objc private func choose(_ sender: NSMenuItem) {
     guard let pick = sender.representedObject as? String else { return }
     if let choice = AgentMode(rawValue: pick) {
@@ -650,7 +652,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     }
     switch pick {
     case "input": toggleInput(); return
-    case "microphone": mute.performClick(nil); return
+    case "microphone": toggleMicrophone(); return
     case "reset": placement = CompanionPlacement()
     case "left", "right", "top", "bottom":
       placement.x = pick == "left" ? 0 : (pick == "right" ? 1 : 0.5)
@@ -733,8 +735,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     let type = ui * placement.font
     badge.toolTip = "Click to type or dictate. Drag to move. Right-click for \(mode.title) and appearance settings."
     status.toolTip = status.stringValue + " · " + mode.title + " · Click to type or dictate"
-    status.font = .systemFont(ofSize: 13 * type, weight: .medium)
     recipient.font = .systemFont(ofSize: 10.5 * type, weight: .medium)
+    status.font = expanded ? recipient.font : .systemFont(ofSize: 13 * type, weight: .medium)
     field.font = .systemFont(ofSize: 16 * type)
     let mic = 32 * ui, circle = 23 * ui, logo = 52 * ui
     let pad = 13 * ui, gap = 7 * ui
@@ -748,6 +750,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     let obstacles = [target, confirmSurface?.frame, handoffSurface?.frame].compactMap { $0 }
     let frame = CompanionPlacement.fit(requested, inside: area, avoiding: obstacles)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
+    onPanelFrame?(panel.frame)
     glass.frame = CGRect(x: 0, y: 0, width: width, height: height)
     badge.frame = CGRect(x: (width - logo) / 2, y: size.height - logo, width: logo, height: logo)
     stop.frame = CGRect(x: width - circle - 9 * ui, y: (height - circle) / 2, width: circle, height: circle)
@@ -765,7 +768,6 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     status.frame = expanded
       ? CGRect(x: pad, y: inset + top, width: min(available * 0.46, ceil(status.intrinsicContentSize.width) + 4), height: bottom)
       : field.frame
-    if expanded { status.font = recipient.font }
     let left = expanded ? status.frame.maxX + gap : pad
     recipient.frame = CGRect(x: left, y: inset + top, width: max(0, pad + available - left), height: bottom)
     if bubble.isVisible { layoutReply(bubbleText.stringValue) }

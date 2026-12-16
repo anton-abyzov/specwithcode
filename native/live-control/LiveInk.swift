@@ -77,7 +77,9 @@ enum InkGeometry {
     let below = CGPoint(x: anchor, y: target.minY - h - 10)
     let right = CGPoint(x: target.maxX + 10, y: target.midY - h / 2)
     let left = CGPoint(x: target.minX - w - 10, y: target.midY - h / 2)
-    var origins = mark.kind == .point ? [right, left, above, below] : [above, below, right, left]
+    // A trailing menu button often has its row label immediately to the
+    // left. When there is no room to its right, keep the whole row legible.
+    var origins = mark.kind == .point ? [right, above, below, left] : [above, below, right, left]
     // When two marks share a corner, the first label may have been
     // pushed inward. Also try stacking against its actual edge.
     for box in occupied.suffix(8) {
@@ -143,6 +145,9 @@ final class InkView: NSView {
   func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool, control: CGRect? = nil,
               textScale: CGFloat = 1, avoiding: [CGRect] = []) {
     guard bounds.width > 32, bounds.height > 32 else { return }
+    // A clipped control can have no visible area. Fall back to the point
+    // for both the stroke and its caption instead of expanding a null rect.
+    let control = control.flatMap { $0.isNull || $0.isEmpty || $0.isInfinite ? nil : $0 }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }

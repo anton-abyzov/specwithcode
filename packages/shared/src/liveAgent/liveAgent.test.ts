@@ -1320,7 +1320,8 @@ describe("code review 2 fixes in the shared rules", () => {
       ).not.toBe("deny");
     const paste = { role: "AXButton", name: "Paste" };
     const click: AgentCommand = { verb: "click", x: 0, y: 0, button: "left", count: 1 };
-    expect(assessCommand(click, { ...mail, focused: card, target: paste }).verdict).toBe("deny");
+    for (const focused of [card, null, { ...card, name: "", isSecure: true }])
+      expect(assessCommand(click, { ...mail, focused, target: paste }).verdict).toBe("deny");
     expect(
       assessCommand(
         { verb: "pressElement", n: 1 },

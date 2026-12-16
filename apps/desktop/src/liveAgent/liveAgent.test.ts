@@ -1088,9 +1088,14 @@ describe("the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
   });
 
-  it.each(["click 315 120", "press #2"])(
-    "keeps an anonymous %s in a web composer behind confirmation",
-    async (line) => {
+  it.each([
+    ["click 315 120", null],
+    ["press #2", null],
+    ["click 315 120", textFocus("Search", "AXSearchField")],
+    ["press #2", textFocus("Search", "AXSearchField")],
+  ] as const)(
+    "keeps an anonymous %s in a web composer behind confirmation after %j",
+    async (line, initial) => {
       for (const next of ["Message", null, "", "Search"]) {
         let n = 0;
         const r = loopRig("act", {
@@ -1100,7 +1105,7 @@ describe("the turn loop", () => {
                 window: { id: 1, title: "Web chat" },
                 focused:
                   ++n === 1
-                    ? null
+                    ? initial
                     : next !== null
                       ? textFocus(next, next === "Search" ? "AXSearchField" : "AXTextArea")
                       : null,
@@ -1122,6 +1127,26 @@ describe("the turn loop", () => {
       }
     },
   );
+
+  it("keeps a composer in view across an intervening click on the canvas", async () => {
+    let n = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            focused: ++n === 1 ? textFocus("Search", "AXSearchField") : null,
+            elements: [
+              { n: 1, name: "Message", role: "AXTextArea", x: 100, y: 100, w: 180, h: 60 },
+              { n: 2, name: "", role: "AXButton", x: 300, y: 100, w: 50, h: 50 },
+            ],
+          }),
+      },
+      turns: [stream("click 110 110\nclick 600 300\npress #2\ndone\n")],
+    });
+    r.typed("select the draft and click the arrow");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(confirmedVerbs(r).slice(-2)).toEqual(["confirm", "pressElement"]);
+  });
 
   it("asks again before submitting a code even on a new request", async () => {
     const r = loopRig("act", {
@@ -2629,13 +2654,13 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(r.rows[0]?.outcome).toBe("unverified");
   });
 
-  it("uses verified AX focus even when the field already has focus", async () => {
+  it.each(["AXTextField", "AXComboBox"])("accepts a verified editor for %s", async (role) => {
     const r = loopRig("act", {
       answers: {
         observe: () =>
           frameBody({
             focused: textFocus("Search"),
-            elements: [{ n: 1, role: "AXTextField", name: "Search", x: 20, y: 15, w: 50, h: 24 }],
+            elements: [{ n: 1, role, name: "Search", x: 20, y: 15, w: 50, h: 24 }],
           }),
         act: () => ({ outcome: "done", focusedTarget: true, t: 20 }),
       },
@@ -2669,6 +2694,8 @@ describe("code review 2 fixes in the turn loop", () => {
     ["press cmd+n", "", "Untitled", [], [2], "done"],
     ["press cmd+w", "", "", [1], [], "done"],
     ["press #1", "Settings…", "Project Settings", [1], [1, 2], "done"],
+    ["press #1", "Settings…", "General", [1], [1, 2], "done"],
+    ["press #1", "Settings…", "Other", [1], [1, 2], "unverified"],
     ["press #1", "Export…", "Export as PDF", [1], [1, 2], "done"],
   ] as const)(
     "proves %s from its own window transition to %s %s",
@@ -2699,52 +2726,76 @@ describe("code review 2 fixes in the turn loop", () => {
     },
   );
 
-  it.each(["click", "hover", "wrong", "duplicate", "lost", "cleared", "ambient"])(
-    "binds Guide to the active mark and a user action (%s)",
-    async (testCase) => {
-      let waits = 0;
-      const target = { n: 1, role: "AXButton", name: "Search", x: 200, y: 20, w: 310, h: 44 };
-      const other = { ...target, n: 2, x: 650 };
-      const r = loopRig("guide", {
-        answers: {
-          observe: () =>
-            frameBody({
-              elements: testCase === "duplicate" ? [target, other] : [target],
-              focused:
-                waits === 0 || testCase === "hover" || (testCase === "lost" && waits === 1)
-                  ? null
-                  : ["duplicate", "wrong", "cleared"].includes(testCase)
-                    ? { ...textFocus("Search"), role: "AXButton" }
-                    : textFocus("New input"),
-            }),
-          waitChange: () => {
-            waits++;
-            if (testCase === "lost" && waits === 1) return { changed: false, lost: true, t: 27 };
-            return {
-              changed: true,
-              atTarget: testCase !== "ambient",
-              t: 55,
-              clickedTarget: ["hover", "duplicate"].includes(testCase)
-                ? undefined
-                : testCase !== "wrong",
-            };
-          },
+  it.each([
+    "click",
+    "hover",
+    "wrong",
+    "duplicate",
+    "lost",
+    "cleared",
+    "ambient",
+    "results",
+    "idle",
+  ])("binds Guide to the active mark and a user action (%s)", async (testCase) => {
+    let waits = 0;
+    const target = { n: 1, role: "AXButton", name: "Search", x: 200, y: 20, w: 310, h: 44 };
+    const other = { ...target, n: 2, x: 650 };
+    const r = loopRig("guide", {
+      answers: {
+        observe: () =>
+          frameBody({
+            window: { id: 1, title: "Search" },
+            elements:
+              testCase === "duplicate"
+                ? [target, other]
+                : [
+                    target,
+                    {
+                      ...other,
+                      role: "AXStaticText",
+                      name: waits && testCase === "results" ? "Results for apples" : "No results",
+                    },
+                  ],
+            focused:
+              waits === 0 ||
+              ["idle", "results", "hover"].includes(testCase) ||
+              (testCase === "lost" && waits === 1)
+                ? null
+                : ["duplicate", "wrong", "cleared"].includes(testCase)
+                  ? { ...textFocus("Search"), role: "AXButton" }
+                  : textFocus("New input"),
+          }),
+        waitChange: () => {
+          waits++;
+          if (testCase === "lost" && waits === 1) return { changed: false, lost: true, t: 27 };
+          return {
+            changed: true,
+            atTarget: !["ambient", "results", "idle"].includes(testCase),
+            t: 55,
+            clickedTarget: ["hover", "duplicate"].includes(testCase)
+              ? undefined
+              : testCase !== "wrong",
+          };
         },
-        turns: [
-          stream(
-            'point #1 "Search"\n' +
-              (testCase === "cleared" ? "clear\n" : "") +
-              'say "Click Search."\n',
-          ),
-          stream("done\n"),
-        ],
-      });
-      r.typed("show me how to search");
-      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-      expect(r.rows[0]?.outcome).toBe(["click", "lost"].includes(testCase) ? "done" : "asked");
-      expect(waits).toBe(testCase === "lost" ? 2 : 1);
-    },
-  );
+      },
+      turns: [
+        stream(
+          'point #1 "Search"\n' +
+            (testCase === "cleared" ? "clear\n" : "") +
+            'say "Click Search."\n',
+        ),
+        stream(testCase === "idle" ? 'ask "Did the results appear?"\n' : "done\n"),
+      ],
+    });
+    r.typed("show me how to search");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.rows[0]?.outcome).toBe(
+      ["click", "lost", "results"].includes(testCase) ? "done" : "asked",
+    );
+    if (["results", "idle"].includes(testCase))
+      expect(r.turnRequests[1]?.feedback).toContain("Check the visible result");
+    expect(waits).toBe(testCase === "lost" ? 2 : 1);
+  });
 
   it("reports the sample age and checks an old frame before acting", async () => {
     const r = loopRig("act", {

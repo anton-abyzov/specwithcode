@@ -105,11 +105,12 @@ private func takeoverCallback(proxy: CGEventTapProxy, type: CGEventType, event: 
   return Unmanaged.passUnretained(event)
 }
 
-/// Only retain whether the first untagged click after a Guide mark was
-/// inside its displayed target, never the event or the person's position.
+/// Keep only timing and target membership for a lesson. Never retain
+/// keystrokes, pointer locations or the input events themselves.
 struct GuideClick {
   private var area: CGRect?
-  private var result: (hit: Bool, at: Double)?
+  private var result: (hit: Bool?, at: Double)?
+  var panel: CGRect = .null
 
   mutating func watch(_ rect: CGRect?) {
     area = rect
@@ -117,13 +118,19 @@ struct GuideClick {
   }
 
   mutating func down(_ point: CGPoint, at: Double, primary: Bool) {
-    guard let area else { return }
+    guard let area, !panel.contains(point) else { return }
     result = (primary && area.contains(point), at)
-    self.area = nil
   }
 
-  var clickedAt: Double? { result?.at }
-  var watching: Bool { area != nil || result != nil }
+  mutating func key(at: Double) {
+    guard watching else { return }
+    result = (nil, at)
+  }
+
+  // A miss is not a completion. Keep the target armed for the next
+  // click or keyboard navigation, even when the screen is animating.
+  var actionTime: Double? { result?.hit == false ? nil : result?.at }
+  var watching: Bool { area != nil }
 
   func hit(through time: Double) -> Bool? {
     guard let result, result.at <= time else { return nil }
@@ -141,7 +148,8 @@ final class LiveTakeover {
 
   func watchGuide(_ rect: CGRect?) { locked { guide.watch(rect) } }
   var watchingGuide: Bool { locked { guide.watching } }
-  var guideClickTime: Double? { locked { guide.clickedAt } }
+  func excludePanel(_ frame: CGRect) { locked { guide.panel = frame } }
+  var guideActionTime: Double? { locked { guide.actionTime } }
   func guideHit(through time: Double) -> Bool? { locked { guide.hit(through: time) } }
   private var tap: CFMachPort?
   private var loop: CFRunLoop?
@@ -303,8 +311,11 @@ final class LiveTakeover {
     default: return
     }
     emit(locked {
+      let stamp = (now * 10_000).rounded() / 10
       if case .click = input {
-        guide.down(event.location, at: (now * 10_000).rounded() / 10, primary: type == .leftMouseDown)
+        guide.down(event.location, at: stamp, primary: type == .leftMouseDown)
+      } else if case .key(let code) = input, code >= 0, code != 53 {
+        guide.key(at: stamp)
       }
       return machine.feed(input, at: now)
     })

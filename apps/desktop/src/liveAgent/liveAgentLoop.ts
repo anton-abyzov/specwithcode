@@ -266,7 +266,8 @@ interface Turn {
    * line set. Null once a line may have moved it somewhere unknown.
    */
   focus: SafetyFocus | null;
-  lastFocus: SafetyFocus | null;
+  /** Last named field, even across a blur or a click on empty space. */
+  lastFocus: SafetyTarget | null;
   /** The element an earlier line clicked or focused; `type` and `press` are judged against it. */
   focusHint: SafetyTarget | null;
   /** What this Guide turn said and drew, in order. */
@@ -430,7 +431,7 @@ export function lessonEvidence(
   changed: boolean,
   clickedTarget?: boolean,
   atTarget = false,
-): "match" | "elsewhere" | "none" {
+): "match" | "check" | "elsewhere" | "none" {
   const different = screenFacts(look) !== screenFacts(shown);
   if (!changed && !different && clickedTarget === undefined) return "none";
   const last = lines.findLast((line) => line.kind === "ink");
@@ -450,14 +451,23 @@ export function lessonEvidence(
     expectedTransition({ verb: "pressElement", n: last.ink.n }, shown, look)
   )
     return "match";
-  if (
-    !sameViewOf(viewOf(shown), look) ||
-    !named ||
-    !named.name ||
-    !look.focused ||
-    sameFocus(look.focused, shown.focused)
-  )
-    return "elsewhere";
+  const sameView = sameViewOf(viewOf(shown), look);
+  // A button can repaint the results instead of itself. A click and a
+  // change in named content warrant a fresh visual check, never automatic
+  // credit. A canvas-only repaint also needs that check. A changed
+  // focus alone, reordering or a ticking clock cannot establish success.
+  if (clickedTarget && changed && sameView) {
+    const content = (obs: ObserveFrame) =>
+      obs.elements
+        .filter((e) => e.name.trim())
+        .map((e) => JSON.stringify([e.role, e.name.replace(/\d+/gu, "#")]))
+        .sort()
+        .join("\n");
+    if (!different || content(shown) !== content(look)) return "check";
+  }
+  const unverified = clickedTarget && sameView ? "none" : "elsewhere";
+  if (!sameView || !named || !named.name || !look.focused || sameFocus(look.focused, shown.focused))
+    return unverified;
   const matches = (e: { role: string; name: string }) =>
     e.role === named.role && e.name === named.name;
   const prior = shown.elements.filter(matches);
@@ -469,7 +479,7 @@ export function lessonEvidence(
     next.length !== 1 ||
     !matches(look.focused)
   )
-    return "elsewhere";
+    return unverified;
   const a = prior[0]!,
     b = next[0]!;
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h ? "match" : "elsewhere";
@@ -520,7 +530,7 @@ function expectedTransition(
   if (key === "cmd+s" || key === "cmd+shift+s" || /^(?:save|save as)$/.test(label))
     return !title || /^save\b/.test(title);
   if (key === "cmd+," || /^(settings|preferences)$/.test(label))
-    return /\b(settings|preferences)\b/.test(title);
+    return title === "general" || /\b(settings|preferences)\b/.test(title);
   if (label === "export") return /^export\b/.test(title);
   if (key === "cmd+p" || label === "print") return !title || /^print\b/.test(title);
   return hit && target?.role === "AXLink" && linkDestination(look);
@@ -1549,6 +1559,13 @@ export class LiveAgentLoop {
       this.#finish(task, "asked");
       return "end";
     }
+    if (evidence === "check") {
+      this.#feedback(
+        task,
+        "The learner clicked the marked control. Check the visible result before continuing. Other changes may be unrelated. Mark the step again if it is incomplete.",
+      );
+      return look;
+    }
     if (evidence === "elsewhere" && lines.every((line) => line.kind !== "ink")) {
       // A spoken-only instruction has no mark. Ask for a visual check
       // on this new frame without claiming the person completed it.
@@ -1957,7 +1974,9 @@ export class LiveAgentLoop {
     outcome: string | false | null,
   ): void {
     if (outcome === "refused" || outcome === "stale_target") return;
-    if (turn.focus) turn.lastFocus = turn.focus;
+    if (turn.focus?.isTextField && turn.focus.name.trim()) turn.lastFocus = turn.focus;
+    else if (turn.focusHint?.name.trim() && TEXT_ROLE.test(turn.focusHint.role))
+      turn.lastFocus = turn.focusHint;
     const known = outcome === "done";
     switch (command.verb) {
       case "focusElement":
@@ -2099,8 +2118,9 @@ export class LiveAgentLoop {
       // observation, since this short read has no element IDs.
       const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
       if (!fresh) return;
-      const current = fresh.focused;
-      turn.focus = current?.name.trim() ? current : (turn.focus ?? turn.lastFocus ?? current);
+      // An earlier Search field cannot exempt a newer Message target.
+      // History is evidence for caution only, never the current focus.
+      turn.focus = fresh.focused;
     }
     if (real && keyed) {
       // Where keys land decides the rules (C2): focus is always read again right before the
@@ -2109,7 +2129,17 @@ export class LiveAgentLoop {
       const known = turn.focus;
       const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
       if (!fresh) return;
-      if (known !== null && !sameFocus(fresh.focused, known)) {
+      // A combo may focus its own editor. The helper must also prove
+      // ancestry, window and the exact editor object before posting.
+      const comboEditor =
+        known?.role === "AXComboBox" &&
+        !!known.name &&
+        !known.isSecure &&
+        fresh.focused?.role === "AXTextField" &&
+        fresh.focused.isTextField &&
+        !fresh.focused.isSecure &&
+        fresh.focused.name === known.name;
+      if (known !== null && !sameFocus(fresh.focused, known) && !comboEditor) {
         // The frame, or an earlier line, said focus was elsewhere: what was planned on is gone.
         this.#history(task, line, "stale_target", "keyboard focus moved");
         this.#halt(task, turn, "Keyboard focus moved before the step. Look again.");
@@ -2129,7 +2159,11 @@ export class LiveAgentLoop {
       reachable: target?.reachable ?? [],
       // Never the frame's focus once an earlier line of this turn may have moved it.
       focused: turn.focus,
-      previousField: anonymousClick ? (turn.focusHint ?? turn.lastFocus) : null,
+      previousField: anonymousClick
+        ? turn.focusHint?.name.trim() && TEXT_ROLE.test(turn.focusHint.role)
+          ? turn.focusHint
+          : turn.lastFocus
+        : null,
       typedSinceFocus: task.typedSinceFocus,
       ...(task.typedSoFar ? { typedSoFar: task.typedSoFar } : {}),
       speculative: task.speculative,

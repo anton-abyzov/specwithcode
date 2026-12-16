@@ -591,7 +591,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   var windowStateNow = CaptureOwners.read
   private var frameWaiters: [(display: UInt32, deadline: TimeInterval, done: (AgentFrame?) -> Void)] = []
   private var changeWaiters: [(after: Double, epoch: Int, deadline: TimeInterval,
-                               clickedAt: (() -> Double?)?, done: (FrameStore.Change, Double) -> Void)] = []
+                               actionTime: (() -> Double?)?, done: (FrameStore.Change, Double) -> Void)] = []
   private var timer: Timer?
   private var leaseUntil: TimeInterval = 0
 
@@ -912,10 +912,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
     changeWaiters = changeWaiters.filter { waiter in
       // During a pointed lesson hover and unrelated repainting must not use
-      // up the learner's wait. Compare from the actual click, never before it.
-      let clicked = waiter.clickedAt?()
-      let change = snapshot.change(after: max(waiter.after, clicked ?? waiter.after), epoch: waiter.epoch)
-      if waiter.clickedAt != nil && clicked == nil && change != .lost {
+      // up the learner's wait. Compare from the click or key, never before it.
+      let action = waiter.actionTime?()
+      let change = snapshot.change(after: max(waiter.after, action ?? waiter.after), epoch: waiter.epoch)
+      if waiter.actionTime != nil && action == nil && change != .lost {
         if time >= waiter.deadline { waiter.done(.pending, helperTime); return false }
         return true
       }
@@ -944,7 +944,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   /// `.changed` with the change time, `.lost` when the frames it compares with were dropped (an
   /// invalidation, a withheld moment), or `.pending` when the timeout passed with no change.
-  func waitChange(after: Double, timeout: TimeInterval, clickedAt: (() -> Double?)? = nil,
+  func waitChange(after: Double, timeout: TimeInterval, actionTime: (() -> Double?)? = nil,
                   completion: @escaping (FrameStore.Change, Double) -> Void) {
     lock.lock()
     let epoch = store.epoch
@@ -952,7 +952,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     // A freshly authorized wait lasts for its own bounded deadline even
     // when planning or typing already used up most of the idle lease.
     leaseUntil = max(leaseUntil, now + timeout + 0.25)
-    changeWaiters.append((after, epoch, now + timeout, clickedAt, completion))
+    changeWaiters.append((after, epoch, now + timeout, actionTime, completion))
     deliver()
   }
 

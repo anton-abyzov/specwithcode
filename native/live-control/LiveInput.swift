@@ -247,6 +247,21 @@ struct AgentExpectedFocus {
   let role: String
   let name: String
   let window: UInt32?
+
+  static func observed(in observation: AgentObservation) -> AgentExpectedFocus? {
+    guard let element = observation.focusElement, let facts = observation.focused else { return nil }
+    return AgentExpectedFocus(element: element, role: facts.role, name: facts.name, window: observation.window)
+  }
+
+  func matches(_ current: (facts: AgentFocusFacts, element: AXUIElement), _ ax: AgentAX,
+               allowEditor: Bool) -> Bool {
+    let exact = CFEqual(current.element, element)
+    guard exact || (allowEditor && role == "AXComboBox" && current.facts.role == "AXTextField") else { return false }
+    let nested = !exact && LiveElements.covers(current.element, target: element, ax)
+    let actualWindow = nested ? LiveElements.windowID(of: current.element, ax) : nil
+    return !ax.expired && AgentRules.matchesFocus(now: current.facts, role: role, name: name, exact: exact,
+                                                 nested: nested, window: window, actualWindow: actualWindow)
+  }
 }
 
 /// When an act's first event was posted and when the tap saw its last one pass, on the uptime clock.
@@ -383,7 +398,8 @@ final class LiveInput {
   /// focus somewhere this helper cannot name. `approved` is true for the one step a physical
   /// Approve allowed.
   func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, focus: AgentExpectedFocus?,
-               terminalHost: Bool, approved: Bool, completion: @escaping (String, String?, AgentInputTimes) -> Void) {
+               pinned: AgentExpectedFocus?, terminalHost: Bool, approved: Bool,
+               completion: @escaping (String, String?, AgentInputTimes) -> Void) {
     let token = self.token
     // The controller hands over one act at a time, so nothing else is running now.
     locked {
@@ -397,13 +413,17 @@ final class LiveInput {
         return latched
       }
       var result = blocked && !simulate ? ("refused", "uncertain_effect")
-        : run(command, observation, simulate: simulate, token: token, focus: focus, terminalHost: terminalHost,
+        : run(command, observation, simulate: simulate, token: token, focus: focus, pinned: pinned, terminalHost: terminalHost,
               approved: approved)
       if !simulate, result.0 == "done", case .focusElement(let n) = command {
         let until = now + 0.16
         if let target = observation.element(n) {
+          let expected = AgentExpectedFocus(element: target.element, role: target.role, name: target.name,
+                                            window: observation.window)
           while live(token) {
-            if stillFocused(target.element, pid: target.pid, role: target.role, name: target.name) {
+            let ax = AgentAX(budget: 0.3)
+            if !IsSecureEventInputEnabled(), let current = LiveElements.systemFocus(ax),
+               current.facts.pid == target.pid, expected.matches(current, ax, allowEditor: true) {
               locked { times.focusedTarget = true }
               break
             }
@@ -445,19 +465,18 @@ final class LiveInput {
 
   /// Key and text facts the input queue reads again just before posting, from one AX object.
   private func keyGate(typing: Bool, keys: [String], _ observation: AgentObservation, focus: AgentExpectedFocus?,
-                       terminalHost: Bool, approved: Bool, _ ax: AgentAX)
+                       pinned: AgentExpectedFocus?, terminalHost: Bool, approved: Bool, _ ax: AgentAX)
     -> (refusal: (String, String?)?, element: AXUIElement?, facts: AgentFocusFacts?) {
     if IsSecureEventInputEnabled() { return (("refused", "secure_input"), nil, nil) }
     let actual = LiveElements.systemFocus(ax)
     if let actual, host(actual.facts.pid) { return (("refused", "persi_target"), nil, nil) }
     let binding: AgentFocusBinding = focus.map { expected in
       .bound(matches: actual.map { now in
-        let exact = CFEqual(now.element, expected.element)
-        let nested = typing && !exact && LiveElements.covers(now.element, target: expected.element, ax)
-        // Nested is never proof alone: the window it sits in must be the judged one too.
-        let window = exact || (expected.window.map { LiveElements.windowID(of: now.element, ax) == $0 } ?? false)
-        return !ax.expired && AgentRules.sameFocus(exact: exact, nested: nested, role: now.facts.role) && window
-          && AgentRules.sameFacts(now: now.facts, assessed: (expected.role, expected.name), exact: exact)
+        guard expected.matches(now, ax, allowEditor: typing) else { return false }
+        // A key must be assessed against the editor itself. Its plan can
+        // still be pinned to the combo that hosts that exact editor.
+        guard let pinned else { return true }
+        return pinned.window == expected.window && pinned.matches(now, ax, allowEditor: true)
       } ?? false)
     } ?? .unknown
     switch AgentRules.keyFocus(typing: typing, keys: keys, focus: actual?.facts, pid: observation.pid,
@@ -543,13 +562,16 @@ final class LiveInput {
 
   /// Round 3, C5: never a click on a Paste control while a credential or secure field has focus.
   private func pasteRefusal(names: [String]) -> String? {
+    guard AgentRules.isPasteControl(names) else { return nil }
+    if IsSecureEventInputEnabled() { return "credential_paste" }
     let focus = LiveElements.systemFocus(AgentAX(budget: 0.3))?.facts
     return AgentRules.pasteClickRefusal(focusName: focus?.name, focusSecure: focus?.secure ?? false,
                                         controlNames: names)
   }
 
   private func run(_ command: AgentCommand, _ observation: AgentObservation, simulate: Bool,
-                   token: Int, focus: AgentExpectedFocus?, terminalHost: Bool, approved: Bool) -> (String, String?) {
+                   token: Int, focus: AgentExpectedFocus?, pinned: AgentExpectedFocus?, terminalHost: Bool,
+                   approved: Bool) -> (String, String?) {
     guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
     let ax = AgentAX(budget: 0.6)
     switch command {
@@ -598,11 +620,13 @@ final class LiveInput {
         }
         // A reused AX object may have changed label or bounds on hover.
         guard sameTarget(), !IsSecureEventInputEnabled() else { return ("stale_target", nil) }
+        if let reason = self.pasteRefusal(names: (chain ?? []).map(\.name) + [element.name]) {
+          return ("refused", reason)
+        }
         return nil
       }
       if delivery == .events || delivery == .axPress, let refusal = clickCheck() { return refusal }
-      if command.verb == "pressElement" || command.verb == "focusElement",
-         let reason = pasteRefusal(names: [element.name]) { return ("refused", reason) }
+      if delivery == .axFocus, let reason = pasteRefusal(names: [element.name]) { return ("refused", reason) }
       if simulate { return ("done", "would_" + delivery.rawValue) }
       // Round 2, H1: secure input and the app are read again before every blocking AX step.
       let pid = reading.pid
@@ -631,11 +655,10 @@ final class LiveInput {
         guard clicked == .ok else { return outcome(clicked, token, changed: "target_changed") }
         guard confirmed().0 == "done" else { return ("unknown_effect", nil) }
         let after = AgentAX(budget: 0.3)
+        let expected = AgentExpectedFocus(element: element.element, role: reading.role, name: element.name,
+                                          window: observation.window)
         guard let now = LiveElements.systemFocus(after), now.facts.pid == reading.pid, now.facts.editable,
-              !now.facts.secure, LiveElements.textRoles.contains(now.facts.role),
-              LiveElements.covers(now.element, target: element.element, after), !after.expired,
-              AgentRules.sameFacts(now: now.facts, assessed: (reading.role, element.name),
-                                   exact: CFEqual(now.element, element.element))
+              LiveElements.textRoles.contains(now.facts.role), expected.matches(now, after, allowEditor: true)
         else { return ("unknown_effect", "focus_not_target") }
         if let reason = AgentRules.credentialGate(typing: true, keys: [], names: [now.facts.name], approved: approved) {
           return ("unknown_effect", reason)
@@ -661,7 +684,7 @@ final class LiveInput {
       default: return ("refused", "bad_request")
       }
     case .type(let text):
-      let gate = keyGate(typing: true, keys: [], observation, focus: focus, terminalHost: terminalHost,
+      let gate = keyGate(typing: true, keys: [], observation, focus: focus, pinned: pinned, terminalHost: terminalHost,
                          approved: approved, ax)
       if let refusal = gate.refusal { return refusal }
       guard let focused = gate.element, let current = gate.facts else { return ("stale_target", nil) }
@@ -681,7 +704,7 @@ final class LiveInput {
       let current = layout
       lock.unlock()
       guard let stroke = AgentKeys.chord(keys, layout: current) else { return ("refused", "unknown_key") }
-      let gate = keyGate(typing: false, keys: keys, observation, focus: focus, terminalHost: terminalHost,
+      let gate = keyGate(typing: false, keys: keys, observation, focus: focus, pinned: pinned, terminalHost: terminalHost,
                          approved: approved, ax)
       if let refusal = gate.refusal { return refusal }
       if simulate { return ("done", "would_events") }

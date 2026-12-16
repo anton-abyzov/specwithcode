@@ -484,10 +484,23 @@ struct AgentTests {
            "the edge of a wide marked row counts only after the click")
     guide.watch(row)
     guide.down(CGPoint(x: 55, y: 99), at: 501, primary: true)
+    expect(guide.hit(through: 501) == false && guide.actionTime == nil,
+           "a miss cannot credit the step or finish the wait")
     guide.down(CGPoint(x: 55, y: 110), at: 502, primary: true)
-    expect(guide.hit(through: 503) == false, "a wrong click cannot become a hit")
+    expect(guide.hit(through: 501) == nil && guide.hit(through: 503) == true,
+           "the next on-target click can still complete the step")
+    guide.watch(row)
+    guide.panel = CGRect(x: 50, y: 90, width: 70, height: 60)
+    guide.down(CGPoint(x: 55, y: 110), at: 504, primary: true)
+    expect(guide.actionTime == nil && guide.hit(through: 504) == nil, "moving the pill is not a lesson click")
+    guide.down(CGPoint(x: 160, y: 110), at: 505, primary: false)
+    expect(guide.actionTime == nil && guide.hit(through: 505) == false, "a context click is not a hit")
+    guide.key(at: 506)
+    expect(guide.actionTime == 506 && guide.hit(through: 507) == nil,
+           "a key after a miss wakes verification without claiming a click")
     guide.watch(nil)
-    expect(guide.hit(through: 504) == nil, "a new observation clears the last click")
+    guide.key(at: 508)
+    expect(guide.hit(through: 509) == nil && guide.actionTime == nil, "only an armed lesson watches actions")
     var machine = TakeoverMachine()
     let escape = Int64(53)
     expect(machine.feed(.key(escape), at: 10) == [.escape], "first Esc while idle")
@@ -1110,6 +1123,13 @@ struct AgentTests {
           let box = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [], control: control)
           expect(!box.intersects(control) && canvas.contains(box), "named point label avoids the whole button")
         }
+        if x == 599 && y == 200 {
+          let trailing = CGRect(x: 568, y: 186, width: 32, height: 28)
+          let box = InkGeometry.caption(CGSize(width: 429, height: 72), mark: item, bounds: canvas,
+                                        occupied: [], control: trailing)
+          expect(box.minY >= trailing.maxY + 10 && canvas.contains(box),
+                 "a large label for a trailing menu leaves its row visible")
+        }
         let first = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [])
         let next = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [first])
         expect(canvas.contains(first) && !first.intersects(item.rect), "edge caption stays readable and off the target")
@@ -1260,6 +1280,21 @@ struct AgentTests {
     expect(!AgentRules.sameFacts(now: composer, assessed: ("AXComboBox", "Search"), exact: false),
            "a nested composer does not inherit a Search assessment")
     expect(!AgentRules.sameFacts(now: field, assessed: ("AXTextField", "PIN"), exact: true), "a renamed field is not")
+    expect(AgentRules.renewFocus(elements: true, observedActs: 1, posted: 1),
+           "a full turn can pin the newly focused editor after an act")
+    expect(!AgentRules.renewFocus(elements: false, observedActs: 1, posted: 1)
+           && !AgentRules.renewFocus(elements: true, observedActs: -1, posted: 1)
+           && !AgentRules.renewFocus(elements: true, observedActs: 1, posted: 2),
+           "neither a short recheck nor a concurrent act can replace the pin")
+    let editor = { (nested: Bool, window: UInt32?, actual: UInt32?) in
+      AgentRules.matchesFocus(now: field, role: "AXComboBox", name: "Search", exact: false,
+                              nested: nested, window: window, actualWindow: actual)
+    }
+    expect(editor(true, 3, 3) && !editor(false, 3, 3) && !editor(true, 3, 4) && !editor(true, nil, nil),
+           "only a nested editor in the same known window may stand for the combo")
+    expect(!AgentRules.matchesFocus(now: field, role: "AXTextField", name: "Search", exact: false,
+                                    nested: false, window: 3, actualWindow: 3),
+           "the same name in a sibling field is insufficient")
     // Round 2, C2 "the newly assessed focus is passed to the act": a newer look binds its focus
     // only while nothing posted since and the app is the same.
     let look = { (pid: pid_t, created: TimeInterval, acts: Int, stale: Bool) in
@@ -1313,6 +1348,10 @@ struct AgentTests {
       == "credential_paste", "a Paste button while a card field has focus")
     expect(AgentRules.pasteClickRefusal(focusName: "", focusSecure: true, controlNames: ["Paste"]) == "credential_paste",
            "a Paste button while a secure field has focus")
+    expect(AgentRules.pasteClickRefusal(focusName: nil, focusSecure: false, controlNames: ["Paste"])
+      == "unknown_target", "a Paste button cannot deliver the clipboard into an unreadable field")
+    expect(AgentRules.pasteClickRefusal(focusName: nil, focusSecure: false, controlNames: ["Copy"]) == nil,
+           "only a Paste control needs a readable destination")
     expect(AgentRules.pasteClickRefusal(focusName: "Notes", focusSecure: false, controlNames: ["Paste"]) == nil,
            "a Paste button into notes")
     expect(AgentRules.pasteClickRefusal(focusName: "PIN", focusSecure: false, controlNames: ["Toothpaste"]) == nil,

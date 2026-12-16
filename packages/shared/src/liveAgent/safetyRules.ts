@@ -792,10 +792,12 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
     (command.verb === "click" ||
       command.verb === "pressElement" ||
       command.verb === "focusElement") &&
-    credentialField([ctx.focused]) !== null &&
+    (!ctx.focused || ctx.focused.isSecure || credentialField([ctx.focused]) !== null) &&
     (isPasteControl(ctx.target) || (ctx.reachable ?? []).some(isPasteControl))
   )
-    return deny("never pastes into a credential field");
+    return deny(
+      ctx.focused ? "never pastes into a credential field" : "cannot verify the paste destination",
+    );
   // Typing goes into a field only. Text "typed" at a button presses it (Space) or is lost.
   if (command.verb === "typeElement" && !isEditableTarget(ctx.target))
     return deny("types only into a text field");

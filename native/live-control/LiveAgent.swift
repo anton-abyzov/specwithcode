@@ -1216,6 +1216,19 @@ enum AgentRules {
     return assessed.role == "AXComboBox" && now.role == "AXTextField" && now.editable && !now.name.isEmpty
   }
 
+  /// Only a completed full observation with no intervening input starts a
+  /// new plan. A short recheck must not replace the plan's focus identity.
+  static func renewFocus(elements: Bool, observedActs: Int, posted: Int) -> Bool {
+    elements && observedActs >= 0 && observedActs == posted
+  }
+
+  static func matchesFocus(now: AgentFocusFacts, role: String, name: String, exact: Bool,
+                           nested: Bool, window: UInt32?, actualWindow: UInt32?) -> Bool {
+    guard !now.secure, sameFocus(exact: exact, nested: nested, role: now.role),
+          sameFacts(now: now, assessed: (role, name), exact: exact) else { return false }
+    return exact || (window != nil && actualWindow == window)
+  }
+
   /// Words that name a credential field, as safetyRules.ts `CREDENTIAL_FIELD` lists them.
   static let credentialWords = ["password", "passcode", "passphrase", "pin", "card number", "credit card",
                                 "debit card", "cvv", "cvc", "security code",
@@ -1251,10 +1264,15 @@ enum AgentRules {
 
   /// Round 3, C5: a click on a Paste control while a credential field has focus puts in text
   /// nobody can review, as a Cmd+V would.
+  static func isPasteControl(_ names: [String]) -> Bool {
+    names.contains { $0.range(of: "\\bpaste\\b", options: [.regularExpression, .caseInsensitive]) != nil }
+  }
+
   static func pasteClickRefusal(focusName: String?, focusSecure: Bool, controlNames: [String]) -> String? {
-    guard focusSecure || focusName.map(isCredentialName) == true else { return nil }
-    let paste = controlNames.contains { $0.range(of: "\\bpaste\\b", options: [.regularExpression, .caseInsensitive]) != nil }
-    return paste ? "credential_paste" : nil
+    guard isPasteControl(controlNames) else { return nil }
+    if focusSecure { return "credential_paste" }
+    guard let focusName else { return "unknown_target" }
+    return isCredentialName(focusName) ? "credential_paste" : nil
   }
 
   /// Whether a gesture puts characters into a field: typed text, a paste, or a lone key that types
@@ -1682,6 +1700,11 @@ final class AgentController {
     }
     speech.onListening = { [weak self] listening in self?.companion.setListening(listening) }
     companion.onStop = { [weak self] in self?.stop("stop_button") }
+    companion.onPanelFrame = { [weak self] rect in
+      // AppKit runs on main. Only the Quartz rectangle crosses to the tap.
+      self?.takeover.excludePanel(CGRect(x: rect.minX, y: AgentDisplays.primaryHeight - rect.maxY,
+                                         width: rect.width, height: rect.height))
+    }
     companion.onMute = { [weak self] on in self?.mute(on) }
     companion.onEnableVoice = { [weak self] in
       guard let self, self.phase == .running else { return }
@@ -1854,9 +1877,9 @@ final class AgentController {
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
     case .waitChange(let after, let timeout):
       pending[id] = Pending(op: "waitChange") { [weak self] in self?.fail(id, "waitChange", "stopped") }
-      let clickedAt: (() -> Double?)? = mode == .guide && takeover.watchingGuide
-        ? { [weak self] in self?.takeover.guideClickTime } : nil
-      capture.waitChange(after: after, timeout: Double(timeout) / 1000, clickedAt: clickedAt) { [weak self] change, t in
+      let actionTime: (() -> Double?)? = mode == .guide && takeover.watchingGuide
+        ? { [weak self] in self?.takeover.guideActionTime } : nil
+      capture.waitChange(after: after, timeout: Double(timeout) / 1000, actionTime: actionTime) { [weak self] change, t in
         guard let self else { return }
         var body = AgentRules.waitChangeReply(change, t: t)
         if self.mode == .guide, let at = body["t"] as? Double, let clicked = self.takeover.guideHit(through: at) {
@@ -2296,6 +2319,9 @@ final class AgentController {
                                            focusElement: snapshot.focusElement, appName: name, inputs: inputs,
                                            acts: acts)
         self.remember(observation)
+        if AgentRules.renewFocus(elements: elements, observedActs: acts, posted: self.actsPosted) {
+          self.expectedFocus = (obs, AgentExpectedFocus.observed(in: observation))
+        }
         var body: AgentJSONObject = [
           "obs": obs, "frame": ["jpeg": jpeg, "width": map.frameWidth, "height": map.frameHeight],
           "t": frame.t, "app": ["name": name, "bundleId": AgentText.line(bundle, max: 255), "pid": Int(pid)],
@@ -2412,31 +2438,16 @@ final class AgentController {
       reply(id, "act", ["outcome": "stale_target", "t": t()])
       return
     case .look:
-      let look = focusObs.flatMap { observations[$0] }
-      focus = look.flatMap { look in
-        look.focusElement.flatMap { element in
-          look.focused.map { AgentExpectedFocus(element: element, role: $0.role, name: $0.name, window: look.window) }
-        }
-      }
+      focus = focusObs.flatMap { observations[$0] }.flatMap { AgentExpectedFocus.observed(in: $0) }
     case .tracked:
       focus = expectedFocus?.focus
     case .unnamed:
       focus = nil
     case .observation:
-      focus = observation.focusElement.flatMap { element in
-        observation.focused.map { AgentExpectedFocus(element: element, role: $0.role, name: $0.name,
-                                                     window: observation.window) }
-      }
+      focus = AgentExpectedFocus.observed(in: observation)
     }
-    // A short recheck can see a different field with an identical label. Bind
-    // dependent typing and keys to the object we just focused in this request.
-    if !admission.simulate, let pinned = expectedFocus?.focus,
-       command.verb == "type" || command.verb == "press" {
-      guard let focus, CFEqual(focus.element, pinned.element) else {
-        reply(id, "act", ["outcome": "stale_target", "t": t()])
-        return
-      }
-    }
+    // Rechecks have a new observation ID. Verify both the latest read and
+    // the plan's original binding on the input queue, against the same object.
     pending[id] = Pending(op: "act") { [weak self] in self?.reply(id, "act", ["outcome": "stopped", "t": t()]) }
     takeover.setWorking(true)
     if !admission.simulate {
@@ -2456,6 +2467,7 @@ final class AgentController {
       capture.watchGuide(textArea, localOnly: command.verb == "type" || command.verb == "typeElement")
     }
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
+                  pinned: admission.simulate ? nil : expectedFocus?.focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
       [weak self] outcome, reason, times in
       DispatchQueue.main.async {
@@ -2471,8 +2483,9 @@ final class AgentController {
               self.postedOrder.append(actId)
               while self.postedOrder.count > 512 { self.postedActs.remove(self.postedOrder.removeFirst()) }
             }
+            // A rejected recheck must not replace the pin with the field it rejected.
+            self.moveFocus(obs: obs, observation: observation, command: command, outcome: outcome, from: focus)
           }
-          self.moveFocus(obs: obs, observation: observation, command: command, outcome: outcome, from: focus)
         }
         var body: AgentJSONObject = ["outcome": outcome, "t": t()]
         if let reason { body["reason"] = reason }
