@@ -1055,6 +1055,24 @@ struct AgentTests {
     expect(arrow.map { near($0.from, CGPoint(x: 0, y: 1080)) && near($0.to, CGPoint(x: 192, y: 972)) } == true,
            "arrow ends")
     expect(InkGeometry.mark(.clear, map: left) == nil, "clear draws nothing")
+    for item in [point, mark, circle, arrow].compactMap({ $0 }) {
+      let duration = InkGeometry.duration(item, reduceMotion: false)
+      expect(duration > 0 && duration <= 0.3, "a short stroke for each mark")
+      expect(InkGeometry.duration(item, reduceMotion: true) == 0, "Reduce Motion shows the final mark immediately")
+    }
+    let canvas = CGRect(x: 0, y: 0, width: 600, height: 400)
+    for x: CGFloat in [1, 300, 599] {
+      for y: CGFloat in [1, 200, 399] {
+        let p = CGPoint(x: x, y: y)
+        let item = InkGeometry.Mark(kind: .point, rect: CGRect(x: x - 9, y: y - 9, width: 18, height: 18),
+                                    from: p, to: p, label: "Search")
+        let size = CGSize(width: 132, height: 28)
+        let first = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [])
+        let next = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [first])
+        expect(canvas.contains(first) && !first.intersects(item.rect), "edge caption stays readable and off the target")
+        expect(canvas.contains(next) && !next.intersects(first), "a second mark uses open space")
+      }
+    }
     expect(InkGeometry.replaces(previous: nil, now: 1) && !InkGeometry.replaces(previous: 1, now: 1.4)
       && InkGeometry.replaces(previous: 1, now: 1.6), "the next step replaces the last")
     // Second review L-01: Reduce Motion skips the fade, and a new mark outlives an older fade.

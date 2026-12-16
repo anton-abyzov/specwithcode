@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// Ink geometry in the local coordinates of an overlay that covers one display exactly
 /// (AppKit, origin at its bottom left). Pure; AgentTests checks Retina and secondary displays.
@@ -48,6 +49,52 @@ enum InkGeometry {
     }
   }
 
+  /// Only presentation is animated. Never hold up Guide, Act or the next utterance.
+  static func duration(_ mark: Mark, reduceMotion: Bool) -> TimeInterval {
+    if reduceMotion { return 0 }
+    switch mark.kind {
+    case .point: return 0.14
+    case .highlight, .circle: return 0.28
+    case .arrow: return 0.22
+    }
+  }
+
+  /// Prefer open space above a box or beside a point. At the edges, flip
+  /// the caption instead of clamping it back across the control.
+  static func caption(_ size: CGSize, mark: Mark, bounds: CGRect, occupied: [CGRect]) -> CGRect {
+    let safe = bounds.insetBy(dx: 5, dy: 5)
+    let w = min(size.width, safe.width), h = min(size.height, safe.height)
+    let target = mark.rect
+    let anchor = target.midX - w / 2
+    let above = CGPoint(x: anchor, y: target.maxY + 10)
+    let below = CGPoint(x: anchor, y: target.minY - h - 10)
+    let right = CGPoint(x: target.maxX + 10, y: target.midY - h / 2)
+    let left = CGPoint(x: target.minX - w - 10, y: target.midY - h / 2)
+    var origins = mark.kind == .point ? [right, left, above, below] : [above, below, right, left]
+    // When two marks share a corner, the first label may have been
+    // pushed inward. Also try stacking against its actual edge.
+    for box in occupied.suffix(8) {
+      origins.append(CGPoint(x: target.minX, y: box.maxY + 6))
+      origins.append(CGPoint(x: target.minX, y: box.minY - h - 6))
+    }
+    var best = CGRect.zero
+    var cost = CGFloat.infinity
+    for origin in origins {
+      let box = CGRect(x: min(max(safe.minX, origin.x), safe.maxX - w),
+                       y: min(max(safe.minY, origin.y), safe.maxY - h), width: w, height: h)
+      func overlap(_ other: CGRect) -> CGFloat {
+        let shared = box.intersection(other.insetBy(dx: -4, dy: -4))
+        return shared.isNull ? 0 : shared.width * shared.height
+      }
+      // Prefer an unobscured target, then avoid captions already in use.
+      let score = (overlap(target) > 0 ? w * h : 0) + overlap(target) +
+        occupied.reduce(0) { $0 + overlap($1) }
+      if score < cost { best = box; cost = score }
+      if score == 0 { break }
+    }
+    return best
+  }
+
   /// The fade-out after 6 s; none with Reduce Motion.
   static func fadeDuration(reduceMotion: Bool) -> TimeInterval { reduceMotion ? 0 : 0.4 }
 
@@ -74,67 +121,111 @@ struct InkFade {
   func isCurrent(_ token: Int) -> Bool { active == token }
 }
 
-private final class InkView: NSView {
-  var marks: [InkGeometry.Mark] = [] { didSet { needsDisplay = true } }
+/// One Core Animation stroke per mark. Paths stay in display points.
+@MainActor
+final class InkView: NSView {
+  private var occupied: [CGRect] = []
+  private let drawing = CALayer()
   override var isFlipped: Bool { false }
 
-  private func stroke(_ path: NSBezierPath, width: CGFloat) {
-    NSColor.white.withAlphaComponent(0.85).setStroke()
-    path.lineWidth = width + 3
-    path.stroke()
-    NSColor.systemIndigo.setStroke()
-    path.lineWidth = width
-    path.stroke()
+  func reset() {
+    drawing.sublayers = nil
+    occupied = []
   }
 
-  private func label(_ text: String, at point: CGPoint) {
-    let attributes: [NSAttributedString.Key: Any] = [
-      .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
-    ]
-    let string = NSAttributedString(string: text, attributes: attributes)
-    let size = string.size()
-    var box = CGRect(x: point.x, y: point.y, width: size.width + 16, height: size.height + 8)
-    box.origin.x = min(max(4, box.minX), bounds.maxX - box.width - 4)
-    box.origin.y = min(max(4, box.minY), bounds.maxY - box.height - 4)
-    let pill = NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2)
-    NSColor.systemIndigo.withAlphaComponent(0.94).setFill()
-    pill.fill()
-    string.draw(at: CGPoint(x: box.minX + 8, y: box.minY + 4))
-  }
-
-  override func draw(_ dirtyRect: NSRect) {
-    for mark in marks {
-      switch mark.kind {
-      case .point:
-        let dot = NSBezierPath(ovalIn: mark.rect)
-        NSColor.systemIndigo.withAlphaComponent(0.35).setFill()
-        dot.fill()
-        stroke(dot, width: 3)
-        let core = NSBezierPath(ovalIn: mark.rect.insetBy(dx: 6, dy: 6))
-        NSColor.systemIndigo.setFill()
-        core.fill()
-        if let text = mark.label { label(text, at: CGPoint(x: mark.rect.maxX + 6, y: mark.rect.minY - 6)) }
-      case .highlight:
-        let box = NSBezierPath(roundedRect: mark.rect.insetBy(dx: -3, dy: -3), xRadius: 8, yRadius: 8)
-        NSColor.systemIndigo.withAlphaComponent(0.12).setFill()
-        box.fill()
-        stroke(box, width: 3)
-        if let text = mark.label { label(text, at: CGPoint(x: mark.rect.minX, y: mark.rect.maxY + 8)) }
-      case .circle:
-        stroke(NSBezierPath(ovalIn: mark.rect), width: 3)
-      case .arrow:
-        let line = NSBezierPath()
-        line.move(to: mark.from)
-        line.line(to: mark.to)
-        line.lineCapStyle = .round
-        let angle = atan2(mark.to.y - mark.from.y, mark.to.x - mark.from.x)
-        for side in [CGFloat.pi * 0.82, -CGFloat.pi * 0.82] {
-          line.move(to: mark.to)
-          line.line(to: CGPoint(x: mark.to.x + 16 * cos(angle + side), y: mark.to.y + 16 * sin(angle + side)))
-        }
-        stroke(line, width: 3)
+  func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool) {
+    guard bounds.width > 32, bounds.height > 32 else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    if drawing.superlayer == nil {
+      wantsLayer = true
+      layer?.addSublayer(drawing)
+    }
+    drawing.frame = bounds
+    let duration = InkGeometry.duration(mark, reduceMotion: reduceMotion)
+    let path = CGMutablePath()
+    let tint = NSColor.systemIndigo
+    switch mark.kind {
+    case .point, .circle:
+      path.addEllipse(in: mark.rect)
+    case .highlight:
+      path.addRoundedRect(in: mark.rect.insetBy(dx: -3, dy: -3), cornerWidth: 8, cornerHeight: 8)
+    case .arrow:
+      let dx = mark.to.x - mark.from.x, dy = mark.to.y - mark.from.y
+      let length = max(1, hypot(dx, dy))
+      let bend = min(18, length * 0.085)
+      let middle = CGPoint(x: mark.rect.midX - dy * bend / length,
+                           y: mark.rect.midY + dx * bend / length)
+      path.move(to: mark.from)
+      path.addQuadCurve(to: mark.to, control: middle)
+      let angle = atan2(mark.to.y - middle.y, mark.to.x - middle.x)
+      let head = min(16, length * 0.36)
+      for offset in [CGFloat.pi * 0.83, -CGFloat.pi * 0.83] {
+        path.move(to: mark.to)
+        path.addLine(to: CGPoint(x: mark.to.x + head * cos(angle + offset),
+                                 y: mark.to.y + head * sin(angle + offset)))
       }
     }
+    // A white keyline keeps the ink legible on dark and busy screens.
+    for outline in [true, false] {
+      let line = CAShapeLayer()
+      line.frame = bounds
+      line.contentsScale = scale
+      line.path = path
+      line.lineCap = .round
+      line.lineJoin = .round
+      line.lineWidth = outline ? 5.5 : 2.75
+      line.strokeColor = (outline ? NSColor.white.withAlphaComponent(0.92) : tint).cgColor
+      line.fillColor = nil
+      if !outline && mark.kind == .highlight { line.fillColor = tint.withAlphaComponent(0.10).cgColor }
+      drawing.addSublayer(line)
+      if duration > 0 {
+        let draw = CABasicAnimation(keyPath: "strokeEnd")
+        draw.fromValue = 0
+        draw.toValue = 1
+        draw.duration = duration
+        draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.22, 1)
+        line.add(draw, forKey: "draw")
+      }
+    }
+    if mark.kind == .point {
+      let core = CAShapeLayer()
+      core.frame = bounds
+      core.contentsScale = scale
+      core.path = CGPath(ellipseIn: mark.rect.insetBy(dx: 5, dy: 5), transform: nil)
+      core.strokeColor = NSColor.white.cgColor
+      core.fillColor = tint.cgColor
+      drawing.addSublayer(core)
+    }
+    if let text = mark.label {
+      let caption = NSAttributedString(string: text, attributes: [
+        .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
+      ])
+      let box = InkGeometry.caption(CGSize(width: ceil(caption.size().width) + 22, height: 28),
+                                    mark: mark, bounds: bounds, occupied: occupied)
+      let pill = CALayer()
+      pill.frame = box
+      pill.backgroundColor = NSColor(srgbRed: 0.23, green: 0.20, blue: 0.70, alpha: 0.98).cgColor
+      pill.cornerRadius = box.height / 2
+      pill.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
+      pill.borderWidth = 1
+      pill.shadowOffset = CGSize(width: 0, height: -2)
+      pill.shadowRadius = 5
+      pill.shadowOpacity = 0.18
+      let label = CATextLayer()
+      label.contentsScale = scale
+      label.frame = pill.bounds.insetBy(dx: 10, dy: 5)
+      label.alignmentMode = .center
+      label.truncationMode = .end
+      label.string = caption
+      pill.addSublayer(label)
+      drawing.addSublayer(pill)
+      occupied.append(box)
+    }
+    // A point can label a control inside a highlighted row. The rest
+    // of the row is usable space, unlike the caption and point itself.
+    if mark.kind == .point || mark.kind == .circle { occupied.append(mark.rect) }
   }
 }
 
@@ -173,12 +264,13 @@ final class LiveInk {
     }
     let frame = map.appKitDisplay(primaryHeight: AgentDisplays.primaryHeight)
     guard NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else { return false }
-    if display != map.displayID || InkGeometry.replaces(previous: drawnAt, now: now) { view.marks = [] }
+    if display != map.displayID || InkGeometry.replaces(previous: drawnAt, now: now) { view.reset() }
     display = map.displayID
     drawnAt = now
     panel.setFrame(frame, display: false)
     view.frame = CGRect(origin: .zero, size: frame.size)
-    view.marks.append(mark)
+    view.append(mark, scale: panel.backingScaleFactor,
+                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     fade?.cancel()
     fades.cancel()
     // A zero-length animation replaces a fade still in flight, so it cannot finish at 0 later.
@@ -217,7 +309,7 @@ final class LiveInk {
     fade = nil
     fades.cancel()
     drawnAt = nil
-    view.marks = []
+    view.reset()
     panel.orderOut(nil)
   }
 }
