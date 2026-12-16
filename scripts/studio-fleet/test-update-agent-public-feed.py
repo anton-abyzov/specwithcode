@@ -16,8 +16,8 @@ spec = importlib.util.spec_from_file_location('agent_public_fixture', str(HERE /
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
-PUBLIC = 'anton-abyzov/specwithcode'
-PRIVATE = 'anton-abyzov/specwithcode'
+PUBLIC = 'anton-abyzov/persi'
+PRIVATE = 'anton-abyzov/persi'
 
 
 class PublicFeed(fixture.AgentCase):

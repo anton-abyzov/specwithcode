@@ -306,7 +306,7 @@ check("self update only from an owned feed and original update endpoints absent"
     undefined,
     { owner: "anton-abyzov", repo: "specwithcode" },
     { owner: "anton-abyzov", repo: "persi" },
-    { url: "https://github.com/anton-abyzov/specwithcode/releases/latest" },
+    { url: "https://github.com/anton-abyzov/persi/releases/latest" },
   ]) {
     assert.equal(isUpstreamUpdateFeed(feed), false, `accepts ${JSON.stringify(feed)}`);
   }

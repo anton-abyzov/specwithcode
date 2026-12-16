@@ -24,19 +24,19 @@
 
 ## 安装
 
-1. 在 [Releases](https://github.com/anton-abyzov/specwithcode/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
+1. 在 [Releases](https://github.com/anton-abyzov/persi/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
 3. 打开一个项目文件夹，选择服务和模型，先交给它一个便于检查的小改动。
 
 在 Apple 芯片 Mac 或 Linux（x64 或 arm64，需要 glibc 和 systemd）上，也可以只安装本地服务（不含桌面应用）：
 
 ```sh
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash
 ```
 
 运行前请先阅读[安装脚本做了什么](docs/user/install.md#command-line)。
 
-如果它对你有用，欢迎[在 GitHub 上点个 Star](https://github.com/anton-abyzov/specwithcode)，方便以后找到它。
+如果它对你有用，欢迎[在 GitHub 上点个 Star](https://github.com/anton-abyzov/persi)，方便以后找到它。
 
 ## 主要功能
 
@@ -55,7 +55,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 
 ## 参与
 
-欢迎提交 [Issue](https://github.com/anton-abyzov/specwithcode/issues) 和 [Discussion](https://github.com/anton-abyzov/specwithcode/discussions)，中文或英文都可以。贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎提交 [Issue](https://github.com/anton-abyzov/persi/issues) 和 [Discussion](https://github.com/anton-abyzov/persi/discussions)，中文或英文都可以。贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 

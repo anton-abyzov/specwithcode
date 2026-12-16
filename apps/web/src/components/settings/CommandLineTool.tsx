@@ -10,7 +10,7 @@ import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
 
 export const COMMAND_LINE_DOCS_URL =
-  "https://github.com/anton-abyzov/specwithcode/blob/main/docs/user/command-line.md";
+  "https://github.com/anton-abyzov/persi/blob/main/docs/user/command-line.md";
 
 type Run = (action: DesktopCommandLineToolAction) => void;
 

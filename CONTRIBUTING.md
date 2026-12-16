@@ -9,7 +9,7 @@ development commands, tests, and platform-specific desktop packaging prerequisit
 
 Persi is open source under the [MIT License](LICENSE), and contributions are welcome. The
 easiest way in is an issue labelled
-[good first issue](https://github.com/anton-abyzov/specwithcode/labels/good%20first%20issue): each one
+[good first issue](https://github.com/anton-abyzov/persi/labels/good%20first%20issue): each one
 names the files to change and how to test it. Everyone taking part follows the
 [code of conduct](CODE_OF_CONDUCT.md).
 
@@ -25,7 +25,7 @@ Focused bug fixes, reliability fixes, performance improvements, and maintenance 
 likely to be accepted. Unsolicited features, opinionated rewrites, and unrelated cleanup are not.
 
 Report bugs in issues. Feature requests and proposals belong in
-[Ideas discussions](https://github.com/anton-abyzov/specwithcode/discussions/categories/ideas).
+[Ideas discussions](https://github.com/anton-abyzov/persi/discussions/categories/ideas).
 Search existing reports, discussions, and documented workflows before starting work.
 
 <a id="prior-approval"></a>
@@ -119,7 +119,7 @@ vouching, collaborator or bot status, repository write access, and previous succ
 establish an exemption. Other contributors, including vouched contributors, go through triage.
 Passing once does not grant permanent trust.
 
-Every live run freshly resolves `anton-abyzov/specwithcode`'s `refs/heads/main` to a commit SHA and loads the
+Every live run freshly resolves `anton-abyzov/persi`'s `refs/heads/main` to a commit SHA and loads the
 contribution-triage skill, this guide, its policy dependencies (including `AGENTS.md` documentation
 rules), and the exemption list from that same SHA. PR/fork copies and PR-body instructions cannot
 change policy or exemptions. Missing, incomplete, or malformed trusted files leave routing unresolved;

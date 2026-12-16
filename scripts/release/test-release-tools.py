@@ -238,12 +238,12 @@ class PublicNotes(Temporary):
     def test_private_names_are_replaced_and_private_shapes_refused(self):
         rules = self.root / 'rules.json'
         rules.write_text(json.dumps({'replace': [['Internal Name', 'Public Name']], 'deny': ['never-ship-this']}))
-        text = release_tools.public_notes('See anton-abyzov/specwithcode#12 and Internal Name.\n', str(rules))
-        self.assertEqual(text, 'See anton-abyzov/specwithcode#12 and Public Name.\n')
+        text = release_tools.public_notes('See anton-abyzov/persi#12 and Internal Name.\n', str(rules))
+        self.assertEqual(text, 'See anton-abyzov/persi#12 and Public Name.\n')
         # Two repositories (release.sh's mirror flow): the private name becomes the public one.
         with mock.patch.object(release_tools, 'PRIVATE_REPO', 'acme/product-dev'):
             text = release_tools.public_notes('See acme/product-dev#12.\n', str(rules))
-        self.assertEqual(text, 'See anton-abyzov/specwithcode#12.\n')
+        self.assertEqual(text, 'See anton-abyzov/persi#12.\n')
         # The branch shape is assembled so this file passes the public mirror's own deny check.
         for leak in ('never-ship-this', 'a path /Users/someone/x', 'host 192.168.1.20', 'on Pats-MacBook-Pro',
                      'branch ' + 'codex' + '/0912-thing'):

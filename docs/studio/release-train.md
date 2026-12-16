@@ -98,9 +98,9 @@ release Mac's time and how often people are asked to update, not about money.
 A build that misbehaves can be held while it is still a prerelease, and the promotion skips it:
 
 ```sh
-python3 -B scripts/release/release_train.py hold --repo anton-abyzov/specwithcode --version 1.1.4 --reason "login loops on Windows"
-python3 -B scripts/release/release_train.py unhold --repo anton-abyzov/specwithcode --version 1.1.4
-python3 -B scripts/release/release_train.py status --repo anton-abyzov/specwithcode
+python3 -B scripts/release/release_train.py hold --repo anton-abyzov/persi --version 1.1.4 --reason "login loops on Windows"
+python3 -B scripts/release/release_train.py unhold --repo anton-abyzov/persi --version 1.1.4
+python3 -B scripts/release/release_train.py status --repo anton-abyzov/persi
 ```
 
 `hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the

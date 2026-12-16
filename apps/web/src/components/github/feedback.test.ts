@@ -6,9 +6,7 @@ const context = { version: "1.0.218", platform: "MacIntel", desktop: true, machi
 
 function params(url: string) {
   const parsed = new URL(url);
-  expect(parsed.origin + parsed.pathname).toBe(
-    "https://github.com/anton-abyzov/specwithcode/issues/new",
-  );
+  expect(parsed.origin + parsed.pathname).toBe("https://github.com/anton-abyzov/persi/issues/new");
   return Object.fromEntries(parsed.searchParams);
 }
 

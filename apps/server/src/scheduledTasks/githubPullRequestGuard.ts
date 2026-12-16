@@ -84,7 +84,7 @@ export function githubGuardSaveProblem(schedule: {
     return "A GitHub guard needs at least one allowed repository and one allowed author.";
   }
   if (guard.repositories.some((entry) => !/^[\w.-]+\/[\w.-]+$/u.test(entry))) {
-    return "Allowed repositories are written as owner/name, such as anton-abyzov/specwithcode.";
+    return "Allowed repositories are written as owner/name, such as anton-abyzov/persi.";
   }
   return null;
 }

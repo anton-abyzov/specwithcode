@@ -16,9 +16,9 @@
 <p align="center"><sub>From the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>. Website: <a href="https://persi.dev/">persi.dev</a>.</sub></p>
 
 <p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/persi/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/persi/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
 </p>
 
 ```sh
@@ -33,9 +33,9 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 </p>
 
 <p align="center">
-  <a href="https://github.com/anton-abyzov/specwithcode"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/specwithcode?style=social" /></a>
+  <a href="https://github.com/anton-abyzov/persi"><img alt="GitHub stars" src="https://img.shields.io/github/stars/anton-abyzov/persi?style=social" /></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
-  <a href="https://github.com/anton-abyzov/specwithcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/specwithcode" /></a>
+  <a href="https://github.com/anton-abyzov/persi/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/anton-abyzov/persi" /></a>
   <a href="https://apps.apple.com/app/specwithcode/id6824245458"><img alt="iPhone and iPad app on the App Store" src="https://img.shields.io/badge/App%20Store-iPhone%20and%20iPad-0D96F6?logo=apple&logoColor=white" /></a>
   <a href="https://play.google.com/store/apps/details?id=com.specwithcode.android"><img alt="Android app on Google Play" src="https://img.shields.io/badge/Google%20Play-Android-34A853?logo=googleplay&logoColor=white" /></a>
   <a href="https://persi.dev/?utm_source=github&utm_medium=readme&utm_campaign=persi-dec9"><img alt="Website persi.dev" src="https://img.shields.io/badge/persi.dev-6D4FB5" /></a>
@@ -43,7 +43,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 
 <p align="center">Open source under MIT. No account needed on one machine. Your own subscriptions or API keys; Persi sells no inference.</p>
 
-<p align="center"><b>If it is useful to you, <a href="https://github.com/anton-abyzov/specwithcode">star the repository</a>.</b> It is how other people find it.</p>
+<p align="center"><b>If it is useful to you, <a href="https://github.com/anton-abyzov/persi">star the repository</a>.</b> It is how other people find it.</p>
 
 ## What it does
 
@@ -206,12 +206,12 @@ All four are MIT-licensed. Star counts are from the GitHub API on December 4, 20
 
 ## Built with itself
 
-Persi is developed in Persi. Between November 7 and December 4, 2026: 1,171 pull requests merged into this repository and 400 releases, both countable on the [pull requests](https://github.com/anton-abyzov/specwithcode/pulls?q=is%3Apr+is%3Amerged) and [releases](https://github.com/anton-abyzov/specwithcode/releases) pages. The public planning repository holds 1,305 completed increments, each a spec with numbered acceptance criteria and a task record: [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments).
+Persi is developed in Persi. Between November 7 and December 4, 2026: 1,171 pull requests merged into this repository and 400 releases, both countable on the [pull requests](https://github.com/anton-abyzov/persi/pulls?q=is%3Apr+is%3Amerged) and [releases](https://github.com/anton-abyzov/persi/releases) pages. The public planning repository holds 1,305 completed increments, each a spec with numbered acceptance criteria and a task record: [`.specweave/increments`](https://github.com/anton-abyzov/specweave-umb/tree/main/.specweave/increments).
 
 ## Install
 
-1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag the app to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
-2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
+1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.dmg) and drag the app to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
+2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/persi/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
 3. **An agent.** Install and sign in to at least one coding agent, for example Claude Code or Codex. You also need git.
 
 Then open a project folder, pick a provider and a model, and ask for one small change you can review.
@@ -240,7 +240,7 @@ Early access, in daily use. Live project runs are recorded with Codex and Claude
 
 ## Contributing
 
-Contributions are welcome. Start with an issue labelled [good first issue](https://github.com/anton-abyzov/specwithcode/labels/good%20first%20issue), read [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md), and share ideas in [Discussions](https://github.com/anton-abyzov/specwithcode/discussions/categories/ideas).
+Contributions are welcome. Start with an issue labelled [good first issue](https://github.com/anton-abyzov/persi/labels/good%20first%20issue), read [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md), and share ideas in [Discussions](https://github.com/anton-abyzov/persi/discussions/categories/ideas).
 
 ## License
 

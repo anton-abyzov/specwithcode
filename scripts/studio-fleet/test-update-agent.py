@@ -32,7 +32,7 @@ TOKEN = 'test-token-SHOULD-never-LEAK-0123456789abcdef'
 OLD_COMMIT = 'a' * 40
 NEW_COMMIT = 'b' * 40
 OTHER_COMMIT = 'c' * 40
-REPO = 'anton-abyzov/specwithcode'
+REPO = 'anton-abyzov/persi'
 ROOT = 'studio-0.2.0-deployment-helpers-b95280f5334e'
 
 FAKE_HELPER = r'''
@@ -1184,7 +1184,7 @@ class PassBehaviour(AgentCase):
         self.assert_no_token_anywhere()
 
     def test_no_token_private_repo_asks_for_gh_login(self):
-        self.fake.repository = 'anton-abyzov/specwithcode'
+        self.fake.repository = 'anton-abyzov/persi'
         self.config(repository=self.fake.repository)
         os.environ.pop('STUDIO_UPDATE_TOKEN')
         self.fake.list_status = 404

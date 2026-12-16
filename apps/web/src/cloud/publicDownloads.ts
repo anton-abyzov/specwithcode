@@ -5,7 +5,7 @@
  * user is sent.
  */
 
-const RELEASES_URL = "https://api.github.com/repos/anton-abyzov/specwithcode/releases";
+const RELEASES_URL = "https://api.github.com/repos/anton-abyzov/persi/releases";
 const NPM_DOWNLOADS_URL = "https://api.npmjs.org/downloads/point";
 /** The npm packages counted. */
 export const PUBLIC_NPM_PACKAGES = ["specweave", "vskill"] as const;

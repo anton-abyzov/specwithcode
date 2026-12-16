@@ -1,7 +1,7 @@
 // Pure helpers for the daily download snapshot of the public release repository.
 // No I/O here: snapshot.mjs and today.mjs do the fetching, git and file work.
 
-export const DEFAULT_REPO = "anton-abyzov/specwithcode";
+export const DEFAULT_REPO = "anton-abyzov/persi";
 export const DATA_BRANCH = "download-stats";
 
 // Every platform bucket, in report order.

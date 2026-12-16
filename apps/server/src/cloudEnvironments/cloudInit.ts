@@ -29,7 +29,7 @@ export interface CloudInitInput {
   readonly origin?: "cloud" | "ssh";
 }
 
-const RELEASES = "https://github.com/anton-abyzov/specwithcode/releases/download";
+const RELEASES = "https://github.com/anton-abyzov/persi/releases/download";
 
 /** Single-quotes a value for POSIX sh. */
 export const shellQuote = (value: string): string => `'${value.replaceAll("'", `'"'"'`)}'`;

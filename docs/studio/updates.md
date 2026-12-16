@@ -1,6 +1,6 @@
 # Updates
 
-Persi keeps two things current on a Mac: the desktop app and the Persi service that the fleet installer runs under launchd. The desktop app reads releases from the public `anton-abyzov/specwithcode` repository; the service agent reads the repository named in its config (the same public repository by default). Settings > Machines > Updates controls both.
+Persi keeps two things current on a Mac: the desktop app and the Persi service that the fleet installer runs under launchd. The desktop app reads releases from the public `anton-abyzov/persi` repository; the service agent reads the repository named in its config (the same public repository by default). Settings > Machines > Updates controls both.
 
 ## Startup recovery and verification cost
 
@@ -83,7 +83,7 @@ After an unsigned swap macOS may ask again for permissions such as Accessibility
 
 ## The Persi service
 
-The managed service updater defaults to the public `anton-abyzov/specwithcode` release feed. Public releases can be checked and downloaded without signing in to GitHub. An explicit `repository` in `updates/config.json` is preserved, including a private feed that requires its own GitHub access. Updating the helper does not rewrite existing settings or enable opted-out updates. Macs without a config file use the public default on their next pass after the new helper is installed through the supported bootstrap command below.
+The managed service updater defaults to the public `anton-abyzov/persi` release feed. Public releases can be checked and downloaded without signing in to GitHub. An explicit `repository` in `updates/config.json` is preserved, including a private feed that requires its own GitHub access. Updating the helper does not rewrite existing settings or enable opted-out updates. Macs without a config file use the public default on their next pass after the new helper is installed through the supported bootstrap command below.
 
 The service cannot replace itself, so the desktop installs a small agent beside it: `scripts/studio-fleet/update_agent.py` and the modules it imports, `update_agent_reap.py`, `update_agent_cache.py`, `update_agent_recovery.py` and `update_request.py`, copied together to `~/.specwithcode/install/updater/` (`~/.local/share/specweave-studio/updater/` before the home migration) and run by the launchd job `com.specweave.studio.<identity>.updater` every 10 minutes. It reads `<studioHome>/updates/config.json` (written by the desktop) and writes `state.json` (read by Settings). On each pass it:
 

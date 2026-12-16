@@ -311,7 +311,7 @@ describe("app-update.yml", () => {
   it("accepts the public feed on the stable channel", () => {
     expect(
       appUpdateConfigProblems(
-        "owner: anton-abyzov\nrepo: specwithcode\nprovider: github\nreleaseType: release\nupdaterCacheDirName: x\n",
+        "owner: anton-abyzov\nrepo: persi\nprovider: github\nreleaseType: release\nupdaterCacheDirName: x\n",
       ),
     ).toEqual([]);
   });
@@ -319,10 +319,10 @@ describe("app-update.yml", () => {
   it("refuses the private repository, a nightly channel and a generic feed", () => {
     expect(
       appUpdateConfigProblems("owner: anton-abyzov\nrepo: specwithcode-dev\nprovider: github\n"),
-    ).toEqual(["feed is anton-abyzov/specwithcode-dev, not anton-abyzov/specwithcode"]);
+    ).toEqual(["feed is anton-abyzov/specwithcode-dev, not anton-abyzov/persi"]);
     expect(
       appUpdateConfigProblems(
-        "owner: anton-abyzov\nrepo: specwithcode\nprovider: github\nchannel: nightly\nreleaseType: prerelease\n",
+        "owner: anton-abyzov\nrepo: persi\nprovider: github\nchannel: nightly\nreleaseType: prerelease\n",
       ),
     ).toHaveLength(2);
     expect(appUpdateConfigProblems("provider: generic\nurl: http://localhost:3000\n")).toHaveLength(
@@ -353,7 +353,7 @@ describe("checksums and the public release", () => {
     expect(found).toEqual(["the private repository name", "deny rule 1", "replace rule 1"]);
     expect(found.join(" ")).not.toContain("secret-host");
     expect(publicLeaks(WIN_FEED, rules)).toEqual([]);
-    expect(publicLeaks("https://github.com/anton-abyzov/specwithcode/releases", {})).toEqual([]);
+    expect(publicLeaks("https://github.com/anton-abyzov/persi/releases", {})).toEqual([]);
   });
 });
 
@@ -744,18 +744,10 @@ describe("release-state", () => {
     extra: ReadonlyArray<string> = [],
   ) => {
     const root = tempRoot("release-state fixture-");
-    const bin = stubGh(root, { specwithcode: files }, flags);
+    const bin = stubGh(root, { persi: files }, flags);
     return NodeChildProcess.spawnSync(
       process.execPath,
-      [
-        SCRIPT,
-        "release-state",
-        "--version",
-        VERSION,
-        "--repo",
-        "anton-abyzov/specwithcode",
-        ...extra,
-      ],
+      [SCRIPT, "release-state", "--version", VERSION, "--repo", "anton-abyzov/persi", ...extra],
       { encoding: "utf8", env: stubEnv(root, bin) },
     );
   };
@@ -789,7 +781,7 @@ describe("release-state", () => {
     const broken = state(interruptedReplace());
     expect(broken.status).toBe(4);
     expect(broken.stdout).toContain(
-      "::error::v1.0.63 on anton-abyzov/specwithcode: latest.yml is sha256:",
+      "::error::v1.0.63 on anton-abyzov/persi: latest.yml is sha256:",
     );
     expect(broken.stdout).toContain("replace=true");
   });
@@ -1025,7 +1017,7 @@ describe("install.ps1", () => {
   it("names the release asset it is published as, not a placeholder host", () => {
     expect(script).not.toContain("studio.invalid");
     expect(script).toContain(
-      "irm https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.ps1 | iex",
+      "irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex",
     );
   });
 
@@ -1033,7 +1025,7 @@ describe("install.ps1", () => {
     expect(script).toMatch(
       /function Fail\(\[string\] \$message\) \{\n  Report-Failure \$message\n  throw "specweave-studio install: \$message"\n\}/,
     );
-    expect(script).toContain("https://github.com/anton-abyzov/specwithcode/issues/new?title=");
+    expect(script).toContain("https://github.com/anton-abyzov/persi/issues/new?title=");
     expect(script).toContain("[Uri]::EscapeDataString($body)");
     expect(script).toMatch(
       /\n\} catch \{\n  Report-Failure \$_\.Exception\.Message\n  throw\n\}\n$/,
@@ -1343,12 +1335,12 @@ describe("release-windows-linux.yml", () => {
       private: ReadonlyMap<string, string> | null;
       public: ReadonlyMap<string, string> | null;
     },
-    repositories = "anton-abyzov/specwithcode-dev anton-abyzov/specwithcode",
+    repositories = "anton-abyzov/specwithcode-dev anton-abyzov/persi",
   ) => {
     const root = tempRoot("nightly fixture-");
     const bin = stubGh(root, {
       "specwithcode-dev": releases.private,
-      specwithcode: releases.public,
+      persi: releases.public,
     });
     const output = NodePath.join(root, "output");
     NodeFS.writeFileSync(output, "");
@@ -1367,7 +1359,7 @@ describe("release-windows-linux.yml", () => {
           GITHUB_OUTPUT: output,
           GITHUB_STEP_SUMMARY: NodePath.join(root, "summary"),
           GITHUB_REPOSITORY: "anton-abyzov/specwithcode-dev",
-          FEED_REPOSITORY: "anton-abyzov/specwithcode",
+          FEED_REPOSITORY: "anton-abyzov/persi",
           RELEASE_REPOSITORIES: repositories,
         },
       },
@@ -1415,7 +1407,7 @@ describe("release-windows-linux.yml", () => {
     });
 
     it("checks the one release when this repository is the feed", () => {
-      const one = "anton-abyzov/specwithcode";
+      const one = "anton-abyzov/persi";
       const done = runNightly(script, { private: null, public: attach("first") }, one);
       expect(done.status).toBe(0);
       expect(done.output).toBe(flag);

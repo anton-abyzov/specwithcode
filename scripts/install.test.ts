@@ -502,9 +502,7 @@ describe.skipIf(
     const line = result.stderr.split("\n").find((text) => text.startsWith("Report this failure: "));
     expect(line).toBeDefined();
     const url = new URL(line!.slice("Report this failure: ".length));
-    expect(url.origin + url.pathname).toBe(
-      "https://github.com/anton-abyzov/specwithcode/issues/new",
-    );
+    expect(url.origin + url.pathname).toBe("https://github.com/anton-abyzov/persi/issues/new");
     expect(url.searchParams.get("title")).toMatch(/^install\.sh: could not download studio-/);
     expect(url.searchParams.get("body")).toContain(`Version: ${VERSION}`);
     expect(url.searchParams.get("body")).toContain(`Platform: linux-${hostArch}`);

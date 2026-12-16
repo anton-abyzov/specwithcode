@@ -195,10 +195,10 @@ TestFlight and App Store builds. A phone running an Xcode debug build gets no pu
 
 ## 5. Set them in GitHub (10 minutes)
 
-From a checkout of `anton-abyzov/specwithcode`, with `gh` signed in as the owner:
+From a checkout of `anton-abyzov/persi`, with `gh` signed in as the owner:
 
 ```sh
-R=anton-abyzov/specwithcode
+R=anton-abyzov/persi
 gh api -X PUT "repos/$R/environments/production" >/dev/null   # creates it if missing
 
 # Repository variables

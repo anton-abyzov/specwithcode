@@ -102,7 +102,7 @@ const GithubGuardEntries = (description: string) =>
  */
 export const ScheduledTaskWebhookGithubGuard = Schema.Struct({
   repositories: GithubGuardEntries(
-    "Repositories allowed to trigger the routine, as owner/name, such as anton-abyzov/specwithcode.",
+    "Repositories allowed to trigger the routine, as owner/name, such as anton-abyzov/persi.",
   ),
   authors: GithubGuardEntries(
     "GitHub logins allowed to trigger the routine; both the pull request's author and the sender must be listed.",

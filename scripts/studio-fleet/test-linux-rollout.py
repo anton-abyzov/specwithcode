@@ -613,7 +613,7 @@ class LinuxDesktopScript(unittest.TestCase):
         name = 'Persi-%s-amd64.deb' % NEW_APP
         code, last, log = self.run_script(DEB_AMD64=name)
         self.assertEqual((code, last), (0, 'RESULT before=%s after=%s how=helper relaunched=no' % (OLD_APP, NEW_APP)))
-        self.assertIn('curl https://github.com/anton-abyzov/specwithcode/releases/download/v%s/%s' % (NEW_APP, name), log)
+        self.assertIn('curl https://github.com/anton-abyzov/persi/releases/download/v%s/%s' % (NEW_APP, name), log)
         self.assertIn('helper %s' % (self.dir / 'cache' / name), log)
         self.state.write_text(OLD_APP)
         code, last, _log = self.run_script(DEB_AMD64='Persi-1.0.1-amd64.deb')

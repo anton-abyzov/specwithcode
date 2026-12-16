@@ -82,7 +82,7 @@ env:
   PWDEBUG: "0"
   PLAYWRIGHT_HTML_OPEN: never
   RELEASE_TAG: ${{ inputs.release_tag || '' }}
-  PUBLIC_RELEASES: https://github.com/anton-abyzov/specwithcode/releases/download
+  PUBLIC_RELEASES: https://github.com/anton-abyzov/persi/releases/download
 
 jobs:
   linux:

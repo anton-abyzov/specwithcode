@@ -41,7 +41,7 @@ SSH_CONNECT_FAILURE = re.compile(
     r"Connection refused|No route to host|Network is unreachable)|Could not resolve hostname \S+: .+)"
 )
 SUMS_LINE = re.compile(r'([0-9a-fA-F]{64}) [ *](\S+)')
-PUBLIC_REPO = 'anton-abyzov/specwithcode'  # release.sh's PUBLIC_REPO; RELEASE_PUBLIC_REPO overrides both.
+PUBLIC_REPO = 'anton-abyzov/persi'  # release.sh's PUBLIC_REPO; RELEASE_PUBLIC_REPO overrides both.
 STAGING_ROOT = '~/.specwithcode/release-staging'  # release.sh's; RELEASE_STAGING_ROOT overrides both.
 SUMS_LIMIT = 256 << 10
 HTTP_TIMEOUT = 60

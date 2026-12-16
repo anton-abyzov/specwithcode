@@ -220,7 +220,7 @@ version, confirm which source it installs from on that version.
 - Provider: GitHub Releases (`provider: github`) configured at build time.
 - Repository slug source:
   - `STUDIO_DESKTOP_UPDATE_REPOSITORY` (format `owner/repo`), if set. Release builds set it to
-    the public `anton-abyzov/specwithcode`.
+    the public `anton-abyzov/persi`.
   - otherwise `GITHUB_REPOSITORY` from GitHub Actions (`resolveGitHubPublishConfig` maps
     `specwithcode-dev` to the public repository).
 - Required release assets for updater:
