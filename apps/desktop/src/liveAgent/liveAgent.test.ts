@@ -302,6 +302,15 @@ describe("the helper pipe", () => {
     expect(r.actOpen).toEqual([false]);
   });
 
+  it("does not accept another act after the helper's terminal release", async () => {
+    const r = pipeRig();
+    r.socket.push(encodeHelperMessage({ event: "stop", reason: "escape", released: true })!);
+    await flush();
+    await expect(r.pipe.request(keyAct)).rejects.toBeInstanceOf(PipeClosedError);
+    expect(r.written).toHaveLength(0);
+    r.pipe.close();
+  });
+
   it("keeps partial lines and split characters across chunks and numbers requests in order", async () => {
     const r = pipeRig();
     const hello = r.pipe.request({
@@ -1939,6 +1948,27 @@ describe("review round 2 fixes in the turn loop", () => {
     rest.resolve();
   });
 
+  it.each(["cmd+f", "cmd+l"])("binds typing to the field observed after %s", async (chord) => {
+    let observations = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            obs: `o${++observations}`,
+            focused: observations <= 2 ? textFocus("Editor", "AXTextArea") : textFocus("Search"),
+          }),
+      },
+      turns: [stream(`press ${chord}\ntype "apples"\n`)],
+    });
+    r.typed("find apples in this document");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    const acts = r.sent.filter((body) => body.op === "act");
+    expect(acts).toMatchObject([
+      { obs: "o2", command: { verb: "press" } },
+      { obs: "o3", command: { verb: "type", text: "apples" } },
+    ]);
+  });
+
   it("reads focus again after a shortcut chord before typing (H-02)", async () => {
     let observes = 0;
     const r = loopRig("act", {
@@ -3149,8 +3179,8 @@ describe("a session on this Mac", () => {
     return sessions;
   };
 
-  it("retains the gate if the child exits before pipe EOF during input", async () => {
-    await started();
+  const pendingScroll = async () => {
+    const sessions = await started();
     wire.socket.push(encodeHelperMessage({ event: "typed", text: "scroll down" })!);
     await flush();
     const observe = wire.received.find((r) => r.op === "observe")!;
@@ -3161,12 +3191,55 @@ describe("a session on this Mac", () => {
       wire.socket.push(encodeHelperMessage({ id: fly.id, op: "fly", landed: true })!);
       await flush();
     }
-    expect(wire.ops()).toContain("act");
+    const act = wire.received.find((r) => r.op === "act")!;
+    expect(act).toBeDefined();
+    return { sessions, act };
+  };
+
+  it("retains the gate if the child exits before pipe EOF during input", async () => {
+    await pendingScroll();
     child.emit("close", null);
     await flush();
     expect(liveControlGate.releasePending).toEqual([]);
     expect(notify).toHaveBeenCalledWith(RELEASE_FAILED);
   });
+
+  it("keeps the gate locked when Stop omits proof and the child exits during cancel", async () => {
+    await pendingScroll();
+    wire.socket.push(encodeHelperMessage({ event: "stop", reason: "escape" })!);
+    await flush();
+    expect(wire.ops()).toContain("cancel");
+    child.emit("close", null);
+    await flush();
+    expect(liveControlGate.releasePending).toEqual([]);
+    expect(notify).toHaveBeenCalledWith(RELEASE_FAILED);
+  });
+
+  it.each([true, false])(
+    "accepts a terminal release after an uncertain action (desktop already stopping: %s)",
+    async (stopping) => {
+      const { sessions, act } = await pendingScroll();
+      wire.socket.push(
+        encodeHelperMessage({ id: act.id, op: "act", outcome: "unknown_effect", t: 20 })!,
+      );
+      await flush();
+      if (stopping) sessions.stop();
+      wire.socket.push(encodeHelperMessage({ event: "stop", reason: "escape", released: true })!);
+      await flush();
+      const request = wire.received.find((r) => r.op === "cancel");
+      expect(!!request).toBe(stopping);
+      if (request) {
+        // A stopped helper refuses requests still on their way to it.
+        wire.socket.push(encodeHelperMessage({ id: request.id, op: "cancel", error: "stopped" })!);
+        await flush();
+      }
+      expect(child.stdin.end).toHaveBeenCalledOnce();
+      child.emit("close", null);
+      await flush();
+      expect(liveControlGate.releasePending).toBeNull();
+      expect(notify).not.toHaveBeenCalledWith(RELEASE_FAILED);
+    },
+  );
 
   it("stops on a mid-session cancel that failed to release a key", async () => {
     wire = helperWire(cancel.promise, undefined, granted, { released: false, held: ["key:55"] });

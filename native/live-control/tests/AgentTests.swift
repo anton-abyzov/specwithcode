@@ -1425,7 +1425,16 @@ struct AgentTests {
     expect(AgentRules.nextFocus(.click(x: 1, y: 1, button: .left, count: 1), outcome: "done") == .unknown,
            "a click may move focus")
     expect(AgentRules.nextFocus(.press(["tab"]), outcome: "done") == .unknown, "Tab moves focus")
-    expect(AgentRules.nextFocus(.press(["cmd", "a"]), outcome: "done") == .keep, "a shortcut keeps focus")
+    expect(AgentRules.nextFocus(.press(["cmd", "a"]), outcome: "done") == .keep,
+           "Select All cannot redirect the next input to a sibling editor")
+    for chord in [["cmd", "f"], ["cmd", "l"], ["ctrl", "j"], ["alt", "s"], ["fn", "e"]] {
+      expect(AgentRules.nextFocus(.press(chord), outcome: "done") == .unknown,
+             "the next key must bind to a fresh observation after \(chord)")
+    }
+    expect(AgentRules.nextFocus(.press(["shift", "a"]), outcome: "done") == .keep,
+           "typing a capital letter preserves the field pin")
+    expect(AgentRules.nextFocus(.press(["cmd", "f"]), outcome: "refused") == .keep,
+           "a refused shortcut did not move focus")
     expect(AgentRules.nextFocus(.type("a\nb"), outcome: "done") == .unknown, "a typed Return may submit")
     expect(AgentRules.nextFocus(.click(x: 1, y: 1, button: .left, count: 1), outcome: "stale_target") == .keep,
            "nothing posted keeps focus")

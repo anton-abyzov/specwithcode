@@ -420,37 +420,16 @@ export class LiveAgentSessions {
     const generation = live.loop?.generation ?? 0;
     this.#halt(live);
     const pipe = live.pipe;
-    if (!pipe || pipe.closed) return;
-    // Round 3, H3: with an act open, a key may be down until the helper proves it let go. The
-    // record is made first and lifted only by a reply that says everything was released; no
-    // reply, an error or a kill keeps it, so the gate stays closed for the next controller.
-    const actOpen = pipe.actOpen && !live.probe;
-    const provisional = actOpen ? this.#mayBeHeld(live, []) : null;
-    const reply = await pipe.request({ op: "cancel", generation }).catch(() => null);
-    const proven = !!reply && !("error" in reply) && reply.stopped && reply.released;
-    if (proven) {
-      if (provisional && live.mayBeHeld === provisional) live.mayBeHeld = provisional.before;
-      return;
-    }
-    if (live.probe) return;
-    if (actOpen || (reply && !("error" in reply))) {
-      // The helper could not make a key or button's release (finding 8), or never said it did
-      // while an act was open: say so plainly, naming what the helper said is still down.
-      this.#mayBeHeld(live, reply && !("error" in reply) ? (reply.held ?? []) : []);
-      this.#warnRelease(live);
-    }
+    if (!pipe || pipe.closed || pipe.releasedOnStop) return;
+    // The gate reads pipe.actOpen until child close. The pipe reports a failed
+    // release or unexpected EOF synchronously, even if this wait outlives the
+    // child. A separate provisional lock could outlive a proven helper Stop.
+    await pipe.request({ op: "cancel", generation }).catch(() => null);
   }
 
-  /**
-   * Adds to what may still be held; the stop event's list is the most precise one. Returns the new
-   * record and the one it replaced, so a provisional record can be lifted only if nothing else
-   * was added since.
-   */
-  #mayBeHeld(live: Live, held: readonly string[]): string[] & { readonly before: string[] | null } {
-    const before = live.mayBeHeld ?? null;
-    const next = Object.assign([...new Set([...(before ?? []), ...held])], { before });
-    live.mayBeHeld = next;
-    return next;
+  /** Preserve every reported failure, including keys named by a later stop event. */
+  #mayBeHeld(live: Live, held: readonly string[]): void {
+    live.mayBeHeld = [...new Set([...(live.mayBeHeld ?? []), ...held])];
   }
 
   async #hello(live: Live): Promise<boolean> {

@@ -119,6 +119,7 @@ export class LiveAgentPipe {
   // can never discharge a later act, even when replies arrive out of order.
   readonly #unreleased = new Set<number>();
   #releasedThrough = 0;
+  #releasedOnStop = false;
   readonly #decoder = new TextDecoder("utf-8", { fatal: true });
   #parts: Buffer[] = [];
   #partBytes = 0;
@@ -147,11 +148,15 @@ export class LiveAgentPipe {
     return this.#unreleased.size !== 0;
   }
 
+  get releasedOnStop(): boolean {
+    return this.#releasedOnStop;
+  }
+
   /** One request and its one reply. Rejects with `PipeClosedError` when the pipe closes first. */
   request<R extends Exclude<HelperRequestBody, { readonly op: "state" }>>(
     body: R,
   ): Promise<ReplyFor<R["op"]>> {
-    if (this.#closed) return Promise.reject(new PipeClosedError("closed"));
+    if (this.#closed || this.#releasedOnStop) return Promise.reject(new PipeClosedError("closed"));
     if (this.#nextId > MAX_ID) {
       this.close("ids");
       return Promise.reject(new PipeClosedError("ids"));
@@ -176,7 +181,7 @@ export class LiveAgentPipe {
 
   /** A `state` record: the helper shows it and never answers. */
   notify(body: Extract<HelperRequestBody, { readonly op: "state" }>): boolean {
-    if (this.#closed || this.#nextId > MAX_ID) return false;
+    if (this.#closed || this.#releasedOnStop || this.#nextId > MAX_ID) return false;
     const line = encodeRequest({ ...body, id: this.#nextId } as HelperRequest);
     if (line === null) return false;
     this.#nextId++;
@@ -276,7 +281,18 @@ export class LiveAgentPipe {
     const message = parseHelperMessage(line);
     if (message === null) return this.close("malformed");
     if (message.type === "event") {
-      this.#options.onEvent(message.event);
+      const event = message.event;
+      if (event.event === "stop" && event.released === true) {
+        if (event.held !== undefined) {
+          this.#options.onReleaseFailure?.(event.held);
+          return this.close("malformed");
+        }
+        // The helper latched Stop before releasing the ledger. No later input can
+        // post. Publish that proof before the session synchronously starts teardown.
+        this.#unreleased.clear();
+        this.#releasedOnStop = true;
+      }
+      this.#options.onEvent(event);
       return;
     }
     const reply = message.reply;

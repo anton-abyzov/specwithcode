@@ -1190,8 +1190,8 @@ enum AgentRules {
     requestEpoch > inputEpoch && idle && released
   }
 
-  /// Keys that move focus.
-  static let focusKeys: Set<String> = ["tab", "return", "enter", "space", "escape"]
+  /// Match the desktop's focus keys and shortcut modifiers. Shift alone types a letter.
+  static let focusKeys: Set<String> = ["tab", "return", "enter", "space", "escape", "cmd", "ctrl", "alt", "fn"]
 
   /// Whether a key press or typed text may go to the focus as it is now: nil to post, "stale"
   /// when it is not the element the desktop judged, or a refusal. Read on the input queue.
@@ -1410,7 +1410,12 @@ enum AgentRules {
     switch command {
     case .typeElement(let n, _), .focusElement(let n): return outcome == "done" ? .element(n) : .unknown
     case .click, .pressElement, .open: return .unknown
-    case .press(let keys): return outcome == "done" && !keys.contains(where: focusKeys.contains) ? .keep : .unknown
+    case .press(let keys):
+      guard outcome == "done" else { return .unknown }
+      // A caret move or Select All still targets the same editor. For Find,
+      // Open Location and other shortcuts, bind the next input to a new look.
+      if caretChords.contains(keys.joined(separator: "+")) { return .keep }
+      return keys.contains(where: focusKeys.contains) ? .unknown : .keep
     case .type(let text): return outcome == "done" && !text.contains(where: { $0 == "\n" || $0 == "\r\n" || $0 == "\t" })
       ? .keep : .unknown
     default: return .keep
