@@ -66,6 +66,10 @@ describe("ConnectAdminFilters", () => {
     expect(textOf(status())).toBe("Matching accounts: 12");
     expect(status().props["aria-busy"]).toBe(true);
     expect(status().props["aria-live"]).toBe("polite");
+    // A read that fails shows no count rather than the last view's.
+    render({ view: { founder: "yes" }, total: null, loading: false });
+    expect(textOf(status())).toBe("");
+    expect(status()).toBe(node);
   });
 
   it("shows Clear filters only while a filter is on and names no list roles", () => {

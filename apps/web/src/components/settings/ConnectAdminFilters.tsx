@@ -262,7 +262,7 @@ function FilterPopover({
   readonly view: AdminAccountsView;
   readonly editing: AdminFilterField | "menu" | null;
   /** The chip being edited, so its editor opens under it; null opens under "Add filter". */
-  readonly anchor: (() => Element | null) | null;
+  readonly anchor: Element | null;
   /** Where focus goes when the popover closes without a change. */
   readonly returnFocus: () => HTMLElement | boolean | null;
   readonly onEditingChange: (editing: AdminFilterField | "menu" | null) => void;
@@ -271,6 +271,8 @@ function FilterPopover({
   const tx = useTx();
   const body = useRef<HTMLDivElement | null>(null);
   const [lastField, setLastField] = useState<AdminFilterField | null>(null);
+  // Each open starts on the first field.
+  if (editing === null && lastField !== null) setLastField(null);
   // The first control of what the popover now shows: an input, the chosen
   // choice, or the field the owner came Back from.
   const firstControl = () => firstControlOf(body.current, editing, lastField);
@@ -321,7 +323,14 @@ function FilterPopover({
           ) : editing !== null ? (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <Button size="xs" variant="outline" onClick={() => onEditingChange("menu")}>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    setLastField(editing);
+                    onEditingChange("menu");
+                  }}
+                >
                   <ArrowLeftIcon aria-hidden />
                   {tx("Back")}
                 </Button>
@@ -372,16 +381,25 @@ export function ConnectAdminFilters({
   const applied = useRef(false);
   const [editing, setEditing] = useState<AdminFilterField | "menu" | null>(null);
   const [anchorField, setAnchorField] = useState<AdminFilterField | null>(null);
+  // The chip element itself: Base UI repositions only when the anchor value changes.
+  const [anchor, setAnchor] = useState<Element | null>(null);
   const pending = useRef<{
     readonly key: string;
     readonly targets: ReadonlyArray<FocusTarget>;
   } | null>(null);
   // The count keeps its last number while the list reads again, so it never
   // disappears and the sort beside it never moves.
-  const [shownTotal, setShownTotal] = useState(total);
-  if (total !== null && total !== shownTotal) setShownTotal(total);
+  const [lastTotal, setLastTotal] = useState(total);
+  if (total !== null && total !== lastTotal) setLastTotal(total);
+  // A failed read shows no count rather than the last view's.
+  const shownTotal = total ?? (loading ? lastTotal : null);
 
   const viewKey = viewKeyOf(view);
+  /** A change that keeps focus where it is. */
+  const changeHere = (next: AdminAccountsView) => {
+    pending.current = null;
+    onViewChange(next);
+  };
   const change = (next: AdminAccountsView, targets: ReadonlyArray<FocusTarget>) => {
     pending.current = { key: viewKeyOf(next), targets };
     onViewChange(next);
@@ -411,20 +429,27 @@ export function ConnectAdminFilters({
   );
   const clearFilters = () => change(viewWithoutFilters(view), ["first-quick"]);
   useLayoutEffect(() => {
-    if (clearRef) clearRef.current = clearFilters;
+    if (!clearRef) return;
+    clearRef.current = clearFilters;
+    return () => {
+      clearRef.current = null;
+    };
   });
   const sort = view.by ?? "first_seen";
   const order = view.dir ?? "desc";
   const OrderIcon = order === "desc" ? ArrowDownIcon : ArrowUpIcon;
 
-  const openEditor = (field: AdminFilterField | "menu" | null, chip: AdminFilterField | null) => {
+  const openEditor = (
+    field: AdminFilterField | "menu" | null,
+    chip: AdminFilterField | null,
+    chipElement: Element | null,
+  ) => {
+    // A new open starts fresh, even inside the close animation of the last one.
+    if (field !== null) applied.current = false;
     setAnchorField(chip);
+    setAnchor(chipElement);
     setEditing(field);
   };
-  const anchor =
-    anchorField === null
-      ? null
-      : () => container.current?.querySelector(`[data-chip="${anchorField}"]`) ?? null;
 
   return (
     <div
@@ -444,7 +469,7 @@ export function ConnectAdminFilters({
           size="compact"
           className="flex-wrap"
           value={quickOn}
-          onValueChange={(next) => onViewChange(withQuickFilters(view, next as Array<string>))}
+          onValueChange={(next) => changeHere(withQuickFilters(view, next as Array<string>))}
         >
           {QUICK_FILTERS.map((quick) => {
             const on = (quickOn as ReadonlyArray<string>).includes(quick.field);
@@ -482,7 +507,9 @@ export function ConnectAdminFilters({
           }}
           // "Add filter" opens under itself; closing keeps the chip so focus can return to it.
           onEditingChange={(next) =>
-            openEditor(next, next === "menu" && editing === null ? null : anchorField)
+            next === "menu" && editing === null
+              ? openEditor(next, null, null)
+              : openEditor(next, anchorField, anchor)
           }
           onApply={(field, value) => {
             const next = viewWith(view, field, value);
@@ -511,7 +538,7 @@ export function ConnectAdminFilters({
               className="rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               onClick={(event) => {
                 chipLabel.current = event.currentTarget;
-                openEditor(chip.field, chip.field);
+                openEditor(chip.field, chip.field, event.currentTarget.closest("[data-chip]"));
               }}
             >
               {chip.label}
@@ -552,7 +579,7 @@ export function ConnectAdminFilters({
             value={sort}
             onValueChange={(value) => {
               if (value === null) return;
-              onViewChange(viewWith(view, "by", value as RelayAdminAccountSort));
+              changeHere(viewWith(view, "by", value as RelayAdminAccountSort));
             }}
           >
             <SelectTrigger aria-label={tx("Sort accounts by")} className="w-40" size="sm">
@@ -572,7 +599,7 @@ export function ConnectAdminFilters({
             aria-label={order === "desc" ? tx("Descending") : tx("Ascending")}
             title={order === "desc" ? tx("Descending") : tx("Ascending")}
             onClick={() =>
-              onViewChange(
+              changeHere(
                 viewWith(viewWith(view, "by", sort), "dir", order === "desc" ? "asc" : "desc"),
               )
             }

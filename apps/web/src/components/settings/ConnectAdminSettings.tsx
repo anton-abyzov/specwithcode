@@ -429,7 +429,7 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
             onChange={(event) => props.onDraftChange(event.target.value)}
             onKeyDown={(event) => {
               // Escape clears what is typed, then leaves the field; it never closes Settings.
-              if (event.key !== "Escape") return;
+              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
               event.preventDefault();
               event.stopPropagation();
               if (props.draft.length > 0) props.onDraftChange("");

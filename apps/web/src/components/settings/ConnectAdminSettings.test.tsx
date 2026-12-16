@@ -368,6 +368,7 @@ describe("ConnectAdminSettings", () => {
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
       currentTarget: { blur: vi.fn() },
+      nativeEvent: { isComposing: false },
     });
     const first = key();
     await act(async () => {
