@@ -151,6 +151,7 @@ The white bar on the mic moves with the sound. Click the mic again and say
 
 This check uses on-device speech and fixed replies. It works before adding
 a model or enabling Hands. It shares no screen and cannot act on your Mac.
+You can change settings during practice. Click the square before starting a session.
 Each click listens for one question or up to 18 seconds. The check closes
 within a minute. If you hear the prompt but the meter stays still, check
 **System Settings → Sound → Input**. If you hear nothing, check **Output**.
@@ -169,15 +170,17 @@ within a minute. If you hear the prompt but the meter stays still, check
      picked in this version. Persi has not yet shown that the Codex CLI keeps
      your screen off disk and runs no tools. Each person uses their own key.
      Nothing is shared.
-3. Enter the model name. The model must accept images.
+3. Choose a vision model your OpenAI API account supports. Persi fills in
+   its standard prices. Choose **Custom model or prices** for another model
+   or a different rate. For compatible servers, enter a vision model ID.
 4. Add the API key. It stays in this Mac's secret store. Settings shows
    **Saved** and never shows the key again. **Replace** sets a new one.
-5. For a paid model, enter the input and output prices per million tokens
+5. For a custom model, enter the input and output prices per million tokens
    from your provider's price page. A paid model without both prices is
    refused, so the spend cap can hold. A server on the internet needs both
    prices above 0. For a free server on this Mac, enter 0 and 0.
-   Changing the planner, server or model clears the prices, so enter the new
-   model's prices again.
+   Changing the planner, server or model clears the old prices. Selecting
+   a listed model sets both new prices together.
 6. Set the spend cap per session, from $0.10 to $50. The default is $2.
    Before each call Persi reserves a ceiling on its cost: the screen picture
    at the highest image rate a provider publishes (including a mini model's
@@ -358,8 +361,10 @@ without Accessibility, the checklist lists **Input Monitoring**; allow it.
 Without either, the session does not start, and Persi says why.
 
 Each row opens its page in System Settings. For Screen Recording and
-Accessibility, **Show Persi in Finder** shows the running app: drag it into
-the list and turn it on. If macOS asks you to reopen the app, quit Persi and
+Accessibility, choose **Find Persi** and drag the selected app from Finder
+into the list. Turn it on and click **Check again**. For **Persi (Dev)**, use
+the development copy selected by Finder. Its permissions are separate from
+the installed app. If macOS asks you to reopen the app, quit Persi and
 open it again. If you decline a permission, the checklist offers the modes
 you can still use. Persi asks only for what the mode uses and never grants a
 permission for you. **Settings → Models → Persi Hands** shows the same

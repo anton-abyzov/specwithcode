@@ -1,4 +1,4 @@
-// This file mostly exists because we want dev mode to say "SpecWeave Studio (Dev)" instead of "electron"
+// This file mostly exists because we want dev mode to say "Persi (Dev)" instead of "electron"
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -15,12 +15,12 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "SpecWeave Studio (Dev)" : "SpecWithCode";
+const APP_DISPLAY_NAME = isDevelopment ? "Persi (Dev)" : "Persi";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.specweave.studio.dev.${devBundleIdSuffix || "local"}`
   : "com.specweave.studio";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["studio-dev"] : ["studio"];
-const LAUNCHER_VERSION = 19;
+const LAUNCHER_VERSION = 20;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -407,7 +407,7 @@ function buildMacLauncher(electronBinaryPath) {
   if (isDevelopment) {
     // Keep Electron's native executable inside the branded bundle. Launching the
     // node_modules copy makes macOS associate the process (and Dock label) with
-    // Electron.app even though this bundle's Info.plist has the SpecWeave Studio name.
+    // Electron.app even though this bundle's Info.plist has the Persi name.
     // Its conventional executable name also keeps Electron's default-app runtime
     // in development mode instead of making app.isPackaged report true.
     writeDevelopmentEnvironmentScript();

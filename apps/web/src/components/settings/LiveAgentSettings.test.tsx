@@ -42,9 +42,14 @@ vi.mock("../ui/input", () => ({
   }: React.ComponentProps<"input"> & { font?: string }) => <input {...props} />,
 }));
 vi.mock("../ui/switch", () => ({
-  Switch: (props: { checked: boolean; onCheckedChange: (on: boolean) => void }) => (
+  Switch: (props: {
+    disabled?: boolean;
+    checked: boolean;
+    onCheckedChange: (on: boolean) => void;
+  }) => (
     <button
       type="button"
+      disabled={props.disabled}
       role="switch"
       aria-checked={props.checked}
       onClick={() => props.onCheckedChange(!props.checked)}
@@ -173,6 +178,45 @@ describe("LiveAgentSettings", () => {
     expect(bridge.start).not.toHaveBeenCalled();
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     expect(text()).toContain("Can you hear me?");
+  });
+
+  it("saves setup during practice without using its helper for screen access", async () => {
+    const bridge = fakeBridge({ ...LIVE_AGENT_DEFAULT_CONFIG, enabled: false });
+    const report = await bridge.permissions();
+    let close!: () => void;
+    const check = new Promise<typeof report>((resolve) => {
+      close = () => resolve(report);
+    });
+    setBridge({ ...bridge, permissionAction: () => check });
+    await render();
+    await click("Try voice");
+    bridge.permissions.mockClear();
+    const toggle = hosts((n) => n.props.role === "switch")[0]!;
+    expect(toggle.props.disabled).toBe(false);
+    await act(async () => toggle.props.onClick());
+    expect(bridge.saveConfig).toHaveBeenCalledWith({ enabled: true });
+    expect(bridge.permissions).not.toHaveBeenCalled();
+    expect(button("Start").props.disabled).toBe(true);
+    await act(async () => close());
+    expect(bridge.permissions).toHaveBeenCalledOnce();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("submits the chosen vision model and both rates together without consent or a key", async () => {
+    const bridge = fakeBridge({ ...configured, model: "", prices: null });
+    setBridge(bridge);
+    await render();
+    const option = hosts(
+      (n) =>
+        n.type === "button" &&
+        n.findAllByType("span").some((x) => x.children.join("") === "GPT-5.4 mini"),
+    )[0]!;
+    await act(async () => option.props.onClick());
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+      model: "gpt-5.4-mini",
+      prices: { inputPerM: 0.75, outputPerM: 4.5 },
+    });
+    expect(bridge.start).not.toHaveBeenCalled();
   });
 
   it("pauses the Act permission checklist while voice practice owns the helper", async () => {

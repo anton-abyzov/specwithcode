@@ -68,11 +68,11 @@ export function SidebarHands() {
       onClick={() => void open()}
     >
       <HandIcon aria-hidden="true" className="size-4.5 text-primary" />
-      <span className="truncate">{LIVE_AGENT_NAME}</span>
+      <span className="flex-1 truncate text-start">{LIVE_AGENT_NAME}</span>
       {opening ? (
-        <LoaderCircleIcon aria-hidden="true" className="ml-auto size-4 motion-safe:animate-spin" />
+        <LoaderCircleIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" />
       ) : (
-        <ChevronRightIcon aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
+        <ChevronRightIcon aria-hidden="true" className="size-4 text-muted-foreground" />
       )}
     </Button>
   );
