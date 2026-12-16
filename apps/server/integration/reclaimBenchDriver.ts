@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot CLI for the reclaim benchmark.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off preferSchemaOverJson:off - A one-shot CLI for the reclaim benchmark.
 // Runs one full scheduled storage cleanup pass (chat worktrees, orphan worktrees,
 // downloads, logs, home usage and Scratch) with the real StorageCleanup code on a
 // synthetic home made by scripts/studio-bench/hillclimb/reclaimFixture.mjs.
@@ -208,5 +208,5 @@ const program = Effect.gen(function* () {
   };
 }).pipe(Effect.provide(mocks), Effect.scoped, Effect.provide(base));
 
-const result = await Effect.runPromise(program as Effect.Effect<Record<string, unknown>>);
+const result = await Effect.runPromise(program);
 console.log(JSON.stringify(result));
