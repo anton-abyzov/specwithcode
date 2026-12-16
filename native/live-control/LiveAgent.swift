@@ -1705,6 +1705,7 @@ final class AgentController {
     }
     speech.onListening = { [weak self] listening in self?.companion.setListening(listening) }
     companion.onStop = { [weak self] in self?.stop("stop_button") }
+    companion.onPanelKey = { [weak self] key in self?.takeover.setPanelKey(key) }
     companion.onPanelFrame = { [weak self] rect in
       // AppKit runs on main. Only the Quartz rectangle crosses to the tap.
       self?.takeover.excludePanel(CGRect(x: rect.minX, y: AgentDisplays.primaryHeight - rect.maxY,

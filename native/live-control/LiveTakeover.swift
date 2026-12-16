@@ -111,6 +111,7 @@ struct GuideClick {
   private var area: CGRect?
   private var result: (hit: Bool?, at: Double)?
   var panel: CGRect = .null
+  var panelIsKey = false
 
   mutating func watch(_ rect: CGRect?) {
     area = rect
@@ -125,7 +126,7 @@ struct GuideClick {
   mutating func key(at: Double) {
     // A key can follow a miss, but typing between capture frames must
     // preserve an on-target click or the first keyboard action.
-    guard watching, actionTime == nil else { return }
+    guard watching, !panelIsKey, actionTime == nil else { return }
     result = (nil, at)
   }
 
@@ -151,6 +152,7 @@ final class LiveTakeover {
   func watchGuide(_ rect: CGRect?) { locked { guide.watch(rect) } }
   var watchingGuide: Bool { locked { guide.watching } }
   func excludePanel(_ frame: CGRect) { locked { guide.panel = frame } }
+  func setPanelKey(_ key: Bool) { locked { guide.panelIsKey = key } }
   var guideActionTime: Double? { locked { guide.actionTime } }
   func guideHit(through time: Double) -> Bool? { locked { guide.hit(through: time) } }
   private var tap: CFMachPort?

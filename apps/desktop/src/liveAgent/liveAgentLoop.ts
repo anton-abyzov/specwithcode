@@ -242,6 +242,7 @@ interface Turn {
   overLimit: boolean;
   acted: boolean;
   drew: boolean;
+  guideMarked: boolean;
   said: boolean;
   done: boolean;
   /** The `done` line's summary; said only once the result is confirmed. */
@@ -1234,6 +1235,7 @@ export class LiveAgentLoop {
       overLimit: false,
       acted: false,
       drew: false,
+      guideMarked: false,
       said: false,
       done: false,
       summary: "",
@@ -1675,8 +1677,9 @@ export class LiveAgentLoop {
         }
         if (this.#mode === "guide") turn.step.push({ kind: "say", text: line.text });
         const t = await this.#say(line.text, gen);
-        // A Guide step waits for change after the person heard it, not after the frame.
-        if (t !== null) turn.lastT = Math.max(turn.lastT, t);
+        // A visible target already accepts clicks while narration plays. Speech alone
+        // starts the wait when the instruction finishes.
+        if (t !== null && !turn.guideMarked) turn.lastT = Math.max(turn.lastT, t);
         return;
       }
       case "done":
@@ -1750,6 +1753,7 @@ export class LiveAgentLoop {
     // A change while the model was still writing is not the person doing the step.
     if (reply && "t" in reply) turn.lastT = Math.max(turn.lastT, reply.t);
     const drawn = Boolean(reply && "drawn" in reply && reply.drawn);
+    turn.guideMarked = drawn && line.ink.shape !== "clear";
     if (drawn) {
       const named =
         line.ink.shape === "pointElement"
@@ -1817,7 +1821,7 @@ export class LiveAgentLoop {
     await this.#run(task, gen, next);
   }
 
-  /** Says and draws a kept step on `obs`; the helper time of the last line, or 0. */
+  /** Replay a kept step and return when the learner could first act on its current mark. */
   async #showLines(
     lines: readonly LessonLine[],
     view: StepView,
@@ -1826,11 +1830,12 @@ export class LiveAgentLoop {
   ): Promise<number> {
     const sameView = sameViewOf(view, obs);
     let last = 0;
+    let marked = false;
     for (const line of lines) {
       if (this.#stale(gen)) return last;
       if (line.kind === "say") {
         const t = await this.#say(line.text, gen);
-        if (t !== null) last = Math.max(last, t);
+        if (t !== null && !marked) last = Math.max(last, t);
         continue;
       }
       const ink = this.#reink(line, obs, sameView);
@@ -1842,6 +1847,7 @@ export class LiveAgentLoop {
         .request({ op: "ink", obs: obs.obs, ...wire })
         .catch(() => null);
       if (this.#stale(gen)) return last;
+      marked = Boolean(reply && "drawn" in reply && reply.drawn && ink.shape !== "clear");
       if (reply && "t" in reply) last = Math.max(last, reply.t);
     }
     return last;

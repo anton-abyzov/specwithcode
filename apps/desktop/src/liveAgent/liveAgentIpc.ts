@@ -194,11 +194,11 @@ export const make = Effect.gen(function* () {
       // than the one reserved does this fall back to taking that chord now.
       if (!result.ok) return result;
       if (reservation.commit(result.value)) return result;
-      // Saved, but its chord is not the one that works (L1): put the saved shortcut back to
-      // the chord still active, if any, and say the new one could not be taken.
-      const active = shortcut.active();
-      if (active !== null && active !== result.value.shortcut) {
-        const restored = await server.saveConfig({ shortcut: active }).catch(() => null);
+      // Recording temporarily releases every OS shortcut. Roll back to the previous
+      // registration even when the registry is waiting to restore it.
+      const prior = shortcut.retained();
+      if (prior !== null && prior !== result.value.shortcut) {
+        const restored = await server.saveConfig({ shortcut: prior }).catch(() => null);
         sessions.configSaved(restored?.ok ? restored.value : null);
       }
       return { ok: false as const, error: "shortcut_taken" as const };
@@ -220,7 +220,8 @@ export const make = Effect.gen(function* () {
       if (cancelled) return;
       const config = await server.getConfig();
       if (cancelled) return;
-      if (config.ok) return syncShortcut(config.value);
+      if (config.ok && (!config.value.enabled || !appGlobalShortcuts().isRecordingSuppressed()))
+        return syncShortcut(config.value);
       if (++tries < 8) retry = setTimeout(() => void first(), 15_000);
     };
     void Electron.app.whenReady().then(first);

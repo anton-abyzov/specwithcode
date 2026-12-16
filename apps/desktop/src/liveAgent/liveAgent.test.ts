@@ -1207,14 +1207,41 @@ describe("the turn loop", () => {
     expect(r.turnRequests[1]?.history.at(-1)).toMatchObject({ outcome: "denied" });
   });
 
-  it("waits for a Guide step from when it was shown and said, not from the frame", async () => {
+  it("counts a Guide click during speech on the original step and on repeat", async () => {
     const r = loopRig("guide", {
       answers: {
         ink: () => ({ drawn: true, t: 40 }),
         say: () => ({ spoken: true, t: 55 }),
+        waitChange: (body) =>
+          body.op === "waitChange" && body.after < 48
+            ? { changed: true, clickedTarget: true, atTarget: true, t: 48 }
+            : { changed: false, t: 60 },
+      },
+      turns: [stream('point 10 20\nsay "Click here."\n'), stream("done\n"), stream("done\n")],
+    });
+    r.typed("show me how to search");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    r.typed("Repeat.");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.sent.filter((body) => body.op === "waitChange")).toMatchObject([
+      { after: 40 },
+      { after: 40 },
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done", "done"]);
+  });
+
+  it.each([
+    ["spoken only", "", false],
+    ["failed mark", "point 10 20\n", false],
+    ["cleared mark", "point 10 20\nclear\n", true],
+  ] as const)("starts a Guide wait after speech with no mark (%s)", async (_, lines, drawn) => {
+    const r = loopRig("guide", {
+      answers: {
+        ink: () => ({ drawn, t: 40 }),
+        say: () => ({ spoken: true, t: 55 }),
         waitChange: () => ({ changed: false, t: 60 }),
       },
-      turns: [stream('point 10 20\nsay "Click the search field."\n')],
+      turns: [stream(lines + 'say "Click the search field."\n')],
     });
     r.typed("show me how to search");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
@@ -2984,6 +3011,36 @@ describe("the Persi Hands shortcut (finding 33)", () => {
     registry.setRecordingSuppressed(false);
     expect(keeper.active()).toBe("Control+Alt+H");
     expect(registry.ownerOf("Control+Alt+M")).toBeUndefined();
+  });
+
+  it("reports no active chord during recording, including same-chord and fallback saves", () => {
+    const { registry, live } = shortcuts();
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      () => undefined,
+      "darwin",
+    );
+    const current = { enabled: true, shortcut: "Control+Alt+H" };
+    keeper.sync(current);
+    const same = keeper.reserve(current.shortcut);
+    const other = keeper.reserve("Control+Alt+M");
+    registry.setRecordingSuppressed(true);
+    expect(live.size).toBe(0);
+    expect(keeper.active()).toBeNull();
+    expect(keeper.sync(current)).toBe(false);
+    expect(keeper.admits(current)).toBe(false);
+    expect(keeper.reserve(current.shortcut).ok).toBe(false);
+    expect(same.commit(current)).toBe(false);
+    expect(other.commit({ ...current, shortcut: "Control+Alt+T" })).toBe(false);
+    expect(registry.ownerOf("Control+Alt+T")).toBeUndefined();
+    expect(keeper.retained()).toBe(current.shortcut);
+    registry.setRecordingSuppressed(false);
+    expect([...live.keys()]).toEqual([current.shortcut]);
+    expect(keeper.active()).toBe(current.shortcut);
+    registry.setRecordingSuppressed(true);
+    expect(keeper.reserve(null).commit({ ...current, enabled: false })).toBe(true);
+    registry.setRecordingSuppressed(false);
+    expect(live.size).toBe(0);
   });
 
   it("takes its chord again after the registry lost it (L-02)", () => {

@@ -45,10 +45,9 @@ export interface ShortcutReservation {
 export interface LiveAgentShortcut {
   /** The chord that starts a session now, or null. */
   readonly active: () => string | null;
-  /**
-   * Whether a settings patch may be saved: a new shortcut must be free for this owner. A patch
-   * without a shortcut, or with the one already held, always may.
-   */
+  /** Previous registration to restore after a failed save, even during recording. */
+  readonly retained: () => string | null;
+  /** A shortcut in the patch must be available to this owner now. */
   readonly admits: (patch: unknown) => boolean;
   /**
    * Takes the chord a save would make active before the save runs, so no other app can claim it
@@ -76,6 +75,7 @@ export function makeLiveAgentShortcut(
     // The registry can lose a chord (another app took it during shortcut recording): then the
     // same config takes it again rather than trusting the remembered one (L-02).
     if (held !== null && shortcuts.ownerOf(held) !== LIVE_AGENT_SHORTCUT_OWNER) held = null;
+    if (wanted !== null && shortcuts.isRecordingSuppressed()) return false;
     if (wanted === held) return true;
     if (wanted === null) {
       shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER);
@@ -89,18 +89,21 @@ export function makeLiveAgentShortcut(
     return true;
   };
   const owned = (chord: string) => registry().ownerOf(chord) === LIVE_AGENT_SHORTCUT_OWNER;
+  const retained = () => (held !== null && owned(held) ? held : null);
   return {
-    active: () => (held !== null && owned(held) ? held : null),
+    retained,
+    active: () => (registry().isRecordingSuppressed() ? null : retained()),
     admits: (patch) => {
       if (typeof patch !== "object" || patch === null) return true;
       const wanted = (patch as { readonly shortcut?: unknown }).shortcut;
       if (typeof wanted !== "string") return true;
+      if (registry().isRecordingSuppressed()) return false;
       if (wanted === held && registry().ownerOf(wanted) === LIVE_AGENT_SHORTCUT_OWNER) return true;
       return registry().probe(LIVE_AGENT_SHORTCUT_OWNER, wanted).ok;
     },
     reserve: (wanted) => {
       const settle: ShortcutReservation = { ok: true, commit: sync, rollback: () => undefined };
-      if (wanted === null || (held !== null && same(held, wanted) && owned(held))) return settle;
+      if (wanted === null) return settle;
       // A suppressed registry records a preference without actually securing the chord.
       if (registry().isRecordingSuppressed())
         return { ok: false, commit: () => false, rollback: () => undefined };

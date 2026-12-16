@@ -397,9 +397,10 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
 /// The top-centre panel, the companion mark, the reply bubble, and the confirmation and hand-off
 /// pills. Only a physical click on an armed LocalButton approves or sends; Return never does.
 @MainActor
-final class LiveCompanion: NSObject, NSTextFieldDelegate {
+final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   var onStop: (() -> Void)?
   var onPanelFrame: ((CGRect) -> Void)?
+  var onPanelKey: ((Bool) -> Void)?
   var onMute: ((Bool) -> Void)?
   var onEnableVoice: (() -> Void)?
   var onTyped: ((String) -> Void)?
@@ -490,6 +491,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   override init() {
     super.init()
+    panel.delegate = self
     panel.contentView = root
     root.addSubview(glass)
     root.addSubview(badge)
@@ -575,7 +577,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     recipient.setAccessibilityLabel(recipient.toolTip)
   }
 
+  func windowDidBecomeKey(_ notification: Notification) { onPanelKey?(true) }
+  func windowDidResignKey(_ notification: Notification) { onPanelKey?(false) }
+
   func hide() {
+    onPanelKey?(false)
     cancelAll()
     field.abortEditing()
     field.stringValue = ""

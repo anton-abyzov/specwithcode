@@ -499,6 +499,15 @@ struct AgentTests {
     expect(guide.actionTime == nil && guide.hit(through: 504) == nil, "moving the pill is not a lesson click")
     guide.down(CGPoint(x: 160, y: 110), at: 505, primary: false)
     expect(guide.actionTime == nil && guide.hit(through: 505) == false, "a context click is not a hit")
+    guide.panelIsKey = true
+    guide.key(at: 505.5)
+    expect(guide.actionTime == nil && guide.hit(through: 506) == false,
+           "typing in the companion cannot wake verification or erase a miss")
+    guide.watch(row)
+    guide.key(at: 505.6)
+    expect(guide.actionTime == nil, "a new mark does not turn companion text into lesson input")
+    guide.panelIsKey = false
+    guide.down(CGPoint(x: 160, y: 110), at: 505.7, primary: false)
     guide.key(at: 506)
     expect(guide.actionTime == 506 && guide.hit(through: 507) == nil,
            "a key after a miss wakes verification without claiming a click")
