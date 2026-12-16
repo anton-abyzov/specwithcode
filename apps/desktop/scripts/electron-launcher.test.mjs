@@ -128,10 +128,18 @@ it("restarts a preview reopened by macOS once and retires only that launch", asy
     checkOwner();
     assert.equal(quit.mock.calls.length, 0);
     const restart = vi.fn();
-    const watcher = watchPreviewRestarts(() => true, restart, envPath, "first");
+    // The marker can exist before the watcher takes its initial stat, and
+    // open -W can detach after the write without any further file changes.
+    onQuit({}, 75);
+    let detached = false;
+    vi.useFakeTimers();
+    const watcher = watchPreviewRestarts(() => detached, restart, envPath, "first");
     try {
-      onQuit({}, 75);
-      await vi.waitFor(() => assert.equal(restart.mock.calls.length, 1));
+      await vi.advanceTimersByTimeAsync(500);
+      assert.equal(restart.mock.calls.length, 0);
+      detached = true;
+      await vi.advanceTimersByTimeAsync(750);
+      assert.equal(restart.mock.calls.length, 1);
       assert.isFalse(takePreviewRestart(envPath, "first"));
       // A stale preview cannot consume the current runner's restart or
       // keep running after the runner hands off to the next launch.
@@ -152,6 +160,7 @@ it("restarts a preview reopened by macOS once and retires only that launch", asy
       assert.equal(app.setAppPath.mock.calls.length, loads);
     } finally {
       watcher.close();
+      vi.useRealTimers();
     }
   } finally {
     NodeFS.rmSync(tmp, { recursive: true, force: true });

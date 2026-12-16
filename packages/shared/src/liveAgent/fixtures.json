@@ -1,6 +1,6 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline.",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "credentialLabels": {
     "confirm": [
       "One‑time code",
@@ -197,7 +197,7 @@
     },
     {
       "name": "hello",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":4,\"mode\":\"guide\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"mode\":\"guide\"}",
       "valid": true
     },
     {
@@ -489,7 +489,7 @@
   "helperMessages": [
     {
       "name": "hello reply",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":4,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -561,6 +561,26 @@
       "name": "first pointer event and actual dispatch have separate clocks",
       "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":520,\"postT\":300,\"effectT\":500}",
       "type": "reply"
+    },
+    {
+      "name": "app process returned by macOS",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":520,\"opened\":{\"bundleId\":\"org.example.Notes\",\"pid\":123}}",
+      "type": "reply"
+    },
+    {
+      "name": "missing process identity",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":520,\"opened\":{\"bundleId\":\"org.example.Notes\",\"pid\":0}}",
+      "type": null
+    },
+    {
+      "name": "unexpected field in an app identity",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":520,\"opened\":{\"bundleId\":\"org.example.Notes\",\"pid\":123,\"extra\":true}}",
+      "type": null
+    },
+    {
+      "name": "a refusal cannot prove an app launch",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"refused\",\"t\":520,\"opened\":{\"bundleId\":\"org.example.Notes\",\"pid\":123}}",
+      "type": null
     },
     {
       "name": "no focus proof on a refusal",
@@ -829,7 +849,7 @@
     },
     {
       "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":4,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {

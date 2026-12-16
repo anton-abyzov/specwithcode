@@ -18,7 +18,7 @@ agent_host="$(uname -m)-apple-macos14.0"
 
 # The production binary for this Mac, built and never opened.
 helper() {
-  "${compiler[@]}" -O -target "$host" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$1"
+  "${compiler[@]}" -O -target "$host" "${@:2}" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$1"
 }
 
 fixture() {
@@ -70,7 +70,7 @@ case "${1:-all}" in
       fi
     }
     check_idle
-    helper "$out.helper"
+    helper "$out.helper" -D PERSI_FIXTURE_DIAGNOSTICS
     "${compiler[@]}" -target "$agent_host" -D PERSI_LIVE_FIXTURE "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/AgentTests.swift" -o "$out"

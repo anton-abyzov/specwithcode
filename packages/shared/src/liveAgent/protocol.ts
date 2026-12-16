@@ -39,7 +39,7 @@ export * from "./limits.ts";
 // Version and limits
 
 /** Bumped on any change a peer built against the previous version would misread. */
-export const LIVE_AGENT_PROTOCOL_VERSION = 4;
+export const LIVE_AGENT_PROTOCOL_VERSION = 5;
 /** Bumped when the consent text changes; older consent no longer covers a session. */
 export const LIVE_AGENT_CONSENT_VERSION = 1;
 
@@ -523,6 +523,8 @@ export type HelperReply =
         readonly effectT?: number;
         /** The original AX object was re-read as the focused target. */
         readonly focusedTarget?: true;
+        /** macOS launch result, to be verified with a fresh front-app observation. */
+        readonly opened?: Pick<ObserveFrame["app"], "pid" | "bundleId">;
         /** Optional: when the takeover tap saw the act's last event pass, on the helper's clock. */
         readonly ackT?: number;
       }
@@ -1099,13 +1101,22 @@ function readReply(v: Rec): HelperReply | null {
           keys(
             v,
             ["id", "op", "outcome", "t"],
-            ["reason", "postT", "ackT", "effectT", "focusedTarget"],
+            ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened"],
           ) &&
           oneOf(ACT_OUTCOMES, v.outcome) &&
           num(v.t, 0, MAX_T) &&
           optional(v.reason, reason) &&
           optional(v.effectT, (x) => num(x, 0, MAX_T)) &&
           optional(v.focusedTarget, (x) => x === true && v.outcome === "done") &&
+          optional(
+            v.opened,
+            (x) =>
+              v.outcome === "done" &&
+              isRecord(x) &&
+              keys(x, ["bundleId", "pid"]) &&
+              label(x.bundleId, 255) &&
+              int(x.pid, 1, MAX_ID),
+          ) &&
           optional(v.postT, (x) => num(x, 0, MAX_T)) &&
           optional(v.ackT, (x) => num(x, 0, MAX_T))
         );

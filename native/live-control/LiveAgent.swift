@@ -18,7 +18,7 @@ enum AgentNames {
 // MARK: - Contract mirror
 
 enum AgentWire {
-  static let version = 4
+  static let version = 5
   static let maxRecordBytes = 4 * 1024 * 1024
   static let maxFrameEdge = 1280
   static let maxFrameBase64 = maxRecordBytes - 64 * 1024
@@ -899,11 +899,16 @@ enum AgentMessages {
     case "observe": return observe(v)
     case "act":
       // `postT` and `ackT`: when the first event posted and when the tap saw the last one pass.
-      return J.keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT", "effectT", "focusedTarget"])
+      return J.keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened"])
         && J.oneOf(AgentWire.actOutcomes, v["outcome"]) != nil
         && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["reason"], { reason($0) })
         && J.optional(v["effectT"], { J.num($0, 0, AgentWire.maxT) != nil })
         && J.optional(v["focusedTarget"], { J.bool($0) == true && v["outcome"] as? String == "done" })
+        && J.optional(v["opened"], { raw in
+          guard let app = raw as? AgentJSONObject else { return false }
+          return v["outcome"] as? String == "done" && J.keys(app, ["bundleId", "pid"])
+            && J.label(app["bundleId"], 255) != nil && J.int(app["pid"], 1, AgentWire.maxID) != nil
+        })
         && J.optional(v["postT"], { J.num($0, 0, AgentWire.maxT) != nil })
         && J.optional(v["ackT"], { J.num($0, 0, AgentWire.maxT) != nil })
     case "waitChange":
@@ -2555,6 +2560,9 @@ final class AgentController {
       guard let self, self.phase == .running, self.pending[id] != nil else { return }
       // A preparation that failed or was invalidated never waits for a frame (R3-2).
       guard ok else {
+        #if PERSI_FIXTURE_DIAGNOSTICS
+        fputs("No frame during stream preparation.\n", stderr)
+        #endif
         self.reply(id, "observe", ["withheld": "no_frame"])
         return
       }
@@ -2575,6 +2583,10 @@ final class AgentController {
     guard let frame, let front = NSWorkspace.shared.frontmostApplication,
           frame.view?.pid == front.processIdentifier, capture.currentFrame(frame),
           capture.current == AgentExclusions.current() else {
+      #if PERSI_FIXTURE_DIAGNOSTICS
+      fputs(frame == nil ? "No admitted frame before the capture deadline or invalidation.\n"
+                         : "Capture context changed before encoding.\n", stderr)
+      #endif
       reply(id, "observe", ["withheld": "no_frame"])
       return
     }
@@ -2601,6 +2613,9 @@ final class AgentController {
         guard self.capture.current == AgentExclusions.current(), self.capture.currentFrame(frame),
               frame.view?.matches(pid: pid, window: snapshot.window?.id) == true,
               AgentDisplays.underPointer()?.displayID == map.displayID else {
+          #if PERSI_FIXTURE_DIAGNOSTICS
+          fputs("Capture context changed during encoding.\n", stderr)
+          #endif
           self.reply(id, "observe", ["withheld": "no_frame"])
           return
         }
@@ -2792,6 +2807,9 @@ final class AgentController {
         if let posted = times.posted { body["postT"] = (posted * 10_000).rounded() / 10 }
         if let effect = times.effect { body["effectT"] = (effect * 10_000).rounded() / 10 }
         if times.focusedTarget && outcome == "done" { body["focusedTarget"] = true }
+        if let app = times.opened, outcome == "done" {
+          body["opened"] = ["bundleId": app.bundleID, "pid": Int(app.pid)]
+        }
         if let acked = times.acked { body["ackT"] = (acked * 10_000).rounded() / 10 }
         self.reply(id, "act", body)
         // Round 2, H3: a key or button that could not be released ends the session, and the stop

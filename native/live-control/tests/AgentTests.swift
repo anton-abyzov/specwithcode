@@ -2481,7 +2481,11 @@ enum LiveDriver {
     }
     let active = NSWorkspace.shared.frontmostApplication?.processIdentifier == second
     step("activate", started: t, ["reply": switched ?? NSNull(), "frontmost": active])
-    if switched?["outcome"] as? String != "done" || !active { fail("did not activate the second fixture") }
+    let opened = switched?["opened"] as? AgentJSONObject
+    if switched?["outcome"] as? String != "done" || !active || opened?["pid"] as? Int != Int(second)
+      || opened?["bundleId"] as? String != NSRunningApplication(processIdentifier: second)?.bundleIdentifier {
+      fail("did not activate the second fixture")
+    }
     stopAndClose()
   }
 }

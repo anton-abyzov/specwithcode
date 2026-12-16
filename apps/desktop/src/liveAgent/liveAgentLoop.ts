@@ -637,17 +637,6 @@ function targetOf(command: AgentCommand, obs: ObserveFrame) {
  */
 type StepResult = "unproven" | "proven" | "refused" | "failed" | "unknown";
 
-/** Two app names are the same app: case, spaces and a trailing ".app" aside. */
-function sameAppName(a: string, b: string): boolean {
-  const norm = (name: string) =>
-    name
-      .trim()
-      .toLowerCase()
-      .replace(/\.app$/, "")
-      .trim();
-  return norm(a) !== "" && norm(a) === norm(b);
-}
-
 export class LiveAgentLoop {
   readonly #deps: LoopDeps;
   readonly #voice: VoiceIntent;
@@ -1525,6 +1514,7 @@ export class LiveAgentLoop {
     helperPost: number,
     dispatch: number,
     focused: boolean,
+    opened: Pick<ObserveFrame["app"], "pid" | "bundleId"> | undefined,
   ): Promise<void> {
     const index = task.steps.push("unproven") - 1;
     turn.lastT = dispatch;
@@ -1563,7 +1553,9 @@ export class LiveAgentLoop {
       } else if (look && look.t > dispatch) {
         const matched =
           command.verb === "open"
-            ? sameAppName(look.app.name, command.name)
+            ? opened !== undefined &&
+              look.app.pid === opened.pid &&
+              look.app.bundleId === opened.bundleId
             : expectedTransition(command, before, look);
         if (matched) at = look.t;
       }
@@ -2504,6 +2496,7 @@ export class LiveAgentLoop {
             helperPost,
             dispatch,
             reply.focusedTarget === true,
+            reply.opened,
           );
           if (this.#stale(gen) || task.finished) return;
         } else {

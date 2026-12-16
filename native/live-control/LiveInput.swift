@@ -270,6 +270,7 @@ struct AgentInputTimes {
   /// Click down, first wheel event or first insertion, excluding setup.
   var effect: TimeInterval?
   var focusedTarget = false
+  var opened: (bundleID: String, pid: pid_t)?
   var acked: TimeInterval?
 }
 
@@ -761,12 +762,18 @@ final class LiveInput {
       if simulate { return ("done", "would_open_app") }
       guard claim(token) else { return stopped(token) }
       let done = DispatchSemaphore(value: 0)
-      var failed = true
-      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-        failed = error != nil
+      var opened: pid_t?
+      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { app, error in
+        if error == nil, let app, !app.isTerminated, app.bundleIdentifier == bundle {
+          opened = app.processIdentifier
+        }
         done.signal()
       }
-      guard done.wait(timeout: .now() + 3) == .success, !failed else { return ("unknown_effect", nil) }
+      guard done.wait(timeout: .now() + 3) == .success, let pid = opened, pid > 0,
+            AgentJSON.label(bundle, 255) != nil else { return ("unknown_effect", nil) }
+      // An application name can be localized or differ from the .app filename.
+      // The desktop still has to observe this exact process in front.
+      locked { times.opened = (bundle, pid) }
       return ("done", nil)
     case .wait:
       return ("done", nil)

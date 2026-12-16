@@ -230,6 +230,18 @@ export function writePreviewEntry(bundle, root, envPath) {
 const previewEnvPath = NodePath.join(runtimeRoot, "preview.json");
 let previewLaunch;
 
+export function previewBusyMessage(envPath = previewEnvPath) {
+  const runner = readJson(envPath)?.runner;
+  const owner = Number.isSafeInteger(runner) && runner > 1 ? " (runner PID " + runner + ")" : "";
+  return (
+    "Could not verify that the previous Persi preview has exited" +
+    owner +
+    ". Check " +
+    envPath +
+    ". No replacement was started. A running preview launcher will retry on the next build."
+  );
+}
+
 function publishPreview(path, data) {
   const temp = path + "." + NodeCrypto.randomUUID();
   NodeFS.writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
@@ -668,12 +680,13 @@ export function takePreviewRestart(envPath = previewEnvPath, launch = previewLau
 // A replacement launched from System Settings has no open -W child. Observe
 // its exit request too. The ordinary exit handler consumes the same marker.
 export function watchPreviewRestarts(detached, restart, envPath = previewEnvPath, launch) {
-  const marker = envPath + ".restart";
-  const check = () => {
+  // The marker may predate the first stat or arrive before open -W exits.
+  // Check its current value while detached. A change notification can miss both.
+  const timer = setInterval(() => {
     if (detached() && takePreviewRestart(envPath, launch)) restart();
-  };
-  NodeFS.watchFile(marker, { interval: 250, persistent: false }, check);
-  return { close: () => NodeFS.unwatchFile(marker, check) };
+  }, 250);
+  timer.unref();
+  return { close: () => clearInterval(timer) };
 }
 
 export function resolveElectronBinaryPath({

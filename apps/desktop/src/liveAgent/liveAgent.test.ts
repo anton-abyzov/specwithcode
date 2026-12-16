@@ -2580,15 +2580,12 @@ describe("code review 2 fixes in the turn loop", () => {
   it("proves an opened app by a fresh look at the front app, not by the change wait (round 3 review, R3-1)", async () => {
     // The new app's window ends the change wait with nothing seen; the look shows it in front.
     let looks = 0;
+    const identity = { pid: 9, bundleId: "com.apple.Notes" };
     const opened = loopRig("act", {
       answers: {
+        act: () => ({ outcome: "done", t: 20, opened: identity }),
         waitChange: () => ({ changed: false, t: 30 }),
-        observe: () =>
-          frameBody(
-            ++looks > 1
-              ? { t: 50, app: { name: "Notes", bundleId: "com.apple.Notes", pid: 9 } }
-              : {},
-          ),
+        observe: () => frameBody(++looks > 1 ? { t: 50, app: { name: "Notas", ...identity } } : {}),
       },
       turns: [stream('open "Notes"\n'), stream('done "Opened Notes."\n')],
     });
@@ -2597,10 +2594,25 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(opened.rows[0]).toMatchObject({ outcome: "done" });
     expect(says(opened)).toContain("Opened Notes.");
 
-    // A changed frame with some other app in front is not evidence that Notes opened.
+    // A same-name process, even another instance of this bundle, is not proof.
+    for (const app of [
+      { ...identity, pid: 8 },
+      { ...identity, bundleId: "org.example.different" },
+    ]) {
+      const duplicate = loopRig("act", {
+        answers: {
+          act: () => ({ outcome: "done", t: 20, opened: identity }),
+          observe: () => frameBody({ t: 50, app: { name: "Notes", ...app } }),
+        },
+      });
+      duplicate.typed("open Notes");
+      await vi.waitFor(() => expect(duplicate.rows).toHaveLength(1));
+      expect(duplicate.rows[0]?.outcome).toBe("unverified");
+    }
+    // No launch identity is never proof, even if the app name matches.
     const other = loopRig("act", {
       answers: {
-        observe: () => frameBody({ app: { name: "Mail", bundleId: "com.apple.mail", pid: 9 } }),
+        observe: () => frameBody({ t: 50, app: { name: "Notes", ...identity } }),
       },
       turns: [stream('open "Notes"\n'), stream('done "Opened Notes."\n')],
     });
