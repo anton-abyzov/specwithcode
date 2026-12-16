@@ -1178,6 +1178,7 @@ struct AgentTests {
     // keeps the helper up for the desktop's 300 s edit budget.
     expect(AgentRules.answeredByPerson("handoff") && AgentRules.answeredByPerson("confirm")
       && !AgentRules.answeredByPerson("act") && !AgentRules.answeredByPerson("observe"), "only pills")
+    expect(AgentRules.idleLimit(handoffOpen: false, voiceSetup: true) == 330, "voice setup has a bounded grace period")
     expect(AgentRules.idleLimit(handoffOpen: false) == 120, "120 s idle without a pill")
     expect(AgentRules.idleLimit(handoffOpen: true) >= 300 && AgentRules.idleLimit(handoffOpen: true) <= 360,
            "an open hand-off pill waits its 300 s, bounded")
@@ -1529,6 +1530,21 @@ struct AgentTests {
       == .denied, "a declined Input Monitoring request without Accessibility")
     expect(LivePermissions.inputMonitoring(accessibility: false, listen: true, tap: false, requested: false)
       == .granted, "Input Monitoring alone runs the tap")
+    expect(AgentMode.guide.required == [.screen, .inputMonitoring] && AgentMode.guide.canRequest(.speech)
+      && !AgentMode.guide.canRequest(.accessibility), "typed start and optional permission requests differ")
+    let typed: AgentPermissionMap = [.screen: .granted, .accessibility: .granted, .inputMonitoring: .notRequired,
+                                      .speech: .granted, .microphone: .denied]
+    var spoken = typed
+    spoken[.microphone] = .granted
+    expect(AgentPermissionReport.update(.act, typed, listening: true, settingUp: false) == .disableVoice,
+           "revoked microphone ends only voice")
+    expect(AgentPermissionReport.update(.act, spoken, listening: false, settingUp: false) == .keep,
+           "a grant in Settings does not silently enable the microphone")
+    expect(AgentPermissionReport.update(.act, spoken, listening: false, settingUp: true) == .finishVoiceSetup,
+           "a new permission finishes a selected setup")
+    spoken[.screen] = .denied
+    expect(AgentPermissionReport.update(.act, spoken, listening: true, settingUp: true) == .stopSession,
+           "screen revocation during setup takes precedence")
     expect(AgentMode.guide.required.contains(.inputMonitoring), "Guide lists the tap's grant")
     expect(LivePermissions.inputMonitoring(accessibility: true, listen: false, tap: true, requested: false)
       == .notRequired, "a working tap needs nothing more")

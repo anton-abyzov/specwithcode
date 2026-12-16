@@ -124,31 +124,25 @@ export const LIVE_AGENT_REVEAL_PERMISSIONS: readonly LiveAgentPermissionName[] =
 ];
 
 /**
- * The grants a mode needs. Guide hears, sees and draws; Act and Dry run also read and drive
+ * The grants a mode needs. Guide sees and draws; Act and Dry run also read and drive
  * Accessibility. Every mode needs the takeover tap (double Esc stops Persi Hands from any app),
  * which runs on Accessibility or Input Monitoring: the helper reports Input Monitoring
  * `notRequired` once Accessibility runs the tap and `missing` when neither grant can.
  * fixtures.json `modeReadiness` holds the cases the Swift helper must agree with.
  */
-export function requiredPermissions(mode: LiveAgentMode): readonly LiveAgentPermissionName[] {
-  return mode === "guide"
-    ? ["microphone", "speech", "screen", "inputMonitoring"]
-    : ["accessibility", "screen", "microphone", "speech", "inputMonitoring"];
+export function requiredPermissions(
+  mode: LiveAgentMode,
+  permissions?: LiveAgentPermissions,
+): readonly LiveAgentPermissionName[] {
+  const required: LiveAgentPermissionName[] =
+    mode === "guide" ? ["screen"] : ["accessibility", "screen"];
+  if (permissions?.inputMonitoring !== "notRequired") required.push("inputMonitoring");
+  return required;
 }
 
-const permissionMet = (state: LiveAgentPermissionState) =>
-  state === "granted" || state === "notRequired";
-
-/** Typing is available before voice setup. Only the stop tap can be covered by another grant. */
+/** Only the stop tap can be covered by another grant. Voice is set up independently. */
 export function permissionsReady(mode: LiveAgentMode, permissions: LiveAgentPermissions): boolean {
-  return requiredPermissions(mode).every(
-    (name) =>
-      name === "microphone" ||
-      name === "speech" ||
-      (name === "inputMonitoring"
-        ? permissionMet(permissions[name])
-        : permissions[name] === "granted"),
-  );
+  return requiredPermissions(mode, permissions).every((name) => permissions[name] === "granted");
 }
 
 /** The modes these grants allow, in the order the panel offers them. */

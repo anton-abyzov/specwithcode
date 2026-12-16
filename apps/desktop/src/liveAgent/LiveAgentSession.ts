@@ -76,7 +76,7 @@ export interface LiveAgentSessionDeps {
 }
 
 /** Shown when the helper refuses start although the permission checklist looked complete. */
-export const START_NO_PERMISSION = `${LIVE_AGENT_NAME} could not start. It needs Input Monitoring, so double Esc can stop it from any app, and Screen Recording. Allow both for Persi in System Settings, then start again.`;
+export const START_NO_PERMISSION = `${LIVE_AGENT_NAME} could not start. Check Screen Recording and the control permissions in Persi Hands. Allow Input Monitoring only if listed for double Esc, then try again.`;
 
 /** Shown when the helper could not release a key or mouse button it pressed. */
 export const RELEASE_FAILED = `${LIVE_AGENT_NAME} stopped, but a key or mouse button it pressed may still be held. Press and release it once.`;
@@ -332,7 +332,7 @@ export class LiveAgentSessions {
   #report(mode: LiveAgentMode, permissions: LiveAgentPermissions): LiveAgentPermissionReport {
     return {
       permissions,
-      required: requiredPermissions(mode),
+      required: requiredPermissions(mode, permissions),
       ready: permissionsReady(mode, permissions),
       modes: possibleModes(permissions),
     };

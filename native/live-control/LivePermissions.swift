@@ -18,6 +18,7 @@ final class LivePermissions {
   var onStop: (() -> Void)?
   var onMode: ((AgentMode) -> Void)?
   var onChange: (() -> Void)?
+  var onKeepTyping: (() -> Void)?
   var tapProbe: () -> Bool = { false }
   var screenNeedsRelaunch = false
   private var requested = Set<AgentPermission>()
@@ -156,6 +157,7 @@ final class LivePermissions {
     panel.onPane = { [weak self] name in self?.openPane(name) }
     panel.onReveal = { [weak self] in _ = self?.revealHost() }
     panel.onStop = { [weak self] in self?.onStop?() }
+    panel.onKeepTyping = { [weak self] in self?.onKeepTyping?() }
     panel.onMode = { [weak self] mode in self?.onMode?(mode) }
     panel.render(mode: mode, map: map)
     if let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
@@ -177,6 +179,7 @@ final class LivePermissions {
 /// One live row per permission the mode needs. Never automates a grant.
 private final class ChecklistPanel: NSPanel {
   var onRequest: ((AgentPermission) -> Void)?
+  var onKeepTyping: (() -> Void)?
   var onPane: ((AgentPermission) -> Void)?
   var onReveal: (() -> Void)?
   var onStop: (() -> Void)?
@@ -263,7 +266,7 @@ private final class ChecklistPanel: NSPanel {
     let detail = NSTextField(wrappingLabelWithString: voiceSetup
       ? "Allow both to speak to Persi. You can keep typing without voice access."
       : mode == .act
-        ? "Act follows commands automatically. Allow both to begin. Set up voice with the microphone button. Press Esc twice to stop."
+        ? "Act follows commands automatically. Allow the listed permissions to begin. Use the microphone for voice. Press Esc twice to stop."
         : "\(mode.title) shows you what to do without clicking or typing. Allow access to begin.")
     detail.font = .systemFont(ofSize: 13)
     detail.textColor = .secondaryLabelColor
@@ -325,7 +328,10 @@ private final class ChecklistPanel: NSPanel {
     let possible = AgentPermissionReport.possibleModes(map)
     var left: CGFloat = 20
     if voiceSetup {
-      let later = button("Keep typing", "Return to typed commands") { [weak self] in self?.orderOut(nil) }
+      let later = button("Keep typing", "Return to typed commands") { [weak self] in
+        self?.orderOut(nil)
+        self?.onKeepTyping?()
+      }
       place(later, left, y, 140, 28)
     }
     for option in possible where option != mode && !voiceSetup {

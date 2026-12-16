@@ -10,7 +10,12 @@ import {
 } from "./commandLines.ts";
 import fixtures from "./fixtures.json" with { type: "json" };
 import { LIVE_AGENT_MAX_TYPING_MS, typingBudgetMs } from "./limits.ts";
-import { isNonActingMatch, matchInstant, type InstantContext } from "./instantCommands.ts";
+import {
+  isNonActingMatch,
+  matchInstant,
+  matchNamedControl,
+  type InstantContext,
+} from "./instantCommands.ts";
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_MAX_ELEMENT_NAME,
@@ -45,6 +50,7 @@ import {
   parseTurnRequest,
   possibleModes,
   permissionsReady,
+  requiredPermissions,
   toSayText,
   type AgentCommand,
   type HelperReply,
@@ -223,6 +229,26 @@ describe("command lines", () => {
 
 describe("instant commands", () => {
   const ctx: InstantContext = { pointer: { x: 100, y: 200 }, frame, nowMs: 100_000 };
+  it("matches a spoken control noun only on the right role and refuses ambiguous names", () => {
+    const save = { n: 1, name: "Save", role: "AXButton" };
+    const link = { n: 2, name: "Save", role: "AXLink" };
+    expect(matchNamedControl("Click the Save button.", [save, link])).toEqual({
+      lines: ["press #1"],
+    });
+    expect(matchNamedControl("Tap the Save link", [save, link])).toEqual({ lines: ["press #2"] });
+    expect(matchNamedControl("Click Save", [save, link])).toBe("ambiguous");
+    expect(matchNamedControl("Click Save tab", [save])).toBeNull();
+    const item = { n: 3, name: "Save", role: "AXMenuItem" };
+    expect(matchNamedControl("Click the Save menu item", [item])).toEqual({ lines: ["press #3"] });
+    expect(
+      matchNamedControl("Click Save menu item", [item, { ...item, n: 4, name: "Save menu" }]),
+    ).toBe("ambiguous");
+    expect(matchNamedControl("Click Save button", [save, { ...link, name: "Save button" }])).toBe(
+      "ambiguous",
+    );
+    expect(matchNamedControl("Click the Save button and quit", [save])).toBeNull();
+  });
+
   it("covers the fixed grammar with no model", () => {
     for (const [text, lines] of [
       ["Scroll down.", ["scroll 100 200 0 360"]],
@@ -314,6 +340,22 @@ describe("safety rules", () => {
   const type = (text: string): AgentCommand => ({ verb: "type", text });
   const press = (...keys: string[]): AgentCommand => ({ verb: "press", keys });
   const click: AgentCommand = { verb: "click", x: 1, y: 1, button: "left", count: 1 };
+
+  it("keeps consequential named controls behind a physical confirmation", () => {
+    for (const name of [
+      "Merge",
+      "Deploy to production",
+      "Revoke access",
+      "Uninstall",
+      "Reset",
+      "Close my account",
+    ]) {
+      expect(
+        verdict({ verb: "pressElement", n: 1 }, { target: control("AXButton", name) }),
+        name,
+      ).toBe("confirm");
+    }
+  });
 
   it("denies dangerous shell text, also when split over several type lines", () => {
     for (const text of [
@@ -630,6 +672,13 @@ describe("helper wire", () => {
       inputMonitoring: "notRequired",
     };
     expect(possibleModes(perms)).toEqual(["guide"]);
+    expect(requiredPermissions("guide", perms)).toEqual(["screen"]);
+    expect(requiredPermissions("act", perms)).toEqual(["accessibility", "screen"]);
+    expect(permissionsReady("guide", { ...perms, microphone: "denied", speech: "missing" })).toBe(
+      true,
+    );
+    expect(permissionsReady("guide", { ...perms, inputMonitoring: "missing" })).toBe(false);
+    expect(permissionsReady("act", { ...perms, accessibility: "notRequired" })).toBe(false);
     expect(permissionsReady("act", { ...perms, accessibility: "granted" })).toBe(true);
     expect(permissionsReady("guide", { ...perms, screen: "relaunch" })).toBe(false);
   });

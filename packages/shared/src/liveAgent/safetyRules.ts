@@ -448,9 +448,26 @@ export function dangerousShellReason(text: string): string | null {
 // ---------------------------------------------------------------------------------------------
 // Confirm class
 
-type Category = "send" | "pay" | "delete" | "sign in" | "transfer";
+type Category =
+  | "send"
+  | "pay"
+  | "delete"
+  | "sign in"
+  | "transfer"
+  | "merge"
+  | "deploy"
+  | "revoke"
+  | "uninstall"
+  | "reset"
+  | "close account";
 
 const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
+  ["merge", /\bmerge\b/],
+  ["deploy", /\bdeploy\b/],
+  ["revoke", /\brevoke\b/],
+  ["uninstall", /\buninstall\b/],
+  ["reset", /\breset\b/],
+  ["close account", /\bclose (?:my |your |the )?account\b/],
   ["send", /\b(?:send|post|publish|submit|tweet|reply all)\b/],
   [
     "pay",

@@ -288,11 +288,12 @@ final class LiveAgentSpeech {
   private var spokeUntil: [Int: Double] = [:]
   private var taskRecognizer: SFSpeechRecognizer?
 
-  static var available: Bool {
+  static var authorized: Bool {
     SFSpeechRecognizer.authorizationStatus() == .authorized
       && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && LiveSpeech.hostDeclaresVoice()
-      && makeRecognizer() != nil
   }
+
+  static var available: Bool { authorized && makeRecognizer() != nil }
 
   private static func makeRecognizer() -> SFSpeechRecognizer? {
     [SFSpeechRecognizer(locale: .current), SFSpeechRecognizer(locale: Locale(identifier: "en-US"))]
@@ -337,8 +338,8 @@ final class LiveAgentSpeech {
 
   func stop() {
     running = false
-    resumeWork?.cancel()
-    resumeWork = nil
+    // The echo tail can still finish after a permission change. listen() checks
+    // running and authorization again before it opens an audio device.
     silenceEngine()
     recognizer = nil
     queue.async { [weak self] in self?.taskRecognizer = nil }
@@ -368,7 +369,7 @@ final class LiveAgentSpeech {
   }
 
   private func listen() {
-    guard running, !muted, !speaking, engine == nil, recognizer != nil else { return }
+    guard running, !muted, !speaking, engine == nil, recognizer != nil, Self.authorized else { return }
     let engine = AVAudioEngine()
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)

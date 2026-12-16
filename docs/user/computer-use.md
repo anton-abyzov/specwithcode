@@ -307,8 +307,9 @@ or Dry run. Guide needs Screen Recording and a working key watch.
 
 You can type a request as soon as those permissions are ready. To speak,
 select the microphone and allow **Microphone** and **Speech Recognition**.
-Select **Keep typing** to continue without voice. If you revoke a permission
-in use, the session stops.
+Select **Keep typing** to continue without voice. Revoking microphone or speech
+access turns off listening and keeps typed commands available. Losing screen,
+required control or the key watch ends the session.
 
 Every mode also needs the key watch that hears Esc twice while another app is
 in front. It runs on Accessibility or on **Input Monitoring**. In Guide

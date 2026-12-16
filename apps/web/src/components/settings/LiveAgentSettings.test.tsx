@@ -121,7 +121,7 @@ function fakeBridge(initial: LiveAgentConfig) {
           accessibility: "missing",
           inputMonitoring: "notRequired",
         } as const,
-        required: ["microphone", "speech", "screen"] as const,
+        required: ["screen"] as const,
         ready: true,
         modes: ["guide"] as const,
       },
@@ -336,7 +336,7 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain("That shortcut is already used by another feature or app.");
   });
 
-  it("review 2 M-06: offers Allow only for a permission this mode asks macOS for", async () => {
+  it("lists the screen first, keeps voice optional and offers only supported grants", async () => {
     const bridge = {
       ...fakeBridge(configured),
       permissionAction: vi.fn(async () => ({
@@ -347,11 +347,11 @@ describe("LiveAgentSettings", () => {
             speech: "granted",
             screen: "granted",
             accessibility: "missing",
-            inputMonitoring: "missing",
+            inputMonitoring: "notRequired",
           } as const,
-          required: ["microphone", "speech", "screen"] as const,
-          ready: false,
-          modes: [] as const,
+          required: ["screen"] as const,
+          ready: true,
+          modes: ["guide"] as const,
         },
       })),
     };
@@ -365,25 +365,37 @@ describe("LiveAgentSettings", () => {
               speech: "granted",
               screen: "granted",
               accessibility: "missing",
-              inputMonitoring: "missing",
+              inputMonitoring: "notRequired",
             },
-            required: ["microphone", "speech", "screen"],
-            ready: false,
-            modes: [],
+            required: ["screen"],
+            ready: true,
+            modes: ["guide"],
           },
         }) as never,
     );
     setBridge(bridge as never);
     await render();
     const allows = hosts((node) => node.type === "button" && node.children.join("") === "Allow");
-    // Only the microphone: the helper refuses a request for one this mode does not need.
+    const rows = hosts((node) => node.type === "li");
+    const labels = rows.map((node) =>
+      node
+        .findAllByType("span")
+        .map((span) => span.children.join(""))
+        .join(" "),
+    );
+    const screen = labels.findIndex((label) => label.startsWith("Screen Recording"));
+    const mic = labels.findIndex((label) => label.startsWith("Microphone"));
+    expect(screen).toBeGreaterThanOrEqual(0);
+    expect(mic).toBeGreaterThan(screen);
+    expect(labels[mic]).toContain("Optional for voice");
+    expect(rows[mic]?.findAllByType("span")[1]?.props.className).not.toContain("warning");
     expect(allows).toHaveLength(1);
     await act(async () => allows[0]!.props.onClick());
     expect(bridge.permissionAction).toHaveBeenCalledWith("microphone", "request");
     const panes = hosts(
       (node) => node.type === "button" && node.children.join("") === "Open System Settings",
     );
-    expect(panes).toHaveLength(3);
+    expect(panes).toHaveLength(2);
   });
 
   it("review 2 M-05: names Jev, not OpenAI, when the Jev check is not set up", async () => {

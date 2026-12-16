@@ -997,7 +997,8 @@ function PermissionsRow(props: {
             ...LIVE_AGENT_PERMISSION_NAMES.filter((name) => !report.required.includes(name)),
           ].map((name) => {
             const state = report.permissions[name];
-            const needed = report.required.includes(name);
+            const voice = name === "microphone" || name === "speech";
+            const needed = !voice && report.required.includes(name);
             if (
               name === "inputMonitoring" &&
               (state === "notRequired" ||
@@ -1019,12 +1020,16 @@ function PermissionsRow(props: {
                   }
                 >
                   {tx(PERMISSION_STATES[state])}
-                  {!met && !needed ? ` · ${tx("Not needed for this mode")}` : ""}
+                  {voice
+                    ? " · " + tx("Optional for voice")
+                    : !met && !needed
+                      ? ` · ${tx("Not needed for this mode")}`
+                      : ""}
                 </span>
                 {props.canAct && !met && state !== "relaunch" ? (
                   <span className="flex flex-wrap gap-1.5">
-                    {/* The helper asks macOS only for what this mode needs; the pane opens for any. */}
-                    {state === "missing" && needed ? (
+                    {/* Voice grants are available on request without blocking a typed session. */}
+                    {state === "missing" && (needed || voice) ? (
                       <Button
                         size="xs"
                         variant="outline"

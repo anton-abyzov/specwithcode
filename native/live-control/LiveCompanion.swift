@@ -336,6 +336,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   private var muted = false
   private var paused = false
   private var speechAvailable = false
+  private var voiceNotice: String?
   private var override: String?
 
   var confirming: Bool { confirmDone != nil }
@@ -466,7 +467,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     if let override, !paused { status.stringValue = override }
     else if paused { status.stringValue = "Paused while you work" }
     else if shown == .idle || shown == .listening {
-      status.stringValue = muted ? "Muted" : (listening ? "Listening" : (speechAvailable ? "Not listening" : "Type below"))
+      status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : (speechAvailable ? "Not listening" : "Type below")))
     } else { status.stringValue = shown.title }
     mute.image = NSImage(systemSymbolName: muted ? "mic.slash" : "mic", accessibilityDescription: nil)
     mute.contentTintColor = muted ? .systemRed : .labelColor
@@ -505,11 +506,23 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   func voiceEnabled() {
     speechAvailable = true
+    muted = false
+    voiceNotice = nil
+    render()
+  }
+
+  func voiceDisabled() {
+    speechAvailable = false
+    listening = false
+    muted = false
+    transcript.stringValue = ""
+    voiceNotice = "Voice off. Type below."
     render()
   }
 
   func voiceUnavailable() {
-    status.stringValue = "Speech unavailable. Type below."
+    voiceNotice = "Speech unavailable. Type below."
+    render()
   }
 
   func setMuted(_ on: Bool) {

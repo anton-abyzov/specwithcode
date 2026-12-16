@@ -520,7 +520,7 @@ describe("the turn loop", () => {
 
   it("waits for final speech, then activates a unique named control locally exactly once", async () => {
     const r = loopRig("act");
-    const phrase = { utterance: 1, revision: 1, text: "Click the Search." };
+    const phrase = { utterance: 1, revision: 1, text: "Click the Search button." };
     r.loop.handle({ event: "partial", ...phrase });
     r.advance(400);
     await flush();
@@ -2708,7 +2708,7 @@ describe("a session on this Mac", () => {
     });
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(START_NO_PERMISSION));
-    expect(START_NO_PERMISSION).toContain("Input Monitoring");
+    expect(START_NO_PERMISSION).toContain("Input Monitoring only if listed");
     expect(START_NO_PERMISSION).toContain("double Esc");
     expect(wire.ops()).not.toContain("observe");
     cancel.resolve();

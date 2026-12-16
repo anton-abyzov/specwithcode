@@ -279,8 +279,11 @@ enum AgentMode: String, CaseIterable {
   /// Every mode needs the takeover tap, so Guide lists Input Monitoring too: it is `notRequired`
   /// once Accessibility runs the tap, and `missing` when neither grant can run it.
   var required: [AgentPermission] {
-    self == .guide ? [.microphone, .speech, .screen, .inputMonitoring]
-      : [.accessibility, .screen, .microphone, .speech, .inputMonitoring]
+    self == .guide ? [.screen, .inputMonitoring] : [.accessibility, .screen, .inputMonitoring]
+  }
+
+  func canRequest(_ permission: AgentPermission) -> Bool {
+    permission == .microphone || permission == .speech || required.contains(permission)
   }
 
   /// A mode the person chose in the panel applies at once only when it acts less.
@@ -334,7 +337,6 @@ enum AgentPermissionReport {
   static func ready(_ mode: AgentMode, _ map: AgentPermissionMap) -> Bool {
     mode.required.allSatisfy { name in
       switch name {
-      case .microphone, .speech: return true
       case .inputMonitoring: return map[name]?.met == true
       default: return map[name] == .granted
       }
@@ -345,11 +347,23 @@ enum AgentPermissionReport {
   static func checklist(_ mode: AgentMode, _ map: AgentPermissionMap) -> [AgentPermission] {
     if ready(mode, map) { return [.microphone, .speech] }
     return mode.required.filter { name in
-      if name == .microphone || name == .speech { return false }
       guard name == .inputMonitoring else { return true }
       if map[name] == .notRequired { return false }
       return mode == .guide || map[.accessibility] == .granted
     }
+  }
+
+  enum Update { case keep, stopSession, disableVoice, finishVoiceSetup }
+
+  /// Losing voice retires any unfinished utterance. Losing control, capture or the stop
+  /// tap ends the entire session. Reauthorization alone never starts a new microphone.
+  static func update(_ mode: AgentMode, _ map: AgentPermissionMap, listening: Bool,
+                     settingUp: Bool) -> Update {
+    guard ready(mode, map) else { return .stopSession }
+    let granted = map[.microphone] == .granted && map[.speech] == .granted
+    if listening && !granted { return .disableVoice }
+    if !listening && settingUp && granted { return .finishVoiceSetup }
+    return .keep
   }
 
   static func possibleModes(_ map: AgentPermissionMap) -> [AgentMode] {
@@ -1387,7 +1401,9 @@ enum AgentRules {
 
   /// Seconds without a request before the helper stops. An open hand-off pill waits for the
   /// desktop's 300 s edit budget, plus a short margin for its reply.
-  static func idleLimit(handoffOpen: Bool) -> TimeInterval { handoffOpen ? 330 : 120 }
+  static func idleLimit(handoffOpen: Bool, voiceSetup: Bool = false) -> TimeInterval {
+    handoffOpen || voiceSetup ? 330 : 120
+  }
 
   /// After an approval the step goes only to the app it was approved in.
   static func approvedFront(approved: Bool, frontPid: pid_t, observedPid: pid_t) -> String? {
@@ -1613,6 +1629,7 @@ final class AgentController {
     companion.onMute = { [weak self] on in self?.mute(on) }
     companion.onEnableVoice = { [weak self] in
       guard let self, self.phase == .running else { return }
+      self.lastRequest = self.now
       self.checkPermissions()
       guard self.phase == .running, !self.listeningEnabled else { return }
       if LiveAgentSpeech.available {
@@ -1631,6 +1648,10 @@ final class AgentController {
     permissions.onStop = { [weak self] in self?.stop("stop_button") }
     permissions.onMode = { [weak self] chosen in self?.choose(chosen) }
     permissions.onChange = { [weak self] in self?.checkPermissions() }
+    permissions.onKeepTyping = { [weak self] in
+      guard let self else { return }
+      self.lastRequest = self.now
+    }
     permissions.tapProbe = { LiveTakeover.probe() }
     capture.admits = { [weak self] in
       MainActor.assumeIsolated { self?.withheldReason(checkScreen: false) == nil }
@@ -1910,7 +1931,8 @@ final class AgentController {
     capture.expireIfIdle()
     if permissions.checklistVisible || phase == .running { checkPermissions() }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
-    if phase == .running && now - lastRequest > AgentRules.idleLimit(handoffOpen: handoffOpen) {
+    let idleLimit = AgentRules.idleLimit(handoffOpen: handoffOpen, voiceSetup: permissions.checklistVisible)
+    if phase == .running && now - lastRequest > idleLimit {
       stop("idle_timeout")
     }
   }
@@ -1924,10 +1946,17 @@ final class AgentController {
     }
     permissions.updateChecklist(mode: mode, map: map)
     guard phase == .running else { return }
-    guard AgentPermissionReport.ready(mode, map) else { stop("permission_revoked"); return }
-    let voiceGranted = map[.microphone] == .granted && map[.speech] == .granted
-    if listeningEnabled && !voiceGranted { stop("permission_revoked"); return }
-    if !listeningEnabled, permissions.checklistVisible, voiceGranted {
+    switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: permissions.checklistVisible) {
+    case .keep: break
+    case .stopSession: stop("permission_revoked")
+    case .disableVoice:
+      listeningEnabled = false
+      speech.stop()
+      companion.voiceDisabled()
+      // Retire speculative work immediately. Queued recognition callbacks cannot act.
+      emit(["event": "mute", "on": true])
+    case .finishVoiceSetup:
+      lastRequest = now
       permissions.hideChecklist()
       if LiveAgentSpeech.available { enableVoice() } else { companion.voiceUnavailable() }
     }
@@ -1936,7 +1965,10 @@ final class AgentController {
   private func enableVoice() {
     guard phase == .running, !listeningEnabled, LiveAgentSpeech.available else { return }
     listeningEnabled = true
+    lastRequest = now
     companion.voiceEnabled()
+    speech.setMuted(false)
+    emit(["event": "mute", "on": false])
     speech.start()
   }
 
@@ -1965,7 +1997,7 @@ final class AgentController {
       }
       report()
     default:
-      guard let name, mode.required.contains(name) else {
+      guard let name, mode.canRequest(name) else {
         fail(id, "permissions", "unsupported")
         return
       }
@@ -2455,7 +2487,8 @@ final class AgentController {
 
   private func speechEvent(_ kind: String, _ utterance: Int, _ revision: Int, _ text: String,
                            spokeUntil: Double?) {
-    guard phase == .running else { return }
+    guard phase == .running, listeningEnabled else { return }
+    guard LiveAgentSpeech.authorized else { checkPermissions(); return }
     let clean = AgentText.line(text, max: AgentWire.maxText)
     if kind == "partial" { companion.setPartial(clean) } else {
       companion.setPartial("")

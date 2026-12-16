@@ -173,12 +173,37 @@ export function matchNamedControl(
 ): InstantMatch | "ambiguous" | null {
   const label = namedControl(text);
   if (!label) return null;
-  const targets = elements.filter(
-    (element) =>
-      /^(?:AXButton|AXLink|AXCheckBox|AXRadioButton|AXSwitch|AXTab|AXMenuItem|AXPopUpButton|AXMenuButton)$/.test(
-        element.role,
-      ) && element.name.trim().replace(/\s+/g, " ").toLowerCase() === label,
-  );
+  // Keep literal names (a control might itself be called "Save button"). A noun
+  // can only abbreviate a matching role. Never choose between the two interpretations.
+  const suffix = /^(.+?) (button|tab|link|menu item|item|menu)$/.exec(label);
+  const targets = elements.filter(({ role, name }) => {
+    if (
+      !/^(?:AXButton|AXLink|AXCheckBox|AXRadioButton|AXSwitch|AXTab|AXMenuItem|AXPopUpButton|AXMenuButton)$/.test(
+        role,
+      )
+    )
+      return false;
+    const shown = name.trim().replace(/\s+/g, " ").toLowerCase();
+    if (shown === label) return true;
+    // "Print menu item" can also mean the item literally named "Print menu".
+    if (role === "AXMenuItem" && label === shown + " item") return true;
+    if (!suffix || shown !== suffix[1]) return false;
+    switch (suffix[2]) {
+      case "button":
+        return role.endsWith("Button");
+      case "link":
+        return role === "AXLink";
+      case "tab":
+        return role === "AXTab";
+      case "item":
+      case "menu item":
+        return role === "AXMenuItem";
+      case "menu":
+        return role === "AXMenuButton" || role === "AXPopUpButton";
+      default:
+        return false;
+    }
+  });
   if (targets.length > 1) return "ambiguous";
   return targets.length === 1 ? { lines: ["press #" + targets[0]!.n] } : null;
 }
