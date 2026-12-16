@@ -7,8 +7,8 @@ Upload the new package on the existing item. 1.0.10 carries the name "Persi" in 
 1. Build from the merged `main`: `node apps/chrome-extension/scripts/build.mjs`. It writes `apps/chrome-extension/dist/persi-1.0.10.zip` and refuses a manifest with new permissions or host permissions.
 2. Sign in to <https://chrome.google.com/webstore/devconsole> as the publisher account and open the existing item `okoinngelinfjfkmkcnbgndapeiofgbb`.
 3. **Package** tab → **Upload new package** → pick `persi-1.0.10.zip`. The dashboard should show version 1.0.10.
-4. **Privacy practices** tab: nothing changes. The permissions are the same five (`debugger`, `tabs`, `tabGroups`, `storage`, `alarms`), no host permissions, no new data handled. The new pairing page is a page of the extension itself.
-5. **Test instructions**: replace them with the text in section 4 below (the steps now start from the page the extension opens on install). The field takes at most 500 characters; that text is 486.
+4. **Privacy practices** tab: nothing changes. The permissions are the same five (`debugger`, `tabs`, `tabGroups`, `storage`, `alarms`), no host permissions, no new data handled.
+5. **Test instructions**: Use the steps in section 4 (476 of 500 characters).
 6. Replace all five screenshots and both promo tiles with the regenerated images in `store/screenshots/`.
 7. **Submit for review.** Review of an item with `debugger` usually takes several days. The app keeps working with the published 1.0.9 meanwhile.
 

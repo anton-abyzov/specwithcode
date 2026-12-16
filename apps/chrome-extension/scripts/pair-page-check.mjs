@@ -177,6 +177,13 @@ try {
     "popup label prefilled with the chosen name",
     (await popup.locator("#label").inputValue()) === "Agents",
   );
+  const renameForm = popup.locator("#rename-form");
+  check("a named profile starts with the rename form hidden", await renameForm.isHidden());
+  await popup.locator("#rename-toggle").click();
+  check("Rename opens the form", await renameForm.isVisible());
+  await popup.locator("#rename-cancel").click();
+  await renameForm.waitFor({ state: "hidden", timeout: 3000 });
+  check("Cancel closes the rename form", await renameForm.isHidden());
   await popup.setViewportSize({ width: 372, height: 640 });
   await popup.screenshot({ path: path.join(out, "popup-paired.png") });
 

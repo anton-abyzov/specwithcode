@@ -75,7 +75,7 @@ dd {
   overflow-wrap: anywhere;
 }
 
-form {
+form:not([hidden]) {
   display: grid;
   gap: 6px;
   border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
