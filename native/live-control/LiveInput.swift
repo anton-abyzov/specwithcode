@@ -1141,14 +1141,34 @@ final class LiveInput {
     var base = (name as NSString).lastPathComponent
     if base.lowercased().hasSuffix(".app") { base = String(base.dropLast(4)) }
     let wanted = base.lowercased()
+    if wanted == "finder" { return installedBundle(base, folders: []) }
     if let running = workspace.runningApplications.first(where: { $0.localizedName?.lowercased() == wanted }),
        let url = running.bundleURL { return url }
     let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
                    NSHomeDirectory() + "/Applications"]
+    return installedBundle(base, folders: folders)
+  }
+
+  static func installedBundle(_ base: String, folders: [String],
+                              coreServices: String = "/System/Library/CoreServices") -> URL? {
+    guard !base.isEmpty, !base.contains("/"), !base.contains("\0") else { return nil }
+    let fm = FileManager.default
+    func bundle(_ folder: String, _ entry: String) -> URL? {
+      let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(entry)
+      var directory: ObjCBool = false
+      guard fm.fileExists(atPath: url.appendingPathComponent("Contents/Info.plist").path,
+                          isDirectory: &directory), !directory.boolValue else { return nil }
+      return url
+    }
+    let wanted = base.lowercased() + ".app"
+    // Finder is the only exception. Don't scan the other CoreServices agents.
+    if wanted == "finder.app" { return bundle(coreServices, "Finder.app") }
     for folder in folders {
-      guard let items = try? FileManager.default.contentsOfDirectory(atPath: folder),
-            let match = items.first(where: { $0.lowercased() == wanted + ".app" }) else { continue }
-      return URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(match)
+      if let exact = bundle(folder, base + ".app") { return exact }
+      guard let items = try? fm.contentsOfDirectory(atPath: folder),
+            let match = items.first(where: { $0.lowercased() == wanted }),
+            let url = bundle(folder, match) else { continue }
+      return url
     }
     return nil
   }

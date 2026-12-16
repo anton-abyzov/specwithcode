@@ -1,11 +1,12 @@
 // This file mostly exists because we want dev mode to say "Persi (Dev)" instead of "electron"
 
 import * as NodeChildProcess from "node:child_process";
-import { randomUUID } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeURL from "node:url";
 import { ensureElectronRuntime } from "./ensure-electron-runtime.mjs";
 
@@ -196,9 +197,14 @@ export function writePreviewEntry(bundle, root, envPath) {
       "const root = " + JSON.stringify(root) + ";",
       "const envPath = " + JSON.stringify(envPath) + ";",
       'const read = () => JSON.parse(fs.readFileSync(envPath,"utf8"));',
-      "const {runner, launch, environment} = read();",
-      'if (!Number.isSafeInteger(runner) || runner <= 1 || !launch || !environment.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) throw Error("Start the Hands preview from its launcher.");',
-      "process.kill(runner, 0);",
+      // macOS may reopen this bundle while the old runner is shutting down.
+      // In that gap quit quietly before loading the app or opening a store.
+      "(function startPreview() {",
+      "let config;",
+      "try { config = read(); } catch { return app.exit(0); }",
+      "const {runner, launch, environment} = config;",
+      "if (!Number.isSafeInteger(runner) || runner <= 1 || !launch || !environment?.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) return app.exit(0);",
+      "try { process.kill(runner, 0); } catch { return app.exit(0); }",
       "Object.assign(process.env, environment);",
       "process.chdir(root);",
       "app.setAppPath(root);",
@@ -215,6 +221,7 @@ export function writePreviewEntry(bundle, root, envPath) {
       '  try { if (read().launch === launch) fs.writeFileSync(envPath+".restart", launch, {mode:0o600}); } catch {}',
       "});",
       'require(root + "/dist-electron/main.cjs");',
+      "})();",
       "",
     ].join("\n"),
   );
@@ -223,17 +230,83 @@ export function writePreviewEntry(bundle, root, envPath) {
 const previewEnvPath = NodePath.join(runtimeRoot, "preview.json");
 let previewLaunch;
 
+function publishPreview(path, data) {
+  const temp = path + "." + NodeCrypto.randomUUID();
+  NodeFS.writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
+  NodeFS.renameSync(temp, path);
+}
+
+// LaunchServices may have replaced the child of open -W. Wait for the
+// exact worktree executable (also used by its backend), never a saved PID.
+export async function retireMacPreview({
+  envPath = previewEnvPath,
+  executable = resolveMacLauncherPaths(NodePath.join(runtimeRoot, APP_DISPLAY_NAME + ".app"))
+    .runtimeElectronBinaryPath,
+  list = () =>
+    NodeChildProcess.execFileSync("/bin/ps", ["-axww", "-o", "comm="], {
+      encoding: "utf8",
+      timeout: 1000,
+      maxBuffer: 8 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    }),
+  timeoutMs = 10000,
+  pause = () => NodeTimersPromises.setTimeout(100),
+} = {}) {
+  const previous = readJson(envPath);
+  if (previous?.launch) {
+    // A second runner must not revoke another live runner's preview.
+    if (
+      Number.isSafeInteger(previous.runner) &&
+      previous.runner > 1 &&
+      previous.runner !== process.pid
+    ) {
+      try {
+        process.kill(previous.runner, 0);
+        return false;
+      } catch (error) {
+        if (error.code !== "ESRCH") return false;
+      }
+    }
+    publishPreview(envPath, {});
+  }
+  const canonical = NodeFS.realpathSync.native;
+  const expected = NodeFS.existsSync(executable) ? canonical(executable) : executable;
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    try {
+      const paths = list()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (
+        paths.length &&
+        !paths.some((path) => {
+          if (path === executable || path === expected) return true;
+          return (
+            path.endsWith("/Contents/MacOS/Electron") &&
+            NodeFS.existsSync(path) &&
+            canonical(path) === expected
+          );
+        })
+      )
+        return true;
+    } catch {
+      // An unavailable process list does not establish exit.
+    }
+    if (performance.now() >= deadline) return false;
+    await pause();
+  }
+}
+
 function writeDevelopmentEnvironmentScript() {
   if (handsPreview) {
-    previewLaunch = randomUUID();
+    previewLaunch = NodeCrypto.randomUUID();
     const data = {
       runner: process.pid,
       launch: previewLaunch,
       environment: previewEnvironment(process.env),
     };
-    const temp = previewEnvPath + "." + process.pid;
-    NodeFS.writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
-    NodeFS.renameSync(temp, previewEnvPath);
+    publishPreview(previewEnvPath, data);
     return;
   }
   NodeFS.mkdirSync(NodePath.dirname(developmentEnvironmentFilePath), { recursive: true });
@@ -457,7 +530,7 @@ function buildMacLauncher(electronBinaryPath) {
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 
   const expectedMetadata = {
-    launcherVersion: handsPreview ? "hands-3" : LAUNCHER_VERSION,
+    launcherVersion: handsPreview ? "hands-4" : LAUNCHER_VERSION,
     sourceAppBundlePath,
     sourceAppMtimeMs: NodeFS.statSync(sourceAppBundlePath).mtimeMs,
     iconMtimeMs: NodeFS.statSync(iconPath).mtimeMs,

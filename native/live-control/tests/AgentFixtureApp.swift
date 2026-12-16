@@ -22,6 +22,7 @@ final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     window.title = "Persi test only · Agent Fixture"
     window.delegate = self
     window.isRestorable = false
+    window.collectionBehavior.insert(.fullScreenPrimary)
     window.isReleasedWhenClosed = false
     let view = NSView(frame: window.contentLayoutRect)
     window.contentView = view
@@ -116,7 +117,7 @@ enum AgentFixtureApp {
       var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
       guard getppid() == owner, poll(&input, 1, 0) == 0 else { _exit(0) }
       let app = NSApplication.shared
-      app.setActivationPolicy(.accessory)
+      app.setActivationPolicy(.regular)
       let fixture = FixtureWindow()
       // The helper observes the display under the pointer, so open there.
       let mouse = NSEvent.mouseLocation

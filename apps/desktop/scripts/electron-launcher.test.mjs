@@ -8,6 +8,7 @@ import { assert, describe, it, vi } from "vite-plus/test";
 import {
   macBundleExecutable,
   previewEnvironment,
+  retireMacPreview,
   takePreviewRestart,
   watchPreviewRestarts,
   writePreviewEntry,
@@ -99,6 +100,7 @@ it("restarts a preview reopened by macOS once and retires only that launch", asy
     const quit = vi.fn();
     let onQuit, checkOwner;
     const app = {
+      exit: vi.fn(),
       setAppPath: vi.fn(),
       quit,
       on(event, callback) {
@@ -142,10 +144,47 @@ it("restarts a preview reopened by macOS once and retires only that launch", asy
       NodeFS.writeFileSync(envPath + ".restart", "second");
       assert.isFalse(takePreviewRestart(envPath, "first"));
       assert.isTrue(takePreviewRestart(envPath, "second"));
+      // LaunchServices may reopen the app during the gap between builds.
+      NodeFS.writeFileSync(envPath, "{}");
+      const loads = app.setAppPath.mock.calls.length;
+      NodeVM.runInNewContext(entry, { ...sandbox });
+      assert.deepEqual(app.exit.mock.calls, [[0]]);
+      assert.equal(app.setAppPath.mock.calls.length, loads);
     } finally {
       watcher.close();
     }
   } finally {
     NodeFS.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+it("revokes the previous preview before waiting for both the app and its backend", async () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "preview-exit-"));
+  try {
+    const envPath = NodePath.join(root, "preview.json");
+    const executable = NodePath.join(root, "Persi (Dev).app/Contents/MacOS/Electron");
+    NodeFS.writeFileSync(envPath, JSON.stringify({ launch: "old", runner: process.pid }));
+    const processes = [executable + "\n" + executable, executable, executable + " Helper"];
+    const list = vi.fn(() => {
+      assert.isUndefined(JSON.parse(NodeFS.readFileSync(envPath, "utf8")).launch);
+      return processes.shift();
+    });
+    assert.isTrue(await retireMacPreview({ envPath, executable, list, pause: async () => {} }));
+    assert.equal(list.mock.calls.length, 3);
+    assert.isFalse(
+      await retireMacPreview({ envPath, executable, list: () => executable, timeoutMs: 0 }),
+    );
+    assert.isFalse(
+      await retireMacPreview({
+        envPath,
+        executable,
+        list: () => {
+          throw new Error("unavailable");
+        },
+        timeoutMs: 0,
+      }),
+    );
+  } finally {
+    NodeFS.rmSync(root, { recursive: true, force: true });
   }
 });

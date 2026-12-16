@@ -16,6 +16,7 @@
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type * as NodeStream from "node:stream";
 
@@ -50,6 +51,43 @@ import { openAgentOverlay, type AgentOverlay } from "../window/LiveControl.ts";
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
+
+// Only disambiguates "switch to". LiveInput still checks the actual app's
+// name, bundle and policy before activation.
+export async function installedMacApp(
+  name: string,
+  home = NodeOS.homedir(),
+  systemFolders: readonly string[] = [
+    "/Applications",
+    "/Applications/Utilities",
+    "/System/Applications",
+    "/System/Applications/Utilities",
+  ],
+  coreServices = "/System/Library/CoreServices",
+): Promise<boolean> {
+  const base = name.replace(/\.app$/i, "");
+  if (!base || /[/\\\0]/.test(base)) return false;
+  const valid = (folder: string, entry: string) =>
+    NodeFSP.stat(NodePath.join(folder, entry, "Contents", "Info.plist")).then(
+      (file) => file.isFile(),
+      () => false,
+    );
+  const wanted = base.toLowerCase().normalize() + ".app";
+  if (wanted === "finder.app") return valid(coreServices, "Finder.app");
+  const folders = [...systemFolders, NodePath.join(home, "Applications")];
+  // Direct lookup follows links without requiring a directory listing.
+  const exact = await Promise.all(folders.map((dir) => valid(dir, base + ".app")));
+  if (exact.some(Boolean)) return true;
+  // Case-sensitive volumes still need to handle speech recognition casing.
+  const matches = await Promise.all(
+    folders.map(async (dir) => {
+      const entries = await NodeFSP.readdir(dir).catch(() => []);
+      const found = entries.find((entry) => entry.toLowerCase().normalize() === wanted);
+      return found ? valid(dir, found) : false;
+    }),
+  );
+  return matches.some(Boolean);
+}
 
 export type StartResult = LiveAgentBridgeResult<
   LiveAgentStartResult,
@@ -718,28 +756,7 @@ export class LiveAgentSessions {
             return pipe.notify(body);
           },
         },
-        // Ambiguous "switch to" requests must resolve locally before taking
-        // the instant path. The helper still resolves and checks the bundle.
-        installedApp: async (name) => {
-          if (!name || name.includes("/") || name.includes("\0")) return false;
-          const folders = [
-            "/Applications",
-            "/Applications/Utilities",
-            "/System/Applications",
-            "/System/Applications/Utilities",
-          ];
-          const bundle = name.replace(/\.app$/i, "") + ".app";
-          return (
-            await Promise.all(
-              folders.map((folder) =>
-                NodeFSP.stat(NodePath.join(folder, bundle, "Contents", "Info.plist")).then(
-                  (file) => file.isFile(),
-                  () => false,
-                ),
-              ),
-            )
-          ).some(Boolean);
-        },
+        installedApp: installedMacApp,
         server: this.#deps.server,
         grants: live.grants,
         speak: config.speak,

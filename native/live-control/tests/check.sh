@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline fixtures only. The production binary is built but never opened.
+# Offline by default. Only the explicit agent-live check opens windows and the helper.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$root"
@@ -50,18 +50,22 @@ case "${1:-all}" in
     "$out" packages/shared/src/liveAgent
     ;;
   agent-live)
-    # Opt-in only: it drives the real helper and posts input inside the fixture app.
+    # Opt-in only. The extended check starts a fresh helper for each mode and trial.
     if [[ ${PERSI_AGENT_LIVE:-} != 1 || ${2:-} != --show-fixture ]]; then
-      echo "agent-live opens a test window. On a dedicated test desktop use PERSI_AGENT_LIVE=1 and agent-live --show-fixture." >&2
+      echo "agent-live opens two test windows. On a dedicated test desktop use PERSI_AGENT_LIVE=1 and agent-live --show-fixture." >&2
       exit 2
     fi
-    # It opens a window, takes focus and moves the pointer, so never start while someone is
+    if [[ $# -gt 3 || ( -n ${3:-} && $3 != --repeat-five ) ]]; then
+      echo "Usage: agent-live --show-fixture [--repeat-five]" >&2
+      exit 2
+    fi
+    # It opens windows, takes focus and moves the pointer, so never start while someone is
     # using this Mac: require the keyboard and pointer to have been idle first.
     check_idle() {
       need_idle=${PERSI_AGENT_LIVE_MIN_IDLE:-120}
       idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ && !seen { print int($NF / 1000000000); seen = 1 }')
       if [[ ! $need_idle =~ ^[0-9]+$ || ! ${idle:-} =~ ^[0-9]+$ ]] || ((idle < need_idle)); then
-        echo "agent-live opens a window and takes focus. This Mac was used ${idle:-?} s ago; it needs ${need_idle} s idle. Nothing was opened." >&2
+        echo "agent-live opens test windows and takes focus. This Mac was used ${idle:-?} s ago; it needs ${need_idle} s idle. Nothing was opened." >&2
         exit 3
       fi
     }
@@ -70,16 +74,47 @@ case "${1:-all}" in
     "${compiler[@]}" -target "$agent_host" -D PERSI_LIVE_FIXTURE "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/AgentTests.swift" -o "$out"
-    # A build can take long enough for the user to come back.
-    check_idle
+    # Only the live fixture needs a LaunchServices identity. Two copies of
+    # the same disposable app let us test a split without moving any user app.
+    fixtureRoot=$(mktemp -d "${TMPDIR:-/tmp}/persi-windows.XXXXXX")
+    trap 'rm -f "$out" "$out.helper" "$out.fixture"; rm -rf "$fixtureRoot"' EXIT
+    fixture_apps=()
+    for side in A B; do
+      name="Agent Fixture $side ${fixtureRoot##*.}"
+      app="$fixtureRoot/$name.app"
+      executable="$app/Contents/MacOS/Fixture"
+      plist="$app/Contents/Info.plist"
+      mkdir -p "$app/Contents/MacOS"
+      cp "$out.fixture" "$executable"
+      plutil -create xml1 "$plist"
+      plutil -insert CFBundleIdentifier -string "org.example.agentfixture.$side.${fixtureRoot##*.}" "$plist"
+      plutil -insert CFBundleName -string "$name" "$plist"
+      plutil -insert CFBundleExecutable -string Fixture "$plist"
+      plutil -insert CFBundlePackageType -string APPL "$plist"
+      plutil -insert CFBundleVersion -string 1 "$plist"
+      codesign --force --sign - "$app" >&2
+      fixture_apps+=("$executable")
+    done
     # Bash defers traps for a foreground executable. Interrupt wait instead:
     # EXIT removes the temporary binaries and the driver observes parent loss.
     # No signal is sent to a PID that may already have been recycled.
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    PERSI_FIXTURE_OWNER=$$ "$out" --live "$out.helper" "$out.fixture" &
-    wait "$!"
+    run_fixture() {
+      # The user could have returned during the build or the previous run.
+      check_idle
+      PERSI_FIXTURE_OWNER=$$ "$out" --live "$out.helper" "${fixture_apps[@]}" "$1" &
+      wait "$!"
+    }
+    if [[ ${3:-} == --repeat-five ]]; then
+      for trial in {1..5}; do
+        run_fixture guide
+        run_fixture act
+      done
+    else
+      run_fixture act
+    fi
     ;;
   render)
     shift

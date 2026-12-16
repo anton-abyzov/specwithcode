@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The helper's fd 3 is a Node duplex socket.
 import * as NodeEvents from "node:events";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
 import { LIVE_AGENT_MAX_RECORD_BYTES } from "@specweave-studio/shared/liveAgent/limits";
@@ -45,8 +48,13 @@ const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.
 const { makeLiveAgentShortcut, shortcutAfter } = await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
 const { askHeldRelease } = await import("../window/heldInputWarning.ts");
-const { LiveAgentSessions, RELEASE_FAILED, SETTINGS_CHANGED, START_NO_PERMISSION } =
-  await import("./LiveAgentSession.ts");
+const {
+  LiveAgentSessions,
+  installedMacApp,
+  RELEASE_FAILED,
+  SETTINGS_CHANGED,
+  START_NO_PERMISSION,
+} = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
 type LoopServer = import("./liveAgentLoop.ts").LoopServer;
@@ -607,7 +615,7 @@ describe("the turn loop", () => {
     r.loop.handle({ event: "final", ...words });
     await vi.waitFor(() => expect(r.rows).toHaveLength(2));
     expect(r.server.turn).toHaveBeenCalledTimes(1);
-    expect(r.sent.filter((s) => s.op === "act").at(-1)).toMatchObject({
+    expect(r.sent.findLast((s) => s.op === "act")).toMatchObject({
       command: { verb: "scroll", dy: 150 },
     });
   });
@@ -652,6 +660,45 @@ describe("the turn loop", () => {
       { command: { verb: "pressElement", n: 1 } },
     ]);
     expect(r.server.turn).not.toHaveBeenCalled();
+  });
+
+  it("recognizes user apps, mixed case and Finder without matching other system agents", async () => {
+    const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hands-apps-"));
+    try {
+      const apps = NodePath.join(home, "Applications");
+      const core = NodePath.join(home, "CoreServices");
+      const find = (name: string) => installedMacApp(name, home, [], core);
+      for (const [dir, name] of [
+        [apps, "Paper"],
+        [core, "Finder"],
+        [core, "Dock"],
+      ] as const) {
+        const contents = NodePath.join(dir, name + ".app", "Contents");
+        await NodeFSP.mkdir(contents, { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(contents, "Info.plist"), "");
+      }
+      await NodeFSP.mkdir(NodePath.join(apps, "Incomplete.app"));
+      // Directory links may be installed applications too.
+      await NodeFSP.symlink(
+        NodePath.join(apps, "Paper.app"),
+        NodePath.join(apps, "Sketch.app"),
+        "junction",
+      );
+      for (const name of ["paper", "PAPER.app", "Sketch", "finder"])
+        expect(await find(name)).toBe(true);
+      for (const name of ["Dock", "Incomplete", "Pap", "dark mode", "../CoreServices/Dock"]) {
+        expect(await find(name)).toBe(false);
+      }
+      const r = loopRig("act", { installedApp: find });
+      r.typed("Switch to Finder");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.sent.find((s) => s.op === "act")).toMatchObject({
+        command: { verb: "open", name: "Finder" },
+      });
+      expect(r.server.turn).not.toHaveBeenCalled();
+    } finally {
+      await NodeFSP.rm(home, { recursive: true, force: true });
+    }
   });
 
   it("only treats a switch as an app request after local resolution", async () => {

@@ -7,6 +7,7 @@ import {
   desktopDir,
   resolveDevProtocolClient,
   resolveElectronLaunchCommand,
+  retireMacPreview,
   takePreviewRestart,
   usesMacPreview,
   watchPreviewRestarts,
@@ -71,6 +72,10 @@ await waitForResources({
 
 const childEnv = { ...process.env };
 delete childEnv.ELECTRON_RUN_AS_NODE;
+// Resolving a development client can already replace the signed bundle.
+const previewBusy =
+  "Persi preview is still running or its exit could not be verified. No replacement was started.";
+if (usesMacPreview && !(await retireMacPreview())) throw new Error(previewBusy);
 const devProtocolClient = resolveDevProtocolClient();
 if (devProtocolClient) {
   childEnv.STUDIO_DESKTOP_APP_USER_MODEL_ID = devProtocolClient.appBundleId;
@@ -148,6 +153,17 @@ function startApp() {
 
 async function stopApp() {
   const app = currentApp;
+  if (usesMacPreview) {
+    if (app) expectedExits.add(app);
+    // This also runs when System Settings has already detached the app.
+    const retired = await retireMacPreview();
+    if (!retired) console.error(previewBusy);
+    if (retired && app && currentApp === app) {
+      currentApp = null;
+      app.kill("SIGTERM"); // only our open -W wrapper
+    }
+    return retired;
+  }
   if (!app) {
     return;
   }
@@ -199,7 +215,7 @@ function scheduleRestart() {
     restartQueue = restartQueue
       .catch(() => undefined)
       .then(async () => {
-        await stopApp();
+        if ((await stopApp()) === false) return;
         if (!shuttingDown) {
           startApp();
         }

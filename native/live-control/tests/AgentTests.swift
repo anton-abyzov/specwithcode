@@ -4,7 +4,7 @@ import Darwin
 /// Agent mode, offline: the wire mirror against the shared fixtures, coordinate maps, the luma
 /// diff, the release ledger, the stop latch, the takeover and speech machines, the policy mirror
 /// and ink geometry. Nothing here posts input, captures the screen or opens the microphone.
-/// `--live <helper> <fixture-app>` is the opt-in driver that check.sh runs only for `agent-live`.
+/// `--live <helper> <fixture-A> <fixture-B> <mode>` is the opt-in driver that check.sh runs only for `agent-live`.
 @main
 struct AgentTests {
   static var checks = 0
@@ -71,7 +71,8 @@ struct AgentTests {
 
   static func main() {
     let arguments = CommandLine.arguments
-    if arguments.count == 4 && arguments[1] == "--live" {
+    if arguments.count == 6 && arguments[1] == "--live" {
+      guard ["guide", "act"].contains(arguments[5]) else { exit(64) }
       guard ProcessInfo.processInfo.environment["PERSI_AGENT_LIVE"] == "1",
             ProcessInfo.processInfo.environment["PERSI_FIXTURE_OWNER"] == String(getppid()) else { exit(64) }
       let owner = getppid()
@@ -79,7 +80,7 @@ struct AgentTests {
         while getppid() == owner { usleep(200_000) }
         _exit(1) // closes both liveness pipes if the shell was interrupted
       }
-      LiveDriver.run(helper: arguments[2], fixture: arguments[3])
+      LiveDriver.run(helper: arguments[2], fixture: arguments[3], companion: arguments[4], mode: arguments[5])
     }
     let folder = arguments.count > 1 ? arguments[1] : "packages/shared/src/liveAgent"
     MainActor.assumeIsolated {
@@ -335,7 +336,33 @@ struct AgentTests {
     abs(a.x - b.x) <= tolerance && abs(a.y - b.y) <= tolerance
   }
 
+  static func installedApplications() {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let apps = root.appendingPathComponent("Applications")
+    let core = root.appendingPathComponent("CoreServices")
+    defer { try? fm.removeItem(at: root) }
+    do {
+      for (folder, name) in [(core, "Finder"), (core, "Dock"), (apps, "Paper")] {
+        let contents = folder.appendingPathComponent(name + ".app/Contents")
+        try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+        try Data().write(to: contents.appendingPathComponent("Info.plist"))
+      }
+      try fm.createSymbolicLink(at: apps.appendingPathComponent("Sketch.app"),
+                                withDestinationURL: apps.appendingPathComponent("Paper.app"))
+      try fm.createDirectory(at: apps.appendingPathComponent("Incomplete.app"), withIntermediateDirectories: true)
+      func resolve(_ base: String) -> URL? {
+        LiveInput.installedBundle(base, folders: [apps.path], coreServices: core.path)
+      }
+      expect(resolve("finder")?.lastPathComponent == "Finder.app", "Finder is a scoped system exception")
+      expect(resolve("Dock") == nil && resolve("../CoreServices/Dock") == nil, "other system agents are not scanned")
+      expect(resolve("paper") != nil && resolve("Sketch") != nil, "user apps accept mixed case and links")
+      expect(resolve("Pap") == nil && resolve("Incomplete") == nil, "no prefixes or incomplete bundles")
+    } catch { expect(false, "could not prepare temporary app directories: \(error)") }
+  }
+
   static func maps() {
+    installedApplications()
     // A 1x primary display, a Retina laptop display and a secondary display above and to the left.
     let area = AgentLayout.quartz(CGRect(x: -1001, y: 36, width: 1001, height: 800), primaryHeight: 980)
     var sequence: [UInt32?] = [nil, nil, 41]
@@ -2126,7 +2153,10 @@ enum LiveDriver {
 
   static func fail(_ message: String) { failures.append(message) }
 
-  static func finish(_ helper: pid_t?, _ fixture: pid_t?, _ pipes: [Int32]) -> Never {
+  static var fixtures: [(pid: pid_t, life: Int32, label: String)] = []
+
+  static func finish(_ helper: pid_t?, _ pipes: [Int32]) -> Never {
+    for fixture in fixtures { close(fixture.life) }
     for descriptor in pipes { close(descriptor) }
     // Only signal a still-owned child. waitpid returns ECHILD for a
     // reaped process, so a recycled PID can never be a cleanup target.
@@ -2160,7 +2190,7 @@ enum LiveDriver {
         kill(pid, signal == 0 ? SIGTERM : SIGKILL)
       }
     }
-    if let fixture { reap(fixture, "fixture") }
+    for fixture in fixtures { reap(fixture.pid, fixture.label) }
     if let helper { reap(helper, "helper") }
     summary["steps"] = steps
     summary["failures"] = failures
@@ -2171,42 +2201,50 @@ enum LiveDriver {
     exit(failures.isEmpty ? 0 : 1)
   }
 
-  static func run(helper path: String, fixture fixturePath: String) -> Never {
+  static func launch(_ fixturePath: String, label: String) -> pid_t {
     let started = clock.systemUptime
     guard let fixtureLife = descriptors() else {
       fail("could not create the test window liveness pipe")
-      finish(nil, nil, [])
+      finish(nil, [])
     }
     guard let fixture = spawn(fixturePath, ["--show-fixture", String(getpid())], stdin: fixtureLife.remote, fd3: nil,
                               environment: ["PATH": "/usr/bin:/bin", "PERSI_AGENT_LIVE": "1"]) else {
       fail("fixture app did not start")
-      finish(nil, nil, [fixtureLife.remote, fixtureLife.local])
+      finish(nil, [fixtureLife.remote, fixtureLife.local])
     }
     close(fixtureLife.remote)
-    summary["fixturePid"] = Int(fixture)
+    fixtures.append((fixture, fixtureLife.local, label))
+    summary[label + "Pid"] = Int(fixture)
     let frontDeadline = clock.systemUptime + 8
     while NSWorkspace.shared.frontmostApplication?.processIdentifier != fixture && clock.systemUptime < frontDeadline {
       RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
     }
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture
-    step("fixture", started: started, ["frontmost": front])
+    step(label, started: started, ["frontmost": front])
     guard front else {
       fail("the test window never gained focus")
-      finish(nil, fixture, [fixtureLife.local])
+      finish(nil, [])
     }
+    return fixture
+  }
 
+  static func run(helper path: String, fixture fixturePath: String, companion: String, mode: String) -> Never {
+    summary["mode"] = mode
+    let started = clock.systemUptime
+    let second = launch(companion, label: "secondFixture")
+    let fixture = launch(fixturePath, label: "fixture")
     guard let pair = descriptors(socket: true) else {
       fail("could not create the helper socket")
-      finish(nil, fixture, [fixtureLife.local])
+      finish(nil, [])
     }
     guard let helperLife = descriptors() else {
       fail("could not create the helper liveness pipe")
-      finish(nil, fixture, [fixtureLife.local, pair.local, pair.remote])
+      finish(nil, [pair.local, pair.remote])
     }
     guard let helper = spawn(path, ["--agent"], stdin: helperLife.remote, fd3: pair.remote,
                              environment: ["PERSI_AGENT_PIPE": "3", "PATH": "/usr/bin:/bin"]) else {
       fail("helper did not start")
-      finish(nil, fixture, [fixtureLife.local, helperLife.remote, helperLife.local, pair.local, pair.remote])
+      finish(nil, [helperLife.remote, helperLife.local, pair.local, pair.remote])
     }
     close(helperLife.remote)
     close(pair.remote)
@@ -2256,10 +2294,10 @@ enum LiveDriver {
       }
       return inbox.replies[next]
     }
-    let close = { finish(helper, fixture, [helperLife.local, fixtureLife.local, socket]) }
+    let close = { finish(helper, [helperLife.local, socket]) }
 
     var t = clock.systemUptime
-    let hello = send(["op": "hello", "version": AgentWire.version, "mode": "act"])
+    let hello = send(["op": "hello", "version": AgentWire.version, "mode": mode])
     step("hello", started: t, ["reply": hello ?? NSNull()])
     guard let hello, hello["error"] == nil else {
       fail("hello failed")
@@ -2269,13 +2307,13 @@ enum LiveDriver {
     let check = send(["op": "permissions", "action": "check"])
     step("permissions", started: t, ["reply": check ?? NSNull()])
     t = clock.systemUptime
-    let start = send(["op": "start", "mode": "act", "speak": false, "recipients": ["Local check"]])
+    let start = send(["op": "start", "mode": mode, "speak": false, "recipients": ["Local check"]])
     step("start", started: t, ["reply": start ?? NSNull()])
     guard start?["started"] as? Bool == true else {
       fail("start refused: \(start?["error"] ?? "no reply")")
       close()
     }
-    guard front, NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture else {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture else {
       fail("the test window lost focus")
       close()
     }
@@ -2311,29 +2349,44 @@ enum LiveDriver {
     }
     if number("Send", "AXButton") == nil { fail("the fixture's Send button is not listed") }
 
-    t = clock.systemUptime
-    let typed = send(["op": "act", "obs": obs, "dryRun": false,
-                      "command": ["verb": "typeElement", "n": field, "text": "Jev"]])
-    step("typeElement", started: t, ["reply": typed ?? NSNull()])
-    if typed?["outcome"] as? String != "done" { fail("typeElement: \(typed?["outcome"] ?? typed?["error"] ?? "none")") }
-    t = clock.systemUptime
-    let pressed = send(["op": "act", "obs": obs, "dryRun": false, "command": ["verb": "pressElement", "n": button]])
-    step("pressElement", started: t, ["reply": pressed ?? NSNull()])
-    if pressed?["outcome"] as? String != "done" {
-      fail("pressElement: \(pressed?["outcome"] ?? pressed?["error"] ?? "none")")
-    }
-
-    t = clock.systemUptime
-    let after = send(["op": "observe", "elements": true])
-    guard (after?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture) else {
-      fail("the test window lost focus before verification")
+    func stopAndClose() -> Never {
+      let requested = clock.systemUptime
+      let cancelled = send(["op": "cancel", "generation": 1])
+      step("cancel", started: requested, ["reply": cancelled ?? NSNull()])
+      if cancelled?["stopped"] as? Bool != true || cancelled?["released"] as? Bool != true {
+        fail("cancel: \(cancelled?["error"] ?? "stop or release not confirmed")")
+      }
+      inbox.lock.lock()
+      summary["events"] = inbox.events.map { $0["event"] ?? "invalid" }
+      inbox.lock.unlock()
+      summary["totalMs"] = Int(((clock.systemUptime - started) * 1000).rounded())
       close()
     }
-    let result = (after?["elements"] as? [AgentJSONObject] ?? []).compactMap { $0["name"] as? String }
-      .first { $0.hasPrefix("Results for") || $0 == "No results" }
-    step("result", started: t, ["label": result ?? NSNull()])
-    if result != "Results for Jev" { fail("result label reads \(result ?? "nothing")") }
+    if mode == "act" {
+      t = clock.systemUptime
+      let typed = send(["op": "act", "obs": obs, "dryRun": false,
+                        "command": ["verb": "typeElement", "n": field, "text": "Jev"]])
+      step("typeElement", started: t, ["reply": typed ?? NSNull()])
+      if typed?["outcome"] as? String != "done" { fail("typeElement: \(typed?["outcome"] ?? typed?["error"] ?? "none")") }
+      t = clock.systemUptime
+      let pressed = send(["op": "act", "obs": obs, "dryRun": false, "command": ["verb": "pressElement", "n": button]])
+      step("pressElement", started: t, ["reply": pressed ?? NSNull()])
+      if pressed?["outcome"] as? String != "done" {
+        fail("pressElement: \(pressed?["outcome"] ?? pressed?["error"] ?? "none")")
+      }
 
+      t = clock.systemUptime
+      let after = send(["op": "observe", "elements": true])
+      guard (after?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture) else {
+        fail("the test window lost focus before verification")
+        close()
+      }
+      let result = (after?["elements"] as? [AgentJSONObject] ?? []).compactMap { $0["name"] as? String }
+        .first { $0.hasPrefix("Results for") || $0 == "No results" }
+      step("result", started: t, ["label": result ?? NSNull()])
+      if result != "Results for Jev" { fail("result label reads \(result ?? "nothing")") }
+      if !failures.isEmpty { stopAndClose() }
+    }
     if let target = elements.first(where: { $0["n"] as? Int == button }),
        let x = target["x"] as? Int, let y = target["y"] as? Int, let w = target["w"] as? Int, let h = target["h"] as? Int {
       t = clock.systemUptime
@@ -2341,29 +2394,94 @@ enum LiveDriver {
                         "geometry": ["x": max(0, x), "y": max(0, y), "w": max(1, w), "h": max(1, h)], "label": "Search"])
       step("ink", started: t, ["reply": inked ?? NSNull()])
       if inked?["drawn"] as? Bool != true { fail("ink: \(inked?["error"] ?? "not drawn")") }
+    } else { fail("missing Search highlight target") }
+
+    if mode == "guide" {
+      // Guide can point to Search but must refuse even a valid Act request.
+      t = clock.systemUptime
+      let refusal = send(["op": "act", "obs": obs, "dryRun": false,
+                          "command": ["verb": "arrange", "layout": "left", "apps": [] as [String]]])
+      step("guide refusal", started: t, ["reply": refusal ?? NSNull()])
+      if refusal?["error"] as? String != "guide_mode" { fail("Guide did not refuse window layout") }
+      stopAndClose()
     }
-    t = clock.systemUptime
-    // The only window this live check may resize is its own disposable fixture.
-    let fresh = send(["op": "observe", "elements": true])
-    guard (fresh?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture),
-          let windowObs = fresh?["obs"] as? String,
+
+    // Require both unique, freshly generated bundle names to still
+    // identify our own children. Never choose a user's app by name.
+    func fixtureName(_ pid: pid_t, _ path: String) -> String? {
+      let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+      let name = url.deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingPathExtension().lastPathComponent
+      let matches = NSWorkspace.shared.runningApplications.filter {
+        $0.activationPolicy == .regular && $0.localizedName?.lowercased() == name.lowercased()
+      }
+      guard matches.count == 1, let app = matches.first, app.processIdentifier == pid,
+            app.executableURL?.resolvingSymlinksInPath().path == url.path else { return nil }
+      return name
+    }
+    func frame(_ pid: pid_t) -> CGRect? {
+      let ax = AgentAX(budget: 0.35)
+      let owner = AXUIElementCreateApplication(pid)
+      guard let window = ax.element(owner, kAXMainWindowAttribute) ?? ax.element(owner, kAXFocusedWindowAttribute),
+            AgentAX.pid(window) == pid, let bounds = ax.frame(window),
+            LiveElements.windowID(pid: pid, frame: bounds) != nil else { return nil }
+      return bounds
+    }
+    // Fill between the two layouts so a split actually moves both windows.
+    for layout in [AgentLayout.left, .fill, .pair] {
+      let fresh = send(["op": "observe", "elements": true])
+      guard (fresh?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture),
+            let windowObs = fresh?["obs"] as? String,
+            let firstName = fixtureName(fixture, fixturePath), let secondName = fixtureName(second, companion),
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture else {
+        fail("lost fixture identity or focus before " + layout.rawValue)
+        break
+      }
+      let names = layout == .pair ? [firstName, secondName] : []
+      t = clock.systemUptime
+      let reply = send(["op": "act", "obs": windowObs, "dryRun": false,
+                        "command": ["verb": "arrange", "layout": layout.rawValue, "apps": names]])
+      step(layout.rawValue, started: t, ["reply": reply ?? NSNull()])
+      guard reply?["outcome"] as? String == "done" else {
+        fail("\(layout.rawValue): \(reply?["reason"] ?? reply?["error"] ?? reply?["outcome"] ?? "no reply")")
+        break
+      }
+      guard let left = frame(fixture) else {
+        fail("could not verify the first fixture frame after " + layout.rawValue)
+        break
+      }
+      var frames = [left]
+      if layout == .pair {
+        guard let right = frame(second) else {
+          fail("could not verify the second fixture frame after the split")
+          break
+        }
+        frames.append(right)
+        if abs(left.maxX - right.minX) > 1 || abs(left.width - right.width) > 1
+          || abs(left.minY - right.minY) > 1 || abs(left.height - right.height) > 1 {
+          fail("fixture windows do not form a 50/50 split")
+        }
+      }
+      summary[layout.rawValue + "Frames"] = frames.map { [$0.minX, $0.minY, $0.width, $0.height] }
+    }
+    guard failures.isEmpty else { stopAndClose() }
+    // Switch only to our already running second copy. Verify focus separately.
+    let final = send(["op": "observe", "elements": true])
+    guard (final?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture),
+          let current = final?["obs"] as? String, let name = fixtureName(second, companion),
           NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture else {
-      fail("lost the fixture before window layout")
-      close()
+      fail("lost the test windows before activation")
+      stopAndClose()
     }
     t = clock.systemUptime
-    let tiled = send(["op": "act", "obs": windowObs, "dryRun": false,
-                      "command": ["verb": "arrange", "layout": "left", "apps": [] as [String]]])
-    step("left half with frame readback", started: t, ["reply": tiled ?? NSNull()])
-    if tiled?["outcome"] as? String != "done" { fail("layout: \(tiled?["reason"] ?? tiled?["error"] ?? "no reply")") }
-    t = clock.systemUptime
-    let cancelled = send(["op": "cancel", "generation": 1])
-    step("cancel", started: t, ["reply": cancelled ?? NSNull()])
-    if cancelled?["stopped"] as? Bool != true { fail("cancel: \(cancelled?["error"] ?? "no reply")") }
-    inbox.lock.lock()
-    summary["events"] = inbox.events.map { $0["event"] ?? "invalid" }
-    inbox.lock.unlock()
-    summary["totalMs"] = Int(((clock.systemUptime - started) * 1000).rounded())
-    close()
+    let switched = send(["op": "act", "obs": current, "dryRun": false,
+                         "command": ["verb": "open", "name": name]])
+    while NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture && clock.systemUptime - t < 2 {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    let active = NSWorkspace.shared.frontmostApplication?.processIdentifier == second
+    step("activate", started: t, ["reply": switched ?? NSNull(), "frontmost": active])
+    if switched?["outcome"] as? String != "done" || !active { fail("did not activate the second fixture") }
+    stopAndClose()
   }
 }
