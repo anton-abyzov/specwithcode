@@ -7,7 +7,7 @@ name: Release Windows and Linux
 # the upload that latest-mac.yml and SHA256SUMS on both releases are unchanged.
 #
 # Where the feeds have to land: every desktop build bakes resources/app-update.yml with
-# provider github, owner anton-abyzov, repo specwithcode (FEED_REPOSITORY, passed to
+# provider github, owner anton-abyzov, repo persi (FEED_REPOSITORY, passed to
 # scripts/build-desktop-artifact.ts as STUDIO_DESKTOP_UPDATE_REPOSITORY).
 # electron-updater asks that repository for its Latest release and downloads latest.yml (Windows)
 # or latest-linux.yml / latest-linux-arm64.yml (Linux) from it; macOS reads latest-mac.yml from the same release
@@ -71,7 +71,7 @@ name: Release Windows and Linux
 # FEED_REPOSITORY, a run attaches the apps to the release on both.
 #
 # Build provenance: while the repository is public, a real run attests every file it uploads with
-# actions/attest-build-provenance (`gh attestation verify FILE --repo anton-abyzov/specwithcode`).
+# actions/attest-build-provenance (`gh attestation verify FILE --owner anton-abyzov`).
 #
 # Windows code signing (Azure Trusted Signing), optional: AZURE_TENANT_ID, AZURE_CLIENT_ID,
 # AZURE_CLIENT_SECRET, AZURE_TRUSTED_SIGNING_ENDPOINT, AZURE_TRUSTED_SIGNING_ACCOUNT_NAME,
@@ -126,10 +126,10 @@ permissions:
 # version for every trigger.
 
 env:
-  FEED_REPOSITORY: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && github.repository || 'anton-abyzov/specwithcode' }}
+  FEED_REPOSITORY: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && github.repository || 'anton-abyzov/persi' }}
   # The releases a run attaches to: this repository's and, when it is another one, the feed's.
   # Labels name them in that order (private, public) for the per-release files of the publish job.
-  RELEASE_REPOSITORIES: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && github.repository || format('{0} anton-abyzov/specwithcode', github.repository) }}
+  RELEASE_REPOSITORIES: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && github.repository || format('{0} anton-abyzov/persi', github.repository) }}
   RELEASE_LABELS: ${{ contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) && 'public' || 'private public' }}
   GIT_TERMINAL_PROMPT: "0"
   # Persi Connect, as in release-macos.yml and release.sh: the four public identifiers

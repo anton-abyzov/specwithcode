@@ -41,7 +41,7 @@ GOOGLE_KEYS = ('STUDIO_GOOGLE_OAUTH_CLIENT_ID', 'STUDIO_GOOGLE_OAUTH_CLIENT_SECR
 # A workflow run uses the name it runs under, before and after the rename to anton-abyzov/persi.
 PRODUCT_REPOS = ('anton-abyzov/persi', 'anton-abyzov/specwithcode')
 PRODUCT_REPO = (os.environ.get('GITHUB_REPOSITORY')
-                if os.environ.get('GITHUB_REPOSITORY') in PRODUCT_REPOS else PRODUCT_REPOS[1])
+                if os.environ.get('GITHUB_REPOSITORY') in PRODUCT_REPOS else PRODUCT_REPOS[0])
 PUBLIC_REPO = os.environ.get('RELEASE_PUBLIC_REPO') or PRODUCT_REPO
 PRIVATE_REPO = os.environ.get('RELEASE_PRIVATE_REPO') or PUBLIC_REPO
 # The shapes scripts/public-mirror/publish.mjs refuses (BUILT_IN_DENY), written generally so
@@ -287,7 +287,7 @@ VERIFY_NOTES = [
     '- Linux: each AppImage and .deb has a GPG signature (`.asc`) by `specwithcode-release-key.asc`.',
     '- Every file: SHA-256 in `SHA256SUMS` (macOS, CLI) and `SHA256SUMS-windows-linux` (signed, `.asc`), and a build provenance attestation (`gh attestation verify <file> --owner anton-abyzov`).',
     '',
-    'Steps: https://github.com/anton-abyzov/specwithcode/blob/main/docs/user/install.md#verify-a-download',
+    'Steps: https://github.com/anton-abyzov/persi/blob/main/docs/user/install.md#verify-a-download',
 ]
 
 

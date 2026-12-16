@@ -1,7 +1,7 @@
 # Installs the Persi CLI from a GitHub Release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
-#   irm https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex
 #
 # Environment:
 #   STUDIO_CHANNEL           release train to follow: stable, nightly, or preview
@@ -18,7 +18,7 @@
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$repo = "anton-abyzov/specwithcode"
+$repo = "anton-abyzov/persi"
 $baseUrl = if ($env:STUDIO_RELEASE_BASE_URL) { $env:STUDIO_RELEASE_BASE_URL.TrimEnd("/") } else { "https://github.com/$repo/releases/download" }
 # ~\.specwithcode, unless only a real (unmigrated) legacy ~\.specweave-studio exists.
 # A migrated legacy root is a link to the branded one.
@@ -39,7 +39,7 @@ function Report-Failure([string] $message) {
   $versionName = if ($script:version) { $script:version } else { "unknown" }
   $archName = if ($script:arch) { $script:arch } else { $env:PROCESSOR_ARCHITECTURE }
   $body = "install.ps1 failed: $message`n`nVersion: $versionName`nPlatform: windows-$archName`nChannel: $channelName`nPowerShell: $($PSVersionTable.PSVersion)"
-  $link = "https://github.com/anton-abyzov/specwithcode/issues/new?title=" +
+  $link = "https://github.com/anton-abyzov/persi/issues/new?title=" +
     [Uri]::EscapeDataString("install.ps1: $message") + "&body=" + [Uri]::EscapeDataString($body)
   [Console]::Error.WriteLine("Report this failure: $link")
 }

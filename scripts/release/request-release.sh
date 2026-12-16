@@ -34,12 +34,12 @@
 #       Prints the first release that holds COMMIT and exits 0, or exits 2 when none does yet.
 #       This is the check that a change shipped: a green run alone can be someone else's.
 #
-# RELEASE_REPO (default anton-abyzov/specwithcode) and --ref (default main) pick the repository
+# RELEASE_REPO (default anton-abyzov/persi) and --ref (default main) pick the repository
 # and the branch. Continuing a failed release by name stays a plain dispatch:
 #   gh workflow run release-macos.yml -R <repo> -f version=X.Y.Z -f resume=true
 set -euo pipefail
 
-REPO="${RELEASE_REPO:-anton-abyzov/specwithcode}"
+REPO="${RELEASE_REPO:-anton-abyzov/persi}"
 REF=main BY="" COMMIT="" MODE=request WAIT=0 NOW="" REASON=""
 # The hours (UTC) at which .github/workflows/release-daily.yml releases main, at minute 7.
 # test-release-plan.py fails when the two differ.

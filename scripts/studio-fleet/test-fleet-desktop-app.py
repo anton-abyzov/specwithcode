@@ -46,7 +46,7 @@ Clock, Fleet, OLD, NEW = rollout_tests.Clock, rollout_tests.Fleet, rollout_tests
 SCRIPT = HERE / 'desktop_app_update_remote.sh'
 REQUIREMENT = re.search(r"^RELEASE_REQUIREMENT='(.*)'$", SCRIPT.read_text(), re.M).group(1)
 NEWER = '1.0.42'
-REPO = 'anton-abyzov/specwithcode'
+REPO = 'anton-abyzov/persi'
 
 # A call of a stub $FAKE/hold names waits until the test removes the file, and notes its pid and the hold's generation
 # ($FAKE/hold.generation) in $FAKE/held first: the test then holds the run in that command

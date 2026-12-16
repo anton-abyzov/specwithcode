@@ -54,7 +54,7 @@ export const FEEDS: Record<
 };
 
 /** The app's own release feed; reachability only. */
-export const RELEASE_FEED_URL = "https://github.com/anton-abyzov/specwithcode/releases.atom";
+export const RELEASE_FEED_URL = "https://github.com/anton-abyzov/persi/releases.atom";
 
 export type ProviderKind = "claude" | "codex" | "copilot" | "gemini" | "grok";
 
@@ -483,7 +483,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
       input.releaseFeedReachable === null
         ? "Not checked yet."
         : input.releaseFeedReachable
-          ? "github.com/anton-abyzov/specwithcode"
+          ? "github.com/anton-abyzov/persi"
           : "Could not reach the release feed.",
     ),
     githubApi
@@ -497,7 +497,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
     level: levelOf(updateComponents),
     detail: detailOf(updateComponents, "Release feed reachable."),
     source: "github.com",
-    sourceUrl: "https://github.com/anton-abyzov/specwithcode/releases",
+    sourceUrl: "https://github.com/anton-abyzov/persi/releases",
     dependents: ["App updates", "Service updates on paired machines"],
     components: updateComponents,
     tracksIncidents: true,

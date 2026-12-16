@@ -87,9 +87,9 @@ describe("SidebarUpdateReleaseNotes", () => {
     );
 
     expect(anchors.map(({ props }) => props.href)).toEqual([
-      "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.36-nightly.3",
-      "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.36-nightly.2",
-      "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.36-nightly.1",
+      "https://github.com/anton-abyzov/persi/releases/tag/v0.0.36-nightly.3",
+      "https://github.com/anton-abyzov/persi/releases/tag/v0.0.36-nightly.2",
+      "https://github.com/anton-abyzov/persi/releases/tag/v0.0.36-nightly.1",
     ]);
   });
 
@@ -102,9 +102,7 @@ describe("SidebarUpdateReleaseNotes", () => {
       }),
     );
 
-    expect(anchors.at(-1)?.props.href).toBe(
-      "https://github.com/anton-abyzov/specwithcode/releases",
-    );
+    expect(anchors.at(-1)?.props.href).toBe("https://github.com/anton-abyzov/persi/releases");
     expect(textContent(anchors.at(-1)?.props.children)).toBe("1 older release on GitHub");
   });
 
@@ -126,7 +124,7 @@ describe("SidebarUpdateReleaseNotes", () => {
     expect(preventDefault).toHaveBeenCalledOnce();
     await vi.waitFor(() => {
       expect(openExternal).toHaveBeenCalledWith(
-        "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.36-nightly.3",
+        "https://github.com/anton-abyzov/persi/releases/tag/v0.0.36-nightly.3",
       );
       expect(testState.addToast).toHaveBeenCalledWith({
         type: "error",

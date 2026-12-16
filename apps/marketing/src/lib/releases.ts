@@ -1,4 +1,4 @@
-const REPO = "anton-abyzov/specwithcode";
+const REPO = "anton-abyzov/persi";
 
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
 

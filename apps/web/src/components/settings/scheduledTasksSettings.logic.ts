@@ -153,7 +153,7 @@ You are a second reviewer from a different model family than the one that most l
 Look for real defects: wrong behaviour, missed edge cases, security problems, data loss, broken error handling and missing tests for risky paths. Skip style and naming unless they hide a bug. Cite each finding as path:line with one sentence on the failure and one on the fix.
 
 Then post exactly one comment with \`gh pr comment {{body.pull_request.number}} --repo {{body.repository.full_name}} --body-file <file>\`: a one-line verdict, the findings most severe first (or "No blocking findings." when there are none), and this last line, which I may delete:
-_Cross-model review via [Persi](https://github.com/anton-abyzov/specwithcode)_`;
+_Cross-model review via [Persi](https://github.com/anton-abyzov/persi)_`;
 
 /**
  * A webhook routine that reviews the person's own pull requests: GitHub's
@@ -383,7 +383,7 @@ export function githubGuardProblem(draft: DraftState): string | null {
         ),
     )
   ) {
-    return "Write allowed repositories as owner/name, such as anton-abyzov/specwithcode.";
+    return "Write allowed repositories as owner/name, such as anton-abyzov/persi.";
   }
   if (splitGuardEntries(draft.githubAuthors ?? "").length === 0) {
     return "Add at least one allowed GitHub login.";

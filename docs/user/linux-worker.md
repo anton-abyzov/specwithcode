@@ -130,10 +130,10 @@ verify them. Use 1.0.45 or later: in 1.0.43 and 1.0.44,
 `service install` cannot fetch its own Linux archive.
 
 ```bash
-VERSION=$(curl -fsSL https://api.github.com/repos/anton-abyzov/specwithcode/releases/latest \
+VERSION=$(curl -fsSL https://api.github.com/repos/anton-abyzov/persi/releases/latest \
   | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
 ARCH=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
-BASE=https://github.com/anton-abyzov/specwithcode/releases/download/v$VERSION
+BASE=https://github.com/anton-abyzov/persi/releases/download/v$VERSION
 curl -fsSLO "$BASE/SHA256SUMS"
 ARCHIVE=$(grep -o "studio-$VERSION-linux-$ARCH-[0-9a-f]*\.tar\.gz" SHA256SUMS | head -n1)
 curl -fsSLO "$BASE/$ARCHIVE"

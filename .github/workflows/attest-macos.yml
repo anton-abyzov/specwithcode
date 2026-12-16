@@ -4,7 +4,7 @@ name: Attest macOS release
 # installer archives, SHA256SUMS): release.yml and release-macos.yml call it once the release is
 # published, and it runs by hand for an earlier version. Each file is checked against the
 # release's SHA256SUMS before it is attested. Attestations need a public repository; a private one
-# skips with a notice. Verify: `gh attestation verify FILE --repo anton-abyzov/specwithcode`.
+# skips with a notice. Verify: `gh attestation verify FILE --owner anton-abyzov`.
 # release-windows-linux.yml attests the Windows and Linux files it uploads.
 
 on:

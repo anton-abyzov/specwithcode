@@ -19,7 +19,7 @@ The desktop app starts the local service for you.
 
 ### macOS
 
-Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg),
+Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.dmg),
 the latest release, and drag Persi to Applications. It runs on Apple
 silicon Macs with macOS 13 or later. Releases are signed with an Apple Developer ID and notarized,
 so the app opens without a security override. The desktop app starts the local service for you.
@@ -50,16 +50,16 @@ unless you pass `--greedy`. Remove it with `brew uninstall --cask specwithcode`.
 
 ### Windows
 
-Download [SpecWithCode-x64.exe](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-x64.exe)
-(or [SpecWithCode-arm64.exe](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.exe)
+Download [SpecWithCode-x64.exe](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-x64.exe)
+(or [SpecWithCode-arm64.exe](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.exe)
 for Windows on Arm), the latest release, and run it. Older releases have only the versioned
-`SpecWithCode-<version>-x64.exe` on the [releases page](https://github.com/anton-abyzov/specwithcode/releases). It
+`SpecWithCode-<version>-x64.exe` on the [releases page](https://github.com/anton-abyzov/persi/releases). It
 installs for your user only, so it needs no administrator, into
 `%LOCALAPPDATA%\Programs\studio`, and adds Start menu and desktop shortcuts. It runs on
 64-bit Windows 10 and 11. For a silent install, run it with `/S`.
 Until the 1.1 release train, a new release gets its Windows and Linux files about twenty minutes after
 the Mac ones; if a link answers 404 in that window, take the file from the previous release on the
-[releases page](https://github.com/anton-abyzov/specwithcode/releases).
+[releases page](https://github.com/anton-abyzov/persi/releases).
 
 Releases are signed by **EasyChamp, Inc.** with Azure Trusted Signing: the installer's
 **Properties** > **Digital Signatures** tab names the publisher, and later updates must carry the
@@ -68,16 +68,16 @@ same one. To check a download, see [Verify a download](#verify-a-download).
 ### Linux
 
 Download one of these from the latest release (x64 or arm64, glibc 2.35 or newer). Each link
-always fetches the newest one; the [releases page](https://github.com/anton-abyzov/specwithcode/releases)
+always fetches the newest one; the [releases page](https://github.com/anton-abyzov/persi/releases)
 also has them under their versioned names (`Persi-<version>-amd64.deb`; `SpecWithCode-<version>-amd64.deb` before the rename).
 
-- [Persi-amd64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-amd64.deb)
-  (or [SpecWithCode-arm64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.deb))
+- [Persi-amd64.deb](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-amd64.deb)
+  (or [SpecWithCode-arm64.deb](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.deb))
   for Debian and Ubuntu: `sudo apt install ./SpecWithCode-amd64.deb`. The app goes to
   `/opt/SpecWithCode` with a menu entry; the package is named `studio`, so remove it with
   `sudo apt remove studio`.
-- [Persi-x86_64.AppImage](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-x86_64.AppImage)
-  (or [SpecWithCode-arm64.AppImage](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.AppImage))
+- [Persi-x86_64.AppImage](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-x86_64.AppImage)
+  (or [SpecWithCode-arm64.AppImage](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.AppImage))
   for other distributions: `chmod +x` it and run it. AppImages need FUSE 2 (`libfuse2`, or
   `libfuse2t64` on Ubuntu 24.04).
 
@@ -124,7 +124,7 @@ sha256sum --check --ignore-missing SHA256SUMS-windows-linux
 Any platform, with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify Persi-<version>-amd64.deb --repo anton-abyzov/specwithcode
+gh attestation verify Persi-<version>-amd64.deb --owner anton-abyzov
 ```
 
 ### What differs on Windows and Linux
@@ -143,7 +143,7 @@ terminal and source control work as on macOS. These do not:
   on Linux ([Running in the background](./background-service.md)). The tray keeps it running when
   you close the window.
 - Windows installs the command line with its own PowerShell one-liner:
-  `irm https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.ps1 | iex`.
+  `irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex`.
   It installs the CLI only, not the service; see [Command line](#command-line).
 
 To use this computer as a worker for a main machine you already have, see
@@ -156,7 +156,7 @@ On an Apple silicon Mac, or on Linux (x64 or arm64, with glibc and systemd), ins
 and start it as a [background service](./background-service.md) with one line:
 
 ```bash
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash
 ```
 
 It downloads the server archive and `SHA256SUMS` from the latest release, checks the archive,
@@ -176,7 +176,7 @@ new GitHub issue with the error filled in; nothing is sent unless you submit it.
 On Windows, install the command line in PowerShell:
 
 ```powershell
-irm https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.ps1 | iex
+irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex
 ```
 
 It reads the newest stable release, checks the archive against `SHA256SUMS-windows-linux` and puts
@@ -190,7 +190,7 @@ later). To only reach this machine from your other devices, run `specwithcode co
 see [Remote access](./remote-access.md#specwithcode-connect).
 
 ```bash
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
+curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
 ```
 
 1. It sets up [Tailscale](https://tailscale.com/download) first, the route this installer uses.
@@ -258,8 +258,8 @@ release and pnpm 11.10.0. `package.json` pins both, and Corepack runs that pnpm.
 [AGENTS.md](../../AGENTS.md#commands) lists the build commands:
 
 ```bash
-git clone https://github.com/anton-abyzov/specwithcode
-cd specwithcode
+git clone https://github.com/anton-abyzov/persi
+cd persi
 corepack pnpm install --frozen-lockfile
 (cd apps/web && node ../../node_modules/vite-plus/bin/vp build)
 node apps/server/scripts/cli.ts build

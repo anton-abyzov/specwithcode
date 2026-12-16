@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Larger ideas are easier to shape in [Discussions](https://github.com/anton-abyzov/specwithcode/discussions/categories/ideas). Use this form for a concrete, focused improvement.
+        Larger ideas are easier to shape in [Discussions](https://github.com/anton-abyzov/persi/discussions/categories/ideas). Use this form for a concrete, focused improvement.
   - type: textarea
     id: problem
     attributes:

@@ -119,7 +119,7 @@ SpecWithCode is open source under the MIT License. Third-party code keeps its ow
 
 /** owner/name, as GITHUB_REPOSITORY gives it. npm refuses a trusted publish whose package.json
  * names another repository than the one the run is in, so the workflow passes its own. */
-const DEFAULT_REPOSITORY = "anton-abyzov/specwithcode";
+const DEFAULT_REPOSITORY = "anton-abyzov/persi";
 
 export function build({ archive, sha256, outputDir, repository = DEFAULT_REPOSITORY }) {
   if (!/^[\w.-]+\/[\w.-]+$/u.test(repository))

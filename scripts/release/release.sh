@@ -81,11 +81,11 @@ TOOLS="$HERE/release_tools.py"
 FLEET_SSH=""  # --ssh-fallback with RELEASE_FLEET_SSH=1; expanded unquoted, so empty adds nothing.
 [ "${RELEASE_FLEET_SSH:-}" != 1 ] || FLEET_SSH="--ssh-fallback"
 
-# The repository is being renamed to anton-abyzov/persi. A workflow run knows the name it runs
-# under (GITHUB_REPOSITORY); anywhere else GitHub redirects the old name.
+# The repository was renamed from anton-abyzov/specwithcode to anton-abyzov/persi. A workflow run knows the name it runs
+# under (GITHUB_REPOSITORY); anywhere else it is the current one.
 case "${GITHUB_REPOSITORY:-}" in
   anton-abyzov/persi | anton-abyzov/specwithcode) PRODUCT_REPO="$GITHUB_REPOSITORY" ;;
-  *) PRODUCT_REPO=anton-abyzov/specwithcode ;;
+  *) PRODUCT_REPO=anton-abyzov/persi ;;
 esac
 PRIVATE_REPO="${RELEASE_PRIVATE_REPO:-$PRODUCT_REPO}"
 PUBLIC_REPO="${RELEASE_PUBLIC_REPO:-$PRODUCT_REPO}"

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Open-ended questions also fit [Discussions Q&A](https://github.com/anton-abyzov/specwithcode/discussions/categories/q-a).
+        Open-ended questions also fit [Discussions Q&A](https://github.com/anton-abyzov/persi/discussions/categories/q-a).
   - type: textarea
     id: question
     attributes:

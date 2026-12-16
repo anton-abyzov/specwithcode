@@ -4,7 +4,7 @@ import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSetti
 import { ensureLocalApi } from "../../localApi";
 import { Button } from "../ui/button";
 
-export const SPECWITHCODE_REPO_URL = "https://github.com/anton-abyzov/specwithcode";
+export const SPECWITHCODE_REPO_URL = "https://github.com/anton-abyzov/persi";
 
 export function openRepository() {
   void ensureLocalApi().shell.openExternal(SPECWITHCODE_REPO_URL);

@@ -31,7 +31,7 @@ export type Platform = "win" | "linux";
 export type Arch = "x64" | "arm64";
 
 /** The public repository whose Latest release every desktop install polls (app-update.yml). */
-export const FEED_REPOSITORY = "anton-abyzov/specwithcode";
+export const FEED_REPOSITORY = "anton-abyzov/persi";
 /**
  * Checksums of everything this workflow adds. release.sh owns SHA256SUMS: the fleet's update
  * plan and the next release's prev stage read it, so this workflow never rewrites it.

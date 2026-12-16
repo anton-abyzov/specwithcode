@@ -16,7 +16,7 @@ bash scripts/release/release.sh 1.0.37 --status                # stage markers a
 Standard releases do **not** build on M4. Dispatch the **Release macOS** workflow; it runs on
 the self-hosted M1 release Mac (runner label `swc-release`) from any machine. Running `release.sh`
 locally on M4 is break-glass only, for a named reason recorded with the release, never the routine
-path. The local form needs a checkout of `anton-abyzov/specwithcode` with Node 22.20.0 installed
+path. The local form needs a checkout of `anton-abyzov/persi` with Node 22.20.0 installed
 through nvm. A run stops at the first failing stage and prints the command to continue. `--resume`
 skips every stage already done; `--self-test` checks the script itself with stubbed commands.
 
@@ -190,7 +190,7 @@ can name the same version. Until it has shipped a release and takes its version 
 Release macOS is the way to release and the staged workflow is for trying it out. Check it first with `dry_run`:
 
 ```bash
-gh workflow run release.yml -R anton-abyzov/specwithcode --ref main -f version=<v> -f dry_run=true
+gh workflow run release.yml -R anton-abyzov/persi --ref main -f version=<v> -f dry_run=true
 ```
 
 A dry run passes `--dry-run` to every stage instead of `--resume`, gives no stage a release
@@ -308,7 +308,7 @@ own. To free it without a shell on the release Mac, dispatch **Release unstick**
 (`.github/workflows/release-unstick.yml`) with that version and that pid:
 
 ```sh
-gh workflow run release-unstick.yml -R anton-abyzov/specwithcode -f version=X.Y.Z -f pid=N
+gh workflow run release-unstick.yml -R anton-abyzov/persi -f version=X.Y.Z -f pid=N
 ```
 
 It waits its turn in the release queue, then runs `scripts/release/release_unstick.py` on the
@@ -507,8 +507,8 @@ release that widens the gate can install itself.
 
 ## Publishing
 
-Every release goes to both repositories: the private `anton-abyzov/specwithcode` (where the
-next release's prev stage finds this one) and the public `anton-abyzov/specwithcode` (the desktop
+Every release goes to both repositories: the private `anton-abyzov/persi` (where the
+next release's prev stage finds this one) and the public `anton-abyzov/persi` (the desktop
 feed for 0.2.11 and later, and the service update agent's default,
 `update_agent.DEFAULT_REPOSITORY`), with the GitHub flags from the version. The public snapshot
 leaves out `.github/workflows`, so no workflow runs there:
@@ -548,7 +548,7 @@ npm is skipped without failing. A version older than npm's `latest` is refused, 
 would move `latest` back. Pre-releases are not published.
 
 It signs in with npm trusted publishing (OIDC), with no token or secret: on npmjs.com, the
-`specwithcode` package's trusted publisher is `anton-abyzov/specwithcode` with the workflow file
+`specwithcode` package's trusted publisher is `anton-abyzov/persi` with the workflow file
 `release-npm.yml`, so that file name must not change. Trusted publishing needs npm 11.5.1 or newer
 (the workflow's Node 24 ships it) and adds provenance by itself.
 
@@ -582,7 +582,7 @@ the commit tagged `v<version>` on GitHub-hosted runners of each architecture: `w
 blockmaps and one `latest.yml` for both), `ubuntu-22.04` and `ubuntu-22.04-arm` for the AppImage
 and `.deb` with `latest-linux.yml` and `latest-linux-arm64.yml`, and the CLI archives
 `studio-<version>-win32-{x64,arm64}.zip` that `scripts/install.ps1` installs. It checks that each
-package's `app-update.yml` polls `anton-abyzov/specwithcode` and that every file the feeds name
+package's `app-update.yml` polls `anton-abyzov/persi` and that every file the feeds name
 matches its hash, then adds the files and `SHA256SUMS-windows-linux` to both releases once they are
 published. It never uploads or replaces a name `release.sh` uses and checks afterwards that
 `latest-mac.yml` and `SHA256SUMS` are unchanged.
@@ -720,8 +720,8 @@ Setup, once (about $10 a month for the Basic plan):
 5. On the Trusted Signing account (or only the certificate profile), **Access control (IAM)** >
    **Add role assignment**: **Trusted Signing Certificate Profile Signer** (or **Artifact Signing
    Certificate Profile Signer**) to that app registration.
-6. Add the seven repository secrets to `anton-abyzov/specwithcode` (the repository's Settings > Secrets and
-   variables > Actions), for example `gh secret set AZURE_TENANT_ID -R anton-abyzov/specwithcode`.
+6. Add the seven repository secrets to `anton-abyzov/persi` (the repository's Settings > Secrets and
+   variables > Actions), for example `gh secret set AZURE_TENANT_ID -R anton-abyzov/persi`.
 7. Dispatch a dry run (`gh workflow run release-windows-linux.yml -f version=<latest version>`)
    and check that the plan says "signed with Azure Trusted Signing" and that **Check the Windows
    signatures** passes on both Windows legs. The next release ships signed.
@@ -747,7 +747,7 @@ While the repository is public, `actions/attest-build-provenance` attests every 
 file a real run uploads, and `attest-macos.yml` (called by `release.yml` and `release-macos.yml`,
 or run by hand with a version) attests the files `release.sh` publishes. A private repository
 skips both with a notice. Check one with
-`gh attestation verify <file> --repo anton-abyzov/specwithcode`. The publish job also adds the
+`gh attestation verify <file> --owner anton-abyzov`. The publish job also adds the
 SHA-256 of each download to the notes under "Verify your download".
 
 Release DMGs are built with `--signed`: Developer ID Application, team `NMCB2JZ7QG`, hardened
@@ -870,7 +870,7 @@ a release, `--only workers --ssh-fallback` retries them the same way. `--no-desk
 To update one worker's app by hand, take the zip's line from the release's `SHA256SUMS`:
 
 ```sh
-sha=$(curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/download/v1.0.41/SHA256SUMS |
+sha=$(curl -fsSL https://github.com/anton-abyzov/persi/releases/download/v1.0.41/SHA256SUMS |
   awk '$2 == "SpecWithCode-1.0.41-arm64.zip" { print $1 }')
 ssh <worker> "DRY_RUN=1 V=1.0.41 SHA=$sha /bin/bash -s" < scripts/studio-fleet/desktop_app_update_remote.sh
 ssh <worker> "V=1.0.41 SHA=$sha /bin/bash -s" < scripts/studio-fleet/desktop_app_update_remote.sh

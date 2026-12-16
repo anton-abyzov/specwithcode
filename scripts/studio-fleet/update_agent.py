@@ -52,7 +52,7 @@ PLAN_ASSET = 'studio-update.json'
 SUMS_ASSET = 'SHA256SUMS'
 MANIFEST_ASSET = 'deployment-helpers-manifest.json'
 RESERVED_ASSETS = (PLAN_ASSET, SUMS_ASSET, MANIFEST_ASSET)
-DEFAULT_REPOSITORY = 'anton-abyzov/specwithcode'
+DEFAULT_REPOSITORY = 'anton-abyzov/persi'
 DEFAULT_API = 'https://api.github.com'
 CHECK_INTERVAL = update_request.CHECK_INTERVAL  # 60 minutes; status() calls a check older than 2x stale.
 # Two process inventories bracket the snapshot and it hashes every guarded table; on a

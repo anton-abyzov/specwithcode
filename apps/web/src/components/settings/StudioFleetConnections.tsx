@@ -1375,7 +1375,7 @@ export function StudioFleetRoster({
                   a: (
                     <a
                       className="underline underline-offset-2"
-                      href="https://github.com/anton-abyzov/specwithcode/blob/main/docs/user/linux-worker.md"
+                      href="https://github.com/anton-abyzov/persi/blob/main/docs/user/linux-worker.md"
                       target="_blank"
                       rel="noreferrer noopener"
                     >

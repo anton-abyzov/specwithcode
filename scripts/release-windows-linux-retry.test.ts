@@ -336,7 +336,7 @@ exit "$FAKE_STATE_FEED"
       expect(partial).toMatchObject({ status: 4, dispatched: 0 });
       // The helper printed the replace repair; a plain dispatch would be refused.
       expect(partial.output).not.toContain("was not started again");
-      const both = { RELEASE_REPOSITORIES: "owner/repo anton-abyzov/specwithcode" };
+      const both = { RELEASE_REPOSITORIES: "owner/repo anton-abyzov/persi" };
       expect(outcome({ ...both })).toEqual({ status: 0, dispatched: 1 });
       expect(outcome({ ...both, FAKE_STATE: "0", FAKE_STATE_FEED: "0" })).toEqual({
         status: 0,

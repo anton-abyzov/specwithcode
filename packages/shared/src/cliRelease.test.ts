@@ -36,7 +36,7 @@ describe("cliRelease", () => {
 
   it("resolves download URLs under the tagged release, honoring a mirror", () => {
     expect(cliReleaseDownloadBaseUrl("1.2.3")).toBe(
-      "https://github.com/anton-abyzov/specwithcode/releases/download/v1.2.3",
+      "https://github.com/anton-abyzov/persi/releases/download/v1.2.3",
     );
     expect(cliReleaseDownloadBaseUrl("1.2.3", "https://mirror.example/studio/")).toBe(
       "https://mirror.example/studio/v1.2.3",

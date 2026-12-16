@@ -68,8 +68,8 @@ describe("public download counts", () => {
       ],
     });
     expect(seen.filter((url) => url.includes("api.github.com"))).toEqual([
-      "https://api.github.com/repos/anton-abyzov/specwithcode/releases?per_page=100&page=1",
-      "https://api.github.com/repos/anton-abyzov/specwithcode/releases?per_page=100&page=2",
+      "https://api.github.com/repos/anton-abyzov/persi/releases?per_page=100&page=1",
+      "https://api.github.com/repos/anton-abyzov/persi/releases?per_page=100&page=2",
     ]);
   });
 

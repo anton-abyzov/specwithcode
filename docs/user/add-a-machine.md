@@ -257,7 +257,7 @@ one go. It always uses Tailscale; to join over Persi alone, use
 the app or [npm](#with-npm) instead:
 
 ```bash
-curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
+curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
 ```
 
 Releases from 1.0.44 carry `install.sh`. On 1.0.43, use the

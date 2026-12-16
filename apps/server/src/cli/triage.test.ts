@@ -119,7 +119,7 @@ it.effect("checks the release tag against the public repo and tolerates no netwo
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    // A local repo stands in for anton-abyzov/specwithcode, so the test runs offline.
+    // A local repo stands in for anton-abyzov/persi, so the test runs offline.
     const repo = yield* fs.makeTempDirectoryScoped({ prefix: "studio-triage-repo-" });
     const git = (...args: Array<string>) =>
       NodeChildProcess.execFileSync("git", args, {

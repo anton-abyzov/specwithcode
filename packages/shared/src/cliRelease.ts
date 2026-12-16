@@ -5,7 +5,7 @@
  * platform key, so a rename here is a release-breaking change.
  */
 
-const CLI_RELEASE_REPOSITORY = "anton-abyzov/specwithcode";
+const CLI_RELEASE_REPOSITORY = "anton-abyzov/persi";
 /**
  * scripts/release/release.sh publishes SHA256SUMS: the macOS app, the macOS
  * Node bundle and the Linux Node bundles. .github/workflows/release-windows-linux.yml

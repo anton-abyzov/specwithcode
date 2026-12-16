@@ -415,8 +415,7 @@ export async function serviceIdle(ctx: Ctx): Promise<boolean | null> {
 export async function installServer(ctx: Ctx) {
   const { host, paths } = ctx;
   const base = (
-    host.env.STUDIO_RELEASE_BASE_URL ??
-    "https://github.com/anton-abyzov/specwithcode/releases/download"
+    host.env.STUDIO_RELEASE_BASE_URL ?? "https://github.com/anton-abyzov/persi/releases/download"
   ).replace(/\/+$/u, "");
   if (!base.startsWith("https://") && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/u.test(base))
     throw new Error("STUDIO_RELEASE_BASE_URL must be an https:// address.");

@@ -10,7 +10,7 @@
 # The SHAs are the .deb lines of the release's SHA256SUMS-windows-linux, and DEB_AMD64 and DEB_ARM64
 # the names on those lines: Persi-$V-<arch>.deb from the rename on, SpecWithCode-$V-<arch>.deb before
 # it (the default). The .deb and its .asc come from the public mirror's release (REPO, default
-# anton-abyzov/specwithcode). The app itself stays in /opt/SpecWithCode under either name.
+# anton-abyzov/persi). The app itself stays in /opt/SpecWithCode under either name.
 #   1. No `studio` package installed: nothing to do (a headless worker), how=no-desktop-app.
 #   2. Installed version $V or newer: how=already-current.
 #   3. The helper, its polkit action and pkcheck's answer for a process in the user's own manager
@@ -210,7 +210,7 @@ main() {
   trap 'die 130 "stopped by SIGINT"' INT
   trap 'die 143 "stopped by SIGTERM"' TERM
   QUIT=0 WAS_RUNNING=0 RELAUNCHED=no REASON=''
-  V=${V:-} SHA_AMD64=${SHA_AMD64:-} SHA_ARM64=${SHA_ARM64:-} REPO=${REPO:-anton-abyzov/specwithcode} DRY_RUN=${DRY_RUN:-0}
+  V=${V:-} SHA_AMD64=${SHA_AMD64:-} SHA_ARM64=${SHA_ARM64:-} REPO=${REPO:-anton-abyzov/persi} DRY_RUN=${DRY_RUN:-0}
   DEB_AMD64=${DEB_AMD64:-} DEB_ARM64=${DEB_ARM64:-}
   trap finish EXIT
   init

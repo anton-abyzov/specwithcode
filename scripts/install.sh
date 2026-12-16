@@ -2,11 +2,11 @@
 # Installs Persi from its own GitHub release and runs it as a background service, on
 # macOS with Apple silicon and on Linux (x64 or arm64, glibc, systemd user services).
 #
-#   curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash
 #
 # Pass --join to also set up Tailscale (installing it and opening its sign-in page when needed) and print the line that adds this machine to your main one:
 #
-#   curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
+#   curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
 #
 # The release's server archive is JavaScript plus native modules for Node.js 22. It is checked
 # against the release's SHA256SUMS and unpacked into $STUDIO_HOME/runtime/versions/<version>,
@@ -16,7 +16,7 @@
 # existing services are left alone. Run it again to move to the newest release.
 set -eu
 
-repo="anton-abyzov/specwithcode"
+repo="anton-abyzov/persi"
 tailscale_app=/Applications/Tailscale.app
 tailscale_pkg_url="https://pkgs.tailscale.com/stable/Tailscale-latest-macos.pkg"
 tailscale_wait="${STUDIO_TAILSCALE_WAIT:-60}"
@@ -85,7 +85,7 @@ urlencode() {
 report_line() {
   report_body="$(printf 'install.sh failed: %s\n\nVersion: %s\nPlatform: %s-%s\nChannel: %s\n' \
     "$1" "${version:-unknown}" "${platform:-$(uname -s 2>/dev/null)}" "${arch:-$(uname -m 2>/dev/null)}" "${STUDIO_CHANNEL:-stable}")"
-  printf 'Report this failure: https://github.com/anton-abyzov/specwithcode/issues/new?title=%s&body=%s\n' \
+  printf 'Report this failure: https://github.com/anton-abyzov/persi/issues/new?title=%s&body=%s\n' \
     "$(urlencode "install.sh: $1")" "$(urlencode "$report_body")" >&2
 }
 

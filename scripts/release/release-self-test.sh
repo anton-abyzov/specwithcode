@@ -245,9 +245,9 @@ dry_ok() {
     has 'server-retry: (in ' && has 'runs once more, alone' && has 'typecheck-gate.sh --jobs 3' &&
     has '--arg=--allow-project-migrations --arg=--allow-existing-browser-heartbeat' &&
     has 'electron-check: (in ' && has 'sums-check: python3 -B' &&
-    has 'fetch-sums-public: gh release download v9.9.9 -R anton-abyzov/specwithcode ' &&
+    has 'fetch-sums-public: gh release download v9.9.9 -R anton-abyzov/persi ' &&
     has "verify-sums --dir $DRY_HOME/.specwithcode/release-staging/9.9.9/prev --digests" &&
-    has 'fleet-feed: stop unless v9.9.9 is published on anton-abyzov/specwithcode' &&
+    has 'fleet-feed: stop unless v9.9.9 is published on anton-abyzov/persi' &&
     lacks 'public-identity' && lacks 'publish.mjs' && lacks 'draft-private' && has 'same-sums-public: stop unless' &&
     has 'fleet-linux: (in ' && has 'linux_rollout.py --version 9.9.9' &&
     has 'verify-app: (in ' && has 'verify-built-app.mjs --mode all --archive ' &&
@@ -607,7 +607,7 @@ stub_set RELEASE_STUB_STATUS= RELEASE_STUB_OUTPUT=published-fleet-feed=true
 BEFORE="$(lines)"
 old_order_guard_ok() {
   run 1 1.4.0 --resume || return 1
-  has '= fleet-m4: done' && has 'is not published on anton-abyzov/specwithcode, the feed the fleet' || return 1
+  has '= fleet-m4: done' && has 'is not published on anton-abyzov/persi, the feed the fleet' || return 1
   [ "$(stages_after "$BEFORE")" = "publish-public desktop " ] && [ -f "$STAGE/markers/publish-public" ] &&
     ! awk -F '\t' -v from="$BEFORE" 'NR > from && $2 == "fleet-workers"' "$STUB_LOG" | grep -q . &&
     [ ! -f "$STAGE/markers/fleet-workers" ]
@@ -650,7 +650,7 @@ stub_set RELEASE_STUB_FAIL=
 stub_set RELEASE_STUB_OUTPUT=published-fleet-feed=true
 m4_feed_refused() {
   run 1 1.4.1 --resume || return 1
-  has 'is not published on anton-abyzov/specwithcode, the feed the fleet' && [ -f "$STAGE/markers/publish-public" ] &&
+  has 'is not published on anton-abyzov/persi, the feed the fleet' && [ -f "$STAGE/markers/publish-public" ] &&
     [ -z "$(labels_of fleet-m4)" ] && [ ! -f "$STAGE/markers/fleet-m4" ]
 }
 check 'fleet-m4 asks M4 for nothing while the public feed lacks the release' m4_feed_refused
@@ -1419,7 +1419,7 @@ S="$WORK/s"
 make_machine "$S"
 rm -f "$S/fleet/hosts.json" "$S/fleet/id_ed25519" "$S/fleet/known_hosts" "$S/public-rules/rules.json"
 use_machine "$S" 1.6.2
-stub_set RELEASE_PRIVATE_REPO=anton-abyzov/specwithcode
+stub_set RELEASE_PRIVATE_REPO=anton-abyzov/persi
 single_repo_ok() {
   run 0 1.6.2 --ci || return 1
   has 'Persi 1.6.2 is released.' || return 1
@@ -1430,7 +1430,7 @@ single_repo_ok() {
     upload-private publish-private; do
     ! awk -F '\t' -v l="$label" '$2 == l' "$STUB_LOG" | grep -q . || return 1
   done
-  stage_line drafts draft-public | grep -qF -- "-R anton-abyzov/specwithcode --draft --target $SHA_A " &&
+  stage_line drafts draft-public | grep -qF -- "-R anton-abyzov/persi --draft --target $SHA_A " &&
     stage_line drafts draft-public | grep -qF -- '--title Persi 1.6.2 --notes-file' &&
     stage_line merge pr-create | grep -qF -- '--title Release Persi 1.6.2 --body Version bump and release fixes for Persi 1.6.2,' &&
     stage_line drafts draft-public | grep -qF 'notes-public.md' &&
@@ -1438,9 +1438,9 @@ single_repo_ok() {
     stage_line drafts upload-public | grep -qF '/Persi-arm64.dmg' &&
     stage_line drafts upload-public | grep -qF 'Persi-1.6.2-arm64.dmg' &&
     stage_line publish-private notes-public | grep -qF 'notes-public.md' &&
-    stage_line publish-private publish-public | grep -qF 'v1.6.2 -R anton-abyzov/specwithcode --draft=false' &&
+    stage_line publish-private publish-public | grep -qF 'v1.6.2 -R anton-abyzov/persi --draft=false' &&
     case "$(labels_of publish-public)" in *fetch-sums* | *publish-* | *notes*) false ;; esac &&
-    stage_line publish-public dispatch-windows-linux | grep -qF -- '-R anton-abyzov/specwithcode -f version=1.6.2' &&
+    stage_line publish-public dispatch-windows-linux | grep -qF -- '-R anton-abyzov/persi -f version=1.6.2' &&
     stage_line publish-public dispatch-site-deploy | grep -qF -- 'deploy-docs.yml -R anton-abyzov/specweave --ref develop'
 }
 check 'one repository: no public clone or mirror, one draft with the public notes and every asset, one publish' single_repo_ok
@@ -1450,7 +1450,7 @@ single_sums_refused() {  # single_sums_refused DIR VERSION STUB_PAIR
   make_machine "$1"
   rm -f "$1/fleet/hosts.json" "$1/fleet/id_ed25519" "$1/fleet/known_hosts" "$1/public-rules/rules.json"
   use_machine "$1" "$2"
-  stub_set RELEASE_PRIVATE_REPO=anton-abyzov/specwithcode "$3"
+  stub_set RELEASE_PRIVATE_REPO=anton-abyzov/persi "$3"
   run 1 "$2" --ci || return 1
   case "$(labels_of publish-private)" in *publish-public*) return 1 ;; esac
   [ ! -f "$STAGE/published.sha" ] && [ ! -f "$STAGE/markers/publish-private" ] && [ -z "$(labels_of publish-public)" ]
@@ -1458,7 +1458,7 @@ single_sums_refused() {  # single_sums_refused DIR VERSION STUB_PAIR
 single_wrong_sums() {
   single_sums_refused "$WORK/s2" 1.6.3 RELEASE_STUB_STATUS=same-sums-public=1 &&
     has "> publish-private" &&
-    has 'SHA256SUMS on anton-abyzov/specwithcode is not'
+    has 'SHA256SUMS on anton-abyzov/persi is not'
 }
 check 'one repository: a draft whose SHA256SUMS is not the built one is never published' single_wrong_sums
 single_planless_sums() {

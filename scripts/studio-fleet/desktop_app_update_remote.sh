@@ -7,7 +7,7 @@
 #
 # SHA is the zip's line in the release's SHA256SUMS, and ZIP_NAME the name on that line: Persi-$V-arm64.zip
 # from the rename on, SpecWithCode-$V-arm64.zip before it (the default). The zip comes from the public
-# mirror's release (REPO, default anton-abyzov/specwithcode), which publish-public fills before
+# mirror's release (REPO, default anton-abyzov/persi), which publish-public fills before
 # fleet-workers runs.
 # The installed app is found by name and bundle id (com.specweave.studio) among Persi.app,
 # SpecWithCode.app and SpecWeave Studio (Alpha).app; its executable is Persi or SpecWithCode, also
@@ -714,7 +714,7 @@ main() {
   signals
   BEFORE="" HOW="" RELAUNCHED=no WAS_RUNNING=0 QUIT=0 QUIT_BY="" LEAVE_CLOSED=0 LOCKED="" LOCK_ID="" UNPACK_MADE=""
   REASON=""
-  V="${V:-}" SHA="${SHA:-}" REPO="${REPO:-anton-abyzov/specwithcode}" DRY_RUN="${DRY_RUN:-0}"
+  V="${V:-}" SHA="${SHA:-}" REPO="${REPO:-anton-abyzov/persi}" DRY_RUN="${DRY_RUN:-0}"
   trap finish EXIT
   trap 'FAILED_COMMAND="$BASH_COMMAND"' ERR
   init
