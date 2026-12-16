@@ -275,7 +275,8 @@ describe("LiveAgentSettings", () => {
       },
     });
     const permissionAction = vi.fn(() => bridge.permissions());
-    setBridge({ ...bridge, permissionAction });
+    const local = { ...bridge, permissionAction };
+    setBridge(local);
     await render();
     expect(text()).toContain("drag the selected app from Finder");
     expect(text()).not.toContain("card beside System Settings");
