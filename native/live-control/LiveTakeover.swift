@@ -218,12 +218,15 @@ final class LiveTakeover {
 
   private func tick() {
     let now = ProcessInfo.processInfo.systemUptime
-    let (output, tap) = locked { (machine.tick(at: now), self.tap) }
-    if let output { emit([output]) }
-    if let tap, !CGEvent.tapIsEnabled(tap: tap) {
-      CGEvent.tapEnable(tap: tap, enable: true)
-      if !CGEvent.tapIsEnabled(tap: tap) { loseTap() }
+    // A silent disable can lose the user's stop gesture. Pause before any idle transition.
+    let (outputs, disabled) = locked { () -> ([TakeoverMachine.Output], Bool) in
+      if let tap, !CGEvent.tapIsEnabled(tap: tap) {
+        return (machine.gap(at: now), true)
+      }
+      return (machine.tick(at: now).map { [$0] } ?? [], false)
     }
+    emit(outputs)
+    if disabled { loseTap() }
   }
 
   fileprivate func handle(_ type: CGEventType, _ event: CGEvent) {

@@ -149,6 +149,40 @@ function openLine(slot: string): InstantMatch | null {
   return { lines: [`open ${quoteText(name)}`] };
 }
 
+/** No model sees a possible direct command before the final transcript. Never use a
+ * screen label as a command line. Only the integer from this observation crosses over. */
+export function namedControl(text: string): string | null {
+  if (text.length > 120 || /[\r\n,;"!?]/.test(text)) return null;
+  const match = /^(?:please )?(?:click|press|tap) (?:on )?(?:the )?(.+?)(?: please)?\.?$/i.exec(
+    text.trim().replace(/\s+/g, " "),
+  );
+  if (!match) return null;
+  const name = match[1]!.trim().toLowerCase();
+  if (
+    !name ||
+    /^(?:here|there|it|that|this)$/.test(name) ||
+    /\b(?:and|then|or|before|after|instead|except|not|don't)\b/.test(name)
+  )
+    return null;
+  return name;
+}
+
+export function matchNamedControl(
+  text: string,
+  elements: readonly { readonly role: string; readonly name: string; readonly n: number }[],
+): InstantMatch | "ambiguous" | null {
+  const label = namedControl(text);
+  if (!label) return null;
+  const targets = elements.filter(
+    (element) =>
+      /^(?:AXButton|AXLink|AXCheckBox|AXRadioButton|AXSwitch|AXTab|AXMenuItem|AXPopUpButton|AXMenuButton)$/.test(
+        element.role,
+      ) && element.name.trim().replace(/\s+/g, " ").toLowerCase() === label,
+  );
+  if (targets.length > 1) return "ambiguous";
+  return targets.length === 1 ? { lines: ["press #" + targets[0]!.n] } : null;
+}
+
 /**
  * The lines for a phrase the grammar covers, or null to send it to the planner. Click needs the
  * pointer over the captured display; "again" needs a scroll in the last 15 seconds.
@@ -176,6 +210,11 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     .replace(/[\u2018\u2019]/g, "'");
 
   s = s.replace(/[.!?]+$/, "").trim();
+  // Spoken follow-up after a scroll. Strip fillers only for a complete scroll repeat.
+  s = s.replace(
+    /^(?:ok(?:ay)?,? ){1,2}(?=(?:a (?:little )?bit more|a little more|scroll more)$)/i,
+    "",
+  );
   if (!s || /[,;"]/.test(s)) return null;
   const lower = s.toLowerCase();
 
@@ -197,7 +236,7 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
   }
 
   const repeat =
-    /^(?:(again|once more|one more time|keep going|keep scrolling|scroll more|more)|((?:a )?(?:little |tiny )?bit more|a little more))$/.exec(
+    /^(?:(again|repeat|repeat that|once more|one more time|keep going|keep scrolling|scroll more|more)|((?:a )?(?:little |tiny )?bit more|a little more))$/.exec(
       lower,
     );
   if (repeat) {

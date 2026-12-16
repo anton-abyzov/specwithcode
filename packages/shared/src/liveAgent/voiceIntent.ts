@@ -24,7 +24,7 @@
  * most once, so words that change without a new revision never revive an old plan's id. A final
  * older than the last partial closes the utterance without running it.
  */
-import { matchInstant } from "./instantCommands.ts";
+import { matchInstant, namedControl } from "./instantCommands.ts";
 
 export const VOICE_STABLE_MS = 350;
 export const VOICE_MIN_WORDS = 3;
@@ -169,8 +169,14 @@ export function lessonCommand(text: string): "repeat" | "back" | null {
 /** The instant grammar and the lesson commands never plan on a partial. */
 const instantByDefault = (text: string): boolean =>
   lessonCommand(text) !== null ||
-  matchInstant(text, { pointer: { x: 0, y: 0 }, frame: { width: 1, height: 1 }, nowMs: 0 }) !==
-    null;
+  namedControl(text) !== null ||
+  // A prior scroll is only needed at dispatch. Defer every possible repeat until the final.
+  matchInstant(text, {
+    pointer: { x: 0, y: 0 },
+    frame: { width: 1, height: 1 },
+    nowMs: 0,
+    lastScroll: { dy: 1, atMs: 0 },
+  }) !== null;
 
 interface Utterance {
   readonly id: number;

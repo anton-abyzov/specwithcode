@@ -279,6 +279,7 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
 final class LiveCompanion: NSObject, NSTextFieldDelegate {
   var onStop: (() -> Void)?
   var onMute: ((Bool) -> Void)?
+  var onEnableVoice: (() -> Void)?
   var onTyped: ((String) -> Void)?
   var onMode: ((AgentMode) -> Void)?
   var onSpeaking: ((Bool) -> Void)?
@@ -374,7 +375,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     mute.imagePosition = .imageOnly
     let muteAction = closure { [weak self] in
       guard let self else { return }
-      self.onMute?(!self.muted)
+      if self.speechAvailable { self.onMute?(!self.muted) } else { self.onEnableVoice?() }
     }
     mute.target = muteAction
     mute.action = #selector(AgentClosure.fire(_:))
@@ -471,8 +472,15 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     mute.contentTintColor = muted ? .systemRed : .labelColor
     mute.toolTip = muted ? "Listen again" : "Mute the microphone"
     mute.setAccessibilityLabel(mute.toolTip)
-    mute.isEnabled = speechAvailable
-    if transcript.stringValue.isEmpty { transcript.placeholderString = muted ? "Microphone off" : "Say a request" }
+    if !speechAvailable {
+      mute.image = NSImage(systemSymbolName: "mic.badge.plus", accessibilityDescription: nil)
+        ?? NSImage(systemSymbolName: "mic", accessibilityDescription: nil)
+      mute.toolTip = "Set up voice commands"
+      mute.setAccessibilityLabel(mute.toolTip)
+    }
+    if transcript.stringValue.isEmpty {
+      transcript.placeholderString = !speechAvailable ? "Click the microphone to set up voice" : (muted ? "Microphone off" : "Say a request")
+    }
   }
 
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
@@ -493,6 +501,15 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   func setListening(_ on: Bool) {
     listening = on
     render()
+  }
+
+  func voiceEnabled() {
+    speechAvailable = true
+    render()
+  }
+
+  func voiceUnavailable() {
+    status.stringValue = "Speech unavailable. Type below."
   }
 
   func setMuted(_ on: Bool) {

@@ -26,7 +26,9 @@ import {
   LIVE_AGENT_MAX_TURN_LINES,
   LIVE_AGENT_MAX_TURN_TEXT,
   LIVE_AGENT_MAX_TYPE_TEXT,
+  LIVE_AGENT_MAX_TYPING_MS,
   LIVE_AGENT_MAX_WAIT_MS,
+  typingBudgetMs,
 } from "./limits.ts";
 
 export {
@@ -609,6 +611,10 @@ function parseVerb(
       if (!textToken || !textToken.quoted) throw new LineError("type needs quoted text");
       noMore(tokens, n === null ? 1 : 2);
       const text = boundedText(textToken.text, LIVE_AGENT_MAX_TYPE_TEXT, verb);
+      // R3-3: text the helper cannot finish typing within the act's bounded time is refused
+      // here, before any of it posts, never cut off part way.
+      if (typingBudgetMs(text) > LIVE_AGENT_MAX_TYPING_MS)
+        throw new LineError(`${verb} text takes too long to type in one step; split it`);
       return n === null ? { verb: "type", text } : { verb: "typeElement", n, text };
     }
     case "press": {

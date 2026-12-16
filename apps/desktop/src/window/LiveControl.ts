@@ -17,6 +17,7 @@ import type { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { screenControlled } from "../screenShare/screenControl.logic.ts";
 import { screenViewing } from "../screenShare/screenViewing.logic.ts";
+import { askHeldRelease } from "./heldInputWarning.ts";
 import { HELD_WARNING, liveControlGate } from "./liveControlGate.ts";
 import { attachSelectionPipe, type SelectControl } from "./LiveSelectionPipe.ts";
 
@@ -129,10 +130,10 @@ export interface AgentOverlay {
   /**
    * Read once the helper exited: what may still be held (`key:<code>`, `button:<name>`; empty
    * when unknown), or null when every key and button is known released. Non-null keeps control
-   * blocked after the gate is given back, until the person here starts something again (H3).
+   * blocked after the gate is given back, until the person here acknowledges the warning (H3).
    */
   mayBeHeld?: () => readonly string[] | null;
-  /** A settings permission check, not the person starting a session: it never clears the record. */
+  /** A settings permission check, not the person starting a session: it never shows the prompt. */
   probe?: boolean;
 }
 
@@ -157,12 +158,13 @@ async function openOverlay(
     if (agent.signal.aborted) return agent.closed();
     const reason = agentUnavailable();
     if (reason) return agent.refused(reason);
-    // The person was told to press and release a key the last session may have left down: this
-    // start says it once more and the next one runs.
+    // A key the last session may have left down (H3): every start only reads the record. A
+    // person's start shows the warning prompt; only its release answer lifts the record.
     if (liveControlGate.releasePending) {
-      if (agent.probe) return agent.refused("gate_busy");
-      liveControlGate.acknowledgeRelease();
-      agent.notify(HELD_WARNING);
+      if (!agent.probe) {
+        agent.notify(HELD_WARNING);
+        void askHeldRelease();
+      }
       return agent.refused("gate_busy");
     }
     // Synchronous with the checks above: no viewer or controller can slip in between.
@@ -174,7 +176,12 @@ async function openOverlay(
     }
     const blocked = unavailable();
     if (blocked) return notify(blocked);
-    if (liveControlGate.acknowledgeRelease()) return notify(HELD_WARNING);
+    // H3: read-only here too. A project call is refused without a prompt; Live Control, which
+    // the person opened from the menu, also shows the warning prompt.
+    if (liveControlGate.releasePending) {
+      if (!display) void askHeldRelease();
+      return notify(HELD_WARNING);
+    }
     if (!liveControlGate.begin(mode.kind)) {
       if (liveControlGate.displayingCall)
         return notify("End the project call before opening Live Control.");

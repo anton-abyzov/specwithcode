@@ -2,13 +2,23 @@
  * The Persi Hands spend meter. Before each paid call the worst case (a conservative image ceiling,
  * every input byte with template overhead, and the whole output cap) is reserved against the
  * session cap in one step, so parallel calls can never each see the same balance, and a call whose
- * worst case does not fit is never sent. A finished call commits its reported usage; a call that
- * ends without usage (aborted, broken) keeps its whole reservation. The cap holds as long as the
- * entered prices are the provider's: a call billed above its reservation is recorded in full and
- * ends paid calls for the session, since its prices cannot be trusted. A grant that replaces another in the same
- * panel session (a mode change) takes over its meter, so the cap holds for the whole panel
- * session, and a call still running on the old grant commits to the same meter. Sessions live in
- * memory; the month's total is kept in `<stateDir>/live-agent-spend.json` (0600).
+ * worst case does not fit is never sent.
+ *
+ * The invariant, enforced here and nowhere else (`reserve` and `commit`): for each meter,
+ * committed plus reserved never passes the cap; each lane (the planner turn, the risk check) has at
+ * most one call in flight; a call that ends without usage is charged its whole reservation; and
+ * once a call priced at the prices the person entered finishes without reporting its usage, or
+ * reports more than its reservation, the meter sends nothing more. So the only bill this meter
+ * cannot see is the gap between entered and real prices on calls it already charged in full, and
+ * no second unverifiable planner call follows an unreported one. A risk check at a reviewed fixed
+ * price (OpenAI Decisions, Jev) reports no usage by design: its reservation is a ceiling at that
+ * price, so it is charged in full and does not stop the meter.
+ *
+ * A grant that replaces another in the same panel session (a mode change) takes over its meter, so
+ * the cap and the lanes hold for the whole panel session, and a call still running on the old
+ * grant commits to the same meter. Sessions live in memory; the month's total is kept in
+ * `<stateDir>/live-agent-spend.json` (0600). The meter is a local estimate, not a limit the
+ * provider enforces: the docs say so.
  */
 import type { LiveAgentPrices } from "@specweave-studio/shared/liveAgent/protocol";
 import * as Clock from "effect/Clock";
@@ -114,17 +124,38 @@ export function jpegSize(base64: string): { width: number; height: number } | nu
   return null;
 }
 
+/** The planner turn, or the risk check that runs beside it while its lines are carried out. */
+export type SpendLane = "turn" | "check";
+/**
+ * `entered`: priced at the person's entered prices, so its usage must be reported to be trusted.
+ * `reviewed`: priced at a reviewed fixed price that already bounds the bill (no usage expected).
+ */
+export type SpendBasis = "entered" | "reviewed";
+
 export interface Reservation {
   readonly session: string;
   readonly worstUsd: number;
+  readonly lane: SpendLane;
+  readonly basis: SpendBasis;
 }
+
+/**
+ * How a reserved call ended: its reported cost in USD; `unreported` when the provider finished the
+ * call and reported no usage; null when it ended early (aborted, broken, timed out).
+ */
+export type SpendOutcome = number | "unreported" | null;
 
 interface SessionSpend {
   capUsd: number;
   committedUsd: number;
   reservedUsd: number;
-  /** A call was billed above its reservation: the estimate is wrong, so nothing more is sent. */
-  overrun: boolean;
+  /** The lanes with a call in flight on this meter. */
+  readonly busy: Set<SpendLane>;
+  /**
+   * A call was billed above its reservation, or an entered-price call finished without usage: the
+   * estimate cannot be trusted, so nothing more is sent on this meter.
+   */
+  stopped: boolean;
 }
 
 export class LiveAgentSpend extends Context.Service<
@@ -133,10 +164,18 @@ export class LiveAgentSpend extends Context.Service<
     /** `carry`: an open session whose committed and reserved spend this one takes over. */
     readonly open: (session: string, capUsd: number, carry?: string) => Effect.Effect<void>;
     readonly close: (session: string) => Effect.Effect<void>;
-    /** Null when the worst case would pass the session cap, or a call was billed above its own. */
-    readonly reserve: (session: string, worstUsd: number) => Effect.Effect<Reservation | null>;
-    /** `actualUsd` null: the call ended without usage, so the reservation stays spent. */
-    readonly commit: (reservation: Reservation, actualUsd: number | null) => Effect.Effect<void>;
+    /**
+     * Null when the worst case would pass the session cap, the lane already has a call in flight,
+     * or the meter stopped. Defaults: the turn lane at entered prices.
+     */
+    readonly reserve: (
+      session: string,
+      worstUsd: number,
+      lane?: SpendLane,
+      basis?: SpendBasis,
+    ) => Effect.Effect<Reservation | null>;
+    /** Frees the lane and charges the outcome; a second commit of one reservation does nothing. */
+    readonly commit: (reservation: Reservation, outcome: SpendOutcome) => Effect.Effect<void>;
     /** Committed plus still reserved for this session; 0 when it is not open. */
     readonly spent: (session: string) => Effect.Effect<number>;
     readonly month: Effect.Effect<{ readonly month: string; readonly usd: number }>;
@@ -170,7 +209,7 @@ const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const file = path.join(stateDir, LIVE_AGENT_SPEND_FILE);
   const sessions = new Map<string, SessionSpend>();
-  /** The meter each reservation was taken on, also after its session closed. */
+  /** The meter each open reservation was taken on, also after its session closed. */
   const meters = new WeakMap<Reservation, SessionSpend>();
   const lock = yield* Semaphore.make(1);
   let monthly: { month: string; usd: number } | null = null;
@@ -212,7 +251,13 @@ const make = Effect.gen(function* () {
       Effect.sync(() => {
         const previous = carry === undefined ? undefined : sessions.get(carry);
         if (previous === undefined) {
-          sessions.set(session, { capUsd, committedUsd: 0, reservedUsd: 0, overrun: false });
+          sessions.set(session, {
+            capUsd,
+            committedUsd: 0,
+            reservedUsd: 0,
+            busy: new Set(),
+            stopped: false,
+          });
           return;
         }
         previous.capUsd = capUsd;
@@ -223,31 +268,40 @@ const make = Effect.gen(function* () {
         sessions.delete(session);
       }),
     // Synchronous check and add: no other fiber can run between them.
-    reserve: (session, worstUsd) =>
+    reserve: (session, worstUsd, lane = "turn", basis = "entered") =>
       Effect.sync(() => {
         const spend = sessions.get(session);
-        if (spend === undefined || spend.overrun || !Number.isFinite(worstUsd) || worstUsd < 0)
+        if (spend === undefined || spend.stopped || !Number.isFinite(worstUsd) || worstUsd < 0)
           return null;
+        if (spend.busy.has(lane)) return null;
         if (spend.committedUsd + spend.reservedUsd + worstUsd > spend.capUsd) return null;
         spend.reservedUsd += worstUsd;
-        const reservation: Reservation = { session, worstUsd };
+        spend.busy.add(lane);
+        const reservation: Reservation = { session, worstUsd, lane, basis };
         meters.set(reservation, spend);
         return reservation;
       }),
-    commit: (reservation, actualUsd) =>
+    commit: (reservation, outcome) =>
       Effect.gen(function* () {
-        const charged =
-          actualUsd === null || !Number.isFinite(actualUsd) || actualUsd < 0
-            ? reservation.worstUsd
-            : actualUsd;
-        const spend = meters.get(reservation) ?? sessions.get(reservation.session);
-        if (spend !== undefined) {
-          spend.reservedUsd = Math.max(0, spend.reservedUsd - reservation.worstUsd);
-          spend.committedUsd += charged;
-          // The real bill is always recorded; one above the worst case means the estimate for
-          // this model is wrong, so the session sends no more paid calls.
-          if (charged > reservation.worstUsd * (1 + 1e-9)) spend.overrun = true;
-        }
+        // Only an open reservation commits, once: its meter is forgotten as it is charged.
+        const spend = meters.get(reservation);
+        if (spend === undefined) return;
+        meters.delete(reservation);
+        const reported = typeof outcome === "number" && Number.isFinite(outcome) && outcome >= 0;
+        // Unknown usage is charged the whole worst case, never assumed smaller.
+        const charged = reported ? outcome : reservation.worstUsd;
+        spend.reservedUsd = Math.max(0, spend.reservedUsd - reservation.worstUsd);
+        spend.committedUsd += charged;
+        spend.busy.delete(reservation.lane);
+        // The real bill is always recorded; one above the worst case means the estimate for this
+        // model is wrong. A paid call at entered prices that finished without usage can never be
+        // checked. Either way the session sends no more paid calls.
+        if (charged > reservation.worstUsd * (1 + 1e-9)) spend.stopped = true;
+        const unverifiable =
+          outcome === "unreported"
+            ? reservation.basis === "entered"
+            : outcome !== null && !reported;
+        if (unverifiable && reservation.worstUsd > 0) spend.stopped = true;
         if (charged > 0) yield* addToMonth(charged);
       }),
     spent: (session) =>

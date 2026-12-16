@@ -279,7 +279,8 @@ enum AgentMode: String, CaseIterable {
   /// Every mode needs the takeover tap, so Guide lists Input Monitoring too: it is `notRequired`
   /// once Accessibility runs the tap, and `missing` when neither grant can run it.
   var required: [AgentPermission] {
-    self == .guide ? [.microphone, .speech, .screen, .inputMonitoring] : AgentPermission.allCases
+    self == .guide ? [.microphone, .speech, .screen, .inputMonitoring]
+      : [.accessibility, .screen, .microphone, .speech, .inputMonitoring]
   }
 
   /// A mode the person chose in the panel applies at once only when it acts less.
@@ -296,8 +297,20 @@ enum AgentPermission: String, CaseIterable {
     case .microphone: return "Microphone"
     case .speech: return "Speech Recognition"
     case .screen: return "Screen Recording"
-    case .accessibility: return "Accessibility"
+    case .accessibility:
+      if #available(macOS 27, *) { return "Device Control and Data Access" }
+      return "Accessibility"
     case .inputMonitoring: return "Input Monitoring"
+    }
+  }
+
+  var purpose: String {
+    switch self {
+    case .accessibility: return "Click and type when you ask."
+    case .screen: return "See your screen during a session."
+    case .microphone: return "Hear your voice commands."
+    case .speech: return "Recognize speech on this Mac."
+    case .inputMonitoring: return "Pause on input and stop on double Esc."
     }
   }
 
@@ -319,7 +332,24 @@ enum AgentPermissionReport {
   }
 
   static func ready(_ mode: AgentMode, _ map: AgentPermissionMap) -> Bool {
-    mode.required.allSatisfy { map[$0]?.met == true }
+    mode.required.allSatisfy { name in
+      switch name {
+      case .microphone, .speech: return true
+      case .inputMonitoring: return map[name]?.met == true
+      default: return map[name] == .granted
+      }
+    }
+  }
+
+  /// In Act, try the control grant before offering another permission for the stop tap.
+  static func checklist(_ mode: AgentMode, _ map: AgentPermissionMap) -> [AgentPermission] {
+    if ready(mode, map) { return [.microphone, .speech] }
+    return mode.required.filter { name in
+      if name == .microphone || name == .speech { return false }
+      guard name == .inputMonitoring else { return true }
+      if map[name] == .notRequired { return false }
+      return mode == .guide || map[.accessibility] == .granted
+    }
   }
 
   static func possibleModes(_ map: AgentPermissionMap) -> [AgentMode] {
@@ -817,8 +847,10 @@ enum AgentMessages {
         && J.optional(v["postT"], { J.num($0, 0, AgentWire.maxT) != nil })
         && J.optional(v["ackT"], { J.num($0, 0, AgentWire.maxT) != nil })
     case "waitChange":
-      return J.keys(v, ["id", "op", "changed", "t"]) && J.bool(v["changed"]) != nil
-        && J.num(v["t"], 0, AgentWire.maxT) != nil
+      // `lost`: the frames the wait compared with were dropped, so `changed` false proves nothing.
+      return J.keys(v, ["id", "op", "changed", "t"], ["lost"]) && J.bool(v["changed"]) != nil
+        && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["lost"], { J.bool($0) == true })
+        && !(v["lost"] != nil && J.bool(v["changed"]) == true)
     case "fly": return J.keys(v, ["id", "op", "landed"]) && J.bool(v["landed"]) != nil
     case "ink": return J.keys(v, ["id", "op", "drawn", "t"]) && J.bool(v["drawn"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
     case "confirm": return J.keys(v, ["id", "op", "answer"]) && J.oneOf(AgentWire.confirmAnswers, v["answer"]) != nil
@@ -829,8 +861,10 @@ enum AgentMessages {
         : J.text(v["text"], AgentWire.maxHandoffText, allowEmpty: true) != nil
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
     case "cancel":
-      return J.keys(v, ["id", "op", "stopped", "released"]) && J.bool(v["stopped"]) != nil
-        && J.bool(v["released"]) != nil
+      // `held`: what may still be down when `released` is false, as a stop event names it.
+      return J.keys(v, ["id", "op", "stopped", "released"], ["held"]) && J.bool(v["stopped"]) != nil
+        && J.bool(v["released"]) != nil && J.optional(v["held"], { heldList($0) })
+        && !(v["held"] != nil && J.bool(v["released"]) == true)
     default: return false
     }
   }
@@ -1037,6 +1071,14 @@ final class AgentChannel {
 enum AgentStopReport {
   /// What may still be down, for the stop event, at most 16 entries.
   static func held(_ entries: [AgentInputLedger.Entry]) -> [String] { Array(entries.map(\.label).prefix(16)) }
+
+  /// The cancel reply from one release pass: released only when nothing stayed down, and then the
+  /// known keys and buttons that did, so the desktop can name them (round 3, H3).
+  static func cancelReply(kept: [AgentInputLedger.Entry]) -> AgentJSONObject {
+    var body: AgentJSONObject = ["stopped": true, "released": kept.isEmpty]
+    if !kept.isEmpty { body["held"] = held(kept) }
+    return body
+  }
 }
 
 enum LiveAgentEntry {
@@ -1134,7 +1176,10 @@ enum AgentRules {
 
   /// Words that name a credential field, as safetyRules.ts `CREDENTIAL_FIELD` lists them.
   static let credentialWords = ["password", "passcode", "passphrase", "pin", "card number", "credit card",
-                                "debit card", "cvv", "cvc", "security code", "one-time code"]
+                                "debit card", "cvv", "cvc", "security code",
+    "one-time code", "one time code", "one-time password", "one time password",
+    "one-time passcode", "one time passcode", "verification code", "otp",
+    "2fa", "mfa", "authenticator code"]
   private static let credentialPattern = try! NSRegularExpression(
     pattern: "\\b(?:" + credentialWords.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
       + ")\\b", options: [.caseInsensitive])
@@ -1190,9 +1235,7 @@ enum AgentRules {
   /// the control that would handle the click must be that element: never a control inside it, and
   /// never a control above it, except an unnamed pressable container (or one named as the label)
   /// whose click the judged label describes. With none, a click never lands on anything pressable.
-  /// Round 3, C1: when the judged element does not take the press itself, every pressable
-  /// ancestor up to the window must pass, not only the nearest: an unnamed wrapper never hides a
-  /// Send group above it.
+  /// Check the whole path even when the leaf inherits a press from its parent.
   static func pointerHit(_ chain: [AgentHitFacts]?, click: Bool, scroll: Bool, listed: Bool,
                          targetName: String) -> String? {
     guard let chain else { return click || scroll ? "unknown_target" : nil }
@@ -1203,12 +1246,13 @@ enum AgentRules {
     return unjudgedPath(chain, target: target, targetName: targetName) ? "unjudged_control" : nil
   }
 
-  /// A press at the judged element would reach a control nobody judged: one nested below it, or,
-  /// when the element takes no press itself, any pressable ancestor that is a control by role or
-  /// carries a name other than the judged one.
+  /// Web controls can expose AXPress on their own text label. Admit that label only
+  /// when it identifies the same control and every enclosing press is accounted for.
   static func unjudgedPath(_ chain: [AgentHitFacts], target: Int, targetName: String) -> Bool {
-    if chain[..<target].contains(where: \.pressable) { return true }
-    if chain[target].pressable { return false }
+    for child in chain[..<target] where child.pressable {
+      guard child.staticLabel, chain[target].roleControl, !targetName.isEmpty,
+            child.name == targetName else { return true }
+    }
     return chain[(target + 1)...].contains { above in
       above.pressable && (above.roleControl || !(above.name.isEmpty || above.name == targetName))
     }
@@ -1216,10 +1260,12 @@ enum AgentRules {
 
   /// Round 3, H1: whether event typing may send its next run. The runs before passed the tap,
   /// focus is still the bound field, and the field grew by every unit typed (a field that moved
-  /// focus after four digits holds four, not sixteen). A field that does not show its text cannot
-  /// prove it and ends the act.
-  static func mayContinueTyping(acked: Bool, sameFocus: Bool, before: Int?, now: Int?, typed: Int) -> Bool {
-    guard acked, sameFocus, let before, let now else { return false }
+  /// focus after four digits holds four, not sixteen). Only plain text can continue if the
+  /// same editor reports no length at either end.
+  static func mayContinueTyping(acked: Bool, sameFocus: Bool, before: Int?, now: Int?, typed: Int,
+                                plain: Bool = false) -> Bool {
+    guard acked, sameFocus else { return false }
+    guard let before, let now else { return plain && before == nil && now == nil }
     return now - before >= typed
   }
 
@@ -1237,7 +1283,7 @@ enum AgentRules {
   /// Whether the focus now is the element bound before. Nesting counts only for fields (a field
   /// inside its combo box); a control inside a focused container is never the container.
   static func sameFocus(exact: Bool, nested: Bool, role: String) -> Bool {
-    exact || (nested && !LiveElements.controlRoles.contains(role))
+    exact || (nested && LiveElements.textRoles.contains(role))
   }
 
   /// How an element act may be delivered, or why it is refused. A non-editable target never
@@ -1255,6 +1301,16 @@ enum AgentRules {
       if canFocus && canInsert { return ("ax_insert", nil) }
       return typedText(text, events: true).map { (nil, $0) } ?? ("events", nil)
     default: return (nil, "bad_request")
+    }
+  }
+
+  /// The waitChange reply. A lost comparison is never reported as "no change": it says `lost`, so
+  /// the desktop looks again instead of treating the step as without effect (R3-1).
+  static func waitChangeReply(_ change: FrameStore.Change, t: Double) -> AgentJSONObject {
+    switch change {
+    case .changed(let at): return ["changed": true, "t": at]
+    case .pending: return ["changed": false, "t": t]
+    case .lost: return ["changed": false, "t": t, "lost": true]
     }
   }
 
@@ -1526,6 +1582,7 @@ final class AgentController {
   private let input = LiveInput()
   private let takeover = LiveTakeover()
   private let speech = LiveAgentSpeech()
+  private var listeningEnabled = false
   private let companion = LiveCompanion()
   private let ink = LiveInk()
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -1554,6 +1611,18 @@ final class AgentController {
     speech.onListening = { [weak self] listening in self?.companion.setListening(listening) }
     companion.onStop = { [weak self] in self?.stop("stop_button") }
     companion.onMute = { [weak self] on in self?.mute(on) }
+    companion.onEnableVoice = { [weak self] in
+      guard let self, self.phase == .running else { return }
+      self.checkPermissions()
+      guard self.phase == .running, !self.listeningEnabled else { return }
+      if LiveAgentSpeech.available {
+        self.enableVoice()
+      } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech] != .granted {
+        self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
+      } else {
+        self.companion.voiceUnavailable()
+      }
+    }
     companion.onTyped = { [weak self] text in self?.typed(text) }
     companion.onMode = { [weak self] chosen in self?.choose(chosen) }
     companion.onSpeaking = { [weak self] speaking in
@@ -1703,8 +1772,8 @@ final class AgentController {
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
     case .waitChange(let after, let timeout):
       pending[id] = Pending(op: "waitChange") { [weak self] in self?.fail(id, "waitChange", "stopped") }
-      capture.waitChange(after: after, timeout: Double(timeout) / 1000) { [weak self] changed, t in
-        self?.reply(id, "waitChange", ["changed": changed, "t": t])
+      capture.waitChange(after: after, timeout: Double(timeout) / 1000) { [weak self] change, t in
+        self?.reply(id, "waitChange", AgentRules.waitChangeReply(change, t: t))
       }
     case .fly(let obs, let x, let y, let label):
       guard let observation = current(id, "fly", obs) else { return }
@@ -1838,6 +1907,7 @@ final class AgentController {
 
   private func tick() {
     guard phase != .stopped else { return }
+    capture.expireIfIdle()
     if permissions.checklistVisible || phase == .running { checkPermissions() }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
     if phase == .running && now - lastRequest > AgentRules.idleLimit(handoffOpen: handoffOpen) {
@@ -1853,7 +1923,21 @@ final class AgentController {
       emit(["event": "permissions", "permissions": AgentPermissionReport.json(map)])
     }
     permissions.updateChecklist(mode: mode, map: map)
-    if phase == .running && !AgentPermissionReport.ready(mode, map) { stop("permission_revoked") }
+    guard phase == .running else { return }
+    guard AgentPermissionReport.ready(mode, map) else { stop("permission_revoked"); return }
+    let voiceGranted = map[.microphone] == .granted && map[.speech] == .granted
+    if listeningEnabled && !voiceGranted { stop("permission_revoked"); return }
+    if !listeningEnabled, permissions.checklistVisible, voiceGranted {
+      permissions.hideChecklist()
+      if LiveAgentSpeech.available { enableVoice() } else { companion.voiceUnavailable() }
+    }
+  }
+
+  private func enableVoice() {
+    guard phase == .running, !listeningEnabled, LiveAgentSpeech.available else { return }
+    listeningEnabled = true
+    companion.voiceEnabled()
+    speech.start()
   }
 
   private func permissionsRequest(_ id: Int, action: String, name: AgentPermission?) {
@@ -1951,10 +2035,20 @@ final class AgentController {
       fail(id, "start", "no_permission")
       return
     }
+    prepareStart(id, recipients: recipients, retries: 1)
+  }
+
+  /// R3-2: a preparation that failed, for example because a protected app started during it, is
+  /// tried once more with a fresh filter while the start is still waiting, then refused.
+  private func prepareStart(_ id: Int, recipients: [String], retries: Int) {
     capture.exclusions = AgentExclusions.current()
     capture.prepare(display: AgentDisplays.underPointer()) { [weak self] ok in
       guard let self else { return }
       guard self.phase == .starting else { return }
+      if !ok, retries > 0 {
+        self.prepareStart(id, recipients: recipients, retries: retries - 1)
+        return
+      }
       guard ok else {
         self.phase = .ready
         self.takeover.stop()
@@ -1968,7 +2062,7 @@ final class AgentController {
       self.input.refreshKeyboardLayout()
       self.companion.show(mode: self.mode, possible: AgentPermissionReport.possibleModes(self.lastPermissions),
                           recipients: recipients, speechAvailable: LiveAgentSpeech.available)
-      if LiveAgentSpeech.available { self.speech.start() }
+      self.enableVoice()
       self.reply(id, "start", ["started": true])
     }
   }
@@ -2014,8 +2108,13 @@ final class AgentController {
     // A look taken while an act may still post names no focus keys can bind to.
     let acts = input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }) ? -1 : actsPosted
     capture.exclusions = AgentExclusions.current()
-    capture.prepare(display: display) { [weak self] _ in
+    capture.prepare(display: display) { [weak self] ok in
       guard let self, self.phase == .running, self.pending[id] != nil else { return }
+      // A preparation that failed or was invalidated never waits for a frame (R3-2).
+      guard ok else {
+        self.reply(id, "observe", ["withheld": "no_frame"])
+        return
+      }
       self.capture.latest(for: display.displayID, wait: 0.8) { frame in
         self.observed(id, elements: elements, frame: frame, inputs: baseline, acts: acts)
       }
@@ -2270,8 +2369,9 @@ final class AgentController {
     ink.clear()
     takeover.setWorking(false)
     input.afterCurrent { [weak self] in
-      let released = AgentInputLedger.shared.releaseAll()
-      DispatchQueue.main.async { self?.reply(id, "cancel", ["stopped": true, "released": released]) }
+      // Round 3, H3: what stays down comes from the same locked pass that tried to release it.
+      let kept = AgentInputLedger.shared.releaseAllReport()
+      DispatchQueue.main.async { self?.reply(id, "cancel", AgentStopReport.cancelReply(kept: kept)) }
     }
   }
 

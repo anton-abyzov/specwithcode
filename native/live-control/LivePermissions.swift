@@ -21,6 +21,8 @@ final class LivePermissions {
   var tapProbe: () -> Bool = { false }
   var screenNeedsRelaunch = false
   private var requested = Set<AgentPermission>()
+  private var prompting: AgentPermission?
+  private var unavailable = Set<AgentPermission>()
   private var probe: (at: TimeInterval, ok: Bool)?
   private var checklist: ChecklistPanel?
 
@@ -83,7 +85,7 @@ final class LivePermissions {
   func snapshot() -> AgentPermissionMap {
     let accessibility = AXIsProcessTrusted()
     let screen = CGPreflightScreenCaptureAccess()
-    return [
+    var map: AgentPermissionMap = [
       .microphone: Self.state(av: AVCaptureDevice.authorizationStatus(for: .audio)),
       .speech: Self.state(speech: SFSpeechRecognizer.authorizationStatus()),
       .screen: Self.trust(granted: screen, requested: requested.contains(.screen), relaunch: screenNeedsRelaunch),
@@ -92,6 +94,8 @@ final class LivePermissions {
                                              tap: accessibility && tapWorks(),
                                              requested: requested.contains(.inputMonitoring)),
     ]
+    for name in unavailable where map[name] != .granted { map[name] = .restricted }
+    return map
   }
 
   /// False when this process cannot ask safely (a host without usage strings would be killed).
@@ -137,7 +141,17 @@ final class LivePermissions {
     let panel = checklist ?? ChecklistPanel()
     checklist = panel
     panel.onRequest = { [weak self] name in
-      _ = self?.request(name) { self?.onChange?() }
+      guard let self, self.prompting == nil else { return }
+      self.prompting = name
+      let asked = self.request(name) { [weak self] in
+        self?.prompting = nil
+        self?.onChange?()
+      }
+      if !asked {
+        self.prompting = nil
+        self.unavailable.insert(name)
+        self.onChange?()
+      }
     }
     panel.onPane = { [weak self] name in self?.openPane(name) }
     panel.onReveal = { [weak self] in _ = self?.revealHost() }
@@ -169,6 +183,7 @@ private final class ChecklistPanel: NSPanel {
   var onMode: ((AgentMode) -> Void)?
   private var actions: [AgentClosure] = []
   private let body = FlippedView()
+  private var previous: (AgentMode, AgentPermissionMap)?
 
   override var canBecomeKey: Bool { true }
 
@@ -217,7 +232,7 @@ private final class ChecklistPanel: NSPanel {
     case .notRequired: return ("Not needed", .secondaryLabelColor)
     case .missing: return ("Not allowed yet", .systemOrange)
     case .denied: return ("Turned off", .systemRed)
-    case .restricted: return ("Blocked by a profile", .systemRed)
+    case .restricted: return ("Unavailable on this Mac", .systemRed)
     case .relaunch: return ("Quit and reopen Persi", .systemOrange)
     }
   }
@@ -233,65 +248,87 @@ private final class ChecklistPanel: NSPanel {
   }
 
   func render(mode: AgentMode, map: AgentPermissionMap) {
+    // Polling must not replace a button under the pointer or reset keyboard focus.
+    if let previous, previous.0 == mode && previous.1 == map { return }
+    previous = (mode, map)
     body.subviews.forEach { $0.removeFromSuperview() }
     actions.removeAll()
     body.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
     body.layer?.borderColor = NSColor.separatorColor.cgColor
-    let width: CGFloat = 520
-    let heading = NSTextField(labelWithString: "\(AgentNames.name) needs these permissions")
-    heading.font = .systemFont(ofSize: 16, weight: .semibold)
-    place(heading, 20, 16, width - 40, 22)
-    let detail = NSTextField(wrappingLabelWithString:
-      "\(mode.title) mode. Nothing is captured or heard until every row is allowed.")
-    detail.font = .systemFont(ofSize: 12)
+    let width: CGFloat = 530
+    let voiceSetup = AgentPermissionReport.ready(mode, map)
+    let heading = NSTextField(labelWithString: voiceSetup ? "Set up voice commands" : "Set up \(AgentNames.name)")
+    heading.font = .systemFont(ofSize: 18, weight: .semibold)
+    place(heading, 22, 18, width - 44, 24)
+    let detail = NSTextField(wrappingLabelWithString: voiceSetup
+      ? "Allow both to speak to Persi. You can keep typing without voice access."
+      : mode == .act
+        ? "Act follows commands automatically. Allow both to begin. Set up voice with the microphone button. Press Esc twice to stop."
+        : "\(mode.title) shows you what to do without clicking or typing. Allow access to begin.")
+    detail.font = .systemFont(ofSize: 13)
     detail.textColor = .secondaryLabelColor
-    place(detail, 20, 40, width - 40, 32)
-    var y: CGFloat = 80
-    for name in mode.required {
+    place(detail, 22, 48, width - 44, 38)
+    var y: CGFloat = 94
+    var revealNeeded = false
+    for name in AgentPermissionReport.checklist(mode, map) {
       let state = map[name] ?? .missing
+      let row = NSView()
+      row.wantsLayer = true
+      row.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+      row.layer?.cornerRadius = 12
+      place(row, 16, y, width - 32, 60)
       let icon = NSImageView(image: NSImage(systemSymbolName: Self.symbol(name), accessibilityDescription: nil)
         ?? NSImage())
-      icon.contentTintColor = .systemIndigo
-      place(icon, 20, y + 6, 22, 22)
+      icon.contentTintColor = state.met ? .systemGreen : .controlAccentColor
+      place(icon, 30, y + 18, 24, 24)
       let title = NSTextField(labelWithString: name.title)
-      title.font = .systemFont(ofSize: 13, weight: .medium)
-      place(title, 50, y, 170, 18)
+      title.font = .systemFont(ofSize: 14, weight: .semibold)
+      place(title, 66, y + 9, 272, 20)
       let (label, colour) = Self.text(state)
-      let status = NSTextField(labelWithString: label)
+      let problem = state == .denied || state == .restricted || state == .relaunch
+      let status = NSTextField(labelWithString: problem ? label : name.purpose)
       status.font = .systemFont(ofSize: 12)
-      status.textColor = colour
-      place(status, 50, y + 18, 170, 16)
-      var x = width - 20
-      if name.canReveal {
-        let reveal = button("Show Persi in Finder", "Show the running Persi app so you can drag it into the list") {
-          [weak self] in self?.onReveal?()
+      status.textColor = problem ? colour : .secondaryLabelColor
+      place(status, 66, y + 31, 272, 18)
+      if state.met {
+        let allowed = NSTextField(labelWithString: label)
+        allowed.alignment = .right
+        allowed.font = .systemFont(ofSize: 13, weight: .medium)
+        allowed.textColor = .systemGreen
+        place(allowed, width - 148, y + 20, 112, 20)
+      } else {
+        if name.canReveal { revealNeeded = true }
+        if state == .missing {
+          let allow = button("Allow", "Ask macOS for \(name.title)") { [weak self] in self?.onRequest?(name) }
+          allow.setAccessibilityLabel("Allow \(name.title)")
+          allow.bezelColor = .controlAccentColor
+          place(allow, width - 102, y + 16, 74, 28)
         }
-        x -= 150
-        place(reveal, x, y + 4, 150, 26)
+        let pane = button(state == .missing ? "Settings" : "Open Settings",
+                          "Open \(name.title) in System Settings") { [weak self] in self?.onPane?(name) }
+        pane.setAccessibilityLabel("Open \(name.title) in System Settings")
+        place(pane, width - (state == .missing ? 186 : 148), y + 16, state == .missing ? 76 : 120, 28)
       }
-      let pane = button("Open Settings", "Open the \(name.title) list in System Settings") { [weak self] in
-        self?.onPane?(name)
-      }
-      x -= 112
-      place(pane, x, y + 4, 106, 26)
-      if state == .missing {
-        let allow = button("Allow", "Ask macOS for \(name.title)") { [weak self] in self?.onRequest?(name) }
-        x -= 70
-        place(allow, x, y + 4, 64, 26)
-      }
-      y += 44
+      y += 68
     }
-    let note = NSTextField(wrappingLabelWithString:
-      "In System Settings, drag Persi from Finder into the list and switch it on. Some changes need Persi to quit and reopen.")
-    note.font = .systemFont(ofSize: 11)
-    note.textColor = .secondaryLabelColor
-    place(note, 20, y + 4, width - 40, 30)
-    y += 44
+    if revealNeeded {
+      let note = NSTextField(wrappingLabelWithString: "Missing from System Settings? Drag the app into the list, then turn it on.")
+      note.font = .systemFont(ofSize: 12)
+      note.textColor = .secondaryLabelColor
+      place(note, 22, y + 5, 310, 38)
+      let reveal = button("Show Persi in Finder", "Find the running app") { [weak self] in self?.onReveal?() }
+      place(reveal, width - 184, y + 6, 164, 28)
+      y += 48
+    }
     let stop = button("Stop", AgentNames.stop) { [weak self] in self?.onStop?() }
     place(stop, width - 90, y, 70, 28)
     let possible = AgentPermissionReport.possibleModes(map)
     var left: CGFloat = 20
-    for option in possible where option != mode {
+    if voiceSetup {
+      let later = button("Keep typing", "Return to typed commands") { [weak self] in self?.orderOut(nil) }
+      place(later, left, y, 140, 28)
+    }
+    for option in possible where option != mode && !voiceSetup {
       let use = button("Use \(option.title) instead", "Start in \(option.title) mode with the permissions you have") {
         [weak self] in self?.onMode?(option)
       }

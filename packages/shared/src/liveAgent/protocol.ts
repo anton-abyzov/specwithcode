@@ -133,15 +133,22 @@ export const LIVE_AGENT_REVEAL_PERMISSIONS: readonly LiveAgentPermissionName[] =
 export function requiredPermissions(mode: LiveAgentMode): readonly LiveAgentPermissionName[] {
   return mode === "guide"
     ? ["microphone", "speech", "screen", "inputMonitoring"]
-    : ["microphone", "speech", "screen", "accessibility", "inputMonitoring"];
+    : ["accessibility", "screen", "microphone", "speech", "inputMonitoring"];
 }
 
 const permissionMet = (state: LiveAgentPermissionState) =>
   state === "granted" || state === "notRequired";
 
-/** Every grant the mode needs is granted or not required. */
+/** Typing is available before voice setup. Only the stop tap can be covered by another grant. */
 export function permissionsReady(mode: LiveAgentMode, permissions: LiveAgentPermissions): boolean {
-  return requiredPermissions(mode).every((name) => permissionMet(permissions[name]));
+  return requiredPermissions(mode).every(
+    (name) =>
+      name === "microphone" ||
+      name === "speech" ||
+      (name === "inputMonitoring"
+        ? permissionMet(permissions[name])
+        : permissions[name] === "granted"),
+  );
 }
 
 /** The modes these grants allow, in the order the panel offers them. */
@@ -495,7 +502,11 @@ export type HelperReply =
         readonly ackT?: number;
       }
     >
-  | Req<"waitChange", { readonly changed: boolean; readonly t: number }>
+  /**
+   * Optional `lost` (round 3, R3-1): the frames the wait compared with were dropped (a capture
+   * invalidation or a withheld moment), so `changed: false` proves nothing; look again.
+   */
+  | Req<"waitChange", { readonly changed: boolean; readonly t: number; readonly lost?: true }>
   | Req<"fly", { readonly landed: boolean }>
   /** `t`: when the ink was up, on the helper's clock; a Guide step waits for change after it. */
   | Req<"ink", { readonly drawn: boolean; readonly t: number }>
@@ -503,7 +514,11 @@ export type HelperReply =
   | Req<"handoff", { readonly answer: HandoffAnswer; readonly text: string }>
   /** `t`: when the line was said, on the helper's clock. */
   | Req<"say", { readonly spoken: boolean; readonly t: number }>
-  | Req<"cancel", { readonly stopped: boolean; readonly released: boolean }>
+  /** Optional `held` (round 3, H3): what may still be down when `released` is false. */
+  | Req<
+      "cancel",
+      { readonly stopped: boolean; readonly released: boolean; readonly held?: readonly string[] }
+    >
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
 export type HelperEvent =
@@ -1009,7 +1024,13 @@ function readReply(v: Rec): HelperReply | null {
           optional(v.ackT, (x) => num(x, 0, MAX_T))
         );
       case "waitChange":
-        return keys(v, ["id", "op", "changed", "t"]) && bool(v.changed) && num(v.t, 0, MAX_T);
+        return (
+          keys(v, ["id", "op", "changed", "t"], ["lost"]) &&
+          bool(v.changed) &&
+          num(v.t, 0, MAX_T) &&
+          optional(v.lost, (x) => x === true) &&
+          !(v.lost === true && v.changed === true)
+        );
       case "fly":
         return keys(v, ["id", "op", "landed"]) && bool(v.landed);
       case "ink":
@@ -1027,7 +1048,13 @@ function readReply(v: Rec): HelperReply | null {
       case "say":
         return keys(v, ["id", "op", "spoken", "t"]) && bool(v.spoken) && num(v.t, 0, MAX_T);
       case "cancel":
-        return keys(v, ["id", "op", "stopped", "released"]) && bool(v.stopped) && bool(v.released);
+        return (
+          keys(v, ["id", "op", "stopped", "released"], ["held"]) &&
+          bool(v.stopped) &&
+          bool(v.released) &&
+          optional(v.held, heldList) &&
+          !(v.held !== undefined && v.released === true)
+        );
       default:
         return false;
     }
@@ -1252,7 +1279,7 @@ export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
   hasKey: false,
   prices: null,
   decider: "planner",
-  mode: "guide",
+  mode: "act",
   speak: true,
   capUsd: LIVE_AGENT_CAP_USD.default,
   confirmSeconds: LIVE_AGENT_CONFIRM_SECONDS.default,

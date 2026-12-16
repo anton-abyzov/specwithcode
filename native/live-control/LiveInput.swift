@@ -5,6 +5,79 @@ import Carbon.HIToolbox
 /// Every key and button this helper holds down. Each exit path releases exactly these and never
 /// a key the person is holding. Posting and releasing share one lock, so after a stop no new
 /// down can slip in behind the release.
+/// Round 3, R3-3: event typing as runs of at most 16 UTF-16 units and line breaks, costed before
+/// anything posts with the same worst-case formula the desktop uses for the act's reply deadline
+/// (`typingBudgetMs` in packages/shared/src/liveAgent/limits.ts; AgentTests compares the
+/// constants). The helper stops typing when that budget is spent, so its reply always comes
+/// before the desktop gives up on it. Pure; AgentTests covers it.
+enum AgentTyping {
+  enum Segment: Equatable {
+    case run(String)
+    case returnKey
+  }
+
+  /// LIVE_AGENT_TYPING_RUN_UNITS.
+  static let runUnits = 16
+  /// LIVE_AGENT_TYPING_RUN_MS: one run after the first, at worst (tap wait, settle, events).
+  static let runMs = 400 + 60 + 200 + 300 + 8
+  /// Baseline length, initial focus and the first run.
+  static let firstRunMs = 508
+  /// LIVE_AGENT_TYPING_BREAK_MS: a line break's key press and the tap wait after it.
+  static let breakMs = 400 + 60 + 200 + 300 + 20 + 400 + 300
+  /// LIVE_AGENT_TYPING_TAIL_MS: the final tap wait after the last run.
+  static let tailMs = 400
+  /// LIVE_AGENT_MAX_TYPING_MS: longer text is refused before any of it posts.
+  static let maxTypingMs = 60_000
+  static let deadlineReason = "typing_deadline"
+  static let tooLongReason = "text_too_long"
+
+  /// The runs and line breaks `type` posts, in order. A line break or Tab ends the run before it.
+  static func plan(_ text: String) -> [Segment] {
+    var segments: [Segment] = []
+    var run = ""
+    for character in text {
+      if character == "\n" || character == "\r\n" || character == "\t" {
+        if !run.isEmpty { segments.append(.run(run)) }
+        run = ""
+        segments.append(.returnKey)
+        continue
+      }
+      if !run.isEmpty, run.utf16.count + String(character).utf16.count > runUnits {
+        segments.append(.run(run))
+        run = ""
+      }
+      run.append(character)
+    }
+    if !run.isEmpty { segments.append(.run(run)) }
+    return segments
+  }
+
+  /// The worst-case time of the plan, as `typingBudgetMs` computes it for the same text.
+  static func budgetMs(_ plan: [Segment]) -> Int {
+    var total = 0
+    var sent = false
+    for segment in plan {
+      switch segment {
+      case .run: total += sent ? runMs : firstRunMs
+      case .returnKey: total += breakMs
+      }
+      sent = true
+    }
+    return total + tailMs
+  }
+
+  /// Refused before any event when the plan's worst case passes the shared bound.
+  static func admit(_ plan: [Segment]) -> String? {
+    budgetMs(plan) > maxTypingMs ? tooLongReason : nil
+  }
+
+  /// The typing loop's deadline: the budget less the final tap wait that follows it. Past it,
+  /// the next run or line break is not posted.
+  static func overdue(elapsed seconds: TimeInterval, plan: [Segment]) -> Bool {
+    seconds * 1000 > Double(budgetMs(plan) - tailMs)
+  }
+}
+
 final class AgentInputLedger {
   enum Entry: Hashable {
     case key(CGKeyCode)
@@ -56,7 +129,11 @@ final class AgentInputLedger {
   /// Releases every held entry, newest first, even after a stop: the up built before its down,
   /// or a new one. An entry leaves the ledger only once an up was posted; one that could not be
   /// made stays for the next try. True when nothing stays held.
-  @discardableResult func releaseAll() -> Bool {
+  @discardableResult func releaseAll() -> Bool { releaseAllReport().isEmpty }
+
+  /// One release pass, as `releaseAll`, returning what stays held from inside the same lock, so a
+  /// report of what is down can never describe a different pass.
+  func releaseAllReport() -> [Entry] {
     lock.lock()
     defer { lock.unlock() }
     var kept: [(entry: Entry, up: CGEvent?)] = []
@@ -64,7 +141,7 @@ final class AgentInputLedger {
       if let event = item.up ?? release(item.entry) { poster(event) } else { kept.append(item) }
     }
     held = kept.reversed()
-    return held.isEmpty
+    return held.map(\.entry)
   }
 
   /// `releaseAll` up to `tries` times, `pause` seconds apart, for an exit that gets one chance.
@@ -205,7 +282,8 @@ final class LiveInput {
   }
 
   /// How a run of events ended.
-  private enum Posted { case ok, stopped, changed, failed }
+  /// `late`: the typing budget ran out before the next run, so it was not posted.
+  private enum Posted { case ok, stopped, changed, failed, late }
 
   private func locked<T>(_ work: () -> T) -> T {
     lock.lock()
@@ -380,7 +458,7 @@ final class LiveInput {
     guard let element, !IsSecureEventInputEnabled() else { return false }
     let ax = AgentAX(budget: 0.3)
     guard let now = LiveElements.systemFocus(ax), now.facts.pid == pid, !now.facts.secure else { return false }
-    return LiveElements.same(now.element, element, ax)
+    return !ax.expired && CFEqual(now.element, element)
   }
 
   private func host(_ pid: pid_t) -> Bool {
@@ -402,6 +480,7 @@ final class LiveInput {
     case .ok: return confirmed()
     case .stopped: return stopped(token)
     case .changed: return ("unknown_effect", changed)
+    case .late: return attempted ? ("unknown_effect", AgentTyping.deadlineReason) : ("refused", AgentTyping.deadlineReason)
     case .failed: return attempted ? ("unknown_effect", "event_failed") : ("refused", "event_failed")
     }
   }
@@ -491,7 +570,7 @@ final class LiveInput {
                                              targetName: element.name)
           .map(Self.refusal)
       }
-      if delivery == .events, let refusal = clickCheck() { return refusal }
+      if delivery == .events || delivery == .axPress, let refusal = clickCheck() { return refusal }
       if command.verb == "pressElement" || command.verb == "focusElement",
          let reason = pasteRefusal(names: [element.name]) { return ("refused", reason) }
       if simulate { return ("done", "would_" + delivery.rawValue) }
@@ -499,7 +578,8 @@ final class LiveInput {
       let pid = reading.pid
       let axLive = { [self] (index: Int) -> Bool in
         guard live(token), !IsSecureEventInputEnabled() else { return false }
-        return index == 0 || LiveElements.systemFocus(AgentAX(budget: 0.3))?.facts.pid == pid
+        if index > 0 { return stillFocused(element.element, pid: pid) }
+        return delivery != .axPress || clickCheck() == nil
       }
       switch (command, delivery) {
       case (.pressElement, .axPress):
@@ -522,7 +602,11 @@ final class LiveInput {
         guard confirmed().0 == "done" else { return ("unknown_effect", nil) }
         let after = AgentAX(budget: 0.3)
         guard let now = LiveElements.systemFocus(after), now.facts.pid == reading.pid, now.facts.editable,
-              LiveElements.same(now.element, element.element, after) else { return ("unknown_effect", "focus_not_target") }
+              !now.facts.secure, LiveElements.textRoles.contains(now.facts.role),
+              LiveElements.same(now.element, element.element, after),
+              AgentRules.sameFacts(now: now.facts, assessed: (reading.role, element.name),
+                                   exact: CFEqual(now.element, element.element))
+        else { return ("unknown_effect", "focus_not_target") }
         if let reason = AgentRules.credentialGate(typing: true, keys: [], names: [now.facts.name], approved: approved) {
           return ("unknown_effect", reason)
         }
@@ -666,15 +750,13 @@ final class LiveInput {
          token)
   }
 
-  /// `recheck` runs before every button down after the first.
+  /// `recheck` runs after hover and before every button down.
   private func click(_ point: CGPoint, _ button: AgentButton, _ count: Int, _ token: Int,
                      recheck: () -> Bool) -> Posted {
     guard move(point, token) else { return .stopped }
     for index in 1...count {
-      if index > 1 {
-        guard live(token) else { return .stopped }
-        guard recheck() else { return .changed }
-      }
+      guard live(token) else { return .stopped }
+      guard recheck() else { return .changed }
       let down = CGEvent(mouseEventSource: source(), mouseType: Self.downType(button), mouseCursorPosition: point,
                          mouseButton: Self.cgButton(button))
       let up = CGEvent(mouseEventSource: source(), mouseType: Self.upType(button), mouseCursorPosition: point,
@@ -763,40 +845,50 @@ final class LiveInput {
   private func fieldLength(_ element: AXUIElement?) -> Int? {
     guard let element else { return nil }
     let ax = AgentAX(budget: 0.2)
-    guard let value = ax.string(element, kAXValueAttribute) else { return nil }
+    guard let length = (ax.value(element, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue
+      ?? ax.string(element, kAXValueAttribute)?.utf16.count else { return nil }
     var selected = 0
     if let raw = ax.value(element, kAXSelectedTextRangeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() {
       var range = CFRange()
       if AXValueGetValue(raw as! AXValue, .cfRange, &range) { selected = max(0, range.length) }
     }
-    return max(0, value.utf16.count - selected)
+    return max(0, length - selected)
   }
 
   private func type(_ text: String, _ token: Int, focused: AXUIElement?, pid: pid_t) -> (String, String?) {
     if let reason = AgentRules.typedText(text, events: true) { return ("refused", reason) }
-    var run = ""
+    // Round 3, R3-3: the same plan is costed and then typed. Text over the shared bound is refused
+    // before any event, and typing stops when the plan's worst-case time is spent, which is the
+    // time the desktop added to this act's reply deadline.
+    let plan = AgentTyping.plan(text)
+    if let reason = AgentTyping.admit(plan) { return ("refused", reason) }
+    let began = ProcessInfo.processInfo.systemUptime
     var sent = false
     var typedUnits = 0
     let baseline = fieldLength(focused)
+    let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
+    // A control key can submit a form. Require proof that the preceding text landed.
+    let plainText = !text.contains("\n") && !text.contains("\r") && !text.contains("\t")
+    let ready = { [self] () -> Bool in
+      guard live(token) else { return false }
+      if !sent { return stillFocused(focused, pid: pid) }
+      guard confirmed().0 == "done" else { return false }
+      usleep(Self.typingSettleMicros)
+      let length = fieldLength(focused)
+      return AgentRules.mayContinueTyping(acked: true, sameFocus: stillFocused(focused, pid: pid),
+        before: baseline, now: length, typed: typedUnits, plain: plainText)
+    }
     let flush = { [self] (piece: String) -> Posted in
       let units = Array(piece.utf16)
       guard !units.isEmpty else { return .ok }
-      // Round 3, H1: a field that moves focus on its own (a code field after N digits) gets
-      // nothing more. Before each further run the earlier events must have passed the tap, the
-      // app gets a moment to handle them, focus must still be the field, and the field must hold
-      // every unit sent so far. A field that cannot show that ends the act as uncertain.
-      if sent {
-        let acked = confirmed().0 == "done"
-        if acked { usleep(Self.typingSettleMicros) }
-        guard AgentRules.mayContinueTyping(acked: acked, sameFocus: acked && stillFocused(focused, pid: pid),
-                                           before: baseline, now: fieldLength(focused), typed: typedUnits)
-        else { return .changed }
-      }
+      guard ready() else { return .changed }
       guard let down = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: true),
             let up = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: false) else { return .failed }
       down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
       up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
       up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+      // The deadline is read last, right before the run posts: past it, nothing more is typed.
+      if overdue() { return .late }
       guard send(down, token, down: .key(0), releasing: up) else { return .stopped }
       usleep(3000)
       guard send(up, token, up: .key(0)) else { return .stopped }
@@ -805,27 +897,23 @@ final class LiveInput {
       usleep(5000)
       return .ok
     }
-    for character in text {
-      if character == "\n" || character == "\r\n" || character == "\t" {
-        let flushed = flush(run)
+    let late = { sent ? ("unknown_effect", AgentTyping.deadlineReason) : ("refused", AgentTyping.deadlineReason) }
+    for segment in plan {
+      switch segment {
+      case .run(let piece):
+        let flushed = flush(piece)
+        if flushed == .late { return late() }
         guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
-        run = ""
-        if sent, !stillFocused(focused, pid: pid) { return ("unknown_effect", "focus_changed") }
+      case .returnKey:
+        guard ready() else { return (sent ? "unknown_effect" : "stale_target", "focus_changed") }
+        if overdue() { return late() }
         let pressed = press(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), token)
         guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
         sent = true
+        typedUnits += 1
         guard confirmed().0 == "done", stillFocused(focused, pid: pid) else { return ("unknown_effect", "focus_changed") }
-        continue
       }
-      if run.utf16.count + String(character).utf16.count > 16 {
-        let flushed = flush(run)
-        guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
-        run = ""
-      }
-      run.append(character)
     }
-    let flushed = flush(run)
-    guard flushed == .ok else { return outcome(flushed, token, changed: "focus_changed") }
     return confirmed()
   }
 

@@ -133,7 +133,7 @@
         "modes": []
       },
       {
-        "name": "no microphone: no mode",
+        "name": "no microphone: typed commands still work",
         "permissions": {
           "microphone": "denied",
           "speech": "granted",
@@ -141,7 +141,7 @@
           "accessibility": "granted",
           "inputMonitoring": "notRequired"
         },
-        "modes": []
+        "modes": ["guide", "act", "dry-run"]
       }
     ]
   },
@@ -479,6 +479,21 @@
       "type": "reply"
     },
     {
+      "name": "wait change reply whose comparison frames were dropped",
+      "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":false,\"t\":30,\"lost\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "wait change reply that is both changed and lost",
+      "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":true,\"t\":30,\"lost\":true}",
+      "type": null
+    },
+    {
+      "name": "wait change reply with lost false",
+      "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":false,\"t\":30,\"lost\":false}",
+      "type": null
+    },
+    {
       "name": "ink reply",
       "line": "{\"id\":8,\"op\":\"ink\",\"drawn\":true,\"t\":12.5}",
       "type": "reply"
@@ -552,6 +567,16 @@
       "name": "cancel that could not release",
       "line": "{\"id\":13,\"op\":\"cancel\",\"stopped\":true,\"released\":false}",
       "type": "reply"
+    },
+    {
+      "name": "cancel that names what stays down",
+      "line": "{\"id\":13,\"op\":\"cancel\",\"stopped\":true,\"released\":false,\"held\":[\"key:55\",\"button:left\"]}",
+      "type": "reply"
+    },
+    {
+      "name": "cancel that released yet names something held",
+      "line": "{\"id\":13,\"op\":\"cancel\",\"stopped\":true,\"released\":true,\"held\":[\"key:55\"]}",
+      "type": null
     },
     {
       "name": "mute",
@@ -1738,6 +1763,63 @@
           "error": "OpenAI said no"
         },
         "valid": false
+      }
+    ]
+  },
+  "typingBudget": {
+    "$comment": "Worst-case typing time in ms for a type command. packages/shared limits.ts (typingBudgetMs) and the Swift helper (AgentTyping.budgetMs of AgentTyping.plan) must both give ms; refused: the worst case passes LIVE_AGENT_MAX_TYPING_MS, so nothing is posted. A row has text, or repeat and times.",
+    "rows": [
+      {
+        "name": "short",
+        "text": "hi",
+        "ms": 908,
+        "refused": false
+      },
+      {
+        "name": "one full run",
+        "repeat": "a",
+        "times": 16,
+        "ms": 908,
+        "refused": false
+      },
+      {
+        "name": "a second run",
+        "repeat": "a",
+        "times": 17,
+        "ms": 1876,
+        "refused": false
+      },
+      {
+        "name": "line break",
+        "text": "first line\nsecond line",
+        "ms": 3556,
+        "refused": false
+      },
+      {
+        "name": "tab",
+        "text": "tab\tseparated",
+        "ms": 3556,
+        "refused": false
+      },
+      {
+        "name": "combining accents",
+        "repeat": "á́́́́́́́",
+        "times": 3,
+        "ms": 2844,
+        "refused": false
+      },
+      {
+        "name": "emoji with skin tone",
+        "text": "👋🏽 hello",
+        "ms": 908,
+        "refused": false
+      },
+      {
+        "name": "past the bound",
+        "repeat": "a",
+        "times": 1100,
+        "ms": 66732,
+        "refused": true
       }
     ]
   }

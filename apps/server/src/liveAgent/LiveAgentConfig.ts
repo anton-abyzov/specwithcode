@@ -8,16 +8,19 @@
  * Changing the provider, endpoint, model or decision model clears consent: the recipients change.
  * Changing the provider, endpoint or model also clears the prices: they were the old model's.
  *
- * The OpenAI Decisions check has its own key slot, bound to OpenAI, so a non-OpenAI planner and
- * the Decisions check can both have a key. A key write that is followed by a failed config write
- * is rolled back, so a refused save never changes which key a running session uses.
+ * The OpenAI Decisions check has its own key, bound to OpenAI, so a non-OpenAI planner and the
+ * Decisions check can both have a key.
  *
- * A save is one transition under one lock, and it cannot be interrupted part way: the key slots
- * and the config file change together. Every read, key reads included, takes the same lock, so no
- * reader sees a new key beside the old config. A key is handed out only for the config version
- * that is published now, so a turn that passed its check on the old version never gets a key
- * saved after it. A rollback that itself fails leaves the slots unknown: no key is handed out
- * until a later save succeeds.
+ * The invariant, enforced in one place (`keyIn`): a key is handed out only from the slot the
+ * published config file names, and only when that slot's record carries the id the file names
+ * for it. Each kind of key has two slots. A save writes a new key into the slot the published file
+ * does not name, under a new id, and only then publishes the file that names it; the old slot is
+ * cleared after. So a save that fails, or a service that stops at any point of it, leaves the
+ * published file naming the old slot, whose record is untouched: a restart never pairs the old
+ * settings with a replacement key. A file that names no slot (or a damaged one) hands out no key
+ * until the key is saved again. The file and both key reads take one lock, and a key is handed out
+ * only for the config version published now, so a turn that passed its check on the old version
+ * never gets a key saved after it.
  */
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
@@ -39,9 +42,27 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 
+/** The planner's key slots: `<name>.a` and `<name>.b`. */
 export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
 /** The OpenAI key used only for OpenAI Decisions checks, bound to `OPENAI_ORIGIN`. */
 export const LIVE_AGENT_DECISIONS_KEY_SECRET = "live-agent-decisions-api-key";
+
+export type KeySlot = "a" | "b";
+/** Which slot holds a key kind's current record, and the id that record must carry. */
+export interface KeyRef {
+  readonly slot: KeySlot;
+  readonly id: string;
+}
+export interface KeyRefs {
+  readonly api: KeyRef | null;
+  readonly decisions: KeyRef | null;
+}
+const NO_KEYS: KeyRefs = { api: null, decisions: null };
+const KIND_SECRET = { api: LIVE_AGENT_KEY_SECRET, decisions: LIVE_AGENT_DECISIONS_KEY_SECRET };
+type KeyKind = keyof KeyRefs;
+
+/** The secret name of one key slot. */
+export const keySlotName = (kind: KeyKind, slot: KeySlot) => `${KIND_SECRET[kind]}.${slot}`;
 export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
 export const OPENAI_ORIGIN = "https://api.openai.com";
 
@@ -88,6 +109,7 @@ interface BoundKey {
   readonly provider: string;
   readonly origin: string;
   readonly key: string;
+  readonly id: string;
 }
 
 const readBound = (bytes: Uint8Array): BoundKey | null => {
@@ -99,7 +121,9 @@ const readBound = (bytes: Uint8Array): BoundKey | null => {
       typeof (value as BoundKey).provider === "string" &&
       typeof (value as BoundKey).origin === "string" &&
       typeof (value as BoundKey).key === "string" &&
-      (value as BoundKey).key !== ""
+      (value as BoundKey).key !== "" &&
+      typeof (value as BoundKey).id === "string" &&
+      (value as BoundKey).id !== ""
     )
       return value as BoundKey;
   } catch {
@@ -108,13 +132,38 @@ const readBound = (bytes: Uint8Array): BoundKey | null => {
   return null;
 };
 
-/** The stored config in a file's text, or null when it is missing or damaged. */
-function parseStored(text: string): Stored | null {
+interface Published {
+  readonly stored: Stored;
+  readonly refs: KeyRefs;
+}
+
+const SLOT_ID = /^[A-Za-z0-9-]{1,64}$/;
+const parseRef = (value: unknown): KeyRef | null => {
+  if (value === null || typeof value !== "object") return null;
+  const { slot, id } = value as { slot?: unknown; id?: unknown };
+  return (slot === "a" || slot === "b") && typeof id === "string" && SLOT_ID.test(id)
+    ? { slot, id }
+    : null;
+};
+
+/**
+ * The published config and its key references in a file's text, or null when the file is missing
+ * or damaged. Missing or damaged references name no key.
+ */
+function parsePublished(text: string): Published | null {
   try {
-    const parsed = parseConfig({ ...JSON.parse(text), hasKey: false });
+    const { keyRefs, ...fields } = JSON.parse(text) as Record<string, unknown>;
+    const parsed = parseConfig({ ...fields, hasKey: false });
     if (parsed === null) return null;
-    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...rest } = parsed;
-    return rest;
+    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...stored } = parsed;
+    const refs = keyRefs as { api?: unknown; decisions?: unknown } | null | undefined;
+    return {
+      stored,
+      refs: {
+        api: parseRef(refs?.api ?? null),
+        decisions: parseRef(refs?.decisions ?? null),
+      },
+    };
   } catch {
     return null;
   }
@@ -166,64 +215,78 @@ const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
   const lock = yield* Semaphore.make(1);
-  let cached: Stored | null = null;
-  /** A failed save could not put the old keys back: the slots are not known to match the config. */
-  let unrestored = false;
+  let cached: Published | null = null;
 
   const load = Effect.gen(function* () {
     if (cached !== null) return cached;
     const text = yield* fs.readFileString(file).pipe(Effect.option);
-    // A missing or damaged file reads as the default: off.
-    const stored =
-      (Option.isSome(text) ? parseStored(text.value) : null) ?? LIVE_AGENT_DEFAULT_CONFIG;
-    cached = stored;
-    return stored;
+    // A missing or damaged file reads as the default: off, and no key.
+    const published = (Option.isSome(text) ? parsePublished(text.value) : null) ?? {
+      stored: LIVE_AGENT_DEFAULT_CONFIG,
+      refs: NO_KEYS,
+    };
+    cached = published;
+    return published;
   });
 
-  const keyFor = (
+  /**
+   * The one key read: the record in the slot `ref` names, carrying `ref`'s id, saved for this
+   * provider and origin. Anything else (no reference, an unreadable slot, another id, another
+   * binding) is no key.
+   */
+  const keyIn = (
+    kind: KeyKind,
+    ref: KeyRef | null,
     config: Pick<LiveAgentConfig, "provider" | "baseUrl">,
-    name: string = LIVE_AGENT_KEY_SECRET,
   ) =>
-    secrets.get(name).pipe(
-      Effect.map((bytes) => {
-        if (Option.isNone(bytes)) return null;
-        const bound = readBound(bytes.value);
-        const origin = keyOrigin(config);
-        return bound !== null &&
-          origin !== null &&
-          bound.provider === config.provider &&
-          bound.origin === origin
-          ? bound.key
-          : null;
-      }),
-      Effect.orElseSucceed(() => null),
-    );
+    ref === null
+      ? Effect.succeed(null)
+      : secrets.get(keySlotName(kind, ref.slot)).pipe(
+          Effect.map((bytes) => {
+            if (Option.isNone(bytes)) return null;
+            const bound = readBound(bytes.value);
+            const origin = keyOrigin(config);
+            return bound !== null &&
+              bound.id === ref.id &&
+              origin !== null &&
+              bound.provider === config.provider &&
+              bound.origin === origin
+              ? bound.key
+              : null;
+          }),
+          Effect.orElseSucceed(() => null),
+        );
 
   const OPENAI_ONLY = { provider: "openai", baseUrl: "" } as const;
-  const decisionsKeyFor = (stored: Pick<LiveAgentConfig, "provider" | "baseUrl">) =>
-    Effect.flatMap(keyFor(OPENAI_ONLY, LIVE_AGENT_DECISIONS_KEY_SECRET), (own) =>
-      own !== null || stored.provider !== "openai" ? Effect.succeed(own) : keyFor(stored),
+  const planKey = (published: Published) => keyIn("api", published.refs.api, published.stored);
+  const ownDecisionsKey = (published: Published) =>
+    keyIn("decisions", published.refs.decisions, OPENAI_ONLY);
+  const decisionsKeyFor = (published: Published) =>
+    Effect.flatMap(ownDecisionsKey(published), (own) =>
+      own !== null || published.stored.provider !== "openai"
+        ? Effect.succeed(own)
+        : planKey(published),
     );
 
-  const redact = (stored: Stored) =>
+  const redact = (published: Published) =>
     Effect.gen(function* () {
-      const key = yield* keyFor(stored);
-      const decisions = yield* keyFor(OPENAI_ONLY, LIVE_AGENT_DECISIONS_KEY_SECRET);
+      const key = yield* planKey(published);
+      const decisions = yield* ownDecisionsKey(published);
       return {
-        ...stored,
+        ...published.stored,
         hasKey: key !== null,
         hasDecisionsKey: decisions !== null,
       } satisfies LiveAgentConfig;
     });
 
-  const persist = (stored: Stored) =>
+  const persist = (published: Published) =>
     Effect.gen(function* () {
       yield* fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 });
       const temp = `${file}.${yield* crypto.randomUUIDv4}.tmp`;
       yield* Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* fs.open(temp, { flag: "wx", mode: 0o600 });
-          yield* handle.writeAll(encode(stored));
+          yield* handle.writeAll(encode({ ...published.stored, keyRefs: published.refs }));
           yield* handle.sync;
         }),
       );
@@ -231,82 +294,69 @@ const make = Effect.gen(function* () {
       yield* fs.rename(temp, file).pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
     });
 
+  const otherSlot = (ref: KeyRef | null): KeySlot => (ref?.slot === "a" ? "b" : "a");
+  /** Best effort: a slot left behind is named by no published file, so it is never read. */
+  const clear = (name: string) => secrets.remove(name).pipe(Effect.ignore);
+
   const save = (patch: LiveAgentConfigPatch) =>
     lock
       .withPermits(1)(
         Effect.gen(function* () {
           const current = yield* load;
-          const next = applyPatch(current, patch);
+          const next = applyPatch(current.stored, patch);
           if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
-          const writes: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
-          if (patch.apiKey !== undefined)
-            writes.push({
-              name: LIVE_AGENT_KEY_SECRET,
-              value:
-                patch.apiKey === ""
-                  ? null
-                  : encode({ provider: next.provider, origin: keyOrigin(next), key: patch.apiKey }),
-            });
+          const writes: Array<{ readonly kind: KeyKind; readonly value: string }> = [];
+          if (patch.apiKey !== undefined) writes.push({ kind: "api", value: patch.apiKey });
           if (patch.decisionsApiKey !== undefined)
-            writes.push({
-              name: LIVE_AGENT_DECISIONS_KEY_SECRET,
-              value:
-                patch.decisionsApiKey === ""
-                  ? null
-                  : encode({
-                      provider: "openai",
-                      origin: OPENAI_ORIGIN,
-                      key: patch.decisionsApiKey,
-                    }),
-            });
-          // What each slot held before, so a failed save can put it back.
-          const before: Array<{ readonly name: string; readonly value: Uint8Array | null }> = [];
-          const restore = Effect.forEach(
-            before,
-            ({ name, value }) =>
-              (value === null ? secrets.remove(name) : secrets.set(name, value)).pipe(
-                Effect.catch(() =>
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      unrestored = true;
-                    }),
-                    Effect.logError("live-agent key rollback failed").pipe(
-                      Effect.annotateLogs({ stage: "config" }),
-                    ),
-                  ),
-                ),
-              ),
-            { discard: true },
-          );
+            writes.push({ kind: "decisions", value: patch.decisionsApiKey });
+          let refs: KeyRefs = current.refs;
+          /** Slots written for this save, cleared again when it is not published. */
+          const staged: string[] = [];
           const failed = (cause: unknown) =>
-            Effect.andThen(restore, new LiveAgentConfigError({ reason: "persist", cause }));
-          for (const write of writes) {
-            const old = yield* secrets.get(write.name).pipe(Effect.option);
-            if (Option.isNone(old)) return yield* failed(undefined);
-            before.push({ name: write.name, value: Option.getOrNull(old.value) });
-            yield* (
-              write.value === null
-                ? secrets.remove(write.name)
-                : secrets.set(write.name, write.value)
-            ).pipe(Effect.catch((cause) => failed(cause)));
+            Effect.andThen(
+              Effect.forEach(staged, clear, { discard: true }),
+              new LiveAgentConfigError({ reason: "persist", cause }),
+            );
+          for (const { kind, value } of writes) {
+            if (value === "") {
+              refs = { ...refs, [kind]: null };
+              continue;
+            }
+            // Never the slot the published file names: it stays valid until publication.
+            const ref: KeyRef = {
+              slot: otherSlot(current.refs[kind]),
+              id: yield* crypto.randomUUIDv4.pipe(Effect.orDie),
+            };
+            const bound =
+              kind === "api"
+                ? { provider: next.provider, origin: keyOrigin(next), key: value, id: ref.id }
+                : { provider: "openai", origin: OPENAI_ORIGIN, key: value, id: ref.id };
+            const name = keySlotName(kind, ref.slot);
+            staged.push(name);
+            yield* secrets.set(name, encode(bound)).pipe(Effect.catch((cause) => failed(cause)));
+            refs = { ...refs, [kind]: ref };
           }
-          yield* persist(next).pipe(Effect.catch((cause) => failed(cause)));
-          cached = next;
-          unrestored = false;
-          return yield* redact(next);
+          const published: Published = { stored: next, refs };
+          yield* persist(published).pipe(Effect.catch((cause) => failed(cause)));
+          cached = published;
+          // Published: the slots the file no longer names are cleared.
+          for (const { kind } of writes)
+            for (const slot of ["a", "b"] as const)
+              if (refs[kind]?.slot !== slot) yield* clear(keySlotName(kind, slot));
+          return yield* redact(published);
         }),
       )
       .pipe(Effect.uninterruptible);
 
-  /** The key for `config` only while it is the published version and the slots are known. */
+  /** The key for `config` only while it is the published version. */
   const published = (
     config: LiveAgentConfig,
-    read: (stored: Stored) => Effect.Effect<string | null>,
+    read: (published: Published) => Effect.Effect<string | null>,
   ) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* load;
-        if (unrestored || current.version !== config.version) return null;
+        if (current.stored.version !== config.version) return null;
         const key = yield* read(current);
         return key === null ? null : Redacted.make(key);
       }),
@@ -316,8 +366,8 @@ const make = Effect.gen(function* () {
     read: lock.withPermits(1)(Effect.flatMap(load, redact)),
     save,
     // The key of the published config itself, so the provider, origin and version agree.
-    apiKey: (config) => published(config, (stored) => keyFor(stored)),
-    decisionsKey: (config) => published(config, (stored) => decisionsKeyFor(stored)),
+    apiKey: (config) => published(config, planKey),
+    decisionsKey: (config) => published(config, decisionsKeyFor),
   });
 });
 

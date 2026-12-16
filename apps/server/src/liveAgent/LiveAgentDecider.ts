@@ -146,11 +146,13 @@ const make = Effect.gen(function* () {
   const reserved = <E, R>(
     session: string,
     worstUsd: number,
+    basis: LiveAgentSpend.SpendBasis,
     call: Effect.Effect<number | null, E, R>,
-    actual: () => number | null,
+    actual: () => LiveAgentSpend.SpendOutcome,
   ) =>
     Effect.acquireUseRelease(
-      spend.reserve(session, worstUsd),
+      // The check lane: one check in flight per session, beside the turn whose line it judges.
+      spend.reserve(session, worstUsd, "check", basis),
       (reservation) => (reservation === null ? Effect.succeed(null) : call),
       (reservation) =>
         reservation === null
@@ -165,6 +167,7 @@ const make = Effect.gen(function* () {
       const context = riskState(request);
       const prices = setup.prices;
       let usage: { input: number; output: number } | null = null;
+      let finished = false;
       const ask = Effect.tryPromise(async (signal) => {
         let text = "";
         for await (const event of setup.adapter({
@@ -180,8 +183,10 @@ const make = Effect.gen(function* () {
           } else if (event.type === "usage")
             usage = { input: event.inputTokens, output: event.outputTokens };
           // A whole `{"score": S}` stands even when the cap ended the call right after it.
-          else if (event.type === "end")
+          else if (event.type === "end") {
+            finished = event.reason !== "error";
             return event.reason === "stop" || event.reason === "length" ? plannerScore(text) : null;
+          }
         }
         return null;
       });
@@ -193,8 +198,16 @@ const make = Effect.gen(function* () {
           LiveAgentSpend.textTokens(PLANNER_SYSTEM, context),
           DECIDE_OUTPUT_TOKENS,
         ),
+        "entered",
         ask,
-        () => (usage === null ? null : LiveAgentSpend.costOf(prices, usage.input, usage.output)),
+        // A finished call with no usage cannot be checked against the entered prices: it is
+        // charged in full and the meter stops (LiveAgentSpend).
+        () =>
+          usage !== null
+            ? LiveAgentSpend.costOf(prices, usage.input, usage.output)
+            : finished
+              ? "unreported"
+              : null,
       );
     });
 
@@ -232,6 +245,7 @@ const make = Effect.gen(function* () {
           LiveAgentSpend.textTokens(RISK_QUESTION, input),
           DECIDE_OUTPUT_TOKENS,
         ),
+        "reviewed",
         ask,
         () => null,
       );
@@ -260,6 +274,7 @@ const make = Effect.gen(function* () {
       return yield* reserved(
         request.session,
         LiveAgentSpend.costOf(prices, LiveAgentSpend.textTokens(state, RISK_QUESTION), 0),
+        "reviewed",
         ask,
         () => null,
       );

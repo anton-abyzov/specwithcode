@@ -192,8 +192,16 @@ export const make = Effect.gen(function* () {
       if (result === null) return { ok: false as const, error: "unavailable" as const };
       // The reserved chord becomes the active one. Only when the service saved another chord
       // than the one reserved does this fall back to taking that chord now.
-      if (result.ok) reservation.commit(result.value);
-      return result;
+      if (!result.ok) return result;
+      if (reservation.commit(result.value)) return result;
+      // Saved, but its chord is not the one that works (L1): put the saved shortcut back to
+      // the chord still active, if any, and say the new one could not be taken.
+      const active = shortcut.active();
+      if (active !== null && active !== result.value.shortcut) {
+        const restored = await server.saveConfig({ shortcut: active }).catch(() => null);
+        sessions.configSaved(restored?.ok ? restored.value : null);
+      }
+      return { ok: false as const, error: "shortcut_taken" as const };
     });
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());

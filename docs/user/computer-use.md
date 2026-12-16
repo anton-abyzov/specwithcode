@@ -167,11 +167,13 @@ another machine cannot.
    at the highest image rate a provider publishes (including a mini model's
    high-detail rate), the text and the full answer. A call that would not fit
    in what is left of the cap is not made, and a session stops when it
-   reaches the cap. With high prices and a small cap, no call may fit. The
-   real charge is known only after a call: a model that bills pictures above
-   every published rate can pass the cap by what its calls in flight cost
-   (at most two turns at once; a risk check sends no picture), and the
-   session then stops.
+   reaches the cap. With high prices and a small cap, no call may fit. At
+   most one planner call and one risk check run at a time, and a new request
+   ends the planner call still running. The meter is an estimate made on this
+   Mac at the prices you entered, not a limit your provider enforces. A call
+   that reports no usage is charged its whole reserved ceiling. A paid
+   server that finishes a call without reporting usage, or bills above the
+   ceiling, gets no more calls in that session.
 7. Read **Who receives your screen** and choose **Agree and allow**.
 
 Start a session with **File → Persi Hands…**, the shortcut
@@ -183,11 +185,16 @@ Saving any Persi Hands setting ends a running session; start it again.
 
 ### Three modes
 
-- **Guide** is the default. It explains, points with a label, highlights an
+- **Guide** explains, points with a label, highlights an
   area, circles and draws arrows. It never clicks, types or presses keys.
-  After each step it checks that the expected result appeared and points
-  again if it did not. Say "repeat", "back" or "stop".
-- **Act** does the steps for you after you finish speaking.
+  After each step it checks for the result at that step's target, such as
+  the pointer on the marked control or focus in the named field, and points
+  again if the change happened somewhere else. Say "repeat", "back" or "stop".
+- **Act** is the starting mode for new setups. It follows commands automatically
+  after you finish speaking or submit a typed request. Simple commands like
+  “click Search” or “scroll down” can run locally. If two controls match, point
+  to one and say “click here”. Say “a bit more” within 15 seconds to continue
+  scrolling in the same window. Sensitive steps still need your approval.
 - **Dry run** plans and shows each step without doing it.
 
 Choose the starting mode in settings and switch modes in the panel.
@@ -258,8 +265,12 @@ around it, and a step whose click could reach a control nobody judged is
 refused. When the helper refuses a step for safety, or the screen changes
 between the parts of one step, the request ends. A step whose result is
 unclear is reported as unknown and never retried, and Persi Hands takes no
-further step for that request: check the screen and ask again. It says a task is done only after the screen changed;
-otherwise it says it could not confirm that it worked.
+further step for that request: check the screen and ask again. It says a task
+is done only when every step of the request was followed by a change on the
+screen, and an opened app only when that app is in front. After a refused,
+failed or retried step it only says it could not confirm that it worked.
+Text that could not finish typing in the time left is refused before any
+letter is typed.
 
 For a harder request Persi Hands can offer to pass it to the Persi
 assistant. The panel shows the exact message, which starts as your own
@@ -277,9 +288,11 @@ Press **Esc** twice within one second, click **Stop**, or say "stop",
 "cancel", "no" or "wait". Locking the Mac, sleep, switching users and
 quitting Persi also end the session. Persi Hands lets go of every key and
 button it pressed. If it cannot prove that it did, Persi says so, and Live
-Control, remote control and computer controls stay blocked. Press and release
-the key or button, then start Live Control or Persi Hands again: the first
-try repeats the warning and the next one starts.
+Control, remote control, project calls and computer controls stay blocked.
+Starting Live Control or Persi Hands then opens a prompt that names the key
+or button when the helper knows it. Press and release it, then choose **I
+pressed and released it**. Only that answer lifts the block; **Not yet**
+keeps it.
 
 If you move the pointer, click, scroll or type, Persi Hands pauses, also in
 the middle of a step. It looks at the screen again and acts only after 1.5
@@ -288,11 +301,14 @@ ends after 2 minutes without a request.
 
 ### Permissions
 
-The first start shows one checklist with the live state of each permission
-the mode needs:
+On first start, allow **Device Control and Data Access** (called
+**Accessibility** on older macOS versions) and **Screen Recording** for Act
+or Dry run. Guide needs Screen Recording and a working key watch.
 
-- Guide: **Microphone**, **Speech Recognition** and **Screen Recording**.
-- Act and Dry run: also **Accessibility**.
+You can type a request as soon as those permissions are ready. To speak,
+select the microphone and allow **Microphone** and **Speech Recognition**.
+Select **Keep typing** to continue without voice. If you revoke a permission
+in use, the session stops.
 
 Every mode also needs the key watch that hears Esc twice while another app is
 in front. It runs on Accessibility or on **Input Monitoring**. In Guide

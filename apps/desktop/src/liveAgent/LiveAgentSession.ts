@@ -369,7 +369,7 @@ export class LiveAgentSessions {
               // A stop this Mac started counts too (round 3, H3): halting proves no release.
               if (actOpen && reason !== "closed" && !live.probe) {
                 this.#mayBeHeld(live, []);
-                this.#deps.notify(RELEASE_FAILED);
+                this.#warnRelease(live);
               }
               if (this.#live === live) this.stop();
             },
@@ -400,6 +400,14 @@ export class LiveAgentSessions {
   }
 
   /** Lock, sleep, quit, a stop request: stop work, then ask the helper to let go of input. */
+  readonly #warned = new WeakSet<Live>();
+
+  #warnRelease(live: Live): void {
+    if (this.#warned.has(live)) return;
+    this.#warned.add(live);
+    this.#deps.notify(RELEASE_FAILED);
+  }
+
   async #release(live: Live): Promise<void> {
     const generation = live.loop?.generation ?? 0;
     this.#halt(live);
@@ -419,9 +427,9 @@ export class LiveAgentSessions {
     if (live.probe) return;
     if (actOpen || (reply && !("error" in reply))) {
       // The helper could not make a key or button's release (finding 8), or never said it did
-      // while an act was open: say so plainly.
-      this.#mayBeHeld(live, []);
-      this.#deps.notify(RELEASE_FAILED);
+      // while an act was open: say so plainly, naming what the helper said is still down.
+      this.#mayBeHeld(live, reply && !("error" in reply) ? (reply.held ?? []) : []);
+      this.#warnRelease(live);
     }
   }
 
@@ -453,7 +461,7 @@ export class LiveAgentSessions {
     // started the stop; it is the one report that names what is held.
     if (event.event === "stop" && event.released === false && !live.probe) {
       this.#mayBeHeld(live, event.held ?? []);
-      this.#deps.notify(RELEASE_FAILED);
+      this.#warnRelease(live);
     }
     if (live.halted) return;
     switch (event.event) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { ACTION_OUTCOMES, ActionClocks, summarise } from "./clocks.ts";
 import {
   LineParser,
@@ -9,6 +9,7 @@ import {
   type ParsedLine,
 } from "./commandLines.ts";
 import fixtures from "./fixtures.json" with { type: "json" };
+import { LIVE_AGENT_MAX_TYPING_MS, typingBudgetMs } from "./limits.ts";
 import { isNonActingMatch, matchInstant, type InstantContext } from "./instantCommands.ts";
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
@@ -198,8 +199,8 @@ describe("command lines", () => {
   });
 
   it("bounds and redacts history so long typing round-trips (Astra 18)", () => {
-    const long = parseCommandLine(`type "${"x".repeat(2000)}"`, frame);
-    expect(historyLine(long, "ok")).toEqual({ line: "type [2000 characters]", outcome: "ok" });
+    const long = parseCommandLine(`type "${"x".repeat(900)}"`, frame);
+    expect(historyLine(long, "ok")).toEqual({ line: "type [900 characters]", outcome: "ok" });
     const secret = parseCommandLine('type #2 "hunter2"', frame, { elements: [2] });
     expect(historyLine(secret, "denied", "never acts on a secure field").line).toBe(
       "type #2 [7 characters]",
@@ -999,6 +1000,48 @@ describe("review round 1 fixes in the shared rules", () => {
     expect(matchInstant("please, scroll down", ctx)).toBeNull();
     expect(matchInstant("scroll down, please", ctx)).toBeNull();
     expect(matchInstant("please scroll down", ctx)).not.toBeNull();
+  });
+});
+
+describe("round 3 review fixes in the shared rules", () => {
+  it("refuses typing whose worst-case time from its real runs exceeds the bound (R3-3)", () => {
+    // 200 graphemes of an "a" with eight combining accents: 9 units each, so one per run.
+    const accented = `a${"\u0301".repeat(8)}`.repeat(200);
+    expect(typingBudgetMs(accented)).toBeGreaterThan(LIVE_AGENT_MAX_TYPING_MS);
+    expect(parseCommandLine(`type "${accented}"`, frame)).toMatchObject({ kind: "reject" });
+    // The same number of plain letters fits: 13 runs of 16 units.
+    expect(typingBudgetMs("a".repeat(200))).toBeLessThan(LIVE_AGENT_MAX_TYPING_MS);
+    expect(parseCommandLine(`type "${"a".repeat(200)}"`, frame)).toMatchObject({ kind: "command" });
+    // Runs are counted as the helper splits them: a line break ends a run and costs a key.
+    expect(typingBudgetMs("ab\ncd")).toBe(508 + 1680 + 968 + 400);
+    expect(typingBudgetMs("a".repeat(16))).toBe(508 + 400);
+    expect(typingBudgetMs("a".repeat(17))).toBe(508 + 968 + 400);
+  });
+
+  it("costs typing above every real plan where Intl.Segmenter is missing (R3-3)", async () => {
+    const real = Object.getOwnPropertyDescriptor(Intl, "Segmenter")!;
+    vi.resetModules();
+    try {
+      // Hermes has no segmenter; the module must not guess without one.
+      Reflect.deleteProperty(Intl, "Segmenter");
+      const limits = await import("./limits.ts");
+      for (const row of fixtures.typingBudget.rows) {
+        const text = "text" in row ? row.text! : row.repeat!.repeat(row.times!);
+        expect(limits.typingBudgetMs(text), row.name).toBeGreaterThanOrEqual(row.ms);
+      }
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", real);
+      vi.resetModules();
+    }
+  });
+
+  it("costs typing as the helper does, row for row from fixtures.json (R3-3)", () => {
+    expect(fixtures.typingBudget.rows.length).toBeGreaterThanOrEqual(8);
+    for (const row of fixtures.typingBudget.rows) {
+      const text = "text" in row ? row.text! : row.repeat!.repeat(row.times!);
+      expect(typingBudgetMs(text), row.name).toBe(row.ms);
+      expect(typingBudgetMs(text) > LIVE_AGENT_MAX_TYPING_MS, row.name).toBe(row.refused);
+    }
   });
 });
 

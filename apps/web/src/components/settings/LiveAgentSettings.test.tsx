@@ -313,6 +313,29 @@ describe("LiveAgentSettings", () => {
     expect(said).not.toContain("Something went wrong");
   });
 
+  it("round 4 L1: after a refused save, shows the shortcut that is saved now", async () => {
+    const bridge = fakeBridge({ ...configured, shortcut: "Control+Alt+H" });
+    setBridge(bridge);
+    await render();
+    const field = () =>
+      hosts((node) => node.type === "input" && node.props["aria-label"] === "Shortcut")[0]!;
+    expect(field().props.value).toBe("Control+Alt+H");
+    // The service saved the new chord, but the desktop could not keep it active and answered
+    // with a refusal; what is saved is read back instead of trusting either side.
+    bridge.saveConfig.mockImplementationOnce(
+      async () => ({ ok: false, error: "shortcut_taken" }) as never,
+    );
+    bridge.getConfig.mockImplementationOnce(async () => ({
+      ok: true as const,
+      value: { ...configured, shortcut: "Control+Alt+J", version: 4 },
+    }));
+    await act(async () => field().props.onChange({ target: { value: "Control+Alt+J" } }));
+    await act(async () => field().props.onBlur());
+    expect(bridge.getConfig).toHaveBeenCalledTimes(2);
+    expect(field().props.value).toBe("Control+Alt+J");
+    expect(text()).toContain("That shortcut is already used by another feature or app.");
+  });
+
   it("review 2 M-06: offers Allow only for a permission this mode asks macOS for", async () => {
     const bridge = {
       ...fakeBridge(configured),

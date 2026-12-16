@@ -84,6 +84,8 @@ struct AgentTests {
       takeover()
       speech()
       capture()
+      secureNames()
+      typing(folder)
       ink()
       flight()
       channel()
@@ -243,6 +245,19 @@ struct AgentTests {
     ]
     for (name, mirror) in lists { expect(tsList(protocolText, name) == mirror, "\(name) mirror") }
     expect(AgentMode.allCases.map(\.rawValue) == AgentWire.modes, "mode order")
+    let firstRun = AgentPermissionReport.checklist(.act, [:])
+    expect(firstRun == [.accessibility, .screen],
+           "Act asks for control and screen before voice, with no premature Input Monitoring prompt")
+    expect(AgentPermissionReport.checklist(.act, [.accessibility: .granted, .inputMonitoring: .missing]).last == .inputMonitoring,
+           "Input Monitoring is offered when the control grant cannot run the stop tap")
+    expect(AgentPermissionReport.checklist(.act, [.accessibility: .granted, .inputMonitoring: .notRequired]) == firstRun,
+           "a working tap hides the optional grant")
+    let typedOnly: AgentPermissionMap = [.accessibility: .granted, .screen: .granted, .inputMonitoring: .notRequired]
+    expect(AgentPermissionReport.ready(.act, typedOnly)
+      && AgentPermissionReport.checklist(.act, typedOnly) == [.microphone, .speech],
+           "typing is available before optional voice setup")
+    expect(!AgentPermissionReport.ready(.act, [.accessibility: .notRequired, .screen: .granted, .inputMonitoring: .granted]),
+           "Act needs a real control grant")
     expect(AgentPermission.allCases.map(\.rawValue) == AgentWire.permissionNames, "permission order")
     let numbers: [(String, Int)] = [
       ("LIVE_AGENT_MAX_RECORD_BYTES", AgentWire.maxRecordBytes), ("LIVE_AGENT_MAX_FRAME_EDGE", AgentWire.maxFrameEdge),
@@ -392,8 +407,18 @@ struct AgentTests {
     ups = 0
     expect(!fragile.releaseAll() && fragile.holding == [.button(.left)] && ups == 1,
            "an up that cannot be made keeps its down and reports failure")
+    // Round 3, H3: the cancel reply names what stayed down, from the same pass that tried.
+    let kept = fragile.releaseAllReport()
+    let cancel = AgentStopReport.cancelReply(kept: kept)
+    expect(kept == [.button(.left)] && cancel["released"] as? Bool == false
+      && cancel["held"] as? [String] == ["button:left"], "the cancel reply names the button still down")
+    expect(AgentMessages.reply(["id": 3, "op": "cancel"].merging(cancel) { $1 }), "the held cancel reply is valid")
+    expect(!AgentMessages.reply(["id": 3, "op": "cancel", "stopped": true, "released": true, "held": ["key:55"]]),
+           "released never comes with something held")
     failing = false
-    expect(fragile.releaseAll() && fragile.holding.isEmpty && ups == 2, "the next release frees it")
+    expect(fragile.releaseAll() && fragile.holding.isEmpty && ups >= 2, "the next release frees it")
+    let clean = AgentStopReport.cancelReply(kept: [])
+    expect(clean["released"] as? Bool == true && clean["held"] == nil, "nothing held: released, no list")
 
     // Finding 8, exit half: an exit tries again before it gives up, and says whether it freed all.
     var tries = 0
@@ -531,13 +556,15 @@ struct AgentTests {
     let tiny = AgentDisplayMap(displayID: 1, origin: .zero, size: CGSize(width: 10, height: 10), frameWidth: 10,
                                frameHeight: 10)
     var store = FrameStore()
-    store.add(AgentFrame(image: image, t: 1, map: tiny), grid: grid(10), admitted: true)
+    store.add(AgentFrame(image: image, t: 1, map: tiny), grid: grid(10), admitted: true, epoch: store.epoch)
     expect(store.newest?.t == 1 && store.recent.count == 1, "an admitted frame is kept")
-    store.add(AgentFrame(image: image, t: 2, map: tiny), grid: grid(10), admitted: false)
+    store.add(AgentFrame(image: image, t: 2, map: tiny), grid: grid(10), admitted: false, epoch: store.epoch)
     expect(store.newest == nil && store.recent.isEmpty, "a withheld frame drops every cached frame")
-    store.add(AgentFrame(image: image, t: 3, map: tiny), grid: grid(10), admitted: true)
+    store.add(AgentFrame(image: image, t: 3, map: tiny), grid: grid(10), admitted: true, epoch: store.epoch)
     store.flush()
     expect(store.newest == nil && store.recent.isEmpty, "a withheld observe flushes the cache")
+    store.add(AgentFrame(image: image, t: 3.5, map: tiny), grid: grid(10), admitted: true, epoch: nil)
+    expect(store.newest == nil, "a sample with no epoch read is never kept")
 
     // Round 2, C3 "a transient protected app never survives in a cached frame": a password manager
     // opens and quits between looks. The running set is the same again, but the sample captured
@@ -556,15 +583,202 @@ struct AgentTests {
                                       own: [1, 2], root: "/Applications/Persi.app")
     expect(before != opened && before == AgentExclusions.make(apps: safe, own: [1, 2], root: "/Applications/Persi.app"),
            "the set changes and changes back: equality alone cannot prove continuity")
-    // Round 3, C3 "a window the filter never saw refuses the sample": read from the window server,
-    // not from launch notices that may not have run yet.
-    let known: Set<pid_t> = [10, 11, 1, 2]
-    expect(CaptureOwners.admit(now: [10, 11], known: known, excluded: [1, 2]), "only owners the filter saw")
-    expect(!CaptureOwners.admit(now: [10, 11, 41], known: known, excluded: [1, 2]),
-           "a password manager's window before its launch notice ran")
-    expect(CaptureOwners.admit(now: [10, 41], known: known, excluded: [1, 2, 41]), "an excluded owner is fine")
-    expect(!CaptureOwners.admit(now: nil, known: known, excluded: []), "no window list: unknown refuses")
-    expect(!CaptureOwners.admit(now: [10], known: nil, excluded: []), "no list at build: unknown refuses")
+    captureAdmission()
+    changeWait()
+  }
+
+  /// Round 3, third pass, C3: `CaptureAdmission.decide` is the only rule that admits a sample.
+  static func captureAdmission() {
+    let allowed: Set<pid_t> = [1, 2, 10, 11]
+    func facts(_ start: UInt64, _ owners: Set<pid_t>?, secure: Bool = false, epoch: Int = 3) -> CaptureFacts {
+      CaptureFacts(start: start, end: start + 1, owners: owners, secure: secure, epoch: epoch)
+    }
+    let before = facts(100, [10, 11, 1])
+    let after = facts(300, [10, 11, 1])
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: 200, allowed: allowed) == .admit,
+           "owners read before and after the sample, equal and allowed")
+    // The reviewer's trace: a protected window appears after the filter, the frame is queued, the
+    // window closes before the callback. The "after" read alone agrees with the old set, but the
+    // read before the sample is the previous sample's "after", taken while the window was open.
+    let during = facts(150, [10, 11, 1, 41])
+    expect(CaptureAdmission.decide(before: during, after: after, displayed: 200, allowed: allowed) == .end,
+           "a protected owner present before the sample ends the stream even when gone after")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 41]), displayed: 200, allowed: allowed) == .end,
+           "an owner the built filter never checked, after the sample")
+    expect(CaptureAdmission.decide(before: nil, after: after, displayed: 200, allowed: allowed) == .end,
+           "no read before the sample: unknown")
+    expect(CaptureAdmission.decide(before: facts(100, nil), after: after, displayed: 200, allowed: allowed) == .end,
+           "no window list before")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, nil), displayed: 200, allowed: allowed) == .end,
+           "no window list after")
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: nil, allowed: allowed) == .skip,
+           "no display time: the sample cannot be placed between the reads")
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: 100, allowed: allowed) == .skip,
+           "a sample shown while the 'before' read ran is not after it")
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: 300, allowed: allowed) == .skip,
+           "a sample shown once the 'after' read began is not before it")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 11, 1], epoch: 4), displayed: 200,
+                                   allowed: allowed) == .skip, "an epoch ended between the reads")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 1]), displayed: 200, allowed: allowed)
+      == .skip, "the owners changed between the reads, even among allowed ones")
+    expect(CaptureAdmission.decide(before: facts(100, [10], secure: true), after: after, displayed: 200,
+                                   allowed: allowed) == .withhold, "secure input on before the sample")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 11, 1], secure: true), displayed: 200,
+                                   allowed: allowed) == .withhold, "secure input on after the sample")
+    // The second mismatch: a requested exclusion the system did not list was credited as excluded.
+    expect(CaptureAdmission.allowed(listed: [10, 11], others: [(1, false), (12, true)]) == [10, 11, 12],
+           "only listed processes and checked unprotected owners are allowed; a requested pid alone is not")
+    expect(!CaptureAdmission.allowed(listed: [10], others: [(41, false)]).contains(41),
+           "an unlisted protected or unreadable owner never is")
+  }
+
+  /// R3-1 and R3-2 as `FrameStore` decides them: an ended epoch answers a change wait "lost".
+  static func changeWait() {
+    let image = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                          space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+    let tiny = AgentDisplayMap(displayID: 1, origin: .zero, size: CGSize(width: 10, height: 10), frameWidth: 10,
+                               frameHeight: 10)
+    var store = FrameStore()
+    store.add(AgentFrame(image: image, t: 1, map: tiny), grid: grid(10), admitted: true, epoch: store.epoch)
+    let started = store.epoch
+    expect(store.change(after: 1, epoch: started) == .pending, "no change yet")
+    store.add(AgentFrame(image: image, t: 2, map: tiny), grid: grid(200), admitted: true, epoch: store.epoch)
+    expect(store.change(after: 1, epoch: started) == .changed(2), "a change after the base frame")
+    // A new app's first window ends the epoch before its frame is compared.
+    store.invalidate()
+    store.add(AgentFrame(image: image, t: 3, map: tiny), grid: grid(200), admitted: true, epoch: store.epoch)
+    expect(store.change(after: 1, epoch: started) == .lost, "an invalidation is never 'no change'")
+    expect(store.change(after: 2.5, epoch: store.epoch) == .lost,
+           "no base frame at or before the wait in this epoch: lost, never compared with a later frame")
+    expect(AgentRules.waitChangeReply(.lost, t: 5)["lost"] as? Bool == true
+      && AgentRules.waitChangeReply(.lost, t: 5)["changed"] as? Bool == false, "lost goes on the wire")
+    expect(AgentRules.waitChangeReply(.pending, t: 5)["lost"] == nil, "a plain timeout has no lost flag")
+    expect(AgentMessages.reply(["id": 1, "op": "waitChange", "changed": false, "t": 5, "lost": true]),
+           "the lost reply is valid")
+    expect(!AgentMessages.reply(["id": 1, "op": "waitChange", "changed": true, "t": 5, "lost": true]),
+           "a change is never also lost")
+    // R3-2: a generation that ends during startup is never current again.
+    var gate = CaptureGate()
+    let generation = gate.begin()
+    gate.supersede()
+    expect(!gate.isCurrent(generation) && !gate.stopped, "an invalidation supersedes the starting stream")
+    let fresh = gate.begin()
+    expect(gate.isCurrent(fresh), "and a fresh preparation may follow")
+  }
+
+  /// Round 3, third pass, H12: no text is read from a secure or unreadable element, or from any
+  /// element on a walk that meets one.
+  static func secureNames() {
+    expect(LiveElements.isOpen(role: "AXStaticText", subrole: .absent), "plain text is open")
+    expect(!LiveElements.isOpen(role: nil, subrole: .absent), "a missing role is secure")
+    expect(!LiveElements.isOpen(role: "AXStaticText", subrole: .unknown), "an unreadable subrole is secure")
+    expect(!LiveElements.isOpen(role: "AXTextField", subrole: .value(kAXSecureTextFieldSubrole as CFString)),
+           "a secure field")
+    expect(!LiveElements.isOpen(role: "AXTextField", subrole: .value(NSNumber(value: 1))), "a subrole of the wrong type")
+
+    // A tree of (role or nil for unreadable, text, children or nil for an unreadable list).
+    final class Node {
+      let role: String?
+      let text: String
+      let kids: [Node]?
+      init(_ role: String?, _ text: String = "", _ kids: [Node]? = []) {
+        self.role = role
+        self.text = text
+        self.kids = kids
+      }
+    }
+    var reads: [String] = []
+    func label(_ root: Node) -> String {
+      reads = []
+      return LiveElements.labelWalk(root, children: { $0.kids }, open: { node in
+        node.role.flatMap { $0 == "AXSecure" ? nil : $0 }
+      }, text: { node, _ in
+        reads.append(node.text)
+        return node.text
+      })
+    }
+    let plain = Node("AXButton", "", [Node("AXStaticText", "Delete"), Node("AXGroup", "", [Node("AXStaticText", "account")])])
+    expect(label(plain) == "Delete account", "a control takes the labels inside it")
+    // The reviewer's case: an unnamed button holds a secure field with a static text inside it.
+    let secret = Node("AXButton", "", [Node("AXSecure", "", [Node("AXStaticText", "hunter2")])])
+    expect(label(secret) == "" && reads.isEmpty, "nothing below a secure field is read")
+    let beside = Node("AXButton", "", [Node("AXStaticText", "Show"), Node("AXSecure", "", [Node("AXStaticText", "hunter2")])])
+    expect(label(beside) == "", "a label beside a secure field is withheld with it")
+    let unreadable = Node("AXButton", "", [Node(nil, "", [Node("AXStaticText", "hunter2")])])
+    expect(label(unreadable) == "" && reads.isEmpty, "an unreadable element counts as secure")
+    let hiddenList = Node("AXButton", "", [Node("AXGroup", "", nil)])
+    expect(label(hiddenList) == "", "a child list that cannot be read withholds the label")
+    expect(label(Node("AXButton", "", nil)) == "", "so does an unreadable list at the top")
+    expect(LiveElements.labelWalk(plain, children: { $0.kids }, open: { $0.role }, text: { node, _ in node.text },
+                                  expired: { true }) == "", "the AX deadline withholds the label")
+
+    // Hit facts: a chain with any secure or unreadable element reads no names at all.
+    let open = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: true)
+    let hidden = AgentHitFacts(roleControl: false, pressable: false, secure: true, isTarget: false)
+    var named = 0
+    let withSecure = LiveElements.namedChain([open, hidden]) { _ in named += 1; return "Send" }
+    expect(named == 0 && withSecure.allSatisfy { $0.name.isEmpty }, "no name read on a chain with a secure element")
+    let clear = LiveElements.namedChain([open]) { _ in "Send" }
+    expect(clear.first?.name == "Send", "an open chain is named")
+    expect(AgentRules.elementClickPath([open, hidden]) == "secure_field", "and the click is refused")
+  }
+
+  /// Round 3, R3-3: typing is costed as the desktop costs it and bounded before anything posts.
+  static func typing(_ folder: String) {
+    let limits = source(folder, "limits.ts")
+    func sum(_ name: String) -> Int? {
+      guard let start = declaration(limits, name),
+            let equals = limits.range(of: "= ", range: start.upperBound..<limits.endIndex),
+            let end = limits.range(of: ";", range: equals.upperBound..<limits.endIndex) else { return nil }
+      let parts = limits[equals.upperBound..<end.lowerBound].replacingOccurrences(of: "_", with: "")
+        .split(separator: "+").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+      return parts.contains(where: { $0 == nil }) ? nil : parts.compactMap { $0 }.reduce(0, +)
+    }
+    expect(sum("LIVE_AGENT_TYPING_RUN_UNITS") == AgentTyping.runUnits, "run units mirror")
+    expect(sum("LIVE_AGENT_TYPING_RUN_MS") == AgentTyping.runMs, "run time mirror")
+    expect(sum("LIVE_AGENT_TYPING_BREAK_MS") == AgentTyping.breakMs, "line break time mirror")
+    expect(sum("LIVE_AGENT_TYPING_TAIL_MS") == AgentTyping.tailMs, "tail mirror")
+    expect(sum("LIVE_AGENT_MAX_TYPING_MS") == AgentTyping.maxTypingMs, "typing bound mirror")
+    expect(limits.contains("ms += sent ? LIVE_AGENT_TYPING_RUN_MS : \(AgentTyping.firstRunMs);"),
+           "the first run costs the same on both sides")
+
+    expect(AgentTyping.plan("hello") == [.run("hello")], "one short run")
+    expect(AgentTyping.plan(String(repeating: "a", count: 20)) == [.run(String(repeating: "a", count: 16)), .run("aaaa")],
+           "runs of 16 units")
+    expect(AgentTyping.plan("hi\nthere") == [.run("hi"), .returnKey, .run("there")], "a line break is its own key")
+    expect(AgentTyping.budgetMs(AgentTyping.plan("hello")) == 508 + 400, "one run: its events and the tail")
+    expect(AgentTyping.budgetMs(AgentTyping.plan("hi\nthere")) == 508 + 1680 + 968 + 400, "as typingBudgetMs counts it")
+    // The reviewer's input: 200 graphemes of "a" with eight combining accents, 9 units each.
+    let heavy = String(repeating: "a" + String(repeating: "\u{301}", count: 8), count: 200)
+    let heavyPlan = AgentTyping.plan(heavy)
+    expect(heavyPlan.count == 200, "two such graphemes never share a run")
+    expect(AgentTyping.admit(heavyPlan) == AgentTyping.tooLongReason, "refused before any event")
+    expect(AgentTyping.admit(AgentTyping.plan(String(repeating: "a", count: 900))) == nil,
+           "ordinary text within the bound types")
+    expect(AgentTyping.admit(AgentTyping.plan(String(repeating: "a", count: 2000))) == AgentTyping.tooLongReason,
+           "2000 plain characters pass the 60 s worst case")
+    // fixtures.json rows: the same text costs the same on both sides (limits.ts typingBudgetMs).
+    if let data = FileManager.default.contents(atPath: folder + "/fixtures.json"),
+       let fixtures = try? JSONSerialization.jsonObject(with: data) as? AgentJSONObject,
+       let rows = (fixtures["typingBudget"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] {
+      expect(rows.count >= 8, "fixtures.json has typingBudget rows")
+      for row in rows {
+        let name = row["name"] as? String ?? "?"
+        let text = row["text"] as? String
+          ?? String(repeating: row["repeat"] as? String ?? "", count: row["times"] as? Int ?? 0)
+        let rowPlan = AgentTyping.plan(text)
+        expect(AgentTyping.budgetMs(rowPlan) == row["ms"] as? Int, "typing budget: \(name)")
+        expect((AgentTyping.admit(rowPlan) != nil) == (row["refused"] as? Bool), "typing bound: \(name)")
+      }
+    } else {
+      expect(false, "fixtures.json typingBudget is readable")
+    }
+    let plan = AgentTyping.plan(String(repeating: "a", count: 40))
+    let loopMs = Double(AgentTyping.budgetMs(plan) - AgentTyping.tailMs)
+    expect(!AgentTyping.overdue(elapsed: loopMs / 1000, plan: plan)
+      && AgentTyping.overdue(elapsed: loopMs / 1000 + 0.001, plan: plan),
+           "the loop stops once the plan's worst case is spent, before the tail")
   }
 
   static func speech() {
@@ -1175,6 +1389,9 @@ struct AgentTests {
     expect(guarded == ("stopped", true) && ran == [1], "secure input after the focus step stops the write")
     // Round 3, H1 "a field that moves focus on its own gets nothing more": the next run of typed
     // text waits for proof that the last one all landed in the bound field.
+    expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: nil, typed: 16, plain: true)
+      && !AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: nil, typed: 16),
+           "an opaque editor can continue plain text but never submit without proof")
     expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 16, typed: 16),
            "every unit is in the field")
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 4, typed: 16),
@@ -1243,6 +1460,19 @@ struct AgentTests {
       == "unjudged_control", "press #N on a label inside a Send group never clicks Send")
     expect(AgentRules.elementClickPath([judged(sendButton), sendGroup, window], targetName: "Send") == nil,
            "a judged control takes its own press")
+    let search = AgentHitFacts(roleControl: true, pressable: true, secure: false, isTarget: true, name: "Search")
+    let label = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false,
+                              name: "Search", staticLabel: true)
+    expect(hitRule([label, search, window], true, "Search") == nil, "a link can share AXPress with its label")
+    expect(hitRule([label, search, sendGroup, window], true, "Search") == "unjudged_control",
+           "a pressable target cannot hide a differently named enclosing group")
+    expect(hitRule([label, judged(sendButton), window], true, "Send") == "unjudged_control",
+           "mismatched pressable label is not inherited")
+    expect(!AgentRules.sameFocus(exact: false, nested: true, role: "AXGroup"), "nested groups are distinct")
+    for name in ["OTP", "One time code", "Verification code", "Authenticator code", "2FA"] {
+      expect(AgentRules.credentialGate(typing: false, keys: ["cmd", "v"], names: [name], approved: true)
+        == "credential_paste", "unreviewable paste into " + name)
+    }
     // Round 3 "a control named only by its label keeps that name".
     expect(LiveElements.namedByChildren(role: "AXButton") && !LiveElements.namedByChildren(role: "AXTextField")
       && !LiveElements.namedByChildren(role: "AXStaticText"), "only controls read a name from their labels")

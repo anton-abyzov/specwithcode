@@ -90,7 +90,7 @@ export function makeLiveAgentShortcut(
   };
   const owned = (chord: string) => registry().ownerOf(chord) === LIVE_AGENT_SHORTCUT_OWNER;
   return {
-    active: () => held,
+    active: () => (held !== null && owned(held) ? held : null),
     admits: (patch) => {
       if (typeof patch !== "object" || patch === null) return true;
       const wanted = (patch as { readonly shortcut?: unknown }).shortcut;
@@ -101,6 +101,9 @@ export function makeLiveAgentShortcut(
     reserve: (wanted) => {
       const settle: ShortcutReservation = { ok: true, commit: sync, rollback: () => undefined };
       if (wanted === null || (held !== null && same(held, wanted) && owned(held))) return settle;
+      // A suppressed registry records a preference without actually securing the chord.
+      if (registry().isRecordingSuppressed())
+        return { ok: false, commit: () => false, rollback: () => undefined };
       // Already ours (taken earlier and never let go): nothing to take, nothing to give back.
       if (owned(wanted)) return settle;
       if (!registry().register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok)
@@ -118,9 +121,17 @@ export function makeLiveAgentShortcut(
           pending = false;
           if (!saved.enabled || !same(saved.shortcut, wanted)) {
             // The service saved something else: give the reserved chord back, follow the save.
-            registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, wanted);
+            if (owned(wanted)) registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, wanted);
             return sync(saved);
           }
+          // The reservation is checked again at commit (round 3 review, L1): shortcut recording
+          // may have let it go and another app taken it. Then the old chord is kept and the
+          // saved one is taken now or reported as not active.
+          if (registry().isRecordingSuppressed()) {
+            if (owned(wanted)) registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, wanted);
+            return false;
+          }
+          if (!owned(wanted)) return sync(saved);
           if (held !== null && !same(held, wanted))
             registry().unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
           held = wanted;

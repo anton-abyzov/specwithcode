@@ -183,8 +183,19 @@ export class LiveAgentServer {
     );
   }
 
-  status(signal?: AbortSignal): Promise<Result<LiveAgentStatus>> {
-    return this.#json(LIVE_AGENT_ROUTES.status, { method: "GET" }, parseStatusResponse, signal);
+  /**
+   * With `about`, the service runs its full grant check for that session in that mode and names
+   * the session only while the check passes now (H5); without it, a plain readiness read.
+   */
+  status(
+    signal?: AbortSignal,
+    about?: { readonly session: string; readonly mode: LiveAgentMode },
+  ): Promise<Result<LiveAgentStatus>> {
+    const route =
+      about === undefined
+        ? LIVE_AGENT_ROUTES.status
+        : `${LIVE_AGENT_ROUTES.status}?${new URLSearchParams({ session: about.session, mode: about.mode }).toString()}`;
+    return this.#json(route, { method: "GET" }, parseStatusResponse, signal);
   }
 
   /** `previous`: the grant this one replaces in the same panel session, so its spend carries. */
@@ -342,18 +353,16 @@ export class LiveAgentServer {
   }
 }
 
-/** A grant is checked again with the server when it was last confirmed this long ago. */
-export const GRANT_RECHECK_MS = 5_000;
-
 /**
  * The session grant, as the desktop holds it. `check` runs before every capture and every
- * effect, instant commands included: it answers from the last confirmation for 5 s, then asks
- * the server again. Every real act asks fresh, and a settings save drops the cache and any answer
- * already on its way. Any doubt (no answer, another session, not ready, expired) loses the grant.
+ * effect, instant commands included, and every call asks this Mac's Persi service: there is no
+ * cached confirmation (round 3 review, H5), so a hold or revoke stops the next capture, not one
+ * up to seconds later. A settings save drops any answer already on its way. Any doubt (no answer,
+ * another session, not ready, expired, a newer grant that was not itself confirmed) loses the
+ * grant or answers false; nothing is assumed fine.
  */
 export class GrantKeeper {
   #grant: LiveAgentGrant | null = null;
-  #checkedAt = Number.NEGATIVE_INFINITY;
   /** The server's idle expiry slides with use, so each confirmation moves the local one too. */
   #expiresAtMs = 0;
   #lifetimeMs = 0;
@@ -366,16 +375,14 @@ export class GrantKeeper {
   /** A new grant on its way: checks wait for it instead of judging the one it replaces. */
   #pending: Promise<unknown> | null = null;
   readonly #server: Pick<LiveAgentServer, "status">;
-  readonly #now: () => number;
   readonly #wallNow: () => number;
 
   constructor(
     server: Pick<LiveAgentServer, "status">,
-    now: () => number,
+    _now: () => number,
     wallNow: () => number = () => Date.now(),
   ) {
     this.#server = server;
-    this.#now = now;
     this.#wallNow = wallNow;
   }
 
@@ -387,7 +394,6 @@ export class GrantKeeper {
     this.#epoch++;
     this.#grant = grant;
     this.#lost = false;
-    this.#checkedAt = this.#now();
     this.#expiresAtMs = grant.expiresAtMs;
     this.#lifetimeMs = Math.max(0, grant.expiresAtMs - this.#wallNow());
   }
@@ -398,10 +404,9 @@ export class GrantKeeper {
     this.#lost = true;
   }
 
-  /** The settings changed: the next check asks the server instead of the 5 s cache. */
+  /** The settings changed: an answer already on its way is asked again. */
   recheckSoon(): void {
     this.#epoch++;
-    this.#checkedAt = Number.NEGATIVE_INFINITY;
   }
 
   /**
@@ -416,30 +421,35 @@ export class GrantKeeper {
     return pending;
   }
 
-  /** `fresh`: ask the server whatever the cache says (before a planned act). */
-  async check(signal?: AbortSignal, fresh = false): Promise<boolean> {
-    while (this.#pending !== null) await this.#pending.catch(() => undefined);
-    const grant = this.grant;
-    if (grant === null) return false;
-    if (this.#wallNow() >= this.#expiresAtMs) {
-      this.#lost = true;
-      return false;
+  /** Asks the server about the grant now. True only for a confirmed, unexpired current grant. */
+  async check(signal?: AbortSignal): Promise<boolean> {
+    for (;;) {
+      while (this.#pending !== null) await this.#pending.catch(() => undefined);
+      const grant = this.grant;
+      if (grant === null) return false;
+      if (this.#wallNow() >= this.#expiresAtMs) {
+        this.#lost = true;
+        return false;
+      }
+      const epoch = this.#epoch;
+      // The session-scoped read runs the service's full check, mode included, with nothing cached.
+      const status = await this.#server
+        .status(signal, { session: grant.session, mode: grant.mode })
+        .catch(() => null);
+      if (signal?.aborted) return false;
+      // The grant, a settings save or a new grant request moved while the answer was on its way:
+      // the answer says nothing about what holds now, so the grant that holds is asked about.
+      if (this.#pending !== null || this.#epoch !== epoch || this.#grant !== grant) {
+        if (this.#lost) return false;
+        continue;
+      }
+      if (this.#lost) return false;
+      if (!status?.ok || !status.value.ready || status.value.session !== grant.session) {
+        this.#lost = true;
+        return false;
+      }
+      this.#expiresAtMs = Math.max(this.#expiresAtMs, this.#wallNow() + this.#lifetimeMs);
+      return true;
     }
-    if (!fresh && this.#now() - this.#checkedAt < GRANT_RECHECK_MS) return true;
-    const epoch = this.#epoch;
-    const status = await this.#server.status(signal);
-    // A new grant was asked for while the answer was on its way: judge whichever holds after it.
-    if (this.#pending !== null) return this.check(signal, fresh);
-    // A newer grant replaced this one while the answer was on its way: judge that one later.
-    if (this.#grant !== grant || this.#lost) return this.grant !== null && this.grant !== grant;
-    // A settings save landed meanwhile: this answer may predate it, so ask again.
-    if (this.#epoch !== epoch) return this.check(signal, true);
-    if (!status.ok || !status.value.ready || status.value.session !== grant.session) {
-      this.#lost = true;
-      return false;
-    }
-    this.#checkedAt = this.#now();
-    this.#expiresAtMs = Math.max(this.#expiresAtMs, this.#wallNow() + this.#lifetimeMs);
-    return true;
   }
 }

@@ -30,3 +30,58 @@ export const LIVE_AGENT_MAX_SCROLL_PX = 6000;
 export const LIVE_AGENT_MAX_INK_RADIUS = LIVE_AGENT_MAX_FRAME_EDGE / 2;
 export const LIVE_AGENT_MAX_HISTORY_LINE = 600;
 export const LIVE_AGENT_MAX_TEXT = 2000;
+
+/**
+ * How the helper posts typed text by events (round 3 review, R3-3): runs of at most 16 UTF-16
+ * units, split at every line break or tab, which is pressed as its own key. Before each run after
+ * the first it waits for the last one to pass its tap (up to 400 ms) and gives the app 60 ms.
+ */
+export const LIVE_AGENT_TYPING_RUN_UNITS = 16;
+/** One run after the first, at worst: the tap wait, the app's settle time and the key events. */
+export const LIVE_AGENT_TYPING_RUN_MS = 400 + 60 + 200 + 300 + 8;
+/** A line break or tab: its key press and the tap wait after it. */
+export const LIVE_AGENT_TYPING_BREAK_MS = 400 + 60 + 200 + 300 + 20 + 400 + 300;
+/** The final tap wait after the last run. */
+export const LIVE_AGENT_TYPING_TAIL_MS = 400;
+/** The most typing one step may take at worst; longer text is refused before any of it posts. */
+export const LIVE_AGENT_MAX_TYPING_MS = 60_000;
+
+/** Hermes has no `Intl.Segmenter`; the desktop and the server do. */
+const Segmenter = (Intl as { Segmenter?: typeof Intl.Segmenter }).Segmenter;
+const graphemes =
+  Segmenter === undefined ? null : new Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * The worst-case time the helper needs to type `text` by events, from the runs it will actually
+ * post. The act's reply deadline and the refusal of over-long text both use this one number.
+ */
+export function typingBudgetMs(text: string): number {
+  if (graphemes === null) {
+    // Each code point costs at most the more expensive of a run and a line break.
+    return (
+      [...text].length * Math.max(LIVE_AGENT_TYPING_RUN_MS, LIVE_AGENT_TYPING_BREAK_MS) +
+      LIVE_AGENT_TYPING_TAIL_MS
+    );
+  }
+  let ms = 0;
+  let run = 0;
+  let sent = false;
+  const flush = () => {
+    if (run === 0) return;
+    ms += sent ? LIVE_AGENT_TYPING_RUN_MS : 508;
+    sent = true;
+    run = 0;
+  };
+  for (const { segment } of graphemes.segment(text)) {
+    if (segment === "\n" || segment === "\r\n" || segment === "\t") {
+      flush();
+      ms += LIVE_AGENT_TYPING_BREAK_MS;
+      sent = true;
+      continue;
+    }
+    if (run > 0 && run + segment.length > LIVE_AGENT_TYPING_RUN_UNITS) flush();
+    run += segment.length;
+  }
+  flush();
+  return ms + LIVE_AGENT_TYPING_TAIL_MS;
+}

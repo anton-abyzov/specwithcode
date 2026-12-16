@@ -21,6 +21,7 @@ import {
   type HelperReplyOp,
   type HelperRequest,
 } from "@specweave-studio/shared/liveAgent/protocol";
+import { typingBudgetMs } from "@specweave-studio/shared/liveAgent/limits";
 import type * as NodeStream from "node:stream";
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -63,7 +64,11 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
     case "observe":
       return 5_000;
     case "act":
-      return 10_000;
+      // Typing gets its own worst-case time from the runs it will post (R3-3), on top of the
+      // usual allowance; the grammar refuses text whose time is over the bound.
+      return request.command.verb === "type" || request.command.verb === "typeElement"
+        ? 10_000 + typingBudgetMs(request.command.text)
+        : 10_000;
     case "waitChange":
       return request.timeoutMs + 2_000;
     case "fly":

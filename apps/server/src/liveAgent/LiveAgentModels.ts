@@ -4,6 +4,11 @@
  * model, mode, decision model and recipients; every route re-checks it and the rules, and a
  * config change, a team-rules hold, a service update hold or end revokes it.
  *
+ * `check` is the one gate: every request that carries the screen or authorises an effect (turn,
+ * risk check, hand-off, and a status read that names a session) runs it against the live config,
+ * rules and settings, with nothing cached. Revoking a grant (`endState`) also ends its turn in
+ * flight at once, so a revoked grant gets no further model output and spends nothing more.
+ *
  * Logs and spans carry counts, stages and fixed codes only, never text, coordinates, labels,
  * keys or provider bodies.
  */
@@ -74,8 +79,6 @@ import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 export const LIVE_AGENT_GRANT_IDLE_MS = 10 * 60_000;
 /** The planner's output cap per turn, sent to the provider. */
 export const LIVE_AGENT_TURN_OUTPUT_TOKENS = 600;
-/** Turns one session may stream at once: a cancelled speculative turn may still be closing. */
-const MAX_ACTIVE_TURNS = 2;
 /** A turn stream not read within this long is released: its slot and reservation come back. */
 export const TURN_START_MS = 15_000;
 /** The OpenAI Decisions model, as the reviewed live selection uses it. */
@@ -309,7 +312,11 @@ interface GrantState {
   /** The Jev destination consented to at start; a decide call goes there or nowhere. */
   readonly jev: JevProvider | null;
   lastUsedMs: number;
-  active: number;
+  /**
+   * The one turn in flight on this grant, by its release. A new turn ends it first (a cancelled
+   * speculative turn may still be closing), so a session never has two planner calls at once.
+   */
+  turn: { readonly settle: Effect.Effect<void> } | null;
   revoked: boolean;
 }
 
@@ -436,6 +443,8 @@ const make = Effect.gen(function* () {
   const endState = (state: GrantState) =>
     Effect.gen(function* () {
       state.revoked = true;
+      // The turn in flight stops now: no more model output or spend on a revoked grant.
+      if (state.turn !== null) yield* state.turn.settle;
       yield* spend.close(state.grant.session);
     });
 
@@ -551,7 +560,7 @@ const make = Effect.gen(function* () {
         grid: false,
         capUsd: config.capUsd,
       };
-      grants.set(grant.session, { grant, jev, lastUsedMs: now, active: 0, revoked: false });
+      grants.set(grant.session, { grant, jev, lastUsedMs: now, turn: null, revoked: false });
       yield* Effect.logInfo("live-agent session started").pipe(
         Effect.annotateLogs({ stage: "start", recipients: recipients.length }),
       );
@@ -645,7 +654,6 @@ const make = Effect.gen(function* () {
       const checked = yield* check(request.session, request.mode);
       if (!checked.ok) return checked;
       const state = grants.get(request.session)!;
-      if (state.active >= MAX_ACTIVE_TURNS) return { ok: false, error: "busy" };
       const setup = yield* planner(checked.config);
       // The grant may have ended while the planner was set up (a config change, a new start).
       if (state.revoked || grants.get(request.session) !== state)
@@ -678,45 +686,54 @@ const make = Effect.gen(function* () {
               ) + LiveAgentSpend.textTokens(system, context),
               LIVE_AGENT_TURN_OUTPUT_TOKENS,
             );
-      // The slot and the reservation are taken together, after the last await, and released by
-      // `settle`: by the stream when it runs, else by the start timer below.
-      const acquired = yield* Effect.uninterruptible(
-        Effect.gen(function* () {
-          if (state.active >= MAX_ACTIVE_TURNS) return "busy" as const;
-          const taken = prices === null ? null : yield* spend.reserve(request.session, worst);
-          if (prices !== null && taken === null) return "budget" as const;
-          state.active += 1;
-          return { reservation: taken };
-        }),
-      );
-      if (acquired === "busy" || acquired === "budget") return { ok: false, error: acquired };
-      const { reservation } = acquired;
       const controller = new AbortController();
       let usage: { inputTokens: number; outputTokens: number } | null = null;
+      /** The provider ended the call itself (not an error, not our abort). */
+      let finished = false;
       let settled = false;
       let subscribed = false;
-      const settle = Effect.suspend(() => {
-        if (settled) return Effect.void;
-        settled = true;
-        controller.abort();
-        state.active -= 1;
-        // A stream that never ran sent nothing: its reservation is released, not charged.
-        const actual = !subscribed
-          ? 0
-          : usage === null || prices === null
-            ? null
-            : LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens);
-        return Effect.andThen(
-          reservation === null ? Effect.void : spend.commit(reservation, actual),
-          Effect.logInfo("live-agent turn settled").pipe(
-            Effect.annotateLogs({
-              stage: "turn",
-              usage: usage !== null,
-              aborted: controller.signal.aborted,
-            }),
-          ),
-        );
-      });
+      let reservation: LiveAgentSpend.Reservation | null = null;
+      const handle: { readonly settle: Effect.Effect<void> } = {
+        settle: Effect.suspend(() => {
+          if (settled) return Effect.void;
+          settled = true;
+          controller.abort();
+          if (state.turn === handle) state.turn = null;
+          // A stream that never ran sent nothing: its reservation is released, not charged. A
+          // finished call with no usage is `unreported`: charged in full, and the meter stops.
+          const actual: LiveAgentSpend.SpendOutcome = !subscribed
+            ? 0
+            : usage !== null && prices !== null
+              ? LiveAgentSpend.costOf(prices, usage.inputTokens, usage.outputTokens)
+              : finished
+                ? "unreported"
+                : null;
+          return Effect.andThen(
+            reservation === null ? Effect.void : spend.commit(reservation, actual),
+            Effect.logInfo("live-agent turn settled").pipe(
+              Effect.annotateLogs({ stage: "turn", usage: usage !== null, finished }),
+            ),
+          );
+        }),
+      };
+      const settle = handle.settle;
+      // The turn in flight is ended and charged before this one reserves, then the slot and the
+      // reservation are taken together, after the last await. They are released by `settle`: by
+      // the stream when it runs, by a newer turn or a revoke, else by the start timer below.
+      const acquired = yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          if (state.turn !== null) yield* state.turn.settle;
+          if (state.revoked || grants.get(request.session) !== state) return "revoked" as const;
+          if (prices !== null) {
+            reservation = yield* spend.reserve(request.session, worst, "turn", "entered");
+            if (reservation === null) return "budget" as const;
+          }
+          state.turn = handle;
+          return "taken" as const;
+        }),
+      );
+      if (acquired === "revoked") return { ok: false, error: "grant_revoked" };
+      if (acquired === "budget") return { ok: false, error: "budget" };
       const events = setup.adapter({
         model: checked.grant.model,
         system,
@@ -725,9 +742,17 @@ const make = Effect.gen(function* () {
         maxOutputTokens: LIVE_AGENT_TURN_OUTPUT_TOKENS,
         signal: controller.signal,
       });
-      const chunks = turnChunks(events, controller, prices, (value) => {
-        usage = value;
-      });
+      const chunks = turnChunks(
+        events,
+        controller,
+        prices,
+        (value) => {
+          usage = value;
+        },
+        () => {
+          finished = true;
+        },
+      );
       const lines = Stream.suspend(() => {
         // Released by the start timer before anyone read it: nothing is sent now.
         if (settled) return Stream.make(endLine("error", "internal"));
@@ -772,6 +797,8 @@ export async function* turnChunks(
   controller: AbortController,
   prices: LiveAgentPrices | null,
   onUsage: (usage: { inputTokens: number; outputTokens: number }) => void,
+  /** The provider ended the call itself with an answer (any end but an error). */
+  onFinish: () => void = () => undefined,
 ): AsyncGenerator<LiveAgentStreamChunk> {
   const started = performance.now();
   let headersMs: number | null = null;
@@ -828,6 +855,7 @@ export async function* turnChunks(
           onUsage(usage);
           break;
         case "end":
+          if (event.reason !== "error") onFinish();
           yield* tail(
             event.reason === "error" || event.reason === "refused"
               ? { t: "end", reason: event.reason, code: event.code ?? "internal" }

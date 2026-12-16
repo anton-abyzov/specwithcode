@@ -419,7 +419,9 @@ describe("Persi Hands end to end on this Mac", () => {
       host: mac,
       server,
       notify: (message) => notices.push(message),
-      record: (row) => rows.push(row),
+      record: (row) => {
+        if (row.scope === "request") rows.push(row);
+      },
       after: () => () => undefined,
     });
     const stop = async () => {
@@ -551,8 +553,9 @@ describe("Persi Hands end to end on this Mac", () => {
     stream.push('point #2 "Search"\nsay "Click Search."\nclick 460 115\npress #2\ndone\n');
     stream.finish();
     expect(await drawn).toMatchObject({ shape: "point", geometry: { x: 460, y: 115 } });
-    // The learner does the step: focus moves to the search field, a fact the next look shows.
-    helper.focus({ role: "AXTextField", name: "Find", isTextField: true, isSecure: false });
+    // The learner does the step: focus moves to the Search button the step pointed at, a fact
+    // the next look shows (M2: a change elsewhere would show the step again).
+    helper.focus({ role: "AXButton", name: "Search", isTextField: false, isSecure: false });
     // `done` after a shown step still waits for the learner; the screen changed, so the planner
     // looks again before it calls the lesson done.
     const check = await second;

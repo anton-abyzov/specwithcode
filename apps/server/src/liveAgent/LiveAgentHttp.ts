@@ -3,10 +3,16 @@
  * a body: no cookie and no `Origin` (no page), a bearer session of this machine's own app with the
  * operate scope, and the desktop main process's owner proof, as the live selection route does.
  * Failures answer `{"error": code}` with a fixed code. The turn route streams NDJSON.
+ *
+ * Every route that carries the screen or authorises an effect runs `models.check` on the live
+ * grant, with nothing cached: the turn, the risk check (again after its answer, so an answer that
+ * outlived its grant is withheld), the hand-off, and a status read that asks about one session
+ * (`?session=&mode=`), which names that session only while the check passes.
  */
 import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import {
   LIVE_AGENT_MAX_BODY_BYTES,
+  LIVE_AGENT_MODES,
   LIVE_AGENT_NDJSON_HEADERS,
   LIVE_AGENT_ROUTES,
   parseConfigPatch,
@@ -15,6 +21,7 @@ import {
   parseHandoffRequest,
   parseSessionRequest,
   parseTurnRequest,
+  type LiveAgentMode,
   type LiveAgentRouteError,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import * as ByteSize from "effect/ByteSize";
@@ -210,7 +217,11 @@ export const routeLayer = HttpRouter.use((router) =>
           if (request === null) return refuse("bad_request");
           const checked = yield* models.check(request.session);
           if (!checked.ok) return refuse(checked.error);
-          return json(yield* decider.decide(request, checked.config, checked.jev));
+          const answer = yield* decider.decide(request, checked.config, checked.jev);
+          // The grant may have ended while the check ran: its answer authorises nothing then.
+          const still = yield* models.check(request.session);
+          if (!still.ok) return refuse(still.error);
+          return json(answer);
         }),
       ),
     );
@@ -254,7 +265,36 @@ export const routeLayer = HttpRouter.use((router) =>
       ),
     );
 
-    yield* router.add("GET", LIVE_AGENT_ROUTES.status, route(Effect.map(models.status, json)));
+    yield* router.add(
+      "GET",
+      LIVE_AGENT_ROUTES.status,
+      route(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          // Only the query matters here; the host is not needed to read it.
+          const query = new URLSearchParams(request.url.split("?")[1] ?? "");
+          const asked = query.get("session");
+          const mode = query.get("mode");
+          if (asked === null) {
+            if (mode !== null) return refuse("bad_request");
+            return json(yield* models.status);
+          }
+          if (mode !== null && !(LIVE_AGENT_MODES as readonly string[]).includes(mode))
+            return refuse("bad_request");
+          // A fresh check of this grant before a capture or an act: the session is named only
+          // while it passes now, in the asked mode. Any doubt names no session.
+          const checked = yield* models.check(
+            asked,
+            mode === null ? undefined : (mode as LiveAgentMode),
+          );
+          const status = yield* models.status;
+          return json({
+            ...status,
+            session: checked.ok && status.session === asked ? asked : null,
+          });
+        }),
+      ),
+    );
   }),
 );
 

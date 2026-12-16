@@ -2,6 +2,12 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 
 type Overlay = "controls" | "display" | "agent";
 
+/** One held-input record as the person is shown it; its identity is what an acknowledgement names. */
+export interface HeldWarning {
+  /** `key:<code>` or `button:<name>`; empty when what is held is unknown. */
+  readonly held: readonly string[];
+}
+
 /** Said while Persi Hands may have left a key or mouse button held. */
 export const HELD_WARNING = `A key or mouse button ${LIVE_AGENT_NAME} pressed may still be held. Press and release it on this Mac, then try again.`;
 
@@ -24,25 +30,30 @@ class LiveControlGate {
   private readonly agentListeners = new Set<() => void>();
   /**
    * Set when Persi Hands exited while a key or button it pressed may still be down (H3). No
-   * controller, Live Control or computer action is admitted until the person on this Mac has
-   * been told and starts something here again.
+   * controller, Live Control, project call or computer action is admitted while it is set. Every
+   * start path only reads it; `acknowledgeHeldWarning` is the one place that clears it.
    */
-  private held: readonly string[] | null = null;
+  private held: HeldWarning | null = null;
 
-  /** What Persi Hands may have left held, or null. */
+  /** What Persi Hands may have left held, or null. A copy: reading it never clears anything. */
   get releasePending(): readonly string[] | null {
+    return this.held ? [...this.held.held] : null;
+  }
+
+  /** The warning to show the person, or null. Pass it back to `acknowledgeHeldWarning`. */
+  heldWarning(): HeldWarning | null {
     return this.held;
   }
 
   /**
-   * The person on this Mac tried to start Live Control or Persi Hands after the warning to press
-   * and release the key: that attempt is refused with the warning again and clears the record,
-   * so the next one starts. Returns the record that was cleared.
+   * H3: the only function that clears the held-input record. `shown` must be the warning the
+   * person on this Mac acknowledged in the held-input prompt (`askHeldRelease`); a record made
+   * or widened after it was shown is a different object and stays. Returns whether it cleared.
    */
-  acknowledgeRelease(): readonly string[] | null {
-    const held = this.held;
+  acknowledgeHeldWarning(shown: HeldWarning): boolean {
+    if (this.held === null || this.held !== shown) return false;
     this.held = null;
-    return held;
+    return true;
   }
 
   get active(): boolean {
@@ -76,7 +87,11 @@ class LiveControlGate {
   /** `mayBeHeld`: Persi Hands exited without proving its keys and buttons were released. */
   end(mayBeHeld?: readonly string[] | null): void {
     const wasAgent = this.overlay === "agent";
-    if (wasAgent && mayBeHeld) this.held = [...mayBeHeld];
+    // A new record is a new object, so a prompt shown for an older one cannot lift it.
+    if (wasAgent && mayBeHeld)
+      this.held = Object.freeze({
+        held: Object.freeze([...new Set([...(this.held?.held ?? []), ...mayBeHeld])]),
+      });
     this.overlay = null;
     if (wasAgent) this.agentChanged();
   }

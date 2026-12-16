@@ -465,7 +465,7 @@ const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
 ];
 
 const CREDENTIAL_FIELD =
-  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code)\b/;
+  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code)\b/;
 
 /** Names that say "go ahead" without saying what; they inherit the task's category. */
 const GENERIC_APPROVAL = /^(?:ok|okay|yes|continue|confirm|done|next|go|allow|accept|agree|)$/;
@@ -501,7 +501,7 @@ const secureRole = (element: SafetyTarget | null) => !!element && /secure/i.test
 
 /** A control that a Return, Enter or Space submits: buttons, links and menu items. */
 const canSubmit = (element: SafetyTarget | null) =>
-  !!element && /button|link|menuitem/i.test(element.role);
+  !!element && /button|link|menuitem|group|cell|row|image|statictext|custom/i.test(element.role);
 
 const isSearchOrAddress = (focused: SafetyFocus | null) =>
   !!focused &&
@@ -607,7 +607,7 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   if (!submitKey && !space) return null;
   const key = submitKey ? "Return" : "Space";
   const hit = elementCategory(control, ctx.task);
-  if (canSubmit(control))
+  if (canSubmit(control) || (focused && !focused.isTextField))
     return {
       reason: `${key} on a control that submits`,
       text: nameOf(control) ? `Press ${key} on ${quoteName(nameOf(control))}` : `Press ${key}`,

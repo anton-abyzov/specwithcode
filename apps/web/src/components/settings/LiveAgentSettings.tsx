@@ -126,7 +126,7 @@ const MODES: ReadonlyArray<{
   {
     value: "act",
     label: "Act",
-    hint: "Clicks, types and presses keys after you finish speaking. Risky steps wait for your click.",
+    hint: "Follows voice commands automatically. Sending, deleting and paying still need a click.",
   },
   { value: "dry-run", label: "Dry run", hint: "Plans each step and shows it without doing it." },
 ];
@@ -135,7 +135,7 @@ const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
   microphone: "Microphone",
   speech: "Speech Recognition",
   screen: "Screen Recording",
-  accessibility: "Accessibility",
+  accessibility: "Device Control and Data Access (Accessibility)",
   inputMonitoring: "Input Monitoring",
 };
 
@@ -353,6 +353,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         const result = await bridge.saveConfig(patch);
         if (!alive.current) return false;
         if (!result.ok) {
+          // A refused or half-applied save (a shortcut that could not be activated, a service
+          // that answered late) may still have changed what is saved: show what is saved now,
+          // never what this page assumed. An unreadable answer keeps the page as it was.
+          const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
+          if (!alive.current) return false;
+          if (read.ok) setConfig(read.value);
           setError(errorText(result.error));
           return false;
         }
@@ -442,7 +448,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         title={tx("Use {name}", { name: LIVE_AGENT_NAME })}
         literal
         description={tx(
-          "Talk to Persi while it sees your screen. It explains, points and, in Act mode, clicks and types for you. Off until you turn it on.",
+          "Off until you turn it on. Act mode automatically clicks and types when you ask. Move the pointer to pause or press Esc twice to stop.",
         )}
         control={
           <Switch
@@ -974,7 +980,7 @@ function PermissionsRow(props: {
       title={tx("Permissions")}
       literal
       description={tx(
-        "macOS asks you, never Persi. The first start shows a checklist for the mode you chose.",
+        "Allow control and screen recording to use Act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
       )}
       control={
         <Button size="sm" variant="outline" onClick={props.onCheck}>
@@ -986,9 +992,19 @@ function PermissionsRow(props: {
         <p className="pb-2 text-xs text-muted-foreground">{tx("Could not read permissions.")}</p>
       ) : (
         <ul className="grid gap-1.5 pb-2" aria-label={tx("Permissions")}>
-          {LIVE_AGENT_PERMISSION_NAMES.map((name) => {
+          {[
+            ...report.required,
+            ...LIVE_AGENT_PERMISSION_NAMES.filter((name) => !report.required.includes(name)),
+          ].map((name) => {
             const state = report.permissions[name];
             const needed = report.required.includes(name);
+            if (
+              name === "inputMonitoring" &&
+              (state === "notRequired" ||
+                (report.required.includes("accessibility") &&
+                  report.permissions.accessibility !== "granted"))
+            )
+              return null;
             const met = state === "granted" || state === "notRequired";
             return (
               <li key={name} className="flex flex-wrap items-center gap-2 text-sm">

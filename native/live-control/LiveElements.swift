@@ -60,6 +60,28 @@ struct AgentAX {
   }
 
   func string(_ element: AXUIElement, _ key: String) -> String? { value(element, key) as? String }
+
+  /// One attribute as a value, known to have none, or unknown (an error or the deadline).
+  func read(_ element: AXUIElement, _ key: String) -> AgentAXRead {
+    guard !expired else { return .unknown }
+    var value: CFTypeRef?
+    switch AXUIElementCopyAttributeValue(element, key as CFString, &value) {
+    case .success: return value.map { .value($0) } ?? .absent
+    case .noValue, .attributeUnsupported: return .absent
+    default: return .unknown
+    }
+  }
+
+  /// The children, none known, or nil when the list could not be read.
+  func childrenIfKnown(_ element: AXUIElement, limit: Int = 12) -> [AXUIElement]? {
+    guard !expired else { return nil }
+    var values: CFArray?
+    switch AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, limit, &values) {
+    case .success: return values as? [AXUIElement] ?? []
+    case .noValue, .attributeUnsupported: return []
+    default: return nil
+    }
+  }
   func bool(_ element: AXUIElement, _ key: String) -> Bool? { value(element, key) as? Bool }
 
   func element(_ element: AXUIElement, _ key: String) -> AXUIElement? {
@@ -93,15 +115,41 @@ struct AgentAX {
       && settable.boolValue
   }
 
-  func actions(_ element: AXUIElement) -> [String] {
+  func knownActions(_ element: AXUIElement) -> [String]? {
     var names: CFArray?
-    guard !expired, AXUIElementCopyActionNames(element, &names) == .success else { return [] }
-    return names as? [String] ?? []
+    guard !expired else { return nil }
+    let result = AXUIElementCopyActionNames(element, &names)
+    guard !expired else { return nil }
+    if result == .noValue { return [] }
+    guard result == .success else { return nil }
+    return names as? [String]
   }
+
+  func actions(_ element: AXUIElement) -> [String] { knownActions(element) ?? [] }
 
   static func pid(_ element: AXUIElement) -> pid_t? {
     var pid: pid_t = 0
     return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+  }
+}
+
+enum AgentAXRead {
+  case value(CFTypeRef)
+  case absent
+  case unknown
+}
+
+/// Round 3, third pass, H12: an element proved open, the only thing a name, label, value or
+/// description may be read from. Made only by `LiveElements.open`, which reads its role and
+/// subrole and refuses a secure one or one that cannot be read.
+struct AgentOpenElement {
+  let element: AXUIElement
+  let role: String
+  let subrole: String?
+  fileprivate init(element: AXUIElement, role: String, subrole: String?) {
+    self.element = element
+    self.role = role
+    self.subrole = subrole
   }
 }
 
@@ -134,8 +182,31 @@ enum LiveElements {
     Array((items.filter(actionable) + items.filter { !actionable($0) }).prefix(limit))
   }
 
-  /// A visible name only: title, description or placeholder; static text shows its value.
-  static func name(_ ax: AgentAX, _ element: AXUIElement, role: String) -> String {
+  /// Whether text may be read from an element with these facts: a readable role, a subrole that
+  /// was read or known to be absent, and neither secure. Unreadable counts as secure. Pure.
+  static func isOpen(role: String?, subrole: AgentAXRead) -> Bool {
+    guard let role else { return false }
+    switch subrole {
+    case .unknown: return false
+    case .absent: return !isSecure(role: role, subrole: nil)
+    case .value(let raw): return (raw as? String).map { !isSecure(role: role, subrole: $0) } ?? false
+    }
+  }
+
+  /// The element as open, or nil when it is secure or cannot be read.
+  static func open(_ ax: AgentAX, _ element: AXUIElement) -> AgentOpenElement? {
+    guard let role = ax.string(element, kAXRoleAttribute) else { return nil }
+    let subrole = ax.read(element, kAXSubroleAttribute)
+    guard isOpen(role: role, subrole: subrole) else { return nil }
+    if case .value(let raw) = subrole { return AgentOpenElement(element: element, role: role, subrole: raw as? String) }
+    return AgentOpenElement(element: element, role: role, subrole: nil)
+  }
+
+  /// A visible name only: title, description or placeholder; static text shows its value. Read
+  /// only from an open element; a label taken from inside it comes from `labelWalk`.
+  static func name(_ ax: AgentAX, _ open: AgentOpenElement) -> String {
+    let element = open.element
+    let role = open.role
     var raw = ax.string(element, kAXTitleAttribute) ?? ""
     if raw.isEmpty { raw = ax.string(element, kAXDescriptionAttribute) ?? "" }
     if raw.isEmpty && textRoles.contains(role) { raw = ax.string(element, kAXPlaceholderValueAttribute) ?? "" }
@@ -154,19 +225,33 @@ enum LiveElements {
   /// The labels a few levels below a control, in scan order: static text by its value, an image
   /// by its description. Bounded so a large container never stalls a read.
   static func childLabel(_ ax: AgentAX, _ element: AXUIElement) -> String {
+    labelWalk(element, children: { ax.childrenIfKnown($0) }, open: { open(ax, $0)?.role }, text: { item, role in
+      role == "AXStaticText" ? ax.string(item, kAXValueAttribute) ?? ax.string(item, kAXTitleAttribute)
+        : ax.string(item, kAXDescriptionAttribute) ?? ax.string(item, kAXTitleAttribute)
+    }, expired: { ax.expired })
+  }
+
+  /// Round 3, third pass, H12: the one walk that takes a control's name from inside it. Breadth
+  /// first, so every element is checked before anything below it is read. Any element on the walk
+  /// that is secure or cannot be read (`open` nil), a child list that cannot be read, or the AX
+  /// deadline withholds the whole label: no text is ever taken from beside, above or below a
+  /// secure field. Text is read only from open static text and images. Pure over its closures.
+  static func labelWalk<Node>(_ root: Node, children: (Node) -> [Node]?, open: (Node) -> String?,
+                              text: (Node, String) -> String?, expired: () -> Bool = { false }) -> String {
+    guard let first = children(root) else { return "" }
     var labels: [String] = []
-    var queue: [(AXUIElement, Int)] = ax.children(element, limit: 12).map { ($0, 1) }
+    var queue: [(Node, Int)] = first.prefix(12).map { ($0, 1) }
     var index = 0
-    while index < queue.count, index < 24, labels.count < 3, !ax.expired {
+    while index < queue.count, index < 24, labels.count < 3 {
+      if expired() { return "" }
       let (item, depth) = queue[index]
       index += 1
-      let role = ax.string(item, kAXRoleAttribute) ?? ""
-      if role == "AXStaticText" {
-        labels.append(ax.string(item, kAXValueAttribute) ?? ax.string(item, kAXTitleAttribute) ?? "")
-      } else if role == "AXImage" {
-        labels.append(ax.string(item, kAXDescriptionAttribute) ?? ax.string(item, kAXTitleAttribute) ?? "")
+      guard let role = open(item) else { return "" }
+      if role == "AXStaticText" || role == "AXImage" { labels.append(text(item, role) ?? "") }
+      if depth < 3 {
+        guard let below = children(item) else { return "" }
+        queue.append(contentsOf: below.prefix(12).map { ($0, depth + 1) })
       }
-      if depth < 3 { queue.append(contentsOf: ax.children(item, limit: 12).map { ($0, depth + 1) }) }
     }
     return joinLabels(labels)
   }
@@ -188,10 +273,12 @@ enum LiveElements {
   static func focused(_ ax: AgentAX, _ application: AXUIElement) -> (report: AgentFocused, element: AXUIElement)? {
     guard let element = ax.element(application, kAXFocusedUIElementAttribute),
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
-    let subrole = ax.string(element, kAXSubroleAttribute)
-    // A focus nested inside a secure field is secure too, as `systemFocus` reads it.
-    let report = focusReport(role: role, subrole: subrole, nestedSecure: insideSecure(element, ax)) {
-      name(ax, element, role: role)
+    let readable = open(ax, element)
+    // A focus nested inside a secure field is secure too, as `systemFocus` reads it; a focus
+    // whose subrole cannot be read counts as secure.
+    let report = focusReport(role: role, subrole: readable?.subrole ?? ax.string(element, kAXSubroleAttribute),
+                             nestedSecure: readable == nil || insideSecure(element, ax)) {
+      readable.map { name(ax, $0) } ?? ""
     }
     return (report, element)
   }
@@ -244,15 +331,16 @@ enum LiveElements {
       let (element, inControl) = queue[index]
       index += 1
       visited += 1
-      guard let role = ax.string(element, kAXRoleAttribute) else { continue }
-      if isSecure(role: role, subrole: ax.string(element, kAXSubroleAttribute)) { continue }
+      // A secure element, or one that cannot be read, is skipped with everything inside it.
+      guard let readable = open(ax, element) else { continue }
+      let role = readable.role
       let act = actionable.contains(role)
       var listed = false
       // A label or image inside a control is never listed on its own: a pixel on it picks the
       // control that handles the click, so the desktop judges that control (round 2, C1).
       if listsElement(role: role, insideControl: inControl), let frame = ax.frame(element), frame.width >= 1,
          frame.height >= 1, frame.intersects(display) {
-        let label = name(ax, element, role: role)
+        let label = name(ax, readable)
         if act || !label.isEmpty {
           found.append((AgentText.line(role, max: AgentWire.maxRole), label, frame, element, act))
           listed = act
@@ -281,12 +369,14 @@ enum LiveElements {
     let secure: Bool
   }
 
+  /// The target read again. Secure when it, its subrole or any ancestor is secure or unreadable;
+  /// a secure reading carries no name.
   static func read(_ element: AXUIElement, _ ax: AgentAX) -> Reading? {
     guard let role = ax.string(element, kAXRoleAttribute), let frame = ax.frame(element),
           let pid = AgentAX.pid(element) else { return nil }
-    let secure = isSecure(role: role, subrole: ax.string(element, kAXSubroleAttribute))
-    return Reading(role: AgentText.line(role, max: AgentWire.maxRole), name: secure ? "" : name(ax, element, role: role),
-                   frame: frame, pid: pid, secure: secure)
+    let readable = insideSecure(element, ax) ? nil : open(ax, element)
+    return Reading(role: AgentText.line(role, max: AgentWire.maxRole), name: readable.map { name(ax, $0) } ?? "",
+                   frame: frame, pid: pid, secure: readable == nil)
   }
 
   /// Same role, name and process, and a frame within 2 points of the observed one.
@@ -326,21 +416,36 @@ enum LiveElements {
     return nil
   }
 
-  /// The facts the pointer rules need about one element of a chain.
-  static func hitFacts(_ element: AXUIElement, target: AXUIElement?, _ ax: AgentAX) -> AgentHitFacts {
+  /// The facts the pointer rules need about one element of a chain. A missing role or an
+  /// unreadable subrole is secure; no name is read here (see `hitChain`).
+  static func hitFacts(_ element: AXUIElement, target: AXUIElement?, _ ax: AgentAX)
+    -> (facts: AgentHitFacts, open: AgentOpenElement?) {
     let role = ax.string(element, kAXRoleAttribute)
-    let subrole = ax.string(element, kAXSubroleAttribute)
+    let readable = open(ax, element)
     let byRole = role.map { controlRoles.contains($0) } ?? false
-    let pressable = byRole || ax.actions(element).contains(kAXPressAction as String)
-    return AgentHitFacts(roleControl: byRole, pressable: pressable,
-                         secure: role.map { isSecure(role: $0, subrole: subrole) } ?? false,
-                         isTarget: target.map { CFEqual(element, $0) } ?? false,
-                         name: pressable ? name(ax, element, role: role ?? "") : "")
+    let actions = byRole ? [] : ax.knownActions(element)
+    let pressable = byRole || actions?.contains(kAXPressAction as String) == true
+    return (AgentHitFacts(roleControl: byRole, pressable: pressable, secure: readable == nil || actions == nil,
+                          isTarget: target.map { CFEqual(element, $0) } ?? false,
+                          staticLabel: role == "AXStaticText"), readable)
   }
 
-  /// The hit's chain as facts, or nil when it cannot be read to the window.
+  /// The hit's chain as facts, or nil when it cannot be read to the window. Names are read only
+  /// when no element of the chain is secure or unreadable (H12).
   static func hitChain(_ hit: AXUIElement, target: AXUIElement?, _ ax: AgentAX) -> [AgentHitFacts]? {
-    chain(from: hit, ax)?.map { hitFacts($0, target: target, ax) }
+    guard let read = chain(from: hit, ax)?.map({ hitFacts($0, target: target, ax) }) else { return nil }
+    let facts = namedChain(read.map(\.facts)) { index in read[index].open.map { name(ax, $0) } ?? "" }
+    return ax.expired ? nil : facts
+  }
+
+  /// Fills in the names of pressable elements, only when the whole chain is open. Pure.
+  static func namedChain(_ facts: [AgentHitFacts], name: (Int) -> String) -> [AgentHitFacts] {
+    guard !facts.contains(where: \.secure) else { return facts }
+    return facts.enumerated().map { index, item in
+      var named = item
+      if item.pressable { named.name = name(index) }
+      return named
+    }
   }
 
   /// The hit is the target or sits inside it, a few levels down at most.
@@ -359,11 +464,11 @@ enum LiveElements {
     let system = AXUIElementCreateSystemWide()
     guard let element = ax.element(system, kAXFocusedUIElementAttribute), let pid = AgentAX.pid(element),
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
-    let subrole = ax.string(element, kAXSubroleAttribute)
-    let secure = isSecure(role: role, subrole: subrole) || insideSecure(element, ax)
+    let readable = insideSecure(element, ax) ? nil : open(ax, element)
+    let secure = readable == nil
     let facts = AgentFocusFacts(pid: pid, role: AgentText.line(role, max: AgentWire.maxRole),
-                                name: secure ? "" : name(ax, element, role: role), secure: secure,
-                                editable: !secure && isEditable(role: role, subrole: subrole))
+                                name: readable.map { name(ax, $0) } ?? "", secure: secure,
+                                editable: readable.map { isEditable(role: role, subrole: $0.subrole) } ?? false)
     return (facts, element)
   }
 
@@ -390,10 +495,7 @@ enum LiveElements {
   /// Unknown counts as secure: a name is withheld and input refused (round 2, H12).
   static func insideSecure(_ hit: AXUIElement, _ ax: AgentAX) -> Bool {
     guard let path = chain(from: hit, ax) else { return true }
-    return path.contains { element in
-      ax.string(element, kAXRoleAttribute).map { isSecure(role: $0, subrole: ax.string(element, kAXSubroleAttribute)) }
-        ?? true
-    }
+    return path.contains { open(ax, $0) == nil }
   }
 }
 
@@ -408,4 +510,5 @@ struct AgentHitFacts: Equatable {
   let isTarget: Bool
   /// The visible name, read only for pressable elements.
   var name: String = ""
+  var staticLabel: Bool = false
 }

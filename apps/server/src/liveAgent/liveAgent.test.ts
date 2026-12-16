@@ -1453,7 +1453,7 @@ it.effect("finding 23: OpenAI Decisions has its own OpenAI key beside another pl
   }).pipe(Effect.provide(h.socket));
 });
 
-it.effect("finding 31: a failed settings write rolls the key back and ends the grant", () => {
+it.effect("finding 31: a failed settings write keeps the published key and ends the grant", () => {
   const h = harness();
   return Effect.gen(function* () {
     const { json } = yield* h.client;
@@ -1468,11 +1468,15 @@ it.effect("finding 31: a failed settings write rolls the key back and ends the g
     yield* fs.makeDirectory(path.join(file, "blocked"), { recursive: true });
     const failed = yield* json("PUT", LIVE_AGENT_ROUTES.config, { apiKey: "sk-replacement-key" });
     expect(failed.status).toBe(400);
+    const store = yield* LiveAgentConfig.LiveAgentConfigStore;
+    expect(Redacted.value((yield* store.apiKey(yield* store.read))!)).toBe(`sk-${CANARY}-key`);
+    // The staged replacement was cleared again: no slot holds it.
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const stored = yield* secrets.get(LiveAgentConfig.LIVE_AGENT_KEY_SECRET);
-    const text = new TextDecoder().decode(Option.getOrThrow(stored));
-    expect(text).toContain(`sk-${CANARY}-key`);
-    expect(text).not.toContain("sk-replacement-key");
+    for (const slot of ["a", "b"] as const) {
+      const stored = yield* secrets.get(LiveAgentConfig.keySlotName("api", slot));
+      const text = Option.isSome(stored) ? new TextDecoder().decode(stored.value) : "";
+      expect(text).not.toContain("sk-replacement-key");
+    }
     expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).body.error).toBe(
       "grant_revoked",
     );
@@ -1554,9 +1558,11 @@ it.effect("review 2 M-01: a turn stream nobody reads gives back its slot and its
     const models = yield* LiveAgentModels.LiveAgentModels;
     const request = parseTurnRequest(turnBody(session))!;
     expect((yield* models.turn(request)).ok).toBe(true);
+    const one = (yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd as number;
+    expect(one).toBeGreaterThan(0);
+    // A newer turn ends the unread one first: one reservation at a time, never two.
     expect((yield* models.turn(request)).ok).toBe(true);
-    expect(yield* models.turn(request)).toEqual({ ok: false, error: "busy" });
-    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBeGreaterThan(0);
+    expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBeCloseTo(one);
     yield* TestClock.adjust(LiveAgentModels.TURN_START_MS + 1);
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBe(0);
     const late = yield* models.turn(request);
@@ -1980,3 +1986,255 @@ it.effect("round 5 H-02: the plan planner cannot be chosen while the Codex CLI i
     expect(other.status).toBe(200);
   }).pipe(Effect.provide(h.socket));
 });
+
+// Fourth outside review: fail closed by construction ----------------------------------------
+
+/** A Responses stream that finishes cleanly and reports no usage. */
+const completedWithoutUsage = `data: ${JSON.stringify({
+  type: "response.completed",
+  response: { status: "completed" },
+})}\n\n`;
+
+it.effect(
+  "round 4 H7: each lane has one paid call in flight and a reservation commits once",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const spend = yield* LiveAgentSpend.LiveAgentSpend;
+      yield* spend.open("lanes", 1);
+      const turn = yield* spend.reserve("lanes", 0.1, "turn");
+      expect(turn).not.toBeNull();
+      // A second planner call waits for the first, though the cap has room.
+      expect(yield* spend.reserve("lanes", 0.1, "turn")).toBeNull();
+      // The risk check runs beside the turn whose line it judges: its own lane, one at a time.
+      const check = yield* spend.reserve("lanes", 0.01, "check", "reviewed");
+      expect(check).not.toBeNull();
+      expect(yield* spend.reserve("lanes", 0.01, "check", "reviewed")).toBeNull();
+      yield* spend.commit(turn!, 0.05);
+      yield* spend.commit(turn!, 0.05);
+      expect(yield* spend.spent("lanes")).toBeCloseTo(0.05 + 0.01);
+      expect(yield* spend.reserve("lanes", 0.1, "turn")).not.toBeNull();
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect("round 4 H7: an entered-price call that finishes without usage stops the meter", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const spend = yield* LiveAgentSpend.LiveAgentSpend;
+    // The review's arithmetic: a USD 1 cap and USD 0.20 reservations, usage never reported.
+    yield* spend.open("unreported", 1);
+    const first = yield* spend.reserve("unreported", 0.2);
+    yield* spend.commit(first!, "unreported");
+    expect(yield* spend.spent("unreported")).toBeCloseTo(0.2);
+    // No second unverifiable call: four sequential turns can no longer each be charged 0.20.
+    expect(yield* spend.reserve("unreported", 0.2)).toBeNull();
+    expect(yield* spend.reserve("unreported", 0.001, "check", "reviewed")).toBeNull();
+
+    // An aborted call is charged in full and does not stop the meter: it never finished.
+    yield* spend.open("aborted", 1);
+    const cut = yield* spend.reserve("aborted", 0.2);
+    yield* spend.commit(cut!, null);
+    expect(yield* spend.spent("aborted")).toBeCloseTo(0.2);
+    expect(yield* spend.reserve("aborted", 0.2)).not.toBeNull();
+
+    // A reviewed fixed price bounds its own bill: no usage is expected, and none stops nothing.
+    yield* spend.open("reviewed", 1);
+    const jev = yield* spend.reserve("reviewed", 0.01, "check", "reviewed");
+    yield* spend.commit(jev!, "unreported");
+    expect(yield* spend.reserve("reviewed", 0.01, "check", "reviewed")).not.toBeNull();
+
+    // A cost that is no number is never assumed fine.
+    yield* spend.open("garbled", 1);
+    const odd = yield* spend.reserve("garbled", 0.1);
+    yield* spend.commit(odd!, Number.NaN);
+    expect(yield* spend.spent("garbled")).toBeCloseTo(0.1);
+    expect(yield* spend.reserve("garbled", 0.1)).toBeNull();
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("round 4 H7: a turn the provider finishes without usage ends paid turns", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    h.provider.onCall((upstream) => {
+      upstream.push(delta("done\n"));
+      upstream.push(completedWithoutUsage);
+      upstream.close();
+    });
+    const text = yield* Effect.promise(async () => {
+      const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main);
+      return r.text();
+    });
+    expect(text).toContain('"reason":"stop"');
+    const status = (yield* json("GET", LIVE_AGENT_ROUTES.status)).body;
+    // Charged the whole reservation, never less.
+    expect(status.spentUsd as number).toBeGreaterThan(
+      LiveAgentSpend.costOf(READY.prices, 0, LiveAgentModels.LIVE_AGENT_TURN_OUTPUT_TOKENS),
+    );
+    expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).body).toEqual({
+      error: "budget",
+    });
+    expect(h.provider.calls).toHaveLength(1);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("round 4 H7: a newer turn ends the one in flight before its own call is sent", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    const arrival = h.provider.nextCall();
+    // The first turn streams and never finishes.
+    const reading = yield* Effect.forkChild(
+      Effect.promise(async () => {
+        const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main);
+        return r.text().catch(() => "");
+      }),
+    );
+    const first = yield* arrival;
+    first.push(delta("move 1 1\n"));
+    h.provider.onCall((upstream) => {
+      upstream.push(delta("done\n"));
+      upstream.push(completed(10, 10));
+      upstream.close();
+    });
+    const second = yield* Effect.promise(async () => {
+      const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main);
+      return r.text();
+    });
+    expect(first.signal.aborted).toBe(true);
+    expect(second).toContain('"reason":"stop"');
+    yield* Fiber.join(reading);
+    expect(h.provider.calls).toHaveLength(2);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("round 4 H5: a revoked grant ends its turn in flight at once", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json, "guide");
+    const arrival = h.provider.nextCall();
+    const reading = yield* Effect.forkChild(
+      Effect.promise(async () => {
+        const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main);
+        return r.text().catch(() => "");
+      }),
+    );
+    const upstream = yield* arrival;
+    upstream.push(delta("point 1 1\n"));
+    expect(upstream.signal.aborted).toBe(false);
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { speak: false });
+    expect(upstream.signal.aborted).toBe(true);
+    const text = yield* Fiber.join(reading);
+    expect(text).not.toContain('"reason":"stop"');
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect(
+  "round 4 H5: a status read about one session names it only while its check passes",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const session = yield* startGrant(json, "guide");
+      const about = (query: string) => json("GET", `${LIVE_AGENT_ROUTES.status}?${query}`);
+      expect((yield* about(`session=${session}&mode=guide`)).body.session).toBe(session);
+      // A wider mode than the grant's names no session, so no capture or act runs on it.
+      expect((yield* about(`session=${session}&mode=act`)).body.session).toBeNull();
+      expect((yield* about("session=hands-unknown")).body.session).toBeNull();
+      expect((yield* about(`session=${session}&mode=fly`)).status).toBe(400);
+      // Idle past its expiry: the check ends it, and the read says so.
+      yield* TestClock.adjust(LiveAgentModels.LIVE_AGENT_GRANT_IDLE_MS + 1);
+      expect((yield* about(`session=${session}&mode=guide`)).body.session).toBeNull();
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).body.error).toBe(
+        "grant_expired",
+      );
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect("round 4 H5: a risk answer that outlived its grant is withheld", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const session = yield* startGrant(json);
+    const arrival = h.provider.nextCall();
+    const asking = yield* Effect.forkChild(
+      json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session)),
+    );
+    const upstream = yield* arrival;
+    // The settings change while the check is on its way.
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { speak: false });
+    upstream.push(delta('{"score": 0.1}'));
+    upstream.push(completed(10, 5));
+    upstream.close();
+    expect((yield* Fiber.join(asking)).body).toEqual({ error: "grant_revoked" });
+  }).pipe(Effect.provide(h.socket));
+});
+
+/** A store built afresh over the same files and secrets: what a restarted service reads. */
+const restartedStore = Effect.provide(
+  Effect.gen(function* () {
+    return yield* LiveAgentConfig.LiveAgentConfigStore;
+  }),
+  Layer.fresh(LiveAgentConfig.layer),
+);
+
+it.effect(
+  "round 4 H11: a service that stops mid-save never pairs old settings with a new key",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const file = path.join(stateDir, LiveAgentConfig.LIVE_AGENT_CONFIG_FILE);
+      const published = JSON.parse(yield* fs.readFileString(file)) as {
+        keyRefs: { api: { slot: "a" | "b"; id: string } };
+      };
+      const named = published.keyRefs.api;
+      const other = named.slot === "a" ? "b" : "a";
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const record = (id: string, key: string) =>
+        utf8.encode(
+          JSON.stringify({ provider: "openai", origin: LiveAgentConfig.OPENAI_ORIGIN, key, id }),
+        );
+      // Stopped after staging a replacement, before publishing the file that names it.
+      yield* secrets.set(
+        LiveAgentConfig.keySlotName("api", other),
+        record("staged-id", "sk-replacement-key"),
+      );
+      let store = yield* restartedStore;
+      let read = yield* store.read;
+      expect(read.hasKey).toBe(true);
+      expect(Redacted.value((yield* store.apiKey(read))!)).toBe(`sk-${CANARY}-key`);
+      // A replacement in the named slot under another id (the old one-slot write) is no key.
+      yield* secrets.set(
+        LiveAgentConfig.keySlotName("api", named.slot),
+        record("other-id", "sk-replacement-key"),
+      );
+      store = yield* restartedStore;
+      read = yield* store.read;
+      expect(read.hasKey).toBe(false);
+      expect(yield* store.apiKey(read)).toBeNull();
+      // A file that names no slot hands out no key until it is saved again.
+      const { keyRefs: _refs, ...withoutRefs } = published;
+      yield* fs.writeFileString(file, JSON.stringify(withoutRefs));
+      store = yield* restartedStore;
+      expect((yield* store.read).hasKey).toBe(false);
+      const saved = yield* store.save({ apiKey: "sk-resaved-key" });
+      expect(saved.hasKey).toBe(true);
+      expect(Redacted.value((yield* store.apiKey(saved))!)).toBe("sk-resaved-key");
+    }).pipe(Effect.provide(h.socket));
+  },
+);
