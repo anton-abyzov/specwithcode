@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
@@ -475,3 +476,155 @@ it("the server's continuations of a stopped thread release its held queue", () =
   // Native maintenance sent ahead of a continuation leaves the hold to the continuation.
   assert.isFalse(Orchestrator.messageReleasesHeldQueue({ ...resume, text: "/compact" }));
 });
+
+// Cross-transition regression eval. A lost acknowledgement can replay a send
+// after Stop or a provider switch. Receipts must still protect the original
+// work, including a model override surrounded by inherited choices.
+it.effect("core outcomes survive lost acknowledgements across Stop and provider fallback", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sql = yield* SqlClient.SqlClient;
+    // Fixed development cases plus an independent, reproducible validation
+    // permutation. CI supplies the run ID so a rerun keeps the same inputs.
+    const seed = process.env.PERSI_EVAL_SEED ?? "1890";
+    const bits = Number(BigInt(seed) % 32n);
+    const picked = { instanceId: broken, model: "gpt-5.2-codex" };
+    const workflows = ["send", "stop", "routing", "retry", "history"] as const;
+    type Workflow = (typeof workflows)[number];
+    const failures: string[] = [];
+    const scores = new Map<Workflow, Set<string>>();
+    const cases = [
+      { name: "control", choices: [false], personal: true },
+      { name: "mixed-stop", choices: [true, false], personal: true },
+      { name: "inherited", choices: [false, false], personal: false },
+      { name: "override", choices: [false, true, false], personal: false },
+      {
+        name: "validation-" + seed,
+        choices: Array.from({ length: 5 }, (_, i) => Boolean(bits & (1 << i))),
+        personal: false,
+      },
+    ];
+    for (const { name, choices, personal } of cases) {
+      const threadId = ThreadId.make("thread:eval-" + name);
+      const grade = (workflow: Workflow, actual: unknown, expected: unknown) => {
+        try {
+          assert.deepEqual(actual, expected, name + "/" + workflow);
+          const passed = scores.get(workflow) ?? new Set<string>();
+          passed.add(name);
+          scores.set(workflow, passed);
+        } catch (error) {
+          failures.push(String(error));
+        }
+      };
+      const texts = choices.map((_, index) => "follow-up " + index + " ✓");
+      const messageId = (text: string) => MessageId.make("message:" + threadId + ":" + text);
+      const sendBatch = () =>
+        Effect.gen(function* () {
+          yield* sendUser(threadId, "brief", "start_immediately");
+          for (const [index, text] of texts.entries()) {
+            yield* sendUser(
+              threadId,
+              text,
+              "queue_after_active",
+              choices[index] ? picked : undefined,
+            );
+          }
+        });
+      yield* createThread(threadId);
+      yield* sendBatch();
+      const sent = yield* projectionOf(threadId);
+      const first = sent.runs[0]!;
+      const starts =
+        yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox WHERE thread_id = ${threadId} AND effect_type = 'provider-turn.start' AND status = 'pending'`;
+      grade(
+        "send",
+        [starts.length, sent.runs.map((r) => [r.userMessageId, r.status])],
+        [
+          1,
+          [[messageId("brief"), "starting"], ...texts.map((text) => [messageId(text), "queued"])],
+        ],
+      );
+      if (personal) {
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop:" + threadId),
+          threadId,
+          runId: first.id,
+          holdQueue: true,
+        });
+      } else {
+        yield* stopHoldingQueue(threadId);
+      }
+      const stopped = yield* projectionOf(threadId);
+      const state = (view: typeof sent) =>
+        view.runs.map((r) => [r.id, r.status, r.queueHeld === true]);
+      const held = [
+        [first.id, "interrupted", false],
+        ...sent.runs.slice(1).map((r) => [r.id, "queued", true]),
+      ];
+      grade(
+        "stop",
+        [state(stopped), stopped.runs.slice(1).map((r) => r.queueHeldForRestart === true)],
+        [held, texts.map(() => !personal)],
+      );
+      if (!personal) yield* continueOnFallback(threadId, first.id);
+      const effects = () =>
+        sql`SELECT effect_id, status, payload_json FROM orchestration_v2_effect_outbox WHERE thread_id = ${threadId} ORDER BY effect_id`;
+      const pending = yield* effects();
+      const before = yield* projectionOf(threadId);
+      yield* sendBatch();
+      if (!personal) yield* continueOnFallback(threadId, first.id);
+      const after = yield* projectionOf(threadId);
+      grade(
+        "retry",
+        [state(after), after.messages, after.attempts, yield* effects()],
+        [state(before), before.messages, before.attempts, pending],
+      );
+      if (personal) {
+        grade("routing", [after.thread.providerInstanceId, state(after)], [broken, held]);
+      } else {
+        const promoted = [];
+        for (let index = 0; index < texts.length; index++) {
+          const run = yield* completeAndStartNext(threadId);
+          const view = yield* projectionOf(threadId);
+          promoted.push([
+            run.userMessageId,
+            run.status,
+            run.modelSelection,
+            view.attempts.find((a) => a.id === run.activeAttemptId)?.providerInstanceId,
+          ]);
+        }
+        grade(
+          "routing",
+          [after.thread.providerInstanceId, promoted],
+          [
+            fallback,
+            texts.map((text, i) => [
+              messageId(text),
+              "starting",
+              choices[i] ? picked : fallbackSelection,
+              choices[i] ? broken : fallback,
+            ]),
+          ],
+        );
+      }
+      const final = yield* projectionOf(threadId);
+      const expected = ["brief", ...texts].map((text) => [messageId(text), text]);
+      if (!personal)
+        expected.push([
+          MessageId.make("limit-fallback:" + threadId + ":" + first.id),
+          "Continue where you left off.",
+        ]);
+      grade(
+        "history",
+        final.messages.map((m) => [m.id, m.text]),
+        expected,
+      );
+    }
+    for (const workflow of workflows) {
+      console.log("core-eval", workflow, scores.get(workflow)?.size ?? 0, "/", 5, "seed", seed);
+      if (scores.get(workflow)?.size !== 5) failures.push(workflow + " below frozen floor 5/5");
+    }
+    assert.deepEqual(failures, []);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
