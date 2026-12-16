@@ -426,12 +426,15 @@ async function main() {
   const fixture = seed(options.appRoot, seedDir, options.scale);
   log(`seeded ${fixture.threads} threads, ${fixture.events} events in ${fixture.seedMs} ms`);
   const playwright = loadPlaywright(options.appRoot);
-  const browser = await playwright.chromium.launch({
-    headless: true,
-    ...(process.env.STUDIO_TEST_CHROMIUM
-      ? { executablePath: process.env.STUDIO_TEST_CHROMIUM }
-      : {}),
-  });
+  const launch = () =>
+    playwright.chromium.launch({
+      headless: true,
+      ...(process.env.STUDIO_TEST_CHROMIUM
+        ? { executablePath: process.env.STUDIO_TEST_CHROMIUM }
+        : {}),
+    });
+  let browser = await launch();
+  let relaunches = 0;
   const rows = [];
   const samplesFile = NodePath.join(options.out, "samples.jsonl");
   try {
@@ -439,6 +442,12 @@ async function main() {
       // ABBA order: neither build always runs first on a warming machine.
       const order = index % 2 === 0 ? options.builds : [...options.builds].reverse();
       for (const build of order) {
+        // A crashed browser would fail every later sample; start a new one.
+        if (!browser.isConnected()) {
+          relaunches++;
+          log(`browser disconnected; relaunching (${relaunches})`);
+          browser = await launch();
+        }
         const row = await sample({ browser, build, seedDir, scratch, fixture, index });
         row.loadavg = machine().loadavg[0];
         rows.push(row);
@@ -449,13 +458,14 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
+    await browser.close().catch(() => {});
     if (!options.keep) NodeFS.rmSync(scratch, { recursive: true, force: true });
   }
   const summary = {
     scale: options.scale,
     fixture,
     samples: options.samples,
+    browserRelaunches: relaunches,
     builds: options.builds,
     machine: machine(),
     result: summarize(rows, options.builds),
