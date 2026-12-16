@@ -105,7 +105,7 @@ jobs:
           # Changes to the runner or shard assignment have no Vitest import edges.
           server_full=$(any '^(scripts/release/test-sharded\.mjs|apps/server/src/testUtils/(weightedShardSequencer\.ts|shardWeights\.json)|\.github/workflows/checks\.yml)$')
           out server_full "$server_full"
-          is_server=$(any "^(apps/server/|scripts/studio-verify/core-outcomes\.mjs$)|$shared_re")
+          is_server=$(any "^(apps/server/|scripts/studio-verify/core-(outcomes|trials(\.test)?)\.mjs$)|$shared_re")
           if [ "$server_full" = true ]; then is_server=true; fi
           # Use vitest --changed for apps/web ONLY on ordinary source/test edits under apps/web/src/
           # (no shared packages, manifests, lockfiles, configs, setup/test fixtures, or deletions/renames).
@@ -398,7 +398,19 @@ jobs:
         if: matrix.job == 1
         env:
           PERSI_EVAL_SEED: ${{ github.run_id }}
-        run: node scripts/studio-verify/core-outcomes.mjs
+          PERSI_EVAL_OUTPUT: ${{ runner.temp }}/core-outcomes.json
+        run: |
+          node --test scripts/studio-verify/core-trials.test.mjs
+          node scripts/studio-verify/core-outcomes.mjs
+
+      - name: Upload core outcome scores
+        if: always() && matrix.job == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-outcomes
+          path: ${{ runner.temp }}/core-outcomes.json
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Run server shards ${{ matrix.run }} of 6
         env:
