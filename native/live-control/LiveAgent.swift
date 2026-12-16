@@ -1712,7 +1712,11 @@ final class AgentController {
                                          width: rect.width, height: rect.height))
     }
     companion.onMute = { [weak self] on in self?.mute(on) }
-    companion.onFinishDictation = { [weak self] number in self?.speech.finishDictation(number) }
+    companion.onFinishDictation = { [weak self] number in
+      guard let self, self.phase == .running, self.listeningEnabled else { return }
+      self.takeover.finishDictation()
+      self.speech.finishDictation(number)
+    }
     companion.onEnableVoice = { [weak self] in
       guard let self, self.phase == .running else { return }
       self.lastRequest = self.now
@@ -2324,7 +2328,7 @@ final class AgentController {
                                            window: snapshot.window?.id, elements: snapshot.elements,
                                            focused: snapshot.focused, created: frame.t / 1000,
                                            focusElement: snapshot.focusElement, appName: name, inputs: inputs,
-                                           acts: acts)
+                                           acts: acts, focusOnOtherDisplay: snapshot.focusOnOtherDisplay)
         self.remember(observation)
         if AgentRules.renewFocus(elements: elements, observedActs: acts, posted: self.actsPosted) {
           self.expectedFocus = (obs, AgentExpectedFocus.observed(in: observation))
@@ -2405,6 +2409,7 @@ final class AgentController {
       if held == nil && !takeover.quiet { return refuse("person_input") }
     }
     if !admission.simulate && !takeover.running { return refuse("no_tap") }
+    if !observation.permitsOnDisplay(command) { return refuse("unknown_target") }
     if takeover.paused { return refuse("paused") }
     if IsSecureEventInputEnabled() { return refuse("secure_input") }
     guard let front = NSWorkspace.shared.frontmostApplication else { return refuse("no_front_app") }

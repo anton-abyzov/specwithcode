@@ -24,7 +24,7 @@ struct SpeechEndpoint {
   private var startedAt: Double?
   private var above: Double?
   private var below: Double?
-  private var spike: Double?
+  private var spike = false
   private var previous: Float = -100
   private var voice: Float = -100
   private var quietFloor: Float = -100
@@ -61,7 +61,7 @@ struct SpeechEndpoint {
       speaking = true
       began = first
       voice = min(previous, level)
-      spike = nil
+      spike = false
       above = nil
       below = nil
       return .start(at: first)
@@ -69,14 +69,14 @@ struct SpeechEndpoint {
     voice = max(voice, min(previous, level))
     guard level < release else {
       if below != nil {
-        let peak = spike ?? t
-        spike = peak
-        if level >= release + 6 || t - peak >= 0.04 { below = nil; spike = nil }
+        // The input device chooses the tap buffer length. Tolerate one
+        // near-threshold buffer even when callbacks are 100 ms apart.
+        if spike || level >= release + 6 { below = nil }
+        spike = true
       }
       return rollover(t)
     }
-    if let spike, t - spike > 0.04 { below = nil }
-    spike = nil
+    spike = false
     quietFloor = below == nil ? level : quietFloor + (level - quietFloor) * 0.2
     let quiet = below ?? t
     below = quiet
@@ -295,7 +295,11 @@ final class LiveAgentSpeech {
   private var muted = false
   private var speaking = false
   private var resumeWork: DispatchWorkItem?
+  // Main owns the microphone lifetime. The serial queue follows it in
+  // cancellation order. A removed tap may still be copying its last buffer.
+  private var engineGeneration: UInt64 = 0
   // Speech queue.
+  private var audioGeneration: UInt64 = 0
   private var endpoint = SpeechEndpoint()
   private var preroll: [AVAudioPCMBuffer] = []
   private var prerollFrames: AVAudioFrameCount = 0
@@ -398,17 +402,21 @@ final class LiveAgentSpeech {
       onListening?(false)
       return
     }
+    let source = engineGeneration
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, queue] buffer, _ in
       let t = ProcessInfo.processInfo.systemUptime
       let level = Self.level(buffer)
       guard let copy = Self.copy(buffer) else { return }
-      queue.async { self?.process(copy, level: level, at: t) }
+      queue.async { [weak self] in
+        self?.process(copy, level: level, at: t, source: source)
+      }
     }
     do {
       engine.prepare()
       try engine.start()
     } catch {
       input.removeTap(onBus: 0)
+      silenceEngine()
       onListening?(false)
       return
     }
@@ -417,13 +425,16 @@ final class LiveAgentSpeech {
       forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
     ) { [weak self] _ in
       // A new input device: re-arm with its format.
-      self?.silenceEngine()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.listen() }
+      guard let self, self.engineGeneration == source else { return }
+      self.silenceEngine()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.listen() }
     }
     onListening?(true)
   }
 
   private func silenceEngine() {
+    engineGeneration &+= 1
+    let next = engineGeneration
     if let observer { NotificationCenter.default.removeObserver(observer) }
     observer = nil
     if let engine {
@@ -432,7 +443,10 @@ final class LiveAgentSpeech {
       self.engine = nil
       onListening?(false)
     }
-    queue.async { [weak self] in self?.cancelAll() }
+    queue.async { [weak self] in
+      self?.cancelAll()
+      self?.audioGeneration = next
+    }
   }
 
   // MARK: Speech queue
@@ -447,7 +461,8 @@ final class LiveAgentSpeech {
     prerollFrames = 0
   }
 
-  private func process(_ buffer: AVAudioPCMBuffer, level: Float, at t: Double) {
+  private func process(_ buffer: AVAudioPCMBuffer, level: Float, at t: Double, source: UInt64) {
+    guard source == audioGeneration else { return }
     let event = endpoint.feed(level, at: t)
     switch event {
     case .start: apply(log.speechStarted())
@@ -495,11 +510,21 @@ final class LiveAgentSpeech {
         segments[generation]?.task?.cancel()
         segments[generation] = nil
       case .partial(let number, let revision, let text):
-        DispatchQueue.main.async { [weak self] in self?.onPartial?(number, revision, text) }
+        let source = audioGeneration
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.engineGeneration == source else { return }
+          self.onPartial?(number, revision, text)
+        }
       case .final(let number, let revision, let text):
         let until = spokeUntil.removeValue(forKey: number)
         let ended = text.isEmpty ? nil : until
-        DispatchQueue.main.async { [weak self] in self?.onFinal?(number, revision, text, ended) }
+        let source = audioGeneration
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          // Close a pending partial even on mute, but never act on its words.
+          let current = self.engineGeneration == source
+          self.onFinal?(number, revision, current ? text : "", current ? ended : nil)
+        }
       }
     }
   }

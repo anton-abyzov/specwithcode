@@ -359,11 +359,28 @@ struct AgentTests {
     expect(left.frame(fromAppKit: CGPoint(x: -960, y: 840), primaryHeight: primary).map { near($0, CGPoint(x: 640, y: 360)) }
       == true, "AppKit back to frame pixels")
     expect(left.frame(fromAppKit: CGPoint(x: 10, y: 10), primaryHeight: primary) == nil, "outside the display")
-    let observation = AgentObservation(id: "o1", map: retina, t: 1, pid: 1, bundleID: "a", window: nil, elements: [],
+    let screens = [left.appKitDisplay(primaryHeight: primary), flat.appKitDisplay(primaryHeight: primary)]
+    expect(AgentDisplays.screenIndex(CGPoint(x: 0, y: 700), frames: screens) == 1,
+           "the display starting at the seam owns it")
+    expect(AgentDisplays.screenIndex(CGPoint(x: -1, y: 1380), frames: screens) == 0,
+           "AppKit includes the menu bar edge")
+    expect(AgentDisplays.screenIndex(CGPoint(x: 0, y: 1300), frames: screens) == 0,
+           "a right edge without an adjacent screen still belongs to its display")
+    expect(AgentDisplays.screenIndex(CGPoint(x: 2, y: 1300), frames: screens) == nil,
+           "a gap between displays is not a target")
+    let corner = left.frame(fromAppKit: CGPoint(x: 0, y: 300), primaryHeight: primary)
+    expect(corner.map { Int($0.x) == 1279 && Int($0.y) == 719 } == true,
+           "the outer corner maps inside the last pixel")
+    var observation = AgentObservation(id: "o1", map: retina, t: 1, pid: 1, bundleID: "a", window: nil, elements: [],
                                        focused: nil, created: 0)
     expect(!observation.stale(display: retina, now: 100), "fresh observation")
     expect(observation.stale(display: flat, now: 1), "a changed display is stale")
     expect(observation.stale(display: retina, now: 121), "an old observation is stale")
+    observation.focusOnOtherDisplay = true
+    expect(observation.permitsOnDisplay(.open("TextEdit")) && !observation.permitsOnDisplay(.press(["cmd", "t"]))
+           && !observation.permitsOnDisplay(.type("wrong display"))
+           && !observation.permitsOnDisplay(.click(x: 20, y: 40, button: .left, count: 1)),
+           "with another display focused only an app launch or wait can run")
   }
 
   static func grid(_ value: UInt8, change: (column: Int, row: Int, value: UInt8)? = nil) -> LumaGrid {
@@ -573,8 +590,22 @@ struct AgentTests {
     expect(!machine.quiet(at: 5), "a tap gap while thinking too")
     machine.forgive()
     expect(machine.quiet(at: 4.1), "a typed request or Approve on the panel starts no quiet interval")
+    _ = machine.feed(.panelClick, at: 5)
+    let presses = machine.presses, inputs = machine.inputs
+    machine.finishDictation()
+    expect(machine.quiet(at: 5.3) && machine.presses == presses && machine.inputs == inputs,
+           "Finish permits a fast final but keeps all observation and approval counters")
+    _ = machine.feed(.panelClick, at: 6)
+    _ = machine.feed(.key(0), at: 6.01)
+    machine.finishDictation()
+    expect(!machine.quiet(at: 6.5), "Finish never forgives a newer key")
+    _ = machine.feed(.click, at: 8)
+    machine.finishDictation()
+    expect(!machine.quiet(at: 8.5), "only a panel click qualifies as Finish")
     machine.setWorking(true, pointer: CGPoint(x: 100, y: 100))
-    _ = machine.feed(.click, at: 10)
+    _ = machine.feed(.panelClick, at: 10)
+    machine.finishDictation()
+    expect(machine.paused && !machine.quiet(at: 10.5), "Finish cannot release takeover")
     machine.forgive()
     expect(machine.paused && !machine.quiet(at: 30), "forgiving never lifts a pause")
   }
@@ -1111,6 +1142,13 @@ struct AgentTests {
     frames(-40, 20)
     frames(-48, 35)
     expect(starts == 3 && ends == 2, "a previous loud speaker never cuts off quiet dictation")
+
+    var coarse = SpeechEndpoint()
+    for (i, level) in [Float]([-65, -65, -65, -65, -19, -19, -19, -49, -49, -43, -49, -49, -49, -49]).enumerated() {
+      _ = coarse.feed(level, at: Double(i) / 10)
+    }
+    expect(!coarse.speaking && coarse.spokeUntil == 0.7,
+           "one near-threshold 100 ms mic buffer does not swallow the speech endpoint")
   }
 
   static func ink() {

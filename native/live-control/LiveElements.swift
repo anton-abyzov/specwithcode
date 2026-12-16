@@ -35,6 +35,7 @@ struct AgentSnapshot {
   var focusElement: AXUIElement? = nil
   /// True only if the bounded walk and the wire list cover the actionable controls.
   var controlsComplete = false
+  var focusOnOtherDisplay = false
 }
 
 /// The element with keyboard focus as a key or text is about to be posted.
@@ -353,18 +354,21 @@ enum LiveElements {
   static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval) -> AgentSnapshot {
     let ax = AgentAX(budget: budget)
     let application = AXUIElementCreateApplication(pid)
+    let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
+    let windowFrame = window.flatMap { ax.frame($0) }
+    let display = CGRect(origin: map.origin, size: map.size)
+    if let windowFrame, !windowFrame.isEmpty, windowFrame.intersection(display).isEmpty {
+      return AgentSnapshot(window: nil, focused: nil, elements: [], focusOnOtherDisplay: true)
+    }
     let read = focused(ax, application)
     let focus = read?.report
     let focusElement = read?.element
-    guard let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
-    else { return AgentSnapshot(window: nil, focused: focus, elements: [], focusElement: focusElement) }
-    let windowFrame = ax.frame(window)
+    guard let window else { return AgentSnapshot(window: nil, focused: focus, elements: [], focusElement: focusElement) }
     let title = AgentText.line(ax.string(window, kAXTitleAttribute), max: 200)
     let id = windowFrame.flatMap { windowID(pid: pid, frame: $0) }
     guard wanted else {
       return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: [], focusElement: focusElement)
     }
-    let display = CGRect(origin: map.origin, size: map.size)
     typealias Found = (role: String, name: String, frame: CGRect, element: AXUIElement)
     var controls: [Found] = []
     var labels: [Found] = []

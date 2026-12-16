@@ -195,6 +195,9 @@ Drag the mark to move it. Right-click it to change **Mode**, **Position**,
 When the pointer crosses to another display, the pill and replies follow.
 To pin them, turn off **Position > Follow pointer across displays**.
 Approval buttons stay still while you decide. Highlights stay on their targets.
+To type or click on a second display, bring the window you want to use
+to the front there first. Moving the pointer alone keeps keyboard focus
+in the previous window.
 Persi moves clear of a target temporarily. **Reset appearance** restores
 the defaults. Choosing an app uses the Mac's installed and running apps.
 It does not require a browser connection.
@@ -352,7 +355,9 @@ states under **Permissions**.
   acts only after you finish. If part of what you said could not be
   recognized, the whole request is dropped; say it again.
 - It does not drag or hold keys down.
-- One session at a time. It does not start while another device controls or
+- One session at a time. Other threads can keep working in the background.
+  Give one desktop request at a time. A new request can interrupt the previous
+  one. It does not start while another device controls or
   views this Mac, while this Mac shows another machine's screen, or while
   Live Control, a project call or an agent's computer action runs. While it
   runs, agent computer tools, remote control and new viewers wait.

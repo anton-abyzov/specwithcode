@@ -212,27 +212,39 @@ struct AgentDisplayMap: Equatable {
 
   func frame(fromAppKit point: CGPoint, primaryHeight: CGFloat) -> CGPoint? {
     let q = CGPoint(x: point.x, y: primaryHeight - point.y)
-    guard CGRect(origin: origin, size: size).contains(q) else { return nil }
-    return frame(fromQuartz: q)
+    guard AgentDisplays.touches(q, CGRect(origin: origin, size: size)) else { return nil }
+    let pixel = frame(fromQuartz: q)
+    return CGPoint(x: min(pixel.x, CGFloat(frameWidth).nextDown),
+                   y: min(pixel.y, CGFloat(frameHeight).nextDown))
   }
 }
 
 enum AgentDisplays {
   static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
 
+  static func id(_ screen: NSScreen) -> UInt32? {
+    (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+  }
+
   static func map(screen: NSScreen) -> AgentDisplayMap? {
-    guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
-      return nil
-    }
-    let id = number.uint32Value
+    guard let id = id(screen) else { return nil }
     let bounds = CGDisplayBounds(id)
     guard bounds.width > 0, bounds.height > 0 else { return nil }
     return AgentDisplayMap(displayID: id, origin: bounds.origin, size: bounds.size, backing: screen.backingScaleFactor)
   }
 
-  static func pointerScreen() -> NSScreen? {
-    let mouse = NSEvent.mouseLocation
-    return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+  static func touches(_ p: CGPoint, _ rect: CGRect) -> Bool {
+    p.x >= rect.minX && p.x <= rect.maxX && p.y >= rect.minY && p.y <= rect.maxY
+  }
+
+  static func screenIndex(_ point: CGPoint, frames: [CGRect]) -> Int? {
+    // Let AppKit resolve shared edges before accepting an outermost border.
+    frames.firstIndex { NSMouseInRect(point, $0, false) } ?? frames.firstIndex { touches(point, $0) }
+  }
+
+  static func pointerScreen(at point: CGPoint = NSEvent.mouseLocation) -> NSScreen? {
+    let screens = NSScreen.screens
+    return screenIndex(point, frames: screens.map(\.frame)).map { screens[$0] }
   }
 
   static func underPointer() -> AgentDisplayMap? { pointerScreen().flatMap(map(screen:)) }
@@ -530,6 +542,17 @@ struct AgentObservation {
   /// How many acts this helper had posted when the look began, or -1 when one was in flight.
   /// A focus named by this look binds keys only while no act posted since (round 2, C2).
   var acts: Int = -1
+  var focusOnOtherDisplay = false
+
+  func permitsOnDisplay(_ command: AgentCommand) -> Bool {
+    guard focusOnOtherDisplay else { return true }
+    // App launch is independent of keyboard focus. Never route an input
+    // event to a window that was absent from this display's image.
+    switch command {
+    case .open, .wait: return true
+    default: return false
+    }
+  }
 
   func element(_ n: Int) -> AgentElement? { elements.first { $0.n == n } }
 

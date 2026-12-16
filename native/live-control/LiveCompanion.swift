@@ -430,7 +430,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var target: CGRect?
   private var display: NSScreen?
   private var displayTimer: Timer?
-  private weak var candidate: NSScreen?
+  private var candidate: UInt32?
+  private var lastVisibleFrame: CGRect?
   // Keep presentation preferences local. No grants, content or mode are stored here.
   private static let defaults = UserDefaults(suiteName: (Bundle.main.bundleIdentifier ?? "dev.persi") + ".hands.overlay") ?? .standard
   private var placement = CompanionPlacement(defaults.dictionary(forKey: "appearance") as? [String: Double] ?? [:])
@@ -439,6 +440,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let mute = NSButton()
   private let finish = NSButton()
   private var dictation: Int?
+  private var finishing: Int?
   private let stop = CompanionStop()
   // Speech is only a visual hint. It never enters the field editor or a typed submission.
   private var transcript = ""
@@ -530,9 +532,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     finish.title = "Finish"
     finish.toolTip = "Finish dictating this request"
     finish.setAccessibilityLabel("Finish dictation")
-    finish.bezelStyle = .rounded
+    finish.isBordered = false
+    finish.wantsLayer = true
+    finish.layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(0.14).cgColor
     finish.target = closure { [weak self] in
-      guard let self, let number = self.dictation, !self.finish.isHidden else { return }
+      guard let self, let number = self.dictation, self.finishing != number,
+            !self.confirming, !self.handingOff, !self.finish.isHidden,
+            self.field.stringValue.isEmpty else { return }
+      self.finishing = number
+      self.releaseInput()
+      self.render()
       self.onFinishDictation?(number)
     }
     finish.action = #selector(AgentClosure.fire(_:))
@@ -599,14 +608,21 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private func followDisplay(pointer: NSScreen? = AgentDisplays.pointerScreen()) {
-    let current = display.flatMap { d in NSScreen.screens.first { $0 === d } }
+    let id = display.flatMap(AgentDisplays.id)
+    let current = id.flatMap { id in NSScreen.screens.first { AgentDisplays.id($0) == id } }
     let busy = confirming || handingOff || NSEvent.pressedMouseButtons != 0 || flight != nil
       || (expanded && panel.isKeyWindow && !field.stringValue.isEmpty)
     guard let next = placement.destination(current: current, pointer: pointer,
                                             fallback: NSScreen.main, busy: busy),
-          next !== display else { candidate = nil; return }
+          let nextID = AgentDisplays.id(next) else { candidate = nil; return }
+    if nextID == id {
+      candidate = nil
+      display = next
+      if !busy && lastVisibleFrame != next.visibleFrame { layoutStatus() }
+      return
+    }
     // Ignore a brief pass over a display seam. Do not delay unplug recovery.
-    if current != nil && candidate !== next { candidate = next; return }
+    if current != nil && candidate != nextID { candidate = nextID; return }
     candidate = nil
     display = next
     layoutStatus()
@@ -636,6 +652,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     displayTimer = nil
     candidate = nil
     dictation = nil
+    finishing = nil
     onPanelKey?(false)
     cancelAll()
     field.abortEditing()
@@ -740,7 +757,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private func drag(to point: CGPoint, finished: Bool) {
-    guard let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else { return }
+    guard let screen = AgentDisplays.pointerScreen(at: point) else { return }
     display = screen
     let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
     placement.x = min(1, max(0, (point.x - area.minX) / max(1, area.width)))
@@ -755,8 +772,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private var usable: CGRect {
-    let active = display.flatMap { NSScreen.screens.contains($0) ? $0 : nil }
-    return (active ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
+    return (display ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
   }
 
   func controlTextDidBeginEditing(_ notification: Notification) {
@@ -770,14 +786,19 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if dictation != nil { layoutStatus() }
   }
 
+  private func releaseInput() {
+    panel.makeFirstResponder(nil)
+    panel.resignKey()
+  }
+
   private func submitTyped() {
     let text = field.stringValue
     field.stringValue = ""
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-    transcript = ""
+    if dictation == nil { transcript = "" }
+    if voiceNotice == "Try again or type" { voiceNotice = nil }
     expanded = false
-    panel.makeFirstResponder(nil)
-    panel.resignKey()
+    releaseInput()
     render()
     onTyped?(text)
   }
@@ -798,6 +819,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private func layoutStatus() {
+    lastVisibleFrame = display?.visibleFrame
     let area = usable
     let ui = min(placement.scale, max(0.8, area.width / 420))
     let type = ui * placement.font
@@ -832,11 +854,12 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let available = (expanded ? mute.frame.minX : stop.frame.minX) - gap - pad
     let top = ceil((expanded ? 22 : 17) * type), bottom = ceil(14 * type)
     let inset = max(0, (height - top - bottom) / 2)
-    finish.isHidden = !expanded || dictation == nil || !listening || muted || !field.stringValue.isEmpty
+    finish.isHidden = !expanded || dictation == nil || finishing == dictation || !listening || muted || !field.stringValue.isEmpty
       || confirming || handingOff || available < 160 * ui
     finish.font = .systemFont(ofSize: min(16, 12 * type), weight: .medium)
     let button = max(62 * ui, ceil(finish.intrinsicContentSize.width))
     finish.frame = CGRect(x: pad + available - button, y: (height - 28 * ui) / 2, width: button, height: 28 * ui)
+    finish.layer?.cornerRadius = finish.frame.height / 2
     let inputWidth = finish.isHidden ? available : available - button - gap
     field.frame = CGRect(x: pad, y: inset, width: max(0, inputWidth), height: top)
     status.frame = expanded
@@ -867,8 +890,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     state = CompanionState(rawValue: raw) ?? .idle
     if text != nil && state == .thinking { target = nil }
     override = label
-    if let text { transcript = text }
-    else if state == .idle || state == .listening { transcript = "" }
+    if dictation == nil {
+      if let text { transcript = text }
+      else if state == .idle || state == .listening { transcript = "" }
+    }
     if let name { updateRecipient([name]) }
     render()
     // The desktop re-sends the last state to focus a running session; the panel never activates.
@@ -878,6 +903,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func setPartial(_ text: String, utterance: Int? = nil) {
     if let current = dictation, let utterance, utterance < current { return }
     dictation = text.isEmpty ? nil : utterance
+    if dictation != finishing { finishing = nil }
     voiceNotice = nil
     transcript = text
     render()
@@ -886,6 +912,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func endDictation(_ number: Int, empty: Bool) {
     guard dictation == number else { return }
     dictation = nil
+    finishing = nil
+    if !empty && field.stringValue.isEmpty && panel.isKeyWindow { releaseInput() }
     transcript = ""
     if empty && listening && !muted { voiceNotice = "Try again or type" }
     render()
@@ -893,7 +921,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func setListening(_ on: Bool) {
     listening = on
-    if !on { dictation = nil; transcript = ""; voiceNotice = nil }
+    if !on { dictation = nil; finishing = nil; transcript = ""; voiceNotice = nil }
     render()
   }
 
@@ -907,6 +935,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func voiceDisabled() {
     speechAvailable = false
     listening = false
+    dictation = nil
+    finishing = nil
     muted = false
     transcript = ""
     voiceNotice = "Voice off"
@@ -1023,7 +1053,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func position(_ surface: NSPanel, near point: CGPoint?) {
     bubble.orderOut(nil)
     let size = surface.frame.size
-    guard let point, let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else {
+    guard let point, let screen = AgentDisplays.pointerScreen(at: point) else {
       let requested = CGRect(x: panel.frame.midX - size.width / 2, y: panel.frame.minY - size.height - 12,
                              width: size.width, height: size.height)
       surface.setFrame(CompanionPlacement.fit(requested, inside: usable, avoiding: [panel.frame]), display: false)
@@ -1084,6 +1114,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     confirmSurface = surface
     confirmDone = completion
     position(surface, near: near)
+    layoutStatus()
     surface.orderFrontRegardless()
     approve.arm()
     hint.stringValue = "Cancels in \(seconds) s · Esc cancels"
@@ -1104,6 +1135,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     confirmTimer = nil
     confirmSurface?.orderOut(nil)
     confirmSurface = nil
+    layoutStatus()
     done(answer)
   }
 
@@ -1166,6 +1198,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     handoffSurface = surface
     handoffDone = completion
     position(surface, near: nil)
+    layoutStatus()
     surface.orderFrontRegardless()
     send.arm()
   }
@@ -1175,6 +1208,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     handoffDone = nil
     handoffSurface?.orderOut(nil)
     handoffSurface = nil
+    layoutStatus()
     done(answer, text)
   }
 

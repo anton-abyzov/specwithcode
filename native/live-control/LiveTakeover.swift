@@ -6,6 +6,7 @@ struct TakeoverMachine {
   enum Input: Equatable {
     case key(Int64)
     case click
+    case panelClick
     case scroll
     case move(CGPoint)
     /// One of this helper's own events; it never counts as the person's input.
@@ -23,6 +24,7 @@ struct TakeoverMachine {
   private var escapeAt: Double?
   private var anchor: CGPoint?
   private var lastInput: Double = -.infinity
+  private var panelClickInput: UInt64?
   /// Every input the person made, working or not, plus every gap in what the tap saw. An act is
   /// refused when this moved since the frame it was planned on.
   private(set) var inputs: UInt64 = 0
@@ -49,6 +51,14 @@ struct TakeoverMachine {
     lastInput = -.infinity
   }
 
+  /// AppKit sends Finish on mouse-up. A newer key, outside click, move or
+  /// tap gap between down and up still belongs to the person.
+  mutating func finishDictation() {
+    guard panelClickInput == inputs else { return }
+    panelClickInput = nil
+    forgive()
+  }
+
   private mutating func person(at t: Double, press: Bool = true) -> [Output] {
     lastInput = t
     inputs &+= 1
@@ -73,6 +83,10 @@ struct TakeoverMachine {
         return [.escape] + person(at: t)
       }
       return person(at: t)
+    case .panelClick:
+      let output = person(at: t)
+      panelClickInput = inputs
+      return output
     case .click, .scroll:
       return person(at: t)
     case .move(let point):
@@ -179,6 +193,7 @@ final class LiveTakeover {
   /// 1.5 s since the person's last input, and not paused.
   var quiet: Bool { locked { machine.quiet(at: ProcessInfo.processInfo.systemUptime) } }
   func forgive() { locked { machine.forgive() } }
+  func finishDictation() { locked { machine.finishDictation() } }
   /// The person's input count and press count, for binding an act to the frame it was planned on.
   var inputs: (all: UInt64, presses: UInt64) { locked { (machine.inputs, machine.presses) } }
   /// The newest tagged sequence the tap saw pass.
@@ -317,6 +332,9 @@ final class LiveTakeover {
     emit(locked {
       let stamp = (now * 10_000).rounded() / 10
       if case .click = input {
+        if type == .leftMouseDown && guide.panel.contains(event.location) {
+          return machine.feed(.panelClick, at: now)
+        }
         guide.down(event.location, at: stamp, primary: type == .leftMouseDown)
       } else if case .key(let code) = input, code >= 0, code != 53 {
         guide.key(at: stamp)
