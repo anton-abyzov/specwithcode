@@ -109,8 +109,9 @@ function SidebarUpdateArchitectureWarningContent() {
   );
 }
 
-export function SidebarUpdatePill() {
-  return isElectron ? <SidebarUpdateControl /> : null;
+/** `onlyWhenNeeded` leaves the idle check to the app menu and Settings. */
+export function SidebarUpdatePill({ onlyWhenNeeded = false }: { onlyWhenNeeded?: boolean }) {
+  return isElectron ? <SidebarUpdateControl onlyWhenNeeded={onlyWhenNeeded} /> : null;
 }
 
 function showManualUpdateCheckResult(state: DesktopUpdateState): boolean {
@@ -138,7 +139,7 @@ function showManualUpdateCheckResult(state: DesktopUpdateState): boolean {
   return true;
 }
 
-function SidebarUpdateControl() {
+function SidebarUpdateControl({ onlyWhenNeeded }: { onlyWhenNeeded: boolean }) {
   const state = useDesktopUpdateState();
   const [pendingAction, setPendingAction] = useState<"check" | "download" | null>(null);
   const isActionPending = pendingAction !== null;
@@ -338,6 +339,8 @@ function SidebarUpdateControl() {
       }),
     );
   }, [prefersReducedMotion, state?.status]);
+
+  if (onlyWhenNeeded && !showUpdateDetails) return null;
 
   const updateButton = (
     <button

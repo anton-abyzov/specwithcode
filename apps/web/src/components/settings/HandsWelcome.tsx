@@ -44,6 +44,7 @@ import {
 } from "./liveAgentBridge";
 import { handsSettingsLocation } from "./settingsScopeNavigation";
 
+const ACCESS_DONE_MS = 1_400;
 type Page = "welcome" | "access" | "voice" | "model" | "shortcut" | "review";
 type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
 const descriptions = {
@@ -129,6 +130,8 @@ export function HandsSteps({
   const [conflicts, setConflicts] = useState<string[]>([]);
   const conflict = conflicts.at(-1);
   const canEditVoice = !!window.desktopBridge?.synthesizeVoice && canHostVoiceCall();
+  // Rows the user had to act on stay listed, so a grant reads as "Allowed".
+  const [asked, setAsked] = useState<readonly LiveAgentPermissionName[]>([]);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -147,6 +150,9 @@ export function HandsSteps({
   const consent = !!setup && consentCovers(setup.config, setup.status.recipients);
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => report?.permissions[name] !== "granted",
+  );
+  const voiceRows = (["microphone", "speech"] as const).filter(
+    (name) => asked.includes(name) || missingVoice.includes(name),
   );
   const ready = !!status && (status.ready || status.reason === "consent_required");
   const canReview =
@@ -232,7 +238,19 @@ export function HandsSteps({
     return () => window.removeEventListener("focus", check);
   }, [bridge, page, voiceOpen, showVoiceAccess]);
   useEffect(() => {
-    if (page === "access" && report?.ready && !busy) go("shortcut");
+    if (!report) return;
+    const missing = report.required.filter((name) => report.permissions[name] !== "granted");
+    setAsked((previous) =>
+      missing.every((name) => previous.includes(name))
+        ? previous
+        : [...new Set([...previous, ...missing])],
+    );
+  }, [report]);
+  useEffect(() => {
+    if (page !== "access" || !report?.ready || busy) return;
+    // Leave the last "Allowed" on screen long enough to be seen.
+    const timer = setTimeout(() => go("shortcut"), ACCESS_DONE_MS);
+    return () => clearTimeout(timer);
   }, [busy, page, report]);
 
   async function begin(only: boolean, shortcut?: string) {
@@ -501,7 +519,10 @@ export function HandsSteps({
             </p>
           </div>
           {granted ? (
-            <span className="flex items-center gap-1 text-xs text-primary">
+            <span
+              role="status"
+              className="flex items-center gap-1 text-xs font-medium text-primary motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-300"
+            >
               <CheckCircle2Icon className="size-4" />
               {tx("Allowed")}
             </span>
@@ -641,7 +662,7 @@ export function HandsSteps({
                         );
   const titles = {
     welcome: title,
-    access: tx("Allow access on this Mac"),
+    access: report?.ready ? tx("Access is ready") : tx("Allow access on this Mac"),
     voice: title,
     model: tx("Choose a vision model"),
     review: tx("Review your setup"),
@@ -708,9 +729,8 @@ export function HandsSteps({
         </DialogDescription>
         {page === "welcome" &&
           showVoiceAccess &&
-          !voiceReady &&
           (report ? (
-            <div className="mt-2 grid w-full gap-2">{missingVoice.map(row)}</div>
+            <div className="mt-2 grid w-full gap-2">{voiceRows.map(row)}</div>
           ) : (
             checkAgain
           ))}
@@ -757,7 +777,7 @@ export function HandsSteps({
               {report?.required
                 .filter(
                   (name) =>
-                    report.permissions[name] !== "granted" &&
+                    (report.permissions[name] !== "granted" || asked.includes(name)) &&
                     (name !== "inputMonitoring" ||
                       config.mode === "guide" ||
                       report.permissions.accessibility === "granted"),
@@ -771,7 +791,7 @@ export function HandsSteps({
             {!report ? (
               checkAgain
             ) : missingVoice.length > 0 ? (
-              <div className="mt-2 grid w-full gap-2">{missingVoice.map(row)}</div>
+              <div className="mt-2 grid w-full gap-2">{voiceRows.map(row)}</div>
             ) : (
               <>
                 <div className="mt-2 flex flex-wrap justify-center gap-2">

@@ -7,7 +7,15 @@ import { SidebarHands } from "./SidebarHands";
 
 const { navigate, notify } = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-vi.mock("../ui/sidebar", () => ({ useSidebar: () => ({ isMobile: false }) }));
+vi.mock("../ui/sidebar", () => ({
+  SidebarMenuItem: "li",
+  useSidebar: () => ({ isMobile: false }),
+}));
+vi.mock("../ui/tooltip", () => ({
+  Tooltip: "div",
+  TooltipTrigger: ({ render }: { render: unknown }) => render,
+  TooltipPopup: "span",
+}));
 const host = vi.hoisted(() => ({
   _tag: "PrimaryConnectionTarget",
   httpBaseUrl: "http://127.0.0.1:9000",

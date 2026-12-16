@@ -139,9 +139,19 @@ it("opens the macOS list and rechecks on focus, without assuming a grant", async
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, ready: true, permissions: { ...report.permissions, screen: "granted" } }),
   );
-  await act(async () => {
-    events.dispatchEvent(new Event("focus"));
-  });
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      events.dispatchEvent(new Event("focus"));
+    });
+    expect(JSON.stringify(tree.toJSON())).toContain("Screen Recording");
+    expect(JSON.stringify(tree.toJSON())).toContain("Allowed");
+    await act(async () => {
+      vi.advanceTimersByTime(1_400);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(JSON.stringify(tree.toJSON())).toContain("Control + Option + H");
   expect(bridge.start).not.toHaveBeenCalled();
 });

@@ -21,6 +21,11 @@ export interface MacPermissionDragItem {
   readonly name: string;
 }
 
+/** How long the card confirms a grant before setup returns. */
+const GRANTED_MS = 1_200;
+// The page has no script. Both states are drawn and this rule swaps them.
+const GRANTED_CSS = "#panel > :not(#done) { display: none } #done { display: flex }";
+
 const permissionGranted = (permission: MacPermission) => {
   if (permission === "screen-recording")
     return Electron.systemPreferences.getMediaAccessStatus("screen") === "granted";
@@ -92,9 +97,16 @@ button:focus-visible { outline: 2px solid #007aff; outline-offset: 3px; }
 #app:active { cursor: grabbing; }
 img { width: 32px; height: 32px; pointer-events: none; }
 #hint { margin: 16px 0 0; font-size: 14px; opacity: .8; }
+#done { display: none; align-items: center; gap: 14px; height: 100%; font-size: 16px; font-weight: 600; }
+#done b { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; border-radius: 50%; background: #25a55f; color: #fff; font-size: 15px; }
+@media(prefers-reduced-motion:no-preference) {
+  #done b { animation: allowed .35s cubic-bezier(.2,1.5,.4,1); }
+  @keyframes allowed { from { transform: scale(0) } }
+}
 </style></head><body><main id="panel">
 <button id="close" aria-label="Close permission helper">×</button>
 ${body}
+<div id="done" role="status"><img src="${escapeHtml(icon)}" alt="">${name} is allowed<b aria-hidden="true">✓</b></div>
 </main></body></html>`;
 }
 
@@ -175,14 +187,28 @@ export class MacPermissionHelper {
       }
     };
     let checking = false;
+    let granted: NodeJS.Timeout | undefined;
+    const confirmGrant = async () => {
+      granted ??= setTimeout(() => {
+        if (!window.isDestroyed()) finish();
+      }, GRANTED_MS);
+      // The timer alone brings setup back if the card cannot redraw.
+      await window.webContents.insertCSS(GRANTED_CSS).catch(() => undefined);
+    };
     const check = async () => {
-      if (!trackingAvailable || checking || window.isDestroyed() || generation !== this.generation)
+      if (
+        !trackingAvailable ||
+        checking ||
+        granted ||
+        window.isDestroyed() ||
+        generation !== this.generation
+      )
         return;
       if (foundSettings && !settingsWindow?.frontmost && !window.isFocused()) return;
       checking = true;
       try {
         if ((await isGranted()) && generation === this.generation && !window.isDestroyed())
-          finish();
+          await confirmGrant();
       } catch {
         // An unavailable probe is not evidence of a grant; the wizard can retry.
       } finally {
@@ -246,6 +272,7 @@ export class MacPermissionHelper {
     owner?.once("focus", onReturn);
     window.once("closed", () => {
       clearInterval(timer);
+      clearTimeout(granted);
       stopTracking();
       Electron.ipcMain.removeListener(MAC_PERMISSION_HELPER_CHANNEL, onMessage);
       owner?.removeListener("closed", onOwnerClosed);

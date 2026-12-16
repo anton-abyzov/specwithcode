@@ -137,8 +137,8 @@ it on.
 
 ### Try your voice first
 
-On your Mac, click **Hands** just above your account at the bottom
-of the sidebar or choose **File → Persi Hands…**. When setup is incomplete,
+On your Mac, click the round Hands icon to the right of your account at the
+bottom of the sidebar or choose **File → Persi Hands…**. When setup is incomplete,
 a welcome window opens. After setup the same button opens your session.
 
 Click **Try the mic** over the lake. Allow Microphone and Speech Recognition
@@ -166,7 +166,8 @@ practice. Appearance changes in practice last until the walkthrough closes.
    and skips permissions that already work.
 2. Select **Allow** for any missing permission. In System Settings, switch
    on the running app. Drag it from the card if it is missing. The card
-   closes after the check and brings setup back. If macOS needs a restart
+   says the app is allowed, then brings setup back. Each row you allowed
+   stays in the list and shows **Allowed**. If macOS needs a restart
    of the app, choose **Quit and reopen**.
 3. Check the shortcut. The default is **Control+Option+H**.
 4. For OpenAI, save your API key and check available models. Choose a
@@ -235,7 +236,7 @@ Open **Settings → Models → Tracks** on this Mac to change an existing setup.
    ceiling, gets no more calls in that session.
 7. Read **Who receives your screen** and choose **Agree and allow**.
 
-Start a session with **Persi Hands** in the sidebar, **File → Persi Hands…**, the shortcut
+Start a session with the Hands icon beside your account, **File → Persi Hands…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
 settings. A second start brings the running session to the front. A shortcut
 that another feature or app already uses is not saved, and the old one keeps

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   loadURL: vi.fn(),
   stopTracking: vi.fn(),
+  insertCSS: vi.fn(async () => ""),
   trackingFailed: undefined as (() => void) | undefined,
   settingsChanged: undefined as ((state: SettingsWindow) => void) | undefined,
 }));
@@ -38,6 +39,7 @@ vi.mock("electron", async () => {
       mainFrame: {},
       startDrag: mocks.startDrag,
       send: mocks.send,
+      insertCSS: mocks.insertCSS,
       setWindowOpenHandler: vi.fn(),
     });
     constructor(_options: unknown) {
@@ -166,6 +168,10 @@ it("rechecks permissions and releases resources when granted", async () => {
   await open();
   mocks.granted = true;
   await vi.advanceTimersByTimeAsync(1000);
+  // The card says the app is allowed before it goes.
+  expect(mocks.insertCSS).toHaveBeenCalledOnce();
+  expect(windows[0]!.destroyed).toBe(false);
+  await vi.advanceTimersByTimeAsync(2200);
   expect(windows[0]!.destroyed).toBe(true);
   expect(Electron.ipcMain.listenerCount(MAC_PERMISSION_HELPER_CHANNEL)).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
@@ -181,7 +187,7 @@ it("checks the effective grant before drawing and returns to its owner after a v
   expect(panel.destroyed).toBe(false);
   expect(owner.focus).not.toHaveBeenCalled();
   grant.mockResolvedValue(true);
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(2200);
   expect(panel.destroyed).toBe(true);
   expect(owner.focus).toHaveBeenCalledOnce();
   await helper.show("accessibility", "/preload.cjs", owner, iconPaths, grant);
@@ -230,7 +236,7 @@ it("returns focus to onboarding when the permission is granted", async () => {
   const owner = new Electron.BrowserWindow({});
   await helper.show("screen-recording", "/preload.cjs", owner, iconPaths);
   mocks.granted = true;
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(2200);
   expect(owner.show).toHaveBeenCalledOnce();
   expect(owner.focus).toHaveBeenCalledOnce();
   expect(windows[1]!.destroyed).toBe(true);
@@ -296,7 +302,7 @@ it("hides on tracking failure and resumes on a valid update", async () => {
   expect(windows[0]!.hide).toHaveBeenCalledOnce();
   mocks.settingsChanged!(state);
   expect(windows[0]!.showInactive).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(2200);
   expect(windows[0]!.destroyed).toBe(true);
 });
 
@@ -316,7 +322,7 @@ it("waits for an asynchronous Full Disk Access check and returns to the owner", 
   expect(probe).toHaveBeenCalledTimes(2);
   expect(windows[1]!.destroyed).toBe(false);
   pending.resolve(true);
-  await pending.promise;
+  await vi.advanceTimersByTimeAsync(1200);
   expect(windows[1]!.destroyed).toBe(true);
   expect(owner.focus).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
@@ -335,7 +341,7 @@ it("keeps the helper open after a failed access check and retries", async () => 
   await vi.advanceTimersByTimeAsync(1000);
   expect(windows[0]!.destroyed).toBe(false);
   probe.mockResolvedValue(true);
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(2200);
   expect(windows[0]!.destroyed).toBe(true);
 });
 

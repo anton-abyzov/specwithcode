@@ -9,12 +9,23 @@ import {
   readLiveAgentBridge,
   showHandsWelcome,
 } from "../settings/liveAgentBridge";
-import { useSidebar } from "../ui/sidebar";
+import { SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
+/** Only the Mac app showing its own machine can start a session. */
+export function useHandsOnThisMac(): boolean {
+  const primary = usePrimaryEnvironment();
+  return (
+    !!readLiveAgentBridge() &&
+    primary?.entry.target._tag === "PrimaryConnectionTarget" &&
+    isThisMachineTarget(primary.entry)
+  );
+}
 
 export function SidebarHands() {
   const bridge = readLiveAgentBridge();
-  const primary = usePrimaryEnvironment();
+  const here = useHandsOnThisMac();
   const { isMobile, setOpenMobile } = useSidebar();
   const tx = useTx();
   const starting = useRef(false);
@@ -25,12 +36,7 @@ export function SidebarHands() {
     const timer = setTimeout(() => setShowProgress(true), 150);
     return () => clearTimeout(timer);
   }, [opening]);
-  if (
-    !bridge ||
-    primary?.entry.target._tag !== "PrimaryConnectionTarget" ||
-    !isThisMachineTarget(primary.entry)
-  )
-    return null;
+  if (!bridge || !here) return null;
 
   function report(error: string) {
     toastManager.add(
@@ -66,43 +72,50 @@ export function SidebarHands() {
     }
   };
 
+  const label = showProgress ? tx("Opening…") : tx("Open Persi Hands");
   return (
-    <button
-      type="button"
-      className="flex h-9 w-full items-center gap-2.5 rounded-md px-[var(--sidebar-row-content-inset)] text-compact font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active motion-safe:transition-colors motion-safe:duration-150"
-      title={tx("Talk, point and control this Mac")}
-      aria-label={tx("Open Persi Hands")}
-      aria-disabled={opening}
-      aria-busy={opening}
-      onClick={() => void open()}
-    >
-      <span
-        aria-hidden
-        className="grid size-6 shrink-0 place-items-center rounded-sm bg-primary text-primary-foreground"
-      >
-        <svg viewBox="0 0 20 20" className="size-4.5" fill="currentColor">
-          <path d="M2.6 3.5 5.7 14.2Q6.1 15.4 6.8 14.3L8.7 10.9Q8.9 10.5 9.3 10.3L12.7 8.5Q13.8 7.8 12.6 7.3L3.7 2.6Q2.3 2.1 2.6 3.5Z" />
-          {["M11.5 12.7v3.6", "M14.6 10.5v8", "M17.7 12.2v4.6"].map((d, i) => (
-            <path
-              key={d}
-              d={d}
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              className={
-                showProgress
-                  ? "origin-center [transform-box:fill-box] motion-safe:animate-[hands-opening_900ms_ease-in-out_infinite]"
-                  : undefined
-              }
-              style={{ animationDelay: i * 90 + "ms" }}
-            />
-          ))}
-        </svg>
-      </span>
-      <span className="flex-1 truncate text-start">{tx("Hands")}</span>
-      <span aria-live="polite" className="truncate text-xs font-normal text-muted-foreground">
-        {showProgress && tx("Opening…")}
-      </span>
-    </button>
+    <SidebarMenuItem className="ml-auto shrink-0">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="group/hands grid size-8 place-items-center rounded-full outline-hidden ring-ring focus-visible:ring-2"
+              aria-label={label}
+              aria-disabled={opening}
+              aria-busy={opening}
+              onClick={() => void open()}
+            >
+              <span
+                aria-hidden
+                className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-xs motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover/hands:scale-110 motion-safe:group-active/hands:scale-95"
+              >
+                <svg viewBox="0 0 20 20" className="size-4.5" fill="currentColor">
+                  <path d="M2.6 3.5 5.7 14.2Q6.1 15.4 6.8 14.3L8.7 10.9Q8.9 10.5 9.3 10.3L12.7 8.5Q13.8 7.8 12.6 7.3L3.7 2.6Q2.3 2.1 2.6 3.5Z" />
+                  {["M11.5 12.7v3.6", "M14.6 10.5v8", "M17.7 12.2v4.6"].map((d, i) => (
+                    <path
+                      key={d}
+                      d={d}
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      className={
+                        showProgress
+                          ? "origin-center [transform-box:fill-box] motion-safe:animate-[hands-opening_900ms_ease-in-out_infinite]"
+                          : undefined
+                      }
+                      style={{ animationDelay: i * 90 + "ms" }}
+                    />
+                  ))}
+                </svg>
+              </span>
+            </button>
+          }
+        />
+        <TooltipPopup align="center" side="top">
+          {showProgress ? label : tx("Talk, point and control this Mac")}
+        </TooltipPopup>
+      </Tooltip>
+    </SidebarMenuItem>
   );
 }
