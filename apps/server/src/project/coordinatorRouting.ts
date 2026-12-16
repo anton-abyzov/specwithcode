@@ -60,7 +60,7 @@ export function topicRefusal(owner: Topic): string {
 // session with no project-context delta. Other languages and implicit requests
 // still use the coordinator's general role and semantic owner check.
 const detailed =
-  /\b(?:in detail|in[- ]depth|step[- ]by[- ]step|deep dive|walk me through|detailed (?:explanation|analysis|report|guide)|with (?:examples|diagrams|graphics|visuali[sz]ations))\b|(?:объясни|расскажи|разбери|покажи|поясни)[^.!?]{0,100}(?:подробно|детально|по шагам|с примерами|со схемами)|(?:подробно|детально)\s+(?:объясни|расскажи|разбери|поясни)/iu;
+  /\b(?:in detail|in[- ]depth|step[- ]by[- ]step|deep dive|walk me through|detailed (?:explanation|analysis|report|guide)|(?:draw|make|create|show|with) (?:me )?(?:an? )?(?:diagrams?|graphics?|visuali[sz]ations?|flowcharts?)|with examples)\b|(?:объясни|расскажи|разбери|покажи|поясни)[^.!?]{0,100}(?:подробно|детально|по шагам|с примерами|со схемами)|(?:подробно|детально)\s+(?:объясни|расскажи|разбери|поясни)/iu;
 const short =
   /\b(?:briefly|in (?:one|1) (?:line|sentence)|short answer|yes or no)\b|кратко|коротко|одним предложением/iu;
 

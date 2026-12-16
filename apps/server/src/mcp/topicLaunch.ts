@@ -5,22 +5,22 @@ import * as Effect from "effect/Effect";
 import type { ThreadManagementServiceShape } from "../orchestration-v2/ThreadManagementService.ts";
 import { topicKey, topicOwner, topicRefusal } from "../project/coordinatorRouting.ts";
 
-// One lock per thread, dropped when no call holds or waits on it.
+// Drop the lock when no call holds or waits on it.
 export const makeThreadLock = () => {
-  const locks = new Map<ThreadId, { readonly lock: Semaphore.Semaphore; users: number }>();
-  return <A, E, R>(threadId: ThreadId, effect: Effect.Effect<A, E, R>) =>
+  const locks = new Map<string, { readonly lock: Semaphore.Semaphore; users: number }>();
+  return <A, E, R>(key: string, effect: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
-        const entry = locks.get(threadId) ?? { lock: Semaphore.makeUnsafe(1), users: 0 };
+        const entry = locks.get(key) ?? { lock: Semaphore.makeUnsafe(1), users: 0 };
         entry.users += 1;
-        locks.set(threadId, entry);
+        locks.set(key, entry);
         return entry;
       }),
       (entry) => entry.lock.withPermits(1)(effect),
       (entry) =>
         Effect.sync(() => {
           entry.users -= 1;
-          if (entry.users === 0) locks.delete(threadId);
+          if (entry.users === 0) locks.delete(key);
         }),
     );
 };
@@ -41,8 +41,11 @@ export function guardTopicLaunch<A, E, R>(
 ) {
   const { parent, title } = input;
   if (!input.coordinator || !parent || !title) return launch;
+  const wanted = topicKey(title);
+  if (!wanted) return launch;
+  // A slow remote launch must not stall other topics on this coordinator.
   return withTopicStartLock(
-    parent.id,
+    JSON.stringify([parent.id, wanted]),
     Effect.gen(function* () {
       const peers = yield* input.threads
         .listProjectThreads({
@@ -71,14 +74,18 @@ export function guardTopicLaunch<A, E, R>(
           (worker) =>
             worker.callerThreadId === parent.id &&
             worker.state !== "disposed" &&
-            topicKey(worker.title) === topicKey(title),
+            topicKey(worker.title) === wanted,
         );
         if (match)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message:
-              match.state === "stopped" || !match.threadRef
-                ? "A remote topic with that title is stopped or has no confirmed destination. Respect Stop. Check its status before starting any replacement."
+              // The follower records a terminated run as idle with its last outcome.
+              match.state === "stopped" ||
+              match.lastStatus === "interrupted" ||
+              match.lastStatus === "cancelled" ||
+              !match.threadRef
+                ? "A remote topic with that title is stopped or has no confirmed destination. Respect Stop. Do not resume or replace it without an explicit user request."
                 : `A remote worker already owns that title. Check ${match.threadRef} with studio_thread_read and respect Stop. Use studio_thread_send for the same work, or a distinct title for different work.`,
           });
       }

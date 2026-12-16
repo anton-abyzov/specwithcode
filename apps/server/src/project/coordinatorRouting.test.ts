@@ -26,6 +26,7 @@ describe("coordinator routing", () => {
     const note = (words: string | null, completion = false) =>
       coordinatorTurnNote({ coordinator: true, words, completion });
     expect(note("Объясни подробно RLHF со схемами")).toContain("studio_thread_list");
+    expect(note("Draw a diagram of RLHF")).toContain("studio_thread_list");
     expect(note("What does RLHF mean?")).toBe("");
     expect(note("Briefly, what is a deep dive?")).toBe("");
     expect(note(null)).toBe("");

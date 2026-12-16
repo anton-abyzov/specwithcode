@@ -107,7 +107,7 @@ const setup = (
     readonly platforms?: Partial<Record<"local" | "m1" | "m3", OrchestratorMcpMachinePlatform>>;
     /** The caller is a worker of the project, not its coordinator. */
     readonly workerCaller?: boolean;
-    readonly existingTopic?: "local" | "remote";
+    readonly existingTopic?: "local" | "remote" | "interrupted" | "cancelled";
     /** This machine's settings for the project, with the sign-ins it lists. */
     readonly projectSettings?: {
       readonly overrides: Record<string, unknown>;
@@ -195,12 +195,13 @@ const setup = (
     ...RemoteWorkers.RemoteWorkers.defaultValue(),
     workersForProject: () =>
       Effect.succeed(
-        options.existingTopic === "remote"
+        options.existingTopic && options.existingTopic !== "local"
           ? [
               {
                 callerThreadId: callerId,
                 title: "Fix CI",
-                state: "following",
+                state: options.existingTopic === "remote" ? "following" : "idle",
+                lastStatus: options.existingTopic === "remote" ? "running" : options.existingTopic,
                 threadRef: "studio://thread/peer/worker",
               } as never,
             ]
@@ -584,7 +585,7 @@ it.effect("tells the coordinator which mode the remote worker runs on and what i
   });
 });
 
-it.effect.each(["local", "remote"] as const)(
+it.effect.each(["local", "remote", "interrupted", "cancelled"] as const)(
   "checks the %s owner before remote placement",
   (existingTopic) =>
     Effect.gen(function* () {
@@ -592,12 +593,14 @@ it.effect.each(["local", "remote"] as const)(
         workerMachine: true,
         existingTopic,
       });
-      expect(yield* launch({ title: "Fix CI", message: "Fix it" })).toMatchObject({
+      const refusal = yield* launch({ title: "Fix CI", message: "Fix it" });
+      expect(refusal).toMatchObject({
         code: "invalid_request",
         message: expect.stringContaining(
-          existingTopic === "local" ? "Respect Stop" : "studio_thread_send",
+          existingTopic === "remote" ? "studio_thread_send" : "Respect Stop",
         ),
       });
+      if (existingTopic !== "remote") expect(refusal.message).not.toContain("studio_thread_send");
       expect(remoteLaunches).toEqual([]);
       expect(localLaunches).toEqual([]);
     }),
