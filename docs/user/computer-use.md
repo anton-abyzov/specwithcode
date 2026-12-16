@@ -180,7 +180,14 @@ Start a session with **File → Persi Hands…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
 settings. A second start brings the running session to the front. A shortcut
 that another feature or app already uses is not saved, and the old one keeps
-working. You can also type a request in the panel instead of speaking.
+working.
+
+One box floats at the top of your screen. Type a request and press **Return**,
+or click the **microphone** to speak. Dictation leaves any text you are typing
+intact. Answers appear just below the box. The menu on the left shows the
+active mode. The line below your request shows who receives your screen.
+Click the **red square** to stop, or press **Escape** twice.
+
 Saving any Persi Hands setting ends a running session; start it again.
 
 ### Three modes

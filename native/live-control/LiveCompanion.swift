@@ -204,6 +204,23 @@ private final class CompanionSurface: NSPanel {
   }
 }
 
+/// A high-contrast writing surface, including over moving or brightly coloured windows.
+private final class CompanionCard: NSView {
+  override var isFlipped: Bool { true }
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 18, yRadius: 18)
+    NSColor.textBackgroundColor.setFill()
+    path.fill()
+    NSColor.separatorColor.setStroke()
+    path.stroke()
+  }
+}
+
 /// Glass in the Live Control HUD style.
 private final class CompanionGlass: NSVisualEffectView {
   init(size: CGSize, radius: CGFloat) {
@@ -284,17 +301,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   var onMode: ((AgentMode) -> Void)?
   var onSpeaking: ((Bool) -> Void)?
 
-  private static let width: CGFloat = 560
-  private let glass = CompanionGlass(size: CGSize(width: width, height: 100), radius: 18)
-  private lazy var panel = CompanionSurface(size: CGSize(width: Self.width, height: 100), keyable: true)
-  private let dot = MarkView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
-  private let heading = NSTextField(labelWithString: AgentNames.name)
+  private static let width: CGFloat = 532
+  private static let height: CGFloat = 64
+  private let glass = CompanionCard(frame: CGRect(x: 0, y: 0, width: width, height: height))
+  private lazy var panel = CompanionSurface(size: CGSize(width: Self.width, height: Self.height), keyable: true)
+  private let modes = NSPopUpButton(frame: .zero, pullsDown: false)
   private let status = NSTextField(labelWithString: "")
-  private let modes = NSSegmentedControl(labels: AgentMode.allCases.map(\.title), trackingMode: .selectOne,
-                                         target: nil, action: nil)
   private let mute = NSButton()
   private let stop = CompanionStop()
-  private let transcript = NSTextField(labelWithString: "")
+  // Speech is only a visual hint. It never enters the field editor or a typed submission.
+  private var transcript = ""
   private let field = NSTextField()
   private let recipient = NSTextField(labelWithString: "")
   private var actions: [AgentClosure] = []
@@ -312,9 +328,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   private let bubbleText = NSTextField(wrappingLabelWithString: "")
   private lazy var bubble: CompanionSurface = {
     let surface = CompanionSurface(size: CGSize(width: Self.width, height: 60), keyable: false, clickThrough: true)
-    let view = CompanionGlass(size: CGSize(width: Self.width, height: 60), radius: 14)
-    bubbleText.font = .systemFont(ofSize: 14, weight: .medium)
-    bubbleText.maximumNumberOfLines = 3
+    let view = CompanionCard(frame: CGRect(x: 0, y: 0, width: Self.width, height: 60))
+    bubbleText.font = .systemFont(ofSize: 16)
+    bubbleText.maximumNumberOfLines = 0
     bubbleText.frame = CGRect(x: 16, y: 10, width: Self.width - 32, height: 40)
     view.addSubview(bubbleText)
     surface.contentView = view
@@ -357,61 +373,62 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   override init() {
     super.init()
     panel.contentView = glass
-    place(dot, in: glass, 16, 14, 20, 20)
-    heading.font = .systemFont(ofSize: 14, weight: .semibold)
-    place(heading, in: glass, 42, 14, 110, 20)
-    status.font = .systemFont(ofSize: 12, weight: .medium)
-    status.textColor = .secondaryLabelColor
-    status.lineBreakMode = .byTruncatingTail
-    place(status, in: glass, 152, 16, 138, 18)
-    modes.segmentStyle = .rounded
-    modes.controlSize = .small
+    modes.addItems(withTitles: AgentMode.allCases.map(\.title))
+    modes.autoenablesItems = false
+    modes.isBordered = false
+    modes.font = .systemFont(ofSize: 13, weight: .medium)
+    modes.toolTip = "Choose Guide, Act or Dry run"
     modes.setAccessibilityLabel("Mode")
     let modeAction = closure { [weak self] in self?.modeChanged() }
     modes.target = modeAction
     modes.action = #selector(AgentClosure.fire(_:))
-    place(modes, in: glass, 292, 12, 180, 24)
-    mute.bezelStyle = .rounded
-    mute.isBordered = false
-    mute.imagePosition = .imageOnly
+    place(modes, in: glass, 10, 19, 84, 26)
+    let divider = NSBox()
+    divider.boxType = .separator
+    place(divider, in: glass, 99, 16, 1, 32)
+    for button in [mute, stop] {
+      button.isBordered = false
+      button.imagePosition = .imageOnly
+      button.wantsLayer = true
+      button.layer?.cornerRadius = 18
+    }
     let muteAction = closure { [weak self] in
       guard let self else { return }
       if self.speechAvailable { self.onMute?(!self.muted) } else { self.onEnableVoice?() }
     }
     mute.target = muteAction
     mute.action = #selector(AgentClosure.fire(_:))
-    place(mute, in: glass, 476, 10, 28, 28)
-    stop.title = "Stop"
-    stop.bezelStyle = .rounded
+    place(mute, in: glass, Self.width - 92, 14, 36, 36)
+    stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     stop.contentTintColor = .systemRed
-    stop.font = .systemFont(ofSize: 12, weight: .semibold)
+    stop.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.11).cgColor
     stop.toolTip = AgentNames.stop + " (Esc twice)"
     stop.setAccessibilityLabel(AgentNames.stop)
     stop.stop = { [weak self] in self?.onStop?() }
-    place(stop, in: glass, 506, 10, 46, 28)
-    transcript.font = .systemFont(ofSize: 13, weight: .medium)
-    transcript.lineBreakMode = .byTruncatingHead
-    transcript.wantsLayer = true
-    transcript.layer?.cornerRadius = 13
-    transcript.drawsBackground = true
-    transcript.backgroundColor = NSColor.systemIndigo.withAlphaComponent(0.10)
-    place(transcript, in: glass, 16, 44, 268, 26)
-    field.placeholderString = "Type a request"
-    field.setAccessibilityLabel("Type a request for \(AgentNames.name)")
-    field.bezelStyle = .roundedBezel
+    place(stop, in: glass, Self.width - 48, 14, 36, 36)
+    field.setAccessibilityLabel("Ask \(AgentNames.name)")
+    field.isBordered = false
+    field.drawsBackground = false
+    field.focusRingType = .none
     field.usesSingleLineMode = true
     field.lineBreakMode = .byTruncatingTail
-    field.font = .systemFont(ofSize: 13)
+    field.font = .systemFont(ofSize: 17)
     field.isAutomaticTextCompletionEnabled = false
+    field.delegate = self
     field.cell?.sendsActionOnEndEditing = false
     let typed = closure { [weak self] in self?.submitTyped() }
     field.target = typed
     field.action = #selector(AgentClosure.fire(_:))
-    place(field, in: glass, 292, 44, 260, 26)
-    recipient.font = .systemFont(ofSize: 11)
-    recipient.textColor = .secondaryLabelColor
-    recipient.lineBreakMode = .byTruncatingTail
-    place(recipient, in: glass, 16, 76, Self.width - 32, 16)
+    place(field, in: glass, 112, 11, Self.width - 214, 25)
+    for label in [status, recipient] {
+      label.font = .systemFont(ofSize: 11, weight: .medium)
+      label.textColor = .secondaryLabelColor
+      label.lineBreakMode = .byTruncatingTail
+      place(label, in: glass, 112, 37, 150, 17)
+    }
+    updateRecipient([])
+    render()
     voice.finished = { [weak self] token, spoken in self?.voiceFinished(token, spoken) }
   }
 
@@ -422,7 +439,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     update(mode: mode, possible: possible, recipients: recipients)
     let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
     if let area = screen?.visibleFrame {
-      panel.setFrameOrigin(CGPoint(x: area.midX - Self.width / 2, y: area.maxY - 100 - 8))
+      panel.setFrameOrigin(CGPoint(x: area.midX - Self.width / 2, y: area.maxY - Self.height - 8))
     }
     panel.orderFrontRegardless()
     let start = CGPoint(x: panel.frame.minX - 40, y: panel.frame.maxY - 20)
@@ -433,69 +450,102 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   func update(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
     for (index, option) in AgentMode.allCases.enumerated() {
-      modes.setEnabled(possible.contains(option), forSegment: index)
-      if option == mode { modes.selectedSegment = index }
+      modes.item(at: index)?.isEnabled = possible.contains(option)
+      if option == mode { modes.selectItem(at: index) }
     }
+    updateRecipient(recipients)
+    render()
+  }
+
+  private func updateRecipient(_ recipients: [String]) {
     let names = recipients.joined(separator: ", ")
-    recipient.stringValue = names.isEmpty ? "Nothing leaves this Mac" : "Sharing the screen and your request with \(names)"
-    recipient.toolTip = recipient.stringValue
+    recipient.stringValue = names.isEmpty ? "On this Mac" : "Screen → \(names)"
+    recipient.toolTip = names.isEmpty ? "Nothing leaves this Mac" : "Sharing the screen and your request with \(names)"
+    recipient.setAccessibilityLabel(recipient.toolTip)
   }
 
   func hide() {
     cancelAll()
+    field.abortEditing()
+    field.stringValue = ""
+    transcript = ""
+    field.placeholderAttributedString = nil
+    bubbleText.stringValue = ""
     panel.orderOut(nil)
     mark.orderOut(nil)
     bubble.orderOut(nil)
   }
 
   private func modeChanged() {
-    guard modes.selectedSegment >= 0, modes.selectedSegment < AgentMode.allCases.count else { return }
-    onMode?(AgentMode.allCases[modes.selectedSegment])
+    guard modes.indexOfSelectedItem >= 0, modes.indexOfSelectedItem < AgentMode.allCases.count else { return }
+    onMode?(AgentMode.allCases[modes.indexOfSelectedItem])
+  }
+
+  func controlTextDidBeginEditing(_ notification: Notification) {
+    guard let editor = field.currentEditor() as? NSTextView else { return }
+    editor.isAutomaticQuoteSubstitutionEnabled = false
+    editor.isAutomaticDashSubstitutionEnabled = false
+    editor.isAutomaticSpellingCorrectionEnabled = false
   }
 
   private func submitTyped() {
     let text = field.stringValue
     field.stringValue = ""
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    transcript = ""
+    render()
     onTyped?(text)
   }
 
   private func render() {
     let shown: CompanionState = paused ? .paused : state
-    dot.state = shown
     markView.state = shown
     if let override, !paused { status.stringValue = override }
     else if paused { status.stringValue = "Paused while you work" }
     else if shown == .idle || shown == .listening {
-      status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : (speechAvailable ? "Not listening" : "Type below")))
+      status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Ready"))
     } else { status.stringValue = shown.title }
-    mute.image = NSImage(systemSymbolName: muted ? "mic.slash" : "mic", accessibilityDescription: nil)
-    mute.contentTintColor = muted ? .systemRed : .labelColor
-    mute.toolTip = muted ? "Listen again" : "Mute the microphone"
+    layoutStatus()
+    updateInput()
+  }
+
+  private func layoutStatus() {
+    status.toolTip = status.stringValue
+    let statusWidth = min(158, ceil(status.intrinsicContentSize.width) + 12)
+    status.frame.size.width = statusWidth
+    recipient.frame.origin.x = status.frame.maxX + 2
+    recipient.frame.size.width = field.frame.maxX - recipient.frame.minX
+  }
+
+  private func updateInput() {
+    let live = speechAvailable && listening && !muted
+    let symbol = live ? "waveform" : (muted ? "mic.slash.fill" : "mic.fill")
+    mute.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
+    mute.layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(live ? 1 : 0.13).cgColor
+    mute.contentTintColor = live ? .white : .systemIndigo
+    mute.toolTip = !speechAvailable ? "Set up voice commands" : (muted ? "Listen again" : "Mute the microphone")
     mute.setAccessibilityLabel(mute.toolTip)
-    if !speechAvailable {
-      mute.image = NSImage(systemSymbolName: "mic.badge.plus", accessibilityDescription: nil)
-        ?? NSImage(systemSymbolName: "mic", accessibilityDescription: nil)
-      mute.toolTip = "Set up voice commands"
-      mute.setAccessibilityLabel(mute.toolTip)
-    }
-    if transcript.stringValue.isEmpty {
-      transcript.placeholderString = !speechAvailable ? "Click the microphone to set up voice" : (muted ? "Microphone off" : "Say a request")
-    }
+    let prompt = live ? "Speak or type a request" : "Type or click the mic to speak"
+    field.placeholderAttributedString = NSAttributedString(
+      string: transcript.isEmpty ? prompt : transcript,
+      attributes: [.font: field.font ?? NSFont.systemFont(ofSize: 17),
+                   .foregroundColor: transcript.isEmpty ? NSColor.secondaryLabelColor : NSColor.labelColor])
   }
 
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
     state = CompanionState(rawValue: raw) ?? .idle
     override = label
-    if let text { transcript.stringValue = text }
-    if let name { recipient.stringValue = "Sharing the screen and your request with \(name)" }
+    if let text { transcript = text }
+    else if state == .idle || state == .listening { transcript = "" }
+    if let name { updateRecipient([name]) }
     render()
     // The desktop re-sends the last state to focus a running session; the panel never activates.
     if panel.isVisible { panel.orderFrontRegardless() }
   }
 
   func setPartial(_ text: String) {
-    transcript.stringValue = text
+    transcript = text
     render()
   }
 
@@ -515,13 +565,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     speechAvailable = false
     listening = false
     muted = false
-    transcript.stringValue = ""
-    voiceNotice = "Voice off. Type below."
+    transcript = ""
+    voiceNotice = "Voice off"
     render()
   }
 
   func voiceUnavailable() {
-    voiceNotice = "Speech unavailable. Type below."
+    voiceNotice = "Speech unavailable"
     render()
   }
 
@@ -546,7 +596,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     abortFlight()
     mark.orderFrontRegardless()
     let from = tip ?? target
-    if let label { status.stringValue = label }
+    if let label { status.stringValue = label; layoutStatus() }
     if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || from == target {
       moveMark(to: target)
       completion(true)
@@ -577,19 +627,26 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   // MARK: Bubble and voice
 
-  func say(_ text: String, speak: Bool, completion: @escaping (Bool) -> Void) {
-    silence()
+  private func layoutReply(_ text: String) {
     bubbleText.stringValue = text
-    let height = min(96, max(44, ceil(bubbleText.sizeThatFits(CGSize(width: Self.width - 32, height: 200)).height) + 20))
+    let available = max(44, min(440, (panel.screen?.visibleFrame.height ?? 600) - Self.height - 32))
+    let measured = bubbleText.sizeThatFits(CGSize(width: Self.width - 32, height: available))
+    let height = min(available, max(44, ceil(measured.height) + 20))
     bubble.setContentSize(CGSize(width: Self.width, height: height))
     bubble.contentView?.frame = CGRect(x: 0, y: 0, width: Self.width, height: height)
     bubbleText.frame = CGRect(x: 16, y: 10, width: Self.width - 32, height: height - 20)
     bubble.setFrameOrigin(CGPoint(x: panel.frame.minX, y: panel.frame.minY - height - 8))
-    bubble.orderFrontRegardless()
+  }
+
+  func say(_ text: String, speak: Bool, completion: @escaping (Bool) -> Void) {
+    silence()
+    layoutReply(text)
+    if !confirming && !handingOff { bubble.orderFrontRegardless() }
     bubbleHide?.cancel()
     let hide = DispatchWorkItem { [weak self] in self?.bubble.orderOut(nil) }
     bubbleHide = hide
-    DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: hide)
+    let readingTime = min(35, max(6, Double(text.count) / 15))
+    DispatchQueue.main.asyncAfter(deadline: .now() + readingTime, execute: hide)
     guard speak else {
       completion(false)
       return
@@ -617,6 +674,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   // MARK: Confirmation
 
   private func position(_ surface: NSPanel, near point: CGPoint?) {
+    bubble.orderOut(nil)
     let size = surface.frame.size
     guard let point, let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else {
       surface.setFrameOrigin(CGPoint(x: panel.frame.midX - size.width / 2, y: panel.frame.minY - size.height - 12))
@@ -680,12 +738,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     surface.orderFrontRegardless()
     approve.arm()
     hint.stringValue = "Cancels in \(seconds) s · Esc cancels"
-    confirmTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated {
         let left = CompanionConfirm.remaining(now: ProcessInfo.processInfo.systemUptime, deadline: deadline)
         if left <= 0 { self?.answerConfirm("timeout") } else { hint.stringValue = "Cancels in \(left) s · Esc cancels" }
       }
     }
+    confirmTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
 
   private func answerConfirm(_ answer: String) {
@@ -775,6 +835,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   /// Esc once: cancel the open pill and stop the voice.
   func escape() {
+    bubble.orderOut(nil)
     dismissConfirm()
     dismissHandoff()
     silence()
@@ -784,6 +845,5 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     escape()
     abortFlight()
     bubbleHide?.cancel()
-    bubble.orderOut(nil)
   }
 }

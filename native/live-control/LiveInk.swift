@@ -20,6 +20,12 @@ enum InkGeometry {
     CGPoint(x: point.x / map.sx, y: map.size.height - point.y / map.sy)
   }
 
+  static func localTarget(_ pixels: CGRect, _ map: AgentDisplayMap) -> CGRect {
+    CGRect(origin: local(CGPoint(x: pixels.minX, y: pixels.maxY), map),
+           size: CGSize(width: pixels.width / map.sx, height: pixels.height / map.sy))
+      .intersection(CGRect(origin: .zero, size: map.size))
+  }
+
   static func mark(_ ink: AgentInk, map: AgentDisplayMap) -> Mark? {
     switch ink {
     case .point(let x, let y, let label):
@@ -61,10 +67,11 @@ enum InkGeometry {
 
   /// Prefer open space above a box or beside a point. At the edges, flip
   /// the caption instead of clamping it back across the control.
-  static func caption(_ size: CGSize, mark: Mark, bounds: CGRect, occupied: [CGRect]) -> CGRect {
+  static func caption(_ size: CGSize, mark: Mark, bounds: CGRect, occupied: [CGRect],
+                      control: CGRect? = nil) -> CGRect {
     let safe = bounds.insetBy(dx: 5, dy: 5)
     let w = min(size.width, safe.width), h = min(size.height, safe.height)
-    let target = mark.rect
+    let target = mark.rect.union(control ?? .null)
     let anchor = target.midX - w / 2
     let above = CGPoint(x: anchor, y: target.maxY + 10)
     let below = CGPoint(x: anchor, y: target.minY - h - 10)
@@ -133,7 +140,7 @@ final class InkView: NSView {
     occupied = []
   }
 
-  func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool) {
+  func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool, control: CGRect? = nil) {
     guard bounds.width > 32, bounds.height > 32 else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -212,7 +219,7 @@ final class InkView: NSView {
         .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
       ])
       let box = InkGeometry.caption(CGSize(width: ceil(caption.size().width) + 22, height: 28),
-                                    mark: mark, bounds: bounds, occupied: occupied)
+                                    mark: mark, bounds: bounds, occupied: occupied, control: control)
       let pill = CALayer()
       pill.frame = box
       pill.backgroundColor = NSColor(srgbRed: 0.23, green: 0.20, blue: 0.70, alpha: 0.98).cgColor
@@ -235,7 +242,7 @@ final class InkView: NSView {
     }
     // A point can label a control inside a highlighted row. The rest
     // of the row is usable space, unlike the caption and point itself.
-    if mark.kind == .point || mark.kind == .circle { occupied.append(mark.rect) }
+    if mark.kind == .point || mark.kind == .circle { occupied.append(mark.rect.union(control ?? .null)) }
   }
 }
 
@@ -267,7 +274,7 @@ final class LiveInk {
   private var fade: DispatchWorkItem?
   private var fades = InkFade()
 
-  func draw(_ ink: AgentInk, map: AgentDisplayMap, observation: String) -> Bool {
+  func draw(_ ink: AgentInk, map: AgentDisplayMap, observation: String, target: CGRect? = nil) -> Bool {
     guard let mark = InkGeometry.mark(ink, map: map) else {
       clear()
       return true
@@ -291,7 +298,8 @@ final class LiveInk {
     panel.orderFrontRegardless()
     // The panel may still report the scale of its previous display.
     view.append(mark, scale: screen.backingScaleFactor,
-                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                control: target.map { InkGeometry.localTarget($0, map) })
     let work = DispatchWorkItem { [weak self] in
       guard let self else { return }
       let token = self.fades.begin()

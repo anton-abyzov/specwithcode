@@ -1886,7 +1886,7 @@ final class AgentController {
         }
         area = element.pixels
       }
-      let drawn = ink.draw(shape, map: observation.map, observation: obs)
+      let drawn = ink.draw(shape, map: observation.map, observation: obs, target: target == nil ? nil : area)
       if mode == .guide {
         let screen = CGRect(x: 0, y: 0, width: observation.map.frameWidth, height: observation.map.frameHeight)
         let visible = drawn ? area?.intersection(screen) : nil

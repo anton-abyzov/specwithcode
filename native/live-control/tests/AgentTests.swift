@@ -1061,12 +1061,21 @@ struct AgentTests {
       expect(InkGeometry.duration(item, reduceMotion: true) == 0, "Reduce Motion shows the final mark immediately")
     }
     let canvas = CGRect(x: 0, y: 0, width: 600, height: 400)
+    let button = CGRect(x: 180, y: 182, width: 240, height: 36)
+    let pixels = CGRect(x: button.minX * sx, y: (982 - button.maxY) * sy,
+                        width: button.width * sx, height: button.height * sy)
+    let control = InkGeometry.localTarget(pixels, retina)
+    expect(near(control.origin, button.origin) && abs(control.width - button.width) < 0.01, "full control in points")
     for x: CGFloat in [1, 300, 599] {
       for y: CGFloat in [1, 200, 399] {
         let p = CGPoint(x: x, y: y)
         let item = InkGeometry.Mark(kind: .point, rect: CGRect(x: x - 9, y: y - 9, width: 18, height: 18),
                                     from: p, to: p, label: "Search")
         let size = CGSize(width: 132, height: 28)
+        if x == 300 && y == 200 {
+          let box = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [], control: control)
+          expect(!box.intersects(control) && canvas.contains(box), "named point label avoids the whole button")
+        }
         let first = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [])
         let next = InkGeometry.caption(size, mark: item, bounds: canvas, occupied: [first])
         expect(canvas.contains(first) && !first.intersects(item.rect), "edge caption stays readable and off the target")
