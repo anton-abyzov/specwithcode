@@ -732,6 +732,18 @@ describe("the turn loop", () => {
       r.typed("Find the Search button");
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       expect(r.count("ink")).toBe(1);
+      expect(r.rows[0]?.outcome).toBe("done");
+      expect(r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+  it("never claims a named control was shown when the overlay refused the pointer", async () => {
+    for (const mode of ["act", "guide"] as const) {
+      const r = loopRig(mode, { answers: { ink: () => ({ drawn: false, t: 25 }) } });
+      r.typed("Find the Search button");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]?.outcome).toBe("unverified");
+      expect(r.count("say")).toBe(1);
       expect(r.count("act")).toBe(0);
       expect(r.server.turn).not.toHaveBeenCalled();
     }

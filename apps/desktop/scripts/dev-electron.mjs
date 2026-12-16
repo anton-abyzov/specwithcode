@@ -8,6 +8,8 @@ import {
   resolveDevProtocolClient,
   resolveElectronLaunchCommand,
   takePreviewRestart,
+  usesMacPreview,
+  watchPreviewRestarts,
 } from "./electron-launcher.mjs";
 import { waitForResources } from "./wait-for-resources.mjs";
 
@@ -91,7 +93,9 @@ function killChildTreeByPid(pid, signal) {
 }
 
 function cleanupStaleDevApps() {
-  if (hostPlatform === "win32") {
+  // The isolated preview observes its own launch and runner lifetime.
+  // Never match other development windows by their command line.
+  if (usesMacPreview || hostPlatform === "win32") {
     return;
   }
 
@@ -204,6 +208,11 @@ function scheduleRestart() {
 }
 
 function startWatchers() {
+  if (usesMacPreview) {
+    watchers.push(
+      watchPreviewRestarts(() => currentApp === null && !shuttingDown, scheduleRestart),
+    );
+  }
   for (const { directory, files } of watchedDirectories) {
     const watcher = NodeFS.watch(
       NodePath.join(desktopDir, directory),

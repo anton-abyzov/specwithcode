@@ -2,11 +2,14 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { assert, describe, it } from "vite-plus/test";
+import * as NodeVM from "node:vm";
+import { assert, describe, it, vi } from "vite-plus/test";
 
 import {
   macBundleExecutable,
   previewEnvironment,
+  takePreviewRestart,
+  watchPreviewRestarts,
   writePreviewEntry,
   makeDevelopmentEnvironmentScript,
   resolveMacBundleInfoPlistStrings,
@@ -68,7 +71,7 @@ it("binds preview permissions to the native host and preserves the ordinary prot
   assert.equal(macBundleExecutable("Launcher", false, false), "Electron");
 });
 
-it("restores only the local preview environment and main entry when macOS reopens the bundle", () => {
+it("restarts a preview reopened by macOS once and retires only that launch", async () => {
   const env = {
     STUDIO_HOME: NodeOS.tmpdir(),
     VITE_DEV_SERVER_URL: "http://127.0.0.1:7013",
@@ -90,6 +93,58 @@ it("restores only the local preview environment and main entry when macOS reopen
     assert.include(entry, JSON.stringify(envPath));
     assert.include(entry, "dist-electron/main.cjs");
     assert.notInclude(entry, "do not copy");
+
+    // No open -W child survives a system reopen. Run the actual bootstrap
+    // with a fake Electron app, then request the in-app restart.
+    const quit = vi.fn();
+    let onQuit, checkOwner;
+    const app = {
+      setAppPath: vi.fn(),
+      quit,
+      on(event, callback) {
+        if (event === "quit") onQuit = callback;
+      },
+    };
+    const save = (launch) =>
+      NodeFS.writeFileSync(envPath, JSON.stringify({ runner: 42, launch, environment }));
+    save("first");
+    const sandbox = {
+      require(name) {
+        if (name === "node:fs") return NodeFS;
+        if (name === "electron") return { app };
+        assert.equal(name, tmp + "/dist-electron/main.cjs");
+      },
+      process: { kill: vi.fn(), chdir: vi.fn(), env: {} },
+      setInterval(callback) {
+        checkOwner = callback;
+        return { unref() {} };
+      },
+      clearInterval: vi.fn(),
+    };
+    NodeVM.runInNewContext(entry, sandbox);
+    assert.equal(sandbox.process.env.STUDIO_HOME, env.STUDIO_HOME);
+    checkOwner();
+    assert.equal(quit.mock.calls.length, 0);
+    const restart = vi.fn();
+    const watcher = watchPreviewRestarts(() => true, restart, envPath, "first");
+    try {
+      onQuit({}, 75);
+      await vi.waitFor(() => assert.equal(restart.mock.calls.length, 1));
+      assert.isFalse(takePreviewRestart(envPath, "first"));
+      // A stale preview cannot consume the current runner's restart or
+      // keep running after the runner hands off to the next launch.
+      NodeVM.runInNewContext(entry, { ...sandbox });
+      save("second");
+      checkOwner();
+      assert.equal(quit.mock.calls.length, 1);
+      onQuit({}, 75);
+      assert.isFalse(NodeFS.existsSync(envPath + ".restart"));
+      NodeFS.writeFileSync(envPath + ".restart", "second");
+      assert.isFalse(takePreviewRestart(envPath, "first"));
+      assert.isTrue(takePreviewRestart(envPath, "second"));
+    } finally {
+      watcher.close();
+    }
   } finally {
     NodeFS.rmSync(tmp, { recursive: true, force: true });
   }

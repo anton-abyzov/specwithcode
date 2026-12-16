@@ -1,6 +1,7 @@
 // This file mostly exists because we want dev mode to say "Persi (Dev)" instead of "electron"
 
 import * as NodeChildProcess from "node:child_process";
+import { randomUUID } from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -33,6 +34,7 @@ const developmentMacIconPngPath = NodePath.join(
 const productionMacIconPngPath = NodePath.join(repoRoot, "assets", "prod", "black-macos-1024.png");
 // oxlint-disable-next-line studio/no-global-process-runtime -- Standalone launcher script has no Effect runtime.
 const hostPlatform = NodeOS.platform();
+export const usesMacPreview = handsPreview && hostPlatform === "darwin";
 
 function setPlistString(plistPath, key, value) {
   const replaceResult = NodeChildProcess.spawnSync(
@@ -193,13 +195,25 @@ export function writePreviewEntry(bundle, root, envPath) {
       'const { app } = require("electron");',
       "const root = " + JSON.stringify(root) + ";",
       "const envPath = " + JSON.stringify(envPath) + ";",
-      'const {runner, environment} = JSON.parse(fs.readFileSync(envPath,"utf8"));',
-      'if (!Number.isSafeInteger(runner) || runner <= 1 || !environment.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) throw Error("Start the Hands preview from its launcher.");',
+      'const read = () => JSON.parse(fs.readFileSync(envPath,"utf8"));',
+      "const {runner, launch, environment} = read();",
+      'if (!Number.isSafeInteger(runner) || runner <= 1 || !launch || !environment.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) throw Error("Start the Hands preview from its launcher.");',
       "process.kill(runner, 0);",
       "Object.assign(process.env, environment);",
       "process.chdir(root);",
       "app.setAppPath(root);",
-      'app.on("quit", (_,code) => { if (code === 75) fs.writeFileSync(envPath+".restart", String(runner),{mode:0o600}); });',
+      // LaunchServices can replace the original app without a runner child.
+      // This instance exits itself if the runner exits or starts a new generation.
+      "const monitor = setInterval(() => {",
+      "  try { process.kill(runner, 0); if (read().launch === launch) return; } catch {}",
+      "  clearInterval(monitor); app.quit();",
+      "}, 500);",
+      "monitor.unref();",
+      'app.on("quit", (_,code) => {',
+      "  clearInterval(monitor);",
+      "  if (code !== 75) return;",
+      '  try { if (read().launch === launch) fs.writeFileSync(envPath+".restart", launch, {mode:0o600}); } catch {}',
+      "});",
       'require(root + "/dist-electron/main.cjs");',
       "",
     ].join("\n"),
@@ -207,10 +221,16 @@ export function writePreviewEntry(bundle, root, envPath) {
 }
 
 const previewEnvPath = NodePath.join(runtimeRoot, "preview.json");
+let previewLaunch;
 
 function writeDevelopmentEnvironmentScript() {
   if (handsPreview) {
-    const data = { runner: process.pid, environment: previewEnvironment(process.env) };
+    previewLaunch = randomUUID();
+    const data = {
+      runner: process.pid,
+      launch: previewLaunch,
+      environment: previewEnvironment(process.env),
+    };
     const temp = previewEnvPath + "." + process.pid;
     NodeFS.writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
     NodeFS.renameSync(temp, previewEnvPath);
@@ -437,7 +457,7 @@ function buildMacLauncher(electronBinaryPath) {
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 
   const expectedMetadata = {
-    launcherVersion: handsPreview ? "hands-2" : LAUNCHER_VERSION,
+    launcherVersion: handsPreview ? "hands-3" : LAUNCHER_VERSION,
     sourceAppBundlePath,
     sourceAppMtimeMs: NodeFS.statSync(sourceAppBundlePath).mtimeMs,
     iconMtimeMs: NodeFS.statSync(iconPath).mtimeMs,
@@ -534,9 +554,8 @@ function resolveElectronPath() {
 
 export function resolveElectronLaunchCommand(args = []) {
   const electronPath = resolveElectronPath();
-  if (handsPreview && hostPlatform === "darwin") {
-    // Launch Services makes the app, rather than the parent shell, the owner
-    // of the preview. -W tracks the instance through Quit & Reopen.
+  if (usesMacPreview) {
+    // Launch Services owns the app. -W only tracks the first instance.
     return {
       electronPath: "/usr/bin/open",
       args: [
@@ -556,13 +575,32 @@ export function resolveElectronLaunchCommand(args = []) {
 }
 
 // open -W reports its own exit code, not Electron's dev restart code.
-export function takePreviewRestart() {
-  if (!handsPreview || hostPlatform !== "darwin") return false;
-  const marker = previewEnvPath + ".restart";
-  if (!NodeFS.existsSync(marker)) return false;
-  const restart = NodeFS.readFileSync(marker, "utf8") === String(process.pid);
-  NodeFS.unlinkSync(marker);
-  return restart;
+export function takePreviewRestart(envPath = previewEnvPath, launch = previewLaunch) {
+  if (!launch) return false;
+  const marker = envPath + ".restart";
+  try {
+    if (
+      !NodeFS.existsSync(marker) ||
+      NodeFS.readFileSync(marker, "utf8") !== launch ||
+      readJson(envPath)?.launch !== launch
+    )
+      return false;
+    NodeFS.unlinkSync(marker);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// A replacement launched from System Settings has no open -W child. Observe
+// its exit request too. The ordinary exit handler consumes the same marker.
+export function watchPreviewRestarts(detached, restart, envPath = previewEnvPath, launch) {
+  const marker = envPath + ".restart";
+  const check = () => {
+    if (detached() && takePreviewRestart(envPath, launch)) restart();
+  };
+  NodeFS.watchFile(marker, { interval: 250, persistent: false }, check);
+  return { close: () => NodeFS.unwatchFile(marker, check) };
 }
 
 export function resolveElectronBinaryPath({

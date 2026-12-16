@@ -1259,6 +1259,16 @@ export class LiveAgentLoop {
     }
     if (this.#stale(gen) || task.finished) return;
     if (this.#mode === "dry-run") return this.#preview(task, turn, gen);
+    // For a local Find the visible pointer is the entire result. No input
+    // steps are recorded, so an empty step list alone cannot prove success.
+    if (results.some((line) => line.kind === "ink") && !turn.guideMarked) {
+      await this.#say(
+        "I couldn’t point to that control. Try again with the window in front.",
+        gen,
+      ).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "unverified");
+      return;
+    }
     if (turn.halted) {
       if (!turn.said) {
         const text = match.layout
