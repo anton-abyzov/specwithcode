@@ -7,6 +7,7 @@ struct TakeoverMachine {
     case key(Int64)
     case click
     case panelClick
+    case panelDrag(CGPoint)
     case scroll
     case move(CGPoint)
     /// One of this helper's own events; it never counts as the person's input.
@@ -87,6 +88,13 @@ struct TakeoverMachine {
       let output = person(at: t)
       panelClickInput = inputs
       return output
+    case .panelDrag(let point):
+      // A small drag inside the companion may cross the motion threshold before mouse-up.
+      // Preserve a continuous panel gesture only, never a key, gap or outside movement.
+      let continuous = panelClickInput == inputs
+      let output = feed(.move(point), at: t)
+      if continuous { panelClickInput = inputs }
+      return output
     case .click, .scroll:
       return person(at: t)
     case .move(let point):
@@ -125,6 +133,8 @@ struct GuideClick {
   private var area: CGRect?
   private var result: (hit: Bool?, at: Double)?
   var panel: CGRect = .null
+  var badge: CGRect = .null
+  func insidePanel(_ point: CGPoint) -> Bool { panel.contains(point) || badge.contains(point) }
   var panelIsKey = false
 
   mutating func watch(_ rect: CGRect?) {
@@ -133,7 +143,7 @@ struct GuideClick {
   }
 
   mutating func down(_ point: CGPoint, at: Double, primary: Bool) {
-    guard let area, !panel.contains(point) else { return }
+    guard let area, !insidePanel(point) else { return }
     result = (primary && area.contains(point), at)
   }
 
@@ -165,7 +175,9 @@ final class LiveTakeover {
 
   func watchGuide(_ rect: CGRect?) { locked { guide.watch(rect) } }
   var watchingGuide: Bool { locked { guide.watching } }
-  func excludePanel(_ frame: CGRect) { locked { guide.panel = frame } }
+  func excludePanel(_ frame: CGRect, badge: CGRect) {
+    locked { guide.panel = frame; guide.badge = badge }
+  }
   func setPanelKey(_ key: Bool) { locked { guide.panelIsKey = key } }
   var guideActionTime: Double? { locked { guide.actionTime } }
   func guideHit(through time: Double) -> Bool? { locked { guide.hit(through: time) } }
@@ -332,10 +344,12 @@ final class LiveTakeover {
     emit(locked {
       let stamp = (now * 10_000).rounded() / 10
       if case .click = input {
-        if type == .leftMouseDown && guide.panel.contains(event.location) {
+        if type == .leftMouseDown && guide.insidePanel(event.location) {
           return machine.feed(.panelClick, at: now)
         }
         guide.down(event.location, at: stamp, primary: type == .leftMouseDown)
+      } else if type == .leftMouseDragged && guide.insidePanel(event.location) {
+        return machine.feed(.panelDrag(event.location), at: now)
       } else if case .key(let code) = input, code >= 0, code != 53 {
         guide.key(at: stamp)
       }

@@ -116,7 +116,11 @@ export function decisionsScore(value: unknown): number | null {
     if (entry === null || typeof entry.value !== "string" || p === null) return null;
     found.set(entry.value, p);
   }
-  return found.has("risky") && found.has("safe") ? found.get("risky")! : null;
+  const risky = found.get("risky");
+  const safe = found.get("safe");
+  // The two choices exhaust the distribution. Allow rounding but never count missing mass as safe.
+  if (risky === undefined || safe === undefined || Math.abs(risky + safe - 1) > 0.001) return null;
+  return risky;
 }
 
 export class LiveAgentDecider extends Context.Service<
@@ -218,7 +222,7 @@ const make = Effect.gen(function* () {
       // Priced at the Decisions model's own reviewed price, never the planner's; none, no call.
       const prices = LiveAgentModels.OPENAI_DECISIONS_PRICES;
       if (key === null || prices === null) return null;
-      const input = riskState(request);
+      const body = decisionsBody(riskState(request));
       const ask = Effect.tryPromise(async (signal) => {
         const response = await send(OPENAI_DECISIONS_URL, {
           method: "POST",
@@ -226,7 +230,7 @@ const make = Effect.gen(function* () {
             Authorization: `Bearer ${Redacted.value(key)}`,
             "Content-Type": "application/json",
           },
-          body: decisionsBody(input),
+          body,
           redirect: "error",
           credentials: "omit",
           signal,
@@ -240,11 +244,7 @@ const make = Effect.gen(function* () {
       // The Decisions answer reports no token usage here, so the worst case stays charged.
       return yield* reserved(
         request.session,
-        LiveAgentSpend.costOf(
-          prices,
-          LiveAgentSpend.textTokens(RISK_QUESTION, input),
-          DECIDE_OUTPUT_TOKENS,
-        ),
+        LiveAgentSpend.costOf(prices, LiveAgentSpend.textTokens(body), DECIDE_OUTPUT_TOKENS),
         "reviewed",
         ask,
         () => null,

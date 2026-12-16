@@ -658,7 +658,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         control={
           <Button
             size="sm"
-            disabled={busy || !config.enabled || !consented}
+            disabled={busy || !config.enabled || !consented || blockingReason !== undefined}
             onClick={() => void start()}
           >
             {tx("Start")}

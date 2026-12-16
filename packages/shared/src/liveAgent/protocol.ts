@@ -39,7 +39,7 @@ export * from "./limits.ts";
 // Version and limits
 
 /** Bumped on any change a peer built against the previous version would misread. */
-export const LIVE_AGENT_PROTOCOL_VERSION = 1;
+export const LIVE_AGENT_PROTOCOL_VERSION = 2;
 /** Bumped when the consent text changes; older consent no longer covers a session. */
 export const LIVE_AGENT_CONSENT_VERSION = 1;
 
@@ -471,6 +471,8 @@ export type ObserveFrame = Req<
     readonly elements: readonly ScreenElement[];
     /** Helper-only evidence for local named clicks. Missing means unknown. */
     readonly controlsComplete?: boolean;
+    /** The foreground window is elsewhere. This screen supports guidance and app launch only. */
+    readonly focusOnOtherDisplay?: boolean;
     /** Same-owner windows visible on this display, for local checks only. */
     readonly visibleWindows?: readonly number[];
     /** Age since the compositor displayed the sample, at helper reply time. */
@@ -537,6 +539,7 @@ export type HelperReply =
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
 export type HelperEvent =
+  | { readonly event: "finishDictation"; readonly utterance: number }
   | {
       readonly event: "partial" | "final";
       readonly utterance: number;
@@ -975,7 +978,7 @@ function readObserve(v: Rec): boolean {
     !keys(
       v,
       ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-      ["controlsComplete", "ageMs", "visibleWindows"],
+      ["controlsComplete", "ageMs", "visibleWindows", "focusOnOtherDisplay"],
     ) ||
     !optional(
       v.visibleWindows,
@@ -983,6 +986,7 @@ function readObserve(v: Rec): boolean {
         Array.isArray(ids) && ids.length <= 64 && ids.every((id) => int(id, 0, 4_294_967_295)),
     ) ||
     !optional(v.ageMs, (value) => int(value, 0, 600_000)) ||
+    !optional(v.focusOnOtherDisplay, bool) ||
     !optional(v.controlsComplete, bool)
   )
     return false;
@@ -1103,6 +1107,8 @@ function readReply(v: Rec): HelperReply | null {
 function readEvent(v: Rec): HelperEvent | null {
   const ok = (() => {
     switch (v.event) {
+      case "finishDictation":
+        return keys(v, ["event", "utterance"]) && int(v.utterance, 1, MAX_ID);
       case "partial":
       case "final":
         return (

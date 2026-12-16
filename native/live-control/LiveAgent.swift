@@ -18,7 +18,7 @@ enum AgentNames {
 // MARK: - Contract mirror
 
 enum AgentWire {
-  static let version = 1
+  static let version = 2
   static let maxRecordBytes = 4 * 1024 * 1024
   static let maxFrameEdge = 1280
   static let maxFrameBase64 = maxRecordBytes - 64 * 1024
@@ -827,12 +827,13 @@ enum AgentMessages {
       return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
     }
     guard J.keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-                 ["controlsComplete", "ageMs", "visibleWindows"]),
+                 ["controlsComplete", "ageMs", "visibleWindows", "focusOnOtherDisplay"]),
           J.optional(v["visibleWindows"], { value in
             guard let ids = value as? [Any], ids.count <= 64 else { return false }
             return ids.allSatisfy { J.int($0, 0, 4_294_967_295) != nil }
           }),
           J.optional(v["ageMs"], { J.int($0, 0, 600_000) != nil }),
+          v["focusOnOtherDisplay"] == nil || J.bool(v["focusOnOtherDisplay"]) != nil,
           v["controlsComplete"] == nil || J.bool(v["controlsComplete"]) != nil,
           AgentRequest.obsID(v["obs"]) != nil, let frame = v["frame"] as? AgentJSONObject,
           J.keys(frame, ["jpeg", "width", "height"]), base64(frame["jpeg"]),
@@ -928,6 +929,8 @@ enum AgentMessages {
 
   static func event(_ v: AgentJSONObject) -> Bool {
     switch v["event"] as? String {
+    case "finishDictation":
+      return J.keys(v, ["event", "utterance"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
     case "partial", "final":
       // Only a final says how long ago speech ended, on the helper's monotonic clock.
       let optional = v["event"] as? String == "final" ? ["audioEndMsAgo"] : []
@@ -1706,15 +1709,20 @@ final class AgentController {
     speech.onListening = { [weak self] listening in self?.companion.setListening(listening) }
     companion.onStop = { [weak self] in self?.stop("stop_button") }
     companion.onPanelKey = { [weak self] key in self?.takeover.setPanelKey(key) }
-    companion.onPanelFrame = { [weak self] rect in
-      // AppKit runs on main. Only the Quartz rectangle crosses to the tap.
-      self?.takeover.excludePanel(CGRect(x: rect.minX, y: AgentDisplays.primaryHeight - rect.maxY,
-                                         width: rect.width, height: rect.height))
+    companion.onPanelFrame = { [weak self] panel, badge in
+      // AppKit runs on main. Only Quartz rectangles cross to the tap.
+      let height = AgentDisplays.primaryHeight
+      func quartz(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: height - rect.maxY, width: rect.width, height: rect.height)
+      }
+      self?.takeover.excludePanel(quartz(panel), badge: quartz(badge))
     }
     companion.onMute = { [weak self] on in self?.mute(on) }
     companion.onFinishDictation = { [weak self] number in
       guard let self, self.phase == .running, self.listeningEnabled else { return }
       self.takeover.finishDictation()
+      // Retire any plan made before the pointer moved to Finish. Only the recognizer can finalize.
+      self.emit(["event": "finishDictation", "utterance": number])
       self.speech.finishDictation(number)
     }
     companion.onEnableVoice = { [weak self] in
@@ -1939,6 +1947,10 @@ final class AgentController {
       // Never a pill without the exact step it approves.
       guard let action, action.element.map({ observation.element($0) != nil }) ?? true else {
         fail(id, "confirm", "bad_request")
+        return
+      }
+      guard observation.permitsOnDisplay(action) else {
+        fail(id, "confirm", "stale_observation")
         return
       }
       // Never a pill for text too long to show whole.
@@ -2339,6 +2351,7 @@ final class AgentController {
           "elements": snapshot.elements.map(\.json), "controlsComplete": snapshot.controlsComplete,
           "ageMs": max(0, Int((self.helperTime - frame.t).rounded())),
         ]
+        if snapshot.focusOnOtherDisplay { body["focusOnOtherDisplay"] = true }
         if let cursor, cursor.x >= 0, cursor.y >= 0, cursor.x < CGFloat(map.frameWidth),
            cursor.y < CGFloat(map.frameHeight) {
           body["cursor"] = ["x": Int(cursor.x.rounded(.down)), "y": Int(cursor.y.rounded(.down))]

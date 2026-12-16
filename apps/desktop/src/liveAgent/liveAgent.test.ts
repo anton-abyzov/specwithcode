@@ -736,6 +736,66 @@ describe("the turn loop", () => {
     expect(r.rows[1]).toMatchObject({ kind: "guide", outcome: "asked" });
   });
 
+  it("discards the view before Finish, even when the final words are unchanged", async () => {
+    const r = loopRig("act", {
+      turns: [stream("point 10 20\nclick 10 20\n"), stream("scroll 100 200 0 300\ndone\n")],
+    });
+    const text = "find the email from Anna";
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text });
+    r.advance(360);
+    await vi.waitFor(() => expect(r.count("ink")).toBe(1));
+    r.loop.handle({ event: "finishDictation", utterance: 1 });
+    await flush();
+    expect(r.count("act")).toBe(0);
+    expect(r.rows).toHaveLength(0);
+    r.loop.handle({ event: "final", utterance: 1, revision: 2, text });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests.map((request) => request.speculative)).toEqual([true, false]);
+    expect(r.sent.filter((s) => s.op === "act")).toMatchObject([{ command: { verb: "scroll" } }]);
+    expect(r.rows[0]?.outcome).toBe("done");
+  });
+
+  it("asks for the active window on this display before planning, confirming or posting input", async () => {
+    const answers = {
+      observe: () =>
+        frameBody({ focusOnOtherDisplay: true, elements: [], window: null, focused: null }),
+    };
+    for (const text of ["scroll down", "press command q", "find the email from Anna"]) {
+      const r = loopRig("act", { answers });
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]?.outcome, text).toBe("asked");
+      expect(r.sent.find((body) => body.op === "say")).toMatchObject({
+        text: expect.stringContaining("this display"),
+      });
+      expect(r.count("act") + r.count("confirm")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.server.decide).not.toHaveBeenCalled();
+    }
+    const launch = loopRig("act", { answers });
+    launch.typed("open Safari");
+    await vi.waitFor(() => expect(launch.count("act")).toBe(1));
+    expect(launch.server.turn).not.toHaveBeenCalled();
+    const guide = loopRig("guide", {
+      answers,
+      turns: [stream('say "Here is the window"\ndone\n')],
+    });
+    guide.typed("where is the blue tile");
+    await vi.waitFor(() => expect(guide.rows).toHaveLength(1));
+    expect(guide.turnRequests[0]).toMatchObject({ mode: "guide" });
+    expect(guide.count("act")).toBe(0);
+    guide.loop.close();
+  });
+
+  it("requires physical approval for a local quit chord even with no model", async () => {
+    const r = loopRig("act", { answers: { confirm: () => ({ answer: "cancel" }) } });
+    r.typed("press command q");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("confirm")).toBe(1);
+    expect(r.count("act")).toBe(0);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+
   it("runs only ink on partial speech and drops held lines when the final differs", async () => {
     const r = loopRig("act", { turns: [stream("point 10 20\nclick 10 20\n"), stream()] });
     r.loop.handle({

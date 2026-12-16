@@ -15,6 +15,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { DesktopLiveAgent } from "../liveAgent/liveAgentIpc.ts";
 import { DesktopLiveSelection } from "../app/DesktopLiveSelection.ts";
 
 const openPilot = vi.hoisted(() => vi.fn());
@@ -129,6 +130,15 @@ const configureMenu = (
     Effect.provide(
       DesktopApplicationMenu.layer.pipe(
         Layer.provide(Layer.succeed(DesktopLiveSelection, { ask })),
+        Layer.provide(
+          Layer.succeed(
+            DesktopLiveAgent,
+            DesktopLiveAgent.of({
+              open: (setup) => setup?.(),
+              start: async () => ({ ok: false as const, error: "disabled" as const }),
+            }),
+          ),
+        ),
         Layer.provideMerge(layerElectronMenu(applicationMenuTemplate)),
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
         Layer.provideMerge(layerDesktopUpdates),
@@ -158,6 +168,19 @@ describe("DesktopApplicationMenu", () => {
       assert.equal(openPilot.mock.calls.length, 1);
       assert.equal(openPilot.mock.calls[0]?.[2], ask);
       assert.equal(ask.mock.calls.length, 0);
+    }),
+  );
+  it.effect("opens Hands setup from File on a Mac that has not opted in", () =>
+    Effect.gen(function* () {
+      const selected = yield* Deferred.make<string>();
+      const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+      yield* configureMenu(selected, menu, "darwin");
+      const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
+      if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
+      const item = file.submenu.find((entry) => entry.label === "Persi Hands…");
+      if (!item?.click) throw new Error("Missing Hands menu item");
+      item.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
+      assert.equal(yield* Deferred.await(selected), "open-live-agent-settings");
     }),
   );
   it.effect("installs the native menu and routes Settings through DesktopWindow", () =>

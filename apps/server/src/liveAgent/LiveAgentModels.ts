@@ -84,18 +84,13 @@ export const TURN_START_MS = 15_000;
 /** The OpenAI Decisions model, as the reviewed live selection uses it. */
 export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
 /**
- * The published price of `OPENAI_DECISIONS_MODEL` on the Decisions endpoint, set together with the
- * model id: USD 0.10 per million input tokens, output free. A risk check is charged at this price,
- * never the planner's. Null would refuse the OpenAI Decisions choice (`no_decision_price`).
+ * https://developers.openai.com/api/docs/guides/decisions
+ * Reserve at the standard Luna cache-write rate ($0.125 per million tokens), above
+ * uncached input ($0.10) and cache hits ($0.01). Decisions output is free.
  */
-export const OPENAI_DECISIONS_PRICES: LiveAgentPrices | null = { inputPerM: 0.1, outputPerM: 0 };
-/**
- * The published Jev price (`docs/user/usage.md`): about USD 0.04 per million words read, answers
- * free. It is applied to the UTF-8 byte count of the question, which is never fewer than its words,
- * so the reservation is an upper bound. Jev reports no usage, so the reservation is what is
- * charged. Null would refuse every Jev check.
- */
-export const JEV_PRICES: LiveAgentPrices | null = { inputPerM: 0.04, outputPerM: 0 };
+export const OPENAI_DECISIONS_PRICES: LiveAgentPrices | null = { inputPerM: 0.125, outputPerM: 0 };
+/** https://typesafe.ai/pricing · USD per million input tokens. Output is free. */
+export const JEV_PRICES: LiveAgentPrices | null = { inputPerM: 0.042, outputPerM: 0 };
 
 /** The fetch every adapter uses. Tests provide a fake; nothing else does. */
 export class LiveAgentFetch extends Context.Reference<typeof fetch>(

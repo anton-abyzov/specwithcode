@@ -546,6 +546,11 @@ function parseVerb(
     case "open": {
       const name = boundedText(textArgument(rest, capital, verb), LIVE_AGENT_MAX_OPEN_NAME, verb);
       if (CONTROL.test(name)) throw new LineError("open name has control characters");
+      // The planner quotes multiword application names. Never split an accidental second
+      // command off the end of a line, or pass the joined text to the OS as an app name.
+      if (rest.startsWith('"') || (!rest.trimStart().startsWith('"') && /[\s"]/.test(name))) {
+        throw new LineError('use open "App name" on a line of its own');
+      }
       return { verb: "open", name };
     }
     default:

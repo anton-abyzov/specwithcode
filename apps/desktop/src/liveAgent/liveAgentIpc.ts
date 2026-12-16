@@ -84,7 +84,7 @@ export class DesktopLiveAgent extends Context.Service<
   DesktopLiveAgent,
   {
     /** File menu and shortcut: a running session comes forward; a refusal is shown. */
-    readonly open: () => void;
+    readonly open: (setup?: () => void) => void;
     readonly start: () => Promise<StartResult>;
   }
 >()("@specweave-studio/desktop/liveAgent/liveAgentIpc/DesktopLiveAgent") {}
@@ -121,17 +121,25 @@ export const make = Effect.gen(function* () {
   // Never start on the transient enabled state between a write and a shortcut rollback.
   const start = (): Promise<StartResult> =>
     settings.saving() ? Promise.resolve({ ok: false, error: "unavailable" }) : sessions.start();
-  const open = () => {
+  const open = (setup?: () => void) => {
     if (sessions.focus()) return;
     void start().then(
       (result) => {
-        if (!result.ok) notify(startRefusalMessage(result.error));
+        if (result.ok) return;
+        if (
+          setup &&
+          ["disabled", "consent_required", "not_configured", "not_found"].includes(result.error)
+        ) {
+          setup();
+          return;
+        }
+        notify(startRefusalMessage(result.error));
       },
       () => notify(startRefusalMessage("unavailable")),
     );
   };
 
-  const shortcut = makeLiveAgentShortcut(appGlobalShortcuts, open, environment.platform);
+  const shortcut = makeLiveAgentShortcut(appGlobalShortcuts, () => open(), environment.platform);
   const settings = makeLiveAgentSettingsBridge(server, shortcut, (config) =>
     sessions.configSaved(config),
   );

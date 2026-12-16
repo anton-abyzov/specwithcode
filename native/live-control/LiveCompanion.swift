@@ -408,7 +408,7 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
 @MainActor
 final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   var onStop: (() -> Void)?
-  var onPanelFrame: ((CGRect) -> Void)?
+  var onPanelFrame: ((CGRect, CGRect) -> Void)?
   var onPanelKey: ((Bool) -> Void)?
   var onMute: ((Bool) -> Void)?
   var onFinishDictation: ((Int) -> Void)?
@@ -609,7 +609,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func followDisplay(pointer: NSScreen? = AgentDisplays.pointerScreen()) {
     let id = display.flatMap(AgentDisplays.id)
-    let current = id.flatMap { id in NSScreen.screens.first { AgentDisplays.id($0) == id } }
+    let current = connectedDisplay
     let busy = confirming || handingOff || NSEvent.pressedMouseButtons != 0 || flight != nil
       || (expanded && panel.isKeyWindow && !field.stringValue.isEmpty)
     guard let next = placement.destination(current: current, pointer: pointer,
@@ -771,8 +771,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     layoutStatus()
   }
 
+  // A display can be unplugged between the last pointer sample and laying out a prompt.
+  private var connectedDisplay: NSScreen? {
+    guard let id = display.flatMap(AgentDisplays.id) else { return nil }
+    return NSScreen.screens.first { AgentDisplays.id($0) == id }
+  }
+
   private var usable: CGRect {
-    return (display ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
+    return (connectedDisplay ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
   }
 
   func controlTextDidBeginEditing(_ notification: Notification) {
@@ -840,9 +846,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let obstacles = [target, confirmSurface?.frame, handoffSurface?.frame].compactMap { $0 }
     let frame = CompanionPlacement.fit(requested, inside: area, avoiding: obstacles)
     if panel.frame != frame { panel.setFrame(frame, display: true) }
-    onPanelFrame?(panel.frame)
     glass.frame = CGRect(x: 0, y: 0, width: width, height: height)
     badge.frame = CGRect(x: (width - logo) / 2, y: size.height - logo, width: logo, height: logo)
+    // The empty space beside the badge belongs to the app behind us.
+    onPanelFrame?(panel.convertToScreen(glass.frame), panel.convertToScreen(badge.frame))
     stop.frame = CGRect(x: width - circle - 9 * ui, y: (height - circle) / 2, width: circle, height: circle)
     stop.layer?.cornerRadius = circle / 2
     stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?

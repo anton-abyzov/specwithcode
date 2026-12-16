@@ -1,6 +1,6 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline.",
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "credentialLabels": {
     "confirm": [
       "One‑time code",
@@ -172,7 +172,7 @@
   "helperRequests": [
     {
       "name": "hello",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":1,\"mode\":\"guide\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":2,\"mode\":\"guide\"}",
       "valid": true
     },
     {
@@ -357,7 +357,7 @@
     },
     {
       "name": "hello without mode",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":1}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":2}",
       "valid": false
     },
     {
@@ -464,7 +464,7 @@
   "helperMessages": [
     {
       "name": "hello reply",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":1,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":2,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -596,6 +596,16 @@
       "name": "typed error",
       "line": "{\"id\":5,\"op\":\"act\",\"error\":\"stale_observation\"}",
       "type": "reply"
+    },
+    {
+      "name": "finish button on an active utterance",
+      "line": "{\"event\":\"finishDictation\",\"utterance\":3}",
+      "type": "event"
+    },
+    {
+      "name": "finish without an utterance",
+      "line": "{\"event\":\"finishDictation\",\"utterance\":0}",
+      "type": null
     },
     {
       "name": "partial",
@@ -794,7 +804,7 @@
     },
     {
       "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":1,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":2,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {
@@ -810,6 +820,16 @@
     {
       "name": "ink reply without its time",
       "line": "{\"id\":8,\"op\":\"ink\",\"drawn\":true}",
+      "type": null
+    },
+    {
+      "name": "off-display focus",
+      "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Notes\",\"bundleId\":\"com.apple.Notes\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"focusOnOtherDisplay\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "bad off-display flag",
+      "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Notes\",\"bundleId\":\"com.apple.Notes\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"focusOnOtherDisplay\":1}",
       "type": null
     }
   ],

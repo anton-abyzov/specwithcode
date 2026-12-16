@@ -461,7 +461,9 @@ type Category =
   | "revoke"
   | "uninstall"
   | "reset"
-  | "close account";
+  | "close account"
+  | "close"
+  | "quit";
 
 const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
   ["merge", /\bmerge\b/],
@@ -470,6 +472,8 @@ const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
   ["uninstall", /\buninstall\b/],
   ["reset", /\breset\b/],
   ["close account", /\bclose (?:my |your |the )?account\b/],
+  ["close", /\bclose (?:all\b|(?:the |this )?(?:window|tab|document|app)\b)/],
+  ["quit", /\b(?:quit|log ?out|sign out|shut ?down|restart)\b|^exit$/],
   ["send", /\b(?:send|post|publish|submit|tweet|reply all)\b/],
   [
     "pay",
@@ -512,6 +516,14 @@ const isGeneric = (element: SafetyTarget | null) =>
 
 /** The words on the element, or the task's when the element says nothing specific. */
 function elementCategory(element: SafetyTarget | null, task: string): Category | null {
+  if (
+    element &&
+    (element.role === "AXCloseButton" ||
+      (/^(?:AXMenuItem|AXButton|AXTabButton)$/.test(element.role) &&
+        /^close(?:…|\.\.\.)?$/i.test(nameOf(element))))
+  ) {
+    return "close";
+  }
   return category(nameOf(element)) ?? (isGeneric(element) ? taskCategory(task) : null);
 }
 
@@ -618,6 +630,9 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   const focused = ctx.focused;
   const control: SafetyTarget | null = focused ?? ctx.target;
   const chord = keys.join("+");
+  if (has("cmd") && (has("q") || has("w") || (has("alt") && has("escape")))) {
+    return { reason: "can close a window or quit an app", text: keyText(chord, ctx) };
+  }
   // A key at a time is typing too (C5): a PIN entered digit by digit gets the same pill as typed.
   const credential =
     producesText(keys) || has("return") || has("enter")

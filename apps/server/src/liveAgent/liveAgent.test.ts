@@ -924,7 +924,8 @@ it.effect("prices OpenAI Decisions at its own published price, not the planner's
   const h = harness();
   return Effect.gen(function* () {
     const { json } = yield* h.client;
-    expect(LiveAgentModels.OPENAI_DECISIONS_PRICES).toEqual({ inputPerM: 0.1, outputPerM: 0 });
+    expect(LiveAgentModels.OPENAI_DECISIONS_PRICES).toEqual({ inputPerM: 0.125, outputPerM: 0 });
+    expect(LiveAgentModels.JEV_PRICES).toEqual({ inputPerM: 0.042, outputPerM: 0 });
     yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...READY, decider: "openai-decisions" });
     const status = (yield* json("GET", LIVE_AGENT_ROUTES.status)).body as { reason?: string };
     expect(status.reason).not.toBe("no_decision_price");
@@ -940,6 +941,9 @@ it("reads only the exact OpenAI Decisions answer shape", () => {
     { value: "safe", probability: 0.3 },
   ];
   expect(LiveAgentDecider.decisionsScore(answer(both))).toBe(0.7);
+  expect(
+    LiveAgentDecider.decisionsScore(answer(both.map((item) => ({ ...item, probability: 0 })))),
+  ).toBeNull();
   expect(
     LiveAgentDecider.decisionsScore(answer([...both, { value: "other", probability: 0 }])),
   ).toBeNull();

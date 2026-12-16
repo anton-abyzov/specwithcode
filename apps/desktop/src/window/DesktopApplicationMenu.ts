@@ -278,7 +278,18 @@ export const make = Effect.gen(function* () {
                 // No accelerator: its shortcut is global, from its settings, and a menu chord
                 // would keep the registry from taking it.
                 ...(liveAgent
-                  ? [{ label: LIVE_AGENT_MENU_LABEL, click: () => liveAgent.open() }]
+                  ? [
+                      {
+                        label: LIVE_AGENT_MENU_LABEL,
+                        click: () =>
+                          liveAgent.open(() => {
+                            runMenuEffect(
+                              "open-live-agent-settings",
+                              dispatchMenuAction("open-live-agent-settings"),
+                            );
+                          }),
+                      },
+                    ]
                   : []),
               ]
             : []),

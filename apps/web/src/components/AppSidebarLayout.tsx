@@ -310,6 +310,9 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           void navigate({ to: "/settings" });
         }
       }
+      if (action === "open-live-agent-settings") {
+        void navigate({ to: "/settings/models", hash: "live-agent" });
+      }
       // A setup notice from screen sharing (1519): its section, on this machine's page.
       if (action === "open-screen-share-settings") {
         void navigate({ to: "/settings/machines", hash: "screen-sharing" });

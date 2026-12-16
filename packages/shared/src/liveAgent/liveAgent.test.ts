@@ -93,6 +93,12 @@ describe("command lines", () => {
       ["press Command + Shift + T", "press cmd+shift+t"],
       ["scroll 640 400 0 -360", "scroll 640 400 0 -360"],
       ["open Safari", 'open "Safari"'],
+      ['open "Google Chrome"', 'open "Google Chrome"'],
+      ['open"Safari"', "reject"],
+      ['open "Safari"wait 100', "reject"],
+      ['open Safari type "hi"', "reject"],
+      ["open Safari click 1 2", "reject"],
+      ["open Notes press cmd+n", "reject"],
       ["press #3", "press #3"],
       ["Move the mouse to the Send button", "prose"],
       ["I will now search for flights.", "prose"],
@@ -257,6 +263,8 @@ describe("instant commands", () => {
       ["zoom out", ["press cmd+-"]],
       ["press command shift t", ["press cmd+shift+t"]],
       ["right click", ["click 100 200 right"]],
+      ["right\u00a0 click", ["click 100 200 right"]],
+      ["double\t click", ["double 100 200"]],
       ["type Hello there", ['type "Hello there"']],
       ['type "a   b"', ['type "a   b"']],
       ['type "buy milk, then call Anna"', ['type "buy milk, then call Anna"']],
@@ -372,6 +380,33 @@ describe("safety rules", () => {
         );
       }
     }
+  });
+
+  it("confirms window and app exits without treating every close task as an exit", () => {
+    for (const keys of [
+      ["cmd", "w"],
+      ["cmd", "shift", "w"],
+      ["cmd", "alt", "w"],
+      ["cmd", "q"],
+      ["cmd", "shift", "q"],
+      ["cmd", "alt", "q"],
+      ["cmd", "alt", "escape"],
+    ]) {
+      expect(verdict(press(...keys)), keys.join("+")).toBe("confirm");
+    }
+    const step = { verb: "pressElement", n: 1 } as const;
+    for (const [role, name] of [
+      ["AXCloseButton", ""],
+      ["AXMenuItem", "Close"],
+      ["AXButton", "Quit Notes"],
+      ["AXButton", "Log Out…"],
+      ["AXMenuItem", "Close Tab"],
+    ] as const) {
+      expect(verdict(step, { target: control(role, name) }), name).toBe("confirm");
+    }
+    expect(
+      verdict(step, { task: "close the sidebar", target: control("AXButton", "Hide Sidebar") }),
+    ).toBe("allow");
   });
 
   it("keeps consequential named controls behind a physical confirmation", () => {

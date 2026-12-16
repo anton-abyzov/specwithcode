@@ -514,6 +514,9 @@ struct AgentTests {
     guide.panel = CGRect(x: 50, y: 90, width: 70, height: 60)
     guide.down(CGPoint(x: 55, y: 110), at: 504, primary: true)
     expect(guide.actionTime == nil && guide.hit(through: 504) == nil, "moving the pill is not a lesson click")
+    guide.badge = CGRect(x: 75, y: 50, width: 25, height: 40)
+    expect(guide.insidePanel(CGPoint(x: 85, y: 65)) && !guide.insidePanel(CGPoint(x: 55, y: 65)),
+           "the badge excludes only its own area, not the transparent space beside it")
     guide.down(CGPoint(x: 160, y: 110), at: 505, primary: false)
     expect(guide.actionTime == nil && guide.hit(through: 505) == false, "a context click is not a hit")
     guide.panelIsKey = true
@@ -595,6 +598,15 @@ struct AgentTests {
     machine.finishDictation()
     expect(machine.quiet(at: 5.3) && machine.presses == presses && machine.inputs == inputs,
            "Finish permits a fast final but keeps all observation and approval counters")
+    _ = machine.feed(.panelClick, at: 5.5)
+    _ = machine.feed(.panelDrag(CGPoint(x: 125, y: 100)), at: 5.6)
+    machine.finishDictation()
+    expect(machine.quiet(at: 5.7) && machine.inputs == inputs + 2, "motion inside Finish counts but does not delay a final")
+    _ = machine.feed(.panelClick, at: 5.8)
+    _ = machine.feed(.move(CGPoint(x: 300, y: 300)), at: 5.81)
+    _ = machine.feed(.panelDrag(CGPoint(x: 125, y: 100)), at: 5.82)
+    machine.finishDictation()
+    expect(!machine.quiet(at: 5.9), "returning to Finish cannot forgive motion outside the companion")
     _ = machine.feed(.panelClick, at: 6)
     _ = machine.feed(.key(0), at: 6.01)
     machine.finishDictation()
@@ -2142,7 +2154,7 @@ enum LiveDriver {
     let close = { finish(helper, fixture, [helperLife.local, fixtureLife.local, socket]) }
 
     var t = clock.systemUptime
-    let hello = send(["op": "hello", "version": 1, "mode": "act"])
+    let hello = send(["op": "hello", "version": AgentWire.version, "mode": "act"])
     step("hello", started: t, ["reply": hello ?? NSNull()])
     guard let hello, hello["error"] == nil else {
       fail("hello failed")

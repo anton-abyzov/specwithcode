@@ -254,6 +254,7 @@ describe("LiveAgentSettings", () => {
     setBridge(bridge);
     await render();
     expect(text()).toContain("OpenAI key for checks");
+    expect(button("Start").props.disabled).toBe(true);
     expect(text()).toContain("Add an OpenAI API key for OpenAI Decisions, or pick another check.");
     const adds = hosts((node) => node.type === "button" && node.children.join("") === "Add key");
     // The planner's key is saved; only the check's key is missing.

@@ -137,7 +137,8 @@ it on.
 
 ### Set it up
 
-Open **Settings → Models → Persi Hands** in the Persi app on your Mac. Only
+Choose **File → Persi Hands…** on your Mac. The first time, it takes you to
+**Settings → Models → Persi Hands**. After setup it opens the session. Only
 the app on that Mac can change these settings. A phone, a web page or
 another machine cannot.
 
@@ -265,7 +266,8 @@ No picture, audio or transcript is written to disk or to a log.
 
 ### Confirmations
 
-In Act mode a pill asks before a risky step: sending, deleting, paying,
+In Act mode a pill asks before sending, deleting, paying,
+closing a window or tab, quitting an app,
 signing in, a password or card number, text with more than one line,
 Return or Space on a control that can submit, Delete outside a text field,
 and a click on an unnamed target in mail, messages or payments. Only a click

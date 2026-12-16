@@ -742,6 +742,17 @@ export class LiveAgentLoop {
         this.#voiceActions(this.#voice.onPartial(event.utterance, event.revision, event.text, now));
         this.#scheduleTick();
         return;
+      case "finishDictation": {
+        // A move to Finish changes both the cursor and the helper's input epoch. Never promote
+        // the earlier view, even if the words stay identical. Keep the real takeover counters.
+        const task = this.#task;
+        if (task?.speculative && task.bound?.utterance === event.utterance) {
+          this.#retry = task.bound;
+          this.#invalidate(true);
+          this.#discard(task);
+        }
+        return;
+      }
       case "final":
         this.#finalAudioEnd = event.audioEndMsAgo === undefined ? null : now - event.audioEndMsAgo;
         try {
@@ -1019,7 +1030,7 @@ export class LiveAgentLoop {
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
-      if (this.#mode !== "guide") {
+      if (this.#mode !== "guide" && !first.focusOnOtherDisplay) {
         const named = matchNamedControl(task.text, first.elements);
         // An omitted match may need a visual search. Never infer uniqueness
         // from a partial scan that has already found a named candidate.
@@ -1198,6 +1209,14 @@ export class LiveAgentLoop {
   // ---------------------------------------------------------------------------------------------
   // Instant commands: no model, no network
 
+  async #askForWindow(task: Task, gen: number): Promise<void> {
+    if (this.#dropSpeculative(task)) return;
+    await this.#say("Click the window you want on this display, then ask again.", gen).catch(
+      () => null,
+    );
+    if (!this.#stale(gen)) this.#finish(task, "asked");
+  }
+
   async #instant(task: Task, match: InstantMatch, obs: ObserveFrame, gen: number): Promise<void> {
     this.#clocks(task, "instant");
     const results = match.lines.map((line) => ({
@@ -1209,6 +1228,13 @@ export class LiveAgentLoop {
         () => undefined,
       );
       return this.#finish(task, "refused");
+    }
+    if (
+      obs.focusOnOtherDisplay &&
+      this.#mode !== "guide" &&
+      !results.every((r) => r.kind === "command" && r.command.verb === "open")
+    ) {
+      return this.#askForWindow(task, gen);
     }
     const turn: Turn = { ...this.#newTurn(obs), planned: false };
     for (const line of results) {
@@ -1261,6 +1287,10 @@ export class LiveAgentLoop {
   ): Promise<"next" | "end" | ObserveFrame> {
     const obs = first ?? (await this.#observe(task, gen));
     if (!obs || this.#stale(gen)) return "end";
+    if (obs.focusOnOtherDisplay && this.#mode !== "guide") {
+      await this.#askForWindow(task, gen);
+      return "end";
+    }
     const grant = this.#deps.grants.grant;
     if (!grant) {
       this.#finish(task, "stopped");
