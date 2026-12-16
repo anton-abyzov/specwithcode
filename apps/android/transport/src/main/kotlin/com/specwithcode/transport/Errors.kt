@@ -82,8 +82,8 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
     /** A 2xx answer the app could not read. */
     class InvalidResponse(val detail: String) : TransportException("The computer sent an answer the app could not read.")
 
-    /** Persi Connect could not hand out access to the machine. */
-    class Connect(val error: ConnectError) : TransportException(error.message ?: "Persi Connect failed.", error)
+    /** Persi could not hand out access to the machine. */
+    class Connect(val error: ConnectError) : TransportException(error.message ?: "Persi failed.", error)
 
     /**
      * The machine's Team rules refuse this phone or route. Nothing was revoked, so the
@@ -154,9 +154,9 @@ sealed class ConnectError(message: String) : Exception(message) {
 
     class Relay(val status: Int, val code: String?, val reason: String?) : ConnectError(relayMessage(code, reason))
 
-    class Unreachable(val detail: String) : ConnectError("Persi Connect could not be reached. Check your connection.")
+    class Unreachable(val detail: String) : ConnectError("Persi could not be reached. Check your connection.")
 
-    class InvalidResponse(val detail: String) : ConnectError("Persi Connect sent an answer the app could not read.")
+    class InvalidResponse(val detail: String) : ConnectError("Persi sent an answer the app could not read.")
 
     /** Retrying without the person doing something will not help. */
     val isPermanent: Boolean
@@ -196,11 +196,11 @@ sealed class ConnectError(message: String) : Exception(message) {
             code == "environment_connect_not_authorized" && reason == "environment_link_not_found" ->
                 "This computer is no longer linked to your account."
             code == "environment_connect_not_authorized" ->
-                "This computer is not ready for Persi Connect yet. Update Persi on it and try again."
+                "This computer is not ready for Persi yet. Update Persi on it and try again."
             code == "environment_endpoint_unavailable" || code == "environment_endpoint_timed_out" -> "The computer is offline."
             code == "auth_invalid" && reason == RelayClient.DEVICE_REMOVED -> DEVICE_REMOVED_MESSAGE
             code == "auth_invalid" -> "Your sign-in expired. Sign in again."
-            else -> "Persi Connect is not available right now."
+            else -> "Persi is not available right now."
         }
     }
 }

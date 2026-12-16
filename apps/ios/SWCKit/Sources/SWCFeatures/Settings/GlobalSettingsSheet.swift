@@ -184,7 +184,7 @@ private struct GlobalSettingsRoot: View {
     guard model.connect != nil else {
       return "Your phone talks straight to the machines you pair. They pass your messages to the AI tools you set up on them."
     }
-    return "Persi Connect signs you in and finds your Macs. Your threads travel over an encrypted connection to your Mac, which passes your messages to the AI tools you set up on it."
+    return "Persi signs you in and finds your Macs. Your threads travel over an encrypted connection to your Mac, which passes your messages to the AI tools you set up on it."
   }
 
   private static var thisPhone: String {

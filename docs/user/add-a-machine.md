@@ -5,12 +5,12 @@ second Mac, a Linux box or a VPS.
 
 To only open a machine from your other devices (the desktop app, a browser or
 your phone), you do not need this page or Tailscale. For a phone, see
-[Phone app](./install.md#phone-app): sign in to Persi Connect on the
+[Phone app](./install.md#phone-app): sign in to Persi on the
 computer, get the app, and sign in on the phone with the same account. Turn on
-[Persi Connect](./remote-access.md#specwithcode-connect) on that machine
+[Persi](./remote-access.md#specwithcode-connect) on that machine
 instead.
 
-Persi Connect is enough for a main machine to start work on another one.
+Persi is enough for a main machine to start work on another one.
 Tailscale is optional: the main machine reaches the worker over Connect
 first, and a private Tailscale name, when both machines have it, stays as a
 direct fallback. Either way it does not matter which network
@@ -30,17 +30,16 @@ If you only want to use a machine by hand, the app connection is enough.
 If the machine already shows as connected under **Settings → Machines**, choose
 **Add <machine>** on its card, then **Allow** under **Limits**. There is nothing to copy
 or paste. Your main machine gets a key to that machine for a year, which can
-manage its access, updates and skills. It needs the desktop app, Persi
-Connect linked on that machine and a connection with full access to it;
+manage its access, updates and skills. It needs the desktop app, Persi linked on that machine and a connection with full access to it;
 otherwise use the steps below.
 
-Two machines signed in to the same Persi Connect account need none of
+Two machines signed in to the same Persi account need none of
 this: on the machine that should take work, choose the other one under **Let
 another of your machines run work here** and press **Allow**. Nothing has to
 be accepted on the other machine: it shows a notice that the machine joined,
 and you can change or remove it there in **Settings → Machines**. The join line
 steps below are for a machine on another account, or one that cannot reach
-Persi Connect. In **Settings → Machines** they sit under **Another
+Persi. In **Settings → Machines** they sit under **Another
 account, or no Connect**: choose **Show** to open **Add a machine** and **Join one
 of your machines**.
 
@@ -58,15 +57,14 @@ main machine, **Join one of your machines** lists it by name instead.
 | The main machine using it at all               | **Remove machine** on its card, or `specwithcode fleet remove`                      |
 | A main machine's work, from the worker's side  | **Revoke** under **Settings → Machines → Who can run work here**                    |
 | This app or phone seeing it                    | **Remove** under **Settings → Machines → Environments**; long-press it on the phone |
-| The machine's public Connect address           | Turn off **Enable Persi Connect** on that machine                                   |
+| The machine's public Connect address           | Turn off **Persi remote access** on that machine                                    |
 
 ## Adding a machine by hand
 
 Joining by hand takes the same four steps:
 
 1. On the machine you are adding (the **worker**), open **Settings → Machines**,
-   choose **Sign in to Persi Connect** and turn on **Enable Persi
-   Connect**. On a server without the desktop app, run `specwithcode connect`.
+   choose **Sign in to Persi** and turn on **Persi remote access**. On a server without the desktop app, run `specwithcode connect`.
    Only the worker needs Connect: the main machine does not have to be signed
    in to Connect or to the same account. The worker accepts the line only from
    the main machine whose environment ID you enter when you make it.
@@ -100,7 +98,7 @@ first place is covered in [Install Persi](./install.md).
 
 ## Before you start: Connect or Tailscale
 
-Link [Persi Connect](./remote-access.md#specwithcode-connect) on the
+Link [Persi](./remote-access.md#specwithcode-connect) on the
 worker, or set up Tailscale on both machines, or both. With Connect alone the
 line carries the worker's Connect address and a one-time code the main machine
 redeems within an hour. A main machine on an older Persi cannot read
@@ -143,7 +141,7 @@ or a shared document.
 ### In the app (1.0.44 and later)
 
 **On a new install**, setup asks no question about what the machine is for.
-With the same Persi Connect account on both machines no line is needed:
+With the same Persi account on both machines no line is needed:
 sign in on the first screen and choose the main machine there. For a line,
 close setup first, then follow the next step.
 
@@ -152,15 +150,15 @@ this machine**.
 
 Then:
 
-1. The app checks that Persi Connect is linked on this machine. If it is
-   not, it shows **Link Persi Connect first**:
-   - Not signed in: choose **Sign in to Persi Connect**.
+1. The app checks that Persi is linked on this machine. If it is
+   not, it shows **Link Persi first**:
+   - Not signed in: choose **Sign in to Persi**.
    - Signed in: turn on Connect for this machine under **Settings →
-     Machines → Persi Connect**.
+     Machines → Persi remote access**.
 
    It looks again every few seconds, so the message clears on its own once
    Connect is linked. A machine where Tailscale is already set up can make the
-   line without Connect. A build without Persi Connect shows the
+   line without Connect. A build without Persi shows the
    Tailscale steps instead (see [Optional: Tailscale on both
    machines](#optional-tailscale-on-both-machines)).
 
@@ -169,8 +167,7 @@ Then:
    → Machines** there. Then, optionally, type a name under **Name on the
    main machine (optional)**. Left
    empty, the machine's own name is used.
-3. Choose **Make the line**. The line carries this machine's Persi
-   Connect address (and its Tailscale name, where Tailscale is set up). A line
+3. Choose **Make the line**. The line carries this machine's Persi address (and its Tailscale name, where Tailscale is set up). A line
    with a Connect address works once, within an hour.
 4. Choose **Copy**, and paste it on your main machine
    ([below](#add-it-on-the-main-machine)).
@@ -197,8 +194,7 @@ ELECTRON_RUN_AS_NODE=1 STUDIO_CLI_NAME=specwithcode /Applications/SpecWithCode.a
 If you installed the app in your own `Applications` folder, put `~` in front of
 both `/Applications` paths.
 
-It publishes the app on the Mac's Tailscale name (and names its Persi
-Connect address when Connect is linked) and prints a few lines: the
+It publishes the app on the Mac's Tailscale name (and names its Persi address when Connect is linked) and prints a few lines: the
 address, a `fleet add` command, and the invitation line on its own (starting
 with `swc-machine-`), followed by the date it stops working and a command to
 revoke it. Copy the `swc-machine-…` line and paste it on your main machine
@@ -257,7 +253,7 @@ app's [built-in command](#desktop-app-1043) instead.
 ### With the one-line installer
 
 The installer sets up Tailscale, installs Persi and prints the line, in
-one go. It always uses Tailscale; to join over Persi Connect alone, use
+one go. It always uses Tailscale; to join over Persi alone, use
 the app or [npm](#with-npm) instead:
 
 ```bash
@@ -302,7 +298,7 @@ at pinned versions, use [Provision a machine](./provision-a-machine.md) next:
 
 ## With Connect only
 
-Everything coordinators need works over Persi Connect alone. Two
+Everything coordinators need works over Persi alone. Two
 conveniences still need the optional Tailscale route, and each has a Connect
 alternative:
 
@@ -364,7 +360,7 @@ already has a login keeps it. See [GitHub](./source-control.md#github).
 
 **Keep Persi running on the worker.** Coordinators can only start work
 there while its app or server is running and the main machine reaches it over
-Tailscale or Persi Connect. With the
+Tailscale or Persi. With the
 desktop app, leave the app open. A [background
 service](./background-service.md) keeps it running across restarts.
 
@@ -376,7 +372,7 @@ To turn one off:
 - Right after making it in the app, choose **Revoke this line**.
 - Later, on the worker, open **Settings → Machines → Authorized clients** and
   revoke **Fleet management (fleet invite)**.
-- A line with a Persi Connect address that has not been used yet: run
+- A line with a Persi address that has not been used yet: run
   the `auth pairing revoke …` command `fleet invite` printed.
 - From a terminal on the worker, run the `auth session revoke …` command
   `fleet invite --coordinator '<main-machine-environment-id>'` printed, or find the session with

@@ -33,10 +33,10 @@ export const machineLabelsRu: PhraseCatalog = {
     "Не удалось подключиться к {machine}. Выберите «Подключить…», чтобы попробовать снова.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "Ждёт одобрения: введите {code} на {machine} или на устройстве, которому {machine} доверяет",
-  "{machine} is offline on Persi Connect": "{machine} не в сети в Persi Connect",
+  "{machine} is offline on Persi": "{machine} не в сети в Persi",
   "Choose Connect… to open {machine}": "Выберите «Подключить…», чтобы открыть {machine}",
-  "Sign in to Persi Connect on this device to open {machine}":
-    "Войдите в Persi Connect на этом устройстве, чтобы открыть {machine}",
+  "Sign in to Persi on this device to open {machine}":
+    "Войдите в Persi на этом устройстве, чтобы открыть {machine}",
   "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
     "Вы не у {machine}? Введите код в Persi на телефоне или компьютере, которому {machine} уже доверяет.",
   "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":

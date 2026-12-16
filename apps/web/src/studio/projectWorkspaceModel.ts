@@ -211,7 +211,7 @@ type HostPhase = EnvironmentConnectionPresentation["phase"] | undefined;
 type HostConnection = {
   readonly phase: string;
   readonly blockedReason?: string;
-  /** Refused because this window has no Persi Connect sign-in (1417). */
+  /** Refused because this window has no Persi sign-in (1417). */
   readonly connectSignInRequired?: boolean;
 };
 
@@ -370,7 +370,7 @@ export function composerHostStatus(
       ...base,
       tone: "signed-out",
       headline: named ? "Sign in to reach {machine}" : "Sign in to reach this machine",
-      action: "Sign in to Persi Connect to reach it from this window.",
+      action: "Sign in to Persi to reach it from this window.",
     };
   if (connection?.blockedReason === "authentication")
     return {
@@ -535,7 +535,7 @@ export function projectAdmissionReason(
       return context.graceElapsed ? THIS_DEVICE_BUSY_ADMISSION : "Catching up…";
     }
     if (needsConnectSignIn(connection, context)) {
-      return "This window is signed out of Persi Connect. Sign in to reach this machine.";
+      return "This window is signed out of Persi. Sign in to reach this machine.";
     }
     if (connection?.blockedReason === "authentication") {
       return "This browser is signed out of this host. Reload the page to sign in again.";

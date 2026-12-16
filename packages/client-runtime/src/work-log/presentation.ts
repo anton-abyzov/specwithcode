@@ -573,7 +573,7 @@ function computeWorkEntryFailureKind(entry: WorkLogPresentationEntry): WorkEntry
   return detail.length > 0 && toolOutputIndicatesFailure(detail) ? "possible" : null;
 }
 
-/** Claude in Chrome's message, and the Persi Browser extension's (`noProfileHint`). */
+/** Claude in Chrome's message, and the Persi browser extension's (`noProfileHint`). */
 const CHROME_DISCONNECTED = /browser extension is not connected|no chrome profile is connected/i;
 
 /** True when a browser tool failed because Chrome's extension is unreachable on the run's machine. */

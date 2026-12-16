@@ -175,7 +175,7 @@ export function teamRulesRows(summary: TeamRulesSummary): ReadonlyArray<TeamRule
       : []),
     ...off("Telemetry export", summary.telemetryExport === false),
     ...off("Phones", teamRulesReachOff(state, "phones")),
-    ...off("Persi Connect", teamRulesReachOff(state, "connect")),
+    ...off("Persi", teamRulesReachOff(state, "connect")),
     ...(machines === "any"
       ? []
       : [{ title: "Other machines", value: MACHINE_RULE_LABELS[machines] }]),

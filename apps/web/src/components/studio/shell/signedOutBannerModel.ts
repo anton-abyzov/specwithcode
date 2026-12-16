@@ -77,7 +77,7 @@ export function signedOutBanner(
     working.length > 0 ? tx("Still connected: {machines}.", { machines: join(working) }) : null,
   ];
   return {
-    title: tx("Signed out of Persi Connect"),
+    title: tx("Signed out of Persi"),
     body: lines.filter((line) => line !== null).join(" "),
     cutOff: cut.map(({ name }) => name),
   };
@@ -114,7 +114,7 @@ export function sessionRejectedBanner(
   tx: TranslatePhrase = englishPhrase,
 ): Omit<SignedOutBannerContent, "cutOff"> {
   return {
-    title: tx("Persi Connect did not accept this sign-in"),
-    body: tx("Sign in again to reach your machines through Persi Connect."),
+    title: tx("Persi did not accept this sign-in"),
+    body: tx("Sign in again to reach your machines through Persi."),
   };
 }

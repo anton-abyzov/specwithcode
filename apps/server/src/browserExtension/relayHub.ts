@@ -1,6 +1,6 @@
 // @effect-diagnostics globalDate:off globalTimers:off -- plain TypeScript with no Effect services; see the header.
 /**
- * The Persi side of the Persi Browser extension: every paired
+ * The Persi side of the Persi browser extension: every paired
  * Chrome profile keeps one WebSocket open to this hub, proves itself with the
  * machine's pairing token, and then answers allow-listed chrome.* calls (see
  * apps/chrome-extension/src/relayConnection.js). Threads share a profile:
@@ -1002,7 +1002,7 @@ export class BrowserRelayHub {
     if (profiles.length === 0)
       throw new BrowserRelayError(
         "not_connected",
-        `The Persi Browser extension is not connected on this machine. Ask the user to open Chrome, then pair the extension in Settings › Machines › Chrome (it shows a Connect Chrome card in this thread). ${OTHER_BROWSERS_LAST}`,
+        `The Persi browser extension is not connected on this machine. Ask the user to open Chrome, then pair the extension in Settings › Machines › Chrome (it shows a Connect Chrome card in this thread). ${OTHER_BROWSERS_LAST}`,
       );
     const wanted = name?.trim().toLowerCase();
     if (wanted) {

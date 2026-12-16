@@ -110,6 +110,13 @@ import {
   withMessageSenderNote,
 } from "./messageSenderNote.ts";
 import { withSpokenTurnNote } from "./spokenTurnNote.ts";
+import { parseRoutedMessage } from "@specweave-studio/shared/routedMessage";
+import {
+  coordinatorTurnNote,
+  matchingDelegation,
+  verifiedTopicHint,
+} from "../project/coordinatorRouting.ts";
+import { ownerCheckWords, workerFollowUpText } from "../project/workerFollowUp.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1524,15 +1531,47 @@ export const layer: Layer.Layer<
       const routableSubagents = projection.subagents.filter((subagent) =>
         RunExecutionService.canRouteRelatedSubagent(subagent.status),
       );
-      // A decision the thread still shows the person outlives this turn unless
-      // its report says otherwise, so the agent is told what is open. An
-      // unreadable shell costs only the note.
+      // Only inspect the current stored request, before handoffs, memory or
+      // forwarded results are composed. A suggestion never authorizes a send.
+      const words =
+        resolvedRuntimePolicy.isCoordinator && questionAnswerRequestId(message.id) === null
+          ? (ownerCheckWords({ ...message, messageId: message.id }) ??
+            (message.senderThreadId && message.createdBy === "user"
+              ? (parseRoutedMessage(message.text)?.words ?? null)
+              : null))
+          : null;
+      const routingNote = coordinatorTurnNote({
+        coordinator: resolvedRuntimePolicy.isCoordinator,
+        completion:
+          message.delegatedCompletion !== undefined ||
+          message.notification?.source.kind === "delegated_task" ||
+          message.notification?.source.kind === "subagent" ||
+          (message.notification?.source.kind === "background_task" &&
+            message.peerMessage === undefined &&
+            message.notification.outcome !== "updated" &&
+            message.notification.replySources?.some((source) => source.kind === "thread") === true),
+        words,
+        followUp: words !== null && workerFollowUpText(message) !== null,
+      });
+      const candidate =
+        routingNote && words && !message.senderThreadId
+          ? matchingDelegation(words, projection.subagents)
+          : null;
+      const hint = candidate
+        ? verifiedTopicHint(
+            projection.thread,
+            words!,
+            yield* projectionStore.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null)),
+          )
+        : "";
       const providerText = projectComposerContextForProvider({
         // Words said aloud carry one short instruction for the reply (1886).
-        text: withSpokenTurnNote(message, message.text),
+        text: [routingNote, hint, withSpokenTurnNote(message, message.text)]
+          .filter(Boolean)
+          .join("\n\n"),
         records: message.context?.records ?? [],
       });
-      // The shell is read only when a note could be added: not for a thread
+      // The decision shell is read only when a note could be added: not for a thread
       // whose report an agent reads, and not in front of a command.
       const openDecision = canCarryOpenDecisionNote(projection.thread, providerText)
         ? openDecisionOf(

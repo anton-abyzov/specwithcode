@@ -1146,7 +1146,7 @@ export const make = Effect.gen(function* () {
       if (byAgent && network !== "online") {
         return yield* failed(
           "busy",
-          `This machine cannot show that its network works (no Persi Connect link), so ${replica.sourceLabel}'s silence proves nothing; ask the user whether to continue it here (Continue here in the app).`,
+          `This machine cannot show that its network works (no Persi link), so ${replica.sourceLabel}'s silence proves nothing; ask the user whether to continue it here (Continue here in the app).`,
         );
       }
       const source = yield* probeSource(replica, input.sourceThreadId, detail);
@@ -1230,7 +1230,7 @@ export const make = Effect.gen(function* () {
    * Every lease tick: heartbeat the machines holding replicas (they answer
    * which threads they continued, which fences the copy here). A running copy
    * whose replica machines all went silent past a stale lease fences itself
-   * only when this machine also cannot reach Persi Connect: silence
+   * only when this machine also cannot reach Persi: silence
    * alone may be a sleeping laptop, and that must never stop the work here.
    * It never ships a checkpoint, so a slow replication cannot delay it.
    */
@@ -1338,7 +1338,7 @@ export const make = Effect.gen(function* () {
     if (network === "offline") {
       for (const shell of silentRunning) {
         yield* Effect.logWarning(
-          "Handoff mode fenced a thread: its replicas and Persi Connect stopped answering",
+          "Handoff mode fenced a thread: its replicas and Persi stopped answering",
           { threadId: shell.id },
         );
         yield* updateRecord(shell.id, (current) => ({ ...current, fencedBy: "sleep" })).pipe(

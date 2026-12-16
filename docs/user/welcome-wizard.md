@@ -5,12 +5,12 @@ hosted app for the first time. Existing workspaces skip this flow.
 
 Setup has at most four stages, in this order:
 
-| Stage                          | Required?                                                                                | What it settles                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| **Sign in** (or **Computers**) | Optional, recommended                                                                    | Your Persi Connect account, this machine's link and your other machines |
-| **Agents**                     | The one stage that asks for something: one agent ready, or **Continue without an agent** | Installing and signing in to an agent                                   |
-| **Access**                     | Optional                                                                                 | What agents can use: files and commands, your browser, the Mac's apps   |
-| **Projects**                   | Optional                                                                                 | Importing projects and their conversations                              |
+| Stage                          | Required?                                                                                | What it settles                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Sign in** (or **Computers**) | Optional, recommended                                                                    | Your Persi account, this machine's link and your other machines       |
+| **Agents**                     | The one stage that asks for something: one agent ready, or **Continue without an agent** | Installing and signing in to an agent                                 |
+| **Access**                     | Optional                                                                                 | What agents can use: files and commands, your browser, the Mac's apps |
+| **Projects**                   | Optional                                                                                 | Importing projects and their conversations                            |
 
 Every other stage is passed with one press that changes nothing: **Use without
 an account**, **Continue**, or **Do not import projects**. Nothing is granted,
@@ -19,7 +19,7 @@ an earlier stage from the progress bar or with **Back**.
 
 ## Sign in
 
-In the desktop app, setup starts with **Sign in to Persi Connect**. One
+In the desktop app, setup starts with **Sign in to Persi**. One
 account links all your machines and your phone. Once you are signed in, this
 machine links by itself, and **Choose your main machine** lists your other
 machines: pick the one that should start work here and press **Allow**. If this
@@ -39,7 +39,7 @@ browser.
 
 You can add more computers before continuing:
 
-- **Persi Connect** connects computers that are signed in to your account.
+- **Persi** connects computers that are signed in to your account.
   [Install the CLI](./install.md#command-line) and run `specwithcode connect` on each
   computer you want to add, then start Persi or run `specwithcode serve` so the
   computer stays available.
@@ -52,7 +52,7 @@ This connects computers so you can open and set them up from here. To let a
 coordinator on your main machine start work on another computer, also add it
 as a worker: see [Add a machine](./add-a-machine.md).
 
-Saved computers and computers discovered through Persi Connect are selected by
+Saved computers and computers discovered through Persi are selected by
 default. Uncheck any you do not want to set up; this does not disconnect them.
 Continue when your selected computers are connected. Setup checks
 agents across the selected computers, then offers project import grouped by computer.

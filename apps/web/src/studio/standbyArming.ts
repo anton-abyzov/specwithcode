@@ -119,7 +119,7 @@ export interface StandbyArmingCommands {
     input: { readonly coordinatorEnvironmentId: EnvironmentId },
   ) => Promise<{ readonly code: string; readonly sessionId?: string | undefined }>;
   /**
-   * `sessionId`: the management session a line over Persi Connect was
+   * `sessionId`: the management session a line over Persi was
    * redeemed for, which its invitation cannot name before it is spent.
    */
   readonly add: (
@@ -138,7 +138,7 @@ export interface StandbyArmingCommands {
   /**
    * Management sessions invitations on `environmentId` were redeemed for by
    * `coordinatorEnvironmentId`, issued at or after `sinceMs`. A line over
-   * Persi Connect names its session only in the answer to add, so a
+   * Persi names its session only in the answer to add, so a
    * failed or lost answer leaves this the only way to find it.
    */
   readonly redeemedSessions: (

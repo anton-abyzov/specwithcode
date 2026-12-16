@@ -148,8 +148,7 @@ export function checkPreview(
 }
 
 async function hash(text: string) {
-  if (!globalThis.crypto?.subtle)
-    throw new Error("Open Persi Connect in a secure window and try again.");
+  if (!globalThis.crypto?.subtle) throw new Error("Open Persi in a secure window and try again.");
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

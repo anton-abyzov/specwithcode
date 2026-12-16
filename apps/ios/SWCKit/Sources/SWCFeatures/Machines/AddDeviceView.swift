@@ -6,7 +6,7 @@ import Weave
 /// one choice, a phone or a computer, and for each the link that gets the
 /// app and the account to sign in with. Nothing to do on this phone; the new
 /// device shows up by itself. Pairing with a link or QR code stays as the
-/// way in without Persi Connect.
+/// way in without Persi.
 struct AddDeviceView: View {
   enum Kind: Hashable { case phone, computer }
 
@@ -48,7 +48,7 @@ struct AddDeviceView: View {
     }
   }
 
-  /// The Persi Connect account this phone is signed in to, if any.
+  /// The Persi account this phone is signed in to, if any.
   static func account(_ connect: ConnectState?) -> String? {
     guard let connect, connect.isSignedIn, let user = connect.user else { return nil }
     return user.email ?? user.displayName
@@ -86,6 +86,6 @@ struct AddDeviceView: View {
   static func fallbackFooter(signedIn: Bool) -> String {
     signedIn
       ? "Cannot use Connect? Pair over your own network with the code from Settings > Machines on the computer."
-      : "Sign in to Persi Connect in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
+      : "Sign in to Persi in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
   }
 }

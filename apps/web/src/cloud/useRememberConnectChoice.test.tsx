@@ -67,7 +67,7 @@ const nextSignIn = (account: string) =>
     phoneCardPending: false,
   });
 
-describe("the Settings switch for Persi Connect", () => {
+describe("the Settings switch for Persi", () => {
   beforeEach(() => {
     runtime.storage = {};
     runtime.authOptions = [];

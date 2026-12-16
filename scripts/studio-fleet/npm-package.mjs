@@ -117,7 +117,13 @@ SpecWithCode is open source under the MIT License. Third-party code keeps its ow
 `;
 }
 
-export function build({ archive, sha256, outputDir }) {
+/** owner/name, as GITHUB_REPOSITORY gives it. npm refuses a trusted publish whose package.json
+ * names another repository than the one the run is in, so the workflow passes its own. */
+const DEFAULT_REPOSITORY = "anton-abyzov/specwithcode";
+
+export function build({ archive, sha256, outputDir, repository = DEFAULT_REPOSITORY }) {
+  if (!/^[\w.-]+\/[\w.-]+$/u.test(repository))
+    throw new Error(`--repository must be owner/name, not ${JSON.stringify(repository)}`);
   const digest = createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
   if (digest !== sha256.toLowerCase())
     throw new Error(`${archive} does not match the given SHA-256`);
@@ -155,8 +161,8 @@ export function build({ archive, sha256, outputDir }) {
     description: "SpecWithCode server and CLI: spec-driven coding agents across your machines.",
     license: "MIT",
     type: "module",
-    homepage: "https://github.com/anton-abyzov/specwithcode",
-    repository: { type: "git", url: "git+https://github.com/anton-abyzov/specwithcode.git" },
+    homepage: `https://github.com/${repository}`,
+    repository: { type: "git", url: `git+https://github.com/${repository}.git` },
     bin: Object.fromEntries(NPM_BINS.map((bin) => [bin, "bin.mjs"])),
     engines: { node: NPM_NODE_ENGINES },
     os: ["darwin", "linux"],
@@ -186,11 +192,12 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
       archive: { type: "string" },
       sha256: { type: "string" },
       "output-dir": { type: "string" },
+      repository: { type: "string" },
     },
   });
   if (!values.archive || !values.sha256 || !values["output-dir"]) {
     console.error(
-      "usage: npm-package.mjs --archive <runtime.tar.gz> --sha256 <hex> --output-dir <new dir>",
+      "usage: npm-package.mjs --archive <runtime.tar.gz> --sha256 <hex> --output-dir <new dir> [--repository <owner/name>]",
     );
     process.exit(2);
   }
@@ -198,6 +205,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     archive: values.archive,
     sha256: values.sha256,
     outputDir: path.resolve(values["output-dir"]),
+    ...(values.repository ? { repository: values.repository } : {}),
   });
   console.log(JSON.stringify(result, null, 2));
 }

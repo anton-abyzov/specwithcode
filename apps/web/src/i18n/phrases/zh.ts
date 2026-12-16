@@ -80,8 +80,8 @@ export const zh: PhraseCatalog = {
     "{joining} 已加入项目；请重试以完成在 {kept} 上的登记。",
   "Runs its own coordinator for this project.": "为此项目运行自己的协调器。",
   "Update Persi on {machine} to link projects.": "请更新 {machine} 上的 Persi 以关联项目。",
-  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
-    "可从手机或另一台电脑的浏览器使用这台电脑，Persi Connect 已关闭或无法连接时也可以。用同一 Connect 账户登录的 Persi 应用无需代码。",
+  "Use this machine from a browser on a phone or another computer, also when Persi remote access is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "可从手机或另一台电脑的浏览器使用这台电脑，Persi 远程访问 已关闭或无法连接时也可以。用同一 Connect 账户登录的 Persi 应用无需代码。",
   "Add a device": "添加设备",
   "Add a machine": "添加电脑",
   "Add project starts in": "添加项目的起始文件夹",
@@ -153,7 +153,7 @@ export const zh: PhraseCatalog = {
   "Context window indicator": "上下文窗口指示器",
   "Continue threads after restarts": "重启后继续会话",
   Contrast: "对比度",
-  "Could not check Persi Connect": "无法检查 Persi Connect",
+  "Could not check Persi": "无法检查 Persi",
   "Could not load your phones": "无法加载你的手机",
   "Cursor account": "Cursor 账户",
   "Cursor account usage": "Cursor 账户用量",
@@ -331,9 +331,9 @@ export const zh: PhraseCatalog = {
   "Source control writer model": "源代码管理写作模型",
   "Source control writing style": "源代码管理写作风格",
   "Span Logs": "Span 日志",
-  "Persi Browser extension": "Persi 浏览器扩展",
-  "Persi Connect": "Persi Connect",
-  "Persi Connect account": "Persi Connect 账户",
+  "Persi browser extension": "Persi 浏览器扩展",
+  "Persi remote access": "Persi 远程访问",
+  "Persi account": "Persi 账户",
   "Persi service": "Persi 服务",
   "Start from origin": "从 origin 开始",
   Storage: "存储",
@@ -489,7 +489,7 @@ export const zh: PhraseCatalog = {
     "会话开始后，仍在输入框下方保留分支和工作树控件。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "每个聊天的原始事件日志（回放细节）保留这么多天。更早的活动会并入聊天本身：消息、步骤、标题和拉取请求链接仍可阅读。关联到其他电脑或仍在运行的聊天不会被并入。默认 7 天。",
-  "Link Persi Connect on the other machine": "在另一台电脑上关联 Persi Connect",
+  "Link Persi on the other machine": "在另一台电脑上关联 Persi",
   "Make a join line there": "在那里生成加入代码",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "当应用文件夹超过此大小，或其中某部分在两次检查之间增长 10 GB 以上时，在这里标记。每六小时检查一次大小。只有磁盘本身空间不足时才会显示通知。",
@@ -1127,7 +1127,7 @@ export const zh: PhraseCatalog = {
   "Checked {value}": "检查于 {value}",
   Answered: "已回应",
   "No answer": "无回应",
-  "Use Persi Browser in Claude threads": "在 Claude 会话中使用 Persi Browser",
+  "Use the Persi extension in Claude threads": "在 Claude 会话中使用 Persi",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "当 Chrome 配置文件与 {machine} 配对时，那里的 Claude 会话启动时不带 Claude in Chrome，因此智能体会使用上面指定的配置文件，而不会让你选择浏览器。关闭则保留 Claude in Chrome。从会话的下一条消息开始生效。",
   "A thread no longer listed": "已不在列表中的会话",
@@ -1271,8 +1271,8 @@ export const zh: PhraseCatalog = {
   "Codex home path": "Codex 主目录路径",
   "Codex shadow home path": "Codex 影子主目录路径",
   "Not used": "未使用",
-  "Sign in to Persi Connect": "登录 Persi Connect",
-  "Use Persi Connect": "使用 Persi Connect",
+  "Sign in to Persi": "登录 Persi",
+  "Use Persi": "使用 Persi",
   "Retrying…": "正在重试…",
   "Retry now": "立即重试",
   "Show less": "收起",
@@ -1280,8 +1280,8 @@ export const zh: PhraseCatalog = {
   "Granted scopes": "已授予的权限",
   "Pairing link scopes": "配对链接权限",
   "Create a new link to share from this client.": "创建一个新链接以从此客户端分享。",
-  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "还没有其他电脑可以打开的地址。请在上方开启 Persi Connect、Tailscale HTTPS 或网络访问以获得可分享的链接，或复制代码并与此电脑的地址一起输入。",
+  "No address another machine can open yet. Turn on Persi remote access, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "还没有其他电脑可以打开的地址。请在上方开启 Persi 远程访问、Tailscale HTTPS 或网络访问以获得可分享的链接，或复制代码并与此电脑的地址一起输入。",
   Share: "分享",
   "Copy code": "复制代码",
   "Show link": "显示链接",
@@ -1346,9 +1346,9 @@ export const zh: PhraseCatalog = {
   Host: "主机",
   "Paste a full pairing URL here to fill both fields automatically.":
     "在此粘贴完整的配对 URL，即可自动填写两个字段。",
-  "This machine is on your Persi Connect account. This app can open it through Connect too.":
-    "这台电脑在你的 Persi Connect 账户中。此应用也可以通过 Connect 打开它。",
-  "Add Persi Connect": "添加 Persi Connect",
+  "This machine is on your Persi account. This app can open it through Connect too.":
+    "这台电脑在你的 Persi 账户中。此应用也可以通过 Connect 打开它。",
+  "Add Persi": "添加 Persi",
   "Add route": "添加路由",
   "SSH host or alias": "SSH 主机或别名",
   "Search hosts or type devbox": "搜索主机或输入 devbox",
@@ -1370,10 +1370,10 @@ export const zh: PhraseCatalog = {
     "此连接可以创建访问链接，但无法查看已授权的客户端。",
   "Enable network access?": "启用网络访问？",
   "Disable network access?": "停用网络访问？",
-  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "让你的其他设备通过本地网络连接 Persi。此模式使用普通 HTTP，流量不加密：同一网络中的任何人都能截获登录信息并用它控制应用。请只在你信任的网络中开启，远程访问请使用 Persi Connect 或 Tailscale HTTPS。配对设备即可授予访问权限。应用将重启。",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
-    "通过本地网络连接的设备将断开。现有隧道（如 Persi Connect 或 Tailscale HTTPS）会继续工作。Persi 将重启。",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "让你的其他设备通过本地网络连接 Persi。此模式使用普通 HTTP，流量不加密：同一网络中的任何人都能截获登录信息并用它控制应用。请只在你信任的网络中开启，远程访问请使用 Persi 或 Tailscale HTTPS。配对设备即可授予访问权限。应用将重启。",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi or Tailscale HTTPS, keep working. Persi will restart.":
+    "通过本地网络连接的设备将断开。现有隧道（如 Persi 或 Tailscale HTTPS）会继续工作。Persi 将重启。",
   "Restarting…": "正在重启…",
   "Restart and enable": "重启并启用",
   "Restart and disable": "重启并停用",
@@ -1566,22 +1566,22 @@ export const zh: PhraseCatalog = {
   "Revoked. That line no longer works anywhere.": "已撤销。该邀请码在任何地方都已失效。",
   "Making the line…": "正在生成邀请码…",
   "Manage access required": "需要“管理访问”权限",
-  "Tailscale is off here, so the line uses Persi Connect.":
-    "这里的 Tailscale 已关闭，因此邀请码使用 Persi Connect。",
+  "Tailscale is off here, so the line uses Persi.":
+    "这里的 Tailscale 已关闭，因此邀请码使用 Persi。",
   "Install Tailscale": "安装 Tailscale",
   "Or in Terminal:": "或在终端中：",
   "Command that installs Tailscale with Homebrew": "使用 Homebrew 安装 Tailscale 的命令",
   "Opening Tailscale…": "正在打开 Tailscale…",
   "Sign in to Tailscale": "登录 Tailscale",
   "Open the sign-in page again": "重新打开登录页面",
-  "Checking Persi Connect…": "正在检查 Persi Connect…",
-  "Link Persi Connect first": "请先关联 Persi Connect",
-  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "邀请码包含这台电脑的 Persi Connect 地址，因此你的主电脑可以从任何地方访问它。在这里关联 Connect 后会自动更新。你的主电脑无需登录。",
-  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "Persi Connect 已在这台电脑上关联，现在就可以生成邀请码。无需在此窗口中登录。",
-  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "之后你的主电脑就可以在这里开始工作。邀请码包含这台电脑的 Persi Connect 地址，所以请先在这里关联 Connect。之后，主电脑自己的密钥即可访问这台电脑；无需任何人保持登录。",
+  "Checking Persi…": "正在检查 Persi…",
+  "Link Persi first": "请先关联 Persi",
+  "The line carries this machine’s Persi address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "邀请码包含这台电脑的 Persi 地址，因此你的主电脑可以从任何地方访问它。在这里关联 Connect 后会自动更新。你的主电脑无需登录。",
+  "Persi is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "Persi 已在这台电脑上关联，现在就可以生成邀请码。无需在此窗口中登录。",
+  "Your main machine can then start work here. The line carries this machine’s Persi address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "之后你的主电脑就可以在这里开始工作。邀请码包含这台电脑的 Persi 地址，所以请先在这里关联 Connect。之后，主电脑自己的密钥即可访问这台电脑；无需任何人保持登录。",
   "Search fonts…": "搜索字体…",
   "No fonts found.": "未找到字体。",
   "Hidden account": "隐藏的账户",
@@ -2694,8 +2694,8 @@ export const zh: PhraseCatalog = {
   "Add machine": "添加电脑",
   "Adding a Linux server you rent? Start with the {a}.": "要添加租用的 Linux 服务器？请先阅读{a}。",
   "Linux worker guide": "Linux worker 指南",
-  "Link Persi Connect here first, then make a line to paste on your main machine.":
-    "先在这里关联 Persi Connect，然后生成一行命令粘贴到你的主电脑上。",
+  "Link Persi here first, then make a line to paste on your main machine.":
+    "先在这里关联 Persi，然后生成一行命令粘贴到你的主电脑上。",
   "Make a join line": "生成加入命令",
   "Turn Auto off": "关闭 Auto",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -2972,8 +2972,8 @@ export const zh: PhraseCatalog = {
   "New thread in {activeProjectName}": "在 {activeProjectName} 中新建会话",
   "Thread title": "会话标题",
   "Chrome is not connected on {machine}": "{machine} 上未连接 Chrome",
-  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "从“设置 › 电脑 › Chrome”复制配对码，粘贴到智能体应使用的 Chrome 配置文件中的 Persi Browser 弹窗里，然后让智能体重试。",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "从“设置 › 电脑 › Chrome”复制配对码，粘贴到智能体应使用的 Chrome 配置文件中的 Persi 弹窗里，然后让智能体重试。",
   "Connect Chrome on {machine}": "在 {machine} 上连接 Chrome",
   "More composer controls": "更多输入框控件",
   Mode: "模式",
@@ -3644,8 +3644,8 @@ export const zh: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label} 尚未在此服务器上认证。请在服务器主机上使用 {tool} 工具登录或配置凭据，以启用变更请求功能。",
   "Could not verify {label}. {detail}": "无法验证 {label}。{detail}",
-  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "在那台机器上打开 设置 > 机器 > Persi Connect，或运行此命令。任何 Connect 账号都可以。此机器无需登录。",
+  "Open Settings > Machines > Persi remote access there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "在那台机器上打开 设置 > 机器 > Persi 远程访问，或运行此命令。任何 Connect 账号都可以。此机器无需登录。",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "在那台机器上，于 设置 > 机器 中选择“加入你的一台电脑”，然后输入此机器的 ID：",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -4018,7 +4018,7 @@ export const zh: PhraseCatalog = {
     "手机：在 specwithcode.com/get 获取 Persi，并以 {account} 登录。这台{machine}会自动出现在那里。",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "登录一次。这台{machine}随后会自动关联到你的账户，并列出你的其他电脑。",
-  "Turn on Persi Connect": "开启 Persi Connect",
+  "Turn on Persi remote access": "开启 Persi 远程访问",
   "Set up other computers too": "也设置其他电脑",
   "Use without an account": "不使用账户",
   "Link this {machine}": "关联这台{machine}",
@@ -4044,9 +4044,9 @@ export const zh: PhraseCatalog = {
   "This {machine} is linked": "这台{machine}已关联",
   "Your other machines and your phone can reach it.": "你的其他电脑和手机可以连接到它。",
   "This {machine} could not be linked": "无法关联这台{machine}",
-  "Persi Connect could not be read on this {machine}. Check its internet connection.":
-    "无法在这台{machine}上读取 Persi Connect。请检查它的网络连接。",
-  "Persi Connect is off on this {machine}": "这台{machine}上的 Persi Connect 已关闭",
+  "Persi could not be read on this {machine}. Check its internet connection.":
+    "无法在这台{machine}上读取 Persi。请检查它的网络连接。",
+  "Persi remote access is off on this {machine}": "这台{machine}上的 Persi 远程访问 已关闭",
   "Turn it on and your other machines can reach this one.":
     "开启后，你的其他电脑就能连接到这台电脑。",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4085,10 +4085,10 @@ export const zh: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "匹配的账户多于显示的数量，请缩小搜索范围。",
   "No account matches that search.": "没有账户匹配该搜索。",
-  "No one has signed in to Persi Connect yet.": "还没有人登录 Persi Connect。",
+  "No one has signed in to Persi yet.": "还没有人登录 Persi。",
   "Checking this account…": "正在检查此账户…",
   "Could not check whether this account is an owner.": "无法检查此账户是否为所有者。",
-  "This page is only for the owners of Persi Connect.": "此页面仅供 Persi Connect 的所有者使用。",
+  "This page is only for the owners of Persi.": "此页面仅供 Persi 的所有者使用。",
   "No machine limit, set by an owner": "无电脑数量上限，由所有者设置",
   "No machine limit": "无电脑数量上限",
   "Machine limit: {count}, set by an owner": "电脑数量上限：{count}，由所有者设置",
@@ -4109,17 +4109,16 @@ export const zh: PhraseCatalog = {
   "Tunnel ready, live status not read": "隧道已就绪，未读取实时状态",
   "This page needs a Connect session in this window.": "此页面需要在此窗口中登录 Connect。",
   "This account is not a Connect owner": "此账户不是 Connect 的所有者",
-  "Persi Connect does not list this account as an owner.": "Persi Connect 未将此账户列为所有者。",
+  "Persi does not list this account as an owner.": "Persi 未将此账户列为所有者。",
   "No Connect account has that id": "没有该 ID 的 Connect 账户",
   "It may have been deleted since the list was read.": "它可能在读取列表后已被删除。",
-  "Persi Connect could not read its data": "Persi Connect 无法读取其数据",
+  "Persi could not read its data": "Persi 无法读取其数据",
   "Nothing was changed. Try again in a moment.": "未做任何更改。请稍后重试。",
-  "Persi Connect did not answer in time": "Persi Connect 未及时响应",
-  "Could not reach Persi Connect": "无法连接 Persi Connect",
+  "Persi did not answer in time": "Persi 未及时响应",
+  "Could not reach Persi": "无法连接 Persi",
   "Could not read this window's Connect session": "无法读取此窗口的 Connect 会话",
   "Check this computer's connection, then try again.": "请检查这台电脑的网络连接，然后重试。",
-  "Persi Connect sent an answer this page could not read":
-    "Persi Connect 返回了此页面无法读取的响应",
+  "Persi sent an answer this page could not read": "Persi 返回了此页面无法读取的响应",
   "Get Persi on your phone": "在手机上获取 Persi",
   "It gets a private address that only your account can use.":
     "它会获得一个只有你的账户才能使用的私有地址。",
@@ -4135,14 +4134,14 @@ export const zh: PhraseCatalog = {
   "Sign in on the phone with the same account": "在手机上登录同一个账户",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "已登录为 {account}。它会获得一个只有你的账户才能使用的私有地址。",
-  "Persi Connect is not in this build": "此版本不包含 Persi Connect",
+  "Persi remote access is not in this build": "此版本不包含 Persi 远程访问",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "要添加另一部手机，请用它的相机扫描此码。iPhone 上会打开 App Store，Android 上会打开 Google Play。",
-  "Turn on Persi Connect for {machine}": "为 {machine} 开启 Persi Connect",
+  "Turn on Persi remote access for {machine}": "为 {machine} 开启 Persi 远程访问",
   "Your phone": "你的手机",
-  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
-    "iPhone 或 Android。这台电脑接入 Persi Connect 后，应用商店二维码会显示在这里。",
-  "{machine} is on Persi Connect": "{machine} 已接入 Persi Connect",
+  "iPhone or Android. The store code shows here once this machine is on Persi.":
+    "iPhone 或 Android。这台电脑接入 Persi 后，应用商店二维码会显示在这里。",
+  "{machine} is on Persi": "{machine} 已接入 Persi",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine} 会自动出现在手机上，手机也会自动出现在这里。无需扫描或输入。",
   "{machine} shows up there by itself.": "{machine} 会自动出现在那里。",
@@ -4164,8 +4163,8 @@ export const zh: PhraseCatalog = {
   "This machine’s ID: {code}": "这台电脑的 ID：{code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "复制下方的电脑地址，并在手机浏览器中打开。如果无法加载，请在生成代码之前检查两台设备上的 Tailscale。",
-  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "无法使用 Persi Connect 时的备用方式。你的手机必须能直接访问这台电脑，在同一网络中或通过 Tailscale。请先准备好连接，然后生成一次性代码。",
+  "For when you cannot use Persi. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "无法使用 Persi 时的备用方式。你的手机必须能直接访问这台电脑，在同一网络中或通过 Tailscale。请先准备好连接，然后生成一次性代码。",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "如果扫描失败，请检查手机浏览器中的地址、VPN 连接和代码是否过期。地址在这台电脑上可用，并不代表你的手机能访问它。",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
@@ -4182,8 +4181,8 @@ export const zh: PhraseCatalog = {
   "Show Network access and Tailscale HTTPS": "显示“网络访问”和 Tailscale HTTPS",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS，适用于在你的 Tailscale 网络中的手机，随处可用。",
-  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
-    "此窗口无法更改这台电脑的访问方式。请在这台电脑上打开 Persi，在那里开启“网络访问”或 Tailscale HTTPS，或者登录 Persi Connect，两者都不需要。",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi, which needs neither.":
+    "此窗口无法更改这台电脑的访问方式。请在这台电脑上打开 Persi，在那里开启“网络访问”或 Tailscale HTTPS，或者登录 Persi，两者都不需要。",
   "Turn on Network access": "开启“网络访问”",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "你的手机需要这台电脑的地址。请先开启以下其中一项：",
@@ -4195,15 +4194,15 @@ export const zh: PhraseCatalog = {
   "Saved connections": "已保存的连接",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "高级：在这台电脑上运行智能体、网络访问、Tailscale、已登录的浏览器和应用、已保存的连接",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
-    "这台电脑离线时，将 Webhook 请求保留最多 24 小时，之后再送达。关闭后，Persi Connect 只转发请求，不存储任何内容。",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi only forwards requests and stores nothing.":
+    "这台电脑离线时，将 Webhook 请求保留最多 24 小时，之后再送达。关闭后，Persi 只转发请求，不存储任何内容。",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "可选。登录后可从任何地方访问你的电脑，并更改下方的设置。",
   "Send activity for phone notifications": "发送手机通知活动",
-  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "将智能体活动发送到手机的通知和 Live Activities，即使这台电脑的 Persi Connect 已关闭。关闭后，你的手机不会显示这台电脑的任何活动。",
-  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
-    "登录 Persi Connect 以更改此项。通知会发送到登录了你账户的手机。",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi remote access is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "将智能体活动发送到手机的通知和 Live Activities，即使这台电脑的 Persi 远程访问 已关闭。关闭后，你的手机不会显示这台电脑的任何活动。",
+  "Sign in to Persi to change this. Notifications go to the phones signed in to your account.":
+    "登录 Persi 以更改此项。通知会发送到登录了你账户的手机。",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "开启后，可从手机和你的其他电脑随处访问这台电脑。",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4223,18 +4222,18 @@ export const zh: PhraseCatalog = {
     "你的手机必须能打开此地址。请保持这台电脑唤醒并联网。",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "你的手机需要 Tailscale 应用，并登录与这台电脑相同的 Tailscale 网络。",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
-    "你的手机需要与这台电脑处于同一 Wi-Fi。要从任何地方访问，请改为登录 Persi Connect。",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi instead.":
+    "你的手机需要与这台电脑处于同一 Wi-Fi。要从任何地方访问，请改为登录 Persi。",
   "Add a connection": "添加连接",
   "Add connection": "添加连接",
-  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
-    "点击“添加连接”配对另一台电脑，或通过 Persi Connect 连接。",
+  "Click “Add connection” to pair another machine, or connect one from Persi.":
+    "点击“添加连接”配对另一台电脑，或通过 Persi 连接。",
   "Click “Add connection” to pair another machine.": "点击“添加连接”配对另一台电脑。",
   "Connect a machine to see its settings and access.": "连接一台电脑以查看其设置和访问权限。",
   "No machine connected": "没有已连接的电脑",
   "No saved connections": "没有已保存的连接",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
-    "未加密：同一网络中的任何人都可能截获登录信息。关闭后，只有这台电脑能打开应用。如需远程访问，请使用 Persi Connect 或 Tailscale HTTPS。",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi or Tailscale HTTPS.":
+    "未加密：同一网络中的任何人都可能截获登录信息。关闭后，只有这台电脑能打开应用。如需远程访问，请使用 Persi 或 Tailscale HTTPS。",
   "Pair another machine with this app.": "用此应用配对另一台电脑。",
   "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
     "仅运行 WSL 后端。关闭后，Windows 后端会再次与它并行运行。更改后 Persi 会重启。",
@@ -4260,7 +4259,7 @@ export const zh: PhraseCatalog = {
   "Phone: none yet": "手机：暂无",
   "Phone: sign in to see": "手机：登录后查看",
   "Phones: {count} linked": "已关联手机：{count}",
-  "Turn on Persi Connect for this machine": "为这台电脑开启 Persi Connect",
+  "Turn on Persi remote access for this machine": "为这台电脑开启 Persi 远程访问",
   "{version}, up to date": "{version}，已是最新",
   "{version}, update to {next} available": "{version}，可更新到 {next}",
   "{url}. Turn off and this address stops answering.": "{url}。关闭后，此地址将不再响应。",
@@ -4285,15 +4284,15 @@ export const zh: PhraseCatalog = {
   "Unlink machine": "取消关联电脑",
   "Unlinking…": "正在取消关联…",
   "Remove “{phone}” from {account}?": "要从 {account} 移除“{phone}”吗？",
-  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
-    "该手机将退出 Persi Connect，该账户的电脑不再接受它的密钥。",
+  "The phone is signed out of Persi, and the account's machines stop accepting its keys.":
+    "该手机将退出 Persi，该账户的电脑不再接受它的密钥。",
   "That machine or phone is no longer on this account": "该电脑或手机已不在此账户中",
   "Refresh to see the account as it is now.": "刷新即可查看该账户的当前状态。",
-  "Persi Connect could not record the change": "Persi Connect 无法记录此更改",
+  "Persi could not record the change": "Persi 无法记录此更改",
   "The change stopped part way": "更改中途停止",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "已记录为失败。请查看该账户，必要时再次发送。",
-  "No clear answer from Persi Connect": "Persi Connect 未给出明确答复",
+  "No clear answer from Persi": "Persi 未给出明确答复",
   "The change may or may not have been made. Close this and check the account.":
     "更改可能已生效，也可能没有。请关闭此窗口并查看该账户。",
   "Recent changes": "最近的更改",
@@ -4403,15 +4402,15 @@ export const zh: PhraseCatalog = {
   "New accounts on Connect": "Connect 新账户",
   "Accounts seen by Connect": "Connect 见到的账户",
   "Machines linked": "已关联的机器",
-  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
-    "无法从 Clerk 读取注册数。此处显示 Persi Connect 的数据。",
+  "Sign-ups could not be read from Clerk. The numbers from Persi are shown.":
+    "无法从 Clerk 读取注册数。此处显示 Persi 的数据。",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk 只返回了这些时段内的部分用户。注册数至少为此数。",
   "Sign-ups per week": "每周注册数",
   "New accounts on Connect per week": "每周 Connect 新账户",
   "Week of {date}: {count}": "{date} 当周：{count}",
-  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
-    "这些数字统计的是已登录 Persi Connect 的用户。应用不发送使用数据，因此未登录的使用不计入。",
+  "These numbers count people signed in to Persi. The app sends no usage data, so use without signing in is not counted.":
+    "这些数字统计的是已登录 Persi 的用户。应用不发送使用数据，因此未登录的使用不计入。",
   "As of {time}": "截至 {time}",
   Downloads: "下载量",
   "Loading downloads…": "正在加载下载量…",
@@ -4464,22 +4463,22 @@ export const zh: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "想用其他智能体或自定义提供方（例如 Muse Code）？设置完成后可随时在 设置 > 提供方 中添加。",
   "Connect automatically is off.": "自动连接已关闭。",
-  "Persi Connect did not answer for it.": "Persi Connect 未就这台机器作出响应。",
+  "Persi did not answer for it.": "Persi 未就这台机器作出响应。",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "未列出：{names}。要在这里使用，请在那台机器上打开 设置 > 机器，并允许这台机器在那里运行工作。",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
-    "未列出：{names}。此应用尚未连接到它们。请在这里用同一账号登录 Persi Connect，或在以下位置连接：",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi here with the same account, or connect them in":
+    "未列出：{names}。此应用尚未连接到它们。请在这里用同一账号登录 Persi，或在以下位置连接：",
   "Settings > Machines": "设置 > 机器",
-  "Connecting over Persi Connect…": "正在通过 Persi Connect 连接…",
+  "Connecting over Persi…": "正在通过 Persi 连接…",
   "Not connected to this app yet.": "尚未连接到此应用。",
   "Removed from this app.": "已从此应用中移除。",
-  "Persi Connect cannot be reached right now.": "目前无法访问 Persi Connect。",
-  "Could not connect over Persi Connect.": "无法通过 Persi Connect 连接。",
-  "Persi Connect took it, but it was not added here.": "Persi Connect 已接受，但未添加到这里。",
+  "Persi cannot be reached right now.": "目前无法访问 Persi。",
+  "Could not connect over Persi.": "无法通过 Persi 连接。",
+  "Persi took it, but it was not added here.": "Persi 已接受，但未添加到这里。",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "未列出：{names}。要在这里使用，请在该机器上打开 设置 > 机器，并允许 {machine} 在那里运行工作。",
-  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
-    "这台机器只能通过 Persi Connect 访问，而此应用的 Connect 账户还未列出它。请在这里用同一账户登录 Persi Connect，稍等片刻，然后再次点击“连接”。",
+  "This machine is reached over Persi only, and this app's Connect account does not list it yet. Sign in to Persi here with the same account, wait a moment, then press Connect again.":
+    "这台机器只能通过 Persi 访问，而此应用的 Connect 账户还未列出它。请在这里用同一账户登录 Persi，稍等片刻，然后再次点击“连接”。",
   "1 chosen project (could not read this machine's projects)":
     "已选 1 个项目（无法读取这台电脑的项目）",
   "1 running thread": "1 个运行中的会话",
@@ -4510,7 +4509,7 @@ export const zh: PhraseCatalog = {
   "Can manage routines": "可以管理例行任务",
   "Cannot manage routines": "无法管理例行任务",
   "Changing this needs Manage access on this machine.": "更改此项需要这台电脑上的管理访问权限。",
-  "Checking your Persi Connect sign-in…": "正在检查你的 Persi Connect 登录…",
+  "Checking your Persi sign-in…": "正在检查你的 Persi 登录…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "在上方它的卡片上，于“这里的智能体在它上面开始工作”那一行选择“允许”。",
   Chosen: "已选",
@@ -4518,8 +4517,8 @@ export const zh: PhraseCatalog = {
   "Connection details": "连接详情",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "将此应用连接到有响应的电脑，让它们的项目显示在这里。关闭时，需要你逐台自行连接。不会更改任何权限。仅限此设备。",
-  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
-    "无法通过 Persi Connect 打开 {label}。请确认它在线，然后再次选择它。",
+  "Could not open {label} through Persi. Check that it is online, then choose it again.":
+    "无法通过 Persi 打开 {label}。请确认它在线，然后再次选择它。",
   "Could not read this machine's projects. The grant keeps its choices.":
     "无法读取这台电脑的项目。授权会保留其已有的选择。",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4545,16 +4544,16 @@ export const zh: PhraseCatalog = {
   "My machine": "我的电脑",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "已不再响应。如果它被清空或重装，请在这里移除它；全新安装会作为一台新电脑加入。",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "还没有可选的电脑。此版本没有 Persi Connect，因此电脑需通过代码或加入代码加入：请打开下方的“其他账户或无 Connect”。",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "还没有可选的电脑。此版本没有 Persi Connect，因此电脑需通过代码或加入代码加入：请打开 设置 > 机器，然后打开“其他账户或无 Connect”。",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "还没有可选的电脑。此版本没有 Persi 远程访问，因此电脑需通过代码或加入代码加入：请打开下方的“其他账户或无 Connect”。",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "还没有可选的电脑。此版本没有 Persi 远程访问，因此电脑需通过代码或加入代码加入：请打开 设置 > 机器，然后打开“其他账户或无 Connect”。",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "没有其他电脑可以在这里开始工作。要允许某台电脑，请在上方它的卡片上，于“它的智能体可以在这台电脑上开始工作”那一行选择“允许”。",
-  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "你的 Persi Connect 账户上还没有其他电脑。请在另一台电脑上安装 Persi，并用此账户登录 Persi Connect。之后它会列在这里。",
-  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "还没有其他电脑登录 {account}。请在另一台电脑上安装 Persi，并用此账户登录 Persi Connect。之后它会列在这里。",
+  "No other machine is on your Persi account yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "你的 Persi 账户上还没有其他电脑。请在另一台电脑上安装 Persi，并用此账户登录 Persi。之后它会列在这里。",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "还没有其他电脑登录 {account}。请在另一台电脑上安装 Persi，并用此账户登录 Persi。之后它会列在这里。",
   "No project folder (chats)": "无项目文件夹（对话）",
   "No projects": "没有项目",
   "No projects allowed": "未允许任何项目",
@@ -4575,10 +4574,10 @@ export const zh: PhraseCatalog = {
     "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 Persi 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“停止”。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "开启时：{machine} 上的智能体可以在它可用的项目中，创建、更改、运行和删除这台电脑上的定时例行任务。关闭后，它们仍可在这里开始工作，但不会动定时任务。",
-  "Opening {label} through Persi Connect…": "正在通过 Persi Connect 打开 {label}…",
+  "Opening {label} through Persi…": "正在通过 Persi 打开 {label}…",
   "Pick the machine whose agents may start work here.": "选择其智能体可以在这里开始工作的电脑。",
-  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
-    "选择其智能体可以在这里开始工作的电脑。你 Persi Connect 账户上的电脑会自动显示。",
+  "Pick the machine whose agents may start work here. Machines on your Persi account show up by themselves.":
+    "选择其智能体可以在这里开始工作的电脑。你 Persi 账户上的电脑会自动显示。",
   "Projects linked to {machine} (could not read this machine's projects)":
     "与 {machine} 关联的项目（无法读取这台电脑的项目）",
   "Projects linked to {machine} (none yet)": "与 {machine} 关联的项目（暂无）",
@@ -4591,16 +4590,16 @@ export const zh: PhraseCatalog = {
   "Set when it first starts work": "在它首次开始工作时设置",
   Shared: "共享",
   "Show the switch": "显示开关",
-  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
-    "请在这台电脑上登录 Persi Connect。之后，同一账户上的其他电脑会列在这里。",
+  "Sign in to Persi on this machine. Your other machines on the same account are then listed here.":
+    "请在这台电脑上登录 Persi。之后，同一账户上的其他电脑会列在这里。",
   "Sign-ins": "登录",
   "Sign-ins {machine} may use": "{machine} 可以使用的登录",
   Skip: "跳过",
   "Someone else's machine": "别人的电脑",
-  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "目前无法连接 Persi Connect，因此无法列出你的电脑。请检查这台电脑的网络连接，然后选择“重新检查”。",
-  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
-    "这台电脑上的 Persi Connect 已关闭，因此你的其他电脑无法连接到它。请在 设置 > 机器 中打开 Persi Connect 开关，然后选择“允许”。",
+  "Persi cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "目前无法连接 Persi，因此无法列出你的电脑。请检查这台电脑的网络连接，然后选择“重新检查”。",
+  "Persi remote access is off on this machine, so your other machines cannot reach it. Turn on the Persi remote access switch in Settings > Machines, then choose Allow.":
+    "这台电脑上的 Persi 远程访问 已关闭，因此你的其他电脑无法连接到它。请在 设置 > 机器 中打开 Persi 远程访问 开关，然后选择“允许”。",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "{machine} 在这里启动的会话无需询问即可做的最多事情。会话可以用更少的权限运行，但绝不会更多。此项在 {machine} 上这台电脑的卡片中选择；请在那里更改。",
   "The same choice as in a chat.": "与对话中的选择相同。",
@@ -5088,8 +5087,8 @@ export const zh: PhraseCatalog = {
   "Allowed {device}. It can now use {machine}.": "已允许 {device}。它现在可以使用 {machine}。",
   "ID {id}": "ID {id}",
   "Deny {device}": "拒绝 {device}",
-  "Signed in to Persi Connect as {account}": "已以 {account} 登录 Persi Connect",
-  "Signed in to your Persi Connect account": "已登录你的 Persi Connect 账户",
+  "Signed in to Persi as {account}": "已以 {account} 登录 Persi",
+  "Signed in to your Persi account": "已登录你的 Persi 账户",
   "Paired through {hub}": "通过 {hub} 配对",
   "Paired through another of your machines": "通过你的另一台电脑配对",
   "Waiting for approval": "等待批准",
@@ -5132,14 +5131,14 @@ export const zh: PhraseCatalog = {
   "New device approved on {machine} by {approver}": "新设备已在 {machine} 上由{approver}批准",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "没有设备在用这个代码等待。请核对申请使用 {machine} 的设备上显示的代码。",
-  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
-    "还没有其他设备。登录 Persi Connect 的手机或电脑会先在这里用代码申请。",
+  "No other devices yet. A phone or computer signed in to Persi asks here first, with a code.":
+    "还没有其他设备。登录 Persi 的手机或电脑会先在这里用代码申请。",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "不会自动发送。每次传输机密都会先询问，该卡片显示在发起请求的电脑上，而不是这台电脑上。",
   "Open Persi on {machine} and type this code:": "在 {machine} 上打开 Persi，然后输入此代码：",
   "Remove {device}?": "移除 {device}？",
-  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
-    "请在此设备上重新登录 Persi Connect，以向 {machine} 申请批准。",
+  "Sign in to Persi again on this device to ask {machine} for approval.":
+    "请在此设备上重新登录 Persi，以向 {machine} 申请批准。",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "{machine} 上的设备列表已损坏，修复前其他设备都会被拒绝。修复会新建一个空列表，之后设备需要重新用代码申请。",
   "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
@@ -5164,10 +5163,10 @@ export const zh: PhraseCatalog = {
     "{coordinatorLabel} 会获得 {hereLabel} 的密钥，有效期一年：终端、文件、设置和登录，以及权限、更新和技能。它的工作上限为 {cap}。项目限制仍然有效。每次传输机密都会先在 {coordinatorLabel} 上询问。",
   "{count} devices waiting": "{count} 台设备在等待",
   "{device} can now use {machine}": "{device} 现在可以使用 {machine}",
-  "{device} is asking. It signed in to Persi Connect as {account}.":
-    "{device} 正在申请。它以 {account} 登录了 Persi Connect。",
-  "{device} is asking. It signed in to your Persi Connect account.":
-    "{device} 正在申请。它已登录你的 Persi Connect 账户。",
+  "{device} is asking. It signed in to Persi as {account}.":
+    "{device} 正在申请。它以 {account} 登录了 Persi。",
+  "{device} is asking. It signed in to your Persi account.":
+    "{device} 正在申请。它已登录你的 Persi 账户。",
   "{device} is waiting to use {machine}.": "{device} 正在等待使用 {machine}。",
   "{label} joined": "{label} 已加入",
   "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
@@ -5375,14 +5374,13 @@ export const zh: PhraseCatalog = {
   "Not reachable from here": "无法从此处访问",
   "Sign in to reach {machine}": "登录以访问 {machine}",
   "Can't reach {machine} from this window": "无法从此窗口访问 {machine}",
-  "Signed out of Persi Connect": "已退出 Persi Connect",
+  "Signed out of Persi": "已退出 Persi",
   "This machine is not affected.": "此电脑不受影响。",
-  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
-    "需要登录。登录 Persi Connect 后即可从此窗口访问",
-  "Sign in to Persi Connect to reach it from this window.":
-    "登录 Persi Connect 后即可从此窗口访问。",
-  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
-    "此窗口通过 Persi Connect 访问它，但尚未登录。登录后即可重新访问。",
+  "Needs sign-in. Sign in to Persi to reach it from this window":
+    "需要登录。登录 Persi 后即可从此窗口访问",
+  "Sign in to Persi to reach it from this window.": "登录 Persi 后即可从此窗口访问。",
+  "This window reaches it through Persi and is signed out. Sign in to reach it again.":
+    "此窗口通过 Persi 访问它，但尚未登录。登录后即可重新访问。",
   "{machines} can't be reached from this window until you sign in.":
     "登录前无法从此窗口访问 {machines}。",
   "Still connected: {machines}.": "仍已连接：{machines}。",
@@ -5471,8 +5469,8 @@ export const zh: PhraseCatalog = {
   "The code could not be copied. Press Show instead.": "无法复制代码。请改为点按“显示”。",
   "Developer: allow copies not from the Chrome Web Store":
     "开发者：允许并非来自 Chrome 应用商店的副本",
-  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "关闭时，只有来自 Chrome 应用商店的 Persi Browser 能连接到 {machine}。开启时，其他任何扩展程序 ID 也能连接，例如在 chrome://extensions 中手动加载的副本，但仍然需要配对码，并会标记为并非来自 Chrome 应用商店。关闭后这些副本会断开连接。",
+  "Off, only the Persi extension from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "关闭时，只有来自 Chrome 应用商店的 Persi 能连接到 {machine}。开启时，其他任何扩展程序 ID 也能连接，例如在 chrome://extensions 中手动加载的副本，但仍然需要配对码，并会标记为并非来自 Chrome 应用商店。关闭后这些副本会断开连接。",
   "Give it a name agents can tell apart": "请为它起一个智能体能区分的名称",
   "What agents can use on this {machine}": "智能体可以在这台{machine}上使用什么",
   "What agents can use": "智能体可以使用什么",
@@ -5511,9 +5509,9 @@ export const zh: PhraseCatalog = {
   "Sign in again to keep reaching {machines} from this window.":
     "请重新登录，以便继续从此窗口访问 {machines}。",
   "Sign in again now": "立即重新登录",
-  "Persi Connect did not accept this sign-in": "Persi Connect 未接受此次登录",
-  "Sign in again to reach your machines through Persi Connect.":
-    "请重新登录，以便通过 Persi Connect 访问你的机器。",
+  "Persi did not accept this sign-in": "Persi 未接受此次登录",
+  "Sign in again to reach your machines through Persi.":
+    "请重新登录，以便通过 Persi 访问你的机器。",
   "Sign in again": "重新登录",
   first: "优先",
   "None of the ready agents runs a model on this list.": "已就绪的智能体都没有使用此列表中的模型。",

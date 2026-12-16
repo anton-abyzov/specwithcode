@@ -33,10 +33,10 @@ export const machineLabelsDe: PhraseCatalog = {
     "Verbindung zu {machine} fehlgeschlagen. Wähle „Verbinden…“, um es erneut zu versuchen.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "Wartet auf Freigabe: Gib {code} auf {machine} oder auf einem Gerät ein, das {machine} erlaubt",
-  "{machine} is offline on Persi Connect": "{machine} ist in Persi Connect offline",
+  "{machine} is offline on Persi": "{machine} ist in Persi offline",
   "Choose Connect… to open {machine}": "Wähle „Verbinden…“, um {machine} zu öffnen",
-  "Sign in to Persi Connect on this device to open {machine}":
-    "Melde dich auf diesem Gerät bei Persi Connect an, um {machine} zu öffnen",
+  "Sign in to Persi on this device to open {machine}":
+    "Melde dich auf diesem Gerät bei Persi an, um {machine} zu öffnen",
   "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
     "Nicht bei {machine}? Gib den Code in Persi auf einem Telefon oder Computer ein, den {machine} bereits erlaubt.",
   "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":

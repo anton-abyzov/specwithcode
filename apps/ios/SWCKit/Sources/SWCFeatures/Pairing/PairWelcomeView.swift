@@ -21,7 +21,7 @@ struct PairWelcomeView: View {
 
   static let steps = [
     "Open Persi on your computer.",
-    "In Settings > Machines, choose Pair a phone. If it offers Persi Connect first, choose Use a private QR code instead: this build of the app pairs directly, over the same Wi-Fi or Tailscale.",
+    "In Settings > Machines, choose Pair a phone. If it offers Persi first, choose Use a private QR code instead: this build of the app pairs directly, over the same Wi-Fi or Tailscale.",
     "Scan the code with this phone, or paste the link here.",
   ]
 

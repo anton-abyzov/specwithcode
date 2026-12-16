@@ -110,12 +110,12 @@ export function versioned(
 }
 
 export const TAILSCALE_NOT_NEEDED =
-  "Not needed: this machine is reached through Persi Connect. Install Tailscale only if you also want a direct tailnet route.";
+  "Not needed: this machine is reached through Persi. Install Tailscale only if you also want a direct tailnet route.";
 
 /**
  * Tailscale is optional: an installed one is only checked, and a missing one
  * is installed only when nothing else reaches this machine (no managed
- * Persi Connect link) or --with-tailscale asks for it.
+ * Persi link) or --with-tailscale asks for it.
  */
 export function tailscaleItem(ctx: Ctx, p: Probes): ProvisionItem {
   const linux = isLinux(ctx.target);

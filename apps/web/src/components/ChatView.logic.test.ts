@@ -2128,7 +2128,7 @@ describe("accessChangeFailureMessage", () => {
         });
         expect(
           accessChangeFailureMessage(error, { ...remote, mode, version, personOnlyMachine: "m4" }),
-        ).toBe("Choose access over Persi Connect or in m4's own app.");
+        ).toBe("Choose access over Persi or in m4's own app.");
       }
     }
     expect(accessChangeFailureMessage(denial, remote)).toContain("On m4, update Persi from 1.1.85");

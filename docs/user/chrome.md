@@ -1,8 +1,7 @@
 # Chrome for agents
 
 Agents can work in your own Chrome, signed in as you: open a site, read a
-page, fill a form, check an account. They do it through the **Persi
-Browser** extension, and only in a Chrome profile you pair with this
+page, fill a form, check an account. They do it through the **Persi** extension, and only in a Chrome profile you pair with this
 computer.
 
 You set it up in one of three places, and they show the same steps:

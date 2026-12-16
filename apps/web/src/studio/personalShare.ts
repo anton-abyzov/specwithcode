@@ -57,7 +57,7 @@ export function shareRefusalText(
   switch (refusal) {
     case "not_connected":
       return {
-        text: "Sign in to Persi Connect on {machine} first: Persi belongs to your Connect account.",
+        text: "Sign in to Persi on {machine} first to use your personal assistant.",
         values: { machine },
       };
     case "assistant_off":

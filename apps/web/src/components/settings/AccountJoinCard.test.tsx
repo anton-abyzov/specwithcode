@@ -160,7 +160,7 @@ function world({ saved = [], discovered = [], refreshing = false, offline = fals
   vi.mocked(useMachineNicknames).mockReturnValue(
     ((_id: string, label?: string | null) => label ?? "") as never,
   );
-  // This app manages access here and holds only a Persi Connect sign-in elsewhere.
+  // This app manages access here and holds only a Persi sign-in elsewhere.
   vi.mocked(useEnvironmentScope).mockImplementation(
     ((environmentId: EnvironmentId, scope: string) =>
       environmentId === here || scope === AuthOrchestrationOperateScope) as never,
@@ -316,7 +316,7 @@ describe("the machines the join card lists", () => {
     });
     const view = await mount(body());
     await act(async () => view.radio("m5").props.onChange());
-    expect(view.text()).toContain("Opening M5 through Persi Connect…");
+    expect(view.text()).toContain("Opening M5 through Persi…");
     // Arrow keys on a radio group choose as they move: the next one must not open too.
     expect(view.radio("m3").props["aria-disabled"]).toBe(true);
     expect(view.radio("m3").props.disabled).toBe(false);
@@ -337,7 +337,7 @@ describe("the machines the join card lists", () => {
     await act(async () => view.radio("m5").props.onChange());
     expect(view.radio("m5").props.checked).toBe(false);
     expect(view.root().findByProps({ role: "alert" }).props.children).toContain(
-      "Could not open M5 through Persi Connect",
+      "Could not open M5 through Persi",
     );
     await act(async () => view.radio("m5").props.onChange());
     expect(open).toHaveBeenCalledTimes(2);
@@ -507,18 +507,18 @@ describe("Not now", () => {
 });
 
 describe("the join card with no machine to list", () => {
-  it("asks for the Persi Connect sign-in and opens it", async () => {
+  it("asks for the Persi sign-in and opens it", async () => {
     world({});
     const onSignIn = vi.fn();
     const view = await mount(body({ kind: "signed-out" }, { onSignIn }));
     expect(view.text()).toContain(
-      "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.",
+      "Sign in to Persi on this machine. Your other machines on the same account are then listed here.",
     );
-    await act(async () => view.button("Sign in to Persi Connect")?.props.onClick());
+    await act(async () => view.button("Sign in to Persi")?.props.onClick());
     expect(onSignIn).toHaveBeenCalledTimes(1);
     expect(view.button("Check again")).toBeUndefined();
     // Signed out, the card does not speak of an account it cannot see.
-    expect(view.text()).not.toContain("your Persi Connect account are listed");
+    expect(view.text()).not.toContain("your Persi account are listed");
     // With nothing to choose there is one next step, not a dead Allow form under it.
     expect(view.button("Choose a machine")).toBeUndefined();
     expect(
@@ -546,7 +546,7 @@ describe("the join card with no machine to list", () => {
     await view.unmount();
     // Signed out, signing in may still list more machines: that step comes first.
     const signedOut = await mount(body({ kind: "signed-out" }, { snapshot: allAllowed }));
-    expect(signedOut.text()).toContain("Sign in to Persi Connect on this machine.");
+    expect(signedOut.text()).toContain("Sign in to Persi on this machine.");
     expect(signedOut.text()).not.toContain("Every other machine");
     await signedOut.unmount();
     // One machine left to allow: it is listed, and nothing claims they all are.
@@ -593,7 +593,7 @@ describe("the join card with no machine to list", () => {
 });
 
 describe("the join card on its own", () => {
-  it("reads the sign-in and the Connect switch by itself in a build with Persi Connect", async () => {
+  it("reads the sign-in and the Connect switch by itself in a build with Persi", async () => {
     world({});
     vi.mocked(hasCloudPublicConfig).mockReturnValue(true);
     vi.mocked(useAuth).mockReturnValue({ isLoaded: true, isSignedIn: false } as never);
@@ -609,7 +609,7 @@ describe("the join card on its own", () => {
     const signedOut = await mount(<AccountJoinCard environmentId={here} />);
     // A pending Clerk session is not "signed out": the card must not ask to sign in again.
     expect(useAuth).toHaveBeenCalledWith({ treatPendingAsSignedOut: false });
-    await act(async () => signedOut.button("Sign in to Persi Connect")?.props.onClick());
+    await act(async () => signedOut.button("Sign in to Persi")?.props.onClick());
     expect(openAuthPrompt).toHaveBeenCalledTimes(1);
     await signedOut.unmount();
 
@@ -621,12 +621,12 @@ describe("the join card on its own", () => {
       data: { linked: true, managedTunnelActive: false },
     } as never);
     const off = await mount(<AccountJoinCard environmentId={here} />);
-    expect(off.text()).toContain("Persi Connect is off on this machine");
+    expect(off.text()).toContain("Persi remote access is off on this machine");
     expect(off.text()).toContain("No other machine is signed in to anton@example.com yet.");
     await off.unmount();
   });
 
-  it("works in a build without Persi Connect, where no sign-in is read", async () => {
+  it("works in a build without Persi, where no sign-in is read", async () => {
     world({ saved: [savedMachine(m1, "M1")] });
     vi.mocked(hasCloudPublicConfig).mockReturnValue(false);
     vi.mocked(useAuth).mockClear();

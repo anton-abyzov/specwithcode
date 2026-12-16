@@ -49,7 +49,7 @@ const waitingForSignIn = {
 } satisfies RelayAnswer;
 
 export const SSH_LINK_LIMIT_DETAIL =
-  "Your Persi Connect machine limit is reached, so the host was not linked. Free a slot, or set the host up on your own route (docs/user/linux-worker.md).";
+  "Your Persi machine limit is reached, so the host was not linked. Free a slot, or set the host up on your own route (docs/user/linux-worker.md).";
 
 export function makeSshHostRecords(deps: SshHostRecordDeps) {
   const { ports, mutate, now, iso } = deps;
@@ -105,7 +105,7 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
       if (broker.address === null)
         return yield* fail(
           "no_broker",
-          `The host links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Machines). Or set the host up on your own route: docs/user/linux-worker.md.`,
+          `The host links through ${broker.machineLabel}, so turn on Persi here first (Settings > Machines). Or set the host up on your own route: docs/user/linux-worker.md.`,
         );
       const bearer = yield* deps.currentBearer;
       if (bearer !== null) {

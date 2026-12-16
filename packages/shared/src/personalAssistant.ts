@@ -1,5 +1,5 @@
 /**
- * The personal assistant (Persi) belongs to its owner's Persi Connect
+ * The personal assistant (Persi) belongs to its owner's Persi
  * account (1448): it is the same assistant on each machine where the owner
  * turned "Use my Persi on this machine" on, and those machines keep its memory
  * and settings in step. A chat stays on the machine it was started on, and no

@@ -1,7 +1,7 @@
 /**
  * Which human devices may use this machine (1327).
  *
- * A device signed in to the owner's Persi Connect account (subject
+ * A device signed in to the owner's Persi account (subject
  * `cloud-connect`), or a phone a hub machine linked here (`phone-link:`), gets
  * no access until someone on this machine types the 6-character code that
  * device shows. Machine-to-machine sessions (`mcp-client` worker grants, the
@@ -956,7 +956,7 @@ export const makeWith = (options: MakeOptions = {}) =>
         if (device.key === null)
           return {
             _tag: "refused",
-            message: `Sign in to Persi Connect again on this device to ask ${machineName} for approval.`,
+            message: `Sign in to Persi again on this device to ask ${machineName} for approval.`,
           } as const;
         const loaded = yield* withLock(load);
         if (loaded._tag === "damaged")

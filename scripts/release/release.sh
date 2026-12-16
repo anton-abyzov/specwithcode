@@ -61,7 +61,7 @@
 # Environment: RELEASE_ENV (default ~/.config/skill-studio-release/release.env, see
 # release.env.example), RELEASE_STAGING_ROOT, RELEASE_TREES (persistent trees, default
 # ~/.specwithcode/release.noindex), RELEASE_PRIVATE_REPO and RELEASE_PUBLIC_REPO (both
-# anton-abyzov/specwithcode: one repository, released with the public notes and no mirror; set
+# the app repository under its current name: one repository, released with the public notes and no mirror; set
 # them apart for the old private-plus-public-mirror flow), RELEASE_JOBS,
 # RELEASE_NODE_BIN (the Node $NODE_VERSION bin folder, default nvm's), RELEASE_SERVER_SHARDS
 # (default 4), RELEASE_RETRY_MAX_JOBS (2), RELEASE_RETRY_MAX_FILES (5), RELEASE_BUILD_HEADROOM_GIB
@@ -81,8 +81,14 @@ TOOLS="$HERE/release_tools.py"
 FLEET_SSH=""  # --ssh-fallback with RELEASE_FLEET_SSH=1; expanded unquoted, so empty adds nothing.
 [ "${RELEASE_FLEET_SSH:-}" != 1 ] || FLEET_SSH="--ssh-fallback"
 
-PRIVATE_REPO="${RELEASE_PRIVATE_REPO:-anton-abyzov/specwithcode}"
-PUBLIC_REPO="${RELEASE_PUBLIC_REPO:-anton-abyzov/specwithcode}"
+# The repository is being renamed to anton-abyzov/persi. A workflow run knows the name it runs
+# under (GITHUB_REPOSITORY); anywhere else GitHub redirects the old name.
+case "${GITHUB_REPOSITORY:-}" in
+  anton-abyzov/persi | anton-abyzov/specwithcode) PRODUCT_REPO="$GITHUB_REPOSITORY" ;;
+  *) PRODUCT_REPO=anton-abyzov/specwithcode ;;
+esac
+PRIVATE_REPO="${RELEASE_PRIVATE_REPO:-$PRODUCT_REPO}"
+PUBLIC_REPO="${RELEASE_PUBLIC_REPO:-$PRODUCT_REPO}"
 # The repository whose deploy-docs.yml builds the download page (dispatch_site_deploy).
 SITE_REPO="${RELEASE_SITE_REPO:-anton-abyzov/specweave}"
 # One repository is developed and released in public: no public clone, mirror snapshot or second

@@ -31,6 +31,8 @@
 # (release-self-test-canary.sh): R2 publish, the M4 canary and its soak, the fleet, and GitHub and
 # stable.json only in finalize.
 set -euo pipefail
+# The stubbed runs expect the default repository, not the one a CI run of this test is in.
+unset GITHUB_REPOSITORY
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RELEASE="$HERE/release.sh"

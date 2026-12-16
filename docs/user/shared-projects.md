@@ -239,7 +239,7 @@ handoff first tells the standby to stand down. If it does not answer, the change
 waits for you to choose **Change anyway**.
 
 Automatic takeover needs both machines to run a version of Persi with it.
-The machines reach each other over Tailscale or over Persi Connect.
+The machines reach each other over Tailscale or over Persi.
 
 ## How remote workers find the project
 

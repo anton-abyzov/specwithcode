@@ -69,7 +69,7 @@ export const provisionCommand = Command.make("provision", {
   ),
   withTailscale: Flag.Boolean("with-tailscale").pipe(
     Flag.withDescription(
-      "Install Tailscale even when Persi Connect already reaches this machine, for a direct tailnet route.",
+      "Install Tailscale even when Persi already reaches this machine, for a direct tailnet route.",
     ),
     Flag.withDefault(false),
   ),
@@ -79,7 +79,7 @@ export const provisionCommand = Command.make("provision", {
   ),
 }).pipe(
   Command.withDescription(
-    "Install or verify what a fleet worker needs: git, gh, Node.js 22, Claude Code, Codex and this server with its service, all pinned and checked. Tailscale is optional: it is installed only when Persi Connect does not already reach this machine (see --with-tailscale and --no-tailscale). Never signs in, grants workers or enables billing.",
+    "Install or verify what a fleet worker needs: git, gh, Node.js 22, Claude Code, Codex and this server with its service, all pinned and checked. Tailscale is optional: it is installed only when Persi does not already reach this machine (see --with-tailscale and --no-tailscale). Never signs in, grants workers or enables billing.",
   ),
   Command.withHandler(
     Effect.fn("cli.provision")(function* (flags) {

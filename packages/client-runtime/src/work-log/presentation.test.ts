@@ -993,7 +993,7 @@ describe("workEntryReportsChromeDisconnected", () => {
     ).toBe(true);
   });
 
-  it("reads the Persi Browser extension's message", () => {
+  it("reads the Persi browser extension's message", () => {
     expect(
       workEntryReportsChromeDisconnected({
         toolData: {

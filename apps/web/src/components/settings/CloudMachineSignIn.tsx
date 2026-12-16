@@ -1,6 +1,6 @@
 /**
  * "Sign in to Claude Code" on a running cloud environment (1724). The VM has no
- * screen, so this window opens it through Persi Connect and runs Claude Code's
+ * screen, so this window opens it through Persi and runs Claude Code's
  * sign-in there: the page opens on this machine and the code is pasted back.
  * When the VM asks for this device's code, "Approve from" approves it from here.
  */
@@ -27,7 +27,7 @@ export function CloudMachineSignIn({
   environmentId,
   label,
 }: {
-  /** The VM's own Persi Connect environment. */
+  /** The VM's own Persi environment. */
   environmentId: EnvironmentId;
   label: string;
 }) {
@@ -56,7 +56,7 @@ export function CloudMachineSignIn({
     setOpening(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
       setError(
-        tx("Could not open {label} through Persi Connect. Check that it is running, then retry.", {
+        tx("Could not open {label} through Persi. Check that it is running, then retry.", {
           label,
         }),
       );
@@ -97,8 +97,9 @@ export function CloudMachineSignIn({
         // A connection that stopped for good says why, instead of "Opening…" forever.
         <div className="flex items-center gap-2" data-cloud-claude-failed="">
           <p role="alert" className="text-destructive-foreground">
-            {saved.connection.error ?? tx(
-                "Could not open {label} through Persi Connect. Check that it is online, then choose it again.",
+            {saved.connection.error ??
+              tx(
+                "Could not open {label} through Persi. Check that it is online, then choose it again.",
                 { label },
               )}
           </p>
@@ -108,7 +109,7 @@ export function CloudMachineSignIn({
         </div>
       ) : opening || saved === null || saved.connection.phase !== "connected" ? (
         <p role="status" className="text-muted-foreground">
-          {tx("Opening {label} through Persi Connect…", { label })}
+          {tx("Opening {label} through Persi…", { label })}
         </p>
       ) : (
         <ConnectedClaudeSignIn

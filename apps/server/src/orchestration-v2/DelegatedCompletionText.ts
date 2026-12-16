@@ -16,7 +16,7 @@ export const DELEGATED_RESULT_VERIFY_SENTENCE =
   "Record independently verified delivery with studio_thread_record_delivery for childThreadId. " +
   "Use latestTerminalRunId from task_status, or childRunId for the original result when no later run is reported. " +
   "After a follow-up, confirm the current completed run with studio_thread_read. Record only a current successful result with no newer work pending. Skip already settled threads. " +
-  "A project coordinator routes verification to a worker. Reuse the existing independent verifier or include the receipt in work that already needs verification. " +
+  "A coordinator leaves results in the worker thread. End silently or give only a missing thread link or necessary user action. A project coordinator routes verification to a worker. Reuse the existing independent verifier or include the receipt in work that already needs verification. " +
   "Do not start another worker just to verify a verifier's receipt. " +
   "A child asked only to answer a question or look something up, with no change requested, needs no separate verifier: its reply is the deliverable. " +
   "Once you have read it, record delivery yourself with kind no_code, the reply as deliverable and verification evidence, push, merge and deployment not_applicable (answer only) and no obligations, so its thread resolves; the app refuses no_code for a run that changed files or has a pull request.";

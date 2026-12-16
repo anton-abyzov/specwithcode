@@ -2,7 +2,7 @@
 
 Play asks for a web page where a person can ask for their account and its data to be deleted without installing the app. It goes in Play Console > App content > Data safety > Delete account URL.
 
-Only a Persi Connect account has data the developer holds. Pairing a phone with a machine directly creates no account: everything stays on the person's own machines.
+Only a Persi account has data the developer holds. Pairing a phone with a machine directly creates no account: everything stays on the person's own machines.
 
 In the app: Settings > Account > Delete account (`DELETE /v1/client/account` on the relay). The relay unlinks the account's machines, deletes their tunnels, phones and push registrations, then deletes the account.
 

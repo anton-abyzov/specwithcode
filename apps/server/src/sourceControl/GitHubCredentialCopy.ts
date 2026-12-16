@@ -131,7 +131,7 @@ const UNAVAILABLE = {
   "no-link": (source: string) =>
     `${source} has no management link to that machine, so it cannot copy its sign-in there. Use a code instead.`,
   "connect-only": (source: string) =>
-    `${source} reaches that machine only through Persi Connect, and a GitHub sign-in is copied over the tailnet only. Use a code instead.`,
+    `${source} reaches that machine only through Persi, and a GitHub sign-in is copied over the tailnet only. Use a code instead.`,
 } as const;
 
 export async function previewCopy(

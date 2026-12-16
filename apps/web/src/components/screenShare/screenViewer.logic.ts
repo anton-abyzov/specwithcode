@@ -982,7 +982,7 @@ export const screenViewerEndWords = (
       return {
         title: "The screen could not be opened",
         detail:
-          "{machine} did not let this device in, or cannot be reached. A device can view a screen when it is signed in to Persi Connect and is on that machine's list of devices that can use it.",
+          "{machine} did not let this device in, or cannot be reached. A device can view a screen when it is signed in to Persi and is on that machine's list of devices that can use it.",
       };
     case "connection_lost":
       return {
@@ -993,7 +993,7 @@ export const screenViewerEndWords = (
       return {
         title: "This device is not set up for it",
         detail:
-          "This device has no device key. Sign in to Persi Connect here and approve this device on {machine} first.",
+          "This device has no device key. Sign in to Persi here and approve this device on {machine} first.",
       };
     case "ended_here":
       return { title: "The view has ended", detail: "You ended the view." };

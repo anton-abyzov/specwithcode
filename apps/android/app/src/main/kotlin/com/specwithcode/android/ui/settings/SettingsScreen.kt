@@ -81,7 +81,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     /** Cards after Computers: machine defaults and team rules. */
     machineCards: @Composable () -> Unit = {},
-    /** Persi Connect's Account and Your phones cards, shown while signed in. */
+    /** Persi's Account and Your phones cards, shown while signed in. */
     connectSection: @Composable () -> Unit = {},
     /** This phone's own settings after Conversations: dictation language and its name on computers. */
     phoneSection: @Composable () -> Unit = {},
@@ -254,7 +254,7 @@ fun SettingsScreen(
             text = {
                 Text(
                     if (ui.signedIn) {
-                        "Computers reached through Persi Connect disconnect until you sign in again. Paired computers stay."
+                        "Computers reached through Persi disconnect until you sign in again. Paired computers stay."
                     } else {
                         "You go back to the start, where you can sign in or pair a computer."
                     },

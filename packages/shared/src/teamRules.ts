@@ -865,7 +865,7 @@ export type TeamRulesTool = "chrome" | "computerUse" | "google" | "telegram" | "
 
 const REACH_LABELS: Record<TeamRulesReachPath, string> = {
   phones: "phones",
-  connect: "Persi Connect",
+  connect: "Persi",
   webhooks: "webhooks",
 };
 

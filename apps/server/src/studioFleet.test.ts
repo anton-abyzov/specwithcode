@@ -52,7 +52,7 @@ const fetcher = (id = "environment-m1") =>
         })
       : Response.json(descriptor(id)),
   );
-describe("Persi Connect addresses", () => {
+describe("Persi addresses", () => {
   const connect = "https://prod-0123456789abcdef.spec-weave.com";
   const withMachine = (fields: Record<string, unknown>) => {
     const raw = source();
@@ -209,7 +209,7 @@ describe("Persi Connect addresses", () => {
         new Set([AuthAccessWriteScope, AuthOrchestrationReadScope]),
         connectOnly,
       ),
-    ).rejects.toThrow("only through Persi Connect");
+    ).rejects.toThrow("only through Persi");
     for (const [, init] of connectOnly.mock.calls)
       expect(new Headers(init?.headers).get("authorization")).toBeNull();
   });

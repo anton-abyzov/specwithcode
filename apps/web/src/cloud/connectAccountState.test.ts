@@ -9,7 +9,7 @@ import { connectSignInShown } from "./connectAccountState";
 
 const REFUSED = {
   phase: "error",
-  error: "Sign in to Persi Connect to connect this environment.",
+  error: "Sign in to Persi to connect this environment.",
   blockedReason: "authentication",
   connectSignInRequired: true,
 } as const;

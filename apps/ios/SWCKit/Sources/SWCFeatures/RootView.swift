@@ -237,7 +237,7 @@ private struct LoadingView: View {
         .weaveFont(.callout)
         .foregroundStyle(Color.weave.muted)
       if model.connect != nil {
-        WeaveButton("Persi Connect", kind: .secondary) { router.sheet = .globalSettings }
+        WeaveButton("Persi", kind: .secondary) { router.sheet = .globalSettings }
       }
       WeaveButton("Machines", kind: .secondary) { router.push(.machines) }
       WeaveButton("Settings", kind: .ghost) { router.sheet = .globalSettings }
@@ -261,7 +261,7 @@ private struct OfflineMachinesView: View {
           systemName: "wifi.slash",
           title: title,
           message: "Persi and your projects appear when \(offline.count == 1 ? "it reconnects" : "they reconnect").",
-          actionTitle: model.connect != nil ? "Persi Connect" : offline.contains(where: \.canRetryConnection) ? "Reconnect" : nil,
+          actionTitle: model.connect != nil ? "Persi" : offline.contains(where: \.canRetryConnection) ? "Reconnect" : nil,
           action: model.connect != nil ? { router.sheet = .globalSettings } : reconnect
         )
         if model.connect != nil, offline.contains(where: \.canRetryConnection) {

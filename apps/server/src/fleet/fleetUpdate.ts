@@ -1,5 +1,5 @@
 /**
- * Fleet updates over Persi Connect (increment 1119).
+ * Fleet updates over Persi (increment 1119).
  *
  * The fleet primary asks one of its machines to install a published release
  * with the management token it already holds there, over whichever address

@@ -71,7 +71,7 @@ internal fun MachineSummary.notice(): MachineNotice? = when {
     needsSignIn -> MachineNotice("Sign in again", "You signed out, so this phone can't reach $displayName. Sign in again in Settings.", Tone.Fail)
     status == MachineStatus.NeedsRepair && !hasDirectPairing && viaConnect -> MachineNotice(
         "Can't reach $displayName",
-        "Persi Connect couldn't open a connection to $displayName. Make sure Connect is on in its Settings > Machines.",
+        "Persi couldn't open a connection to $displayName. Make sure Connect is on in its Settings > Machines.",
         Tone.Fail,
     )
     status == MachineStatus.NeedsRepair -> MachineNotice(
@@ -156,7 +156,7 @@ fun MachineDetailScreen(
             }
             GroupedCard {
                 if (signedIn) {
-                    DetailRow("Persi Connect", icon = Icons.Filled.Person, showsChevron = true, tag = "machine.connect", onClick = onAccount)
+                    DetailRow("Persi", icon = Icons.Filled.Person, showsChevron = true, tag = "machine.connect", onClick = onAccount)
                     RowDivider()
                 }
                 if (machine.isDisconnected) {
@@ -190,7 +190,7 @@ fun MachineDetailScreen(
                 machine.serverVersion?.let { RowDivider(); DetailRow("Server version", trailingText = it) }
                 if (machine.viaConnect) {
                     RowDivider()
-                    DetailRow("Preferred connection", trailingText = "Persi Connect")
+                    DetailRow("Preferred connection", trailingText = "Persi")
                 }
                 if (machine.hasDirectPairing) {
                     RowDivider()

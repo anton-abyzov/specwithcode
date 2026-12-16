@@ -39,7 +39,11 @@ export async function captureMacWindowSnapshot(
   // Pixel safety bound, independent of the window bounds (macOS points).
   // Keep Retina text intact; provider byte limits are applied at delivery.
   maxSize: Electron.Size = { width: 8_000, height: 8_000 },
-): Promise<{ readonly source: MacSnapShotSource; readonly png: Buffer }> {
+): Promise<{
+  readonly source: MacSnapShotSource;
+  readonly png: Buffer;
+  readonly imageSize: Electron.Size;
+}> {
   await runMacSnapShot(active.id, outputPath);
   const capturedPng = await NodeFSP.readFile(outputPath);
   if (
@@ -48,13 +52,14 @@ export async function captureMacWindowSnapshot(
   ) {
     throw new Error("macOS returned an invalid snapshot.");
   }
-  const png = fitMacSnapShot(capturedPng, maxSize);
+  const { png, imageSize } = prepareMacSnapShot(capturedPng, maxSize);
   if (png !== capturedPng) await NodeFSP.writeFile(outputPath, png);
   return {
     source: {
       name: active.title.trim() || active.owner.name.trim() || "Window",
     },
     png,
+    imageSize,
   };
 }
 
@@ -63,17 +68,21 @@ export function fitMacSnapShot(
   capturedPng: Buffer,
   maxSize: Electron.Size = { width: 8_000, height: 8_000 },
 ): Buffer {
+  return prepareMacSnapShot(capturedPng, maxSize).png;
+}
+
+// Carry the decoded dimensions to accessibility so the main process doesn't
+// decode the same pixels again just to measure them.
+function prepareMacSnapShot(capturedPng: Buffer, maxSize: Electron.Size) {
   const image = Electron.nativeImage.createFromBuffer(capturedPng);
   if (image.isEmpty()) throw new Error("macOS returned an invalid snapshot.");
   const size = image.getSize();
   const scale = Math.min(maxSize.width / size.width, maxSize.height / size.height, 1);
-  return scale < 1
-    ? image
-        .resize({
-          width: Math.max(1, Math.round(size.width * scale)),
-          height: Math.max(1, Math.round(size.height * scale)),
-          quality: "best",
-        })
-        .toPNG()
-    : capturedPng;
+  if (scale >= 1) return { png: capturedPng, imageSize: size };
+  const resized = image.resize({
+    width: Math.max(1, Math.round(size.width * scale)),
+    height: Math.max(1, Math.round(size.height * scale)),
+    quality: "best",
+  });
+  return { png: resized.toPNG(), imageSize: resized.getSize() };
 }

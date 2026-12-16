@@ -305,3 +305,45 @@ export function typedBound(typed: string): number | null | "invalid" {
     ? Number(value)
     : "invalid";
 }
+
+/**
+ * One-click answers to the common questions, always on screen. Each is a fixed
+ * value of an existing URL key, so a pressed quick filter bookmarks like any other.
+ */
+export const QUICK_FILTERS = [
+  { field: "machines", value: "2-", phrase: "2+ machines" },
+  { field: "seen", value: "7d", phrase: "Active last 7 days" },
+  { field: "founder", value: "yes", phrase: "Founders only" },
+  { field: "phones", value: "1-", phrase: "Has a phone" },
+  { field: "joined", value: "7d", phrase: "Joined last 7 days" },
+] as const satisfies ReadonlyArray<{
+  readonly field: AdminFilterField;
+  readonly value: string;
+  readonly phrase: string;
+}>;
+export type QuickField = (typeof QUICK_FILTERS)[number]["field"];
+
+/** The quick filters the view holds exactly, in their on-screen order. */
+export function quickFiltersOn(view: AdminAccountsView): Array<QuickField> {
+  return QUICK_FILTERS.filter((quick) => view[quick.field] === quick.value).map(
+    (quick) => quick.field,
+  );
+}
+
+/**
+ * The view with exactly the `pressed` quick filters. A newly pressed one
+ * replaces a custom value of its field; an unpressed one is removed only when
+ * the view holds its value, so a custom value the owner set stays.
+ */
+export function withQuickFilters(
+  view: AdminAccountsView,
+  pressed: ReadonlyArray<string>,
+): AdminAccountsView {
+  let next = view;
+  for (const quick of QUICK_FILTERS) {
+    const on = pressed.includes(quick.field);
+    if (on && next[quick.field] !== quick.value) next = viewWith(next, quick.field, quick.value);
+    if (!on && next[quick.field] === quick.value) next = viewWith(next, quick.field, undefined);
+  }
+  return next;
+}

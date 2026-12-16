@@ -101,7 +101,7 @@ function fakeFleet(
     setFails?: Error;
     /** Machines whose consent write fails. */
     consentFails?: string[];
-    /** The line goes over Persi Connect: it names its session only once redeemed. */
+    /** The line goes over Persi: it names its session only once redeemed. */
     overConnect?: boolean;
     /** add fails after the line was redeemed, or its answer is lost. */
     addFails?: Error;

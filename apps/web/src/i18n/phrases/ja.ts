@@ -82,8 +82,8 @@ export const ja: PhraseCatalog = {
     "このプロジェクト用に自分のコーディネーターを実行します。",
   "Update Persi on {machine} to link projects.":
     "プロジェクトをリンクするには {machine} の Persi を更新してください。",
-  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
-    "スマートフォンや別のコンピューターのブラウザーからこのマシンを使います。Persi Connect がオフのとき、または接続できないときにも使えます。同じ Connect アカウントでサインインした Persi アプリにコードは不要です。",
+  "Use this machine from a browser on a phone or another computer, also when Persi remote access is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "スマートフォンや別のコンピューターのブラウザーからこのマシンを使います。Persi のリモートアクセス がオフのとき、または接続できないときにも使えます。同じ Connect アカウントでサインインした Persi アプリにコードは不要です。",
   "Add a device": "デバイスを追加",
   "Add a machine": "マシンを追加",
   "Add project starts in": "プロジェクト追加時の開始フォルダー",
@@ -155,7 +155,7 @@ export const ja: PhraseCatalog = {
   "Context window indicator": "コンテキストウィンドウの表示",
   "Continue threads after restarts": "再起動後にスレッドを続行",
   Contrast: "コントラスト",
-  "Could not check Persi Connect": "Persi Connect を確認できませんでした",
+  "Could not check Persi": "Persi を確認できませんでした",
   "Could not load your phones": "スマートフォンを読み込めませんでした",
   "Cursor account": "Cursor アカウント",
   "Cursor account usage": "Cursor アカウントの使用量",
@@ -334,9 +334,9 @@ export const ja: PhraseCatalog = {
   "Source control writer model": "ソース管理の文章用モデル",
   "Source control writing style": "ソース管理の文章スタイル",
   "Span Logs": "スパンのログ",
-  "Persi Browser extension": "Persi ブラウザー拡張機能",
-  "Persi Connect": "Persi Connect",
-  "Persi Connect account": "Persi Connect アカウント",
+  "Persi browser extension": "Persi ブラウザー拡張機能",
+  "Persi remote access": "Persi のリモートアクセス",
+  "Persi account": "Persi アカウント",
   "Persi service": "Persi サービス",
   "Start from origin": "origin から開始",
   Storage: "ストレージ",
@@ -502,7 +502,7 @@ export const ja: PhraseCatalog = {
     "スレッドの開始後も、入力欄の下にブランチとワークツリーの操作を表示します。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "各チャットの生のイベントログ（再生用の詳細）をこの日数保持します。それより古いアクティビティはチャット本体にまとめられ、メッセージ、ステップ、タイトル、プルリクエストのリンクは引き続き読めます。別のマシンにリンクされたチャットや作業中のチャットはまとめられません。既定は 7 日です。",
-  "Link Persi Connect on the other machine": "もう一方のマシンで Persi Connect をリンク",
+  "Link Persi on the other machine": "もう一方のマシンで Persi をリンク",
   "Make a join line there": "そこで参加用の行を作成",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "アプリフォルダーがこのサイズを超えたとき、またはその一部がチェックの間に 10 GB 以上増えたときに、ここに印を付けます。サイズは 6 時間ごとに確認します。通知が表示されるのは、ディスク自体の空きが少なくなったときだけです。",
@@ -1167,7 +1167,7 @@ export const ja: PhraseCatalog = {
   "Checked {value}": "確認: {value}",
   Answered: "応答あり",
   "No answer": "応答なし",
-  "Use Persi Browser in Claude threads": "Claude のスレッドで Persi Browser を使う",
+  "Use the Persi extension in Claude threads": "Claude のスレッドで Persi を使う",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "Chrome プロファイルが {machine} とペアリングされている間、そこの Claude スレッドは Claude in Chrome なしで開始されるため、エージェントはブラウザーの選択を求めずに上記のプロファイルを使います。オフにすると Claude in Chrome を使い続けます。スレッドの次のメッセージから適用されます。",
   "A thread no longer listed": "一覧にないスレッド",
@@ -1319,8 +1319,8 @@ export const ja: PhraseCatalog = {
   "Codex home path": "Codex のホームのパス",
   "Codex shadow home path": "Codex のシャドウホームのパス",
   "Not used": "未使用",
-  "Sign in to Persi Connect": "Persi Connect にサインイン",
-  "Use Persi Connect": "Persi Connect を使う",
+  "Sign in to Persi": "Persi にサインイン",
+  "Use Persi": "Persi を使う",
   "Retrying…": "再試行しています…",
   "Retry now": "今すぐ再試行",
   "Show less": "表示を減らす",
@@ -1329,8 +1329,8 @@ export const ja: PhraseCatalog = {
   "Pairing link scopes": "ペアリングリンクの権限",
   "Create a new link to share from this client.":
     "このクライアントから共有する新しいリンクを作成します。",
-  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "他のマシンが開けるアドレスがまだありません。共有できるリンクを作るには、上で Persi Connect、Tailscale HTTPS、またはネットワークアクセスをオンにするか、コードをコピーしてこのマシンのアドレスと一緒に入力してください。",
+  "No address another machine can open yet. Turn on Persi remote access, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "他のマシンが開けるアドレスがまだありません。共有できるリンクを作るには、上で Persi のリモートアクセス、Tailscale HTTPS、またはネットワークアクセスをオンにするか、コードをコピーしてこのマシンのアドレスと一緒に入力してください。",
   Share: "共有",
   "Copy code": "コードをコピー",
   "Show link": "リンクを表示",
@@ -1396,9 +1396,9 @@ export const ja: PhraseCatalog = {
   Host: "ホスト",
   "Paste a full pairing URL here to fill both fields automatically.":
     "完全なペアリング URL をここに貼り付けると、両方の欄が自動で入力されます。",
-  "This machine is on your Persi Connect account. This app can open it through Connect too.":
-    "このマシンは Persi Connect アカウントに登録されています。このアプリは Connect 経由でも開けます。",
-  "Add Persi Connect": "Persi Connect を追加",
+  "This machine is on your Persi account. This app can open it through Connect too.":
+    "このマシンは Persi アカウントに登録されています。このアプリは Connect 経由でも開けます。",
+  "Add Persi": "Persi を追加",
   "Add route": "ルートを追加",
   "SSH host or alias": "SSH ホストまたはエイリアス",
   "Search hosts or type devbox": "ホストを検索、または devbox と入力",
@@ -1421,10 +1421,10 @@ export const ja: PhraseCatalog = {
     "この接続ではアクセスリンクを作成できますが、承認済みクライアントは表示できません。",
   "Enable network access?": "ネットワークアクセスを有効にしますか？",
   "Disable network access?": "ネットワークアクセスを無効にしますか？",
-  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "他のデバイスからローカルネットワーク経由で Persi に接続できるようにします。このモードは通常の HTTP を使うため通信は暗号化されません。同じネットワーク上の誰でもサインイン情報を取得し、アプリを操作できてしまいます。信頼できるネットワークでのみオンにし、リモートアクセスには Persi Connect か Tailscale HTTPS を使ってください。アクセスを許可するにはデバイスをペアリングします。アプリは再起動します。",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
-    "ローカルネットワーク経由で接続しているデバイスは切断されます。Persi Connect や Tailscale HTTPS などの既存のトンネルは引き続き動作します。Persi は再起動します。",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "他のデバイスからローカルネットワーク経由で Persi に接続できるようにします。このモードは通常の HTTP を使うため通信は暗号化されません。同じネットワーク上の誰でもサインイン情報を取得し、アプリを操作できてしまいます。信頼できるネットワークでのみオンにし、リモートアクセスには Persi か Tailscale HTTPS を使ってください。アクセスを許可するにはデバイスをペアリングします。アプリは再起動します。",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi or Tailscale HTTPS, keep working. Persi will restart.":
+    "ローカルネットワーク経由で接続しているデバイスは切断されます。Persi や Tailscale HTTPS などの既存のトンネルは引き続き動作します。Persi は再起動します。",
   "Restarting…": "再起動しています…",
   "Restart and enable": "再起動して有効にする",
   "Restart and disable": "再起動して無効にする",
@@ -1624,8 +1624,8 @@ export const ja: PhraseCatalog = {
     "取り消しました。その行はもうどこでも使えません。",
   "Making the line…": "行を作成しています…",
   "Manage access required": "アクセス管理の権限が必要です",
-  "Tailscale is off here, so the line uses Persi Connect.":
-    "ここでは Tailscale がオフのため、行は Persi Connect を使います。",
+  "Tailscale is off here, so the line uses Persi.":
+    "ここでは Tailscale がオフのため、行は Persi を使います。",
   "Install Tailscale": "Tailscale をインストール",
   "Or in Terminal:": "またはターミナルで:",
   "Command that installs Tailscale with Homebrew":
@@ -1633,14 +1633,14 @@ export const ja: PhraseCatalog = {
   "Opening Tailscale…": "Tailscale を開いています…",
   "Sign in to Tailscale": "Tailscale にサインイン",
   "Open the sign-in page again": "サインインページをもう一度開く",
-  "Checking Persi Connect…": "Persi Connect を確認しています…",
-  "Link Persi Connect first": "先に Persi Connect をリンクしてください",
-  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "この行にはこのマシンの Persi Connect アドレスが含まれるため、メインマシンはどこからでもアクセスできます。ここで Connect をリンクすると自動で更新されます。メインマシンでのサインインは不要です。",
-  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "このマシンでは Persi Connect がリンク済みなので、今すぐ行を作成できます。このウィンドウでのサインインは不要です。",
-  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "その後、メインマシンからここで作業を開始できます。この行にはこのマシンの Persi Connect アドレスが含まれるため、先にここで Connect をリンクしてください。以降はメインマシン自身の鍵でこのマシンにアクセスでき、誰もサインインしたままでいる必要はありません。",
+  "Checking Persi…": "Persi を確認しています…",
+  "Link Persi first": "先に Persi をリンクしてください",
+  "The line carries this machine’s Persi address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "この行にはこのマシンの Persi アドレスが含まれるため、メインマシンはどこからでもアクセスできます。ここで Connect をリンクすると自動で更新されます。メインマシンでのサインインは不要です。",
+  "Persi is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "このマシンでは Persi がリンク済みなので、今すぐ行を作成できます。このウィンドウでのサインインは不要です。",
+  "Your main machine can then start work here. The line carries this machine’s Persi address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "その後、メインマシンからここで作業を開始できます。この行にはこのマシンの Persi アドレスが含まれるため、先にここで Connect をリンクしてください。以降はメインマシン自身の鍵でこのマシンにアクセスでき、誰もサインインしたままでいる必要はありません。",
   "Search fonts…": "フォントを検索…",
   "No fonts found.": "フォントが見つかりません。",
   "Hidden account": "非表示のアカウント",
@@ -2796,8 +2796,8 @@ export const ja: PhraseCatalog = {
   "Adding a Linux server you rent? Start with the {a}.":
     "レンタルした Linux サーバーを追加しますか？ まず{a}をご覧ください。",
   "Linux worker guide": "Linux ワーカーガイド",
-  "Link Persi Connect here first, then make a line to paste on your main machine.":
-    "まずここで Persi Connect をリンクし、メインのマシンに貼り付ける行を作成してください。",
+  "Link Persi here first, then make a line to paste on your main machine.":
+    "まずここで Persi をリンクし、メインのマシンに貼り付ける行を作成してください。",
   "Make a join line": "参加用の行を作成",
   "Turn Auto off": "Auto をオフにする",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -3080,8 +3080,8 @@ export const ja: PhraseCatalog = {
   "New thread in {activeProjectName}": "{activeProjectName} の新しいスレッド",
   "Thread title": "スレッドのタイトル",
   "Chrome is not connected on {machine}": "{machine} で Chrome が接続されていません",
-  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "設定 › マシン › Chrome からペアリングコードをコピーし、エージェントが使う Chrome プロファイルの Persi Browser ポップアップに貼り付けてから、エージェントにもう一度試すよう依頼してください。",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "設定 › マシン › Chrome からペアリングコードをコピーし、エージェントが使う Chrome プロファイルの Persi ポップアップに貼り付けてから、エージェントにもう一度試すよう依頼してください。",
   "Connect Chrome on {machine}": "{machine} で Chrome を接続",
   "More composer controls": "入力欄のその他のコントロール",
   Mode: "モード",
@@ -3775,8 +3775,8 @@ export const ja: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label} はこのサーバーで認証されていません。変更リクエスト機能を有効にするには、サーバーホストで {tool} ツールを使ってサインインするか認証情報を設定してください。",
   "Could not verify {label}. {detail}": "{label} を確認できませんでした。{detail}",
-  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "そちらで 設定 > マシン > Persi Connect を開くか、このコマンドを実行してください。どの Connect アカウントでも構いません。このマシンはサインイン不要です。",
+  "Open Settings > Machines > Persi remote access there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "そちらで 設定 > マシン > Persi のリモートアクセス を開くか、このコマンドを実行してください。どの Connect アカウントでも構いません。このマシンはサインイン不要です。",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "そちらで 設定 > マシン の「自分のマシンのいずれかに参加する」を選び、このマシンの ID を入力してください:",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -4168,7 +4168,7 @@ export const ja: PhraseCatalog = {
     "スマートフォン: specwithcode.com/get で Persi を入手し、{account} でサインインします。この{machine}は自動的に表示されます。",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "一度サインインしてください。この{machine}は自動でアカウントにリンクされ、ほかのマシンが表示されます。",
-  "Turn on Persi Connect": "Persi Connect をオンにする",
+  "Turn on Persi remote access": "Persi のリモートアクセス をオンにする",
   "Set up other computers too": "ほかのコンピューターもセットアップ",
   "Use without an account": "アカウントなしで使う",
   "Link this {machine}": "この{machine}をリンク",
@@ -4195,9 +4195,10 @@ export const ja: PhraseCatalog = {
   "Your other machines and your phone can reach it.":
     "ほかのマシンとスマートフォンから接続できます。",
   "This {machine} could not be linked": "この{machine}をリンクできませんでした",
-  "Persi Connect could not be read on this {machine}. Check its internet connection.":
-    "この{machine}の Persi Connect を読み取れませんでした。インターネット接続を確認してください。",
-  "Persi Connect is off on this {machine}": "この{machine}では Persi Connect がオフです",
+  "Persi could not be read on this {machine}. Check its internet connection.":
+    "この{machine}の Persi を読み取れませんでした。インターネット接続を確認してください。",
+  "Persi remote access is off on this {machine}":
+    "この{machine}では Persi のリモートアクセス がオフです",
   "Turn it on and your other machines can reach this one.":
     "オンにすると、ほかのマシンからこのマシンに接続できます。",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4236,12 +4237,11 @@ export const ja: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "表示されている以上のアカウントが一致します。検索を絞り込んでください。",
   "No account matches that search.": "この検索に一致するアカウントはありません。",
-  "No one has signed in to Persi Connect yet.": "まだ誰も Persi Connect にサインインしていません。",
+  "No one has signed in to Persi yet.": "まだ誰も Persi にサインインしていません。",
   "Checking this account…": "このアカウントを確認しています…",
   "Could not check whether this account is an owner.":
     "このアカウントがオーナーかどうかを確認できませんでした。",
-  "This page is only for the owners of Persi Connect.":
-    "このページは Persi Connect のオーナー専用です。",
+  "This page is only for the owners of Persi.": "このページは Persi のオーナー専用です。",
   "No machine limit, set by an owner": "マシン数の上限なし（オーナーが設定）",
   "No machine limit": "マシン数の上限なし",
   "Machine limit: {count}, set by an owner": "マシン数の上限: {count}（オーナーが設定）",
@@ -4263,22 +4263,22 @@ export const ja: PhraseCatalog = {
   "This page needs a Connect session in this window.":
     "このページには、このウィンドウでの Connect セッションが必要です。",
   "This account is not a Connect owner": "このアカウントは Connect のオーナーではありません",
-  "Persi Connect does not list this account as an owner.":
-    "Persi Connect はこのアカウントをオーナーとして登録していません。",
+  "Persi does not list this account as an owner.":
+    "Persi はこのアカウントをオーナーとして登録していません。",
   "No Connect account has that id": "その ID の Connect アカウントはありません",
   "It may have been deleted since the list was read.":
     "一覧の読み込み後に削除された可能性があります。",
-  "Persi Connect could not read its data": "Persi Connect がデータを読み取れませんでした",
+  "Persi could not read its data": "Persi がデータを読み取れませんでした",
   "Nothing was changed. Try again in a moment.":
     "何も変更されていません。少ししてからもう一度お試しください。",
-  "Persi Connect did not answer in time": "Persi Connect が時間内に応答しませんでした",
-  "Could not reach Persi Connect": "Persi Connect に接続できませんでした",
+  "Persi did not answer in time": "Persi が時間内に応答しませんでした",
+  "Could not reach Persi": "Persi に接続できませんでした",
   "Could not read this window's Connect session":
     "このウィンドウの Connect セッションを読み取れませんでした",
   "Check this computer's connection, then try again.":
     "このコンピューターの接続を確認して、もう一度お試しください。",
-  "Persi Connect sent an answer this page could not read":
-    "Persi Connect から、このページで読み取れない応答が返されました",
+  "Persi sent an answer this page could not read":
+    "Persi から、このページで読み取れない応答が返されました",
   "Get Persi on your phone": "Persi をスマートフォンで使う",
   "It gets a private address that only your account can use.":
     "あなたのアカウントだけが使えるプライベートなアドレスが割り当てられます。",
@@ -4295,14 +4295,15 @@ export const ja: PhraseCatalog = {
   "Sign in on the phone with the same account": "スマートフォンで同じアカウントにサインイン",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "{account} としてサインイン済み。あなたのアカウントだけが使えるプライベートなアドレスが割り当てられます。",
-  "Persi Connect is not in this build": "このビルドには Persi Connect が含まれていません",
+  "Persi remote access is not in this build":
+    "このビルドには Persi のリモートアクセス が含まれていません",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "別のスマートフォンを追加するには、そのカメラでこれをスキャンしてください。iPhone では App Store、Android では Google Play が開きます。",
-  "Turn on Persi Connect for {machine}": "{machine} で Persi Connect をオンにする",
+  "Turn on Persi remote access for {machine}": "{machine} で Persi のリモートアクセス をオンにする",
   "Your phone": "あなたのスマートフォン",
-  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
-    "iPhone または Android。このマシンが Persi Connect を使うようになると、ストア用のコードがここに表示されます。",
-  "{machine} is on Persi Connect": "{machine} は Persi Connect を使っています",
+  "iPhone or Android. The store code shows here once this machine is on Persi.":
+    "iPhone または Android。このマシンが Persi を使うようになると、ストア用のコードがここに表示されます。",
+  "{machine} is on Persi": "{machine} は Persi を使っています",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine} は自動でスマートフォンに表示され、スマートフォンもここに表示されます。スキャンも入力も不要です。",
   "{machine} shows up there by itself.": "{machine} は自動でそこに表示されます。",
@@ -4325,8 +4326,8 @@ export const ja: PhraseCatalog = {
   "This machine’s ID: {code}": "このマシンの ID：{code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "下のコンピューターのアドレスをコピーして、スマートフォンのブラウザーで開いてください。読み込めない場合は、コードを作る前に両方のデバイスで Tailscale を確認してください。",
-  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "Persi Connect を使えない場合のためのものです。スマートフォンから同じネットワークまたは Tailscale 経由でこのコンピューターに直接接続できる必要があります。先に接続を準備してから、1 回限りのコードを作成してください。",
+  "For when you cannot use Persi. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "Persi を使えない場合のためのものです。スマートフォンから同じネットワークまたは Tailscale 経由でこのコンピューターに直接接続できる必要があります。先に接続を準備してから、1 回限りのコードを作成してください。",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "スキャンに失敗する場合は、スマートフォンのブラウザーでのアドレス、VPN 接続、コードの有効期限を確認してください。このコンピューターでアドレスが使えても、スマートフォンから接続できるとは限りません。",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
@@ -4343,8 +4344,8 @@ export const ja: PhraseCatalog = {
   "Show Network access and Tailscale HTTPS": "ネットワークアクセスと Tailscale HTTPS を表示",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS。どこにいても、Tailscale ネットワークのスマートフォン向けです。",
-  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
-    "このウィンドウでは、このコンピューターへの接続方法を変更できません。このコンピューターで Persi を開いてネットワークアクセスまたは Tailscale HTTPS をオンにするか、どちらも不要な Persi Connect にサインインしてください。",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi, which needs neither.":
+    "このウィンドウでは、このコンピューターへの接続方法を変更できません。このコンピューターで Persi を開いてネットワークアクセスまたは Tailscale HTTPS をオンにするか、どちらも不要な Persi にサインインしてください。",
   "Turn on Network access": "ネットワークアクセスをオンにする",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "スマートフォンにはこのコンピューターのアドレスが必要です。先にどちらかをオンにしてください：",
@@ -4356,15 +4357,15 @@ export const ja: PhraseCatalog = {
   "Saved connections": "保存済みの接続",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "詳細：このマシンでのエージェント実行、ネットワークアクセス、Tailscale、サインイン済みのブラウザーとアプリ、保存済みの接続",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
-    "このマシンがオフラインの間、Webhook リクエストを最大 24 時間保留し、オンラインになったら配信します。オフにすると、Persi Connect はリクエストを転送するだけで、何も保存しません。",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi only forwards requests and stores nothing.":
+    "このマシンがオフラインの間、Webhook リクエストを最大 24 時間保留し、オンラインになったら配信します。オフにすると、Persi はリクエストを転送するだけで、何も保存しません。",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "任意。どこからでもマシンにアクセスし、下の設定を変更するにはサインインします。",
   "Send activity for phone notifications": "スマートフォン通知用にアクティビティを送信",
-  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "このマシンで Persi Connect がオフでも、エージェントのアクティビティをスマートフォンの通知とライブアクティビティに送信します。オフにすると、スマートフォンにこのマシンのアクティビティは表示されません。",
-  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
-    "これを変更するには Persi Connect にサインインしてください。通知は、アカウントにサインインしているスマートフォンに届きます。",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi remote access is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "このマシンで Persi のリモートアクセス がオフでも、エージェントのアクティビティをスマートフォンの通知とライブアクティビティに送信します。オフにすると、スマートフォンにこのマシンのアクティビティは表示されません。",
+  "Sign in to Persi to change this. Notifications go to the phones signed in to your account.":
+    "これを変更するには Persi にサインインしてください。通知は、アカウントにサインインしているスマートフォンに届きます。",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "オンにすると、スマートフォンやほかのマシンから、どこからでもこのマシンにアクセスできます。",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4386,20 +4387,20 @@ export const ja: PhraseCatalog = {
     "スマートフォンでこのアドレスを開ける必要があります。このコンピューターをスリープさせず、オンラインのままにしてください。",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "スマートフォンには Tailscale アプリが必要です。このコンピューターと同じ Tailscale ネットワークにサインインしてください。",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
-    "スマートフォンをこのコンピューターと同じ Wi-Fi に接続する必要があります。どこからでもアクセスするには、代わりに Persi Connect にサインインしてください。",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi instead.":
+    "スマートフォンをこのコンピューターと同じ Wi-Fi に接続する必要があります。どこからでもアクセスするには、代わりに Persi にサインインしてください。",
   "Add a connection": "接続を追加",
   "Add connection": "接続を追加",
-  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
-    "「接続を追加」をクリックして別のマシンをペアリングするか、Persi Connect から接続します。",
+  "Click “Add connection” to pair another machine, or connect one from Persi.":
+    "「接続を追加」をクリックして別のマシンをペアリングするか、Persi から接続します。",
   "Click “Add connection” to pair another machine.":
     "「接続を追加」をクリックして別のマシンをペアリングします。",
   "Connect a machine to see its settings and access.":
     "マシンを接続すると、その設定とアクセスを確認できます。",
   "No machine connected": "接続されたマシンはありません",
   "No saved connections": "保存済みの接続はありません",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
-    "暗号化されていません。同じネットワークにいる人なら誰でもサインインを読み取れます。オフにすると、このマシンだけがアプリを開けます。リモートアクセスには Persi Connect または Tailscale HTTPS を使ってください。",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi or Tailscale HTTPS.":
+    "暗号化されていません。同じネットワークにいる人なら誰でもサインインを読み取れます。オフにすると、このマシンだけがアプリを開けます。リモートアクセスには Persi または Tailscale HTTPS を使ってください。",
   "Pair another machine with this app.": "このアプリで別のマシンをペアリングします。",
   "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
     "WSL バックエンドだけを実行します。オフにすると、Windows バックエンドが再び並行して実行されます。変更すると Persi が再起動します。",
@@ -4425,7 +4426,8 @@ export const ja: PhraseCatalog = {
   "Phone: none yet": "スマートフォン：まだありません",
   "Phone: sign in to see": "スマートフォン：サインインして確認",
   "Phones: {count} linked": "スマートフォン：{count} 台リンク済み",
-  "Turn on Persi Connect for this machine": "このマシンで Persi Connect をオンにする",
+  "Turn on Persi remote access for this machine":
+    "このマシンで Persi のリモートアクセス をオンにする",
   "{version}, up to date": "{version}、最新です",
   "{version}, update to {next} available": "{version}、{next} へのアップデートがあります",
   "{url}. Turn off and this address stops answering.":
@@ -4452,16 +4454,16 @@ export const ja: PhraseCatalog = {
   "Unlink machine": "マシンのリンクを解除",
   "Unlinking…": "リンクを解除中…",
   "Remove “{phone}” from {account}?": "「{phone}」を {account} から削除しますか？",
-  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
-    "この電話は Persi Connect からサインアウトされ、アカウントのマシンはそのキーを受け付けなくなります。",
+  "The phone is signed out of Persi, and the account's machines stop accepting its keys.":
+    "この電話は Persi からサインアウトされ、アカウントのマシンはそのキーを受け付けなくなります。",
   "That machine or phone is no longer on this account":
     "そのマシンまたは電話は、もうこのアカウントにありません",
   "Refresh to see the account as it is now.": "更新すると、現在のアカウントの状態が表示されます。",
-  "Persi Connect could not record the change": "Persi Connect は変更を記録できませんでした",
+  "Persi could not record the change": "Persi は変更を記録できませんでした",
   "The change stopped part way": "変更は途中で止まりました",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "失敗として記録されています。アカウントを確認し、必要ならもう一度送信してください。",
-  "No clear answer from Persi Connect": "Persi Connect から明確な応答がありません",
+  "No clear answer from Persi": "Persi から明確な応答がありません",
   "The change may or may not have been made. Close this and check the account.":
     "変更は行われた可能性も、行われていない可能性もあります。これを閉じてアカウントを確認してください。",
   "Recent changes": "最近の変更",
@@ -4576,15 +4578,15 @@ export const ja: PhraseCatalog = {
   "New accounts on Connect": "Connect の新規アカウント",
   "Accounts seen by Connect": "Connect が確認したアカウント",
   "Machines linked": "リンクされたマシン",
-  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
-    "登録者数を Clerk から読み取れませんでした。Persi Connect の数値を表示しています。",
+  "Sign-ups could not be read from Clerk. The numbers from Persi are shown.":
+    "登録者数を Clerk から読み取れませんでした。Persi の数値を表示しています。",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk はこれらの期間の一部の人しか返しませんでした。登録者数は少なくともこの数です。",
   "Sign-ups per week": "週ごとの登録数",
   "New accounts on Connect per week": "週ごとの Connect 新規アカウント",
   "Week of {date}: {count}": "{date} の週: {count}",
-  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
-    "これらの数値は Persi Connect にサインインした人を数えています。アプリは利用データを送信しないため、サインインなしの利用は含まれません。",
+  "These numbers count people signed in to Persi. The app sends no usage data, so use without signing in is not counted.":
+    "これらの数値は Persi にサインインした人を数えています。アプリは利用データを送信しないため、サインインなしの利用は含まれません。",
   "As of {time}": "{time} 時点",
   Downloads: "ダウンロード",
   "Loading downloads…": "ダウンロード数を読み込んでいます…",
@@ -4638,23 +4640,23 @@ export const ja: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "Muse Code など、別のエージェントやカスタムプロバイダーを使いたい場合は、セットアップ後にいつでも「設定 > プロバイダー」から追加できます。",
   "Connect automatically is off.": "自動接続はオフです。",
-  "Persi Connect did not answer for it.": "Persi Connect がこのマシンについて応答しませんでした。",
+  "Persi did not answer for it.": "Persi がこのマシンについて応答しませんでした。",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "一覧にないマシン: {names}。ここで使うには、そのマシンで 設定 > マシン を開き、このマシンが作業を実行することを許可してください。",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
-    "一覧にないマシン: {names}。このアプリはまだ接続していません。ここで同じアカウントで Persi Connect にサインインするか、次の場所で接続してください:",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi here with the same account, or connect them in":
+    "一覧にないマシン: {names}。このアプリはまだ接続していません。ここで同じアカウントで Persi にサインインするか、次の場所で接続してください:",
   "Settings > Machines": "設定 > マシン",
-  "Connecting over Persi Connect…": "Persi Connect で接続しています…",
+  "Connecting over Persi…": "Persi で接続しています…",
   "Not connected to this app yet.": "このアプリにはまだ接続されていません。",
   "Removed from this app.": "このアプリから削除済みです。",
-  "Persi Connect cannot be reached right now.": "現在 Persi Connect に接続できません。",
-  "Could not connect over Persi Connect.": "Persi Connect で接続できませんでした。",
-  "Persi Connect took it, but it was not added here.":
-    "Persi Connect は受け付けましたが、ここには追加されませんでした。",
+  "Persi cannot be reached right now.": "現在 Persi に接続できません。",
+  "Could not connect over Persi.": "Persi で接続できませんでした。",
+  "Persi took it, but it was not added here.":
+    "Persi は受け付けましたが、ここには追加されませんでした。",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "一覧にないマシン: {names}。ここで使うには、そのマシンで 設定 > マシン を開き、{machine} が作業を実行することを許可してください。",
-  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
-    "このマシンには Persi Connect 経由でしか接続できず、このアプリの Connect アカウントにはまだ表示されていません。ここで同じアカウントで Persi Connect にサインインし、少し待ってからもう一度「接続」を押してください。",
+  "This machine is reached over Persi only, and this app's Connect account does not list it yet. Sign in to Persi here with the same account, wait a moment, then press Connect again.":
+    "このマシンには Persi 経由でしか接続できず、このアプリの Connect アカウントにはまだ表示されていません。ここで同じアカウントで Persi にサインインし、少し待ってからもう一度「接続」を押してください。",
   "1 chosen project (could not read this machine's projects)":
     "選択したプロジェクト 1 件（このマシンのプロジェクトを読み取れませんでした）",
   "1 running thread": "実行中のスレッド 1 件",
@@ -4687,7 +4689,7 @@ export const ja: PhraseCatalog = {
   "Cannot manage routines": "ルーティンを管理できない",
   "Changing this needs Manage access on this machine.":
     "これを変更するには、このマシンでアクセス管理の権限が必要です。",
-  "Checking your Persi Connect sign-in…": "Persi Connect のサインインを確認しています…",
+  "Checking your Persi sign-in…": "Persi のサインインを確認しています…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "上のそのマシンのカードで、ここのエージェントがそのマシンで作業を開始する行の「許可」を選んでください。",
   Chosen: "選択済み",
@@ -4695,8 +4697,8 @@ export const ja: PhraseCatalog = {
   "Connection details": "接続の詳細",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "応答するあなたのマシンにこのアプリを接続し、そのプロジェクトをここに表示します。オフ: 各マシンに自分で接続します。権限は変わりません。このデバイスのみ。",
-  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
-    "Persi Connect 経由で {label} を開けませんでした。オンラインであることを確認してから、もう一度選んでください。",
+  "Could not open {label} through Persi. Check that it is online, then choose it again.":
+    "Persi 経由で {label} を開けませんでした。オンラインであることを確認してから、もう一度選んでください。",
   "Could not read this machine's projects. The grant keeps its choices.":
     "このマシンのプロジェクトを読み取れませんでした。許可の選択内容はそのまま残ります。",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4723,16 +4725,16 @@ export const ja: PhraseCatalog = {
   "My machine": "自分のマシン",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "応答しなくなりました。消去または再インストールした場合は、ここで削除してください。新しくインストールすると新しいマシンとして参加します。",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "選べるマシンはまだありません。このビルドには Persi Connect がないため、マシンはコードか参加用の行で参加します。下の「別のアカウント、または Connect なし」を開いてください。",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "選べるマシンはまだありません。このビルドには Persi Connect がないため、マシンはコードか参加用の行で参加します。設定 > マシン を開いてから、「別のアカウント、または Connect なし」を開いてください。",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "選べるマシンはまだありません。このビルドには Persi のリモートアクセス がないため、マシンはコードか参加用の行で参加します。下の「別のアカウント、または Connect なし」を開いてください。",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "選べるマシンはまだありません。このビルドには Persi のリモートアクセス がないため、マシンはコードか参加用の行で参加します。設定 > マシン を開いてから、「別のアカウント、または Connect なし」を開いてください。",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "ここで作業を開始できるほかのマシンはありません。許可するには、上のそのマシンのカードで、そのエージェントがこのマシンで作業を開始できるという行の「許可」を選んでください。",
-  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "Persi Connect アカウントにほかのマシンはまだありません。もう一方のマシンに Persi をインストールし、このアカウントで Persi Connect にサインインしてください。すると、ここに表示されます。",
-  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "{account} にサインインしているほかのマシンはまだありません。もう一方のマシンに Persi をインストールし、このアカウントで Persi Connect にサインインしてください。すると、ここに表示されます。",
+  "No other machine is on your Persi account yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "Persi アカウントにほかのマシンはまだありません。もう一方のマシンに Persi をインストールし、このアカウントで Persi にサインインしてください。すると、ここに表示されます。",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "{account} にサインインしているほかのマシンはまだありません。もう一方のマシンに Persi をインストールし、このアカウントで Persi にサインインしてください。すると、ここに表示されます。",
   "No project folder (chats)": "プロジェクトフォルダーなし（チャット）",
   "No projects": "プロジェクトなし",
   "No projects allowed": "許可されたプロジェクトなし",
@@ -4753,11 +4755,11 @@ export const ja: PhraseCatalog = {
     "{coordinatorLabel} のエージェントは、このマシンを選べるようになりました。ここでは Persi を開いたままにしてください。このマシンがスリープ中、またはアプリを閉じている間は、そちらで応答なしと表示されます。停止するには、設定 > マシン の「ここで作業を実行できるユーザー」で「停止」を選んでください。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "オン: {machine} のエージェントは、使えるプロジェクト内で、このマシンの予定されたルーティンを作成、変更、実行、削除できます。ここでの作業の開始は許可しつつスケジュールには触れさせない場合は、オフにしてください。",
-  "Opening {label} through Persi Connect…": "Persi Connect 経由で {label} を開いています…",
+  "Opening {label} through Persi…": "Persi 経由で {label} を開いています…",
   "Pick the machine whose agents may start work here.":
     "ここで作業を開始できるエージェントのマシンを選んでください。",
-  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
-    "ここで作業を開始できるエージェントのマシンを選んでください。Persi Connect アカウントのマシンは自動で表示されます。",
+  "Pick the machine whose agents may start work here. Machines on your Persi account show up by themselves.":
+    "ここで作業を開始できるエージェントのマシンを選んでください。Persi アカウントのマシンは自動で表示されます。",
   "Projects linked to {machine} (could not read this machine's projects)":
     "{machine} にリンクされたプロジェクト（このマシンのプロジェクトを読み取れませんでした）",
   "Projects linked to {machine} (none yet)":
@@ -4771,16 +4773,16 @@ export const ja: PhraseCatalog = {
   "Set when it first starts work": "最初に作業を開始したときに設定されます",
   Shared: "共有",
   "Show the switch": "スイッチを表示",
-  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
-    "このマシンで Persi Connect にサインインしてください。すると、同じアカウントのほかのマシンがここに表示されます。",
+  "Sign in to Persi on this machine. Your other machines on the same account are then listed here.":
+    "このマシンで Persi にサインインしてください。すると、同じアカウントのほかのマシンがここに表示されます。",
   "Sign-ins": "サインイン",
   "Sign-ins {machine} may use": "{machine} が使えるサインイン",
   Skip: "スキップ",
   "Someone else's machine": "他の人のマシン",
-  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "現在 Persi Connect に接続できないため、マシンを一覧表示できません。このマシンのインターネット接続を確認してから、「もう一度確認」を選んでください。",
-  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
-    "このマシンでは Persi Connect がオフのため、ほかのマシンから接続できません。設定 > マシン で Persi Connect のスイッチをオンにしてから、「許可」を選んでください。",
+  "Persi cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "現在 Persi に接続できないため、マシンを一覧表示できません。このマシンのインターネット接続を確認してから、「もう一度確認」を選んでください。",
+  "Persi remote access is off on this machine, so your other machines cannot reach it. Turn on the Persi remote access switch in Settings > Machines, then choose Allow.":
+    "このマシンでは Persi のリモートアクセス がオフのため、ほかのマシンから接続できません。設定 > マシン で Persi のリモートアクセス のスイッチをオンにしてから、「許可」を選んでください。",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "{machine} がここで開始するスレッドが確認なしでできることの上限です。スレッドはそれより少ない権限では実行できますが、それを超えることはありません。{machine} 上のこのマシンのカードで選びます。変更はそちらで行ってください。",
   "The same choice as in a chat.": "チャットと同じ選択肢です。",
@@ -5291,8 +5293,8 @@ export const ja: PhraseCatalog = {
     "{device} を許可しました。{machine} を使えるようになりました。",
   "ID {id}": "ID {id}",
   "Deny {device}": "{device} を拒否",
-  "Signed in to Persi Connect as {account}": "Persi Connect に {account} としてサインイン",
-  "Signed in to your Persi Connect account": "あなたの Persi Connect アカウントにサインイン",
+  "Signed in to Persi as {account}": "Persi に {account} としてサインイン",
+  "Signed in to your Persi account": "あなたの Persi アカウントにサインイン",
   "Paired through {hub}": "{hub} 経由でペアリング",
   "Paired through another of your machines": "別のマシン経由でペアリング",
   "Waiting for approval": "承認待ち",
@@ -5338,15 +5340,15 @@ export const ja: PhraseCatalog = {
     "{approver} が {machine} で新しいデバイスを承認しました",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "そのコードで待機中のデバイスはありません。{machine} の使用を求めたデバイスに表示されたコードを確認してください。",
-  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
-    "ほかのデバイスはまだありません。Persi Connect にサインインしたスマートフォンやコンピューターは、まずここでコードを使って申請します。",
+  "No other devices yet. A phone or computer signed in to Persi asks here first, with a code.":
+    "ほかのデバイスはまだありません。Persi にサインインしたスマートフォンやコンピューターは、まずここでコードを使って申請します。",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "自動では送信されません。シークレットの転送は毎回まず確認され、その確認カードはこのマシンではなく、要求したマシンに表示されます。",
   "Open Persi on {machine} and type this code:":
     "{machine} で Persi を開き、このコードを入力してください:",
   "Remove {device}?": "{device} を削除しますか？",
-  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
-    "{machine} に承認を求めるには、このデバイスで Persi Connect にもう一度サインインしてください。",
+  "Sign in to Persi again on this device to ask {machine} for approval.":
+    "{machine} に承認を求めるには、このデバイスで Persi にもう一度サインインしてください。",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "{machine} のデバイス一覧が破損しているため、修復するまでほかのデバイスは拒否されます。修復すると空の一覧から始まり、デバイスはもう一度コードで申請します。",
   "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
@@ -5371,10 +5373,10 @@ export const ja: PhraseCatalog = {
     "{coordinatorLabel} は {hereLabel} のキーを 1 年間受け取ります。対象はターミナル、ファイル、設定、サインインに加え、アクセス、アップデート、スキルです。作業の上限は {cap} です。プロジェクトの制限は引き続き適用されます。シークレットの転送は毎回まず {coordinatorLabel} で確認されます。",
   "{count} devices waiting": "{count} 台のデバイスが待機中",
   "{device} can now use {machine}": "{device} が {machine} を使えるようになりました",
-  "{device} is asking. It signed in to Persi Connect as {account}.":
-    "{device} が申請しています。Persi Connect に {account} としてサインインしています。",
-  "{device} is asking. It signed in to your Persi Connect account.":
-    "{device} が申請しています。あなたの Persi Connect アカウントにサインインしています。",
+  "{device} is asking. It signed in to Persi as {account}.":
+    "{device} が申請しています。Persi に {account} としてサインインしています。",
+  "{device} is asking. It signed in to your Persi account.":
+    "{device} が申請しています。あなたの Persi アカウントにサインインしています。",
   "{device} is waiting to use {machine}.": "{device} が {machine} の使用を待っています。",
   "{label} joined": "{label} が参加しました",
   "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
@@ -5597,14 +5599,14 @@ export const ja: PhraseCatalog = {
   "Not reachable from here": "ここからは接続できません",
   "Sign in to reach {machine}": "サインインして {machine} に接続",
   "Can't reach {machine} from this window": "このウィンドウから {machine} に接続できません",
-  "Signed out of Persi Connect": "Persi Connect からサインアウトしました",
+  "Signed out of Persi": "Persi からサインアウトしました",
   "This machine is not affected.": "このマシンには影響ありません。",
-  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
-    "サインインが必要です。Persi Connect にサインインすると、このウィンドウから接続できます",
-  "Sign in to Persi Connect to reach it from this window.":
-    "Persi Connect にサインインすると、このウィンドウから接続できます。",
-  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
-    "このウィンドウは Persi Connect 経由で接続しますが、サインインしていません。サインインすると再び接続できます。",
+  "Needs sign-in. Sign in to Persi to reach it from this window":
+    "サインインが必要です。Persi にサインインすると、このウィンドウから接続できます",
+  "Sign in to Persi to reach it from this window.":
+    "Persi にサインインすると、このウィンドウから接続できます。",
+  "This window reaches it through Persi and is signed out. Sign in to reach it again.":
+    "このウィンドウは Persi 経由で接続しますが、サインインしていません。サインインすると再び接続できます。",
   "{machines} can't be reached from this window until you sign in.":
     "{machines} はサインインするまでこのウィンドウから接続できません。",
   "Still connected: {machines}.": "接続中: {machines}。",
@@ -5700,8 +5702,8 @@ export const ja: PhraseCatalog = {
     "コードをコピーできませんでした。代わりに「表示」を押してください。",
   "Developer: allow copies not from the Chrome Web Store":
     "開発者: Chrome ウェブストア以外のコピーを許可",
-  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "オフにすると、Chrome ウェブストアの Persi Browser だけが {machine} に接続できます。オンにすると、chrome://extensions で手動で読み込んだコピーなど、ほかの拡張機能 ID も接続できます。ただしペアリングコードが必要なのは変わらず、Chrome ウェブストア以外のものとして表示されます。オフに戻すと、それらのコピーは切断されます。",
+  "Off, only the Persi extension from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "オフにすると、Chrome ウェブストアの Persi だけが {machine} に接続できます。オンにすると、chrome://extensions で手動で読み込んだコピーなど、ほかの拡張機能 ID も接続できます。ただしペアリングコードが必要なのは変わらず、Chrome ウェブストア以外のものとして表示されます。オフに戻すと、それらのコピーは切断されます。",
   "Give it a name agents can tell apart": "エージェントが区別できる名前を付けてください",
   "What agents can use on this {machine}": "この{machine}でエージェントが使えるもの",
   "What agents can use": "エージェントが使えるもの",
@@ -5742,10 +5744,9 @@ export const ja: PhraseCatalog = {
   "Sign in again to keep reaching {machines} from this window.":
     "このウィンドウから {machines} に引き続きアクセスするには、もう一度サインインしてください。",
   "Sign in again now": "今すぐ再サインイン",
-  "Persi Connect did not accept this sign-in":
-    "Persi Connect はこのサインインを受け付けませんでした",
-  "Sign in again to reach your machines through Persi Connect.":
-    "Persi Connect 経由でマシンにアクセスするには、もう一度サインインしてください。",
+  "Persi did not accept this sign-in": "Persi はこのサインインを受け付けませんでした",
+  "Sign in again to reach your machines through Persi.":
+    "Persi 経由でマシンにアクセスするには、もう一度サインインしてください。",
   "Sign in again": "もう一度サインイン",
   first: "最初",
   "None of the ready agents runs a model on this list.":

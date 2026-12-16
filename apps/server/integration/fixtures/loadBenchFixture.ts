@@ -45,6 +45,18 @@ export const LOAD_BENCH_SCALES: Readonly<Record<string, LoadBenchScale>> = {
     largeOutputBytes: 300_000,
     smallOutputBytes: 1_500,
   },
+  // An oversized profile, held out from tuning: about 3,200 threads in the shell and
+  // a 12-turn big thread of 7,200 items. Only the final check of a hill-climb runs it.
+  large: {
+    name: "large",
+    projects: 8,
+    threadsPerProject: 400,
+    bigThreadTurns: 12,
+    itemsPerTurn: 600,
+    largeOutputEvery: 150,
+    largeOutputBytes: 300_000,
+    smallOutputBytes: 1_500,
+  },
   // Cheap enough for a shared CI runner.
   small: {
     name: "small",

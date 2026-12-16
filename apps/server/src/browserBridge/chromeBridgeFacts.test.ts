@@ -63,7 +63,7 @@ describe("Chrome facts", () => {
     ]);
   });
 
-  it("says Claude threads use Persi Browser once a profile is paired", async () => {
+  it("says Claude threads use Persi once a profile is paired", async () => {
     await put(".claude.json", JSON.stringify({ claudeInChromeDefaultEnabled: true }));
     const claude = claudeChromeFacts(paths().claudeFile);
     const claudeRoute = (useSpecWithCode: boolean) =>

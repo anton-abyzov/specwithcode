@@ -211,14 +211,14 @@ export function removePhoneDialogCopy(
     }
     return {
       title: `Remove ${app} from ${phoneName}?`,
-      description: `${app} on this phone stops getting alerts and can no longer reach your computers.${stays} To use ${app} again, sign in to Persi Connect in it.`,
+      description: `${app} on this phone stops getting alerts and can no longer reach your computers.${stays} To use ${app} again, sign in again on that phone.`,
       confirm: "Remove app",
     };
   }
   return {
     title: `Remove ${phoneTitle(phone)}?`,
     description:
-      "It stops getting alerts and can no longer reach your computers. To use it again, sign in to Persi Connect on that phone.",
+      "It stops getting alerts and can no longer reach your computers. To use it again, sign in to Persi on that phone.",
     confirm: "Remove phone",
   };
 }

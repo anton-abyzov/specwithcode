@@ -196,7 +196,7 @@ describe("removing one install of several", () => {
     expect(removePhoneDialogCopy(dev, group)).toEqual({
       title: "Remove Persi Dev from iPhone Duo?",
       description:
-        "Persi Dev on this phone stops getting alerts and can no longer reach your computers. Persi on the same phone stays signed in. To use Persi Dev again, sign in to Persi Connect in it.",
+        "Persi Dev on this phone stops getting alerts and can no longer reach your computers. Persi on the same phone stays signed in. To use Persi Dev again, sign in again on that phone.",
       confirm: "Remove app",
     });
     expect(removedPhoneToast(dev, { removed: true }, group)).toEqual({
@@ -226,7 +226,7 @@ describe("removing one install of several", () => {
     expect(removePhoneDialogCopy(live, group)).toEqual({
       title: "Remove Persi from iPhone Duo?",
       description:
-        "Persi on this phone stops getting alerts and can no longer reach your computers. To use Persi again, sign in to Persi Connect in it.",
+        "Persi on this phone stops getting alerts and can no longer reach your computers. To use Persi again, sign in again on that phone.",
       confirm: "Remove app",
     });
   });

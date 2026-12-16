@@ -66,7 +66,9 @@ it("bounds Retina captures without changing their aspect ratio", async () => {
     Buffer.from("retina"),
   ]);
   const resizedPng = Buffer.from("bounded png");
-  const resizeMock = vi.fn().mockReturnValue({ toPNG: () => resizedPng });
+  const resizeMock = vi
+    .fn()
+    .mockReturnValue({ toPNG: () => resizedPng, getSize: () => ({ width: 1000, height: 600 }) });
   readFileMock.mockResolvedValue(capturedPng);
   createFromBufferMock.mockReturnValue({
     getSize: () => ({ width: 2_000, height: 1_200 }),
@@ -87,6 +89,7 @@ it("bounds Retina captures without changing their aspect ratio", async () => {
   assert.deepEqual(resizeMock.mock.calls, [[{ width: 1_000, height: 600, quality: "best" }]]);
   assert.deepEqual(writeFileMock.mock.calls, [["/tmp/window.png", resizedPng]]);
   assert.strictEqual(capture.png, resizedPng);
+  assert.deepEqual(capture.imageSize, { width: 1000, height: 600 });
 });
 
 it("rejects a successful command that did not produce a PNG", async () => {
@@ -125,6 +128,8 @@ it("preserves a Retina PNG independently of window point dimensions", async () =
     "/tmp/window.png",
   );
   assert.strictEqual(capture.png, png);
+  assert.deepEqual(capture.imageSize, { width: 3024, height: 1964 });
+  expect(createFromBufferMock).toHaveBeenCalledTimes(1);
   expect(resize).not.toHaveBeenCalled();
   expect(writeFileMock).not.toHaveBeenCalled();
 });

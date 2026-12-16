@@ -85,6 +85,47 @@ final class AppRouter {
   var pendingRestore: LastOpened?
   @ObservationIgnored private var isRestoring = false
 
+  private func draftsChanged(_ old: [ChatTarget: String]) {
+    guard draftStore != nil else { return }
+    for target in Set(old.keys).union(drafts.keys) where old[target] != drafts[target] {
+      recentDraftTargets.removeAll { $0 == target }
+      if let text = drafts[target], !text.isEmpty { recentDraftTargets.insert(target, at: 0) }
+    }
+    draftSave?.cancel()
+    draftSave = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      self?.saveDrafts()
+    }
+  }
+
+  /// Restores saved drafts. The store is set after them, so restoring writes nothing.
+  func restoreDrafts(from store: ComposerDraftStore) {
+    let saved = store.load()
+    drafts = saved.drafts
+    recentDraftTargets = saved.recent
+    draftStore = store
+  }
+
+  /// Writes pending drafts now, as the app leaves the foreground. Drafts of
+  /// machines no longer paired are forgotten, in memory and on disk.
+  func saveDrafts() {
+    guard let draftStore else { return }
+    // An empty list may only mean the machines are still loading: keep everything then.
+    if let model, !model.isLoading, !model.machines.isEmpty {
+      let paired = Set(model.machines.map(\.id))
+      let unpaired = drafts.keys.filter { !paired.contains($0.environmentId) }
+      // Removing them schedules a save, written just below.
+      for target in unpaired { drafts[target] = nil }
+    }
+    let pending = draftSave != nil
+    draftSave?.cancel()
+    draftSave = nil
+    guard pending || drafts.count != savedDraftCount else { return }
+    draftStore.save(drafts, recent: recentDraftTargets)
+    savedDraftCount = drafts.count
+  }
+
   init(lastOpenedStore: LastOpenedStore? = nil, coordinatorPicks: CoordinatorPickStore? = nil, model: AppModel? = nil) {
     self.lastOpenedStore = lastOpenedStore
     self.coordinatorPicks = coordinatorPicks
@@ -172,8 +213,16 @@ final class AppRouter {
   @ObservationIgnored var drawerScrollOffset: CGFloat = 0
   var sheet: SheetRoute?
   var toast: WeaveToastMessage?
-  /// Unsent composer text per conversation.
-  var drafts: [ChatTarget: String] = [:]
+  /// Unsent composer text per conversation. Saved shortly after each change when
+  /// the router has a draft store, so it survives the app being ended.
+  var drafts: [ChatTarget: String] = [:] {
+    didSet { draftsChanged(oldValue) }
+  }
+  /// nil in tests and sample data, so they never write drafts to disk.
+  @ObservationIgnored var draftStore: ComposerDraftStore?
+  @ObservationIgnored private var draftSave: Task<Void, Never>?
+  @ObservationIgnored private var recentDraftTargets: [ChatTarget] = []
+  @ObservationIgnored private var savedDraftCount = -1
   /// Pictures waiting in each chat's composer. They survive leaving the chat, as text does.
   var attachmentDrafts: [ChatTarget: [OutgoingImage]] = [:]
   /// Model options chosen in each chat's composer, sent with its next message.

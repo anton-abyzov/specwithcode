@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Clerk session behind Persi Connect. The app target implements it
+/// The Clerk session behind Persi. The app target implements it
 /// with the Clerk SDK; SWCKit only needs the session JWT.
 public protocol ConnectSessionTokenProvider: Sendable {
   /// A Clerk session JWT from the relay's JWT template, nil when signed out.
@@ -224,7 +224,7 @@ extension ConnectError: LocalizedError {
       case ("environment_connect_not_authorized", "environment_link_not_found"?):
         "This computer is no longer linked to your account."
       case ("environment_connect_not_authorized", _):
-        "This computer is not ready for Persi Connect yet. Update Persi on it and try again."
+        "This computer is not ready for Persi yet. Update Persi on it and try again."
       case ("environment_endpoint_unavailable", _), ("environment_endpoint_timed_out", _):
         "The computer is offline."
       case ("auth_invalid", RelayClient.deviceRemoved?):
@@ -232,17 +232,17 @@ extension ConnectError: LocalizedError {
       case ("auth_invalid", _):
         "Your sign-in expired. Sign in again."
       default:
-        "Persi Connect is not available right now."
+        "Persi is not available right now."
       }
     case .unreachable:
-      "Persi Connect could not be reached. Check your connection."
+      "Persi could not be reached. Check your connection."
     case .invalidResponse:
-      "Persi Connect sent an answer the app could not read."
+      "Persi sent an answer the app could not read."
     }
   }
 }
 
-/// Talks to the Persi Connect relay: exchanges the Clerk session for
+/// Talks to the Persi relay: exchanges the Clerk session for
 /// DPoP-bound relay tokens, lists linked machines and asks for one-time
 /// machine credentials. The relay never carries machine traffic.
 public actor RelayClient {

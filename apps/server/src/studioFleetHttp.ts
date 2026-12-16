@@ -316,7 +316,7 @@ export const layer = HttpApiBuilder.group(
     // One proof key and address book for every fleet call this group makes.
     const fleetLink = FleetTargets.linkOf(fleetTargets);
     const secretStore = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
-    /** This machine's validated Persi Connect origin, or null when not linked. */
+    /** This machine's validated Persi origin, or null when not linked. */
     const connectOrigin: Effect.Effect<string | null> = Option.isSome(secretStore)
       ? readConnectOrigin.pipe(
           Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore.value),
@@ -888,7 +888,7 @@ export const layer = HttpApiBuilder.group(
             return { id: added.id, workers };
           }),
         )
-        // The owner, on another machine of the same Persi Connect
+        // The owner, on another machine of the same Persi
         // account, lets this machine's agents work there: that app made the
         // line on its own machine and hands it over through its Connect
         // sign-in here. The relay proved that sign-in is this machine's own
@@ -905,7 +905,7 @@ export const layer = HttpApiBuilder.group(
             if (!isConnectSubject(session.subject) || session.principal?.kind === "coordinator")
               return yield* new EnvironmentHttpForbiddenError({
                 message:
-                  "Only the desktop app signed in to this machine's own Persi Connect account can add a machine this way. Sign in to Persi Connect with the same account on both machines, then choose Allow again.",
+                  "Only the desktop app signed in to this machine's own Persi account can add a machine this way. Sign in to Persi with the same account on both machines, then choose Allow again.",
               });
             // A phone signs in through Connect too. It is known by its own word,
             // so this keeps the app's phones out of it, not a forged client.

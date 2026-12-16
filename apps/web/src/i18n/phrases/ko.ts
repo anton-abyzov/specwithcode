@@ -81,8 +81,8 @@ export const ko: PhraseCatalog = {
   "Runs its own coordinator for this project.": "이 프로젝트를 위해 자체 코디네이터를 실행합니다.",
   "Update Persi on {machine} to link projects.":
     "프로젝트를 연결하려면 {machine}의 Persi를 업데이트하세요.",
-  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
-    "휴대폰이나 다른 컴퓨터의 브라우저에서 이 컴퓨터를 사용합니다. Persi Connect가 꺼져 있거나 연결할 수 없을 때도 쓸 수 있습니다. 같은 Connect 계정으로 로그인한 Persi 앱에는 코드가 필요 없습니다.",
+  "Use this machine from a browser on a phone or another computer, also when Persi remote access is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "휴대폰이나 다른 컴퓨터의 브라우저에서 이 컴퓨터를 사용합니다. Persi 원격 액세스가 꺼져 있거나 연결할 수 없을 때도 쓸 수 있습니다. 같은 Connect 계정으로 로그인한 Persi 앱에는 코드가 필요 없습니다.",
   "Add a device": "기기 추가",
   "Add a machine": "컴퓨터 추가",
   "Add project starts in": "프로젝트 추가 시작 폴더",
@@ -154,7 +154,7 @@ export const ko: PhraseCatalog = {
   "Context window indicator": "컨텍스트 창 표시기",
   "Continue threads after restarts": "다시 시작한 후 스레드 계속",
   Contrast: "대비",
-  "Could not check Persi Connect": "Persi Connect를 확인하지 못했습니다",
+  "Could not check Persi": "Persi를 확인하지 못했습니다",
   "Could not load your phones": "휴대폰을 불러오지 못했습니다",
   "Cursor account": "Cursor 계정",
   "Cursor account usage": "Cursor 계정 사용량",
@@ -332,9 +332,9 @@ export const ko: PhraseCatalog = {
   "Source control writer model": "소스 제어 작성 모델",
   "Source control writing style": "소스 제어 작성 스타일",
   "Span Logs": "스팬 로그",
-  "Persi Browser extension": "Persi 브라우저 확장 프로그램",
-  "Persi Connect": "Persi Connect",
-  "Persi Connect account": "Persi Connect 계정",
+  "Persi browser extension": "Persi 브라우저 확장 프로그램",
+  "Persi remote access": "Persi 원격 액세스",
+  "Persi account": "Persi 계정",
   "Persi service": "Persi 서비스",
   "Start from origin": "origin에서 시작",
   Storage: "저장 공간",
@@ -500,7 +500,7 @@ export const ko: PhraseCatalog = {
     "스레드가 시작된 후에도 입력창 아래에 브랜치와 워크트리 컨트롤을 유지합니다.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "각 채팅의 원시 이벤트 로그(재생용 세부 정보)를 이 일수 동안 보관합니다. 그보다 오래된 활동은 채팅 자체로 합쳐지며, 메시지, 단계, 제목, 풀 리퀘스트 링크는 계속 읽을 수 있습니다. 다른 컴퓨터에 연결되었거나 아직 작업 중인 채팅은 합쳐지지 않습니다. 기본값은 7일입니다.",
-  "Link Persi Connect on the other machine": "다른 컴퓨터에서 Persi Connect를 연결하세요",
+  "Link Persi on the other machine": "다른 컴퓨터에서 Persi를 연결하세요",
   "Make a join line there": "그곳에서 참여용 줄을 만드세요",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "앱 폴더가 이 크기를 넘거나, 그중 일부가 확인 사이에 10GB 이상 커지면 여기에 표시합니다. 크기는 6시간마다 확인합니다. 알림은 디스크 자체의 공간이 부족할 때만 나타납니다.",
@@ -1157,7 +1157,7 @@ export const ko: PhraseCatalog = {
   "Checked {value}": "확인 {value}",
   Answered: "응답함",
   "No answer": "응답 없음",
-  "Use Persi Browser in Claude threads": "Claude 스레드에서 Persi Browser 사용",
+  "Use the Persi extension in Claude threads": "Claude 스레드에서 Persi 사용",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "Chrome 프로필이 {machine}과(와) 페어링되어 있는 동안 그곳의 Claude 스레드는 Claude in Chrome 없이 시작되므로, 에이전트는 브라우저를 고르라고 묻는 대신 위에 표시된 프로필을 사용합니다. 끄면 Claude in Chrome을 유지합니다. 스레드의 다음 메시지부터 적용됩니다.",
   "A thread no longer listed": "더 이상 목록에 없는 스레드",
@@ -1310,8 +1310,8 @@ export const ko: PhraseCatalog = {
   "Codex home path": "Codex 홈 경로",
   "Codex shadow home path": "Codex 섀도 홈 경로",
   "Not used": "사용 안 함",
-  "Sign in to Persi Connect": "Persi Connect에 로그인",
-  "Use Persi Connect": "Persi Connect 사용",
+  "Sign in to Persi": "Persi에 로그인",
+  "Use Persi": "Persi 사용",
   "Retrying…": "다시 시도하는 중…",
   "Retry now": "지금 다시 시도",
   "Show less": "간단히 보기",
@@ -1319,8 +1319,8 @@ export const ko: PhraseCatalog = {
   "Granted scopes": "부여된 권한",
   "Pairing link scopes": "페어링 링크 권한",
   "Create a new link to share from this client.": "이 클라이언트에서 공유할 새 링크를 만드세요.",
-  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "아직 다른 컴퓨터가 열 수 있는 주소가 없습니다. 공유할 링크를 만들려면 위에서 Persi Connect, Tailscale HTTPS 또는 네트워크 액세스를 켜거나, 코드를 복사해 이 컴퓨터의 주소와 함께 입력하세요.",
+  "No address another machine can open yet. Turn on Persi remote access, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "아직 다른 컴퓨터가 열 수 있는 주소가 없습니다. 공유할 링크를 만들려면 위에서 Persi 원격 액세스, Tailscale HTTPS 또는 네트워크 액세스를 켜거나, 코드를 복사해 이 컴퓨터의 주소와 함께 입력하세요.",
   Share: "공유",
   "Copy code": "코드 복사",
   "Show link": "링크 표시",
@@ -1385,9 +1385,9 @@ export const ko: PhraseCatalog = {
   Host: "호스트",
   "Paste a full pairing URL here to fill both fields automatically.":
     "전체 페어링 URL을 여기에 붙여 넣으면 두 필드가 자동으로 채워집니다.",
-  "This machine is on your Persi Connect account. This app can open it through Connect too.":
-    "이 컴퓨터는 Persi Connect 계정에 있습니다. 이 앱에서 Connect로도 열 수 있습니다.",
-  "Add Persi Connect": "Persi Connect 추가",
+  "This machine is on your Persi account. This app can open it through Connect too.":
+    "이 컴퓨터는 Persi 계정에 있습니다. 이 앱에서 Connect로도 열 수 있습니다.",
+  "Add Persi": "Persi 추가",
   "Add route": "경로 추가",
   "SSH host or alias": "SSH 호스트 또는 별칭",
   "Search hosts or type devbox": "호스트를 검색하거나 devbox 입력",
@@ -1410,10 +1410,10 @@ export const ko: PhraseCatalog = {
     "이 연결은 액세스 링크를 만들 수 있지만 승인된 클라이언트는 볼 수 없습니다.",
   "Enable network access?": "네트워크 액세스를 사용할까요?",
   "Disable network access?": "네트워크 액세스를 끌까요?",
-  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "다른 기기가 로컬 네트워크를 통해 Persi에 연결하도록 허용합니다. 이 모드는 일반 HTTP를 사용하므로 트래픽이 암호화되지 않습니다. 같은 네트워크의 누구나 로그인 정보를 가로채 앱을 제어할 수 있습니다. 신뢰하는 네트워크에서만 켜고, 원격 액세스에는 Persi Connect나 Tailscale HTTPS를 사용하세요. 기기에 액세스 권한을 주려면 페어링하세요. 앱이 다시 시작됩니다.",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
-    "로컬 네트워크로 연결된 기기의 연결이 끊어집니다. Persi Connect나 Tailscale HTTPS 같은 기존 터널은 계속 작동합니다. Persi가 다시 시작됩니다.",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "다른 기기가 로컬 네트워크를 통해 Persi에 연결하도록 허용합니다. 이 모드는 일반 HTTP를 사용하므로 트래픽이 암호화되지 않습니다. 같은 네트워크의 누구나 로그인 정보를 가로채 앱을 제어할 수 있습니다. 신뢰하는 네트워크에서만 켜고, 원격 액세스에는 Persi나 Tailscale HTTPS를 사용하세요. 기기에 액세스 권한을 주려면 페어링하세요. 앱이 다시 시작됩니다.",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi or Tailscale HTTPS, keep working. Persi will restart.":
+    "로컬 네트워크로 연결된 기기의 연결이 끊어집니다. Persi나 Tailscale HTTPS 같은 기존 터널은 계속 작동합니다. Persi가 다시 시작됩니다.",
   "Restarting…": "다시 시작하는 중…",
   "Restart and enable": "다시 시작하고 사용",
   "Restart and disable": "다시 시작하고 끄기",
@@ -1611,22 +1611,22 @@ export const ko: PhraseCatalog = {
     "취소했습니다. 이 문자열은 이제 어디서도 작동하지 않습니다.",
   "Making the line…": "문자열을 만드는 중…",
   "Manage access required": "액세스 관리 권한 필요",
-  "Tailscale is off here, so the line uses Persi Connect.":
-    "여기서는 Tailscale이 꺼져 있으므로 문자열은 Persi Connect를 사용합니다.",
+  "Tailscale is off here, so the line uses Persi.":
+    "여기서는 Tailscale이 꺼져 있으므로 문자열은 Persi를 사용합니다.",
   "Install Tailscale": "Tailscale 설치",
   "Or in Terminal:": "또는 터미널에서:",
   "Command that installs Tailscale with Homebrew": "Homebrew로 Tailscale을 설치하는 명령",
   "Opening Tailscale…": "Tailscale을 여는 중…",
   "Sign in to Tailscale": "Tailscale에 로그인",
   "Open the sign-in page again": "로그인 페이지 다시 열기",
-  "Checking Persi Connect…": "Persi Connect 확인 중…",
-  "Link Persi Connect first": "먼저 Persi Connect를 연결하세요",
-  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "문자열에 이 컴퓨터의 Persi Connect 주소가 담겨 있어 주 컴퓨터가 어디서든 접근할 수 있습니다. 여기서 Connect를 연결하면 자동으로 업데이트됩니다. 주 컴퓨터는 로그인할 필요가 없습니다.",
-  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "이 컴퓨터에 Persi Connect가 연결되어 있어 지금 문자열을 만들 수 있습니다. 이 창에서 로그인할 필요는 없습니다.",
-  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "그러면 주 컴퓨터가 여기서 작업을 시작할 수 있습니다. 문자열에 이 컴퓨터의 Persi Connect 주소가 담기므로 먼저 여기서 Connect를 연결하세요. 그 후에는 주 컴퓨터의 자체 키로 이 컴퓨터에 접근하며, 누구도 로그인 상태를 유지할 필요가 없습니다.",
+  "Checking Persi…": "Persi 확인 중…",
+  "Link Persi first": "먼저 Persi를 연결하세요",
+  "The line carries this machine’s Persi address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "문자열에 이 컴퓨터의 Persi 주소가 담겨 있어 주 컴퓨터가 어디서든 접근할 수 있습니다. 여기서 Connect를 연결하면 자동으로 업데이트됩니다. 주 컴퓨터는 로그인할 필요가 없습니다.",
+  "Persi is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "이 컴퓨터에 Persi가 연결되어 있어 지금 문자열을 만들 수 있습니다. 이 창에서 로그인할 필요는 없습니다.",
+  "Your main machine can then start work here. The line carries this machine’s Persi address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "그러면 주 컴퓨터가 여기서 작업을 시작할 수 있습니다. 문자열에 이 컴퓨터의 Persi 주소가 담기므로 먼저 여기서 Connect를 연결하세요. 그 후에는 주 컴퓨터의 자체 키로 이 컴퓨터에 접근하며, 누구도 로그인 상태를 유지할 필요가 없습니다.",
   "Search fonts…": "글꼴 검색…",
   "No fonts found.": "글꼴이 없습니다.",
   "Hidden account": "숨겨진 계정",
@@ -2770,8 +2770,8 @@ export const ko: PhraseCatalog = {
   "Adding a Linux server you rent? Start with the {a}.":
     "임대한 Linux 서버를 추가하나요? {a}부터 시작하세요.",
   "Linux worker guide": "Linux 워커 가이드",
-  "Link Persi Connect here first, then make a line to paste on your main machine.":
-    "먼저 여기에서 Persi Connect를 연결한 다음, 메인 컴퓨터에 붙여 넣을 줄을 만드세요.",
+  "Link Persi here first, then make a line to paste on your main machine.":
+    "먼저 여기에서 Persi를 연결한 다음, 메인 컴퓨터에 붙여 넣을 줄을 만드세요.",
   "Make a join line": "참여 줄 만들기",
   "Turn Auto off": "Auto 끄기",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -3053,8 +3053,8 @@ export const ko: PhraseCatalog = {
   "New thread in {activeProjectName}": "{activeProjectName}의 새 스레드",
   "Thread title": "스레드 제목",
   "Chrome is not connected on {machine}": "{machine}에 Chrome이 연결되어 있지 않음",
-  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "설정 › 컴퓨터 › Chrome에서 페어링 코드를 복사해 에이전트가 사용할 Chrome 프로필의 Persi Browser 팝업에 붙여 넣은 다음, 에이전트에게 다시 시도하도록 요청하세요.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "설정 › 컴퓨터 › Chrome에서 페어링 코드를 복사해 에이전트가 사용할 Chrome 프로필의 Persi 팝업에 붙여 넣은 다음, 에이전트에게 다시 시도하도록 요청하세요.",
   "Connect Chrome on {machine}": "{machine}에서 Chrome 연결",
   "More composer controls": "입력창 추가 컨트롤",
   Mode: "모드",
@@ -3744,8 +3744,8 @@ export const ko: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label}이(가) 이 서버에서 인증되지 않았습니다. 변경 요청 기능을 사용하려면 서버 호스트에서 {tool} 도구로 로그인하거나 자격 증명을 구성하세요.",
   "Could not verify {label}. {detail}": "{label}을(를) 확인할 수 없습니다. {detail}",
-  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "그곳에서 설정 > 머신 > Persi Connect를 열거나 이 명령을 실행하세요. 어떤 Connect 계정이든 됩니다. 이 머신은 로그인할 필요가 없습니다.",
+  "Open Settings > Machines > Persi remote access there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "그곳에서 설정 > 머신 > Persi 원격 액세스를 열거나 이 명령을 실행하세요. 어떤 Connect 계정이든 됩니다. 이 머신은 로그인할 필요가 없습니다.",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "그곳에서 설정 > 머신의 내 컴퓨터 중 하나에 연결를 선택하고 이 머신의 ID를 입력하세요:",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -4130,7 +4130,7 @@ export const ko: PhraseCatalog = {
     "휴대폰: specwithcode.com/get에서 Persi를 받고 {account} 계정으로 로그인하세요. 이 {machine}가 자동으로 표시됩니다.",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "한 번만 로그인하세요. 이 {machine}는 자동으로 계정에 연결되고 다른 컴퓨터를 표시합니다.",
-  "Turn on Persi Connect": "Persi Connect 켜기",
+  "Turn on Persi remote access": "Persi 원격 액세스 켜기",
   "Set up other computers too": "다른 컴퓨터도 설정",
   "Use without an account": "계정 없이 사용",
   "Link this {machine}": "이 {machine} 연결",
@@ -4157,9 +4157,10 @@ export const ko: PhraseCatalog = {
   "Your other machines and your phone can reach it.":
     "다른 컴퓨터와 휴대폰에서 접속할 수 있습니다.",
   "This {machine} could not be linked": "이 {machine}를 연결하지 못했습니다",
-  "Persi Connect could not be read on this {machine}. Check its internet connection.":
-    "이 {machine}에서 Persi Connect를 읽지 못했습니다. 인터넷 연결을 확인하세요.",
-  "Persi Connect is off on this {machine}": "이 {machine}에서 Persi Connect가 꺼져 있습니다",
+  "Persi could not be read on this {machine}. Check its internet connection.":
+    "이 {machine}에서 Persi를 읽지 못했습니다. 인터넷 연결을 확인하세요.",
+  "Persi remote access is off on this {machine}":
+    "이 {machine}에서 Persi 원격 액세스가 꺼져 있습니다",
   "Turn it on and your other machines can reach this one.":
     "켜면 다른 컴퓨터에서 이 컴퓨터에 접속할 수 있습니다.",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4198,11 +4199,10 @@ export const ko: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "표시된 것보다 일치하는 계정이 더 많습니다. 검색어를 좁혀 주세요.",
   "No account matches that search.": "이 검색과 일치하는 계정이 없습니다.",
-  "No one has signed in to Persi Connect yet.": "아직 Persi Connect에 로그인한 사람이 없습니다.",
+  "No one has signed in to Persi yet.": "아직 Persi에 로그인한 사람이 없습니다.",
   "Checking this account…": "이 계정을 확인하는 중…",
   "Could not check whether this account is an owner.": "이 계정이 소유자인지 확인하지 못했습니다.",
-  "This page is only for the owners of Persi Connect.":
-    "이 페이지는 Persi Connect 소유자 전용입니다.",
+  "This page is only for the owners of Persi.": "이 페이지는 Persi 소유자 전용입니다.",
   "No machine limit, set by an owner": "컴퓨터 한도 없음, 소유자가 설정",
   "No machine limit": "컴퓨터 한도 없음",
   "Machine limit: {count}, set by an owner": "컴퓨터 한도: {count}, 소유자가 설정",
@@ -4224,20 +4224,20 @@ export const ko: PhraseCatalog = {
   "This page needs a Connect session in this window.":
     "이 페이지는 이 창에서 Connect 세션이 필요합니다.",
   "This account is not a Connect owner": "이 계정은 Connect 소유자가 아닙니다",
-  "Persi Connect does not list this account as an owner.":
-    "Persi Connect에 이 계정이 소유자로 등록되어 있지 않습니다.",
+  "Persi does not list this account as an owner.":
+    "Persi에 이 계정이 소유자로 등록되어 있지 않습니다.",
   "No Connect account has that id": "해당 ID의 Connect 계정이 없습니다",
   "It may have been deleted since the list was read.": "목록을 읽은 뒤 삭제되었을 수 있습니다.",
-  "Persi Connect could not read its data": "Persi Connect가 데이터를 읽지 못했습니다",
+  "Persi could not read its data": "Persi가 데이터를 읽지 못했습니다",
   "Nothing was changed. Try again in a moment.":
     "아무것도 변경되지 않았습니다. 잠시 후 다시 시도하세요.",
-  "Persi Connect did not answer in time": "Persi Connect가 제때 응답하지 않았습니다",
-  "Could not reach Persi Connect": "Persi Connect에 연결하지 못했습니다",
+  "Persi did not answer in time": "Persi가 제때 응답하지 않았습니다",
+  "Could not reach Persi": "Persi에 연결하지 못했습니다",
   "Could not read this window's Connect session": "이 창의 Connect 세션을 읽지 못했습니다",
   "Check this computer's connection, then try again.":
     "이 컴퓨터의 연결을 확인한 뒤 다시 시도하세요.",
-  "Persi Connect sent an answer this page could not read":
-    "Persi Connect가 이 페이지에서 읽을 수 없는 응답을 보냈습니다",
+  "Persi sent an answer this page could not read":
+    "Persi가 이 페이지에서 읽을 수 없는 응답을 보냈습니다",
   "Get Persi on your phone": "휴대폰에서 Persi 사용하기",
   "It gets a private address that only your account can use.":
     "내 계정만 사용할 수 있는 비공개 주소가 생깁니다.",
@@ -4254,14 +4254,14 @@ export const ko: PhraseCatalog = {
   "Sign in on the phone with the same account": "휴대폰에서 같은 계정으로 로그인",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "{account}(으)로 로그인됨. 내 계정만 사용할 수 있는 비공개 주소가 생깁니다.",
-  "Persi Connect is not in this build": "이 빌드에는 Persi Connect가 없습니다",
+  "Persi remote access is not in this build": "이 빌드에는 Persi 원격 액세스가 없습니다",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "다른 휴대폰을 추가하려면 그 카메라로 스캔하세요. iPhone에서는 App Store가, Android에서는 Google Play가 열립니다.",
-  "Turn on Persi Connect for {machine}": "{machine}에서 Persi Connect 켜기",
+  "Turn on Persi remote access for {machine}": "{machine}에서 Persi 원격 액세스 켜기",
   "Your phone": "내 휴대폰",
-  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
-    "iPhone 또는 Android. 이 컴퓨터가 Persi Connect를 사용하면 스토어 코드가 여기에 표시됩니다.",
-  "{machine} is on Persi Connect": "{machine}이(가) Persi Connect를 사용 중입니다",
+  "iPhone or Android. The store code shows here once this machine is on Persi.":
+    "iPhone 또는 Android. 이 컴퓨터가 Persi를 사용하면 스토어 코드가 여기에 표시됩니다.",
+  "{machine} is on Persi": "{machine}이(가) Persi를 사용 중입니다",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine}이(가) 휴대폰에 자동으로 나타나고, 휴대폰도 여기에 나타납니다. 스캔하거나 입력할 필요가 없습니다.",
   "{machine} shows up there by itself.": "{machine}이(가) 거기에 자동으로 나타납니다.",
@@ -4284,8 +4284,8 @@ export const ko: PhraseCatalog = {
   "This machine’s ID: {code}": "이 컴퓨터의 ID: {code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "아래 컴퓨터 주소를 복사해 휴대폰 브라우저에서 여세요. 열리지 않으면 코드를 만들기 전에 두 기기에서 Tailscale을 확인하세요.",
-  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "Persi Connect를 쓸 수 없을 때를 위한 방법입니다. 휴대폰이 같은 네트워크나 Tailscale을 통해 이 컴퓨터에 직접 연결할 수 있어야 합니다. 먼저 연결을 준비한 다음 일회용 코드를 만드세요.",
+  "For when you cannot use Persi. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "Persi를 쓸 수 없을 때를 위한 방법입니다. 휴대폰이 같은 네트워크나 Tailscale을 통해 이 컴퓨터에 직접 연결할 수 있어야 합니다. 먼저 연결을 준비한 다음 일회용 코드를 만드세요.",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "스캔에 실패하면 휴대폰 브라우저에서 주소, VPN 연결, 코드 만료를 확인하세요. 이 컴퓨터에서 주소가 작동한다고 휴대폰이 접근할 수 있다는 뜻은 아닙니다.",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
@@ -4302,8 +4302,8 @@ export const ko: PhraseCatalog = {
   "Show Network access and Tailscale HTTPS": "네트워크 접근과 Tailscale HTTPS 표시",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS. 어디서나 Tailscale 네트워크의 휴대폰용입니다.",
-  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
-    "이 창에서는 이 컴퓨터에 접속하는 방식을 바꿀 수 없습니다. 이 컴퓨터에서 Persi를 열어 네트워크 접근 또는 Tailscale HTTPS를 켜거나, 둘 다 필요 없는 Persi Connect에 로그인하세요.",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi, which needs neither.":
+    "이 창에서는 이 컴퓨터에 접속하는 방식을 바꿀 수 없습니다. 이 컴퓨터에서 Persi를 열어 네트워크 접근 또는 Tailscale HTTPS를 켜거나, 둘 다 필요 없는 Persi에 로그인하세요.",
   "Turn on Network access": "네트워크 접근 켜기",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "휴대폰에 이 컴퓨터의 주소가 필요합니다. 먼저 다음 중 하나를 켜세요:",
@@ -4315,15 +4315,15 @@ export const ko: PhraseCatalog = {
   "Saved connections": "저장된 연결",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "고급: 이 컴퓨터에서 에이전트 실행, 네트워크 접근, Tailscale, 로그인된 브라우저와 앱, 저장된 연결",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
-    "이 컴퓨터가 오프라인인 동안 웹훅 요청을 최대 24시간 보관했다가 전달합니다. 끄면 Persi Connect는 요청을 전달만 하고 아무것도 저장하지 않습니다.",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi only forwards requests and stores nothing.":
+    "이 컴퓨터가 오프라인인 동안 웹훅 요청을 최대 24시간 보관했다가 전달합니다. 끄면 Persi는 요청을 전달만 하고 아무것도 저장하지 않습니다.",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "선택 사항. 로그인하면 어디서나 내 컴퓨터에 접속하고 아래 설정을 바꿀 수 있습니다.",
   "Send activity for phone notifications": "휴대폰 알림용 활동 보내기",
-  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "이 컴퓨터에서 Persi Connect가 꺼져 있어도 에이전트 활동을 휴대폰 알림과 실시간 현황으로 보냅니다. 끄면 휴대폰에 이 컴퓨터의 활동이 표시되지 않습니다.",
-  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
-    "이 설정을 바꾸려면 Persi Connect에 로그인하세요. 알림은 내 계정에 로그인된 휴대폰으로 갑니다.",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi remote access is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "이 컴퓨터에서 Persi 원격 액세스가 꺼져 있어도 에이전트 활동을 휴대폰 알림과 실시간 현황으로 보냅니다. 끄면 휴대폰에 이 컴퓨터의 활동이 표시되지 않습니다.",
+  "Sign in to Persi to change this. Notifications go to the phones signed in to your account.":
+    "이 설정을 바꾸려면 Persi에 로그인하세요. 알림은 내 계정에 로그인된 휴대폰으로 갑니다.",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "켜면 휴대폰과 다른 컴퓨터에서 어디서나 이 컴퓨터에 접속할 수 있습니다.",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4344,20 +4344,20 @@ export const ko: PhraseCatalog = {
     "휴대폰에서 이 주소를 열 수 있어야 합니다. 이 컴퓨터를 절전 모드로 두지 말고 온라인 상태로 유지하세요.",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "휴대폰에 Tailscale 앱이 필요하며, 이 컴퓨터와 같은 Tailscale 네트워크에 로그인해야 합니다.",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
-    "휴대폰이 이 컴퓨터와 같은 Wi-Fi에 있어야 합니다. 어디서나 접속하려면 대신 Persi Connect에 로그인하세요.",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi instead.":
+    "휴대폰이 이 컴퓨터와 같은 Wi-Fi에 있어야 합니다. 어디서나 접속하려면 대신 Persi에 로그인하세요.",
   "Add a connection": "연결 추가",
   "Add connection": "연결 추가",
-  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
-    "‘연결 추가’를 눌러 다른 컴퓨터를 페어링하거나 Persi Connect에서 연결하세요.",
+  "Click “Add connection” to pair another machine, or connect one from Persi.":
+    "‘연결 추가’를 눌러 다른 컴퓨터를 페어링하거나 Persi에서 연결하세요.",
   "Click “Add connection” to pair another machine.":
     "‘연결 추가’를 눌러 다른 컴퓨터를 페어링하세요.",
   "Connect a machine to see its settings and access.":
     "컴퓨터를 연결하면 해당 설정과 접근 권한을 볼 수 있습니다.",
   "No machine connected": "연결된 컴퓨터 없음",
   "No saved connections": "저장된 연결 없음",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
-    "암호화되지 않음: 같은 네트워크에 있는 누구나 로그인 정보를 가로챌 수 있습니다. 끄면 이 컴퓨터에서만 앱을 열 수 있습니다. 원격 접속에는 Persi Connect 또는 Tailscale HTTPS를 사용하세요.",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi or Tailscale HTTPS.":
+    "암호화되지 않음: 같은 네트워크에 있는 누구나 로그인 정보를 가로챌 수 있습니다. 끄면 이 컴퓨터에서만 앱을 열 수 있습니다. 원격 접속에는 Persi 또는 Tailscale HTTPS를 사용하세요.",
   "Pair another machine with this app.": "이 앱으로 다른 컴퓨터를 페어링합니다.",
   "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
     "WSL 백엔드만 실행합니다. 끄면 Windows 백엔드가 다시 함께 실행됩니다. 변경하면 Persi가 다시 시작됩니다.",
@@ -4383,7 +4383,7 @@ export const ko: PhraseCatalog = {
   "Phone: none yet": "휴대폰: 아직 없음",
   "Phone: sign in to see": "휴대폰: 로그인하면 표시됨",
   "Phones: {count} linked": "휴대폰: {count}대 연결됨",
-  "Turn on Persi Connect for this machine": "이 컴퓨터에서 Persi Connect 켜기",
+  "Turn on Persi remote access for this machine": "이 컴퓨터에서 Persi 원격 액세스 켜기",
   "{version}, up to date": "{version}, 최신 상태",
   "{version}, update to {next} available": "{version}, {next}(으)로 업데이트 가능",
   "{url}. Turn off and this address stops answering.": "{url}. 끄면 이 주소는 응답하지 않습니다.",
@@ -4408,16 +4408,16 @@ export const ko: PhraseCatalog = {
   "Unlink machine": "컴퓨터 연결 해제",
   "Unlinking…": "연결 해제 중…",
   "Remove “{phone}” from {account}?": "{account}에서 “{phone}”을(를) 제거할까요?",
-  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
-    "이 휴대폰은 Persi Connect에서 로그아웃되고, 계정의 컴퓨터는 그 키를 더 이상 받지 않습니다.",
+  "The phone is signed out of Persi, and the account's machines stop accepting its keys.":
+    "이 휴대폰은 Persi에서 로그아웃되고, 계정의 컴퓨터는 그 키를 더 이상 받지 않습니다.",
   "That machine or phone is no longer on this account":
     "그 컴퓨터나 휴대폰은 더 이상 이 계정에 없습니다",
   "Refresh to see the account as it is now.": "새로 고치면 계정의 현재 상태가 표시됩니다.",
-  "Persi Connect could not record the change": "Persi Connect가 변경을 기록하지 못했습니다",
+  "Persi could not record the change": "Persi가 변경을 기록하지 못했습니다",
   "The change stopped part way": "변경이 도중에 멈췄습니다",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "실패로 기록되었습니다. 계정을 확인한 뒤 필요하면 다시 보내세요.",
-  "No clear answer from Persi Connect": "Persi Connect에서 분명한 응답이 없습니다",
+  "No clear answer from Persi": "Persi에서 분명한 응답이 없습니다",
   "The change may or may not have been made. Close this and check the account.":
     "변경이 적용되었을 수도, 아닐 수도 있습니다. 이 창을 닫고 계정을 확인하세요.",
   "Recent changes": "최근 변경",
@@ -4529,15 +4529,15 @@ export const ko: PhraseCatalog = {
   "New accounts on Connect": "Connect의 새 계정",
   "Accounts seen by Connect": "Connect에 접속한 계정",
   "Machines linked": "연결된 컴퓨터",
-  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
-    "Clerk에서 가입자 수를 읽지 못했습니다. Persi Connect의 수치를 표시합니다.",
+  "Sign-ups could not be read from Clerk. The numbers from Persi are shown.":
+    "Clerk에서 가입자 수를 읽지 못했습니다. Persi의 수치를 표시합니다.",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk가 이 기간의 사람 중 일부만 반환했습니다. 가입자 수는 최소 이만큼입니다.",
   "Sign-ups per week": "주간 가입자",
   "New accounts on Connect per week": "주간 Connect 새 계정",
   "Week of {date}: {count}": "{date} 주: {count}",
-  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
-    "이 수치는 Persi Connect에 로그인한 사람을 셉니다. 앱은 사용 데이터를 보내지 않으므로 로그인 없이 사용한 경우는 포함되지 않습니다.",
+  "These numbers count people signed in to Persi. The app sends no usage data, so use without signing in is not counted.":
+    "이 수치는 Persi에 로그인한 사람을 셉니다. 앱은 사용 데이터를 보내지 않으므로 로그인 없이 사용한 경우는 포함되지 않습니다.",
   "As of {time}": "{time} 기준",
   Downloads: "다운로드",
   "Loading downloads…": "다운로드 수를 불러오는 중…",
@@ -4591,23 +4591,22 @@ export const ko: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "Muse Code 같은 다른 에이전트나 사용자 지정 제공업체가 필요한가요? 초기 설정을 마친 뒤 언제든지 설정 > 제공업체에서 추가하세요.",
   "Connect automatically is off.": "자동 연결이 꺼져 있습니다.",
-  "Persi Connect did not answer for it.": "Persi Connect가 이 컴퓨터에 대해 응답하지 않았습니다.",
+  "Persi did not answer for it.": "Persi가 이 컴퓨터에 대해 응답하지 않았습니다.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "목록에 없음: {names}. 여기서 사용하려면 해당 컴퓨터에서 설정 > 머신을 열고 이 컴퓨터가 그곳에서 작업을 실행하도록 허용하세요.",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
-    "목록에 없음: {names}. 이 앱은 아직 연결되지 않았습니다. 여기서 같은 계정으로 Persi Connect에 로그인하거나 다음에서 연결하세요:",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi here with the same account, or connect them in":
+    "목록에 없음: {names}. 이 앱은 아직 연결되지 않았습니다. 여기서 같은 계정으로 Persi에 로그인하거나 다음에서 연결하세요:",
   "Settings > Machines": "설정 > 머신",
-  "Connecting over Persi Connect…": "Persi Connect로 연결하는 중…",
+  "Connecting over Persi…": "Persi로 연결하는 중…",
   "Not connected to this app yet.": "아직 이 앱에 연결되지 않았습니다.",
   "Removed from this app.": "이 앱에서 제거되었습니다.",
-  "Persi Connect cannot be reached right now.": "지금은 Persi Connect에 연결할 수 없습니다.",
-  "Could not connect over Persi Connect.": "Persi Connect로 연결하지 못했습니다.",
-  "Persi Connect took it, but it was not added here.":
-    "Persi Connect가 받아들였지만 여기에는 추가되지 않았습니다.",
+  "Persi cannot be reached right now.": "지금은 Persi에 연결할 수 없습니다.",
+  "Could not connect over Persi.": "Persi로 연결하지 못했습니다.",
+  "Persi took it, but it was not added here.": "Persi가 받아들였지만 여기에는 추가되지 않았습니다.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "목록에 없음: {names}. 여기에서 사용하려면 해당 머신에서 설정 > 머신 을 열고 {machine}이(가) 그곳에서 작업을 실행하도록 허용하세요.",
-  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
-    "이 기기는 Persi Connect로만 연결되며, 이 앱의 Connect 계정에는 아직 표시되지 않습니다. 여기서 같은 계정으로 Persi Connect에 로그인하고 잠시 기다린 뒤 연결을 다시 누르세요.",
+  "This machine is reached over Persi only, and this app's Connect account does not list it yet. Sign in to Persi here with the same account, wait a moment, then press Connect again.":
+    "이 기기는 Persi로만 연결되며, 이 앱의 Connect 계정에는 아직 표시되지 않습니다. 여기서 같은 계정으로 Persi에 로그인하고 잠시 기다린 뒤 연결을 다시 누르세요.",
   "1 chosen project (could not read this machine's projects)":
     "선택한 프로젝트 1개 (이 컴퓨터의 프로젝트를 읽지 못함)",
   "1 running thread": "실행 중인 스레드 1개",
@@ -4640,7 +4639,7 @@ export const ko: PhraseCatalog = {
   "Cannot manage routines": "루틴 관리 불가",
   "Changing this needs Manage access on this machine.":
     "이 항목을 변경하려면 이 컴퓨터에서 액세스 관리 권한이 필요합니다.",
-  "Checking your Persi Connect sign-in…": "Persi Connect 로그인을 확인하는 중…",
+  "Checking your Persi sign-in…": "Persi 로그인을 확인하는 중…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "위의 해당 카드에서 여기의 에이전트가 그 컴퓨터에서 작업을 시작하는 줄의 허용을 선택하세요.",
   Chosen: "선택됨",
@@ -4648,8 +4647,8 @@ export const ko: PhraseCatalog = {
   "Connection details": "연결 세부 정보",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "응답하는 내 컴퓨터에 이 앱을 연결해 해당 프로젝트를 여기에 표시합니다. 끄면 각 컴퓨터를 직접 연결합니다. 권한은 바뀌지 않습니다. 이 기기에만 적용됩니다.",
-  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
-    "Persi Connect를 통해 {label}을(를) 열지 못했습니다. 온라인인지 확인한 후 다시 선택하세요.",
+  "Could not open {label} through Persi. Check that it is online, then choose it again.":
+    "Persi를 통해 {label}을(를) 열지 못했습니다. 온라인인지 확인한 후 다시 선택하세요.",
   "Could not read this machine's projects. The grant keeps its choices.":
     "이 컴퓨터의 프로젝트를 읽지 못했습니다. 권한 부여의 선택 사항은 그대로 유지됩니다.",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4676,16 +4675,16 @@ export const ko: PhraseCatalog = {
   "My machine": "내 컴퓨터",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "더 이상 응답하지 않습니다. 초기화했거나 다시 설치했다면 여기서 제거하세요. 새로 설치하면 새 컴퓨터로 참여합니다.",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 Persi Connect가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 아래에서 '다른 계정 또는 Connect 없음'을 여세요.",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 Persi Connect가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 설정 > 머신을 연 다음 '다른 계정 또는 Connect 없음'을 여세요.",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 Persi 원격 액세스가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 아래에서 '다른 계정 또는 Connect 없음'을 여세요.",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "아직 선택할 컴퓨터가 없습니다. 이 빌드에는 Persi 원격 액세스가 없으므로 컴퓨터는 코드나 참여 문자열로 참여합니다. 설정 > 머신을 연 다음 '다른 계정 또는 Connect 없음'을 여세요.",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "여기서 작업을 시작할 수 있는 다른 컴퓨터가 없습니다. 허용하려면 위의 해당 카드에서 그 에이전트가 이 컴퓨터에서 작업을 시작할 수 있다는 줄의 허용을 선택하세요.",
-  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "아직 Persi Connect 계정에 다른 컴퓨터가 없습니다. 다른 컴퓨터에 Persi를 설치하고 이 계정으로 Persi Connect에 로그인하세요. 그러면 여기에 표시됩니다.",
-  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "아직 {account}에 로그인한 다른 컴퓨터가 없습니다. 다른 컴퓨터에 Persi를 설치하고 이 계정으로 Persi Connect에 로그인하세요. 그러면 여기에 표시됩니다.",
+  "No other machine is on your Persi account yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "아직 Persi 계정에 다른 컴퓨터가 없습니다. 다른 컴퓨터에 Persi를 설치하고 이 계정으로 Persi에 로그인하세요. 그러면 여기에 표시됩니다.",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "아직 {account}에 로그인한 다른 컴퓨터가 없습니다. 다른 컴퓨터에 Persi를 설치하고 이 계정으로 Persi에 로그인하세요. 그러면 여기에 표시됩니다.",
   "No project folder (chats)": "프로젝트 폴더 없음 (채팅)",
   "No projects": "프로젝트 없음",
   "No projects allowed": "허용된 프로젝트 없음",
@@ -4706,11 +4705,11 @@ export const ko: PhraseCatalog = {
     "이제 {coordinatorLabel}의 에이전트가 이 컴퓨터를 선택할 수 있습니다. 여기서 Persi를 열어 두세요. 이 컴퓨터가 잠자기 상태이거나 앱이 닫혀 있으면 그곳에 응답 없음으로 표시됩니다. 중지하려면 설정 > 머신의 '여기서 작업을 실행할 수 있는 사람'에서 중지를 선택하세요.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "켜짐: {machine}의 에이전트가 사용할 수 있는 프로젝트에서 이 컴퓨터의 예약된 루틴을 만들고 변경, 실행, 삭제할 수 있습니다. 여기서 작업은 시작하되 일정은 건드리지 않게 하려면 끄세요.",
-  "Opening {label} through Persi Connect…": "Persi Connect를 통해 {label}을(를) 여는 중…",
+  "Opening {label} through Persi…": "Persi를 통해 {label}을(를) 여는 중…",
   "Pick the machine whose agents may start work here.":
     "여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요.",
-  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
-    "여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요. Persi Connect 계정의 컴퓨터는 자동으로 표시됩니다.",
+  "Pick the machine whose agents may start work here. Machines on your Persi account show up by themselves.":
+    "여기서 에이전트가 작업을 시작할 수 있는 컴퓨터를 선택하세요. Persi 계정의 컴퓨터는 자동으로 표시됩니다.",
   "Projects linked to {machine} (could not read this machine's projects)":
     "{machine}에 연결된 프로젝트 (이 컴퓨터의 프로젝트를 읽지 못함)",
   "Projects linked to {machine} (none yet)": "{machine}에 연결된 프로젝트 (아직 없음)",
@@ -4723,16 +4722,16 @@ export const ko: PhraseCatalog = {
   "Set when it first starts work": "처음 작업을 시작할 때 설정됨",
   Shared: "공유됨",
   "Show the switch": "스위치 표시",
-  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
-    "이 컴퓨터에서 Persi Connect에 로그인하세요. 그러면 같은 계정의 다른 컴퓨터가 여기에 표시됩니다.",
+  "Sign in to Persi on this machine. Your other machines on the same account are then listed here.":
+    "이 컴퓨터에서 Persi에 로그인하세요. 그러면 같은 계정의 다른 컴퓨터가 여기에 표시됩니다.",
   "Sign-ins": "로그인",
   "Sign-ins {machine} may use": "{machine}이(가) 사용할 수 있는 로그인",
   Skip: "건너뛰기",
   "Someone else's machine": "다른 사람의 컴퓨터",
-  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "지금 Persi Connect에 연결할 수 없어 컴퓨터 목록을 표시할 수 없습니다. 이 컴퓨터의 인터넷 연결을 확인한 후 다시 확인을 선택하세요.",
-  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
-    "이 컴퓨터에서 Persi Connect가 꺼져 있어 다른 컴퓨터가 연결할 수 없습니다. 설정 > 머신에서 Persi Connect 스위치를 켠 다음 허용을 선택하세요.",
+  "Persi cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "지금 Persi에 연결할 수 없어 컴퓨터 목록을 표시할 수 없습니다. 이 컴퓨터의 인터넷 연결을 확인한 후 다시 확인을 선택하세요.",
+  "Persi remote access is off on this machine, so your other machines cannot reach it. Turn on the Persi remote access switch in Settings > Machines, then choose Allow.":
+    "이 컴퓨터에서 Persi 원격 액세스가 꺼져 있어 다른 컴퓨터가 연결할 수 없습니다. 설정 > 머신에서 Persi 원격 액세스 스위치를 켠 다음 허용을 선택하세요.",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "{machine}이(가) 여기서 시작한 스레드가 묻지 않고 할 수 있는 최대 범위입니다. 스레드는 더 적은 권한으로 실행될 수 있지만 더 많은 권한으로는 실행되지 않습니다. {machine}의 이 컴퓨터 카드에서 선택하며, 변경도 그곳에서 하세요.",
   "The same choice as in a chat.": "채팅에서와 같은 선택입니다.",
@@ -5237,8 +5236,8 @@ export const ko: PhraseCatalog = {
     "{device}을(를) 허용했습니다. 이제 {machine}을(를) 사용할 수 있습니다.",
   "ID {id}": "ID {id}",
   "Deny {device}": "{device} 거부",
-  "Signed in to Persi Connect as {account}": "{account}(으)로 Persi Connect에 로그인함",
-  "Signed in to your Persi Connect account": "내 Persi Connect 계정에 로그인함",
+  "Signed in to Persi as {account}": "{account}(으)로 Persi에 로그인함",
+  "Signed in to your Persi account": "내 Persi 계정에 로그인함",
   "Paired through {hub}": "{hub}을(를) 통해 페어링됨",
   "Paired through another of your machines": "내 다른 컴퓨터를 통해 페어링됨",
   "Waiting for approval": "승인 대기 중",
@@ -5281,14 +5280,14 @@ export const ko: PhraseCatalog = {
   "New device approved on {machine} by {approver}": "{machine}에서 새 기기가 승인됨 ({approver})",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "그 코드로 대기 중인 기기가 없습니다. {machine} 사용을 요청한 기기에 표시된 코드를 확인하세요.",
-  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
-    "아직 다른 기기가 없습니다. Persi Connect에 로그인한 휴대폰이나 컴퓨터는 먼저 여기서 코드로 요청합니다.",
+  "No other devices yet. A phone or computer signed in to Persi asks here first, with a code.":
+    "아직 다른 기기가 없습니다. Persi에 로그인한 휴대폰이나 컴퓨터는 먼저 여기서 코드로 요청합니다.",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "자동으로 전송되지 않습니다. 비밀 전송은 매번 먼저 확인하며, 그 카드는 이 컴퓨터가 아니라 요청한 컴퓨터에 표시됩니다.",
   "Open Persi on {machine} and type this code:": "{machine}에서 Persi를 열고 이 코드를 입력하세요:",
   "Remove {device}?": "{device}을(를) 제거할까요?",
-  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
-    "{machine}에 승인을 요청하려면 이 기기에서 Persi Connect에 다시 로그인하세요.",
+  "Sign in to Persi again on this device to ask {machine} for approval.":
+    "{machine}에 승인을 요청하려면 이 기기에서 Persi에 다시 로그인하세요.",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "{machine}의 기기 목록이 손상되어 복구할 때까지 다른 기기는 거부됩니다. 복구하면 빈 목록에서 시작하며, 이후 기기는 코드로 다시 요청합니다.",
   "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
@@ -5313,10 +5312,10 @@ export const ko: PhraseCatalog = {
     "{coordinatorLabel}은(는) {hereLabel}의 키를 1년 동안 받습니다. 터미널, 파일, 설정, 로그인과 함께 권한, 업데이트, 스킬이 포함됩니다. 작업 한도는 {cap}입니다. 프로젝트 제한은 계속 적용됩니다. 비밀 전송은 매번 먼저 {coordinatorLabel}에서 확인합니다.",
   "{count} devices waiting": "기기 {count}대 대기 중",
   "{device} can now use {machine}": "이제 {device}에서 {machine}을(를) 사용할 수 있습니다",
-  "{device} is asking. It signed in to Persi Connect as {account}.":
-    "{device}에서 요청하고 있습니다. {account}(으)로 Persi Connect에 로그인했습니다.",
-  "{device} is asking. It signed in to your Persi Connect account.":
-    "{device}에서 요청하고 있습니다. 내 Persi Connect 계정에 로그인했습니다.",
+  "{device} is asking. It signed in to Persi as {account}.":
+    "{device}에서 요청하고 있습니다. {account}(으)로 Persi에 로그인했습니다.",
+  "{device} is asking. It signed in to your Persi account.":
+    "{device}에서 요청하고 있습니다. 내 Persi 계정에 로그인했습니다.",
   "{device} is waiting to use {machine}.": "{device}이(가) {machine} 사용을 기다리고 있습니다.",
   "{label} joined": "{label} 참여함",
   "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
@@ -5535,14 +5534,13 @@ export const ko: PhraseCatalog = {
   "Not reachable from here": "여기서 연결할 수 없음",
   "Sign in to reach {machine}": "{machine}에 연결하려면 로그인",
   "Can't reach {machine} from this window": "이 창에서 {machine}에 연결할 수 없습니다",
-  "Signed out of Persi Connect": "Persi Connect에서 로그아웃됨",
+  "Signed out of Persi": "Persi에서 로그아웃됨",
   "This machine is not affected.": "이 컴퓨터는 영향을 받지 않습니다.",
-  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
-    "로그인 필요. 이 창에서 연결하려면 Persi Connect에 로그인하세요",
-  "Sign in to Persi Connect to reach it from this window.":
-    "이 창에서 연결하려면 Persi Connect에 로그인하세요.",
-  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
-    "이 창은 Persi Connect를 통해 연결되며 로그아웃 상태입니다. 로그인하면 다시 연결할 수 있습니다.",
+  "Needs sign-in. Sign in to Persi to reach it from this window":
+    "로그인 필요. 이 창에서 연결하려면 Persi에 로그인하세요",
+  "Sign in to Persi to reach it from this window.": "이 창에서 연결하려면 Persi에 로그인하세요.",
+  "This window reaches it through Persi and is signed out. Sign in to reach it again.":
+    "이 창은 Persi를 통해 연결되며 로그아웃 상태입니다. 로그인하면 다시 연결할 수 있습니다.",
   "{machines} can't be reached from this window until you sign in.":
     "{machines}은(는) 로그인할 때까지 이 창에서 연결할 수 없습니다.",
   "Still connected: {machines}.": "연결됨: {machines}.",
@@ -5637,8 +5635,8 @@ export const ko: PhraseCatalog = {
     "코드를 복사할 수 없습니다. 대신 표시를 누르세요.",
   "Developer: allow copies not from the Chrome Web Store":
     "개발자: Chrome 웹 스토어에서 받지 않은 사본 허용",
-  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "끄면 Chrome 웹 스토어의 Persi Browser만 {machine}에 연결할 수 있습니다. 켜면 chrome://extensions에서 직접 불러온 사본 같은 다른 확장 프로그램 ID도 연결할 수 있지만, 여전히 페어링 코드가 있어야 하며 Chrome 웹 스토어에서 받지 않은 것으로 표시됩니다. 끄면 그 사본들의 연결이 끊깁니다.",
+  "Off, only the Persi extension from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "끄면 Chrome 웹 스토어의 Persi만 {machine}에 연결할 수 있습니다. 켜면 chrome://extensions에서 직접 불러온 사본 같은 다른 확장 프로그램 ID도 연결할 수 있지만, 여전히 페어링 코드가 있어야 하며 Chrome 웹 스토어에서 받지 않은 것으로 표시됩니다. 끄면 그 사본들의 연결이 끊깁니다.",
   "Give it a name agents can tell apart": "에이전트가 구별할 수 있는 이름을 붙이세요",
   "What agents can use on this {machine}": "이 {machine}에서 에이전트가 사용할 수 있는 것",
   "What agents can use": "에이전트가 사용할 수 있는 것",
@@ -5679,9 +5677,9 @@ export const ko: PhraseCatalog = {
   "Sign in again to keep reaching {machines} from this window.":
     "이 창에서 {machines}에 계속 접근하려면 다시 로그인하세요.",
   "Sign in again now": "지금 다시 로그인",
-  "Persi Connect did not accept this sign-in": "Persi Connect가 이 로그인을 받아들이지 않았습니다",
-  "Sign in again to reach your machines through Persi Connect.":
-    "Persi Connect를 통해 머신에 접근하려면 다시 로그인하세요.",
+  "Persi did not accept this sign-in": "Persi가 이 로그인을 받아들이지 않았습니다",
+  "Sign in again to reach your machines through Persi.":
+    "Persi를 통해 머신에 접근하려면 다시 로그인하세요.",
   "Sign in again": "다시 로그인",
   first: "먼저",
   "None of the ready agents runs a model on this list.":

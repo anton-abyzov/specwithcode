@@ -5,12 +5,14 @@ import type {
   RelayAdminMachine,
   RelayAdminOverviewResponse,
 } from "@specweave-studio/contracts/relayAdmin";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, useState } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdminState";
+import { ToggleGroup } from "../ui/toggle-group";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
+import type { AdminAccountsView } from "./ConnectAdminFilters.logic";
 import {
   accountListOf,
   appendAccountPage,
@@ -193,7 +195,7 @@ describe("ConnectAdminSettings", () => {
   it("shows nothing of the page and asks the relay nothing for a non-owner", async () => {
     state.owner = "not-owner";
     await mount();
-    expect(pageText()).toContain("This page is only for the owners of Persi Connect.");
+    expect(pageText()).toContain("This page is only for the owners of Persi.");
     expect(state.calls).toEqual([]);
   });
 
@@ -201,7 +203,7 @@ describe("ConnectAdminSettings", () => {
     state.answer = (call) =>
       (call as Call).kind === "overview" ? ok(overview) : fail("unavailable", 503);
     await mount();
-    expect(pageText()).toContain("Persi Connect could not read its data");
+    expect(pageText()).toContain("Persi could not read its data");
     expect(pageText()).toContain("HTTP 503 · trace trace-503");
     expect(pageText()).not.toContain("No one has signed in");
 
@@ -245,7 +247,7 @@ describe("ConnectAdminSettings", () => {
     await mount();
     await press("Load more");
     expect(state.calls.at(-1)).toEqual({ kind: "list", cursor: "next-1" });
-    expect(pageText()).toContain("Persi Connect did not answer in time");
+    expect(pageText()).toContain("Persi did not answer in time");
     expect(pageText()).toContain("Person user_a");
 
     state.answer = () => ok(page([account("user_c")]));
@@ -270,26 +272,116 @@ describe("ConnectAdminSettings", () => {
     await act(async () => {
       renderer = create(
         <ConnectAdminSettings
-          view={{ machines: "2-", by: "machines" }}
+          view={{ machines: "3-", by: "machines" }}
           onViewChange={(view) => changes.push(view)}
         />,
       );
     });
-    const filter = { machinesMin: "2", sort: "machines", order: "desc" };
+    const filter = { machinesMin: "3", sort: "machines", order: "desc" };
     expect(state.calls).toContainEqual({ kind: "list", filter });
-    expect(pageText()).toContain("Machines: 2 or more");
+    expect(pageText()).toContain("Machines: 3 or more");
     expect(pageText()).toContain("Matching accounts: 12");
     await press("Load more");
     expect(state.calls).toContainEqual({ kind: "list", cursor: "next-1", filter });
     // Removing the chip asks the route for the view without it; the sort stays.
     await act(async () => {
       renderer!.root
-        .findByProps({ "aria-label": "Remove filter Machines: 2 or more" })
+        .findByProps({ "aria-label": "Remove filter Machines: 3 or more" })
         .props.onClick();
     });
     expect(changes).toEqual([{ by: "machines" }]);
     await press("Clear filters");
     expect(changes.at(-1)).toEqual({ by: "machines" });
+  });
+
+  it("shows a quick filter as pressed, not as a chip, and reads once per change", async () => {
+    function Page() {
+      const [view, set] = useState<AdminAccountsView>({ machines: "2-" });
+      return <ConnectAdminSettings view={view} onViewChange={set} />;
+    }
+    await act(async () => {
+      renderer = create(<Page />);
+    });
+    const group = () => renderer!.root.findByType(ToggleGroup);
+    expect(group().props.value).toEqual(["machines"]);
+    expect(
+      renderer!.root.findAllByProps({ "aria-label": "Remove filter Machines: 2 or more" }),
+    ).toHaveLength(0);
+    expect(pageText()).toContain("2+ machines");
+
+    // With a search on, a quick filter runs that search once more, with the filter.
+    const input = renderer!.root.findByProps({ type: "search" });
+    await act(async () => {
+      input.props.onChange({ target: { value: "person" } });
+    });
+    const typed = state.calls.length;
+    expect(typed).toBeGreaterThan(0);
+    await act(async () => {
+      renderer!.root.findByType("form").props.onSubmit({ preventDefault: () => undefined });
+    });
+    expect(state.calls.slice(typed)).toEqual([
+      { kind: "search", query: "person", filter: expect.objectContaining({ machinesMin: "2" }) },
+    ]);
+    const searched = state.calls.length;
+    await act(async () => {
+      group().props.onValueChange(["machines", "founder"]);
+    });
+    const after = state.calls.slice(searched);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({
+      kind: "search",
+      query: "person",
+      filter: { machinesMin: "2", founder: "yes" },
+    });
+    // Typing alone reads nothing.
+    await act(async () => {
+      renderer!.root.findByProps({ type: "search" }).props.onChange({ target: { value: "other" } });
+    });
+    expect(state.calls).toHaveLength(searched + 1);
+  });
+
+  it("offers Clear filters when the filters match no one", async () => {
+    const changes: Array<unknown> = [];
+    state.answer = (call) => ((call as Call).kind === "overview" ? ok(overview) : ok(page([])));
+    await act(async () => {
+      renderer = create(
+        <ConnectAdminSettings
+          view={{ plan: "free", by: "machines" }}
+          onViewChange={(view) => changes.push(view)}
+        />,
+      );
+    });
+    expect(pageText()).toContain("No account matches these filters.");
+    expect(buttons("Clear filters")).toHaveLength(2);
+    await press("Clear filters", 1);
+    expect(changes).toEqual([{ by: "machines" }]);
+  });
+
+  it("clears the search box on Escape, then leaves it, and keeps Settings open", async () => {
+    await mount();
+    const input = () => renderer!.root.findByProps({ type: "search" });
+    await act(async () => {
+      input().props.onChange({ target: { value: "person" } });
+    });
+    const key = () => ({
+      key: "Escape",
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      currentTarget: { blur: vi.fn() },
+      nativeEvent: { isComposing: false },
+    });
+    const first = key();
+    await act(async () => {
+      input().props.onKeyDown(first);
+    });
+    expect(input().props.value).toBe("");
+    expect(first.stopPropagation).toHaveBeenCalled();
+    expect(first.currentTarget.blur).not.toHaveBeenCalled();
+    const second = key();
+    await act(async () => {
+      input().props.onKeyDown(second);
+    });
+    expect(second.currentTarget.blur).toHaveBeenCalled();
   });
 });
 

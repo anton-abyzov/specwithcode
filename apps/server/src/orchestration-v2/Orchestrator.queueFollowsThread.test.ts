@@ -1,3 +1,4 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -14,7 +15,9 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
@@ -77,7 +80,7 @@ const sendUser = (
 ) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
+    return yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`send:${threadId}:${text}`),
       threadId,
@@ -118,7 +121,7 @@ const continueOnFallback = (threadId: ThreadId, stoppedRunId: RunId, prefix = "l
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const id = `${prefix}${threadId}:${stoppedRunId}`;
-    yield* orchestrator.dispatch({
+    return yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(id),
       threadId,
@@ -173,6 +176,8 @@ const completeAndStartNext = (threadId: ThreadId) =>
     const next = projection.runs.find(
       (candidate) => candidate.status === "queued" && candidate.queueHeld !== true,
     )!;
+    if (!run || !next)
+      return yield* Effect.die(new Error("Missing active or queued turn in " + threadId));
     const started = yield* sink
       .stream({ afterSequence: yield* sink.latestSequence(), eventType: "run.updated" })
       .pipe(
@@ -475,3 +480,264 @@ it("the server's continuations of a stopped thread release its held queue", () =
   // Native maintenance sent ahead of a continuation leaves the hold to the continuation.
   assert.isFalse(Orchestrator.messageReleasesHeldQueue({ ...resume, text: "/compact" }));
 });
+
+// Cross-transition regression eval. A lost acknowledgement can replay a send
+// after Stop or a provider switch. Receipts must still protect the original
+// work, including a model override surrounded by inherited choices.
+it.effect("core outcomes survive lost acknowledgements across Stop and provider fallback", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sql = yield* SqlClient.SqlClient;
+    // Fixed development cases plus an independent, reproducible validation
+    // permutation. CI supplies the run ID so a rerun keeps the same inputs.
+    const seed = process.env.PERSI_EVAL_SEED ?? "1890";
+    assert.match(seed, /^\d+$/, "PERSI_EVAL_SEED must be numeric");
+    const variant = Number(BigInt(seed) % 486n);
+    const picked = { instanceId: broken, model: "gpt-5.2-codex" };
+    const workflows = ["send", "stop", "routing", "retry", "history"] as const;
+    type Workflow = (typeof workflows)[number];
+    const failures: string[] = [];
+    const scores = new Map<Workflow, Set<string>>();
+    const cases = [
+      { name: "control", choices: [0], personal: true },
+      { name: "mixed-stop", choices: [2, 1], personal: true },
+      { name: "inherited", choices: [0, 1], personal: false },
+      { name: "override", choices: [1, 2, 0], personal: false },
+      {
+        name: "validation-" + seed,
+        choices: Array.from({ length: 5 }, (_, i) => Math.floor(variant / 3 ** i) % 3),
+        personal: false,
+      },
+    ];
+    for (const { name, choices, personal } of cases) {
+      const scenario = Effect.gen(function* () {
+        const threadId = ThreadId.make("thread:eval-" + name);
+        const prefix =
+          choices.length === 5 && variant >= 243 ? "provider-fallback:" : "limit-fallback:";
+        // Omitted, echoed by the composer, or explicitly changed by the user.
+        const selections = [undefined, brokenSelection, picked];
+        const grade = (workflow: Workflow, actual: unknown, expected: unknown) => {
+          try {
+            assert.deepEqual(actual, expected, name + "/" + workflow);
+            const passed = scores.get(workflow) ?? new Set<string>();
+            passed.add(name);
+            scores.set(workflow, passed);
+          } catch (error) {
+            failures.push(String(error) + " " + JSON.stringify({ actual, expected }));
+          }
+        };
+        const texts = choices.map((_, index) => "follow-up " + index + " ✓");
+        const messageId = (text: string) => MessageId.make("message:" + threadId + ":" + text);
+        const sendBatch = () =>
+          Effect.gen(function* () {
+            const receipts = [yield* sendUser(threadId, "brief", "start_immediately")];
+            for (const [index, text] of texts.entries()) {
+              receipts.push(
+                yield* sendUser(threadId, text, "queue_after_active", selections[choices[index]!]),
+              );
+            }
+            return receipts;
+          });
+        yield* createThread(threadId);
+        const original = yield* sendBatch();
+        const sent = yield* projectionOf(threadId);
+        const first = sent.runs[0]!;
+        const starts = () =>
+          sql<{
+            run_id: string;
+          }>`SELECT json_extract(payload_json, '$.runId') AS run_id FROM orchestration_v2_effect_outbox WHERE thread_id = ${threadId} AND effect_type = 'provider-turn.start' AND status = 'pending' ORDER BY rowid`.pipe(
+            Effect.map((rows) => rows.map((row) => row.run_id)),
+          );
+        grade(
+          "send",
+          [yield* starts(), sent.runs.map((r) => [r.userMessageId, r.status])],
+          [
+            [first.id],
+            [[messageId("brief"), "starting"], ...texts.map((text) => [messageId(text), "queued"])],
+          ],
+        );
+        const interrupt = () =>
+          orchestrator.dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make("stop:" + threadId),
+            threadId,
+            runId: first.id,
+            holdQueue: true,
+            ...(personal ? {} : { cause: "service_update" as const }),
+          });
+        const stopReceipt = yield* interrupt();
+        const stopped = yield* projectionOf(threadId);
+        const state = (view: typeof sent) =>
+          view.runs.map((r) => [r.id, r.status, r.queueHeld === true]);
+        const held = [
+          [first.id, "interrupted", false],
+          ...sent.runs.slice(1).map((r) => [r.id, "queued", true]),
+        ];
+        grade(
+          "stop",
+          [
+            state(stopped),
+            stopped.runs.slice(1).map((r) => r.queueHeldForRestart === true),
+            yield* starts(),
+          ],
+          [held, texts.map(() => !personal), []],
+        );
+        const deliveryId = MessageId.make(
+          personal ? "message:update-requeue:" + first.id : prefix + threadId + ":" + first.id,
+        );
+        const deliver = () =>
+          personal
+            ? orchestrator.dispatch({
+                type: "message.dispatch",
+                commandId: CommandId.make("command:update-requeue:" + first.id),
+                threadId,
+                messageId: deliveryId,
+                text: "Delayed follow-up",
+                attachments: [],
+                modelSelection: brokenSelection,
+                dispatchMode: { type: "queue_after_active" },
+                createdBy: "user",
+                creationSource: "web",
+              })
+            : continueOnFallback(threadId, first.id, prefix);
+        // A user may run maintenance without releasing their Stop. Simulate
+        // a delayed update requeue arriving while that maintenance is active.
+        if (personal) yield* sendUser(threadId, "/compact", "start_immediately");
+        const initialStarts = yield* starts();
+        assert.lengthOf(initialStarts, personal ? 1 : 0, name + " active maintenance starts");
+        const delivery = yield* deliver();
+        const effects = () =>
+          sql`SELECT effect_id, status, payload_json FROM orchestration_v2_effect_outbox WHERE thread_id = ${threadId} ORDER BY effect_id`;
+        const pending = yield* effects();
+        const before = yield* projectionOf(threadId);
+        const replay = yield* sendBatch();
+        const replayStop = yield* interrupt();
+        const replayDelivery = yield* deliver();
+        const after = yield* projectionOf(threadId);
+        grade(
+          "retry",
+          [
+            replay,
+            replayStop,
+            replayDelivery,
+            state(after),
+            after.messages,
+            after.attempts,
+            yield* effects(),
+          ],
+          [
+            original,
+            stopReceipt,
+            delivery,
+            state(before),
+            before.messages,
+            before.attempts,
+            pending,
+          ],
+        );
+        if (personal) {
+          grade(
+            "routing",
+            [
+              after.thread.providerInstanceId,
+              state(after).slice(0, held.length),
+              after.runs.find((r) => r.userMessageId === messageId("/compact"))?.id,
+              after.runs
+                .filter((r) => r.status === "queued")
+                .map((r) => [
+                  r.userMessageId,
+                  r.status,
+                  r.queueHeld,
+                  r.queueHeldForRestart === true,
+                ]),
+              yield* starts(),
+            ],
+            [
+              broken,
+              held,
+              initialStarts[0],
+              [...texts.map(messageId), deliveryId].map((id) => [id, "queued", true, false]),
+              initialStarts,
+            ],
+          );
+        } else {
+          const promoted = [];
+          const continuation = after.runs.find((r) => r.userMessageId === deliveryId)!;
+          const expectedStarts = [...initialStarts, continuation.id];
+          const observedStarts = yield* starts();
+          for (let index = 0; index < texts.length; index++) {
+            const run = yield* completeAndStartNext(threadId);
+            const view = yield* projectionOf(threadId);
+            promoted.push({
+              id: run.id,
+              message: run.userMessageId,
+              status: run.status,
+              selection: run.modelSelection,
+              provider: run.providerInstanceId,
+              thread: view.thread.providerInstanceId,
+              providerThread: view.providerThreads.find((t) => t.id === run.providerThreadId)
+                ?.providerInstanceId,
+              attempt: view.attempts.find((a) => a.id === run.activeAttemptId)?.providerInstanceId,
+              starts: yield* starts(),
+            });
+          }
+          grade(
+            "routing",
+            [after.thread.providerInstanceId, observedStarts, promoted],
+            [
+              fallback,
+              expectedStarts,
+              texts.map((text, i) => {
+                const selection = choices[i] === 2 ? picked : fallbackSelection;
+                const provider = selection.instanceId;
+                return {
+                  id: sent.runs[i + 1]!.id,
+                  message: messageId(text),
+                  status: "starting",
+                  selection,
+                  provider,
+                  thread: provider,
+                  providerThread: provider,
+                  attempt: provider,
+                  starts: [...expectedStarts, ...sent.runs.slice(1, i + 2).map((r) => r.id)],
+                };
+              }),
+            ],
+          );
+        }
+        const final = yield* projectionOf(threadId);
+        const expected = ["brief", ...texts].map((text) => [messageId(text), text]);
+        if (personal) expected.splice(1, 0, [messageId("/compact"), "/compact"]);
+        expected.push([
+          deliveryId,
+          personal ? "Delayed follow-up" : "Continue where you left off.",
+        ]);
+        grade(
+          "history",
+          final.messages.map((m) => [m.id, m.text]),
+          expected,
+        );
+      });
+      yield* scenario.pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            failures.push(name + " failed: " + String(cause));
+          }),
+        ),
+      );
+    }
+    // Never derive verdicts from Vitest's formatted console output.
+    const report = process.env.PERSI_EVAL_REPORT;
+    if (report) {
+      const passed = Object.fromEntries(
+        workflows.map((key) => [key, [...(scores.get(key) ?? [])]]),
+      );
+      const fs = yield* Effect.provide(FileSystem.FileSystem, NodeFileSystem.layer);
+      yield* fs.writeFileString(report, JSON.stringify({ seed, passed }), { flag: "wx" });
+    }
+    for (const workflow of workflows) {
+      if (scores.get(workflow)?.size !== 5) failures.push(workflow + " below frozen floor 5/5");
+    }
+    assert.deepEqual(failures, []);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);

@@ -75,7 +75,7 @@ public struct TeamRulesInfo: Hashable, Sendable {
     }
     add("Telemetry export", off(summary.telemetryExport))
     add("Phones", off(summary.reach?.phones))
-    add("Persi Connect", off(summary.reach?.connect))
+    add("Persi", off(summary.reach?.connect))
     switch summary.reach?.machines {
     case "none": add("Other machines", "Off")
     case "same-rules": add("Other machines", "Same rules only")

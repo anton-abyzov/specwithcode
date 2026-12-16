@@ -60,7 +60,7 @@ import { AddDeviceDialog, showMachinesTarget } from "./AddDeviceDialog";
 export interface MachineSetup {
   readonly connect: MachineConnect;
   readonly connectLocked: boolean;
-  /** The rule that keeps phones off this machine, or it off Persi Connect. */
+  /** The rule that keeps phones off this machine, or it off Persi. */
   readonly lock: TeamRulesLock | null;
   readonly phones: MachinePhones;
   readonly step: MachineNextStep;
@@ -84,7 +84,7 @@ const nothing = () => {};
 /**
  * Reads this machine's setup and hands it to the page, so the summary, the
  * phone card and the page's order all draw from one answer. A build without
- * Persi Connect has no steps to offer.
+ * Persi has no steps to offer.
  */
 export function MachineSetupState({
   environmentId,

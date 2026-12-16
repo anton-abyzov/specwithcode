@@ -54,7 +54,7 @@ const layerCliRuntime = Layer.mergeAll(
 );
 
 const connectPublicConfigMissingMessage =
-  "Persi Connect commands are unavailable: this build is missing Persi Connect public configuration.";
+  "Persi commands are unavailable: this build is missing Persi public configuration.";
 
 class ConnectPublicConfigMissingError extends CliError.UserError {
   override get message() {
@@ -65,7 +65,9 @@ class ConnectPublicConfigMissingError extends CliError.UserError {
 const connectUnavailableCommand = Command.make("connect", {
   command: Argument.String("command").pipe(Argument.variadic),
 }).pipe(
-  Command.withDescription("Persi Connect is unavailable in builds without public configuration."),
+  Command.withDescription(
+    "Persi remote access is unavailable in builds without public configuration.",
+  ),
   Command.unlisted,
   Command.withHandler(() =>
     Effect.fail(

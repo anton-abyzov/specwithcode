@@ -53,7 +53,7 @@ describe("accountMenuPresentation", () => {
     );
     expect(view.name).toBe("Signed out");
     expect(view.tone).toBe("warning");
-    expect(view.header).toBe(`${MACHINE} · Signed out of Persi Connect`);
+    expect(view.header).toBe(`${MACHINE} · Signed out of Persi`);
     expect(view.signIn?.label).toBe("Sign in");
   });
 
