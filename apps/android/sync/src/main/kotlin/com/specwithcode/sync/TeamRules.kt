@@ -63,7 +63,7 @@ data class TeamRulesInfo(
             if (summary.ownsProviderLaunch == true || !summary.pinnedProviders.isNullOrEmpty()) add("Provider launch", "Set by the rules")
             add("Telemetry export", off(summary.telemetryExport))
             add("Phones", off(summary.reach?.phones))
-            add("Persi Connect", off(summary.reach?.connect))
+            add("Persi", off(summary.reach?.connect))
             when (summary.reach?.machines) {
                 "none" -> add("Other machines", "Off")
                 "same-rules" -> add("Other machines", "Same rules only")

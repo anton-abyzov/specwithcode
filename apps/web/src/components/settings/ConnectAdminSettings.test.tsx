@@ -193,7 +193,7 @@ describe("ConnectAdminSettings", () => {
   it("shows nothing of the page and asks the relay nothing for a non-owner", async () => {
     state.owner = "not-owner";
     await mount();
-    expect(pageText()).toContain("This page is only for the owners of Persi Connect.");
+    expect(pageText()).toContain("This page is only for the owners of Persi.");
     expect(state.calls).toEqual([]);
   });
 
@@ -201,7 +201,7 @@ describe("ConnectAdminSettings", () => {
     state.answer = (call) =>
       (call as Call).kind === "overview" ? ok(overview) : fail("unavailable", 503);
     await mount();
-    expect(pageText()).toContain("Persi Connect could not read its data");
+    expect(pageText()).toContain("Persi could not read its data");
     expect(pageText()).toContain("HTTP 503 · trace trace-503");
     expect(pageText()).not.toContain("No one has signed in");
 
@@ -245,7 +245,7 @@ describe("ConnectAdminSettings", () => {
     await mount();
     await press("Load more");
     expect(state.calls.at(-1)).toEqual({ kind: "list", cursor: "next-1" });
-    expect(pageText()).toContain("Persi Connect did not answer in time");
+    expect(pageText()).toContain("Persi did not answer in time");
     expect(pageText()).toContain("Person user_a");
 
     state.answer = () => ok(page([account("user_c")]));

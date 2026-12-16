@@ -13,7 +13,7 @@ It installs or checks:
 | GitHub CLI (`gh`)          | The pinned release, checked against its published SHA-256        |
 | Node.js 22                 | The pinned 22.x build, checked against its published SHA-256     |
 | Claude Code, Codex         | The pinned versions                                              |
-| Tailscale (optional)       | Skipped when Persi Connect already reaches the machine           |
+| Tailscale (optional)       | Skipped when Persi already reaches the machine                   |
 | Persi server               | This release, checked against the release's `SHA256SUMS`         |
 | Background service         | systemd user service (Linux) or launch agent (Mac)               |
 | Agent commands on the PATH | The service can start `claude`, `codex`, `gh` and `git`          |
@@ -34,7 +34,7 @@ command.
 ## Tailscale is optional
 
 Your other devices reach a machine linked to
-[Persi Connect](./remote-access.md#specwithcode-connect) without
+[Persi](./remote-access.md#specwithcode-connect) without
 Tailscale. On such a machine, provisioning skips a missing Tailscale and shows it
 as **Not needed**. On a machine without Connect, it installs Tailscale so the
 machine has a way to be reached. An installed Tailscale is always checked and
@@ -109,7 +109,7 @@ specwithcode provision --json      # the readback as one JSON object
 | `--server-version`  | Install or verify that server version instead of this release (newer is kept)     |
 | `--standalone`      | On a Mac with the desktop app, set up a command-line server and service beside it |
 | `--restart-service` | Restart the service to apply a PATH change, only when it runs no threads          |
-| `--with-tailscale`  | Install Tailscale even when Persi Connect already reaches this machine            |
+| `--with-tailscale`  | Install Tailscale even when Persi already reaches this machine                    |
 | `--no-tailscale`    | Never install Tailscale; an installed one is still checked                        |
 
 Exit codes: `0` provisioned (your steps may remain), `1` a step failed, `3`

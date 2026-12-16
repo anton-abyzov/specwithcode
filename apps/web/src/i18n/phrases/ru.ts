@@ -81,8 +81,8 @@ export const ru: PhraseCatalog = {
   "Runs its own coordinator for this project.": "Запускает свой координатор для этого проекта.",
   "Update Persi on {machine} to link projects.":
     "Обновите Persi на {machine}, чтобы связывать проекты.",
-  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
-    "Используйте эту машину из браузера на телефоне или другом компьютере, в том числе когда Persi Connect выключен или недоступен. Приложению Persi с той же учётной записью Connect код не нужен.",
+  "Use this machine from a browser on a phone or another computer, also when Persi remote access is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "Используйте эту машину из браузера на телефоне или другом компьютере, в том числе когда удалённый доступ Persi выключен или недоступен. Приложению Persi с той же учётной записью Connect код не нужен.",
   "Add a device": "Добавить устройство",
   "Add a machine": "Добавить машину",
   "Add project starts in": "Папка для новых проектов",
@@ -155,7 +155,7 @@ export const ru: PhraseCatalog = {
   "Context window indicator": "Индикатор контекстного окна",
   "Continue threads after restarts": "Продолжать треды после перезапуска",
   Contrast: "Контраст",
-  "Could not check Persi Connect": "Не удалось проверить Persi Connect",
+  "Could not check Persi": "Не удалось проверить Persi",
   "Could not load your phones": "Не удалось загрузить ваши телефоны",
   "Cursor account": "Аккаунт Cursor",
   "Cursor account usage": "Использование аккаунта Cursor",
@@ -333,9 +333,9 @@ export const ru: PhraseCatalog = {
   "Source control writer model": "Модель для текстов контроля версий",
   "Source control writing style": "Стиль текстов контроля версий",
   "Span Logs": "Логи спанов",
-  "Persi Browser extension": "Расширение браузера Persi",
-  "Persi Connect": "Persi Connect",
-  "Persi Connect account": "Аккаунт Persi Connect",
+  "Persi browser extension": "Расширение браузера Persi",
+  "Persi remote access": "Удалённый доступ Persi",
+  "Persi account": "Аккаунт Persi",
   "Persi service": "Служба Persi",
   "Start from origin": "Начинать от origin",
   Storage: "Хранилище",
@@ -502,7 +502,7 @@ export const ru: PhraseCatalog = {
     "Оставлять управление веткой и worktree под полем ввода после начала треда.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "Хранить сырой журнал событий каждого чата (подробности для воспроизведения) столько дней. Более старая активность сворачивается в сам чат: сообщения, шаги, заголовки и ссылки на пул-реквесты остаются доступными. Чаты, связанные с другой машиной или ещё работающие, никогда не сворачиваются. По умолчанию 7 дней.",
-  "Link Persi Connect on the other machine": "Подключите Persi Connect на другой машине",
+  "Link Persi on the other machine": "Подключите Persi на другой машине",
   "Make a join line there": "Создайте там строку для подключения",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "Отмечать папку приложения, когда она превышает этот размер или когда её часть вырастает на 10 ГБ и больше между проверками. Размер проверяется каждые шесть часов. Уведомление появляется, только когда заканчивается место на самом диске.",
@@ -1165,7 +1165,7 @@ export const ru: PhraseCatalog = {
   "Checked {value}": "Проверено {value}",
   Answered: "Ответ получен",
   "No answer": "Нет ответа",
-  "Use Persi Browser in Claude threads": "Использовать Persi Browser в тредах Claude",
+  "Use the Persi extension in Claude threads": "Использовать Persi в тредах Claude",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "Пока профиль Chrome связан с {machine}, треды Claude там запускаются без Claude in Chrome, поэтому агенты используют указанный выше профиль, а не просят вас выбрать браузер. Если выключено, остаётся Claude in Chrome. Применяется со следующего сообщения треда.",
   "A thread no longer listed": "Тред, которого больше нет в списке",
@@ -1318,8 +1318,8 @@ export const ru: PhraseCatalog = {
   "Codex home path": "Путь к домашней папке Codex",
   "Codex shadow home path": "Путь к теневой домашней папке Codex",
   "Not used": "Не используется",
-  "Sign in to Persi Connect": "Войти в Persi Connect",
-  "Use Persi Connect": "Использовать Persi Connect",
+  "Sign in to Persi": "Войти в Persi",
+  "Use Persi": "Использовать Persi",
   "Retrying…": "Повтор…",
   "Retry now": "Повторить сейчас",
   "Show less": "Свернуть",
@@ -1328,8 +1328,8 @@ export const ru: PhraseCatalog = {
   "Pairing link scopes": "Права ссылки связывания",
   "Create a new link to share from this client.":
     "Создайте новую ссылку, чтобы поделиться с этого клиента.",
-  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "Пока нет адреса, который могла бы открыть другая машина. Включите выше Persi Connect, Tailscale HTTPS или сетевой доступ, чтобы получить ссылку, которой можно поделиться, или скопируйте код и введите его вместе с адресом этой машины.",
+  "No address another machine can open yet. Turn on Persi remote access, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "Пока нет адреса, который могла бы открыть другая машина. Включите выше удалённый доступ Persi, Tailscale HTTPS или сетевой доступ, чтобы получить ссылку, которой можно поделиться, или скопируйте код и введите его вместе с адресом этой машины.",
   Share: "Поделиться",
   "Copy code": "Копировать код",
   "Show link": "Показать ссылку",
@@ -1395,9 +1395,9 @@ export const ru: PhraseCatalog = {
   Host: "Хост",
   "Paste a full pairing URL here to fill both fields automatically.":
     "Вставьте сюда полный URL связывания, чтобы заполнить оба поля автоматически.",
-  "This machine is on your Persi Connect account. This app can open it through Connect too.":
-    "Эта машина есть в вашем аккаунте Persi Connect. Приложение может открывать её и через Connect.",
-  "Add Persi Connect": "Добавить Persi Connect",
+  "This machine is on your Persi account. This app can open it through Connect too.":
+    "Эта машина есть в вашем аккаунте Persi. Приложение может открывать её и через Connect.",
+  "Add Persi": "Добавить Persi",
   "Add route": "Добавить маршрут",
   "SSH host or alias": "SSH-хост или псевдоним",
   "Search hosts or type devbox": "Поиск хостов или введите devbox",
@@ -1420,10 +1420,10 @@ export const ru: PhraseCatalog = {
     "Это подключение может создавать ссылки доступа, но не может видеть авторизованных клиентов.",
   "Enable network access?": "Включить сетевой доступ?",
   "Disable network access?": "Отключить сетевой доступ?",
-  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "Позвольте другим своим устройствам подключаться к Persi по локальной сети. Этот режим использует обычный HTTP, поэтому трафик не шифруется: любой в той же сети может перехватить вход и управлять приложением. Включайте его только в сети, которой доверяете, а для удалённого доступа используйте Persi Connect или Tailscale HTTPS. Чтобы дать устройствам доступ, свяжите их. Приложение перезапустится.",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
-    "Устройства, подключённые по локальной сети, отключатся. Существующие туннели, например Persi Connect или Tailscale HTTPS, продолжат работать. Persi перезапустится.",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "Позвольте другим своим устройствам подключаться к Persi по локальной сети. Этот режим использует обычный HTTP, поэтому трафик не шифруется: любой в той же сети может перехватить вход и управлять приложением. Включайте его только в сети, которой доверяете, а для удалённого доступа используйте Persi или Tailscale HTTPS. Чтобы дать устройствам доступ, свяжите их. Приложение перезапустится.",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi or Tailscale HTTPS, keep working. Persi will restart.":
+    "Устройства, подключённые по локальной сети, отключатся. Существующие туннели, например Persi или Tailscale HTTPS, продолжат работать. Persi перезапустится.",
   "Restarting…": "Перезапуск…",
   "Restart and enable": "Перезапустить и включить",
   "Restart and disable": "Перезапустить и отключить",
@@ -1623,22 +1623,22 @@ export const ru: PhraseCatalog = {
   "Revoked. That line no longer works anywhere.": "Отозвано. Эта строка больше нигде не работает.",
   "Making the line…": "Создание строки…",
   "Manage access required": "Нужно право управления доступом",
-  "Tailscale is off here, so the line uses Persi Connect.":
-    "Tailscale здесь выключен, поэтому строка использует Persi Connect.",
+  "Tailscale is off here, so the line uses Persi.":
+    "Tailscale здесь выключен, поэтому строка использует Persi.",
   "Install Tailscale": "Установить Tailscale",
   "Or in Terminal:": "Или в Терминале:",
   "Command that installs Tailscale with Homebrew": "Команда установки Tailscale через Homebrew",
   "Opening Tailscale…": "Открытие Tailscale…",
   "Sign in to Tailscale": "Войти в Tailscale",
   "Open the sign-in page again": "Снова открыть страницу входа",
-  "Checking Persi Connect…": "Проверка Persi Connect…",
-  "Link Persi Connect first": "Сначала свяжите Persi Connect",
-  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "Строка содержит адрес Persi Connect этой машины, поэтому главная машина сможет достучаться до неё откуда угодно. Обновится само, как только Connect будет связан здесь. Входить на главной машине не нужно.",
-  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "Persi Connect связан на этой машине, поэтому строку можно создать сейчас. Входить в этом окне не нужно.",
-  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "После этого главная машина сможет запускать работу здесь. Строка содержит адрес Persi Connect этой машины, поэтому сначала свяжите Connect здесь. Дальше собственные ключи главной машины будут доступны этой машине; никому не нужно оставаться в системе.",
+  "Checking Persi…": "Проверка Persi…",
+  "Link Persi first": "Сначала свяжите Persi",
+  "The line carries this machine’s Persi address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "Строка содержит адрес Persi этой машины, поэтому главная машина сможет достучаться до неё откуда угодно. Обновится само, как только Connect будет связан здесь. Входить на главной машине не нужно.",
+  "Persi is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "Persi связан на этой машине, поэтому строку можно создать сейчас. Входить в этом окне не нужно.",
+  "Your main machine can then start work here. The line carries this machine’s Persi address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "После этого главная машина сможет запускать работу здесь. Строка содержит адрес Persi этой машины, поэтому сначала свяжите Connect здесь. Дальше собственные ключи главной машины будут доступны этой машине; никому не нужно оставаться в системе.",
   "Search fonts…": "Поиск шрифтов…",
   "No fonts found.": "Шрифты не найдены.",
   "Hidden account": "Скрытый аккаунт",
@@ -2790,8 +2790,8 @@ export const ru: PhraseCatalog = {
   "Adding a Linux server you rent? Start with the {a}.":
     "Добавляете арендованный Linux-сервер? Начните с {a}.",
   "Linux worker guide": "руководства по Linux-воркеру",
-  "Link Persi Connect here first, then make a line to paste on your main machine.":
-    "Сначала подключите здесь Persi Connect, затем создайте строку для вставки на основной машине.",
+  "Link Persi here first, then make a line to paste on your main machine.":
+    "Сначала подключите здесь Persi, затем создайте строку для вставки на основной машине.",
   "Make a join line": "Создать строку подключения",
   "Turn Auto off": "Выключить Auto",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -3076,8 +3076,8 @@ export const ru: PhraseCatalog = {
   "New thread in {activeProjectName}": "Новый тред в {activeProjectName}",
   "Thread title": "Название треда",
   "Chrome is not connected on {machine}": "Chrome не подключён на {machine}",
-  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "Скопируйте код связки в Настройки › Машины › Chrome и вставьте его во всплывающее окно Persi Browser в профиле Chrome, которым должны пользоваться агенты, затем попросите агента повторить.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "Скопируйте код связки в Настройки › Машины › Chrome и вставьте его во всплывающее окно Persi в профиле Chrome, которым должны пользоваться агенты, затем попросите агента повторить.",
   "Connect Chrome on {machine}": "Подключить Chrome на {machine}",
   "More composer controls": "Другие элементы управления вводом",
   Mode: "Режим",
@@ -3769,8 +3769,8 @@ export const ru: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label} не аутентифицирован на этом сервере. Войдите или настройте учётные данные с помощью инструмента {tool} на хосте сервера, чтобы включить функции запросов на изменения.",
   "Could not verify {label}. {detail}": "Не удалось проверить {label}. {detail}",
-  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "Откройте там «Настройки > Машины > Persi Connect» или выполните эту команду. Подойдёт любой аккаунт Connect. Этой машине не нужно входить.",
+  "Open Settings > Machines > Persi remote access there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "Откройте там «Настройки > Машины > Удалённый доступ Persi» или выполните эту команду. Подойдёт любой аккаунт Connect. Этой машине не нужно входить.",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "Там выберите «Присоединитесь к одному из своих компьютеров» в «Настройки > Машины» и введите ID этой машины:",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -4165,7 +4165,7 @@ export const ru: PhraseCatalog = {
     "Телефон: установите Persi с specwithcode.com/get и войдите как {account}. Этот {machine} появится там сам.",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "Войдите один раз. Этот {machine} сам привяжется к вашей учётной записи и покажет другие ваши компьютеры.",
-  "Turn on Persi Connect": "Включить Persi Connect",
+  "Turn on Persi remote access": "Включить удалённый доступ Persi",
   "Set up other computers too": "Настроить и другие компьютеры",
   "Use without an account": "Использовать без учётной записи",
   "Link this {machine}": "Привязать этот {machine}",
@@ -4192,10 +4192,10 @@ export const ru: PhraseCatalog = {
   "Your other machines and your phone can reach it.":
     "Другие ваши компьютеры и телефон могут к нему подключаться.",
   "This {machine} could not be linked": "Не удалось привязать этот {machine}",
-  "Persi Connect could not be read on this {machine}. Check its internet connection.":
-    "Не удалось прочитать Persi Connect. Проверьте, что этот {machine} подключён к интернету.",
-  "Persi Connect is off on this {machine}":
-    "Этот {machine} работает без Persi Connect: он выключен",
+  "Persi could not be read on this {machine}. Check its internet connection.":
+    "Не удалось прочитать Persi. Проверьте, что этот {machine} подключён к интернету.",
+  "Persi remote access is off on this {machine}":
+    "Этот {machine} работает без удалённого доступа Persi: он выключен",
   "Turn it on and your other machines can reach this one.":
     "Включите его, и другие ваши компьютеры смогут подключаться к этому.",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4234,12 +4234,11 @@ export const ru: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "Совпадений больше, чем показано. Уточните запрос.",
   "No account matches that search.": "По этому запросу аккаунтов нет.",
-  "No one has signed in to Persi Connect yet.": "В Persi Connect ещё никто не входил.",
+  "No one has signed in to Persi yet.": "В Persi ещё никто не входил.",
   "Checking this account…": "Проверка аккаунта…",
   "Could not check whether this account is an owner.":
     "Не удалось проверить, является ли этот аккаунт владельцем.",
-  "This page is only for the owners of Persi Connect.":
-    "Эта страница только для владельцев Persi Connect.",
+  "This page is only for the owners of Persi.": "Эта страница только для владельцев Persi.",
   "No machine limit, set by an owner": "Без лимита машин, задано владельцем",
   "No machine limit": "Без лимита машин",
   "Machine limit: {count}, set by an owner": "Лимит машин: {count}, задан владельцем",
@@ -4261,20 +4260,19 @@ export const ru: PhraseCatalog = {
   "This page needs a Connect session in this window.":
     "Этой странице нужна сессия Connect в этом окне.",
   "This account is not a Connect owner": "Этот аккаунт не владелец Connect",
-  "Persi Connect does not list this account as an owner.":
-    "Persi Connect не считает этот аккаунт владельцем.",
+  "Persi does not list this account as an owner.": "Persi не считает этот аккаунт владельцем.",
   "No Connect account has that id": "Аккаунта Connect с таким ID нет",
   "It may have been deleted since the list was read.":
     "Возможно, его удалили после загрузки списка.",
-  "Persi Connect could not read its data": "Persi Connect не смог прочитать свои данные",
+  "Persi could not read its data": "Persi не смог прочитать свои данные",
   "Nothing was changed. Try again in a moment.": "Ничего не изменилось. Повторите через минуту.",
-  "Persi Connect did not answer in time": "Persi Connect не ответил вовремя",
-  "Could not reach Persi Connect": "Не удалось связаться с Persi Connect",
+  "Persi did not answer in time": "Persi не ответил вовремя",
+  "Could not reach Persi": "Не удалось связаться с Persi",
   "Could not read this window's Connect session": "Не удалось прочитать сеанс Connect в этом окне",
   "Check this computer's connection, then try again.":
     "Проверьте подключение этого компьютера и повторите.",
-  "Persi Connect sent an answer this page could not read":
-    "Persi Connect прислал ответ, который страница не смогла прочитать",
+  "Persi sent an answer this page could not read":
+    "Persi прислал ответ, который страница не смогла прочитать",
   "Get Persi on your phone": "Установите Persi на телефон",
   "It gets a private address that only your account can use.":
     "Она получит закрытый адрес, которым может пользоваться только ваш аккаунт.",
@@ -4291,14 +4289,14 @@ export const ru: PhraseCatalog = {
   "Sign in on the phone with the same account": "Войдите на телефоне в тот же аккаунт",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "Вы вошли как {account}. Она получит закрытый адрес, которым может пользоваться только ваш аккаунт.",
-  "Persi Connect is not in this build": "В этой сборке нет Persi Connect",
+  "Persi remote access is not in this build": "В этой сборке нет удалённого доступа Persi",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "Чтобы добавить ещё один телефон, наведите на этот код его камеру. На iPhone откроется App Store, на Android Google Play.",
-  "Turn on Persi Connect for {machine}": "Включить Persi Connect для {machine}",
+  "Turn on Persi remote access for {machine}": "Включить удалённый доступ Persi для {machine}",
   "Your phone": "Ваш телефон",
-  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
-    "iPhone или Android. Код магазина появится здесь, когда эта машина подключится к Persi Connect.",
-  "{machine} is on Persi Connect": "{machine} работает через Persi Connect",
+  "iPhone or Android. The store code shows here once this machine is on Persi.":
+    "iPhone или Android. Код магазина появится здесь, когда эта машина подключится к Persi.",
+  "{machine} is on Persi": "{machine} работает через Persi",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine} появляется на телефоне автоматически, а телефон появляется здесь. Ничего сканировать и вводить не нужно.",
   "{machine} shows up there by itself.": "{machine} появляется там автоматически.",
@@ -4322,8 +4320,8 @@ export const ru: PhraseCatalog = {
   "This machine’s ID: {code}": "ID этой машины: {code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "Скопируйте адрес компьютера ниже и откройте его в браузере телефона. Если он не загружается, проверьте Tailscale на обоих устройствах, прежде чем создавать код.",
-  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "На случай, если нельзя использовать Persi Connect. Телефон должен напрямую достучаться до этого компьютера, в той же сети или через Tailscale. Сначала подготовьте подключение, затем создайте одноразовый код.",
+  "For when you cannot use Persi. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "На случай, если нельзя использовать Persi. Телефон должен напрямую достучаться до этого компьютера, в той же сети или через Tailscale. Сначала подготовьте подключение, затем создайте одноразовый код.",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "Если сканирование не удаётся, проверьте адрес в браузере телефона, VPN-подключение и срок действия кода. То, что адрес работает на этом компьютере, не доказывает, что телефон может до него достучаться.",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
@@ -4340,8 +4338,8 @@ export const ru: PhraseCatalog = {
   "Show Network access and Tailscale HTTPS": "Показать «Доступ к сети» и Tailscale HTTPS",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS: для телефона в вашей сети Tailscale, откуда угодно.",
-  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
-    "В этом окне нельзя изменить способ доступа к этому компьютеру. Откройте Persi на этом компьютере и включите там «Доступ к сети» или Tailscale HTTPS либо войдите в Persi Connect, где не нужно ни то, ни другое.",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi, which needs neither.":
+    "В этом окне нельзя изменить способ доступа к этому компьютеру. Откройте Persi на этом компьютере и включите там «Доступ к сети» или Tailscale HTTPS либо войдите в Persi, где не нужно ни то, ни другое.",
   "Turn on Network access": "Включить «Доступ к сети»",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "Телефону нужен адрес этого компьютера. Сначала включите один из вариантов:",
@@ -4353,15 +4351,15 @@ export const ru: PhraseCatalog = {
   "Saved connections": "Сохранённые подключения",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "Дополнительно: запуск агентов на этой машине, доступ к сети, Tailscale, браузеры и приложения с выполненным входом, сохранённые подключения",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
-    "Хранить запросы вебхуков до 24 часов, пока эта машина не в сети, и затем доставлять их. Если выключить, Persi Connect только пересылает запросы и ничего не хранит.",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi only forwards requests and stores nothing.":
+    "Хранить запросы вебхуков до 24 часов, пока эта машина не в сети, и затем доставлять их. Если выключить, Persi только пересылает запросы и ничего не хранит.",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "Необязательно. Войдите, чтобы подключаться к своим машинам откуда угодно и менять настройки ниже.",
   "Send activity for phone notifications": "Отправлять активность в уведомления на телефоне",
-  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "Отправлять активность агентов в уведомления и Live Activities на телефоне, даже когда Persi Connect выключен для этой машины. Если выключить, телефон не будет показывать активность этой машины.",
-  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
-    "Войдите в Persi Connect, чтобы изменить это. Уведомления приходят на телефоны, где выполнен вход в ваш аккаунт.",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi remote access is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "Отправлять активность агентов в уведомления и Live Activities на телефоне, даже когда удалённый доступ Persi выключен для этой машины. Если выключить, телефон не будет показывать активность этой машины.",
+  "Sign in to Persi to change this. Notifications go to the phones signed in to your account.":
+    "Войдите в Persi, чтобы изменить это. Уведомления приходят на телефоны, где выполнен вход в ваш аккаунт.",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "Включите, чтобы подключаться к этой машине с телефона и с других своих машин откуда угодно.",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4383,20 +4381,20 @@ export const ru: PhraseCatalog = {
     "Телефон должен открывать этот адрес. Не давайте этому компьютеру засыпать и не отключайте его от сети.",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "На телефоне нужно приложение Tailscale с входом в ту же сеть Tailscale, что и на этом компьютере.",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
-    "Телефон должен быть в той же сети Wi-Fi, что и этот компьютер. Чтобы подключаться откуда угодно, войдите в Persi Connect.",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi instead.":
+    "Телефон должен быть в той же сети Wi-Fi, что и этот компьютер. Чтобы подключаться откуда угодно, войдите в Persi.",
   "Add a connection": "Добавить подключение",
   "Add connection": "Добавить подключение",
-  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
-    "Нажмите «Добавить подключение», чтобы подключить ещё одну машину, или подключите её через Persi Connect.",
+  "Click “Add connection” to pair another machine, or connect one from Persi.":
+    "Нажмите «Добавить подключение», чтобы подключить ещё одну машину, или подключите её через Persi.",
   "Click “Add connection” to pair another machine.":
     "Нажмите «Добавить подключение», чтобы подключить ещё одну машину.",
   "Connect a machine to see its settings and access.":
     "Подключите машину, чтобы увидеть её настройки и доступ.",
   "No machine connected": "Нет подключённых машин",
   "No saved connections": "Нет сохранённых подключений",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
-    "Без шифрования: любой в той же сети может перехватить вход. Если выключить, открыть приложение сможет только эта машина. Для удалённого доступа используйте Persi Connect или Tailscale HTTPS.",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi or Tailscale HTTPS.":
+    "Без шифрования: любой в той же сети может перехватить вход. Если выключить, открыть приложение сможет только эта машина. Для удалённого доступа используйте Persi или Tailscale HTTPS.",
   "Pair another machine with this app.": "Подключите ещё одну машину к этому приложению.",
   "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
     "Запускать только бэкенд WSL. Если выключить, бэкенд Windows снова работает рядом с ним. При изменении Persi перезапускается.",
@@ -4422,7 +4420,7 @@ export const ru: PhraseCatalog = {
   "Phone: none yet": "Телефон: пока нет",
   "Phone: sign in to see": "Телефон: войдите, чтобы увидеть",
   "Phones: {count} linked": "Подключено телефонов: {count}",
-  "Turn on Persi Connect for this machine": "Включить Persi Connect для этой машины",
+  "Turn on Persi remote access for this machine": "Включить удалённый доступ Persi для этой машины",
   "{version}, up to date": "{version}, актуальная версия",
   "{version}, update to {next} available": "{version}, доступно обновление до {next}",
   "{url}. Turn off and this address stops answering.":
@@ -4448,17 +4446,17 @@ export const ru: PhraseCatalog = {
   "Unlink machine": "Отвязать машину",
   "Unlinking…": "Отвязывается…",
   "Remove “{phone}” from {account}?": "Удалить «{phone}» из {account}?",
-  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
-    "Телефон выходит из Persi Connect, и машины аккаунта перестают принимать его ключи.",
+  "The phone is signed out of Persi, and the account's machines stop accepting its keys.":
+    "Телефон выходит из Persi, и машины аккаунта перестают принимать его ключи.",
   "That machine or phone is no longer on this account":
     "Этой машины или телефона больше нет в этом аккаунте",
   "Refresh to see the account as it is now.":
     "Обновите, чтобы увидеть аккаунт в текущем состоянии.",
-  "Persi Connect could not record the change": "Persi Connect не смог записать изменение",
+  "Persi could not record the change": "Persi не смог записать изменение",
   "The change stopped part way": "Изменение остановилось на полпути",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "Оно записано как неудачное. Проверьте аккаунт и при необходимости отправьте снова.",
-  "No clear answer from Persi Connect": "Нет ясного ответа от Persi Connect",
+  "No clear answer from Persi": "Нет ясного ответа от Persi",
   "The change may or may not have been made. Close this and check the account.":
     "Изменение могло быть внесено, а могло и нет. Закройте это окно и проверьте аккаунт.",
   "Recent changes": "Недавние изменения",
@@ -4573,15 +4571,15 @@ export const ru: PhraseCatalog = {
   "New accounts on Connect": "Новые аккаунты в Connect",
   "Accounts seen by Connect": "Аккаунты, которые видел Connect",
   "Machines linked": "Привязано машин",
-  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
-    "Не удалось прочитать регистрации из Clerk. Показаны данные Persi Connect.",
+  "Sign-ups could not be read from Clerk. The numbers from Persi are shown.":
+    "Не удалось прочитать регистрации из Clerk. Показаны данные Persi.",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk вернул только часть людей за эти периоды. Регистраций не меньше, чем показано.",
   "Sign-ups per week": "Регистрации по неделям",
   "New accounts on Connect per week": "Новые аккаунты в Connect по неделям",
   "Week of {date}: {count}": "Неделя с {date}: {count}",
-  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
-    "Эти цифры считают людей, вошедших в Persi Connect. Приложение не отправляет данных об использовании, поэтому работа без входа не учитывается.",
+  "These numbers count people signed in to Persi. The app sends no usage data, so use without signing in is not counted.":
+    "Эти цифры считают людей, вошедших в Persi. Приложение не отправляет данных об использовании, поэтому работа без входа не учитывается.",
   "As of {time}": "По состоянию на {time}",
   Downloads: "Загрузки",
   "Loading downloads…": "Загрузка данных о загрузках…",
@@ -4636,23 +4634,22 @@ export const ru: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "Нужен другой агент или свой провайдер, например Muse Code? Добавьте его в любой момент после настройки в разделе Настройки > Провайдеры.",
   "Connect automatically is off.": "Автоподключение выключено.",
-  "Persi Connect did not answer for it.": "Persi Connect не ответил за эту машину.",
+  "Persi did not answer for it.": "Persi не ответил за эту машину.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "Нет в списке: {names}. Чтобы использовать машину здесь, откройте на ней Настройки > Машины и разрешите этой машине запускать там работу.",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
-    "Нет в списке: {names}. Это приложение к ним ещё не подключено. Войдите здесь в Persi Connect с тем же аккаунтом или подключите их в",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi here with the same account, or connect them in":
+    "Нет в списке: {names}. Это приложение к ним ещё не подключено. Войдите здесь в Persi с тем же аккаунтом или подключите их в",
   "Settings > Machines": "Настройки > Машины",
-  "Connecting over Persi Connect…": "Подключение через Persi Connect…",
+  "Connecting over Persi…": "Подключение через Persi…",
   "Not connected to this app yet.": "Ещё не подключена к этому приложению.",
   "Removed from this app.": "Удалена из этого приложения.",
-  "Persi Connect cannot be reached right now.": "Persi Connect сейчас недоступен.",
-  "Could not connect over Persi Connect.": "Не удалось подключиться через Persi Connect.",
-  "Persi Connect took it, but it was not added here.":
-    "Persi Connect принял её, но здесь она не добавлена.",
+  "Persi cannot be reached right now.": "Persi сейчас недоступен.",
+  "Could not connect over Persi.": "Не удалось подключиться через Persi.",
+  "Persi took it, but it was not added here.": "Persi принял её, но здесь она не добавлена.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "Нет в списке: {names}. Чтобы использовать машину здесь, откройте на ней Настройки > Машины и разрешите {machine} запускать там работу.",
-  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
-    "Эта машина доступна только через Persi Connect, а аккаунт Connect в этом приложении её пока не показывает. Войдите здесь в Persi Connect тем же аккаунтом, подождите немного и снова нажмите «Подключить».",
+  "This machine is reached over Persi only, and this app's Connect account does not list it yet. Sign in to Persi here with the same account, wait a moment, then press Connect again.":
+    "Эта машина доступна только через Persi, а аккаунт Connect в этом приложении её пока не показывает. Войдите здесь в Persi тем же аккаунтом, подождите немного и снова нажмите «Подключить».",
   "1 chosen project (could not read this machine's projects)":
     "1 выбранный проект (не удалось прочитать проекты этой машины)",
   "1 running thread": "1 запущенный тред",
@@ -4685,7 +4682,7 @@ export const ru: PhraseCatalog = {
   "Cannot manage routines": "Не может управлять рутинами",
   "Changing this needs Manage access on this machine.":
     "Чтобы изменить это, нужно право управления доступом на этой машине.",
-  "Checking your Persi Connect sign-in…": "Проверяем ваш вход в Persi Connect…",
+  "Checking your Persi sign-in…": "Проверяем ваш вход в Persi…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "Нажмите «Разрешить» на её карточке выше, в строке о том, что агенты отсюда запускают на ней работу.",
   Chosen: "Выбрано",
@@ -4693,8 +4690,8 @@ export const ru: PhraseCatalog = {
   "Connection details": "Сведения о подключении",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "Подключает это приложение к вашим машинам, которые отвечают, чтобы их проекты были видны здесь. Выключено: вы подключаете каждую сами. Разрешения не меняет. Только на этом устройстве.",
-  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
-    "Не удалось открыть {label} через Persi Connect. Проверьте, что машина в сети, и выберите её снова.",
+  "Could not open {label} through Persi. Check that it is online, then choose it again.":
+    "Не удалось открыть {label} через Persi. Проверьте, что машина в сети, и выберите её снова.",
   "Could not read this machine's projects. The grant keeps its choices.":
     "Не удалось прочитать проекты этой машины. Разрешение сохраняет свой выбор.",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4723,16 +4720,16 @@ export const ru: PhraseCatalog = {
   "My machine": "Моя машина",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "Больше не отвечает. Если её стёрли или переустановили, удалите её здесь: новая установка подключится как новая машина.",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "Пока нет машин для выбора. В этой сборке нет Persi Connect, поэтому машина подключается по коду или строке подключения: откройте ниже «Другой аккаунт или без Connect».",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "Пока нет машин для выбора. В этой сборке нет Persi Connect, поэтому машина подключается по коду или строке подключения: откройте «Настройки > Машины», затем «Другой аккаунт или без Connect».",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "Пока нет машин для выбора. В этой сборке нет удалённого доступа Persi, поэтому машина подключается по коду или строке подключения: откройте ниже «Другой аккаунт или без Connect».",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "Пока нет машин для выбора. В этой сборке нет удалённого доступа Persi, поэтому машина подключается по коду или строке подключения: откройте «Настройки > Машины», затем «Другой аккаунт или без Connect».",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "Ни одна другая машина не может запускать здесь работу. Чтобы разрешить, нажмите «Разрешить» на её карточке выше, в строке о том, что её агенты могут запускать работу на этой машине.",
-  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "В вашем аккаунте Persi Connect пока нет других машин. На другой машине установите Persi и войдите в Persi Connect с этим аккаунтом. После этого она появится здесь.",
-  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "В {account} пока не вошла ни одна другая машина. На другой машине установите Persi и войдите в Persi Connect с этим аккаунтом. После этого она появится здесь.",
+  "No other machine is on your Persi account yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "В вашем аккаунте Persi пока нет других машин. На другой машине установите Persi и войдите в Persi с этим аккаунтом. После этого она появится здесь.",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "В {account} пока не вошла ни одна другая машина. На другой машине установите Persi и войдите в Persi с этим аккаунтом. После этого она появится здесь.",
   "No project folder (chats)": "Без папки проекта (чаты)",
   "No projects": "Нет проектов",
   "No projects allowed": "Проекты не разрешены",
@@ -4753,11 +4750,11 @@ export const ru: PhraseCatalog = {
     "На {coordinatorLabel} агенты теперь могут выбирать эту машину. Держите Persi открытым здесь: пока машина спит или приложение закрыто, там она отображается как не отвечающая. Чтобы остановить, нажмите «Остановить» в разделе «Кто может запускать здесь работу» в «Настройки > Машины».",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Включено: агенты на {machine} могут создавать, менять, запускать и удалять запланированные рутины на этой машине в доступных ей проектах. Выключите, чтобы они могли запускать здесь работу, но не трогали расписания.",
-  "Opening {label} through Persi Connect…": "Открываем {label} через Persi Connect…",
+  "Opening {label} through Persi…": "Открываем {label} через Persi…",
   "Pick the machine whose agents may start work here.":
     "Выберите машину, агенты которой могут запускать здесь работу.",
-  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
-    "Выберите машину, агенты которой могут запускать здесь работу. Машины из вашего аккаунта Persi Connect появляются сами.",
+  "Pick the machine whose agents may start work here. Machines on your Persi account show up by themselves.":
+    "Выберите машину, агенты которой могут запускать здесь работу. Машины из вашего аккаунта Persi появляются сами.",
   "Projects linked to {machine} (could not read this machine's projects)":
     "Проекты, связанные с {machine} (не удалось прочитать проекты этой машины)",
   "Projects linked to {machine} (none yet)": "Проекты, связанные с {machine} (пока нет)",
@@ -4770,16 +4767,16 @@ export const ru: PhraseCatalog = {
   "Set when it first starts work": "Задаётся при первом запуске работы",
   Shared: "Общие",
   "Show the switch": "Показать переключатель",
-  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
-    "Войдите в Persi Connect на этой машине. После этого здесь появятся ваши другие машины с тем же аккаунтом.",
+  "Sign in to Persi on this machine. Your other machines on the same account are then listed here.":
+    "Войдите в Persi на этой машине. После этого здесь появятся ваши другие машины с тем же аккаунтом.",
   "Sign-ins": "Входы",
   "Sign-ins {machine} may use": "Входы, которые может использовать {machine}",
   Skip: "Пропустить",
   "Someone else's machine": "Чужая машина",
-  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "Persi Connect сейчас недоступен, поэтому список ваших машин получить нельзя. Проверьте подключение этой машины к интернету и нажмите «Проверить снова».",
-  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
-    "Persi Connect выключен на этой машине, поэтому ваши другие машины не могут до неё достучаться. Включите переключатель Persi Connect в «Настройки > Машины», затем нажмите «Разрешить».",
+  "Persi cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "Persi сейчас недоступен, поэтому список ваших машин получить нельзя. Проверьте подключение этой машины к интернету и нажмите «Проверить снова».",
+  "Persi remote access is off on this machine, so your other machines cannot reach it. Turn on the Persi remote access switch in Settings > Machines, then choose Allow.":
+    "Удалённый доступ Persi выключен на этой машине, поэтому ваши другие машины не могут до неё достучаться. Включите переключатель «Удалённый доступ Persi» в «Настройки > Машины», затем нажмите «Разрешить».",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "Максимум, что тред, запущенный здесь машиной {machine}, может делать без запроса. Тред может работать с меньшим доступом, но не с большим. Выбирается на {machine}, на карточке этой машины; менять там же.",
   "The same choice as in a chat.": "Тот же выбор, что и в чате.",
@@ -5296,8 +5293,8 @@ export const ru: PhraseCatalog = {
     "{device} разрешено. Теперь оно может использовать {machine}.",
   "ID {id}": "ID {id}",
   "Deny {device}": "Отклонить {device}",
-  "Signed in to Persi Connect as {account}": "Вход в Persi Connect выполнен как {account}",
-  "Signed in to your Persi Connect account": "Вход выполнен в ваш аккаунт Persi Connect",
+  "Signed in to Persi as {account}": "Вход в Persi выполнен как {account}",
+  "Signed in to your Persi account": "Вход выполнен в ваш аккаунт Persi",
   "Paired through {hub}": "Подключено через {hub}",
   "Paired through another of your machines": "Подключено через другую вашу машину",
   "Waiting for approval": "Ожидают разрешения",
@@ -5342,14 +5339,14 @@ export const ru: PhraseCatalog = {
     "Новое устройство одобрено на {machine} ({approver})",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "Нет устройства, которое ждёт с этим кодом. Проверьте код на устройстве, которое запросило доступ к {machine}.",
-  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
-    "Других устройств пока нет. Телефон или компьютер, вошедший в Persi Connect, сначала запрашивает доступ здесь, с кодом.",
+  "No other devices yet. A phone or computer signed in to Persi asks here first, with a code.":
+    "Других устройств пока нет. Телефон или компьютер, вошедший в Persi, сначала запрашивает доступ здесь, с кодом.",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "Сами по себе не отправляются. Каждая передача секретов сначала спрашивает разрешения, и эта карточка появляется на машине, которая запрашивает, а не на этой.",
   "Open Persi on {machine} and type this code:": "Откройте Persi на {machine} и введите этот код:",
   "Remove {device}?": "Удалить устройство {device}?",
-  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
-    "Снова войдите в Persi Connect на этом устройстве, чтобы запросить одобрение у {machine}.",
+  "Sign in to Persi again on this device to ask {machine} for approval.":
+    "Снова войдите в Persi на этом устройстве, чтобы запросить одобрение у {machine}.",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "Список устройств на {machine} повреждён, поэтому другие устройства не допускаются, пока его не восстановят. Восстановление создаёт пустой список; затем устройства снова запрашивают доступ с кодом.",
   "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
@@ -5374,10 +5371,10 @@ export const ru: PhraseCatalog = {
     "{coordinatorLabel} получает ключ к {hereLabel} на год: терминалы, файлы, настройки и входы, а также доступ, обновления и навыки. Его работа ограничена: {cap}. Ограничения проектов продолжают действовать. Каждая передача секретов сначала спрашивает разрешения на {coordinatorLabel}.",
   "{count} devices waiting": "Устройств в ожидании: {count}",
   "{device} can now use {machine}": "{device} теперь может использовать {machine}",
-  "{device} is asking. It signed in to Persi Connect as {account}.":
-    "{device} запрашивает доступ. Вход в Persi Connect выполнен как {account}.",
-  "{device} is asking. It signed in to your Persi Connect account.":
-    "{device} запрашивает доступ. Вход выполнен в ваш аккаунт Persi Connect.",
+  "{device} is asking. It signed in to Persi as {account}.":
+    "{device} запрашивает доступ. Вход в Persi выполнен как {account}.",
+  "{device} is asking. It signed in to your Persi account.":
+    "{device} запрашивает доступ. Вход выполнен в ваш аккаунт Persi.",
   "{device} is waiting to use {machine}.": "{device} ждёт доступа к {machine}.",
   "{label} joined": "Подключено: {label}",
   "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
@@ -5597,14 +5594,14 @@ export const ru: PhraseCatalog = {
   "Not reachable from here": "Недоступно отсюда",
   "Sign in to reach {machine}": "Войдите, чтобы открыть {machine}",
   "Can't reach {machine} from this window": "{machine} недоступен из этого окна",
-  "Signed out of Persi Connect": "Вы вышли из Persi Connect",
+  "Signed out of Persi": "Вы вышли из Persi",
   "This machine is not affected.": "Этот компьютер работает как обычно.",
-  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
-    "Нужен вход. Войдите в Persi Connect, чтобы открыть его из этого окна",
-  "Sign in to Persi Connect to reach it from this window.":
-    "Войдите в Persi Connect, чтобы открыть его из этого окна.",
-  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
-    "Это окно подключается к нему через Persi Connect, а вход не выполнен. Войдите, чтобы снова подключиться.",
+  "Needs sign-in. Sign in to Persi to reach it from this window":
+    "Нужен вход. Войдите в Persi, чтобы открыть его из этого окна",
+  "Sign in to Persi to reach it from this window.":
+    "Войдите в Persi, чтобы открыть его из этого окна.",
+  "This window reaches it through Persi and is signed out. Sign in to reach it again.":
+    "Это окно подключается к нему через Persi, а вход не выполнен. Войдите, чтобы снова подключиться.",
   "{machines} can't be reached from this window until you sign in.":
     "{machines}: недоступно из этого окна, пока вы не войдёте.",
   "Still connected: {machines}.": "Подключены: {machines}.",
@@ -5699,8 +5696,8 @@ export const ru: PhraseCatalog = {
     "Не удалось скопировать код. Нажмите «Показать».",
   "Developer: allow copies not from the Chrome Web Store":
     "Для разработчиков: разрешить копии не из Chrome Web Store",
-  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "Выключено: к {machine} может подключиться только Persi Browser из Chrome Web Store. Включено: может подключиться и любое другое расширение, например копия, загруженная вручную в chrome://extensions, но по-прежнему только с кодом связывания, и она помечается как не из Chrome Web Store. Выключение отключает эти копии.",
+  "Off, only the Persi extension from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "Выключено: к {machine} может подключиться только Persi из Chrome Web Store. Включено: может подключиться и любое другое расширение, например копия, загруженная вручную в chrome://extensions, но по-прежнему только с кодом связывания, и она помечается как не из Chrome Web Store. Выключение отключает эти копии.",
   "Give it a name agents can tell apart": "Дайте ему имя, по которому агенты его отличат",
   "What agents can use on this {machine}": "Что агенты могут использовать на этом {machine}",
   "What agents can use": "Что могут использовать агенты",
@@ -5741,9 +5738,9 @@ export const ru: PhraseCatalog = {
   "Sign in again to keep reaching {machines} from this window.":
     "Войдите снова, чтобы и дальше открывать {machines} из этого окна.",
   "Sign in again now": "Войти снова сейчас",
-  "Persi Connect did not accept this sign-in": "Persi Connect не принял этот вход",
-  "Sign in again to reach your machines through Persi Connect.":
-    "Войдите снова, чтобы открывать свои машины через Persi Connect.",
+  "Persi did not accept this sign-in": "Persi не принял этот вход",
+  "Sign in again to reach your machines through Persi.":
+    "Войдите снова, чтобы открывать свои машины через Persi.",
   "Sign in again": "Войти снова",
   first: "первая",
   "None of the ready agents runs a model on this list.":

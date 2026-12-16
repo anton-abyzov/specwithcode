@@ -405,7 +405,7 @@ export const scenario = (
       shipments: 0,
       olderDestination: false,
       newerDestination: false,
-      /** What a probe of this machine's own network (Persi Connect) answers. */
+      /** What a probe of this machine's own network (Persi) answers. */
       connect: "online" as HandoffConnectivityState,
       connectProbes: 0,
     };

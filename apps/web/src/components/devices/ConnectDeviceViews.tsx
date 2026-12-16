@@ -229,7 +229,7 @@ export function DeviceApprovalPrompt({
   onLater,
 }: {
   machine: string;
-  /** The Persi Connect account the devices signed in with, when known here. */
+  /** The Persi account the devices signed in with, when known here. */
   account?: string | null;
   /** For a phone: the hub machine it was paired through, by the name this app knows it under. */
   hubName?: ((environmentId: string) => string | null) | undefined;
@@ -268,12 +268,12 @@ export function DeviceApprovalPrompt({
             {only === null
               ? tx("Each one shows its own code. Type the code from the device you want to allow.")
               : only.kind === "connect" && account
-                ? tx("{device} is asking. It signed in to Persi Connect as {account}.", {
+                ? tx("{device} is asking. It signed in to Persi as {account}.", {
                     device: connectDeviceName(only, tx),
                     account,
                   })
                 : only.kind === "connect"
-                  ? tx("{device} is asking. It signed in to your Persi Connect account.", {
+                  ? tx("{device} is asking. It signed in to your Persi account.", {
                       device: connectDeviceName(only, tx),
                     })
                   : hubOf(only)
@@ -331,8 +331,8 @@ export function DeviceApprovalPrompt({
                       <p className="text-xs text-muted-foreground" data-device-approval-source>
                         {request.kind === "connect"
                           ? account
-                            ? tx("Signed in to Persi Connect as {account}", { account })
-                            : tx("Signed in to your Persi Connect account")
+                            ? tx("Signed in to Persi as {account}", { account })
+                            : tx("Signed in to your Persi account")
                           : hub
                             ? tx("Paired through {hub}", { hub })
                             : tx("Paired through another of your machines")}
@@ -786,7 +786,7 @@ export function ConnectDevicesList({
       {snapshot.devices.length === 0 && snapshot.pending.length === 0 ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
           {tx(
-            "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.",
+            "No other devices yet. A phone or computer signed in to Persi asks here first, with a code.",
           )}
         </p>
       ) : null}

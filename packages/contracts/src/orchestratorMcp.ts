@@ -1369,7 +1369,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   /** For webhook tasks: the public Studio Connect URL. Absent when this environment has no managed tunnel. */
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
-      "Public URL to give the sender. Absent when this environment has no Persi Connect managed tunnel; the user must enable Persi Connect remote access first.",
+      "Public URL to give the sender. Absent when this environment has no Persi managed tunnel; the user must enable Persi remote access first.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])).annotate({
     description: "Whether requests must carry a valid signature.",

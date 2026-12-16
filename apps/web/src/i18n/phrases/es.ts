@@ -81,8 +81,8 @@ export const es: PhraseCatalog = {
   "Runs its own coordinator for this project.": "Ejecuta su propio coordinador para este proyecto.",
   "Update Persi on {machine} to link projects.":
     "Actualiza Persi en {machine} para vincular proyectos.",
-  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
-    "Usa este equipo desde el navegador de un teléfono u otro ordenador, también cuando Persi Connect está desactivado o no se puede alcanzar. La app de Persi con la misma cuenta de Connect no necesita ningún código.",
+  "Use this machine from a browser on a phone or another computer, also when Persi remote access is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "Usa este equipo desde el navegador de un teléfono u otro ordenador, también cuando el acceso remoto de Persi está desactivado o no se puede alcanzar. La app de Persi con la misma cuenta de Connect no necesita ningún código.",
   "Add a device": "Añadir un dispositivo",
   "Add a machine": "Añadir un equipo",
   "Add project starts in": "Carpeta inicial al añadir proyectos",
@@ -155,7 +155,7 @@ export const es: PhraseCatalog = {
   "Context window indicator": "Indicador de ventana de contexto",
   "Continue threads after restarts": "Continuar hilos tras reiniciar",
   Contrast: "Contraste",
-  "Could not check Persi Connect": "No se pudo comprobar Persi Connect",
+  "Could not check Persi": "No se pudo comprobar Persi",
   "Could not load your phones": "No se pudieron cargar tus teléfonos",
   "Cursor account": "Cuenta de Cursor",
   "Cursor account usage": "Uso de la cuenta de Cursor",
@@ -334,9 +334,9 @@ export const es: PhraseCatalog = {
   "Source control writer model": "Modelo de redacción para control de versiones",
   "Source control writing style": "Estilo de redacción para control de versiones",
   "Span Logs": "Registros de spans",
-  "Persi Browser extension": "Extensión de navegador de Persi",
-  "Persi Connect": "Persi Connect",
-  "Persi Connect account": "Cuenta de Persi Connect",
+  "Persi browser extension": "Extensión de navegador de Persi",
+  "Persi remote access": "Acceso remoto de Persi",
+  "Persi account": "Cuenta de Persi",
   "Persi service": "Servicio de Persi",
   "Start from origin": "Empezar desde origin",
   Storage: "Almacenamiento",
@@ -504,7 +504,7 @@ export const es: PhraseCatalog = {
     "Mantener los controles de rama y worktree bajo el editor cuando empieza un hilo.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "Conservar el registro de eventos sin procesar de cada chat (detalle para reproducirlo) durante esta cantidad de días. La actividad anterior se integra en el propio chat: mensajes, pasos, títulos y enlaces a pull requests siguen legibles. Los chats vinculados a otro equipo o todavía en curso nunca se integran. 7 días por defecto.",
-  "Link Persi Connect on the other machine": "Vincula Persi Connect en el otro equipo",
+  "Link Persi on the other machine": "Vincula Persi en el otro equipo",
   "Make a join line there": "Crea allí una línea de unión",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "Marcar la carpeta de la app aquí cuando supere este tamaño o cuando una parte crezca 10 GB o más entre comprobaciones. El tamaño se comprueba cada seis horas. Solo aparece un aviso cuando al propio disco le queda poco espacio.",
@@ -1174,7 +1174,7 @@ export const es: PhraseCatalog = {
   "Checked {value}": "Comprobado {value}",
   Answered: "Respondido",
   "No answer": "Sin respuesta",
-  "Use Persi Browser in Claude threads": "Usar Persi Browser en hilos de Claude",
+  "Use the Persi extension in Claude threads": "Usar Persi en hilos de Claude",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "Mientras un perfil de Chrome esté vinculado con {machine}, los hilos de Claude allí empiezan sin Claude in Chrome, así que los agentes usan el perfil indicado arriba en vez de pedirte que elijas un navegador. Desactivado mantiene Claude in Chrome. Se aplica desde el siguiente mensaje del hilo.",
   "A thread no longer listed": "Un hilo que ya no aparece",
@@ -1326,8 +1326,8 @@ export const es: PhraseCatalog = {
   "Codex home path": "Ruta de inicio de Codex",
   "Codex shadow home path": "Ruta de inicio sombra de Codex",
   "Not used": "No se usa",
-  "Sign in to Persi Connect": "Iniciar sesión en Persi Connect",
-  "Use Persi Connect": "Usar Persi Connect",
+  "Sign in to Persi": "Iniciar sesión en Persi",
+  "Use Persi": "Usar Persi",
   "Retrying…": "Reintentando…",
   "Retry now": "Reintentar ahora",
   "Show less": "Mostrar menos",
@@ -1336,8 +1336,8 @@ export const es: PhraseCatalog = {
   "Pairing link scopes": "Permisos del enlace de vinculación",
   "Create a new link to share from this client.":
     "Crea un enlace nuevo para compartir desde este cliente.",
-  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "Aún no hay una dirección que otro equipo pueda abrir. Activa Persi Connect, Tailscale HTTPS o el acceso de red arriba para tener un enlace que compartir, o copia el código e introdúcelo con la dirección de este equipo.",
+  "No address another machine can open yet. Turn on Persi remote access, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "Aún no hay una dirección que otro equipo pueda abrir. Activa el acceso remoto de Persi, Tailscale HTTPS o el acceso de red arriba para tener un enlace que compartir, o copia el código e introdúcelo con la dirección de este equipo.",
   Share: "Compartir",
   "Copy code": "Copiar código",
   "Show link": "Mostrar enlace",
@@ -1404,9 +1404,9 @@ export const es: PhraseCatalog = {
   Host: "Host",
   "Paste a full pairing URL here to fill both fields automatically.":
     "Pega aquí una URL de vinculación completa para rellenar ambos campos automáticamente.",
-  "This machine is on your Persi Connect account. This app can open it through Connect too.":
-    "Este equipo está en tu cuenta de Persi Connect. Esta app también puede abrirlo a través de Connect.",
-  "Add Persi Connect": "Añadir Persi Connect",
+  "This machine is on your Persi account. This app can open it through Connect too.":
+    "Este equipo está en tu cuenta de Persi. Esta app también puede abrirlo a través de Connect.",
+  "Add Persi": "Añadir Persi",
   "Add route": "Añadir ruta",
   "SSH host or alias": "Host o alias SSH",
   "Search hosts or type devbox": "Busca hosts o escribe devbox",
@@ -1429,10 +1429,10 @@ export const es: PhraseCatalog = {
     "Esta conexión puede crear enlaces de acceso, pero no puede ver los clientes autorizados.",
   "Enable network access?": "¿Activar el acceso de red?",
   "Disable network access?": "¿Desactivar el acceso de red?",
-  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "Permite que tus otros dispositivos se conecten a Persi por tu red local. Este modo usa HTTP sin cifrar: cualquiera en la misma red puede capturar el inicio de sesión y usarlo para controlar la app. Actívalo solo en una red de confianza y usa Persi Connect o Tailscale HTTPS para el acceso remoto. Vincula los dispositivos para darles acceso. La app se reiniciará.",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
-    "Los dispositivos conectados por tu red local se desconectarán. Los túneles existentes, como Persi Connect o Tailscale HTTPS, siguen funcionando. Persi se reiniciará.",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "Permite que tus otros dispositivos se conecten a Persi por tu red local. Este modo usa HTTP sin cifrar: cualquiera en la misma red puede capturar el inicio de sesión y usarlo para controlar la app. Actívalo solo en una red de confianza y usa Persi o Tailscale HTTPS para el acceso remoto. Vincula los dispositivos para darles acceso. La app se reiniciará.",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi or Tailscale HTTPS, keep working. Persi will restart.":
+    "Los dispositivos conectados por tu red local se desconectarán. Los túneles existentes, como Persi o Tailscale HTTPS, siguen funcionando. Persi se reiniciará.",
   "Restarting…": "Reiniciando…",
   "Restart and enable": "Reiniciar y activar",
   "Restart and disable": "Reiniciar y desactivar",
@@ -1631,22 +1631,22 @@ export const es: PhraseCatalog = {
     "Revocada. Esa línea ya no funciona en ningún sitio.",
   "Making the line…": "Creando la línea…",
   "Manage access required": "Se necesita Gestionar acceso",
-  "Tailscale is off here, so the line uses Persi Connect.":
-    "Tailscale está desactivado aquí, así que la línea usa Persi Connect.",
+  "Tailscale is off here, so the line uses Persi.":
+    "Tailscale está desactivado aquí, así que la línea usa Persi.",
   "Install Tailscale": "Instalar Tailscale",
   "Or in Terminal:": "O en Terminal:",
   "Command that installs Tailscale with Homebrew": "Comando que instala Tailscale con Homebrew",
   "Opening Tailscale…": "Abriendo Tailscale…",
   "Sign in to Tailscale": "Iniciar sesión en Tailscale",
   "Open the sign-in page again": "Volver a abrir la página de inicio de sesión",
-  "Checking Persi Connect…": "Comprobando Persi Connect…",
-  "Link Persi Connect first": "Vincula primero Persi Connect",
-  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "La línea lleva la dirección de Persi Connect de este equipo, así que tu equipo principal puede llegar a él desde cualquier lugar. Se actualiza sola cuando Connect se vincule aquí. Tu equipo principal no necesita tener la sesión iniciada.",
-  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "Persi Connect está vinculado en este equipo, así que puedes crear la línea ahora. No hace falta iniciar sesión en esta ventana.",
-  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "Después tu equipo principal podrá iniciar trabajo aquí. La línea lleva la dirección de Persi Connect de este equipo, así que vincula Connect aquí primero. A partir de ahí, las claves del propio equipo principal llegan a este equipo; nadie necesita mantener la sesión iniciada.",
+  "Checking Persi…": "Comprobando Persi…",
+  "Link Persi first": "Vincula primero Persi",
+  "The line carries this machine’s Persi address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "La línea lleva la dirección de Persi de este equipo, así que tu equipo principal puede llegar a él desde cualquier lugar. Se actualiza sola cuando Connect se vincule aquí. Tu equipo principal no necesita tener la sesión iniciada.",
+  "Persi is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "Persi está vinculado en este equipo, así que puedes crear la línea ahora. No hace falta iniciar sesión en esta ventana.",
+  "Your main machine can then start work here. The line carries this machine’s Persi address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "Después tu equipo principal podrá iniciar trabajo aquí. La línea lleva la dirección de Persi de este equipo, así que vincula Connect aquí primero. A partir de ahí, las claves del propio equipo principal llegan a este equipo; nadie necesita mantener la sesión iniciada.",
   "Search fonts…": "Buscar fuentes…",
   "No fonts found.": "No se encontraron fuentes.",
   "Hidden account": "Cuenta oculta",
@@ -2811,8 +2811,8 @@ export const es: PhraseCatalog = {
   "Adding a Linux server you rent? Start with the {a}.":
     "¿Añades un servidor Linux que alquilas? Empieza por la {a}.",
   "Linux worker guide": "guía de workers en Linux",
-  "Link Persi Connect here first, then make a line to paste on your main machine.":
-    "Vincula primero Persi Connect aquí y después crea una línea para pegar en tu equipo principal.",
+  "Link Persi here first, then make a line to paste on your main machine.":
+    "Vincula primero Persi aquí y después crea una línea para pegar en tu equipo principal.",
   "Make a join line": "Crear una línea de unión",
   "Turn Auto off": "Desactivar Auto",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -3097,8 +3097,8 @@ export const es: PhraseCatalog = {
   "New thread in {activeProjectName}": "Nuevo hilo en {activeProjectName}",
   "Thread title": "Título del hilo",
   "Chrome is not connected on {machine}": "Chrome no está conectado en {machine}",
-  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "Copia el código de emparejamiento de Ajustes › Equipos › Chrome y pégalo en la ventana de Persi Browser del perfil de Chrome que deben usar los agentes; luego pide al agente que lo intente de nuevo.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "Copia el código de emparejamiento de Ajustes › Equipos › Chrome y pégalo en la ventana de Persi del perfil de Chrome que deben usar los agentes; luego pide al agente que lo intente de nuevo.",
   "Connect Chrome on {machine}": "Conectar Chrome en {machine}",
   "More composer controls": "Más controles del editor",
   Mode: "Modo",
@@ -3793,8 +3793,8 @@ export const es: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label} no está autenticado en este servidor. Inicia sesión o configura credenciales con la herramienta {tool} en el host del servidor para activar las funciones de solicitudes de cambio.",
   "Could not verify {label}. {detail}": "No se pudo verificar {label}. {detail}",
-  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "Allí, abre Ajustes > Máquinas > Persi Connect o ejecuta este comando. Sirve cualquier cuenta de Connect. Esta máquina no necesita tener sesión iniciada.",
+  "Open Settings > Machines > Persi remote access there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "Allí, abre Ajustes > Máquinas > Acceso remoto de Persi o ejecuta este comando. Sirve cualquier cuenta de Connect. Esta máquina no necesita tener sesión iniciada.",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "Allí, elige Únete a uno de tus equipos en Ajustes > Equipos e introduce el ID de esta máquina:",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -4192,7 +4192,7 @@ export const es: PhraseCatalog = {
     "Tu teléfono: consigue Persi en specwithcode.com/get e inicia sesión como {account}. Este {machine} aparece allí por sí solo.",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "Inicia sesión una vez. Este {machine} se vincula entonces a tu cuenta y muestra tus otros equipos por sí solo.",
-  "Turn on Persi Connect": "Activar Persi Connect",
+  "Turn on Persi remote access": "Activar el acceso remoto de Persi",
   "Set up other computers too": "Configurar también otros ordenadores",
   "Use without an account": "Usar sin cuenta",
   "Link this {machine}": "Vincular este {machine}",
@@ -4219,9 +4219,10 @@ export const es: PhraseCatalog = {
   "Your other machines and your phone can reach it.":
     "Tus otros equipos y tu teléfono pueden llegar a él.",
   "This {machine} could not be linked": "No se pudo vincular este {machine}",
-  "Persi Connect could not be read on this {machine}. Check its internet connection.":
-    "No se pudo leer Persi Connect en este {machine}. Comprueba su conexión a internet.",
-  "Persi Connect is off on this {machine}": "Persi Connect está desactivado en este {machine}",
+  "Persi could not be read on this {machine}. Check its internet connection.":
+    "No se pudo leer Persi en este {machine}. Comprueba su conexión a internet.",
+  "Persi remote access is off on this {machine}":
+    "El acceso remoto de Persi está desactivado en este {machine}",
   "Turn it on and your other machines can reach this one.":
     "Actívalo y tus otros equipos podrán llegar a este.",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4260,13 +4261,12 @@ export const es: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "Hay más coincidencias de las que se muestran. Afina la búsqueda.",
   "No account matches that search.": "Ninguna cuenta coincide con esa búsqueda.",
-  "No one has signed in to Persi Connect yet.":
-    "Nadie ha iniciado sesión en Persi Connect todavía.",
+  "No one has signed in to Persi yet.": "Nadie ha iniciado sesión en Persi todavía.",
   "Checking this account…": "Comprobando esta cuenta…",
   "Could not check whether this account is an owner.":
     "No se pudo comprobar si esta cuenta es propietaria.",
-  "This page is only for the owners of Persi Connect.":
-    "Esta página es solo para los propietarios de Persi Connect.",
+  "This page is only for the owners of Persi.":
+    "Esta página es solo para los propietarios de Persi.",
   "No machine limit, set by an owner": "Sin límite de equipos, fijado por un propietario",
   "No machine limit": "Sin límite de equipos",
   "Machine limit: {count}, set by an owner":
@@ -4289,22 +4289,21 @@ export const es: PhraseCatalog = {
   "This page needs a Connect session in this window.":
     "Esta página necesita una sesión de Connect en esta ventana.",
   "This account is not a Connect owner": "Esta cuenta no es propietaria de Connect",
-  "Persi Connect does not list this account as an owner.":
-    "Persi Connect no tiene esta cuenta como propietaria.",
+  "Persi does not list this account as an owner.": "Persi no tiene esta cuenta como propietaria.",
   "No Connect account has that id": "Ninguna cuenta de Connect tiene ese ID",
   "It may have been deleted since the list was read.":
     "Puede que se haya eliminado después de leer la lista.",
-  "Persi Connect could not read its data": "Persi Connect no pudo leer sus datos",
+  "Persi could not read its data": "Persi no pudo leer sus datos",
   "Nothing was changed. Try again in a moment.":
     "No se cambió nada. Inténtalo de nuevo en un momento.",
-  "Persi Connect did not answer in time": "Persi Connect no respondió a tiempo",
-  "Could not reach Persi Connect": "No se pudo conectar con Persi Connect",
+  "Persi did not answer in time": "Persi no respondió a tiempo",
+  "Could not reach Persi": "No se pudo conectar con Persi",
   "Could not read this window's Connect session":
     "No se pudo leer la sesión de Connect de esta ventana",
   "Check this computer's connection, then try again.":
     "Comprueba la conexión de este ordenador y vuelve a intentarlo.",
-  "Persi Connect sent an answer this page could not read":
-    "Persi Connect envió una respuesta que esta página no pudo leer",
+  "Persi sent an answer this page could not read":
+    "Persi envió una respuesta que esta página no pudo leer",
   "Get Persi on your phone": "Consigue Persi en tu teléfono",
   "It gets a private address that only your account can use.":
     "Recibe una dirección privada que solo puede usar tu cuenta.",
@@ -4321,14 +4320,14 @@ export const es: PhraseCatalog = {
   "Sign in on the phone with the same account": "Inicia sesión en el teléfono con la misma cuenta",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "Sesión iniciada como {account}. Recibe una dirección privada que solo puede usar tu cuenta.",
-  "Persi Connect is not in this build": "Persi Connect no está en esta versión",
+  "Persi remote access is not in this build": "El acceso remoto de Persi no está en esta versión",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "Para añadir otro teléfono, escanea esto con su cámara. Abre App Store en un iPhone y Google Play en Android.",
-  "Turn on Persi Connect for {machine}": "Activar Persi Connect para {machine}",
+  "Turn on Persi remote access for {machine}": "Activar el acceso remoto de Persi para {machine}",
   "Your phone": "Tu teléfono",
-  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
-    "iPhone o Android. El código de la tienda aparece aquí cuando este equipo esté en Persi Connect.",
-  "{machine} is on Persi Connect": "{machine} está en Persi Connect",
+  "iPhone or Android. The store code shows here once this machine is on Persi.":
+    "iPhone o Android. El código de la tienda aparece aquí cuando este equipo esté en Persi.",
+  "{machine} is on Persi": "{machine} está en Persi",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine} aparece en el teléfono automáticamente, y el teléfono aparece aquí. Nada que escanear ni escribir.",
   "{machine} shows up there by itself.": "{machine} aparece allí automáticamente.",
@@ -4351,8 +4350,8 @@ export const es: PhraseCatalog = {
   "This machine’s ID: {code}": "ID de este equipo: {code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "Copia la dirección del equipo de abajo y ábrela en el navegador del teléfono. Si no carga, revisa Tailscale en ambos dispositivos antes de crear un código.",
-  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "Para cuando no puedas usar Persi Connect. Tu teléfono debe llegar directamente a este equipo, en la misma red o por Tailscale. Prepara primero la conexión y luego crea un código de un solo uso.",
+  "For when you cannot use Persi. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "Para cuando no puedas usar Persi. Tu teléfono debe llegar directamente a este equipo, en la misma red o por Tailscale. Prepara primero la conexión y luego crea un código de un solo uso.",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "Si el escaneo falla, revisa la dirección en el navegador del teléfono, la conexión VPN y la caducidad del código. Que la dirección funcione en este equipo no demuestra que tu teléfono pueda llegar a ella.",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
@@ -4369,8 +4368,8 @@ export const es: PhraseCatalog = {
   "Show Network access and Tailscale HTTPS": "Mostrar Acceso a la red y Tailscale HTTPS",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS, para un teléfono en tu red de Tailscale, desde cualquier lugar.",
-  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
-    "Esta ventana no puede cambiar cómo se accede a este equipo. Abre Persi en este equipo y activa allí Acceso a la red o Tailscale HTTPS, o inicia sesión en Persi Connect, que no necesita ninguno.",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi, which needs neither.":
+    "Esta ventana no puede cambiar cómo se accede a este equipo. Abre Persi en este equipo y activa allí Acceso a la red o Tailscale HTTPS, o inicia sesión en Persi, que no necesita ninguno.",
   "Turn on Network access": "Activar Acceso a la red",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "Tu teléfono necesita una dirección para este equipo. Primero activa una de estas:",
@@ -4382,15 +4381,15 @@ export const es: PhraseCatalog = {
   "Saved connections": "Conexiones guardadas",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "Avanzado: ejecutar agentes en este equipo, acceso a la red, Tailscale, navegadores y apps con sesión iniciada, conexiones guardadas",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
-    "Guarda las solicitudes de webhook hasta 24 horas mientras este equipo está sin conexión y luego las entrega. Si lo desactivas, Persi Connect solo reenvía las solicitudes y no guarda nada.",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi only forwards requests and stores nothing.":
+    "Guarda las solicitudes de webhook hasta 24 horas mientras este equipo está sin conexión y luego las entrega. Si lo desactivas, Persi solo reenvía las solicitudes y no guarda nada.",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "Opcional. Inicia sesión para acceder a tus equipos desde cualquier lugar y cambiar los ajustes de abajo.",
   "Send activity for phone notifications": "Enviar actividad para las notificaciones del teléfono",
-  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "Envía la actividad de los agentes a las notificaciones y Live Activities de tu teléfono, incluso con Persi Connect desactivado para este equipo. Si lo desactivas, tu teléfono no muestra actividad de este equipo.",
-  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
-    "Inicia sesión en Persi Connect para cambiarlo. Las notificaciones llegan a los teléfonos con sesión iniciada en tu cuenta.",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi remote access is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "Envía la actividad de los agentes a las notificaciones y Live Activities de tu teléfono, incluso con el acceso remoto de Persi desactivado para este equipo. Si lo desactivas, tu teléfono no muestra actividad de este equipo.",
+  "Sign in to Persi to change this. Notifications go to the phones signed in to your account.":
+    "Inicia sesión en Persi para cambiarlo. Las notificaciones llegan a los teléfonos con sesión iniciada en tu cuenta.",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "Actívalo para acceder a este equipo desde tu teléfono y tus otros equipos, desde cualquier lugar.",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4412,20 +4411,20 @@ export const es: PhraseCatalog = {
     "Tu teléfono debe poder abrir esta dirección. Mantén este equipo activo y con conexión.",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "Tu teléfono necesita la app de Tailscale, con sesión iniciada en la misma red de Tailscale que este equipo.",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
-    "Tu teléfono debe estar en la misma Wi-Fi que este equipo. Para acceder desde cualquier lugar, inicia sesión en Persi Connect.",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi instead.":
+    "Tu teléfono debe estar en la misma Wi-Fi que este equipo. Para acceder desde cualquier lugar, inicia sesión en Persi.",
   "Add a connection": "Añadir una conexión",
   "Add connection": "Añadir conexión",
-  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
-    "Haz clic en «Añadir conexión» para vincular otro equipo, o conecta uno desde Persi Connect.",
+  "Click “Add connection” to pair another machine, or connect one from Persi.":
+    "Haz clic en «Añadir conexión» para vincular otro equipo, o conecta uno desde Persi.",
   "Click “Add connection” to pair another machine.":
     "Haz clic en «Añadir conexión» para vincular otro equipo.",
   "Connect a machine to see its settings and access.":
     "Conecta un equipo para ver sus ajustes y su acceso.",
   "No machine connected": "Ningún equipo conectado",
   "No saved connections": "No hay conexiones guardadas",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
-    "Sin cifrar: cualquiera en la misma red puede capturar el inicio de sesión. Si lo desactivas, solo este equipo puede abrir la app. Para acceso remoto, usa Persi Connect o Tailscale HTTPS.",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi or Tailscale HTTPS.":
+    "Sin cifrar: cualquiera en la misma red puede capturar el inicio de sesión. Si lo desactivas, solo este equipo puede abrir la app. Para acceso remoto, usa Persi o Tailscale HTTPS.",
   "Pair another machine with this app.": "Vincula otro equipo con esta app.",
   "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
     "Ejecuta solo el backend de WSL. Si lo desactivas, el backend de Windows vuelve a ejecutarse a su lado. Persi se reinicia cuando esto cambia.",
@@ -4451,7 +4450,8 @@ export const es: PhraseCatalog = {
   "Phone: none yet": "Teléfono: ninguno aún",
   "Phone: sign in to see": "Teléfono: inicia sesión para verlo",
   "Phones: {count} linked": "Teléfonos: {count} vinculados",
-  "Turn on Persi Connect for this machine": "Activar Persi Connect para este equipo",
+  "Turn on Persi remote access for this machine":
+    "Activar el acceso remoto de Persi para este equipo",
   "{version}, up to date": "{version}, al día",
   "{version}, update to {next} available": "{version}, actualización a {next} disponible",
   "{url}. Turn off and this address stops answering.":
@@ -4478,16 +4478,16 @@ export const es: PhraseCatalog = {
   "Unlink machine": "Desvincular equipo",
   "Unlinking…": "Desvinculando…",
   "Remove “{phone}” from {account}?": "¿Quitar «{phone}» de {account}?",
-  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
-    "El teléfono cierra sesión en Persi Connect y los equipos de la cuenta dejan de aceptar sus claves.",
+  "The phone is signed out of Persi, and the account's machines stop accepting its keys.":
+    "El teléfono cierra sesión en Persi y los equipos de la cuenta dejan de aceptar sus claves.",
   "That machine or phone is no longer on this account":
     "Ese equipo o teléfono ya no está en esta cuenta",
   "Refresh to see the account as it is now.": "Actualiza para ver la cuenta como está ahora.",
-  "Persi Connect could not record the change": "Persi Connect no pudo registrar el cambio",
+  "Persi could not record the change": "Persi no pudo registrar el cambio",
   "The change stopped part way": "El cambio se detuvo a medias",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "Queda registrado como fallido. Revisa la cuenta y envíalo de nuevo si hace falta.",
-  "No clear answer from Persi Connect": "Persi Connect no dio una respuesta clara",
+  "No clear answer from Persi": "Persi no dio una respuesta clara",
   "The change may or may not have been made. Close this and check the account.":
     "Puede que el cambio se haya hecho o no. Cierra esto y revisa la cuenta.",
   "Recent changes": "Cambios recientes",
@@ -4601,15 +4601,15 @@ export const es: PhraseCatalog = {
   "New accounts on Connect": "Cuentas nuevas en Connect",
   "Accounts seen by Connect": "Cuentas vistas por Connect",
   "Machines linked": "Máquinas vinculadas",
-  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
-    "No se pudieron leer los registros de Clerk. Se muestran los números de Persi Connect.",
+  "Sign-ups could not be read from Clerk. The numbers from Persi are shown.":
+    "No se pudieron leer los registros de Clerk. Se muestran los números de Persi.",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk devolvió solo una parte de las personas de estos periodos. Los números de registros son como mínimo estos.",
   "Sign-ups per week": "Registros por semana",
   "New accounts on Connect per week": "Cuentas nuevas en Connect por semana",
   "Week of {date}: {count}": "Semana del {date}: {count}",
-  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
-    "Estos números cuentan a las personas que iniciaron sesión en Persi Connect. La app no envía datos de uso, así que el uso sin iniciar sesión no se cuenta.",
+  "These numbers count people signed in to Persi. The app sends no usage data, so use without signing in is not counted.":
+    "Estos números cuentan a las personas que iniciaron sesión en Persi. La app no envía datos de uso, así que el uso sin iniciar sesión no se cuenta.",
   "As of {time}": "Datos del {time}",
   Downloads: "Descargas",
   "Loading downloads…": "Cargando descargas…",
@@ -4664,24 +4664,22 @@ export const es: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "¿Quieres otro agente o un proveedor personalizado, como Muse Code? Añádelo cuando quieras después de la configuración en Ajustes > Proveedores.",
   "Connect automatically is off.": "Conectar automáticamente está desactivado.",
-  "Persi Connect did not answer for it.": "Persi Connect no respondió por esta máquina.",
+  "Persi did not answer for it.": "Persi no respondió por esta máquina.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "No aparecen: {names}. Para usar una aquí, abre en ella Ajustes > Máquinas y permite que esta máquina ejecute trabajo allí.",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
-    "No aparecen: {names}. Esta app aún no está conectada a ellas. Inicia sesión aquí en Persi Connect con la misma cuenta o conéctalas en",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi here with the same account, or connect them in":
+    "No aparecen: {names}. Esta app aún no está conectada a ellas. Inicia sesión aquí en Persi con la misma cuenta o conéctalas en",
   "Settings > Machines": "Ajustes > Máquinas",
-  "Connecting over Persi Connect…": "Conectando a través de Persi Connect…",
+  "Connecting over Persi…": "Conectando a través de Persi…",
   "Not connected to this app yet.": "Aún no está conectada a esta app.",
   "Removed from this app.": "Quitada de esta app.",
-  "Persi Connect cannot be reached right now.":
-    "No se puede acceder a Persi Connect en este momento.",
-  "Could not connect over Persi Connect.": "No se pudo conectar a través de Persi Connect.",
-  "Persi Connect took it, but it was not added here.":
-    "Persi Connect la aceptó, pero no se añadió aquí.",
+  "Persi cannot be reached right now.": "No se puede acceder a Persi en este momento.",
+  "Could not connect over Persi.": "No se pudo conectar a través de Persi.",
+  "Persi took it, but it was not added here.": "Persi la aceptó, pero no se añadió aquí.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "No aparecen: {names}. Para usar una aquí, abre Ajustes > Máquinas en ella y permite que {machine} ejecute trabajo allí.",
-  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
-    "Esta máquina solo se alcanza por Persi Connect, y la cuenta de Connect de esta app aún no la muestra. Inicia sesión aquí en Persi Connect con la misma cuenta, espera un momento y vuelve a pulsar Conectar.",
+  "This machine is reached over Persi only, and this app's Connect account does not list it yet. Sign in to Persi here with the same account, wait a moment, then press Connect again.":
+    "Esta máquina solo se alcanza por Persi, y la cuenta de Connect de esta app aún no la muestra. Inicia sesión aquí en Persi con la misma cuenta, espera un momento y vuelve a pulsar Conectar.",
   "1 chosen project (could not read this machine's projects)":
     "1 proyecto elegido (no se pudieron leer los proyectos de esta máquina)",
   "1 running thread": "1 hilo en curso",
@@ -4714,7 +4712,7 @@ export const es: PhraseCatalog = {
   "Cannot manage routines": "No puede gestionar rutinas",
   "Changing this needs Manage access on this machine.":
     "Para cambiar esto se necesita Gestionar acceso en esta máquina.",
-  "Checking your Persi Connect sign-in…": "Comprobando tu inicio de sesión en Persi Connect…",
+  "Checking your Persi sign-in…": "Comprobando tu inicio de sesión en Persi…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "Elige Permitir en su tarjeta de arriba, en la línea sobre los agentes de aquí que inician trabajo en ella.",
   Chosen: "Elegidos",
@@ -4722,8 +4720,8 @@ export const es: PhraseCatalog = {
   "Connection details": "Detalles de la conexión",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "Conecta esta app a tus máquinas que responden, para que sus proyectos aparezcan aquí. Desactivado: conectas cada una tú mismo. No cambia ningún permiso. Solo este dispositivo.",
-  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
-    "No se pudo abrir {label} a través de Persi Connect. Comprueba que esté en línea y vuelve a elegirla.",
+  "Could not open {label} through Persi. Check that it is online, then choose it again.":
+    "No se pudo abrir {label} a través de Persi. Comprueba que esté en línea y vuelve a elegirla.",
   "Could not read this machine's projects. The grant keeps its choices.":
     "No se pudieron leer los proyectos de esta máquina. El permiso conserva sus elecciones.",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4752,16 +4750,16 @@ export const es: PhraseCatalog = {
   "My machine": "Mi máquina",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "Ya no responde. Si se borró o se reinstaló, quítala aquí; una instalación nueva se une como una máquina nueva.",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "Aún no hay ninguna máquina para elegir. Esta versión no tiene Persi Connect, así que una máquina se une con un código o una línea de unión: abre Otra cuenta, o sin Connect, abajo.",
-  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "Aún no hay ninguna máquina para elegir. Esta versión no tiene Persi Connect, así que una máquina se une con un código o una línea de unión: abre Ajustes > Máquinas y luego Otra cuenta, o sin Connect.",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "Aún no hay ninguna máquina para elegir. Esta versión no tiene acceso remoto de Persi, así que una máquina se une con un código o una línea de unión: abre Otra cuenta, o sin Connect, abajo.",
+  "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "Aún no hay ninguna máquina para elegir. Esta versión no tiene acceso remoto de Persi, así que una máquina se une con un código o una línea de unión: abre Ajustes > Máquinas y luego Otra cuenta, o sin Connect.",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "Ninguna otra máquina puede iniciar trabajo aquí. Para permitir una, elige Permitir en su tarjeta de arriba, en la línea que dice que sus agentes pueden iniciar trabajo en esta máquina.",
-  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "Aún no hay otra máquina en tu cuenta de Persi Connect. En la otra máquina, instala Persi e inicia sesión en Persi Connect con esta cuenta. Luego aparecerá aquí.",
-  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
-    "Aún no hay otra máquina con sesión iniciada en {account}. En la otra máquina, instala Persi e inicia sesión en Persi Connect con esta cuenta. Luego aparecerá aquí.",
+  "No other machine is on your Persi account yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "Aún no hay otra máquina en tu cuenta de Persi. En la otra máquina, instala Persi e inicia sesión en Persi con esta cuenta. Luego aparecerá aquí.",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in with this account. It is then listed here.":
+    "Aún no hay otra máquina con sesión iniciada en {account}. En la otra máquina, instala Persi e inicia sesión en Persi con esta cuenta. Luego aparecerá aquí.",
   "No project folder (chats)": "Sin carpeta de proyecto (chats)",
   "No projects": "Sin proyectos",
   "No projects allowed": "Ningún proyecto permitido",
@@ -4782,11 +4780,11 @@ export const es: PhraseCatalog = {
     "En {coordinatorLabel}, los agentes ya pueden elegir esta máquina. Mantén Persi abierto aquí; mientras esta máquina duerme o la app está cerrada, allí aparece como que no responde. Para detenerlo, elige Detener en Quién puede ejecutar trabajo aquí, en Ajustes > Máquinas.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "Activado: los agentes de {machine} pueden crear, cambiar, ejecutar y eliminar rutinas programadas en esta máquina, en los proyectos que puede usar. Desactívalo para que puedan iniciar trabajo aquí sin tocar las programaciones.",
-  "Opening {label} through Persi Connect…": "Abriendo {label} a través de Persi Connect…",
+  "Opening {label} through Persi…": "Abriendo {label} a través de Persi…",
   "Pick the machine whose agents may start work here.":
     "Elige la máquina cuyos agentes pueden iniciar trabajo aquí.",
-  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
-    "Elige la máquina cuyos agentes pueden iniciar trabajo aquí. Las máquinas de tu cuenta de Persi Connect aparecen solas.",
+  "Pick the machine whose agents may start work here. Machines on your Persi account show up by themselves.":
+    "Elige la máquina cuyos agentes pueden iniciar trabajo aquí. Las máquinas de tu cuenta de Persi aparecen solas.",
   "Projects linked to {machine} (could not read this machine's projects)":
     "Proyectos vinculados a {machine} (no se pudieron leer los proyectos de esta máquina)",
   "Projects linked to {machine} (none yet)": "Proyectos vinculados a {machine} (aún ninguno)",
@@ -4799,16 +4797,16 @@ export const es: PhraseCatalog = {
   "Set when it first starts work": "Se define cuando inicia trabajo por primera vez",
   Shared: "Compartido",
   "Show the switch": "Mostrar el interruptor",
-  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
-    "Inicia sesión en Persi Connect en esta máquina. Luego tus otras máquinas con la misma cuenta aparecerán aquí.",
+  "Sign in to Persi on this machine. Your other machines on the same account are then listed here.":
+    "Inicia sesión en Persi en esta máquina. Luego tus otras máquinas con la misma cuenta aparecerán aquí.",
   "Sign-ins": "Inicios de sesión",
   "Sign-ins {machine} may use": "Inicios de sesión que puede usar {machine}",
   Skip: "Omitir",
   "Someone else's machine": "Máquina de otra persona",
-  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "No se puede acceder a Persi Connect en este momento, así que no se pueden mostrar tus máquinas. Comprueba la conexión a internet de esta máquina y elige Volver a comprobar.",
-  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
-    "Persi Connect está desactivado en esta máquina, así que tus otras máquinas no pueden alcanzarla. Activa el interruptor de Persi Connect en Ajustes > Máquinas y elige Permitir.",
+  "Persi cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "No se puede acceder a Persi en este momento, así que no se pueden mostrar tus máquinas. Comprueba la conexión a internet de esta máquina y elige Volver a comprobar.",
+  "Persi remote access is off on this machine, so your other machines cannot reach it. Turn on the Persi remote access switch in Settings > Machines, then choose Allow.":
+    "El acceso remoto de Persi está desactivado en esta máquina, así que tus otras máquinas no pueden alcanzarla. Activa el interruptor de acceso remoto de Persi en Ajustes > Máquinas y elige Permitir.",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "Lo máximo que puede hacer sin preguntar un hilo que {machine} inicia aquí. Un hilo puede ejecutarse con menos, nunca con más. Se elige en {machine}, en la tarjeta de esta máquina; cámbialo allí.",
   "The same choice as in a chat.": "La misma opción que en un chat.",
@@ -5321,8 +5319,8 @@ export const es: PhraseCatalog = {
   "Allowed {device}. It can now use {machine}.": "{device} permitido. Ya puede usar {machine}.",
   "ID {id}": "ID {id}",
   "Deny {device}": "Denegar {device}",
-  "Signed in to Persi Connect as {account}": "Inició sesión en Persi Connect como {account}",
-  "Signed in to your Persi Connect account": "Inició sesión en tu cuenta de Persi Connect",
+  "Signed in to Persi as {account}": "Inició sesión en Persi como {account}",
+  "Signed in to your Persi account": "Inició sesión en tu cuenta de Persi",
   "Paired through {hub}": "Vinculado a través de {hub}",
   "Paired through another of your machines": "Vinculado a través de otro de tus equipos",
   "Waiting for approval": "Esperando aprobación",
@@ -5367,14 +5365,14 @@ export const es: PhraseCatalog = {
     "Nuevo dispositivo aprobado en {machine} por {approver}",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "Ningún dispositivo espera con ese código. Revisa el código que muestra el dispositivo que pidió acceso a {machine}.",
-  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
-    "Aún no hay otros dispositivos. Un teléfono u ordenador con sesión iniciada en Persi Connect lo pide aquí primero, con un código.",
+  "No other devices yet. A phone or computer signed in to Persi asks here first, with a code.":
+    "Aún no hay otros dispositivos. Un teléfono u ordenador con sesión iniciada en Persi lo pide aquí primero, con un código.",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "No se envían solos. Cada transferencia de secretos pide permiso primero, y esa tarjeta aparece en el equipo que la pide, no en este.",
   "Open Persi on {machine} and type this code:": "Abre Persi en {machine} y escribe este código:",
   "Remove {device}?": "¿Quitar {device}?",
-  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
-    "Vuelve a iniciar sesión en Persi Connect en este dispositivo para pedir la aprobación de {machine}.",
+  "Sign in to Persi again on this device to ask {machine} for approval.":
+    "Vuelve a iniciar sesión en Persi en este dispositivo para pedir la aprobación de {machine}.",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "La lista de dispositivos de {machine} está dañada, así que se rechazan los demás dispositivos hasta repararla. Al repararla se empieza una lista vacía; después los dispositivos vuelven a pedir acceso con un código.",
   "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
@@ -5399,10 +5397,10 @@ export const es: PhraseCatalog = {
     "{coordinatorLabel} recibe una clave de {hereLabel} durante un año: terminales, archivos, ajustes e inicios de sesión, además de acceso, actualizaciones y habilidades. Su trabajo tiene un límite de {cap}. Los límites del proyecto siguen vigentes. Cada transferencia de secretos pide permiso primero, en {coordinatorLabel}.",
   "{count} devices waiting": "{count} dispositivos esperando",
   "{device} can now use {machine}": "{device} ya puede usar {machine}",
-  "{device} is asking. It signed in to Persi Connect as {account}.":
-    "{device} está pidiendo acceso. Inició sesión en Persi Connect como {account}.",
-  "{device} is asking. It signed in to your Persi Connect account.":
-    "{device} está pidiendo acceso. Inició sesión en tu cuenta de Persi Connect.",
+  "{device} is asking. It signed in to Persi as {account}.":
+    "{device} está pidiendo acceso. Inició sesión en Persi como {account}.",
+  "{device} is asking. It signed in to your Persi account.":
+    "{device} está pidiendo acceso. Inició sesión en tu cuenta de Persi.",
   "{device} is waiting to use {machine}.": "{device} espera para usar {machine}.",
   "{label} joined": "{label} se unió",
   "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
@@ -5622,14 +5620,14 @@ export const es: PhraseCatalog = {
   "Not reachable from here": "No accesible desde aquí",
   "Sign in to reach {machine}": "Inicia sesión para acceder a {machine}",
   "Can't reach {machine} from this window": "No se puede acceder a {machine} desde esta ventana",
-  "Signed out of Persi Connect": "Sesión cerrada en Persi Connect",
+  "Signed out of Persi": "Sesión cerrada en Persi",
   "This machine is not affected.": "Este equipo no se ve afectado.",
-  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
-    "Requiere iniciar sesión. Inicia sesión en Persi Connect para acceder desde esta ventana",
-  "Sign in to Persi Connect to reach it from this window.":
-    "Inicia sesión en Persi Connect para acceder desde esta ventana.",
-  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
-    "Esta ventana accede a ella mediante Persi Connect y no tiene la sesión iniciada. Inicia sesión para volver a acceder.",
+  "Needs sign-in. Sign in to Persi to reach it from this window":
+    "Requiere iniciar sesión. Inicia sesión en Persi para acceder desde esta ventana",
+  "Sign in to Persi to reach it from this window.":
+    "Inicia sesión en Persi para acceder desde esta ventana.",
+  "This window reaches it through Persi and is signed out. Sign in to reach it again.":
+    "Esta ventana accede a ella mediante Persi y no tiene la sesión iniciada. Inicia sesión para volver a acceder.",
   "{machines} can't be reached from this window until you sign in.":
     "{machines}: no se puede acceder desde esta ventana hasta que inicies sesión.",
   "Still connected: {machines}.": "Siguen conectados: {machines}.",
@@ -5724,8 +5722,8 @@ export const es: PhraseCatalog = {
     "No se pudo copiar el código. Pulsa Mostrar en su lugar.",
   "Developer: allow copies not from the Chrome Web Store":
     "Desarrollador: permitir copias que no son de la Chrome Web Store",
-  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "Desactivado, solo Persi Browser de la Chrome Web Store puede conectarse a {machine}. Activado, también puede conectarse cualquier otro id de extensión, como una copia cargada a mano en chrome://extensions, pero siempre con el código de vinculación, y se marca como que no es de la Chrome Web Store. Al desactivarlo se desconectan esas copias.",
+  "Off, only the Persi extension from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "Desactivado, solo Persi de la Chrome Web Store puede conectarse a {machine}. Activado, también puede conectarse cualquier otro id de extensión, como una copia cargada a mano en chrome://extensions, pero siempre con el código de vinculación, y se marca como que no es de la Chrome Web Store. Al desactivarlo se desconectan esas copias.",
   "Give it a name agents can tell apart": "Dale un nombre que los agentes puedan distinguir",
   "What agents can use on this {machine}": "Qué pueden usar los agentes en este {machine}",
   "What agents can use": "Qué pueden usar los agentes",
@@ -5766,9 +5764,9 @@ export const es: PhraseCatalog = {
   "Sign in again to keep reaching {machines} from this window.":
     "Vuelve a iniciar sesión para seguir accediendo a {machines} desde esta ventana.",
   "Sign in again now": "Volver a iniciar sesión ahora",
-  "Persi Connect did not accept this sign-in": "Persi Connect no aceptó este inicio de sesión",
-  "Sign in again to reach your machines through Persi Connect.":
-    "Vuelve a iniciar sesión para acceder a tus máquinas a través de Persi Connect.",
+  "Persi did not accept this sign-in": "Persi no aceptó este inicio de sesión",
+  "Sign in again to reach your machines through Persi.":
+    "Vuelve a iniciar sesión para acceder a tus máquinas a través de Persi.",
   "Sign in again": "Volver a iniciar sesión",
   first: "primero",
   "None of the ready agents runs a model on this list.":

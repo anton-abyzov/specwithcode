@@ -1,20 +1,22 @@
-# Chrome Web Store submission: Persi Browser 1.0.9
+# Chrome Web Store submission: Persi 1.0.10
 
-## Update to 1.0.9 (the item is already listed)
+## Update to 1.0.10 (the item is already listed)
 
-Upload the new package on the existing item. 1.0.9 carries the name "Persi Browser" in its manifest, which is the name Chrome shows in the "started debugging this browser" bar; set the same name in the **Store listing** tab. The privacy tab and permissions stay as they are.
+Upload the new package on the existing item. 1.0.10 carries the name "Persi" in its manifest, which is the name Chrome shows in the "started debugging this browser" bar; set the same name in the **Store listing** tab. The privacy tab and permissions stay as they are.
 
-1. Build from the merged `main`: `node apps/chrome-extension/scripts/build.mjs`. It writes `apps/chrome-extension/dist/specwithcode-browser-1.0.9.zip` and refuses a manifest with new permissions or host permissions.
-2. Sign in to <https://chrome.google.com/webstore/devconsole> as the publisher account and open **Persi Browser**.
-3. **Package** tab → **Upload new package** → pick `specwithcode-browser-1.0.9.zip`. The dashboard should show version 1.0.9.
+1. Build from the merged `main`: `node apps/chrome-extension/scripts/build.mjs`. It writes `apps/chrome-extension/dist/persi-1.0.10.zip` and refuses a manifest with new permissions or host permissions.
+2. Sign in to <https://chrome.google.com/webstore/devconsole> as the publisher account and open the existing item `okoinngelinfjfkmkcnbgndapeiofgbb`.
+3. **Package** tab → **Upload new package** → pick `persi-1.0.10.zip`. The dashboard should show version 1.0.10.
 4. **Privacy practices** tab: nothing changes. The permissions are the same five (`debugger`, `tabs`, `tabGroups`, `storage`, `alarms`), no host permissions, no new data handled. The new pairing page is a page of the extension itself.
 5. **Test instructions**: replace them with the text in section 4 below (the steps now start from the page the extension opens on install). The field takes at most 500 characters; that text is 486.
-6. Optional: replace `screenshot-2-pair.png` once it is regenerated from the new popup.
-7. **Submit for review.** Review of an item with `debugger` usually takes several days. The app keeps working with the published 1.0.5 meanwhile.
+6. Replace all five screenshots and both promo tiles with the regenerated images in `store/screenshots/`.
+7. **Submit for review.** Review of an item with `debugger` usually takes several days. The app keeps working with the published 1.0.9 meanwhile.
 
-### What changed in 1.0.9
+Chrome reads the banner name from the installed manifest. Check the version in `chrome://extensions` in the affected profile. Store installations update after publication. For an unpacked installation, update the files in place and reload the extension. Updating the desktop app alone does not update Chrome.
 
-- The extension is named "Persi Browser" (short name "Persi"). The extension id, permissions and pairing are unchanged, so paired profiles keep working.
+### What changed in 1.0.10
+
+- The name, toolbar tooltip, pairing page and popup all say "Persi". The extension id, permissions and pairing are unchanged, so paired profiles keep working.
 
 ### What changed in 1.0.7
 
@@ -26,7 +28,7 @@ Upload the new package on the existing item. 1.0.9 carries the name "Persi Brows
 - A profile still named "Chrome" (the old default) is asked to "Give it a name agents can tell apart".
 - When Persi accepts only the Chrome Web Store copy (close code 4403), the popup says so instead of "not reachable".
 
-The sections below describe the listing as submitted. For 1.0.9 follow the update steps above: never create a new item, since a new item gets a new extension id that Persi refuses (close code 4403).
+The sections below describe the listing as submitted. For 1.0.10 follow the update steps above: never create a new item, since a new item gets a new extension id that Persi refuses (close code 4403).
 
 Every field the developer dashboard asks for, in the order it asks, with paste-ready values. Images are in `screenshots/`; the privacy policy text is in `privacy-policy.md`.
 
@@ -34,14 +36,14 @@ Every field the developer dashboard asks for, in the order it asks, with paste-r
 
 - **Publisher account:** anton.abyzov@gmail.com (registration fee of USD 5 already paid). Per the JobWeave notes of October 6, 2026, the account still has **no verified contact email**. Add one and click the verification link (Dashboard → Account → Contact email) before submitting; publishing is blocked without it.
 - **Privacy policy page:** publish `privacy-policy.md` at <https://spec-weave.com/specwithcode/chrome-extension-privacy>. The page does not exist yet and review checks that it loads.
-- **Package:** `apps/chrome-extension/dist/specwithcode-browser-1.0.9.zip`. Build it with `node apps/chrome-extension/scripts/build.mjs` (or `pnpm --filter @specweave-studio/chrome-extension build`). The build refuses a manifest with a `key`, host permissions, an unreviewed permission or a description over 132 characters.
+- **Package:** `apps/chrome-extension/dist/persi-1.0.10.zip`. Build it with `node apps/chrome-extension/scripts/build.mjs` (or `pnpm --filter @specweave-studio/chrome-extension build`). The build refuses a manifest with a `key`, host permissions, an unreviewed permission or a description over 132 characters.
 - **Screenshots:** regenerate with `PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node apps/chrome-extension/store/screenshots/src/render.mjs` (headless Chromium).
 
 ## 1. Package
 
-| Field  | Value                                                       |
-| ------ | ----------------------------------------------------------- |
-| Upload | `apps/chrome-extension/dist/specwithcode-browser-1.0.9.zip` |
+| Field  | Value                                         |
+| ------ | --------------------------------------------- |
+| Upload | `apps/chrome-extension/dist/persi-1.0.10.zip` |
 
 The summary shown on the listing comes from the manifest `description` (112 of 132 characters):
 
@@ -53,8 +55,8 @@ Let the coding agents you run in Persi use this Chrome profile and attach files 
 
 | Field                         | Value                                                                                                                                                                        |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Name                          | `Persi Browser` (from the manifest)                                                                                                                                          |
-| Summary                       | From the manifest, above (119 characters)                                                                                                                                    |
+| Name                          | `Persi` (from the manifest)                                                                                                                                                  |
+| Summary                       | From the manifest, above (112 characters)                                                                                                                                    |
 | Category                      | Developer Tools                                                                                                                                                              |
 | Language                      | English                                                                                                                                                                      |
 | Store icon (128×128)          | `apps/chrome-extension/icons/icon-128.png`                                                                                                                                   |
@@ -69,7 +71,7 @@ Let the coding agents you run in Persi use this Chrome profile and attach files 
 ### Detailed description (paste as is)
 
 ```
-Persi Browser lets the agents you run in the Persi desktop app use this Chrome profile: your tabs, your logins and your cookies, on this computer only.
+The Persi extension lets agents in the desktop app use this Chrome profile on this computer, with your tabs, logins and cookies.
 
 Pair once with a code from Persi (Settings › Machines › Chrome), give the profile a name such as "Personal" or "Work", and your agents can open tabs, read pages, click, type, attach files to pages and take screenshots, signed in as you. It works with any coding agent you run in Persi, whichever AI provider it uses.
 
@@ -93,7 +95,7 @@ REQUIREMENTS
 The Persi desktop app running on the same computer (https://spec-weave.com). Chrome 120 or later.
 
 OPEN SOURCE
-Persi Browser is open source under the Apache License 2.0. It is derived from Microsoft's Playwright MCP Bridge extension (Playwright, Copyright Microsoft Corporation, Apache-2.0); the NOTICE file in the package lists the derived files and the changes.
+Persi is open source under the Apache License 2.0. It is derived from Microsoft's Playwright MCP Bridge extension (Playwright, Copyright Microsoft Corporation, Apache-2.0); the NOTICE file in the package lists the derived files and the changes.
 ```
 
 ## 3. Privacy practices tab
@@ -192,7 +194,7 @@ The `debugger` permission usually triggers an in-depth review, so expect more th
 1. Sign in to <https://chrome.google.com/webstore/devconsole> as anton.abyzov@gmail.com.
 2. Account: add a contact email and verify it from the link Google sends.
 3. Confirm <https://spec-weave.com/specwithcode/chrome-extension-privacy> loads with the text of `privacy-policy.md`.
-4. Open the existing **Persi Browser** item → **Package** → **Upload new package** → `apps/chrome-extension/dist/specwithcode-browser-1.0.9.zip`. Never use Items → New item: it makes a new extension id.
+4. Open item `okoinngelinfjfkmkcnbgndapeiofgbb` → **Package** → **Upload new package** → `apps/chrome-extension/dist/persi-1.0.10.zip`. Never use Items → New item: it makes a new extension id.
 5. Store listing: paste the detailed description; set category Developer Tools and language English.
 6. Store listing: upload the store icon, the five screenshots in order and both promo tiles.
 7. Store listing: set homepage and support URLs to `https://spec-weave.com`.

@@ -196,7 +196,7 @@ To send feedback, take a screenshot in the app and tap Share Beta Feedback.
 
 The shots use neutral sample names: the main machine is "Office Mac" and the coordinator model shows "Default". The sample data the app ships with (`SWCKit/Sources/SWCSync/FixtureEngine.swift`, also shown to App Review through Explore with sample data) uses the same names.
 
-## When the build includes Persi Connect
+## When the build includes Persi
 
 Every build includes Connect, so this section applies to every submission and replaces what the notes above say about needing no account. Connect lets people create an account and sign in, which changes the submission:
 
@@ -205,8 +205,8 @@ Every build includes Connect, so this section applies to every submission and re
 - Sign in with Apple (4.8): it is the first sign-in method in a build with `STUDIO_CODE_SIGN_ENTITLEMENTS`, and an archive without that setting fails (`ConnectSignInMethod.offered`).
 - Account deletion (5.1.1(v)): Settings > Account > Delete account calls `DELETE /v1/client/account` on the relay (`RelayClient.deleteAccount`). The relay unlinks the account's Macs, deletes their tunnels and DNS, its mobile devices and push registrations, then the Clerk user; the app then signs out locally. It needs the relay deployed with that endpoint and `CLERK_SECRET_KEY` set.
 - App Privacy: the answer is no longer Data Not Collected. Declare Contact Info (name, email address) and Identifiers (user ID, device ID: the random Connect device id and the APNs token), all linked to the user, used for App Functionality, not for tracking. Update `App/PrivacyInfo.xcprivacy` to match (`NSPrivacyCollectedDataTypes`) in the same release; the Clerk SDK ships its own privacy manifest. The privacy policy's iPhone section must also describe the account, the relay and push notifications.
-- Capabilities: the App ID needs Sign in with Apple and Push Notifications, and the build must be signed with `Config/Connect.entitlements` (README > Sign in with Persi Connect).
-- What to Test: replace the Pairing bullet with "Sign in with the same Persi Connect account as on your Mac, then open your Mac from the list", keep pairing as "Pair with a link or QR code", and drop push notifications from "Not in this build".
+- Capabilities: the App ID needs Sign in with Apple and Push Notifications, and the build must be signed with `Config/Connect.entitlements` (README > Sign in with Persi).
+- What to Test: replace the Pairing bullet with "Sign in with the same Persi account as on your Mac, then open your Mac from the list", keep pairing as "Pair with a link or QR code", and drop push notifications from "Not in this build".
 
 ## Release
 

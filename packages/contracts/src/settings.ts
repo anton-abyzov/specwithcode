@@ -2175,7 +2175,7 @@ export const ServerSettings = Schema.Struct({
   enableAgentComputerAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
    * While a Chrome profile is paired with this machine through the
-   * Persi Browser extension, Claude threads start without Claude
+   * Persi browser extension, Claude threads start without Claude
    * Code's built-in Claude in Chrome, so agents use the named profile instead
    * of asking the user to pick an unnamed browser. Off keeps Claude in Chrome.
    */

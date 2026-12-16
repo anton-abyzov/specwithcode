@@ -314,9 +314,9 @@ export const syncEs: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "No se pudo comparar: no se pudo leer un repositorio",
   "Over your local network": "Por tu red local",
-  "Over Persi Connect": "Por Persi Connect",
-  "Partly over your local network, the rest over Persi Connect":
-    "En parte por tu red local, el resto por Persi Connect",
+  "Over Persi": "Por Persi",
+  "Partly over your local network, the rest over Persi":
+    "En parte por tu red local, el resto por Persi",
   "{machine}: fetching…": "{machine}: obteniendo…",
   "{machine}: still fetching after {seconds} s…": "{machine}: sigue obteniendo tras {seconds} s…",
   "{machine}: fetched": "{machine}: obtenido",

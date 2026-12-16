@@ -19,7 +19,7 @@ There is no per-PR signed preview. For a Mac build of a branch, run
 `gh workflow run desktop-macos-unsigned.yml -f ref=<branch>`; signed builds come only from
 `release-macos.yml` through `scripts/release/release.sh`.
 
-## Persi Connect relay deployment
+## Persi relay deployment
 
 The relay is a shared control plane versioned separately from client releases. Every client build
 must point at the same relay so users see the same linked environments on every device and

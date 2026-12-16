@@ -194,7 +194,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
 ```
 
 1. It sets up [Tailscale](https://tailscale.com/download) first, the route this installer uses.
-   (Persi Connect alone is also enough; see [Add a machine](./add-a-machine.md) for
+   (Persi alone is also enough; see [Add a machine](./add-a-machine.md) for
    joining without Tailscale.) If Tailscale is missing, it asks
    to install it (Tailscale's signed package on macOS, Tailscale's own installer on Linux; both
    ask for your password). If Tailscale is signed out, it opens the sign-in page in your
@@ -207,7 +207,7 @@ curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download
    **Settings > Machines > Add a machine**.
 
 Later you can print a new line with `specwithcode fleet invite --coordinator '<main-machine-environment-id>'` on its own. Every other way to
-join, including over Persi Connect, the optional Tailscale settings and troubleshooting are in
+join, including over Persi, the optional Tailscale settings and troubleshooting are in
 [Add a machine](./add-a-machine.md).
 
 ### npm
@@ -278,7 +278,7 @@ Releases ship a server archive for Linux x64 and arm64 (`studio-<version>-linux-
 It runs on Node.js 22.20 or later 22.x and needs no compiler. For a server-only install,
 control it from the desktop app on another computer, the web app or a phone. [Linux worker](./linux-worker.md)
 walks through install, the user service and pairing it with your main computer as a fleet worker.
-To only reach it from your other devices, [Persi Connect](./remote-access.md#specwithcode-connect)
+To only reach it from your other devices, [Persi](./remote-access.md#specwithcode-connect)
 needs no Tailscale.
 
 ## Windows Subsystem for Linux
@@ -310,7 +310,7 @@ an iPhone and Google Play on an Android phone. You can also search the store for
 
 To reach a computer from the phone:
 
-1. On the computer, sign in to Persi Connect. First-run setup in the desktop app offers this on
+1. On the computer, sign in to Persi. First-run setup in the desktop app offers this on
    its first screen, and **Settings → Machines → Your phone** shows it later. Signing in links that
    computer to your account.
 2. Get the app on the phone. **Your phone** on the Machines page shows a code to scan that
@@ -318,7 +318,7 @@ To reach a computer from the phone:
 3. Sign in on the phone with the same account. The computer shows up there by itself, and the
    phone shows up on the Machines page. There is nothing to scan or type.
 
-If you cannot use Persi Connect, pair over your own network instead: see
+If you cannot use Persi, pair over your own network instead: see
 [remote access](./remote-access.md). The phone's browser also works, through the same page.
 
 If the app crashes during launch, open Settings → Machines → Updates → Diagnostics on the next launch that

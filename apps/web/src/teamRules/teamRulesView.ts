@@ -324,7 +324,7 @@ export function teamRulesRows(summary: TeamRulesSummary): readonly TeamRulesRow[
         ]
       : []),
     ...(summary.reach?.connect === false
-      ? [{ title: "Persi Connect", value: "Off. Nothing reaches this machine through it." }]
+      ? [{ title: "Persi remote access", value: "Off. Nothing reaches this machine through it." }]
       : []),
     ...(summary.reach?.machines === "none"
       ? [{ title: "Other machines", value: "Off. No work goes to or comes from other machines." }]

@@ -99,7 +99,7 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
                 shape = RoundedCornerShape(WeaveRadius.lg),
             ) {
                 if (signIn.busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = 4.dp), strokeWidth = 2.dp, color = colors.onIris)
-                Text(if (signIn.busy) "Signing in…" else "Sign in with Persi Connect")
+                Text(if (signIn.busy) "Signing in…" else "Sign in with Persi")
             }
             Text(
                 "Use the same account as on your computer. Works from anywhere.",

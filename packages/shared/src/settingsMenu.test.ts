@@ -92,7 +92,7 @@ describe("findStaleSettingsPaths", () => {
       1,
     );
     expect(findStaleSettingsPaths("Settings → Providers → Usage reporting → Add hub")).toEqual([]);
-    expect(findStaleSettingsPaths("Settings > Machines > Persi Connect")).toEqual([]);
+    expect(findStaleSettingsPaths("Settings > Machines > Persi remote access")).toEqual([]);
     expect(
       findStaleSettingsPaths("**Settings** > **Providers** > **Usage** to see limits"),
     ).toHaveLength(1);

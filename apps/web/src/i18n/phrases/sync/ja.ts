@@ -317,9 +317,9 @@ export const syncJa: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "比較できません: リポジトリを読み取れませんでした",
   "Over your local network": "ローカルネットワーク経由",
-  "Over Persi Connect": "Persi Connect 経由",
-  "Partly over your local network, the rest over Persi Connect":
-    "一部はローカルネットワーク経由、残りは Persi Connect 経由",
+  "Over Persi": "Persi 経由",
+  "Partly over your local network, the rest over Persi":
+    "一部はローカルネットワーク経由、残りは Persi 経由",
   "{machine}: fetching…": "{machine}: 取得中…",
   "{machine}: still fetching after {seconds} s…": "{machine}: {seconds} 秒経過、まだ取得中…",
   "{machine}: fetched": "{machine}: 取得済み",

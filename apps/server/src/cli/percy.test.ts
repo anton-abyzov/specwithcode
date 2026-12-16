@@ -183,7 +183,7 @@ describe("percy status text", () => {
     assert.deepStrictEqual(text.split("\n"), [
       "Your Persi is on for Laptop.",
       `This machine's id: ${laptop}`,
-      "Link: ...76543210, the same on every machine of your Persi Connect account.",
+      "Link: ...76543210, the same on every machine of your Persi account.",
       "Assistant here: Persi, linked with 1 other machine.",
       "The link starts from this machine.",
       "Other machines:",
@@ -429,8 +429,7 @@ describe("specwithcode percy", () => {
     () =>
       Effect.gen(function* () {
         const baseDir = temporaryHome();
-        const sentence =
-          "This machine is not linked to Persi Connect, so it cannot use your Persi.";
+        const sentence = "This machine is not linked to Persi, so it cannot use your Persi.";
         const service = yield* startService(baseDir, {
           setShared: () =>
             Effect.fail(new PersonalLinkError({ code: "not_connected", message: sentence })),

@@ -172,7 +172,7 @@ describe("inviting this machine to another one", () => {
     expect(text(after)).toContain("no longer works");
   });
 
-  it("shows both addresses of a Persi Connect line and that it works once", async () => {
+  it("shows both addresses of a Persi line and that it works once", async () => {
     const connectLine: StudioFleetInviteResult = {
       code: "swc-machine-synthetic-v2",
       url: "https://m4.tailnet.ts.net",
@@ -187,7 +187,7 @@ describe("inviting this machine to another one", () => {
     await render().create();
     const shown = text(panel(render()));
     expect(shown).toContain("m4.tailnet.ts.net over Tailscale");
-    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over Persi Connect");
+    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over Persi");
     expect(shown).toContain("within an hour");
     // Revoked by its one-time credential, since it holds no session.
     button(panel(render()), "Revoke this line")!.props.onClick();
@@ -195,8 +195,8 @@ describe("inviting this machine to another one", () => {
   });
 
   it.each([
-    ["connect_not_linked", "Persi Connect is not linked"],
-    ["connect_unreachable", "Persi Connect is not answering"],
+    ["connect_not_linked", "Persi is not linked"],
+    ["connect_unreachable", "Persi is not answering"],
   ] as const)("names the Connect problem %s", async (reason, title) => {
     runtime.invite.mockRejectedValue(new FleetInviteFailure(reason, "Fixture advice."));
     await render().create();
@@ -326,7 +326,7 @@ describe("Tailscale on this machine before the line", () => {
     expect(button(denied, "Manage access required")?.props.disabled).toBe(true);
   });
 
-  it("keeps the Tailscale guidance in a build without Persi Connect", () => {
+  it("keeps the Tailscale guidance in a build without Persi", () => {
     cloud.configured = false;
     try {
       const tree = ConnectReadinessNotice({
@@ -372,7 +372,7 @@ describe("Tailscale on this machine before the line", () => {
       }),
     );
     expect(text(ConnectLinkedNote({ readiness: linked }))).toContain(
-      "Persi Connect is linked on this machine",
+      "Persi is linked on this machine",
     );
     expect(
       ConnectLinkedNote({

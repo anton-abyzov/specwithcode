@@ -2,7 +2,7 @@
 
 A short tour of what you do after [installing Persi](./install.md), with links to the page for each part.
 
-Before the first task, install and sign in to at least one coding agent, for example Claude Code or Codex, and install git (on a Mac it comes with the Xcode Command Line Tools). No Persi account is needed to use the app on one machine; [Persi Connect](./remote-access.md) is optional and only joins machines and devices.
+Before the first task, install and sign in to at least one coding agent, for example Claude Code or Codex, and install git (on a Mac it comes with the Xcode Command Line Tools). No Persi account is needed to use the app on one machine; [Persi](./remote-access.md) is optional and only joins machines and devices.
 
 ## Threads, projects and machines
 

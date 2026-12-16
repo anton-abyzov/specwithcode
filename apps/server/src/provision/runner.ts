@@ -374,7 +374,7 @@ async function assemble(
         ? {
             id: "join",
             title:
-              "This machine is linked to Persi Connect, so it already appears under Connections on your other devices. Optional: to also add it to a main machine's fleet, replace <main-machine-environment-id> with the environment ID from Settings > Machines on your main machine, run this, then paste the line it prints into Settings > Machines > Add a machine.",
+              "This machine is linked to Persi, so it already appears under Connections on your other devices. Optional: to also add it to a main machine's fleet, replace <main-machine-environment-id> with the environment ID from Settings > Machines on your main machine, run this, then paste the line it prints into Settings > Machines > Add a machine.",
             command: "specwithcode fleet invite --coordinator '<main-machine-environment-id>'",
             optional: true,
           }

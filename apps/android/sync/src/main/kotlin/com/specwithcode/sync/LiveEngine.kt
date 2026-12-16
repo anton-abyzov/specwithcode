@@ -69,7 +69,7 @@ class LiveEngine(
     internal val http: MachineHttp = MachineHttp(),
     private val connector: WebSocketConnector = OkHttpWebSocketConnector(),
     internal val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
-    /** Persi Connect; null when the build has no Connect configuration. */
+    /** Persi; null when the build has no Connect configuration. */
     val connect: ConnectRuntime? = null,
     /** Handoffs dispatched and not confirmed; the app keeps them across restarts. */
     internal val handoffJournal: HandoffJournal = InMemoryHandoffJournal(),
@@ -842,7 +842,7 @@ internal fun connectionErrorText(error: TransportException?, state: MachineConne
     return when (error) {
         is TransportException.TeamRules, is TransportException.NeedsRepair, is TransportException.AwaitingApproval -> null
         is TransportException.Unreachable ->
-            if (viaConnect) "The computer could not be reached through Persi Connect. Check that it is awake and online." else error.message
+            if (viaConnect) "The computer could not be reached through Persi. Check that it is awake and online." else error.message
         else -> error.message
     }
 }

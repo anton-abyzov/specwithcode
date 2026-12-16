@@ -63,7 +63,7 @@ const isLimitAnswer = (answer: RelayAnswer): boolean =>
   JSON.stringify(answer.body).includes("environment_link_limit_exceeded");
 
 export const OWN_ROUTE_ADVICE =
-  "Your Persi Connect machine limit is reached. Free a slot (sleep or unlink another machine), or give this VM your own route: Tailscale, or your own Cloudflare tunnel (see docs/user/cloud-environments.md).";
+  "Your Persi machine limit is reached. Free a slot (sleep or unlink another machine), or give this VM your own route: Tailscale, or your own Cloudflare tunnel (see docs/user/cloud-environments.md).";
 
 export interface CloudEnvironmentCoreOptions {
   readonly now?: () => number;
@@ -355,7 +355,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (broker.address === null) {
         return yield* fail(
           "no_broker",
-          `A new VM links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Machines). Or set the VM up on your own route: docs/user/linux-worker.md.`,
+          `A new VM links through ${broker.machineLabel}, so turn on Persi here first (Settings > Machines). Or set the VM up on your own route: docs/user/linux-worker.md.`,
         );
       }
       // Count the slot before any VM exists, so a full account costs nothing.
@@ -556,7 +556,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (broker.address === null) {
         return yield* fail(
           "no_broker",
-          `It relinks through ${broker.machineLabel}, so turn on Persi Connect here first.`,
+          `It relinks through ${broker.machineLabel}, so turn on Persi here first.`,
         );
       }
       const bearer = yield* currentBearer;
@@ -943,9 +943,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (allowing.has(id)) return;
       allowing.add(id);
       yield* Effect.gen(function* () {
-        const environment = (yield* ports.store.read).environments.find(
-          (entry) => entry.id === id,
-        );
+        const environment = (yield* ports.store.read).environments.find((entry) => entry.id === id);
         if (
           environment === undefined ||
           environment.workersPending !== true ||

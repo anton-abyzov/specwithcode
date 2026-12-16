@@ -402,7 +402,7 @@ private struct ChatScreen: View {
         transcriptPlaceholder(
           title: machine.recoveryTitle,
           message: target.projectRef != nil && machine.canRetryConnection && !machine.needsSignIn && machine.teamRulesRefusal == nil && !machine.isRefusingSignIns ? asleepMessage : machine.recoveryMessage,
-          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "Persi Connect" : machine.canRetryConnection ? "Reconnect" : nil,
+          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "Persi" : machine.canRetryConnection ? "Reconnect" : nil,
           action: model.connect != nil && (!machine.viaConnect || machine.needsSignIn)
             ? { router.sheet = .globalSettings }
             : machine.canRetryConnection ? { model.engine.reconnect(machineId: machineId) } : nil

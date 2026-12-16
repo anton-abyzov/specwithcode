@@ -13,9 +13,9 @@ import { Button } from "../ui/button";
 export interface UnreachableMachine {
   readonly environmentId: string;
   readonly label: string;
-  /** The machine has a Persi Connect address on the main machine's list. */
+  /** The machine has a Persi address on the main machine's list. */
   readonly onConnect: boolean;
-  /** This window already has a Persi Connect route for the machine. */
+  /** This window already has a Persi route for the machine. */
   readonly hasConnectRoute?: boolean;
   /**
    * An old record of a machine that joined again under a new id: the name it
@@ -28,7 +28,7 @@ export interface ConnectReachCopy {
   readonly title: string;
   readonly description: string;
   readonly signIn: boolean;
-  /** Machines to give a Persi Connect route from the banner's button. */
+  /** Machines to give a Persi route from the banner's button. */
   readonly addRoutes?: ReadonlyArray<UnreachableMachine>;
 }
 
@@ -68,8 +68,8 @@ function currentMachinesCopy(
     if (machines.every((machine) => machine.onConnect)) {
       const names = listNames(machines.map((machine) => machine.label));
       return {
-        title: `${names} ${machines.length === 1 ? "is" : "are"} on Persi Connect`,
-        description: `Sign in to Persi Connect here to open ${machines.length === 1 ? "it" : "them"} from this window. Work this machine sends there does not need this sign-in; it uses the key each machine gave it when it was added.`,
+        title: `${names} ${machines.length === 1 ? "is" : "are"} on Persi`,
+        description: `Sign in to Persi here to open ${machines.length === 1 ? "it" : "them"} from this window. Work this machine sends there does not need this sign-in; it uses the key each machine gave it when it was added.`,
         signIn: true,
       };
     }
@@ -77,7 +77,7 @@ function currentMachinesCopy(
     return {
       title:
         machines.length === 1 ? `Can't reach ${names}` : `Can't reach ${machines.length} machines`,
-      description: `Sign in to Persi Connect to reach ${machines.length === 1 ? "it" : names} without Tailscale. Tailscale stays as a fallback.`,
+      description: `Sign in to Persi to reach ${machines.length === 1 ? "it" : names} without Tailscale. Tailscale stays as a fallback.`,
       signIn: true,
     };
   }
@@ -85,7 +85,7 @@ function currentMachinesCopy(
   const notLinked = machines.filter(
     (machine) => !machine.onConnect && !discoveredIds.has(machine.environmentId),
   );
-  const linkHint = `On ${notLinked.length === 1 ? "that machine" : "each of them"}, open Settings > Machines > Persi Connect and link it with your account, or run \`specweave-studio connect link\`. It then connects here on its own.`;
+  const linkHint = `On ${notLinked.length === 1 ? "that machine" : "each of them"}, open Settings > Machines > Persi remote access and link it with your account, or run \`specweave-studio connect link\`. It then connects here on its own.`;
   // On this account's Connect list, but this window has no Connect route for
   // them (removed here earlier, or not added yet): offer it rather than
   // staying quiet while only other addresses are tried.
@@ -98,10 +98,10 @@ function currentMachinesCopy(
     const unlinked =
       notLinked.length === 0
         ? ""
-        : ` ${listNames(notLinked.map((machine) => machine.label))} ${notLinked.length === 1 ? "isn't" : "aren't"} on Persi Connect yet. ${linkHint}`;
+        : ` ${listNames(notLinked.map((machine) => machine.label))} ${notLinked.length === 1 ? "isn't" : "aren't"} on Persi yet. ${linkHint}`;
     return {
-      title: `${names} ${one ? "is" : "are"} on Persi Connect`,
-      description: `This window doesn't use Persi Connect for ${one ? "it" : "them"} yet, so only other addresses are tried. Use Connect to reach ${one ? "it" : "them"} here; Tailscale stays as a fallback.${unlinked}`,
+      title: `${names} ${one ? "is" : "are"} on Persi`,
+      description: `This window doesn't use Persi for ${one ? "it" : "them"} yet, so only other addresses are tried. Use Connect to reach ${one ? "it" : "them"} here; Tailscale stays as a fallback.${unlinked}`,
       signIn: false,
       addRoutes: missingRoute,
     };
@@ -109,7 +109,7 @@ function currentMachinesCopy(
   if (notLinked.length === 0) return null;
   const names = listNames(notLinked.map((machine) => machine.label));
   return {
-    title: `${names} ${notLinked.length === 1 ? "isn't" : "aren't"} on Persi Connect`,
+    title: `${names} ${notLinked.length === 1 ? "isn't" : "aren't"} on Persi`,
     description: linkHint,
     signIn: false,
   };
@@ -163,7 +163,7 @@ function ConfiguredConnectReachBanner({
           <AlertAction>
             <Button size="xs" onClick={openAuthPrompt}>
               <LogInIcon className="size-3" />
-              {tx("Sign in to Persi Connect")}
+              {tx("Sign in to Persi")}
             </Button>
           </AlertAction>
         ) : addRoutes ? (
@@ -175,7 +175,7 @@ function ConfiguredConnectReachBanner({
               }
             >
               <LinkIcon className="size-3" />
-              {tx("Use Persi Connect")}
+              {tx("Use Persi")}
             </Button>
           </AlertAction>
         ) : null}

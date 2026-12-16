@@ -18,7 +18,7 @@ export type PhoneSetupCode =
   | { readonly status: "expired" | "route-changed" };
 
 /**
- * Pairing a phone over the person's own network, for when Persi Connect
+ * Pairing a phone over the person's own network, for when Persi
  * cannot be used. It opens straight at the steps: what the phone needs to
  * reach this computer, then a one-time code. While this computer has no
  * address a phone can reach, it names what to turn on and offers the button.
@@ -58,7 +58,7 @@ export function PhoneSetupDialog(props: {
     ) : (
       <p>
         {tx(
-          "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.",
+          "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi, which needs neither.",
         )}
       </p>
     );
@@ -103,7 +103,7 @@ export function PhoneSetupDialog(props: {
             {code?.status === "ready"
               ? `This code works once and expires at ${code.expiresAt}. Keep this computer awake.`
               : tx(
-                  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.",
+                  "For when you cannot use Persi. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.",
                 )}
           </DialogDescription>
         </DialogHeader>

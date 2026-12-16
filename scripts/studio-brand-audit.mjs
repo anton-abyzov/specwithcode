@@ -957,8 +957,11 @@ check("the paired Chrome extension is named Persi", () => {
   // Chrome shows this name in its "started debugging this browser" bar. The extension ID comes
   // from the store item or the key, never from the name, so pairings survive a rename.
   const manifest = JSON.parse(read("apps/chrome-extension/manifest.json"));
-  assert.equal(manifest.name, "Persi Browser");
+  assert.equal(manifest.name, "Persi");
   assert.equal(manifest.short_name, "Persi");
+  assert.equal(manifest.action.default_title, "Persi");
+  assert.match(read("apps/chrome-extension/src/popup.html"), /<h1>Persi<\/h1>/);
+  assert.match(read("apps/chrome-extension/src/pair.html"), /<title>Pair Persi<\/title>/);
   assert.doesNotMatch(JSON.stringify(manifest), /SpecWithCode|Spec With Code/);
 });
 check("the Persi wordmark is drawn from its masters", () => {

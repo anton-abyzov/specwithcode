@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 class ConnectSignInException(message: String) : Exception(message)
 
 /**
- * Persi Connect sign-in through the hosted account service's frontend API, the way its
+ * Persi sign-in through the hosted account service's frontend API, the way its
  * native SDKs talk to it: a client token kept on the phone, OAuth in a Custom Tab that
  * redirects to `clerk://<applicationId>.callback`, then short-lived session tokens from the
  * relay's JWT template. The client token and session id are sealed with a Keystore key.
@@ -135,7 +135,7 @@ class ClerkConnectAccount(
         val response = try {
             http.newCall(builder.build()).execute()
         } catch (e: IOException) {
-            throw ConnectSignInException("Persi Connect could not be reached. Check your connection.")
+            throw ConnectSignInException("Persi could not be reached. Check your connection.")
         }
         response.use {
             // The service hands the native client its token in this header and rotates it.

@@ -75,7 +75,7 @@ export interface AccountJoinCardProps {
   onDone?: ((allowed: AccountJoinCardAllowed) => void) | undefined;
   /** First run only: the owner chose Skip. */
   onSkip?: (() => void) | undefined;
-  /** Takes the owner to the Persi Connect switch. Without it the notice has no button. */
+  /** Takes the owner to the Persi remote access switch. Without it the notice has no button. */
   onShowConnectSwitch?: (() => void) | undefined;
 }
 
@@ -83,7 +83,7 @@ type BodyProps = AccountJoinCardProps & { snapshot: StudioWorkGrantsSnapshot };
 
 /**
  * "Let another of your machines run work here": the machines of this
- * Persi Connect account, one choice, one Allow. It reads who may run
+ * Persi account, one choice, one Allow. It reads who may run
  * work here by itself and needs no page around it, so Settings > Machines and
  * a first-run step both mount it as it is. A build without Persi
  * Connect still lists the machines this app saved.
@@ -209,7 +209,7 @@ export function AccountJoinCardBody({
   const discovered = [...discovery.environments.values()].filter(
     (entry) => !managed.has(entry.environment.environmentId),
   );
-  // Machines of this Persi Connect account that this app has not opened yet.
+  // Machines of this Persi account that this app has not opened yet.
   const accountOnly = accountMachinesToOffer({
     discovered: discovered.map((entry) => entry.environment),
     here: environmentId,
@@ -255,7 +255,7 @@ export function AccountJoinCardBody({
     reopenJoinCodes([machine.environmentId]);
     const record = accountOnly.find((item) => item.environmentId === machine.environmentId);
     if (!record) return;
-    // Choosing an account machine opens it through Persi Connect; Allow follows.
+    // Choosing an account machine opens it through Persi; Allow follows.
     setOpening(record.environmentId);
     const result = await openEnvironment(
       new RelayConnectionRegistration({
@@ -271,10 +271,9 @@ export function AccountJoinCardBody({
     setSelected(null);
     if (!isAtomCommandInterrupted(result))
       setOpenError(
-        tx(
-          "Could not open {label} through Persi Connect. Check that it is online, then choose it again.",
-          { label: record.label },
-        ),
+        tx("Could not open {label} through Persi. Check that it is online, then choose it again.", {
+          label: record.label,
+        }),
       );
   }
   const leave = () => (firstRun ? onSkip?.() : setFolded(true));
@@ -351,7 +350,7 @@ export function AccountJoinCardBody({
           : connect.kind !== "signed-in"
             ? tx("Pick the machine whose agents may start work here.")
             : tx(
-                "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.",
+                "Pick the machine whose agents may start work here. Machines on your Persi account show up by themselves.",
               )}
       </p>
       {connect.kind === "signed-in" && connect.connectOn === false ? (
@@ -361,7 +360,7 @@ export function AccountJoinCardBody({
         >
           <p className="min-w-0 sm:flex-1">
             {tx(
-              "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.",
+              "Persi remote access is off on this machine, so your other machines cannot reach it. Turn on the Persi remote access switch in Settings > Machines, then choose Allow.",
             )}
           </p>
           {onShowConnectSwitch ? (
@@ -391,7 +390,7 @@ export function AccountJoinCardBody({
       )}
       {opening !== null && openingLabel ? (
         <p role="status" className="mt-2 text-xs text-muted-foreground">
-          {tx("Opening {label} through Persi Connect…", { label: openingLabel })}
+          {tx("Opening {label} through Persi…", { label: openingLabel })}
         </p>
       ) : null}
       {openError ? (
@@ -566,7 +565,7 @@ function JoinCardEmpty({
   const signIn =
     connect.kind === "signed-out" && onSignIn ? (
       <Button size="xs" onClick={onSignIn}>
-        {tx("Sign in to Persi Connect")}
+        {tx("Sign in to Persi")}
       </Button>
     ) : null;
   // Signed out or still reading, more machines may yet appear: the next step comes first.
@@ -580,30 +579,30 @@ function JoinCardEmpty({
       : connect.kind === "none"
         ? firstRun
           ? tx(
-              "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.",
+              "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.",
             )
           : tx(
-              "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.",
+              "No machine to choose yet. This build has no remote access through Persi, so a machine joins with a code or a join line: open Another account, or no Connect below.",
             )
         : connect.kind === "loading"
-          ? tx("Checking your Persi Connect sign-in…")
+          ? tx("Checking your Persi sign-in…")
           : connect.kind === "signed-out"
             ? tx(
-                "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.",
+                "Sign in to Persi on this machine. Your other machines on the same account are then listed here.",
               )
             : refreshing
               ? tx("Looking for your other machines…")
               : offline
                 ? tx(
-                    "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.",
+                    "Persi cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.",
                   )
                 : connect.account
                   ? tx(
-                      "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.",
+                      "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in with this account. It is then listed here.",
                       { account: connect.account },
                     )
                   : tx(
-                      "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.",
+                      "No other machine is on your Persi account yet. On the other machine, install Persi and sign in with this account. It is then listed here.",
                     );
   return (
     <div className="mt-3 flex flex-col items-start gap-2 rounded-lg border border-dashed border-border/60 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">

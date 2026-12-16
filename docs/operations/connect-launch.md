@@ -1,6 +1,6 @@
-# Persi Connect launch on spec-weave.com
+# Persi launch on spec-weave.com
 
-The runbook for turning on hosted Persi Connect. You end with:
+The runbook for turning on hosted Persi. You end with:
 
 | What        | Where                                                                     |
 | ----------- | ------------------------------------------------------------------------- |
@@ -55,7 +55,7 @@ team that signs the iPhone app:
    description `Persi`. Turn on Sign in with Apple and configure it with primary App ID
    `com.specwithcode.ios`. Leave the domain and return URL fields until Clerk gives them in
    step 3.4.
-3. **Key.** Keys > +, named `Persi Connect`, with **Apple Push Notifications service
+3. **Key.** Keys > +, named `Persi`, with **Apple Push Notifications service
    (APNs)** and **Sign in with Apple** (primary App ID `com.specwithcode.ios`) turned on.
    Download the `.p8` once and record:
    - the Key ID, as `APNS_KEY_ID`
@@ -267,7 +267,7 @@ attached yet. Wait two minutes and try again before reading the deploy log.
 ## 8. Ship a Mac build and try it end to end (60 to 90 minutes, mostly waiting)
 
 1. Run the release: `bash scripts/release/request-release.sh --urgent "Connect launch"` (the workflow picks the version), or leave it to the next scheduled window. The run log prints
-   `build: Persi Connect on (relay https://relay.spec-weave.com)` when it picked up the values.
+   `build: Persi on (relay https://relay.spec-weave.com)` when it picked up the values.
 2. After the update installs, open Persi > Settings > Machines > **Use Persi on
    your phone** and sign in with Apple. The Mac publishes itself and starts its tunnel.
 3. In a terminal on the Mac: `specweave-studio connect status`. It should show the account,

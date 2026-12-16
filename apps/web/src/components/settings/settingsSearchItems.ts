@@ -1098,7 +1098,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chrome-browser-extension",
-    title: "Persi Browser extension",
+    title: "Persi browser extension",
     to: "/settings/chrome",
     targetId: "chrome-browser-extension",
     searchTerms: [
@@ -1166,11 +1166,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "studio-connect",
     localEnvironmentOnly: true,
-    title: "Persi Connect",
+    title: "Persi remote access",
     to: "/settings/machines",
     targetId: "connections-environment",
     searchTerms: [
-      "managed tunnel cloud other devices remote",
+      "connect managed tunnel cloud other devices remote",
       "remote access tunnel without tailscale phone browser reach from anywhere",
     ],
     cloudOnly: true,

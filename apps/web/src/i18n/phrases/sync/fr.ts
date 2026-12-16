@@ -313,9 +313,9 @@ export const syncFr: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "Comparaison impossible : un dépôt n'a pas pu être lu",
   "Over your local network": "Par votre réseau local",
-  "Over Persi Connect": "Par Persi Connect",
-  "Partly over your local network, the rest over Persi Connect":
-    "En partie par votre réseau local, le reste par Persi Connect",
+  "Over Persi": "Par Persi",
+  "Partly over your local network, the rest over Persi":
+    "En partie par votre réseau local, le reste par Persi",
   "{machine}: fetching…": "{machine} : récupération…",
   "{machine}: still fetching after {seconds} s…":
     "{machine} : récupération toujours en cours après {seconds} s…",

@@ -74,12 +74,12 @@ afterEach(() => {
 });
 
 describe("CloudMachineSignIn", () => {
-  it("opens the VM through Persi Connect when this app has not opened it yet", async () => {
+  it("opens the VM through Persi when this app has not opened it yet", async () => {
     mount();
     expect(host?.textContent).toBe("Sign in to Claude Code");
     await open();
     expect(register).toHaveBeenCalledTimes(1);
-    expect(host?.textContent).toContain("Opening build-box through Persi Connect");
+    expect(host?.textContent).toContain("Opening build-box through Persi");
   });
 
   it("shows the VM's device code, which carries the Approve from button", async () => {
@@ -99,7 +99,7 @@ describe("CloudMachineSignIn", () => {
     mount();
     await open();
     expect(host?.querySelector("[data-cloud-claude-failed]")?.textContent).toContain(
-      "Could not open build-box through Persi Connect",
+      "Could not open build-box through Persi",
     );
     expect(host?.textContent).not.toContain("Opening build-box");
   });

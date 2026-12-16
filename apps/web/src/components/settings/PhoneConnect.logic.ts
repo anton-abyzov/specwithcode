@@ -8,7 +8,7 @@ export const PHONE_APP_URL = "https://specwithcode.com/get";
 
 /**
  * Set by the phone card of earlier versions when a sign-in started from it.
- * This card no longer sets it: the sign-in itself turns Persi Connect
+ * This card no longer sets it: the sign-in itself turns Persi
  * on (see `connectAtSignIn`). The key stays because the sign-in still reads it.
  */
 export const PHONE_CONNECT_PENDING_KEY = "specwithcode.phone-connect.pending";
@@ -25,7 +25,7 @@ export interface PhoneCardStep {
 
 /**
  * The three lines of "Your phone", worded from the live state: this machine
- * on Persi Connect, the app on the phone, the same sign-in there.
+ * on Persi, the app on the phone, the same sign-in there.
  * `machine` is this machine's name. The words are the table in the
  * increment's `phone-copy.md`, which the phone apps use too.
  */
@@ -57,7 +57,7 @@ export function phoneCardSteps(input: {
           state: "todo",
           title: { text: "Get Persi on your phone" },
           body: {
-            text: "iPhone or Android. The store code shows here once this machine is on Persi Connect.",
+            text: "iPhone or Android. The store code shows here once this machine is on Persi.",
           },
           storeCode: false,
         },
@@ -83,7 +83,7 @@ function connectStep(connect: MachineConnect, machine: string): Omit<PhoneCardSt
     case "on":
       return {
         state: "done",
-        title: { text: "{machine} is on Persi Connect", values: { machine } },
+        title: { text: "{machine} is on Persi", values: { machine } },
         body:
           connect.account === null
             ? { text: "Reachable from anywhere, by its account only." }
@@ -95,7 +95,7 @@ function connectStep(connect: MachineConnect, machine: string): Omit<PhoneCardSt
     case "off":
       return {
         state: "current",
-        title: { text: "Turn on Persi Connect for {machine}", values: { machine } },
+        title: { text: "Turn on Persi remote access for {machine}", values: { machine } },
         body:
           connect.account === null
             ? { text: "It gets a private address that only your account can use." }
@@ -107,7 +107,7 @@ function connectStep(connect: MachineConnect, machine: string): Omit<PhoneCardSt
     case "signed-out":
       return {
         state: "current",
-        title: { text: "Sign in to Persi Connect" },
+        title: { text: "Sign in to Persi" },
         body: {
           text: "It links {machine} to your account in the same click. No VPN, open ports or terminal.",
           values: { machine },
@@ -116,19 +116,19 @@ function connectStep(connect: MachineConnect, machine: string): Omit<PhoneCardSt
     case "loading":
       return {
         state: "todo",
-        title: { text: "Checking Persi Connect…" },
+        title: { text: "Checking Persi…" },
         body: { text: "One moment." },
       };
     case "unknown":
       return {
         state: "current",
-        title: { text: "Could not check Persi Connect" },
+        title: { text: "Could not check Persi" },
         body: { text: "Try again in a moment." },
       };
     case "unavailable":
       return {
         state: "todo",
-        title: { text: "Persi Connect is not in this build" },
+        title: { text: "Persi remote access is not in this build" },
         body: { text: "Pair over your own network instead." },
       };
   }

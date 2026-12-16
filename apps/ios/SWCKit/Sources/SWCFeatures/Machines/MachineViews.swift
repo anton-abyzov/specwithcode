@@ -17,8 +17,8 @@ struct MachinesView: View {
             message: model.connect == nil
               ? "Open Persi on your computer and pair this phone."
               : model.connect?.user == nil
-                ? "Sign in to Persi Connect in Settings with the same account as on your computer, and it appears here. Or pair it with a link or QR code."
-                : "Turn on Persi Connect on your computer with this account, and it appears here. Or pair it with a link or QR code.",
+                ? "Sign in to Persi in Settings with the same account as on your computer, and it appears here. Or pair it with a link or QR code."
+                : "Turn on Persi remote access on your computer with this account, and it appears here. Or pair it with a link or QR code.",
             actionTitle: model.connect == nil ? "Pair a machine" : "Pair with a link or QR code"
           ) {
             nav.push(.pair)
@@ -150,7 +150,7 @@ struct MachineDetailView: View {
         WeaveRow("Server version", trailingText: version)
       }
       if machine.viaConnect {
-        WeaveRow("Preferred connection", trailingText: "Persi Connect")
+        WeaveRow("Preferred connection", trailingText: "Persi")
       }
       if machine.hasDirectPairing {
         WeaveRow("Pairing expires", trailingText: Self.expiry(machine.tokenDaysLeft).capitalizedFirst)
@@ -161,7 +161,7 @@ struct MachineDetailView: View {
   private func connectionActions(_ machine: MachineSummary) -> some View {
     GroupedCard(separatorInset: 56) {
       if model.connect != nil {
-        WeaveRow("Persi Connect", subtitle: model.connect?.machineRowSubtitle, symbol: "person.crop.circle", showsChevron: true) { router.sheet = .globalSettings }
+        WeaveRow("Persi", subtitle: model.connect?.machineRowSubtitle, symbol: "person.crop.circle", showsChevron: true) { router.sheet = .globalSettings }
           .accessibilityIdentifier("machine.connect")
       }
       if machine.isDisconnected {
@@ -248,7 +248,7 @@ struct MachineDetailView: View {
     } else if machine.needsSignIn {
       Banner("You signed out, so this phone can't reach \(machine.displayName). Sign in again in Settings.", title: "Sign in again", kind: .fail)
     } else if machine.status == .needsRepair, !machine.hasDirectPairing, machine.viaConnect {
-      Banner("Persi Connect couldn't open a connection to \(machine.displayName). Make sure Connect is on in its Settings > Machines.", title: "Can't reach \(machine.displayName)", kind: .fail)
+      Banner("Persi couldn't open a connection to \(machine.displayName). Make sure Connect is on in its Settings > Machines.", title: "Can't reach \(machine.displayName)", kind: .fail)
     } else if machine.status == .needsRepair {
       Banner("The pairing for \(machine.displayName) has expired. Pair again to keep using it from this phone.", title: "Pair again", kind: .fail, actionTitle: "Pair again") { nav.push(.repair(machine.id)) }
     } else if machine.status == .unsupported {

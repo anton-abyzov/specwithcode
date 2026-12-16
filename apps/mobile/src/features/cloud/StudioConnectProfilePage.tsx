@@ -45,7 +45,7 @@ function endpointLabel(environment: RelayClientEnvironmentRecord): string {
 
 function confirmDeregister(environment: RelayClientEnvironmentRecord, onConfirm: () => void) {
   const title = "Deregister server?";
-  const message = `“${environment.label}” will be removed from this account. Persi Connect access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`;
+  const message = `“${environment.label}” will be removed from this account. Persi access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`;
   if (process.env.EXPO_OS === "ios") {
     Alert.alert(title, message, [
       { text: "Cancel", style: "cancel" },
@@ -155,10 +155,7 @@ export function StudioConnectProfilePage() {
 
       {environmentsState.error ? (
         <>
-          <ClerkRow
-            title="Could not load Persi Connect environments"
-            subtitle={environmentsState.error}
-          />
+          <ClerkRow title="Could not load Persi environments" subtitle={environmentsState.error} />
           {errorTraceId ? (
             <ClerkButtonRow
               label="Copy trace ID"
@@ -213,7 +210,7 @@ export function StudioConnectProfilePage() {
       ) : (
         <ClerkRow
           title="No servers registered"
-          subtitle="Link a server from its local Settings to reach it through Persi Connect."
+          subtitle="Link a server from its local Settings to reach it through Persi."
         />
       )}
 

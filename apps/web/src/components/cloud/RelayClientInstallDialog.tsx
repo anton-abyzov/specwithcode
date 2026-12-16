@@ -80,8 +80,8 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? "Persi is preparing this environment for secure access through Persi Connect."
-              : "Persi needs the relay client to make this environment available through Persi Connect."}
+              ? "Persi is preparing this environment for secure access through Persi."
+              : "Persi needs the relay client to make this environment available through Persi."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>

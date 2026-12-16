@@ -18,7 +18,7 @@ Each machine uses its own installed agents and sign-ins. Devices using the same
 provider account share that account's limits. Pairing a device does not grant
 worker access in both directions; each direction is authorized separately.
 
-Persi Connect is the default way to reach a machine from anywhere.
+Persi is the default way to reach a machine from anywhere.
 Tailscale is optional: it adds a direct private route on your tailnet, which is
 often faster on the same network. A Linux VPS you rent can be reached the same
 ways; to let your main machine start work on it, see
@@ -30,13 +30,13 @@ panel to view its work; closing the panel leaves the current thread unchanged.
 Advanced routes and saved connections are folded below the machine setup controls.
 External MCP services are under **Settings → Integrations → MCP connections**.
 
-## Persi Connect
+## Remote access through Persi
 
-Persi Connect makes an environment available to your other devices (the
+Persi makes an environment available to your other devices (the
 desktop app, a browser or your iPhone) through a Cloudflare tunnel, with no
 Tailscale and no router forwarding. In the desktop app on the host, open the account button at the bottom of the
-sidebar and choose **Sign in to Persi Connect**, then enable
-**Persi Connect** for that environment in **Settings → Machines**.
+sidebar and choose **Sign in to Persi**, then enable
+**Persi remote access** for that environment in **Settings → Machines**.
 The account is optional: without it, Persi runs the same on this machine
 and you can still pair devices directly.
 
@@ -51,12 +51,12 @@ Follow the sign-in instructions. Setup offers a
 server with `specwithcode serve`. Saving your sign-in alone does not make the machine
 reachable.
 
-On your other device, sign in to the same Persi Connect account and choose the
+On your other device, sign in to the same Persi account and choose the
 environment. Over SSH, the CLI prints a browser link and a short code. Open the
 link on any device, confirm the code matches, and approve. The CLI continues on
 its own, so you do not need to forward an OAuth callback port.
 
-Persi Connect renews access credentials when needed without disconnecting a healthy
+Persi renews access credentials when needed without disconnecting a healthy
 connection. Pull request diffs and provider settings keep working after the
 previous credential expires. A failed renewal affects that request; it does not
 disconnect an otherwise healthy conversation.
@@ -158,15 +158,15 @@ approvals.
 ### Reach one machine several ways
 
 A machine can have more than one route: LAN, Tailscale, a public URL, SSH, or
-Persi Connect. To add one, choose **Add route** in the machine's route list, or
-next to it in the Persi Connect list. Pairing the same machine again over another
+Persi. To add one, choose **Add route** in the machine's route list, or
+next to it in the Persi list. Pairing the same machine again over another
 address also adds a route instead of a second machine. A new route is placed with
-Persi Connect first and direct routes (LAN, then Tailscale) behind it as
+Persi first and direct routes (LAN, then Tailscale) behind it as
 fallbacks, and you can reorder routes at any time.
 
-While connected through Persi Connect or a paired address, Persi also learns the
+While connected through Persi or a paired address, Persi also learns the
 machine's current LAN and Tailscale addresses and adds them as routes, so
-pairing once through Persi Connect is enough to use the LAN at home. When the
+pairing once through Persi is enough to use the LAN at home. When the
 machine's LAN address changes, for example after it joins another Wi-Fi network,
 the learned route follows it. The machine must allow network access for its LAN
 address to be learned. You can reorder a learned route, but not remove it; it
@@ -182,7 +182,7 @@ return to the app, and every minute, and moves back as soon as one works.
 On web and desktop, select the route count under the machine's name in
 **Settings → Machines** to see its routes. Drag a route to change the order,
 or remove it. On mobile, open the machine under the mobile app's **Settings → Environments** and
-choose **Edit**. Signing out of Persi Connect removes only that route; a machine
+choose **Edit**. Signing out of Persi removes only that route; a machine
 you can still reach another way stays saved.
 
 ### Balance new threads across machines
@@ -205,7 +205,7 @@ Mobile keeps its manual environment selection.
 
 ### Tailscale HTTPS (optional)
 
-Tailscale is not needed to reach a machine; Persi Connect does that. Use
+Tailscale is not needed to reach a machine; Persi does that. Use
 Tailscale HTTPS when you also want a direct private route on your tailnet. Join
 both devices to the same tailnet. In the desktop app, enable **Tailscale
 HTTPS** in **Settings → Machines**. Turn it off there to remove that route.
@@ -376,20 +376,19 @@ a client's permissions.
 local changes. Add `filesystem:write` to allow editing files or saving plans to
 the workspace. These scopes control direct file access from the client.
 
-To remove an environment from Persi Connect, open the account menu and choose
-**Manage account**, or **Settings → Persi Connect** on mobile, then choose
+To remove an environment from Persi, open the account menu and choose
+**Manage account**, or **Settings → Persi** on mobile, then choose
 **Deregister**. This
 revokes its cloud access and frees its host space even when the environment is
 offline or has been wiped. It also works while the environment is online: its
-address stops working at once. Deregistering the machine you are using also turns Persi
-Connect off on it. A machine deregistered from another device learns it within about two
+address stops working at once. Deregistering the machine you are using also turns off remote access on it. A machine deregistered from another device learns it within about two
 minutes while it is running, or when it next starts: it stops showing as linked, and
 **Settings → Machines** says it was deregistered from another device and offers **Turn on** to
 link it again. Removing an environment from a device's connection
 settings only forgets it on that device; it stays registered to your account.
 
 Reinstalling or resetting the app on a machine, or deleting its Persi folder, gives it a
-new environment ID. When it links again, Persi Connect replaces the account's older record
+new environment ID. When it links again, Persi replaces the account's older record
 for that same machine instead of listing it twice: the old record is deregistered and its
 tunnel removed. The machine is recognized by a hash of its hardware ID and its Persi
 folder; the raw hardware ID never leaves it. Separate Persi folders on one computer stay
@@ -397,13 +396,13 @@ separate machines, and two computers with the same name stay apart. A machine li
 older version is recognized from its first start on a version with this change. A record left
 behind by a machine that was wiped before that still needs **Deregister**.
 
-When idle tunnel cleanup is enabled, Persi Connect removes a linked environment's
+When idle tunnel cleanup is enabled, Persi removes a linked environment's
 tunnel after it stays offline for several minutes. The environment stays linked
-and keeps the same address. When the host starts again or wakes, Persi Connect
+and keeps the same address. When the host starts again or wakes, Persi
 creates a replacement tunnel on its own. You do not need to pair again. Cleanup
 usually runs five to ten minutes after the tunnel goes down.
 
-Persi Connect also removes the tunnel of an environment running an older version of
+Persi also removes the tunnel of an environment running an older version of
 Persi once it has been offline for seven days. That environment shows a message
 asking you to update. Start Persi on that computer and update it to the latest
 version; it reconnects at the same address without pairing again.
@@ -415,7 +414,7 @@ your login; `specwithcode connect logout` also clears that login. Background-ser
 Treat pairing URLs and authorization codes as passwords. Do not include them in
 screenshots, logs, or bug reports.
 
-## Persi Connect troubleshooting
+## Troubleshoot remote access
 
 Run `specwithcode connect status` on the host to inspect saved authorization and link
 configuration. It is not a live reachability check. If the environment appears
@@ -444,7 +443,7 @@ If a computer should only drive work running elsewhere, turn off its local envir
 desktop app, open **Settings → Machines** and switch off **Local
 environment**. Persi restarts without a local server: no local agents or terminals run, WSL
 backends stay off, and other devices can no longer connect to this computer. Your projects,
-history, and saved connections are kept, and you keep working through pairing, Persi Connect, or SSH.
+history, and saved connections are kept, and you keep working through pairing, Persi, or SSH.
 
 Switch **Local environment** back on in the same place to restart with your previous local
 settings.

@@ -346,7 +346,7 @@ const OLD_BUILD_ACCOUNT_JOIN_REFUSAL =
 export function accountJoinFailureMessage(
   cause: Cause.Cause<unknown>,
   coordinatorLabel: string,
-  /** This app reaches that machine through its Persi Connect sign-in. */
+  /** This app reaches that machine through its Persi sign-in. */
   overConnect = false,
 ): string {
   const said = messageOfDeclared(cause, [
@@ -494,7 +494,7 @@ export async function allowIncomingStudioFleetWorkers(
 }
 
 /**
- * Lets `coordinator`, another machine of the same Persi Connect
+ * Lets `coordinator`, another machine of the same Persi
  * account, run workers on `here` with nothing to copy: this machine makes its
  * line and this app hands it over through its Connect sign-in there. That
  * machine adds this one and answers with its grant. A line it refuses is
@@ -669,7 +669,7 @@ export async function inviteStudioFleetMachine(
 /**
  * Revokes an invitation's credential on this machine: the management session
  * a Tailscale-only line holds, or the one-time credential of a line with a
- * Persi Connect address.
+ * Persi address.
  */
 export async function revokeStudioFleetInvitation(
   invitation: Pick<StudioFleetInviteResult, "sessionId" | "pairingId">,
@@ -701,7 +701,7 @@ export async function addVisibleMachineToStudioFleet(
   if (!linked)
     throw new FleetInviteFailure(
       "connect_not_linked",
-      `${label} has no Persi Connect address to add it by. ${manually}`,
+      `${label} has no Persi address to add it by. ${manually}`,
     );
   let code: string;
   try {
@@ -717,7 +717,7 @@ export async function addVisibleMachineToStudioFleet(
     if (failure instanceof FleetInviteFailure && failure.reason === "connect_unreachable")
       throw new FleetInviteFailure(
         failure.reason,
-        `${label}'s Persi Connect address is not answering. Try again.`,
+        `${label}'s Persi address is not answering. Try again.`,
       );
     if (failure instanceof FleetInviteFailure && failure.reason !== "unknown")
       throw new FleetInviteFailure(failure.reason, `On ${label}: ${failure.message} ${manually}`);

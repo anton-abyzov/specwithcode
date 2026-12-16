@@ -131,12 +131,12 @@ export function StudioConnectEnvironmentRow(props: {
                 Deregister “{environment.label}”?
               </h4>
               <p className="mt-1 max-w-xl text-xs leading-4.5 text-pretty text-muted-foreground">
-                It loses Persi Connect access and its managed tunnel, and a host space becomes
-                available. Local connections on your devices are not changed.
+                It loses Persi access and its managed tunnel, and a host space becomes available.
+                Local connections on your devices are not changed.
               </p>
               {current ? (
                 <p className="mt-2 text-xs leading-4.5 font-medium text-warning-foreground">
-                  This is the machine you are using now. Persi Connect is turned off on it too.
+                  This is the machine you are using now. Remote access is turned off on it too.
                 </p>
               ) : null}
               {/* In the row, not only a toast: the account window can cover toasts. */}
@@ -243,7 +243,7 @@ export function StudioConnectMachinesView(props: {
           <EmptyHeader>
             <EmptyTitle>No machines linked</EmptyTitle>
             <EmptyDescription>
-              Sign in to Persi Connect on a machine to link it. It then shows up here.
+              Sign in to Persi on a machine to link it. It then shows up here.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -254,7 +254,7 @@ export function StudioConnectMachinesView(props: {
   return (
     <ClerkUserProfilePage
       title="Machines"
-      description="Machines linked to your Persi Connect account. Connections on this device are managed in Settings."
+      description="Machines linked to your Persi account. Connections on this device are managed in Settings."
       action={
         <ClerkUserProfileRefreshButton
           disabled={mutationPending}
@@ -348,7 +348,7 @@ export function StudioConnectUserProfilePage() {
       toastManager.add({
         type: "success",
         title: "Machine deregistered",
-        description: "Persi Connect access was revoked and a host space is now available.",
+        description: "Persi access was revoked and a host space is now available.",
       });
       return;
     }

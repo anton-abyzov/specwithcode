@@ -6,19 +6,19 @@ hub and Tailscale, and says what Persi enforces versus what you configure.
 
 ## How machines connect, with or without Tailscale
 
-Tailscale is not required to connect machines. A machine can have several routes: Persi Connect,
-LAN address, SSH, Tailscale or a public URL. Persi Connect (**Settings → Machines → Persi Connect**,
+Tailscale is not required to connect machines. A machine can have several routes: Persi,
+LAN address, SSH, Tailscale or a public URL. Persi (**Settings → Machines → Persi remote access**,
 or `specwithcode connect link`) is the default way to reach a machine from anywhere. What each gives you:
 
 | Route                                                                  | Works off your home network | Notes                                                                                                                                   |
 | ---------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Persi Connect                                                          | Yes                         | Encrypted Cloudflare tunnel to the desktop app, a browser or the phone. No Tailscale and no port forwarding. Each client still signs in |
+| Persi                                                                  | Yes                         | Encrypted Cloudflare tunnel to the desktop app, a browser or the phone. No Tailscale and no port forwarding. Each client still signs in |
 | SSH port forward (fleet tunnels, or desktop **Add environment → SSH**) | Only if SSH is reachable    | Encrypted and pinned; today's workers use this over the LAN from the primary Mac                                                        |
 | Plain LAN address                                                      | No                          | Needs the server bound beyond loopback; traffic is unencrypted http unless you add TLS. Avoid                                           |
 | Tailscale Serve                                                        | Yes                         | Optional. Encrypted, private https on your tailnet, often faster on the same network. Tried first for worker delegation and folder copy |
 | Public URL                                                             | Yes                         | Exposes Persi to the internet behind pairing alone. Avoid                                                                               |
 
-Recommendation: link each machine with Persi Connect to reach it from your other devices, including the phone.
+Recommendation: link each machine with Persi to reach it from your other devices, including the phone.
 Connect is also enough for a main machine to start work on another machine, manage it or copy folders to it. Over
 Connect it sends its token only bound to its own fleet key (DPoP), with a fresh proof per request; a plain bearer token
 never goes over Connect. Add Tailscale when you want a direct private route; the main machine tries it first.
@@ -26,7 +26,7 @@ Another private network (plain WireGuard, ZeroTier) can replace Tailscale for di
 Persi to loopback, forward into it, pair each origin.
 
 The address one machine uses to reach another is never plain http, on a LAN or anywhere else. The fleet file, join
-codes and folder copies accept only `https://` to a private `*.ts.net` name or to a Persi Connect address
+codes and folder copies accept only `https://` to a private `*.ts.net` name or to a Persi address
 (`apps/server/src/fleet/fleetOrigin.ts`); a raw LAN IP, a `.local` name or any `http://` address is refused before a
 request is made. The reason is the credential: over a Tailscale address the main machine sends a plain bearer token,
 which plain http would put on the network in clear text. A direct LAN route for folder copies, when it ships, uses TLS
@@ -55,7 +55,7 @@ Persi still shows limits for the accounts signed in on each machine.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Persi bind address         | The server listens on `127.0.0.1:8319`; the fleet installer and updater refuse anything else                              | Anything that forwards into loopback (Serve, SSH `-L`)         |
 | Persi pairing              | Every origin needs its own one-time pairing; sessions are scoped cookies, bearer or DPoP tokens                           | A browser profile or device that is already paired             |
-| Persi Connect              | HTTPS through a Cloudflare tunnel to a loopback origin; each client gets its own DPoP-bound session from the machine      | A compromised relay signing key: the relay is a trusted broker |
+| Persi                      | HTTPS through a Cloudflare tunnel to a loopback origin; each client gets its own DPoP-bound session from the machine      | A compromised relay signing key: the relay is a trusted broker |
 | Tailscale Serve            | Private HTTPS inside your tailnet, encrypted by WireGuard; never Funnel                                                   | Who in the tailnet may connect: that is your tailnet policy    |
 | Pinned SSH forwards        | Primary-to-worker traffic over the LAN with strict host keys, bound to `127.0.0.1`                                        | A compromised primary Mac, which holds the worker keys         |
 | CLIProxyAPI management key | Persi stores it in its secret store and never sends it to a browser                                                       | Anyone who holds the key: it can act as every pooled account   |
@@ -168,7 +168,7 @@ preparation with the device's Git login. Review findings against that branch:
 ### 7. Screen sharing shows a whole screen
 
 [Screen sharing](./screen-sharing.md) lets one of your approved devices see a Mac's screen through
-Persi Connect. A screen can show anything: passwords being typed, private windows, other
+Persi. A screen can show anything: passwords being typed, private windows, other
 accounts. What keeps that narrow:
 
 - It is off on every machine. Only a person at the machine can turn it on, with Touch ID or the
@@ -193,7 +193,7 @@ remove the ones you no longer use.
 The Mac desktop app inherits these rules:
 
 - Keep the embedded server on loopback. Do not switch to the `remote-reachable` policy (`0.0.0.0`)
-  to reach other devices; use Persi Connect or Tailscale Serve, which keep transport private and pairing
+  to reach other devices; use Persi or Tailscale Serve, which keep transport private and pairing
   separate.
 - Keep the connection catalog in the desktop secure-storage bridge (Keychain), as the
   desktop code does, not in web storage.
@@ -202,5 +202,5 @@ The Mac desktop app inherits these rules:
 - Keep screen sharing's switch, grants and key in the main process. The window asks for them
   through four calls that reach only the machine the app runs on; it never holds the proof the
   app shows its own server.
-- Persi Connect is the supported way to reach the desktop app's machine from other devices. Keep telemetry
+- Persi is the supported way to reach the desktop app's machine from other devices. Keep telemetry
   off, and keep self-update limited to signed, verified Persi releases.

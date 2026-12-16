@@ -54,7 +54,7 @@ type RowState = "next" | "busy" | "done" | "later" | "problem";
 
 /**
  * The first step of setup in the desktop app: sign in, and the rest follows on
- * this one screen. The sign-in links this machine to the Persi Connect
+ * this one screen. The sign-in links this machine to the Persi
  * account by itself; the account's other machines are then listed, and one
  * Allow lets the chosen one start work here. Nothing is copied between
  * machines and nothing is set in Settings. Each row shows where it stands as
@@ -255,7 +255,7 @@ export function SignInFirstStep({
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-        {tx("Sign in to Persi Connect")}
+        {tx("Sign in to Persi")}
       </h1>
       <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
         {tx(
@@ -278,7 +278,7 @@ export function SignInFirstStep({
         <StepRow index={2} {...linkRow} part="link">
           {canTurnOnFromSignInFirst(link) ? (
             <Button size="sm" onClick={() => void turnOn(true)}>
-              {link.kind === "failed" ? tx("Try again") : tx("Turn on Persi Connect")}
+              {link.kind === "failed" ? tx("Try again") : tx("Turn on Persi remote access")}
             </Button>
           ) : null}
         </StepRow>
@@ -408,26 +408,26 @@ function linkRowText(
         title: tx("This {machine} could not be linked", { machine }),
         detail:
           link.message ??
-          tx("Persi Connect could not be read on this {machine}. Check its internet connection.", {
+          tx("Persi could not be read on this {machine}. Check its internet connection.", {
             machine,
           }),
       };
     case "off":
       return {
         state: "next",
-        title: tx("Persi Connect is off on this {machine}", { machine }),
+        title: tx("Persi remote access is off on this {machine}", { machine }),
         detail: tx("Turn it on and your other machines can reach this one."),
       };
     case "locked":
       return {
         state: "problem",
-        title: tx("Persi Connect is off on this {machine}", { machine }),
+        title: tx("Persi remote access is off on this {machine}", { machine }),
         detail: tx("Team rules keep it off here, so your other machines cannot reach this one."),
       };
     case "no-permission":
       return {
         state: "problem",
-        title: tx("Persi Connect is off on this {machine}", { machine }),
+        title: tx("Persi remote access is off on this {machine}", { machine }),
         detail: tx("This window is not allowed to turn it on."),
       };
   }

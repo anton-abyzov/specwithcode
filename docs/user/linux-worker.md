@@ -9,7 +9,7 @@ work off your own computers; it does not start sessions on a provider's VMs.
 Persi does not use provider cloud sessions; a Linux VPS you rent is the
 replacement.
 
-[Persi Connect](./remote-access.md#specwithcode-connect) is enough, with
+[Persi](./remote-access.md#specwithcode-connect) is enough, with
 no Tailscale, both to open the host from your desktop app, a browser or your
 iPhone and to let your main computer start work there. This page also sets up Tailscale,
 an optional direct route your main computer falls back to when Connect does not answer. To skip it, link Connect on the
@@ -35,7 +35,7 @@ office, sign in with your subscriptions as you would on a Mac.
 
 Any Linux virtual machine you control works the same way, whoever rents it to
 you: Hetzner, Hostinger, DigitalOcean, AWS EC2, Azure, Google Cloud or a box at
-home. The fleet reaches the host through your tailnet or Persi Connect;
+home. The fleet reaches the host through your tailnet or Persi;
 it never looks at the provider. Pick an Ubuntu 24.04 or Debian 12 image on x64 or arm64 (AWS Graviton,
 Hetzner CAX and Azure Dpsv5 machines are arm64).
 
@@ -69,9 +69,9 @@ steps below.
   Fedora 40 or later) and a systemd user session.
 - Node.js 22.20 or a later 22.x release on that host. The archive holds
   JavaScript and the native builds for Linux; it needs no compiler.
-- Persi Connect linked on the host, or the same Tailscale tailnet as your
+- Persi linked on the host, or the same Tailscale tailnet as your
   Mac with MagicDNS, or both. The fleet accepts private `*.ts.net` HTTPS
-  addresses and Persi Connect addresses.
+  addresses and Persi addresses.
 - The provider CLIs you want to run there (`claude`, `codex`), signed in with
   your subscriptions on a machine you own, or with API keys on a rented server
   (see [Give the agents API keys](#give-the-agents-api-keys) and
@@ -96,14 +96,14 @@ background and the card shows its output.
 - The script is the same one a cloud environment runs on first boot: it installs
   the release checked against its `SHA256SUMS`, runs
   `specwithcode provision --standalone --no-tailscale`, links through your main
-  machine's Persi Connect with a single-use code (30 minutes, sent over
+  machine's Persi with a single-use code (30 minutes, sent over
   standard input and never shown or logged), and joins the fleet with
   `specwithcode fleet invite --coordinator <main machine>`. It needs Connect on
   the main machine and a free Connect slot.
 - **Allow workers stays off.** The host joins your fleet but no work runs there
   until you turn on **Allow workers** on its card in **Settings > Machines**.
 - Running it again repairs a setup that stopped before it linked: the install
-  is skipped. A host that is already linked to Persi Connect keeps that
+  is skipped. A host that is already linked to Persi keeps that
   link, since it may belong to another account; the run stops and says to run
   `specwithcode connect unlink` there first if the host is not in your fleet.
 - The main machine keeps an audit log of each run, owner-only, with the code

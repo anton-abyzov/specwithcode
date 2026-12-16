@@ -147,7 +147,7 @@ export function PersonalContinuationDialogView(props: PersonalContinuationDialog
               ) : !props.error ? (
                 <p className="text-muted-foreground">
                   {props.choices.some((choice) => choice.reason === null)
-                    ? "Choose a machine to see what will copy. Open both machines through Persi Connect on an approved device."
+                    ? "Choose a machine to see what will copy. Open both machines through Persi on an approved device."
                     : "Bring both machines online and turn on Persi in Settings › Persi on each. Connect from an approved device."}
                 </p>
               ) : null}
