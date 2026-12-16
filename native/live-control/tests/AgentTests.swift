@@ -975,6 +975,10 @@ struct AgentTests {
            "only an explicit mic check can request voice practice")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"screen"}"#) == nil,
            "screen permission cannot request voice practice")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","sample":"SUQz"}"#) != nil, "bounded practice sample")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"request","name":"microphone","sample":"SUQz"}"#) == nil, "no audio for permissions")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","sample":"!"}"#) == nil, "invalid practice audio")
+    expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")
     expect(AgentVoiceCheck.answer("Can you hear me?").hasPrefix("Yes"), "a real final gets an audible answer")
     expect(AgentVoiceCheck.answer("").contains("try again"), "no false positive for an empty final")
     expect(AgentVoiceCheck.answer("How do I stop?").contains("square"), "teaches Stop")

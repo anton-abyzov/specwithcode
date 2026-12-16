@@ -379,7 +379,11 @@ export type HelperRequest =
   | Req<"hello", { readonly version: number; readonly mode: LiveAgentMode }>
   | Req<
       "permissions",
-      { readonly action: LiveAgentPermissionAction; readonly name?: LiveAgentPermissionName }
+      {
+        readonly action: LiveAgentPermissionAction;
+        readonly name?: LiveAgentPermissionName;
+        readonly sample?: string;
+      }
     >
   | Req<
       "start",
@@ -880,7 +884,9 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "permissions": {
         if (
-          !keys(v, ["id", "op", "action"], ["name"]) ||
+          !keys(v, ["id", "op", "action"], ["name", "sample"]) ||
+          (v.sample !== undefined &&
+            (v.action !== "voiceCheck" || parseVoiceSample(v.sample) === null)) ||
           !oneOf(LIVE_AGENT_PERMISSION_ACTIONS, v.action)
         )
           return false;
@@ -1212,6 +1218,8 @@ export const LIVE_AGENT_ROUTE_PREFIX = "/api/desktop/live-agent";
 export const LIVE_AGENT_ROUTES = {
   /** GET: the redacted config. PUT: a `LiveAgentConfigPatch`; answers the new redacted config. */
   config: `${LIVE_AGENT_ROUTE_PREFIX}/config`,
+  /** Only the fixed microphone exercise. Never accepts speech, screen data or user text. */
+  voiceSample: `${LIVE_AGENT_ROUTE_PREFIX}/voice-sample`,
   /** POST the saved version on an explicit click. No inference or grants. */
   visionModels: `${LIVE_AGENT_ROUTE_PREFIX}/vision-models`,
   /** POST `{action: "start", mode}` answers a grant; POST `{action: "end", session}`. */
@@ -1296,6 +1304,17 @@ export function parseVisionModels(input: unknown): readonly string[] | null {
   )
     return null;
   return input;
+}
+
+/** A short in-memory MP3 for the optional voice exercise, capped independently of the pipe. */
+export const LIVE_AGENT_SAMPLE_LIMIT = 256 * 1024;
+export function parseVoiceSample(input: unknown): string | null {
+  return typeof input === "string" &&
+    input.length <= LIVE_AGENT_SAMPLE_LIMIT &&
+    input.length % 4 === 0 &&
+    BASE64.test(input)
+    ? input
+    : null;
 }
 
 export interface LiveAgentPrices {
@@ -2107,6 +2126,8 @@ export type LiveAgentBridgeResult<T, E extends string = LiveAgentBridgeError> =
   | { readonly ok: false; readonly error: E };
 
 export interface LiveAgentPermissionReport {
+  /** Development only. A private offline recording is available for the mic exercise. */
+  readonly hasRehearsal?: boolean;
   readonly permissions: LiveAgentPermissions;
   /** For the configured mode. */
   readonly required: readonly LiveAgentPermissionName[];

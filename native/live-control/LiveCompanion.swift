@@ -489,7 +489,7 @@ private final class CompanionGlass: NSVisualEffectView {
 }
 
 /// Used on the main thread only; delegate callbacks hop back to main with their line's token.
-private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+private final class Voice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate, @unchecked Sendable {
   private let synthesizer = AVSpeechSynthesizer()
   private var tokens: [ObjectIdentifier: Int] = [:]
   var finished: ((Int, Bool) -> Void)?
@@ -499,7 +499,33 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
     synthesizer.delegate = self
   }
 
-  var speaking: Bool { synthesizer.isSpeaking }
+  private var playing: (player: AVAudioPlayer, token: Int)?
+  var speaking: Bool { synthesizer.isSpeaking || playing != nil }
+
+  func play(_ data: Data, token: Int) {
+    guard let player = try? AVAudioPlayer(data: data, fileTypeHint: AVFileType.mp3.rawValue),
+          player.duration > 0, player.duration <= 12 else { finished?(token, false); return }
+    player.delegate = self
+    playing = (player, token)
+    if !player.play() { playing = nil; finished?(token, false) }
+  }
+
+  private func settle(_ player: AVAudioPlayer, _ success: Bool) {
+    let id = ObjectIdentifier(player)
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let clip = self.playing, ObjectIdentifier(clip.player) == id else { return }
+      self.playing = nil
+      self.finished?(clip.token, success)
+    }
+  }
+
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    settle(player, flag)
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    settle(player, false)
+  }
 
   func speak(_ text: String, token: Int) {
     let utterance = AVSpeechUtterance(string: text)
@@ -508,7 +534,14 @@ private final class Voice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sen
     synthesizer.speak(utterance)
   }
 
-  func stop() { synthesizer.stopSpeaking(at: .immediate) }
+  func stop() {
+    if let clip = playing {
+      playing = nil
+      clip.player.stop()
+      finished?(clip.token, false)
+    }
+    synthesizer.stopSpeaking(at: .immediate)
+  }
 
   private func done(_ utterance: AVSpeechUtterance, _ spoken: Bool) {
     let key = ObjectIdentifier(utterance)
@@ -1235,7 +1268,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + readingTime, execute: hide)
   }
 
-  func say(_ text: String, speak: Bool, completion: @escaping (Bool) -> Void) {
+  func say(_ text: String, speak: Bool, sample: Data? = nil, completion: @escaping (Bool) -> Void) {
     silence()
     showReply(text)
     guard speak else {
@@ -1248,7 +1281,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if let displaced = turn.displaced, let done = saying.removeValue(forKey: displaced) { done(false) }
     saying[turn.token] = completion
     onSpeaking?(true)
-    voice.speak(text, token: turn.token)
+    if let sample { voice.play(sample, token: turn.token) }
+    else { voice.speak(text, token: turn.token) }
   }
 
   private func voiceFinished(_ token: Int, _ spoken: Bool) {

@@ -3955,6 +3955,37 @@ describe("a session on this Mac", () => {
     }
   });
 
+  it("only sends a fixed ElevenLabs answer to an exclusive microphone practice helper", async () => {
+    const voiceSample = vi.fn(async () => ({ ok: true, value: "SUQz" }) as const);
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: { ...server, voiceSample } as never,
+      notify,
+      record: () => undefined,
+    });
+    await expect(sessions.permissionAction("screen", "elevenLabsCheck")).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(voiceSample).not.toHaveBeenCalled();
+    const check = sessions.permissionAction("microphone", "elevenLabsCheck");
+    await flush();
+    const request = wire.received.find((r) => r.op === "permissions");
+    expect(request).toMatchObject({ action: "voiceCheck", name: "microphone", sample: "SUQz" });
+    await expect(sessions.permissionAction("microphone", "elevenLabsCheck")).resolves.toMatchObject(
+      { ok: false },
+    );
+    expect(voiceSample).toHaveBeenCalledTimes(1);
+    expect(server.startSession).not.toHaveBeenCalled();
+    wire.socket.push(
+      encodeHelperMessage({ id: request!.id, op: "permissions", permissions: granted })!,
+    );
+    await flush();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(check).resolves.toMatchObject({ ok: true });
+  });
+
   it("keeps a voice check out of a running session and out of the planner", async () => {
     const sessions = new LiveAgentSessions({
       host: mac,

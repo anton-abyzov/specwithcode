@@ -40,7 +40,7 @@ async function mount() {
     permissionAction: vi.fn(),
     start: vi.fn(),
   };
-  vi.stubGlobal("window", { desktopBridge: { liveAgent: bridge } });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn(), desktopBridge: { liveAgent: bridge } });
   await act(async () => {
     tree = create(<SidebarHands />);
   });
@@ -54,11 +54,10 @@ it("enters local setup without probing permissions or granting consent from the 
   expect(bridge.start).not.toHaveBeenCalled();
   bridge.start.mockResolvedValue({ ok: false, error: "consent_required" });
   await click();
-  expect(navigate).toHaveBeenCalledWith({
-    to: "/settings/models",
-    hash: "live-agent",
-    search: { machine: "this-mac", project: undefined, checkout: undefined },
-  });
+  expect(navigate).not.toHaveBeenCalled();
+  expect(window.dispatchEvent).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "persi-hands-welcome" }),
+  );
   expect(bridge.permissions).not.toHaveBeenCalled();
   expect(bridge.permissionAction).not.toHaveBeenCalled();
   expect(bridge.saveConfig).not.toHaveBeenCalled();

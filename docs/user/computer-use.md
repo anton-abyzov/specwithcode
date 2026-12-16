@@ -138,13 +138,17 @@ it on.
 ### Try your voice first
 
 On your Mac, click **Persi Hands** just above your account at the bottom
-of the sidebar. The first time, it takes you to
-**Settings → Models → Persi Hands**. After setup it opens the session. Only
-the app on that Mac can change these settings. A phone, a web page or
-another machine cannot.
+of the sidebar or choose **File → Persi Hands…**. When setup is incomplete,
+a welcome window opens. After setup the same button opens your session.
 
-Select **Try voice**. If asked, allow Microphone and Speech Recognition,
-then choose **Try voice** again. You’ll hear a prompt. Click the microphone
+Select **Just try voice**. Allow Microphone and Speech Recognition if asked.
+**Try Mac voice** uses free, on-device speech. **Connect ElevenLabs** opens
+the app’s shared voice picker. With a saved voice and key, **Try ElevenLabs**
+uses credits for one fixed sentence. Only the answer goes to ElevenLabs.
+The mic recording and transcript stay on your Mac. The practice window
+shows other replies as captions. There is no automatic switch to a different voice.
+
+Click the microphone
 next to the black square, wait for **Listening**, and ask **“Can you hear me?”**
 The white bar on the mic moves with the sound. Click the mic again and say
 **“Show me Stop”** to highlight the square. Click the square to finish.
@@ -154,7 +158,7 @@ or **“Reset appearance”**. You can also say **“Make it bigger”** while
 a reply is visible. Practice changes last until the check closes.
 During a session, Persi saves these preferences on your Mac.
 
-This check uses on-device speech and fixed replies. It works before adding
+This check uses on-device recognition and fixed replies. It works before adding
 a model or enabling Hands. It shares no screen and cannot act on your Mac.
 You can change settings during practice. Click the square before starting a session.
 Each click listens for one question or up to 18 seconds. The check closes
@@ -162,6 +166,23 @@ within a minute. If you hear the prompt but the meter stays still, check
 **System Settings → Sound → Input**. If you hear nothing, check **Output**.
 
 ### Set it up
+
+1. Select **Enable Hands** or **Continue** in the welcome window.
+2. Pick **Guide** for pointers, **Act** for clicks and typing, or **Dry run**
+   for a preview. Choose **Allow** for each required Mac permission.
+   Drag the running app from the card into the list and switch it on.
+   For Input Monitoring, use **Show in Finder** if the app is missing.
+3. Check the shortcut illustration. The default is **Control+Option+H**.
+   Try the microphone or choose **Skip voice**.
+4. If you need a model, save your own OpenAI API key and check available
+   models. Choose one of the matches. The app fills in both prices.
+   Use **Compatible server and advanced options** for a custom endpoint.
+5. Review where your screen goes and choose **Agree and start**. Switch
+   to the app you want help with. Live sessions use the Mac voice.
+
+### Advanced options
+
+Open **Settings → Models → Tracks** on this Mac to change an existing setup.
 
 1. Turn on **Use Persi Hands**.
 2. Choose the planner, the model that sees the screen and plans each step:

@@ -9,11 +9,18 @@
  * - The shortcut is registered under its own owner while the feature is on and released when it
  *   is off. A press while a session runs brings it forward; it never starts a second one.
  */
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
+import { open as openFile, constants } from "node:fs/promises";
+import {
+  LIVE_AGENT_SAMPLE_LIMIT,
+  parseVoiceSample,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
+import { DesktopWindow } from "../window/DesktopWindow.ts";
 
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type {
@@ -95,8 +102,28 @@ export class DesktopLiveAgent extends Context.Service<
 
 const forbidden = { ok: false as const, error: "forbidden" as const };
 
+/** Private pre-recorded practice reply. Neither a packaged asset nor a renderer path.
+ * No network fallback if playback fails, and no key in the demonstration profile. */
+async function readRehearsal(path: string): Promise<string | null> {
+  const file = await openFile(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size < 4 || info.size > (LIVE_AGENT_SAMPLE_LIMIT * 3) / 4)
+      return null;
+    const buffer = Buffer.alloc(info.size);
+    if ((await file.read(buffer)).bytesRead !== info.size) return null;
+    return parseVoiceSample(buffer.toString("base64"));
+  } finally {
+    await file.close();
+  }
+}
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
+  const desktop = yield* DesktopWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const ipc = yield* DesktopIpc.DesktopIpc;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
@@ -115,7 +142,16 @@ export const make = Effect.gen(function* () {
         .showMessageBox({ type: "info", title: LIVE_AGENT_NAME, message, buttons: ["OK"] })
         .pipe(Effect.ignore),
     );
+  const rehearsal =
+    environment.isDevelopment && !environment.isPackaged && environment.platform === "darwin"
+      ? yield* Effect.promise(() =>
+          readRehearsal(environment.path.join(environment.baseDir, "hands-rehearsal.mp3")).catch(
+            () => null,
+          ),
+        )
+      : null;
   const sessions = new LiveAgentSessions({
+    ...(rehearsal ? { rehearsal } : {}),
     host: environment,
     server,
     notify,
@@ -130,10 +166,7 @@ export const make = Effect.gen(function* () {
     void start().then(
       (result) => {
         if (result.ok) return;
-        if (
-          setup &&
-          ["disabled", "consent_required", "not_configured", "not_found"].includes(result.error)
-        ) {
+        if (setup && ["disabled", "consent_required", "not_configured"].includes(result.error)) {
           setup();
           return;
         }
@@ -143,7 +176,18 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const shortcut = makeLiveAgentShortcut(appGlobalShortcuts, () => open(), environment.platform);
+  const shortcut = makeLiveAgentShortcut(
+    appGlobalShortcuts,
+    () =>
+      open(() => {
+        void run(
+          desktop
+            .dispatchMenuAction("open-live-agent-settings", { reveal: true })
+            .pipe(Effect.ignore),
+        );
+      }),
+    environment.platform,
+  );
   const settings = makeLiveAgentSettingsBridge(server, shortcut, (config) =>
     sessions.configSaved(config),
   );

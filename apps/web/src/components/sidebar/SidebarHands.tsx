@@ -1,13 +1,15 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
-import { useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, HandIcon, LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { useTx } from "../../i18n";
 import { usePrimaryEnvironment } from "../../state/environments";
-import { liveAgentErrorText, readLiveAgentBridge } from "../settings/liveAgentBridge";
-import { handsSettingsLocation } from "../settings/settingsScopeNavigation";
+import {
+  liveAgentErrorText,
+  readLiveAgentBridge,
+  showHandsWelcome,
+} from "../settings/liveAgentBridge";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -16,7 +18,6 @@ export function SidebarHands() {
   const bridge = readLiveAgentBridge();
   const primary = usePrimaryEnvironment();
   const { isMobile, setOpenMobile } = useSidebar();
-  const navigate = useNavigate();
   const tx = useTx();
   const [opening, setOpening] = useState(false);
   if (
@@ -46,7 +47,7 @@ export function SidebarHands() {
       if (result.ok) return;
       if (["disabled", "not_configured", "consent_required"].includes(result.error)) {
         if (isMobile) setOpenMobile(false);
-        await navigate(handsSettingsLocation(primary.environmentId));
+        showHandsWelcome();
         return;
       }
       report(result.error);

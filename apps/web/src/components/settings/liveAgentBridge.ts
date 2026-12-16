@@ -16,11 +16,16 @@ import type { useTx } from "../../i18n";
 type PermissionActions = {
   readonly permissionAction?: (
     name: LiveAgentPermissionName,
-    action: Exclude<LiveAgentPermissionAction, "check">,
+    action: Exclude<LiveAgentPermissionAction, "check"> | "elevenLabsCheck" | "rehearsalCheck",
   ) => Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
 };
 
 export type HandsBridge = LiveAgentBridge & PermissionActions;
+
+export const HANDS_WELCOME = "persi-hands-welcome";
+export function showHandsWelcome() {
+  window.dispatchEvent(new Event(HANDS_WELCOME));
+}
 
 const BRIDGE_METHODS = ["getConfig", "saveConfig", "status", "permissions", "start"] as const;
 

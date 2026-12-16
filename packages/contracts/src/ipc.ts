@@ -1282,7 +1282,7 @@ export interface DesktopLiveAgentBridge {
   /** A permission button or the explicit local voice check. No grants are automatic. */
   readonly permissionAction: (
     name: string,
-    action: "request" | "openPane" | "reveal" | "voiceCheck",
+    action: "request" | "openPane" | "reveal" | "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck",
   ) => Promise<DesktopLiveAgentResult>;
   readonly start: () => Promise<DesktopLiveAgentResult>;
 }

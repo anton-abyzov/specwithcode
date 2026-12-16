@@ -352,6 +352,24 @@ it.effect(
   },
 );
 
+it.effect(
+  "refuses arbitrary voice check input, browser origins and missing ElevenLabs setup",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json, call, main } = yield* h.client;
+      const path = LIVE_AGENT_ROUTES.voiceSample;
+      const page = yield* Effect.promise(() =>
+        call("POST", path, "hear-me", { ...main, origin: "https://example.org" }),
+      );
+      expect(page.status).toBe(403);
+      expect((yield* json("POST", path, JSON.stringify("some private text"))).status).toBe(400);
+      expect((yield* json("POST", path, JSON.stringify("hear-me"))).status).toBe(409);
+      expect(h.provider.calls).toHaveLength(0);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
 it.effect("discards model lists when the saved config or team rules change mid-request", () => {
   const h = harness();
   return Effect.gen(function* () {

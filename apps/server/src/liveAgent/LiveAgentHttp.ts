@@ -15,6 +15,7 @@ import {
   LIVE_AGENT_MODES,
   LIVE_AGENT_NDJSON_HEADERS,
   LIVE_AGENT_ROUTES,
+  parseVoiceSample,
   parseConfigPatch,
   parseDecideRequest,
   parseHandoffQuery,
@@ -40,6 +41,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { isOwnApp, ownAppProofKind } from "../auth/personDevice.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { synthesizeVoiceReply } from "../voice/VoiceSpeech.ts";
 import * as LiveAgentAskLayer from "./LiveAgentAsk.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
@@ -138,6 +140,26 @@ export const routeLayer = HttpRouter.use((router) =>
         if (refused !== null) return refuse(refused);
         return yield* handler;
       }).pipe(Effect.catchCause(() => Effect.succeed(refuse("internal"))));
+
+    // The local check remains free. For an explicit paid rehearsal the client can only
+    // request this one script. No microphone audio, transcription or screen enters this route.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.voiceSample,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(32);
+          if ("error" in read) return refuse(read.error);
+          if (read.value !== "hear-me") return refuse("bad_request");
+          const answer = yield* synthesizeVoiceReply(
+            "Yes, I can hear you. Click the square to finish.",
+          ).pipe(Effect.option);
+          if (Option.isNone(answer)) return refuse("not_configured");
+          const audio = parseVoiceSample(answer.value.audio);
+          return audio === null ? refuse("too_large") : json(audio);
+        }),
+      ),
+    );
 
     yield* router.add("GET", LIVE_AGENT_ROUTES.config, route(Effect.map(store.read, json)));
 

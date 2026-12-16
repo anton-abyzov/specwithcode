@@ -12,6 +12,8 @@ import {
   LIVE_AGENT_MAX_STREAM_LINE,
   LIVE_AGENT_ROUTES,
   parseVisionModels,
+  parseVoiceSample,
+  LIVE_AGENT_SAMPLE_LIMIT,
   parseConfig,
   parseConfigPatch,
   parseGrant,
@@ -157,7 +159,11 @@ export class LiveAgentServer {
     try {
       const response = await this.#send(path, init, signal);
       if (!response) return { ok: false, error: "unavailable" };
-      const body = await readBounded(response, MAX_JSON_BYTES, signal);
+      const body = await readBounded(
+        response,
+        path === LIVE_AGENT_ROUTES.voiceSample ? LIVE_AGENT_SAMPLE_LIMIT + 2 : MAX_JSON_BYTES,
+        signal,
+      );
       if (timeout.signal.aborted) return { ok: false, error: "timeout" };
       if (!response.ok) return { ok: false, error: parseRouteError(body)?.error ?? "unavailable" };
       const value = parse(body);
@@ -167,6 +173,16 @@ export class LiveAgentServer {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  voiceSample(signal: AbortSignal): Promise<Result<string>> {
+    return this.#json(
+      LIVE_AGENT_ROUTES.voiceSample,
+      { method: "POST", body: "hear-me" },
+      parseVoiceSample,
+      signal,
+      32_000,
+    );
   }
 
   visionModels(version: unknown): Promise<Result<readonly string[]>> {

@@ -125,7 +125,7 @@ const PERMISSION_STATES: Readonly<Record<LiveAgentPermissionState, string>> = {
   notRequired: "Not needed",
 };
 
-function statusReasonText(
+export function statusReasonText(
   reason: LiveAgentStatusReason,
   decider: LiveAgentDecider,
   tx: Tx,

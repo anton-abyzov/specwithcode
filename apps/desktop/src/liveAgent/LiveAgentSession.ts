@@ -61,11 +61,13 @@ export type SessionServer = Pick<
   LiveAgentServer,
   "getConfig" | "status" | "startSession" | "endSession"
 > &
-  LoopServer;
+  LoopServer &
+  Partial<Pick<LiveAgentServer, "voiceSample">>;
 
 export interface LiveAgentSessionDeps {
   readonly host: Host;
   readonly server: SessionServer;
+  readonly rehearsal?: string;
   /** A plain message for the person, for failures after the panel is up. */
   readonly notify: (message: string) => void;
   /** Where each finished request's numbers go. */
@@ -109,6 +111,8 @@ function refusalFor(reason: LiveAgentStatusReason | undefined): LiveAgentStartRe
 
 interface PermissionAction {
   readonly name: LiveAgentPermissionName;
+  readonly elevenLabs?: boolean;
+  readonly rehearsal?: string;
   readonly action: "request" | "openPane" | "reveal" | "voiceCheck";
 }
 
@@ -243,6 +247,10 @@ export class LiveAgentSessions {
     name: unknown,
     action: unknown,
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
+    if (action === "rehearsalCheck" && name === "microphone" && this.#deps.rehearsal)
+      return this.#permissions({ name, action: "voiceCheck", rehearsal: this.#deps.rehearsal });
+    if (action === "elevenLabsCheck" && name === "microphone" && this.#deps.server.voiceSample)
+      return this.#permissions({ name, action: "voiceCheck", elevenLabs: true });
     const known =
       typeof name === "string" &&
       (LIVE_AGENT_PERMISSION_NAMES as readonly string[]).includes(name) &&
@@ -309,9 +317,30 @@ export class LiveAgentSessions {
     }
     let hello = await this.#hello(live);
     let refused = false;
+    let sample = ask?.rehearsal;
+    if (hello && ask?.elevenLabs && !live.halted) {
+      // Hold the practice gate before spending. A denied mic or a stopped check
+      // must never submit a request or silently switch to the Mac voice.
+      if (live.permissions?.microphone === "granted" && live.permissions.speech === "granted") {
+        const clip = await this.#deps.server
+          .voiceSample?.(live.controller.signal)
+          .catch(() => null);
+        if (clip?.ok) sample = clip.value;
+      }
+      if (!sample || live.halted) {
+        this.#stop(live);
+        await this.#exited(live);
+        return { ok: false, error: "unavailable" };
+      }
+    }
     if (hello && ask !== null && live.pipe && !live.halted) {
       const reply = await live.pipe
-        .request({ op: "permissions", action: ask.action, name: ask.name })
+        .request({
+          op: "permissions",
+          action: ask.action,
+          name: ask.name,
+          ...(sample ? { sample } : {}),
+        })
         .catch(() => null);
       if (!reply || ("error" in reply && reply.error === "stopped")) hello = false;
       else if ("error" in reply) refused = true;
@@ -376,6 +405,7 @@ export class LiveAgentSessions {
   #report(mode: LiveAgentMode, permissions: LiveAgentPermissions): LiveAgentPermissionReport {
     return {
       permissions,
+      ...(this.#deps.rehearsal ? { hasRehearsal: true } : {}),
       required: requiredPermissions(mode, permissions),
       ready: permissionsReady(mode, permissions),
       modes: possibleModes(permissions),
