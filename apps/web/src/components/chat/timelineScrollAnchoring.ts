@@ -170,16 +170,108 @@ export interface RememberedTimelinePosition {
 
 // Scoped thread keys keep separate environments independent. Bound the session cache.
 const rememberedTimelinePositions = new Map<string, RememberedTimelinePosition>();
+const POSITION_LIMIT = 100;
 
-export function readTimelinePosition(threadKey: string) {
-  return rememberedTimelinePositions.get(threadKey);
+// The row and offset also go to localStorage, so a reload, a restored window or an
+// app restart returns the reader to the same row. Disclosure toggles stay in memory.
+const POSITION_STORAGE_KEY = "studio:timeline-positions:v1";
+const POSITION_WRITE_DELAY_MS = 400;
+
+interface StoredTimelinePosition {
+  readonly rowId: string;
+  readonly offsetWithinRow: number;
+  readonly atEnd: boolean;
+}
+
+let storedPositions: Map<string, StoredTimelinePosition> | null = null;
+let writeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function positionStorage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function isStoredPosition(value: unknown): value is StoredTimelinePosition {
+  if (typeof value !== "object" || value === null) return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.rowId === "string" &&
+    typeof entry.offsetWithinRow === "number" &&
+    Number.isFinite(entry.offsetWithinRow) &&
+    typeof entry.atEnd === "boolean"
+  );
+}
+
+function loadStoredPositions(): Map<string, StoredTimelinePosition> {
+  if (storedPositions) return storedPositions;
+  storedPositions = new Map();
+  try {
+    const raw = positionStorage()?.getItem(POSITION_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (Array.isArray(parsed))
+      for (const item of parsed.slice(-POSITION_LIMIT))
+        if (Array.isArray(item) && typeof item[0] === "string" && isStoredPosition(item[1]))
+          storedPositions.set(item[0], {
+            rowId: item[1].rowId,
+            offsetWithinRow: item[1].offsetWithinRow,
+            atEnd: item[1].atEnd,
+          });
+  } catch {
+    // A corrupt or unreadable entry only costs the saved positions.
+  }
+  return storedPositions;
+}
+
+function writeStoredPositions() {
+  writeTimer = null;
+  if (!storedPositions) return;
+  try {
+    positionStorage()?.setItem(POSITION_STORAGE_KEY, JSON.stringify([...storedPositions]));
+  } catch {
+    // Quota or a disabled store: positions stay for this session only.
+  }
+}
+
+/** Writes a pending position now; the page is about to go away. */
+export function flushTimelinePositions() {
+  if (writeTimer === null) return;
+  clearTimeout(writeTimer);
+  writeStoredPositions();
+}
+
+if (typeof window !== "undefined") window.addEventListener("pagehide", flushTimelinePositions);
+
+export function readTimelinePosition(threadKey: string): RememberedTimelinePosition | undefined {
+  return rememberedTimelinePositions.get(threadKey) ?? loadStoredPositions().get(threadKey);
 }
 
 export function rememberTimelinePosition(threadKey: string, position: RememberedTimelinePosition) {
   rememberedTimelinePositions.delete(threadKey);
   rememberedTimelinePositions.set(threadKey, position);
-  if (rememberedTimelinePositions.size > 100) {
+  if (rememberedTimelinePositions.size > POSITION_LIMIT) {
     const oldest = rememberedTimelinePositions.keys().next().value;
     if (oldest !== undefined) rememberedTimelinePositions.delete(oldest);
   }
+  const stored = loadStoredPositions();
+  const previous = stored.get(threadKey);
+  if (
+    previous?.rowId === position.rowId &&
+    previous.atEnd === position.atEnd &&
+    Math.abs(previous.offsetWithinRow - position.offsetWithinRow) < 1
+  )
+    return;
+  stored.delete(threadKey);
+  stored.set(threadKey, {
+    rowId: position.rowId,
+    offsetWithinRow: position.offsetWithinRow,
+    atEnd: position.atEnd,
+  });
+  if (stored.size > POSITION_LIMIT) {
+    const oldest = stored.keys().next().value;
+    if (oldest !== undefined) stored.delete(oldest);
+  }
+  writeTimer ??= setTimeout(writeStoredPositions, POSITION_WRITE_DELAY_MS);
 }
