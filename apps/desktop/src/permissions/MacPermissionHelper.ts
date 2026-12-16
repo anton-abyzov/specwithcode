@@ -176,7 +176,8 @@ export class MacPermissionHelper {
     };
     let checking = false;
     const check = async () => {
-      if (checking || window.isDestroyed() || generation !== this.generation) return;
+      if (!trackingAvailable || checking || window.isDestroyed() || generation !== this.generation)
+        return;
       if (foundSettings && !settingsWindow?.frontmost && !window.isFocused()) return;
       checking = true;
       try {

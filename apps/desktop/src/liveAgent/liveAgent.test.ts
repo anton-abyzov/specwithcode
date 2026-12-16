@@ -4292,6 +4292,36 @@ describe("a session on this Mac", () => {
     await expect(practice).resolves.toEqual({ ok: false, error: "unavailable" });
   });
 
+  it.each(["read", "reveal", "voiceCheck"] as const)(
+    "preserves the need to relaunch after %s without granting access",
+    async (kind) => {
+      const effective = { ...granted, screen: "denied", accessibility: "missing" } as const;
+      wire = helperWire(cancel.promise, undefined, effective, { permissionsAfter: effective });
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        hostGranted: () => true,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const report =
+        kind === "read"
+          ? sessions.permissions()
+          : sessions.permissionAction(kind === "voiceCheck" ? "microphone" : "accessibility", kind);
+      await flush();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await expect(report).resolves.toMatchObject({
+        ok: true,
+        value: { ready: false, permissions: { screen: "relaunch", accessibility: "relaunch" } },
+      });
+      expect(wire.ops()).not.toContain("start");
+      expect(effective.screen).toBe("denied");
+    },
+  );
+
   it("shares the permission read when Try voice coincides with a settings refresh", async () => {
     const sessions = new LiveAgentSessions({
       host: mac,

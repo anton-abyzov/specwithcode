@@ -269,12 +269,25 @@ export function HandsSteps({
     if (action === "openPane" && document.hasFocus()) await refresh();
   }
   async function leavePractice(then?: () => void) {
+    if (lock.current) return;
     const task = practiceTask.current;
+    if (!task) {
+      if (active.current) then?.();
+      return;
+    }
+    // Reserve a single continuation synchronously, before React updates the footer.
+    lock.current = true;
+    setBusy(true);
     practiceTicket.current++;
     voicePractice.stop();
     setPhase(null);
     setPlaying(false);
-    if (task) await task;
+    try {
+      await task;
+    } finally {
+      lock.current = false;
+      if (active.current) setBusy(false);
+    }
     if (active.current) then?.();
   }
   function rehearse(
@@ -362,6 +375,7 @@ export function HandsSteps({
         result.value.permissions.microphone !== "granted" ||
         result.value.permissions.speech !== "granted"
       ) {
+        setPhase(null);
         setReport(result.value);
         setShowVoiceAccess(true);
       }

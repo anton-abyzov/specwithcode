@@ -25,7 +25,6 @@ import { DesktopWindow } from "../window/DesktopWindow.ts";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type {
   LiveAgentBridgeError,
-  LiveAgentPermissionReport,
   LiveAgentStartRefusal,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
@@ -154,6 +153,10 @@ export const make = Effect.gen(function* () {
   const sessions = new LiveAgentSessions({
     ...(rehearsal ? { rehearsal } : {}),
     host: environment,
+    hostGranted: (name) =>
+      name === "screen"
+        ? Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : Electron.systemPreferences.isTrustedAccessibilityClient(false),
     server,
     notify,
     record: timingLog(environment.path.join(environment.logDir, LIVE_AGENT_TIMING_FILE)),
@@ -228,25 +231,7 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
-    // An app-level grant cannot prove that the separate native helper can use it.
-    const withHostStatus = (report: LiveAgentPermissionReport) => {
-      const permissions = { ...report.permissions };
-      if (
-        permissions.accessibility === "missing" &&
-        Electron.systemPreferences.isTrustedAccessibilityClient(false)
-      )
-        permissions.accessibility = "relaunch";
-      if (
-        permissions.screen === "missing" &&
-        Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
-      )
-        permissions.screen = "relaunch";
-      return { ...report, permissions };
-    };
-    const readPermissions = async () => {
-      const result = await sessions.permissions();
-      return result.ok ? { ok: true as const, value: withHostStatus(result.value) } : result;
-    };
+    const readPermissions = () => sessions.permissions();
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, readPermissions);
     // Either setup surface may close during helper startup or a voice download. Its
     // cancellation is confined to this invocation in this window, never a live session.
@@ -337,15 +322,9 @@ export const make = Effect.gen(function* () {
         ["missing", "denied"].includes(result.value.permissions[name])
       ) {
         const pane = name === "screen" ? "screen-recording" : "accessibility";
-        let latest = withHostStatus(result.value);
-        const finished = async () => {
-          const current = await readPermissions();
-          if (!current.ok) return false;
-          latest = current.value;
-          return !["missing", "denied"].includes(latest.permissions[name]);
-        };
-        await run(macPermissions.showHelper(pane, owner, finished, undefined, true));
-        return { ok: true, value: latest };
+        // Only poll Electron's non-prompting status while the app is in the
+        // background. On return, setup verifies the native helper before advancing.
+        await run(macPermissions.showHelper(pane, owner, undefined, undefined, true));
       }
       return result;
     });

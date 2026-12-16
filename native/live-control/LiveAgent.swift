@@ -1839,7 +1839,12 @@ final class AgentVoiceCheck {
   }
 
   func tick() {
-    if now >= until || (mic != nil && !LiveAgentSpeech.authorized) { finish(); return }
+    if mic != nil && !LiveAgentSpeech.authorized {
+      if inline != nil { onSignal?("unavailable") }
+      finish()
+      return
+    }
+    if now >= until { finish(); return }
     if mic != nil && now >= listenUntil {
       if inline != nil { onSignal?("missed"); finish(); return }
       endMic()

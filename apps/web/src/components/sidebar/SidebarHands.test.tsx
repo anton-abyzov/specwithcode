@@ -83,7 +83,10 @@ it("retains focus and avoids launching twice during a slow start", async () => {
     const result = deferredPromise<{ ok: true }>();
     bridge.start.mockReturnValue(result.promise);
     const button = tree.root.findByType("button");
-    act(() => button.props.onClick());
+    act(() => {
+      button.props.onClick();
+      button.props.onClick();
+    });
     expect(button.props["aria-disabled"]).toBe(true);
     expect(button.props.disabled).toBeFalsy();
     act(() => button.props.onClick());

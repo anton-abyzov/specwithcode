@@ -398,7 +398,13 @@ export function VoiceSettings({
                   className={fieldClass}
                   disabled={busy || !loaded}
                   value={preset}
-                  onChange={(e) => setPreset(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (next === "custom" && presetFor(value.elevenLabsVoiceId) !== "custom") {
+                      setValue({ ...value, elevenLabsVoiceId: "" });
+                    }
+                    setPreset(next);
+                  }}
                 >
                   {presets.map((p) => (
                     <option key={p.id} value={p.id}>

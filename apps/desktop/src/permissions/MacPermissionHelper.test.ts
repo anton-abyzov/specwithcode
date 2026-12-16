@@ -290,10 +290,14 @@ it("hides on tracking failure and resumes on a valid update", async () => {
   const state = { x: 100, y: 100, width: 723, height: 719, frontmost: true };
   mocks.settingsChanged!(state);
   mocks.trackingFailed!();
+  mocks.granted = true;
+  await vi.advanceTimersByTimeAsync(3000);
   expect(windows[0]!.destroyed).toBe(false);
   expect(windows[0]!.hide).toHaveBeenCalledOnce();
   mocks.settingsChanged!(state);
   expect(windows[0]!.showInactive).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(windows[0]!.destroyed).toBe(true);
 });
 
 it("waits for an asynchronous Full Disk Access check and returns to the owner", async () => {

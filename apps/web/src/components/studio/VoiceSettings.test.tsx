@@ -71,3 +71,23 @@ it.each(["", "my-existing-voice"])(
     expect(synthesizeVoice).not.toHaveBeenCalled();
   },
 );
+
+it("keeps a personal voice draft but never pre-fills Custom with a preset ID", async () => {
+  saved.elevenLabsVoiceId = "OZ0L6eISlOejga3XjDFt";
+  vi.stubGlobal("window", { desktopBridge: { synthesizeVoice: vi.fn() } });
+  await act(async () => {
+    tree = create(<VoiceSettings controlledOpen onControlledOpenChange={vi.fn()} />);
+  });
+  const choose = (value: string) =>
+    act(() =>
+      tree.root.findByProps({ "aria-label": "Reply voice" }).props.onChange({ target: { value } }),
+    );
+  const field = () => tree.root.findByProps({ "aria-label": "ElevenLabs voice ID" });
+  choose("custom");
+  expect(field().props.value).toBe("");
+  act(() => field().props.onChange({ target: { value: "custom-draft" } }));
+  choose("gOupLcAkjEnguROwi4oS");
+  choose("custom");
+  expect(field().props.value).toBe("custom-draft");
+  expect(save).not.toHaveBeenCalled();
+});

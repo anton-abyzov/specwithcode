@@ -1,5 +1,5 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { useTx } from "../../i18n";
@@ -17,6 +17,7 @@ export function SidebarHands() {
   const primary = usePrimaryEnvironment();
   const { isMobile, setOpenMobile } = useSidebar();
   const tx = useTx();
+  const starting = useRef(false);
   const [opening, setOpening] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
   useEffect(() => {
@@ -44,7 +45,8 @@ export function SidebarHands() {
   // The Mac bridge owns setup checks, consent and focusing an existing session.
   // Never probe the helper or read the user's settings just to render the sidebar.
   const open = async () => {
-    if (opening) return;
+    if (starting.current) return;
+    starting.current = true;
     setOpening(true);
     try {
       const result = await bridge.start();
@@ -58,6 +60,7 @@ export function SidebarHands() {
     } catch {
       report("unavailable");
     } finally {
+      starting.current = false;
       setOpening(false);
       setShowProgress(false);
     }

@@ -296,8 +296,12 @@ it("can continue setup during a sample without reviving a cancelled response", a
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try the mic");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  const secondAction = tree.root
+    .findAllByType("button")
+    .find((el) => el.children.includes("Voice options"))!.props.onClick;
   await click("Enable Hands");
-  expect(bridge.cancelVoiceCheck).toHaveBeenCalledWith(ticket.id);
+  act(() => secondAction());
+  expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   await act(async () => {
     ticket.onSignal?.("night");

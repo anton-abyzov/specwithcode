@@ -66,6 +66,7 @@ export type SessionServer = Pick<
   Partial<Pick<LiveAgentServer, "voiceSample">>;
 
 export interface LiveAgentSessionDeps {
+  readonly hostGranted?: (name: "accessibility" | "screen") => boolean;
   readonly host: Host;
   readonly server: SessionServer;
   readonly rehearsal?: string;
@@ -445,7 +446,14 @@ export class LiveAgentSessions {
     return live;
   }
 
-  #report(mode: LiveAgentMode, permissions: LiveAgentPermissions): LiveAgentPermissionReport {
+  #report(mode: LiveAgentMode, effective: LiveAgentPermissions): LiveAgentPermissionReport {
+    // Both reads and actions (including Finder and practice) return through here.
+    // The app's grant can explain a mismatch, never authorize a session.
+    const permissions = { ...effective };
+    for (const name of ["screen", "accessibility"] as const) {
+      if (["denied", "missing"].includes(effective[name]) && this.#deps.hostGranted?.(name))
+        permissions[name] = "relaunch";
+    }
     return {
       permissions,
       ...(this.#deps.rehearsal ? { hasRehearsal: true } : {}),
@@ -742,7 +750,7 @@ export class LiveAgentSessions {
       .request({
         op: "start",
         mode: grant.mode,
-        speak: live.config?.speak ?? true,
+        speak: live.config?.speak ?? false,
         recipients: grant.recipients,
       })
       .catch(() => null);
