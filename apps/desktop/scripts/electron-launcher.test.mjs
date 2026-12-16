@@ -6,6 +6,8 @@ import { assert, describe, it } from "vite-plus/test";
 
 import {
   macBundleExecutable,
+  previewEnvironment,
+  writePreviewEntry,
   makeDevelopmentEnvironmentScript,
   resolveMacBundleInfoPlistStrings,
   writeDevelopmentLauncherScript,
@@ -64,4 +66,31 @@ it("binds preview permissions to the native host and preserves the ordinary prot
   assert.equal(macBundleExecutable("Launcher", true, true), "Electron");
   assert.equal(macBundleExecutable("Launcher", true, false), "Launcher");
   assert.equal(macBundleExecutable("Launcher", false, false), "Electron");
+});
+
+it("restores only the local preview environment and main entry when macOS reopens the bundle", () => {
+  const env = {
+    STUDIO_HOME: NodeOS.tmpdir(),
+    VITE_DEV_SERVER_URL: "http://127.0.0.1:7013",
+    STUDIO_PORT: "5099",
+    UNRELATED: "do not copy",
+  };
+  const environment = previewEnvironment(env);
+  assert.equal(environment.STUDIO_HOME, env.STUDIO_HOME);
+  assert.notProperty(environment, "UNRELATED");
+  assert.throws(() => previewEnvironment({ ...env, STUDIO_HOME: "" }));
+  assert.throws(() => previewEnvironment({ ...env, VITE_DEV_SERVER_URL: "https://example.org/" }));
+  const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hands-entry-"));
+  try {
+    const envPath = NodePath.join(tmp, "preview.json");
+    writePreviewEntry(tmp, tmp, envPath);
+    const files = NodePath.join(tmp, "Contents", "Resources", "app");
+    const { main } = JSON.parse(NodeFS.readFileSync(NodePath.join(files, "package.json"), "utf8"));
+    const entry = NodeFS.readFileSync(NodePath.join(files, main), "utf8");
+    assert.include(entry, JSON.stringify(envPath));
+    assert.include(entry, "dist-electron/main.cjs");
+    assert.notInclude(entry, "do not copy");
+  } finally {
+    NodeFS.rmSync(tmp, { recursive: true, force: true });
+  }
 });

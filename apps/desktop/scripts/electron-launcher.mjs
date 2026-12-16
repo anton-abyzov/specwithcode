@@ -22,7 +22,7 @@ const APP_DISPLAY_NAME = isDevelopment ? "Persi (Dev)" : "Persi";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.specweave.studio.dev.${devBundleIdSuffix || "local"}${handsPreview ? ".hands" : ""}`
   : "com.specweave.studio";
-const APP_PROTOCOL_SCHEMES = isDevelopment ? ["studio-dev"] : ["studio"];
+const APP_PROTOCOL_SCHEMES = handsPreview ? [] : isDevelopment ? ["studio-dev"] : ["studio"];
 const LAUNCHER_VERSION = 20;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
@@ -149,7 +149,73 @@ export function makeDevelopmentLauncherScript({
 const runtimeRoot = NodePath.join(desktopDir, ".electron-runtime", handsPreview ? "hands" : "");
 const developmentEnvironmentFilePath = NodePath.join(runtimeRoot, "dev-environment.sh");
 
+// A macOS reopen runs CFBundleExecutable directly. Keep the entry inside the
+// signed app and the dev runner's changing ports outside its sealed resources.
+export function previewEnvironment(env) {
+  const url = new URL(env.VITE_DEV_SERVER_URL);
+  if (
+    url.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    !env.STUDIO_HOME ||
+    !NodePath.isAbsolute(env.STUDIO_HOME) ||
+    !/^\d+$/.test(env.STUDIO_PORT ?? "")
+  ) {
+    throw new Error("Hands preview needs a local dev server and a dedicated data directory.");
+  }
+  return {
+    VITE_DEV_SERVER_URL: url.href,
+    STUDIO_PORT: env.STUDIO_PORT,
+    STUDIO_HOME: env.STUDIO_HOME,
+    STUDIO_DESKTOP_APP_USER_MODEL_ID: APP_BUNDLE_ID,
+    STUDIO_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
+    STUDIO_DISABLE_AUTO_UPDATE: "true",
+    SPECWITHCODE_DISABLE_AUTO_UPDATE: "true",
+    STUDIO_DESKTOP_PROTOCOL_REGISTRATION_MANAGED: "1",
+    PERSI_HANDS_PREVIEW: "1",
+  };
+}
+
+export function writePreviewEntry(bundle, root, envPath) {
+  const dir = NodePath.join(bundle, "Contents", "Resources", "app");
+  NodeFS.mkdirSync(dir, { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "package.json"),
+    JSON.stringify({
+      name: "persi-hands-preview",
+      productName: APP_DISPLAY_NAME,
+      main: "index.cjs",
+    }),
+  );
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "index.cjs"),
+    [
+      'const fs = require("node:fs");',
+      'const { app } = require("electron");',
+      "const root = " + JSON.stringify(root) + ";",
+      "const envPath = " + JSON.stringify(envPath) + ";",
+      'const {runner, environment} = JSON.parse(fs.readFileSync(envPath,"utf8"));',
+      'if (!Number.isSafeInteger(runner) || runner <= 1 || !environment.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) throw Error("Start the Hands preview from its launcher.");',
+      "process.kill(runner, 0);",
+      "Object.assign(process.env, environment);",
+      "process.chdir(root);",
+      "app.setAppPath(root);",
+      'app.on("quit", (_,code) => { if (code === 75) fs.writeFileSync(envPath+".restart", String(runner),{mode:0o600}); });',
+      'require(root + "/dist-electron/main.cjs");',
+      "",
+    ].join("\n"),
+  );
+}
+
+const previewEnvPath = NodePath.join(runtimeRoot, "preview.json");
+
 function writeDevelopmentEnvironmentScript() {
+  if (handsPreview) {
+    const data = { runner: process.pid, environment: previewEnvironment(process.env) };
+    const temp = previewEnvPath + "." + process.pid;
+    NodeFS.writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
+    NodeFS.renameSync(temp, previewEnvPath);
+    return;
+  }
   NodeFS.mkdirSync(NodePath.dirname(developmentEnvironmentFilePath), { recursive: true });
   NodeFS.writeFileSync(
     developmentEnvironmentFilePath,
@@ -285,12 +351,18 @@ function patchMainBundleInfoPlist(appBundlePath, iconPath, executableName) {
   for (const [key, value] of Object.entries(resolveMacBundleInfoPlistStrings(executableName))) {
     setPlistString(infoPlistPath, key, value);
   }
-  setPlistJson(infoPlistPath, "CFBundleURLTypes", [
-    {
-      CFBundleURLName: APP_BUNDLE_ID,
-      CFBundleURLSchemes: APP_PROTOCOL_SCHEMES,
-    },
-  ]);
+  setPlistJson(
+    infoPlistPath,
+    "CFBundleURLTypes",
+    handsPreview
+      ? []
+      : [
+          {
+            CFBundleURLName: APP_BUNDLE_ID,
+            CFBundleURLSchemes: APP_PROTOCOL_SCHEMES,
+          },
+        ],
+  );
 
   const resourcesDir = NodePath.join(appBundlePath, "Contents", "Resources");
   NodeFS.copyFileSync(iconPath, NodePath.join(resourcesDir, "icon.icns"));
@@ -365,7 +437,7 @@ function buildMacLauncher(electronBinaryPath) {
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 
   const expectedMetadata = {
-    launcherVersion: LAUNCHER_VERSION,
+    launcherVersion: handsPreview ? "hands-2" : LAUNCHER_VERSION,
     sourceAppBundlePath,
     sourceAppMtimeMs: NodeFS.statSync(sourceAppBundlePath).mtimeMs,
     iconMtimeMs: NodeFS.statSync(iconPath).mtimeMs,
@@ -408,6 +480,7 @@ function buildMacLauncher(electronBinaryPath) {
     macBundleExecutable(developmentPaths.launcherExecutableName, isDevelopment, handsPreview),
   );
   patchHelperBundleInfoPlists(targetAppBundlePath);
+  if (handsPreview) writePreviewEntry(targetAppBundlePath, desktopDir, previewEnvPath);
   if (isDevelopment) {
     // Keep Electron's native executable inside the branded bundle. Launching the
     // node_modules copy makes macOS associate the process (and Dock label) with
@@ -461,10 +534,35 @@ function resolveElectronPath() {
 
 export function resolveElectronLaunchCommand(args = []) {
   const electronPath = resolveElectronPath();
+  if (handsPreview && hostPlatform === "darwin") {
+    // Launch Services makes the app, rather than the parent shell, the owner
+    // of the preview. -W tracks the instance through Quit & Reopen.
+    return {
+      electronPath: "/usr/bin/open",
+      args: [
+        "-n",
+        "-W",
+        NodePath.resolve(electronPath, "../../.."),
+        "--args",
+        "--studio-dev-root=" + desktopDir,
+        ...args,
+      ],
+    };
+  }
   return {
     electronPath,
     args: [...resolveLinuxSandboxArgs(electronPath), ...args],
   };
+}
+
+// open -W reports its own exit code, not Electron's dev restart code.
+export function takePreviewRestart() {
+  if (!handsPreview || hostPlatform !== "darwin") return false;
+  const marker = previewEnvPath + ".restart";
+  if (!NodeFS.existsSync(marker)) return false;
+  const restart = NodeFS.readFileSync(marker, "utf8") === String(process.pid);
+  NodeFS.unlinkSync(marker);
+  return restart;
 }
 
 export function resolveElectronBinaryPath({

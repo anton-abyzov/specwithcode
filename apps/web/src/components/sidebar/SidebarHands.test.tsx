@@ -2,6 +2,7 @@ import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
+import { deferredPromise } from "../../../test/deferredPromise";
 import { SidebarHands } from "./SidebarHands";
 
 const { navigate, notify } = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn() }));
@@ -79,7 +80,7 @@ it("retains focus and avoids launching twice during a slow start", async () => {
   vi.useFakeTimers();
   try {
     const bridge = await mount();
-    const result = Promise.withResolvers<{ ok: true }>();
+    const result = deferredPromise<{ ok: true }>();
     bridge.start.mockReturnValue(result.promise);
     const button = tree.root.findByType("button");
     act(() => button.props.onClick());
