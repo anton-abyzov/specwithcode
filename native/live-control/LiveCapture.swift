@@ -621,6 +621,21 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   private var timer: Timer?
   private var leaseUntil: TimeInterval = 0
 
+  #if PERSI_FIXTURE_DIAGNOSTICS
+  // Main queue only. Count sample decisions per stream in the opt-in test.
+  // Never log pixels, labels, window identifiers or application names.
+  private var preparationStarted: TimeInterval = 0
+  private var preparationMs = 0
+  private var idleSamples = 0
+  private var decisions: [CaptureAdmission.Verdict: Int] = [:]
+  private func reportSamples(_ result: String) {
+    let counts = "complete=\(decisions.values.reduce(0, +)) idle=\(idleSamples) "
+      + "admit=\(decisions[.admit, default: 0]) skip=\(decisions[.skip, default: 0]) "
+      + "withhold=\(decisions[.withhold, default: 0]) end=\(decisions[.end, default: 0])"
+    fputs("capture \(result) prepareMs=\(preparationMs) \(counts)\n", stderr)
+  }
+  #endif
+
   /// The desktop rechecks the grant before each act and change wait. A long
   /// insertion keeps its baseline only while input is actually in flight.
   private var inputDeadline: TimeInterval = 0
@@ -695,6 +710,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let pending = preparing
     preparing = nil
     let frames = frameWaiters
+    #if PERSI_FIXTURE_DIAGNOSTICS
+    if !frames.isEmpty || pending != nil { reportSamples("invalidated") }
+    #endif
     let changes = changeWaiters
     frameWaiters.removeAll()
     changeWaiters.removeAll()
@@ -709,6 +727,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   private func settle(_ generation: Int, _ ok: Bool) {
     guard let pending = preparing, pending.generation == generation else { return }
     preparing = nil
+    #if PERSI_FIXTURE_DIAGNOSTICS
+    preparationMs = Int(((now - preparationStarted) * 1000).rounded())
+    if !ok { reportSamples("preparation-failed") }
+    #endif
     pending.callbacks.forEach { $0(ok) }
   }
 
@@ -747,6 +769,12 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       }
     }
     stopStream()
+    #if PERSI_FIXTURE_DIAGNOSTICS
+    preparationStarted = now
+    preparationMs = 0
+    decisions.removeAll()
+    idleSamples = 0
+    #endif
     let wanted = exclusions
     let generation = gate.begin()
     preparing = (generation, [completion])
@@ -842,7 +870,16 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     guard type == .screen, sampleBuffer.isValid,
           let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
             as? [[SCStreamFrameInfo: Any]],
-          let raw = attachments.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
+          let raw = attachments.first?[.status] as? Int else { return }
+    #if PERSI_FIXTURE_DIAGNOSTICS
+    if SCFrameStatus(rawValue: raw) == .idle {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.stream === stream else { return }
+        self.idleSamples += 1
+      }
+    }
+    #endif
+    guard SCFrameStatus(rawValue: raw) == .complete,
           let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
     // Keep NSWorkspace reads on the main queue. The display stamp still
     // has to fall strictly between the preceding and following fact reads.
@@ -863,6 +900,14 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let after = CaptureFacts(start: read.start, end: read.end, owners: read.owners, secure: read.secure,
                              epoch: store.epoch, view: read.view)
     let verdict = CaptureAdmission.decide(before: held.last, after: after, displayed: displayed, allowed: held.allowed)
+    #if PERSI_FIXTURE_DIAGNOSTICS
+    decisions[verdict, default: 0] += 1
+    if verdict == .end {
+      let prior = held.last.owners?.subtracting(held.allowed).count ?? -1
+      let current = after.owners?.subtracting(held.allowed).count ?? -1
+      fputs("outsideFilter before=\(prior) after=\(current)\n", stderr)
+    }
+    #endif
     if verdict == .withhold || verdict == .end { store.invalidate() }
     // The next sample may use this read as its starting point. The rejected
     // sample itself is never retained in the new epoch.
@@ -932,6 +977,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     lock.unlock()
     let time = now
     frameWaiters = frameWaiters.filter { waiter in
+      #if PERSI_FIXTURE_DIAGNOSTICS
+      if frame?.map.displayID == waiter.display { reportSamples("available") }
+      else if time >= waiter.deadline { reportSamples("deadline") }
+      #endif
       if let frame, frame.map.displayID == waiter.display { waiter.done(frame); return false }
       if time >= waiter.deadline { waiter.done(nil); return false }
       return true

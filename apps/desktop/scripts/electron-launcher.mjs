@@ -202,7 +202,7 @@ export function writePreviewEntry(bundle, root, envPath) {
       "(function startPreview() {",
       "let config;",
       "try { config = read(); } catch { return app.exit(0); }",
-      "const {runner, launch, environment} = config;",
+      "const {runner, launch, environment} = config ?? {};",
       "if (!Number.isSafeInteger(runner) || runner <= 1 || !launch || !environment?.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) return app.exit(0);",
       "try { process.kill(runner, 0); } catch { return app.exit(0); }",
       "Object.assign(process.env, environment);",
@@ -542,7 +542,7 @@ function buildMacLauncher(electronBinaryPath) {
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 
   const expectedMetadata = {
-    launcherVersion: handsPreview ? "hands-4" : LAUNCHER_VERSION,
+    launcherVersion: handsPreview ? "hands-5" : LAUNCHER_VERSION,
     sourceAppBundlePath,
     sourceAppMtimeMs: NodeFS.statSync(sourceAppBundlePath).mtimeMs,
     iconMtimeMs: NodeFS.statSync(iconPath).mtimeMs,

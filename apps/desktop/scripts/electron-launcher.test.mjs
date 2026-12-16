@@ -156,7 +156,9 @@ it("restarts a preview reopened by macOS once and retires only that launch", asy
       NodeFS.writeFileSync(envPath, "{}");
       const loads = app.setAppPath.mock.calls.length;
       NodeVM.runInNewContext(entry, { ...sandbox });
-      assert.deepEqual(app.exit.mock.calls, [[0]]);
+      NodeFS.writeFileSync(envPath, "null");
+      NodeVM.runInNewContext(entry, { ...sandbox });
+      assert.deepEqual(app.exit.mock.calls, [[0], [0]]);
       assert.equal(app.setAppPath.mock.calls.length, loads);
     } finally {
       watcher.close();
@@ -172,6 +174,14 @@ it("revokes the previous preview before waiting for both the app and its backend
   try {
     const envPath = NodePath.join(root, "preview.json");
     const executable = NodePath.join(root, "Persi (Dev).app/Contents/MacOS/Electron");
+    // A live owner of the preview keeps its launch. Use the test process
+    // parent for the read-only liveness check, never a made-up PID.
+    const active = JSON.stringify({ launch: "owned", runner: process.ppid });
+    NodeFS.writeFileSync(envPath, active);
+    assert.isFalse(
+      await retireMacPreview({ envPath, executable, list: () => "other", timeoutMs: 0 }),
+    );
+    assert.equal(NodeFS.readFileSync(envPath, "utf8"), active);
     NodeFS.writeFileSync(envPath, JSON.stringify({ launch: "old", runner: process.pid }));
     const processes = [executable + "\n" + executable, executable, executable + " Helper"];
     const list = vi.fn(() => {
