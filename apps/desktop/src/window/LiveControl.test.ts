@@ -1,4 +1,5 @@
 import * as NodeEvents from "node:events";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { macVoicePrograms } from "../../../../scripts/lib/mac-live-control.ts";
@@ -24,7 +25,8 @@ vi.mock("node:fs/promises", () => ({
   rm: remove,
 }));
 vi.mock("../electron/DesktopOffscreen.ts", () => ({ isDesktopOffscreenTest: () => false }));
-const { openLiveControl } = await import("./LiveControl.ts");
+const { openAgentOverlay, openLiveControl } = await import("./LiveControl.ts");
+const launchesDuringImport = spawn.mock.calls.length;
 
 const mac = {
   platform: "darwin",
@@ -59,6 +61,42 @@ describe("Live Control in the main process", () => {
     expect(liveControlGate.active).toBe(false);
     expect(power.eventNames()).toEqual([]);
     expect(app.eventNames()).toEqual([]);
+  });
+
+  it("loads without starting a fixture and only launches the packaged agent for a session", async () => {
+    const channel = new PassThrough();
+    Object.assign(child, { stdio: [child.stdin, null, null, channel] });
+    const attach = vi.fn();
+    const controller = new AbortController();
+    vi.stubEnv("PERSI_AGENT_LIVE", "1");
+    try {
+      expect(launchesDuringImport).toBe(0);
+      await openAgentOverlay(mac, {
+        signal: controller.signal,
+        attach,
+        release: async () => {},
+        refused: vi.fn(),
+        closed: vi.fn(),
+        notify,
+      });
+      expect(attach).toHaveBeenCalledWith(channel);
+      expect(spawn).toHaveBeenCalledExactlyOnceWith(
+        "/Resources/voice/persi-live-control",
+        ["--agent"],
+        {
+          stdio: ["pipe", "ignore", "ignore", "pipe"],
+          env: {
+            HOME: process.env.HOME,
+            TMPDIR: process.env.TMPDIR,
+            LANG: process.env.LANG,
+            PERSI_AGENT_PIPE: "3",
+          },
+        },
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      channel.destroy();
+    }
   });
 
   it("escalates a hung launch, but only admits the next controller after close", async () => {

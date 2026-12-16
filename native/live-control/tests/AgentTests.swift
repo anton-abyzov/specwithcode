@@ -72,6 +72,13 @@ struct AgentTests {
   static func main() {
     let arguments = CommandLine.arguments
     if arguments.count == 4 && arguments[1] == "--live" {
+      guard ProcessInfo.processInfo.environment["PERSI_AGENT_LIVE"] == "1",
+            ProcessInfo.processInfo.environment["PERSI_FIXTURE_OWNER"] == String(getppid()) else { exit(64) }
+      let owner = getppid()
+      DispatchQueue.global(qos: .userInitiated).async {
+        while getppid() == owner { usleep(200_000) }
+        _exit(1) // closes both liveness pipes if the shell was interrupted
+      }
       LiveDriver.run(helper: arguments[2], fixture: arguments[3])
     }
     let folder = arguments.count > 1 ? arguments[1] : "packages/shared/src/liveAgent"
@@ -1849,19 +1856,34 @@ enum LiveDriver {
 
   static func finish(_ helper: pid_t?, _ fixture: pid_t?, _ pipes: [Int32]) -> Never {
     for descriptor in pipes { close(descriptor) }
-    var status: Int32 = 0
-    if let helper {
-      let deadline = clock.systemUptime + 5
-      while waitpid(helper, &status, WNOHANG) == 0 && clock.systemUptime < deadline {
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+    // Only signal a still-owned child. waitpid returns ECHILD for a
+    // reaped process, so a recycled PID can never be a cleanup target.
+    func reap(_ pid: pid_t, _ label: String) {
+      var status: Int32 = 0
+      for signal in [0, SIGTERM, SIGKILL] {
+        let deadline = clock.systemUptime + (signal == 0 ? 5 : 1)
+        while true {
+          let result = waitpid(pid, &status, WNOHANG)
+          if result == pid {
+            summary[label + "Exit"] = Int((status >> 8) & 0xff)
+            summary[label + "Reaped"] = true
+            return
+          }
+          if result < 0 {
+            if errno == EINTR { continue }
+            fail("\(label) was not an owned child")
+            return
+          }
+          if clock.systemUptime >= deadline { break }
+          RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        if signal == SIGKILL { fail("\(label) did not exit"); return }
+        if signal == 0 { fail("\(label) did not exit after its liveness pipe closed") }
+        kill(pid, signal == 0 ? SIGTERM : SIGKILL)
       }
-      if waitpid(helper, &status, WNOHANG) == 0 {
-        kill(helper, SIGTERM)
-        fail("helper did not exit after its liveness pipe closed")
-      }
-      summary["helperExit"] = Int((status >> 8) & 0xff)
     }
-    if let fixture { kill(fixture, SIGTERM) }
+    if let fixture { reap(fixture, "fixture") }
+    if let helper { reap(helper, "helper") }
     summary["steps"] = steps
     summary["failures"] = failures
     summary["ok"] = failures.isEmpty
@@ -1874,8 +1896,8 @@ enum LiveDriver {
   static func run(helper path: String, fixture fixturePath: String) -> Never {
     let started = clock.systemUptime
     let fixtureLife = pipePair()
-    guard let fixture = spawn(fixturePath, [], stdin: fixtureLife.read, fd3: nil,
-                              environment: ["PATH": "/usr/bin:/bin"]) else {
+    guard let fixture = spawn(fixturePath, ["--show-fixture", String(getpid())], stdin: fixtureLife.read, fd3: nil,
+                              environment: ["PATH": "/usr/bin:/bin", "PERSI_AGENT_LIVE": "1"]) else {
       fail("fixture app did not start")
       finish(nil, nil, [fixtureLife.write])
     }
@@ -1887,6 +1909,10 @@ enum LiveDriver {
     }
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture
     step("fixture", started: started, ["frontmost": front])
+    guard front else {
+      fail("the test window never gained focus")
+      finish(nil, fixture, [fixtureLife.write])
+    }
 
     var pair: [Int32] = [0, 0]
     _ = socketpair(AF_UNIX, SOCK_STREAM, 0, &pair)
@@ -1964,22 +1990,19 @@ enum LiveDriver {
       fail("start refused: \(start?["error"] ?? "no reply")")
       close()
     }
-    if !front {
-      // Make the fixture frontmost again; the helper's panel may have taken focus on show.
-      NSRunningApplication(processIdentifier: fixture)?.activate()
-      let deadline = clock.systemUptime + 3
-      while NSWorkspace.shared.frontmostApplication?.processIdentifier != fixture && clock.systemUptime < deadline {
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
-      }
+    guard front, NSWorkspace.shared.frontmostApplication?.processIdentifier == fixture else {
+      fail("the test window lost focus")
+      close()
     }
 
     t = clock.systemUptime
     let observe = send(["op": "observe", "elements": true])
     let elements = observe?["elements"] as? [AgentJSONObject] ?? []
-    let names = elements.compactMap { $0["name"] as? String }
     let app = observe?["app"] as? AgentJSONObject
+    let ours = app?["pid"] as? Int == Int(fixture)
+    let names = ours ? elements.compactMap { $0["name"] as? String } : []
     step("observe", started: t, ["withheld": observe?["withheld"] ?? NSNull(), "error": observe?["error"] ?? NSNull(),
-                                 "app": app ?? NSNull(), "elements": elements.count,
+                                 "app": (ours ? app : nil) ?? NSNull(), "elements": elements.count,
                                  "frame": (observe?["frame"] as? AgentJSONObject).map {
                                    ["width": $0["width"] ?? 0, "height": $0["height"] ?? 0,
                                     "jpegBytes": (($0["jpeg"] as? String)?.count ?? 0) * 3 / 4]
@@ -2017,6 +2040,10 @@ enum LiveDriver {
 
     t = clock.systemUptime
     let after = send(["op": "observe", "elements": true])
+    guard (after?["app"] as? AgentJSONObject)?["pid"] as? Int == Int(fixture) else {
+      fail("the test window lost focus before verification")
+      close()
+    }
     let result = (after?["elements"] as? [AgentJSONObject] ?? []).compactMap { $0["name"] as? String }
       .first { $0.hasPrefix("Results for") || $0 == "No results" }
     step("result", started: t, ["label": result ?? NSNull()])

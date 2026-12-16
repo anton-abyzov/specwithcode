@@ -1,4 +1,9 @@
 import AppKit
+import Darwin
+
+#if !PERSI_LIVE_FIXTURE
+#error("The disposable window is only built by the explicit live test.")
+#endif
 
 /// The only app the opt-in live check acts in: a search field, a Search button, a result
 /// label, a short list and a Send button, each with an accessibility identifier. It quits when
@@ -14,7 +19,8 @@ final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate 
 
   override init() {
     super.init()
-    window.title = "Agent Fixture"
+    window.title = "Persi test only · Agent Fixture"
+    window.isRestorable = false
     window.isReleasedWhenClosed = false
     let view = NSView(frame: window.contentLayoutRect)
     window.contentView = view
@@ -76,15 +82,36 @@ final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate 
 
 @main
 enum AgentFixtureApp {
-  static func main() {
-    DispatchQueue.global(qos: .userInitiated).async {
-      var byte: UInt8 = 0
-      while read(STDIN_FILENO, &byte, 1) < 0 && errno == EINTR {}
-      exit(0)
+  private static func watchOwner(_ owner: pid_t) -> Never {
+    var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    let until = ProcessInfo.processInfo.systemUptime + 90
+    while getppid() == owner && ProcessInfo.processInfo.systemUptime < until {
+      let n = poll(&input, 1, 200)
+      if n > 0 || (n < 0 && errno != EINTR) { _exit(0) }
     }
+    _exit(0)
+  }
+
+  static func main() {
+    // Never make a window for Finder, a standalone launch, or the offline
+    // lifetime test. Only the driver holds the write end of this pipe.
+    let args = CommandLine.arguments
+    var info = stat()
+    guard args.count == 3, let owner = pid_t(args[2]), owner > 1, owner == getppid(),
+          fstat(STDIN_FILENO, &info) == 0, info.st_mode & S_IFMT == S_IFIFO,
+          args[1] == "--check-lifetime" || (args[1] == "--show-fixture" &&
+            ProcessInfo.processInfo.environment["PERSI_AGENT_LIVE"] == "1") else { _exit(64) }
+    if args[1] == "--check-lifetime" {
+      print("watching")
+      fflush(stdout)
+      watchOwner(owner)
+    }
+    DispatchQueue.global(qos: .userInitiated).async { watchOwner(owner) }
     MainActor.assumeIsolated {
+      var input = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+      guard getppid() == owner, poll(&input, 1, 0) == 0 else { _exit(0) }
       let app = NSApplication.shared
-      app.setActivationPolicy(.regular)
+      app.setActivationPolicy(.accessory)
       let fixture = FixtureWindow()
       // The helper observes the display under the pointer, so open there.
       let mouse = NSEvent.mouseLocation
@@ -94,6 +121,7 @@ enum AgentFixtureApp {
       } else {
         fixture.window.center()
       }
+      guard getppid() == owner, poll(&input, 1, 0) == 0 else { _exit(0) }
       fixture.window.makeKeyAndOrderFront(nil)
       app.activate(ignoringOtherApps: true)
       withExtendedLifetime(fixture) { app.run() }

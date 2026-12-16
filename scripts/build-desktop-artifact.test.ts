@@ -310,6 +310,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.equal(mac.copyright, DESKTOP_COPYRIGHT);
       assert.equal(DESKTOP_COPYRIGHT, "Copyright (c) 2026 Anton Abyzov");
       assert.deepInclude(mac.extraResources as ReadonlyArray<unknown>, {
+        from: "apps/desktop/prod-resources/voice",
+        to: "voice",
+        filter: ["studio-voice", "persi-live-control"],
+      });
+      assert.deepInclude(mac.extraResources as ReadonlyArray<unknown>, {
         from: "apps/desktop/prod-resources/studio-updater",
         to: "studio-updater",
       });

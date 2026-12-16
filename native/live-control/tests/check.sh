@@ -51,23 +51,28 @@ case "${1:-all}" in
     ;;
   agent-live)
     # Opt-in only: it drives the real helper and posts input inside the fixture app.
-    if [[ ${PERSI_AGENT_LIVE:-} != 1 ]]; then
-      echo "agent-live acts on this Mac. Set PERSI_AGENT_LIVE=1 to run it." >&2
+    if [[ ${PERSI_AGENT_LIVE:-} != 1 || ${2:-} != --show-fixture ]]; then
+      echo "agent-live opens a test window. On a dedicated test desktop use PERSI_AGENT_LIVE=1 and agent-live --show-fixture." >&2
       exit 2
     fi
     # It opens a window, takes focus and moves the pointer, so never start while someone is
     # using this Mac: require the keyboard and pointer to have been idle first.
-    need_idle=${PERSI_AGENT_LIVE_MIN_IDLE:-120}
-    idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ && !seen { print int($NF / 1000000000); seen = 1 }')
-    if [[ ! $need_idle =~ ^[0-9]+$ || ! ${idle:-} =~ ^[0-9]+$ ]] || ((idle < need_idle)); then
-      echo "agent-live opens a window and takes focus. This Mac was used ${idle:-?} s ago; it needs ${need_idle} s idle. Nothing was opened." >&2
-      exit 3
-    fi
+    check_idle() {
+      need_idle=${PERSI_AGENT_LIVE_MIN_IDLE:-120}
+      idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ && !seen { print int($NF / 1000000000); seen = 1 }')
+      if [[ ! $need_idle =~ ^[0-9]+$ || ! ${idle:-} =~ ^[0-9]+$ ]] || ((idle < need_idle)); then
+        echo "agent-live opens a window and takes focus. This Mac was used ${idle:-?} s ago; it needs ${need_idle} s idle. Nothing was opened." >&2
+        exit 3
+      fi
+    }
+    check_idle
     helper "$out.helper"
-    "${compiler[@]}" -target "$agent_host" "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
+    "${compiler[@]}" -target "$agent_host" -D PERSI_LIVE_FIXTURE "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/AgentTests.swift" -o "$out"
-    "$out" --live "$out.helper" "$out.fixture"
+    # A build can take long enough for the user to come back.
+    check_idle
+    PERSI_FIXTURE_OWNER=$$ "$out" --live "$out.helper" "$out.fixture"
     ;;
   render)
     shift
