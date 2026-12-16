@@ -979,6 +979,8 @@ struct AgentTests {
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"request","name":"microphone","sample":"SUQz"}"#) == nil, "no audio for permissions")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone","sample":"!"}"#) == nil, "invalid practice audio")
     expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")
+    expect(AgentVoiceCheck.answer("Find 30 minutes for us.") == AgentVoiceCheck.answer("Find thirty minutes for us") &&
+           !AgentVoiceCheck.answer("Find 90 minutes for us").contains("Everyone is free"), "only the sample duration matches")
     expect(AgentVoiceCheck.answer("Can you hear me?").hasPrefix("Yes"), "a real final gets an audible answer")
     expect(AgentVoiceCheck.answer("").contains("try again"), "no false positive for an empty final")
     expect(AgentVoiceCheck.answer("How do I stop?").contains("square"), "teaches Stop")

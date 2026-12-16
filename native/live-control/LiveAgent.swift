@@ -1658,7 +1658,7 @@ final class AgentVoiceCheck {
   nonisolated static let stopTip = "Click the square. During a Hands session you can also press Escape twice."
 
   nonisolated static func answer(_ words: String) -> String {
-    let heard = words.lowercased().split(whereSeparator: { !$0.isLetter }).joined(separator: " ")
+    let heard = words.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
     switch heard {
     case "": return "I didn’t catch that. Click the mic and try again."
     case "how do i stop", "how do i stop you", "show me stop": return stopTip
@@ -1666,7 +1666,7 @@ final class AgentVoiceCheck {
       return "Guide shows you where to click. Act can click and type for you."
     case "can you hear me", "can you hear me now":
       return heardReply
-    case "find thirty minutes", "find thirty minutes for us", "find minutes", "find minutes for us":
+    case "find thirty minutes", "find thirty minutes for us", "find 30 minutes", "find 30 minutes for us":
       return "Everyone is free at eleven. This is a sample. Nothing was scheduled."
     default:
       if heard.split(separator: " ").contains("linkedin") {
