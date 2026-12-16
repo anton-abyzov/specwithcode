@@ -38,7 +38,10 @@ struct SpecWithCodeApp: App {
         }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .background { wasInBackground = true }
+      if phase == .background {
+        wasInBackground = true
+        AppBootstrap.enteredBackground(model: model)
+      }
       if phase == .active, wasInBackground {
         wasInBackground = false
         backSince = Date()

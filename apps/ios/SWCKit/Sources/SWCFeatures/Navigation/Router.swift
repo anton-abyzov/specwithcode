@@ -85,6 +85,27 @@ final class AppRouter {
   var pendingRestore: LastOpened?
   @ObservationIgnored private var isRestoring = false
 
+  private func draftsChanged(_ old: [ChatTarget: String]) {
+    guard draftStore != nil else { return }
+    for (target, text) in drafts where old[target] != text {
+      recentDraftTargets.removeAll { $0 == target }
+      recentDraftTargets.insert(target, at: 0)
+    }
+    draftSave?.cancel()
+    draftSave = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      self?.saveDrafts()
+    }
+  }
+
+  /// Writes the drafts now, as the app leaves the foreground.
+  func saveDrafts() {
+    draftSave?.cancel()
+    draftSave = nil
+    draftStore?.save(drafts, recent: recentDraftTargets)
+  }
+
   init(lastOpenedStore: LastOpenedStore? = nil, coordinatorPicks: CoordinatorPickStore? = nil, model: AppModel? = nil) {
     self.lastOpenedStore = lastOpenedStore
     self.coordinatorPicks = coordinatorPicks
@@ -172,8 +193,15 @@ final class AppRouter {
   @ObservationIgnored var drawerScrollOffset: CGFloat = 0
   var sheet: SheetRoute?
   var toast: WeaveToastMessage?
-  /// Unsent composer text per conversation.
-  var drafts: [ChatTarget: String] = [:]
+  /// Unsent composer text per conversation. Saved shortly after each change when
+  /// the router has a draft store, so it survives the app being ended.
+  var drafts: [ChatTarget: String] = [:] {
+    didSet { draftsChanged(oldValue) }
+  }
+  /// nil in tests and sample data, so they never write drafts to disk.
+  @ObservationIgnored var draftStore: ComposerDraftStore?
+  @ObservationIgnored private var draftSave: Task<Void, Never>?
+  @ObservationIgnored private var recentDraftTargets: [ChatTarget] = []
   /// Pictures waiting in each chat's composer. They survive leaving the chat, as text does.
   var attachmentDrafts: [ChatTarget: [OutgoingImage]] = [:]
   /// Model options chosen in each chat's composer, sent with its next message.

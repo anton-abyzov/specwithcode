@@ -37,7 +37,14 @@ public enum AppBootstrap {
     let router = router(for: model, lastOpenedStore: store, coordinatorPicks: store == nil ? nil : CoordinatorPickStore())
     router.appearanceOverride = options.appearance
     router.pendingLaunchRoute = options.route
-    if store != nil { router.approvalHides = ApprovalBlockHideStore() }
+    if store != nil {
+      router.approvalHides = ApprovalBlockHideStore()
+      // Drafts left when the system ended the app come back; the store is set after
+      // loading, so restoring them writes nothing.
+      let drafts = ComposerDraftStore()
+      router.drafts = drafts.load()
+      router.draftStore = drafts
+    }
     if options.fixture != nil { router.approvalLaunchState = options.approvalBlock }
     if options.route == nil { router.pendingRestore = store?.load() }
     return model
@@ -73,6 +80,11 @@ public enum AppBootstrap {
   /// only machines caught up since `since` (when the app last came back from
   /// the background) are judged. A notification too recent to judge gets another
   /// pass once it has settled, a few times at most.
+  /// The app is leaving the foreground: write what must survive the system ending it.
+  public static func enteredBackground(model: AppModel) {
+    router(for: model).saveDrafts()
+  }
+
   public static func reconcileNotifications(model: AppModel, since: Date) async {
     // A short pause lets a burst of catch-ups settle into one pass.
     try? await Task.sleep(for: .seconds(1))
