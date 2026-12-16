@@ -1438,7 +1438,12 @@ export const make = Effect.gen(function* () {
     });
 
     loadApplication();
-    if (!isDesktopOffscreenTest() && environment.isDevelopment && spec.role === "main") {
+    if (
+      !isDesktopOffscreenTest() &&
+      environment.isDevelopment &&
+      process.env.PERSI_HANDS_PREVIEW !== "1" &&
+      spec.role === "main"
+    ) {
       window.webContents.openDevTools({ mode: "detach" });
     }
 
