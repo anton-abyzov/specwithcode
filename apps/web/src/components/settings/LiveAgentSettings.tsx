@@ -701,7 +701,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         <>
           <PermissionsRow
             report={permissions}
-            canAct={!busy && bridge.permissionAction !== undefined}
+            busy={busy}
+            canAct={bridge.permissionAction !== undefined}
             onCheck={() => void refreshPermissions()}
             onAction={(name, action) => void runPermissionAction(name, action)}
           />
@@ -1224,6 +1225,7 @@ function PricesRow(props: {
 
 function PermissionsRow(props: {
   readonly report: LiveAgentPermissionReport | null;
+  readonly busy: boolean;
   readonly canAct: boolean;
   readonly onCheck: () => void;
   readonly onAction: (
@@ -1243,7 +1245,7 @@ function PermissionsRow(props: {
         "Allow control and screen recording to use Act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
       )}
       control={
-        <Button size="sm" variant="outline" onClick={props.onCheck}>
+        <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onCheck}>
           {tx("Check again")}
         </Button>
       }
@@ -1286,7 +1288,7 @@ function PermissionsRow(props: {
                       ? ` · ${tx("Not needed for this mode")}`
                       : ""}
                 </span>
-                {props.canAct && !met && state !== "relaunch" ? (
+                {!props.busy && props.canAct && !met && state !== "relaunch" ? (
                   <span className="flex flex-wrap gap-1.5">
                     {/* Voice grants are available on request without blocking a typed session. */}
                     {state === "missing" && (needed || voice) ? (

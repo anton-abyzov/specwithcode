@@ -174,6 +174,22 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain("Can you hear me?");
   });
 
+  it("pauses the Act permission checklist while voice practice owns the helper", async () => {
+    const bridge = fakeBridge({ ...configured, mode: "act" });
+    const check = Promise.withResolvers<Awaited<ReturnType<typeof bridge.permissions>>>();
+    const local = { ...bridge, permissionAction: () => check.promise };
+    setBridge(local);
+    await render();
+    expect(button("Check again").props.disabled).not.toBe(true);
+    await click("Try voice");
+    expect(text()).toContain("Voice check open");
+    const disabled = button("Check again").props.disabled;
+    await act(async () => check.resolve(await bridge.permissions()));
+    expect(disabled).toBe(true);
+    expect(button("Check again").props.disabled).not.toBe(true);
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("requires a deliberate retry after granting voice access and keeps the screen off", async () => {
     const bridge = fakeBridge({ ...LIVE_AGENT_DEFAULT_CONFIG, enabled: false });
     const report = await bridge.permissions();

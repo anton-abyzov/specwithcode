@@ -3976,6 +3976,9 @@ describe("a session on this Mac", () => {
     expect(answer).toEqual({ ok: false, error: "voice_check_open" });
     expect(wire.ops()).not.toContain("start");
     expect(server.startSession).not.toHaveBeenCalled();
+    // A second settings window must not mistake the practice helper's Guide
+    // permissions for those of the configured mode.
+    const duringPractice = await sessions.permissions();
     wire.socket.push(
       encodeHelperMessage({ id: request!.id, op: "permissions", permissions: granted })!,
     );
@@ -3984,6 +3987,7 @@ describe("a session on this Mac", () => {
     await flush();
     child.emit("close", 0);
     await expect(check).resolves.toMatchObject({ ok: true });
+    expect(duringPractice).toEqual({ ok: false, error: "busy" });
   });
 
   it("refuses to change a live session into a voice test", async () => {
@@ -4000,8 +4004,8 @@ describe("a session on this Mac", () => {
     }
   });
 
-  it.each(["permissions", "voiceCheck"] as const)(
-    "waits for a closing %s probe to give back the gate (M-06)",
+  it.each(["permissions", "voiceCheck", "failedRequest"] as const)(
+    "can start a session as a %s probe exits (M-06)",
     async (kind) => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const sessions = new LiveAgentSessions({
@@ -4015,17 +4019,14 @@ describe("a session on this Mac", () => {
         child.stdio[3] = wire.socket;
       }
       const probe =
-        kind === "voiceCheck"
-          ? sessions.permissionAction("microphone", "voiceCheck")
-          : sessions.permissions();
+        kind === "permissions"
+          ? sessions.permissions()
+          : sessions.permissionAction(
+              "microphone",
+              kind === "voiceCheck" ? "voiceCheck" : "request",
+            );
       await flush();
       expect(wire.ops()).toContain("hello");
-      let answer: unknown;
-      void sessions.start().then((value) => (answer = value));
-      await flush();
-      // Before the fix this was an immediate "gate_busy".
-      expect(answer).toBeUndefined();
-      // The probe's helper lets go and exits; the start then gets the gate.
       const next = helperWire(cancel.promise);
       const stdin = Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() });
       const second = Object.assign(new NodeEvents.EventEmitter(), {
@@ -4037,10 +4038,22 @@ describe("a session on this Mac", () => {
         stdio: [stdin, null, null, next.socket],
       });
       spawn.mockReturnValue(second);
+      if (kind === "failedRequest") {
+        // The helper died before replying. Start again before the pending
+        // request's rejection handler runs.
+        expect(wire.ops()).toContain("permissions");
+        child.emit("close", 1);
+      }
+      let answer: unknown;
+      void sessions.start().then((value) => (answer = value));
+      if (kind !== "failedRequest") {
+        await flush();
+        expect(answer).toBeUndefined();
+      }
       cancel.resolve();
       await flush();
-      child.emit("close", 0);
-      await expect(probe).resolves.toMatchObject({ ok: true });
+      if (kind !== "failedRequest") child.emit("close", 0);
+      await expect(probe).resolves.toMatchObject({ ok: kind !== "failedRequest" });
       await vi.waitFor(() => expect(answer).toEqual({ ok: true, value: { state: "started" } }));
       sessions.stop();
       await flush();

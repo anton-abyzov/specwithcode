@@ -211,7 +211,7 @@ export class LiveAgentSessions {
     if (opened !== null) return refuse(opened);
     const hello = await this.#hello(live);
     if (!hello) {
-      this.stop();
+      this.#stop(live);
       return { ok: false, error: "unavailable" };
     }
     void this.#continue(live);
@@ -253,7 +253,9 @@ export class LiveAgentSessions {
     if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
     const running = this.#live;
     if (running) {
-      if (ask?.action === "voiceCheck" || !running.permissions) return { ok: false, error: "busy" };
+      // Practice always uses Guide. A second window must not use its checklist for Act.
+      if (running.probe === "voiceCheck" || ask?.action === "voiceCheck" || !running.permissions)
+        return { ok: false, error: "busy" };
       if (ask === null || !running.pipe || running.probe || running.halted)
         return ask === null
           ? { ok: true, value: this.#report(running.mode, running.permissions) }
@@ -291,7 +293,7 @@ export class LiveAgentSessions {
       else if ("error" in reply) refused = true;
       else live.permissions = reply.permissions;
     }
-    this.stop();
+    this.#stop(live);
     // The probe gives the gate back before it answers, so a start right after it is not refused.
     await this.#exited(live);
     if (refused) return { ok: false, error: "bad_request" };
@@ -312,8 +314,12 @@ export class LiveAgentSessions {
   }
 
   stop(): void {
-    const live = this.#live;
-    if (!live) return;
+    if (this.#live) this.#stop(this.#live);
+  }
+
+  /** A failed request can finish unwinding after its helper has already been replaced. */
+  #stop(live: Live): void {
+    if (this.#live !== live) return;
     this.#halt(live);
     live.controller.abort();
   }
@@ -380,7 +386,7 @@ export class LiveAgentSessions {
               if (live.probe) return;
               this.#mayBeHeld(live, held);
               this.#warnRelease(live);
-              if (!live.halted && this.#live === live) this.stop();
+              if (!live.halted) this.#stop(live);
             },
             onClose: (reason, { actOpen }) => {
               // The helper went away mid-act (a crash, a kill): it may not have let go of a key.
@@ -389,7 +395,7 @@ export class LiveAgentSessions {
                 this.#mayBeHeld(live, []);
                 this.#warnRelease(live);
               }
-              if (this.#live === live) this.stop();
+              this.#stop(live);
             },
           });
           settle(null);
@@ -465,14 +471,14 @@ export class LiveAgentSessions {
     if (live.halted) return;
     switch (event.event) {
       case "stop":
-        if (this.#live === live) this.stop();
+        this.#stop(live);
         return;
       case "permissions":
         live.permissions = event.permissions;
         live.changed?.();
         // A permission taken away while running: the helper stops too; the desktop does not wait.
         if (live.loop && live.applied && !permissionsReady(live.applied, event.permissions))
-          this.stop();
+          this.#stop(live);
         // A permission just granted may let a pending wider mode start.
         else if (live.loop && live.mode !== live.applied) void this.#reconcile(live);
         return;
@@ -566,21 +572,21 @@ export class LiveAgentSessions {
       // The helper shows its first-run checklist only when asked; a settings probe never asks.
       const checked = await pipe.request({ op: "permissions", action: "check" }).catch(() => null);
       if (live.halted) return;
-      if (!checked || "error" in checked) return this.stop();
+      if (!checked || "error" in checked) return this.#stop(live);
       live.permissions = checked.permissions;
     }
     for (;;) {
       const ready = await this.#ready(live, live.mode);
-      if (ready === "over") return this.stop();
+      if (ready === "over") return this.#stop(live);
       if (ready === "ready") break;
     }
     const grant = await this.#grant(live, live.mode);
-    if (!grant) return this.stop();
+    if (!grant) return this.#stop(live);
     const config = live.config!;
     live.early = [];
     const started = await this.#startHelper(live, pipe, grant);
     if (live.halted) return;
-    if (!started) return this.stop();
+    if (!started) return this.#stop(live);
     // The person may have picked another mode while the grant was on its way: the helper keeps
     // the narrower one, and so does the loop until a grant for the choice arrives.
     live.applied = grant.mode;
@@ -606,7 +612,7 @@ export class LiveAgentSessions {
         lost: () => {
           if (this.#live === live) {
             this.#deps.notify("The session ended because its permission from Persi ended.");
-            this.stop();
+            this.#stop(live);
           }
         },
         modeChanged: (mode) => this.#modeChanged(live, mode),
@@ -672,11 +678,11 @@ export class LiveAgentSessions {
         }
         const grant = await this.#grant(live, want);
         if (live.halted) return;
-        if (!grant) return this.stop();
+        if (!grant) return this.#stop(live);
         if (!(await this.#startHelper(live, live.pipe, grant))) {
           if (live.halted) return;
           this.#deps.notify("This mode needs permissions the session does not have. Start again.");
-          return this.stop();
+          return this.#stop(live);
         }
         live.applied = grant.mode;
         live.loop.setMode(narrowerMode(grant.mode, live.mode));
