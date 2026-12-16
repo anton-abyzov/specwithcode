@@ -29,4 +29,8 @@ export const connectAdminFiltersFr: PhraseCatalog = {
   Descending: "Décroissant",
   Ascending: "Croissant",
   "No account matches these filters.": "Aucun compte ne correspond à ces filtres.",
+  "2+ machines": "2+ machines",
+  "Active last 7 days": "Actifs ces 7 derniers jours",
+  "Has a phone": "Avec téléphone",
+  "Joined last 7 days": "Nouveaux ces 7 derniers jours",
 };

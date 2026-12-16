@@ -29,4 +29,8 @@ export const connectAdminFiltersKo: PhraseCatalog = {
   Descending: "내림차순",
   Ascending: "오름차순",
   "No account matches these filters.": "이 필터와 일치하는 계정이 없습니다.",
+  "2+ machines": "컴퓨터 2대 이상",
+  "Active last 7 days": "지난 7일 활동",
+  "Has a phone": "휴대폰 있음",
+  "Joined last 7 days": "지난 7일 가입",
 };

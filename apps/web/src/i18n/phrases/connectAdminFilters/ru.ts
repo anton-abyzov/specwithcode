@@ -29,4 +29,8 @@ export const connectAdminFiltersRu: PhraseCatalog = {
   Descending: "По убыванию",
   Ascending: "По возрастанию",
   "No account matches these filters.": "Ни один аккаунт не подходит под эти фильтры.",
+  "2+ machines": "2+ машины",
+  "Active last 7 days": "Активны за 7 дней",
+  "Has a phone": "С телефоном",
+  "Joined last 7 days": "Новые за 7 дней",
 };
