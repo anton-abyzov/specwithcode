@@ -57,15 +57,20 @@ try {
       "--outputFile.json=" + report,
       ...suites.map(([name]) => file(name)),
       "-t",
-      suites.flatMap(([, titles]) => titles).join("|"),
+      suites
+        .flatMap(([, titles]) => titles)
+        .map((title) => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("|"),
     ],
     {
+      cwd: NodePath.resolve(import.meta.dirname, "../.."),
       env: { ...process.env, HOME: home, PERSI_EVAL_REPORT: outcomes, PERSI_EVAL_SEED: seed },
       stdio: "inherit",
     },
   );
   if (result.error) throw result.error;
   if (result.status !== 0) process.exitCode = 1;
+  if (!NodeFS.existsSync(report)) throw new Error("Vitest produced no core outcome report");
   const { testResults } = JSON.parse(NodeFS.readFileSync(report, "utf8"));
   const lines = ["### Core outcomes"];
   for (const [workflow, [name, titles]] of Object.entries(controls)) {
