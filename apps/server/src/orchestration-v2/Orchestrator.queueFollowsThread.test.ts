@@ -1,4 +1,4 @@
-import * as NodeFS from "node:fs";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -15,6 +15,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -490,6 +491,7 @@ it.effect("core outcomes survive lost acknowledgements across Stop and provider 
     // Fixed development cases plus an independent, reproducible validation
     // permutation. CI supplies the run ID so a rerun keeps the same inputs.
     const seed = process.env.PERSI_EVAL_SEED ?? "1890";
+    assert.match(seed, /^\d+$/, "PERSI_EVAL_SEED must be numeric");
     const variant = Number(BigInt(seed) % 486n);
     const picked = { instanceId: broken, model: "gpt-5.2-codex" };
     const workflows = ["send", "stop", "routing", "retry", "history"] as const;
@@ -730,7 +732,8 @@ it.effect("core outcomes survive lost acknowledgements across Stop and provider 
       const passed = Object.fromEntries(
         workflows.map((key) => [key, [...(scores.get(key) ?? [])]]),
       );
-      NodeFS.writeFileSync(report, JSON.stringify({ seed, passed }), { flag: "wx" });
+      const fs = yield* Effect.provide(FileSystem.FileSystem, NodeFileSystem.layer);
+      yield* fs.writeFileString(report, JSON.stringify({ seed, passed }), { flag: "wx" });
     }
     for (const workflow of workflows) {
       if (scores.get(workflow)?.size !== 5) failures.push(workflow + " below frozen floor 5/5");
