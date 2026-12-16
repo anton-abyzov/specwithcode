@@ -181,11 +181,14 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   collapseKey: string | undefined;
 }) {
   const tx = useTx();
-  const russian = useLocale() === "ru";
-  const dismissLabel = russian ? "Закрыть уведомление" : tx("Dismiss");
-  const dismissContext = russian
-    ? "Закрыть уведомление о заблокированном действии в Preview"
-    : tx("{label} blocked Preview action", { label: dismissLabel });
+  const locale = useLocale();
+  const dismissLabel = locale === "ru" ? "Закрыть уведомление" : tx("Dismiss");
+  const dismissContext =
+    locale === "ru"
+      ? "Закрыть уведомление о заблокированном действии в Preview"
+      : locale === "en"
+        ? tx("Dismiss blocked Preview action")
+        : `${dismissLabel} (${tx("Preview")}, ${tx("Blocked")})`;
   // Message-mode requests remain answerable after their provider turn ends.
   const canRespond = prompt.responseCapability !== "not_resumable";
   const responseDisabled = disabled || isResponding || !canRespond;
