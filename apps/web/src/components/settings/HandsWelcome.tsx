@@ -32,7 +32,12 @@ import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialo
 import { Input } from "../ui/input";
 import { HandsArtwork, macShortcut } from "./HandsArtwork";
 import { statusReasonText } from "./LiveAgentSettings";
-import { readLiveAgentBridge, liveAgentErrorText, type HandsBridge } from "./liveAgentBridge";
+import {
+  readLiveAgentBridge,
+  liveAgentErrorText,
+  type HandsBridge,
+  useVoicePractice,
+} from "./liveAgentBridge";
 import { handsSettingsLocation } from "./settingsScopeNavigation";
 
 type Page = "welcome" | "access" | "voice" | "model" | "shortcut" | "review";
@@ -108,8 +113,9 @@ export function HandsSteps({
   const [voiceOnly, setVoiceOnly] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [practice, setPractice] = useState<"preparing" | "ready" | null>(null);
-  const practiceId = useRef<string | null>(null);
-  const [conflict, setConflict] = useState<string | null>(null);
+  const voicePractice = useVoicePractice(bridge);
+  const [conflicts, setConflicts] = useState<string[]>([]);
+  const conflict = conflicts.at(-1);
   const canEditVoice = !!window.desktopBridge?.synthesizeVoice && canHostVoiceCall();
   const [tested, setTested] = useState(false);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
@@ -161,7 +167,8 @@ export function HandsSteps({
     if (!active.current) return;
     if (!saved.ok) {
       if (saved.error === "shortcut_taken" && patch?.enabled) {
-        setConflict(patch.shortcut ?? config?.shortcut ?? "");
+        const chord = patch.shortcut ?? config?.shortcut ?? "";
+        setConflicts((previous) => [...previous.filter((item) => item !== chord), chord]);
         return;
       }
       fail(saved.error);
@@ -175,7 +182,7 @@ export function HandsSteps({
     }
     const next = { config: saved.value, status: result.value };
     setSetup(next);
-    setConflict(null);
+    setConflicts([]);
     if (!patch || patch.model !== undefined) setModel(next.config.model);
     return next;
   }
@@ -195,9 +202,6 @@ export function HandsSteps({
     });
     return () => {
       active.current = false;
-      const id = practiceId.current;
-      practiceId.current = null;
-      if (id) void bridge.cancelVoiceCheck?.(id).catch(() => undefined);
     };
   }, [bridge]);
   useEffect(() => {
@@ -246,33 +250,33 @@ export function HandsSteps({
       setError(tx("Quit and reopen the app to try the new voice check."));
       return;
     }
-    const id = crypto.randomUUID();
-    practiceId.current = id;
     setPractice("preparing");
     setTested(false);
     try {
-      const result = await bridge.permissionAction("microphone", action, {
-        id,
-        onReady: () => {
-          if (practiceId.current === id && active.current) setPractice("ready");
-        },
-      });
-      if (!active.current || practiceId.current !== id) return;
-      practiceId.current = null;
+      const result = await voicePractice.start(action, () => setPractice("ready"));
+      if (!active.current || !result) return;
       if (!result.ok) {
-        if (cloud && result.error === "unavailable")
+        if (cloud && result.error === "unavailable") {
+          // Access can change after the wizard's last check. Show the rows
+          // for revoked permissions before suggesting a provider issue.
+          const latest = await refresh();
+          if (
+            !latest ||
+            latest.permissions.microphone !== "granted" ||
+            latest.permissions.speech !== "granted"
+          )
+            return;
           setError(
             tx(
               "ElevenLabs could not play the sample. Check your voice, key and usage, or try the Mac voice.",
             ),
           );
-        else fail(result.error);
+        } else fail(result.error);
         return;
       }
       setTested(true);
       await refresh(); // the practice report describes Guide, even for an Act setup
     } finally {
-      if (practiceId.current === id) practiceId.current = null;
       if (active.current) setPractice(null);
     }
   }
@@ -473,7 +477,7 @@ export function HandsSteps({
             {found ? tx("Reset sample") : tx("Find 30 minutes")}
           </Button>
         )}
-        {page === "welcome" && conflict !== null && (
+        {page === "welcome" && conflict !== undefined && (
           <div className="mt-2 w-full rounded-xl bg-muted p-3 text-sm">
             <p role="alert">
               {tx("{shortcut} is taken. Choose another shortcut to enable Hands.", {
@@ -482,7 +486,9 @@ export function HandsSteps({
             </p>
             <div className="mt-2 flex flex-wrap justify-center gap-2">
               {["Control+Alt+H", "Control+Alt+K", "Control+Alt+J"]
-                .filter((shortcut) => shortcut !== conflict && shortcut !== config?.shortcut)
+                .filter(
+                  (shortcut) => !conflicts.includes(shortcut) && shortcut !== config?.shortcut,
+                )
                 .map((shortcut) => (
                   <Button
                     key={shortcut}
@@ -763,7 +769,13 @@ export function HandsSteps({
           </Button>
         )}
         {page === "voice" && practice && (
-          <Button variant="outline" onClick={onClose}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              voicePractice.stop();
+              setPractice(null);
+            }}
+          >
             {tx("Stop voice check")}
           </Button>
         )}

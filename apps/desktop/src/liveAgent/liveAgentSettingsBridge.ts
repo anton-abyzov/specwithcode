@@ -56,12 +56,16 @@ export function makeLiveAgentSettingsBridge(
         return unavailable;
       shortcut.release();
     } else {
-      const prior = shortcut.retained();
-      if (prior === null) return unavailable;
+      // Recording may have cost us the original chord too. Undo the write
+      // even then, without claiming the old shortcut still works.
+      const retained = shortcut.retained();
+      const prior = retained ?? before?.shortcut;
+      if (prior === undefined) return unavailable;
       if (prior !== result.value.shortcut) {
         const restored = await persist({ shortcut: prior });
         if (!restored.ok || restored.value.shortcut !== prior) return unavailable;
       }
+      if (retained === null) return unavailable;
     }
     return taken;
   };

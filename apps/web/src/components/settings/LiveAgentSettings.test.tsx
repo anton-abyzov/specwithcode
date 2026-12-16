@@ -72,7 +72,7 @@ vi.mock("../ui/radio-group", () => ({
 }));
 
 import { LiveAgentSettings } from "./LiveAgentSettings";
-import { liveAgentErrorText } from "./liveAgentBridge";
+import { liveAgentErrorText, type HandsBridge } from "./liveAgentBridge";
 
 const SECRET = "sk-test-SYNTHETIC-0000";
 
@@ -135,7 +135,7 @@ function fakeBridge(initial: LiveAgentConfig) {
     })),
     start: vi.fn(async () => ({ ok: true as const, value: { state: "started" as const } })),
   } satisfies LiveAgentBridge;
-  return bridge;
+  return { ...bridge, cancelVoiceCheck: vi.fn(async (_id: string) => undefined) };
 }
 
 let renderer: ReactTestRenderer;
@@ -146,7 +146,7 @@ async function render(onThisMac = true) {
   });
 }
 
-function setBridge(bridge: LiveAgentBridge | undefined) {
+function setBridge(bridge: HandsBridge | undefined) {
   const desktopBridge = bridge === undefined ? {} : { liveAgent: bridge };
   vi.stubGlobal("window", Object.assign(new EventTarget(), { desktopBridge }));
 }
@@ -174,10 +174,36 @@ describe("LiveAgentSettings", () => {
     expect(bridge.permissions).not.toHaveBeenCalled();
     expect(permissionAction).not.toHaveBeenCalled();
     await click("Try voice");
-    expect(permissionAction).toHaveBeenCalledWith("microphone", "voiceCheck");
+    expect(permissionAction).toHaveBeenCalledWith(
+      "microphone",
+      "voiceCheck",
+      expect.objectContaining({ id: expect.any(String) }),
+    );
     expect(bridge.start).not.toHaveBeenCalled();
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     expect(text()).toContain("Can you hear me?");
+  });
+
+  it("cancels only the Settings microphone check on navigation while it is starting", async () => {
+    const bridge = fakeBridge(configured);
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof bridge.permissions>>>();
+    const permissionAction = vi.fn<NonNullable<HandsBridge["permissionAction"]>>(
+      () => pending.promise,
+    );
+    setBridge({ ...bridge, permissionAction });
+    await render();
+    await click("Try voice");
+    const ticket = permissionAction.mock.calls[0]![2]!;
+    expect(text()).not.toContain("Voice check open");
+    act(() => renderer.unmount());
+    expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
+    const report = await bridge.permissions();
+    bridge.permissions.mockClear();
+    await act(async () => {
+      ticket.onReady();
+      pending.resolve(report);
+    });
+    expect(bridge.permissions).not.toHaveBeenCalled();
   });
 
   it("saves setup during practice without using its helper for screen access", async () => {
@@ -187,8 +213,13 @@ describe("LiveAgentSettings", () => {
     const check = new Promise<typeof report>((resolve) => {
       close = () => resolve(report);
     });
-    const local = { ...bridge, permissionAction: () => check };
-    setBridge(local);
+    setBridge({
+      ...bridge,
+      permissionAction: (_name, _action, practice) => {
+        practice?.onReady();
+        return check;
+      },
+    });
     await render();
     await click("Try voice");
     bridge.permissions.mockClear();
@@ -318,7 +349,13 @@ describe("LiveAgentSettings", () => {
     const check = new Promise<typeof report>((resolve) => {
       finishPractice = () => resolve(report);
     });
-    const local = { ...bridge, permissionAction: () => check };
+    const local: HandsBridge = {
+      ...bridge,
+      permissionAction: (_name, _action, practice) => {
+        practice?.onReady();
+        return check;
+      },
+    };
     setBridge(local);
     await render();
     expect(button("Check again").props.disabled).not.toBe(true);
@@ -365,7 +402,11 @@ describe("LiveAgentSettings", () => {
     expect(bridge.permissions).not.toHaveBeenCalled();
     expect(bridge.start).not.toHaveBeenCalled();
     await click("Try voice");
-    expect(permissionAction).toHaveBeenLastCalledWith("microphone", "voiceCheck");
+    expect(permissionAction).toHaveBeenLastCalledWith(
+      "microphone",
+      "voiceCheck",
+      expect.objectContaining({ id: expect.any(String) }),
+    );
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     expect(bridge.start).not.toHaveBeenCalled();
   });

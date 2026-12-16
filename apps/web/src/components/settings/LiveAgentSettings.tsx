@@ -32,7 +32,12 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Switch } from "../ui/switch";
-import { type HandsBridge, liveAgentErrorText, readLiveAgentBridge } from "./liveAgentBridge";
+import {
+  type HandsBridge,
+  liveAgentErrorText,
+  readLiveAgentBridge,
+  useVoicePractice,
+} from "./liveAgentBridge";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -217,6 +222,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const [discovery, setDiscovery] = useState<
     "idle" | "checking" | "failed" | "changed" | "busy" | "not_configured" | "rules_hold"
   >("idle");
+  const voicePractice = useVoicePractice(bridge);
   const practiceOpen = useRef(false);
   const refreshAfterPractice = useRef(false);
   const checkingVoice = practice === "opened";
@@ -337,6 +343,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const tryVoice = async () => {
     if (busy || practiceOpen.current || !bridge.permissionAction) return;
     let opened = false;
+    let ready = false;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -354,10 +361,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       }
       opened = true;
       practiceOpen.current = true;
-      setPractice("opened");
-      setBusy(false);
-      const checked = await bridge.permissionAction("microphone", "voiceCheck");
-      if (!alive.current) return;
+      const checked = await voicePractice.start("voiceCheck", () => {
+        ready = true;
+        setPractice("opened");
+        setBusy(false);
+      });
+      if (!alive.current || !checked) return;
       if (!checked.ok) setError(errorText(checked.error));
     } catch {
       if (alive.current) setError(errorText("unavailable"));
@@ -367,7 +376,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           practiceOpen.current = false;
           refreshAfterPractice.current = true;
           setPractice("idle");
-        } else setBusy(false);
+        }
+        if (!ready) setBusy(false);
       }
     }
   };

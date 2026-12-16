@@ -7,6 +7,7 @@ import type {
   LiveAgentPermissionReport,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { useTx } from "../../i18n";
 
 /**
@@ -23,6 +24,43 @@ type PermissionActions = {
 };
 
 export type HandsBridge = LiveAgentBridge & PermissionActions;
+
+/** Only the surface that opened this microphone check may stop it. */
+export function useVoicePractice(bridge: HandsBridge) {
+  const current = useRef<string | null>(null);
+  const stop = useCallback(() => {
+    const id = current.current;
+    current.current = null;
+    if (id) void bridge.cancelVoiceCheck?.(id).catch(() => undefined);
+  }, [bridge]);
+  useLayoutEffect(() => stop, [stop]);
+  async function start(
+    action: "voiceCheck" | "elevenLabsCheck" | "rehearsalCheck",
+    onReady: () => void,
+  ) {
+    if (!bridge.permissionAction || !bridge.cancelVoiceCheck || !globalThis.crypto?.randomUUID)
+      return { ok: false, error: "unavailable" } as const;
+    if (current.current) return { ok: false, error: "busy" } as const;
+    const id = crypto.randomUUID();
+    current.current = id;
+    try {
+      const result = await bridge.permissionAction("microphone", action, {
+        id,
+        onReady: () => {
+          if (current.current === id) onReady();
+        },
+      });
+      if (current.current === id) return result;
+    } catch {
+      if (current.current === id) return { ok: false, error: "unavailable" } as const;
+    } finally {
+      if (current.current === id) current.current = null;
+    }
+    // Stop and unmount discard both late replies and cancellation errors.
+    return undefined;
+  }
+  return { start, stop };
+}
 
 export const HANDS_WELCOME = "persi-hands-welcome";
 export function showHandsWelcome() {

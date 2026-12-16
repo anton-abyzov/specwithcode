@@ -228,7 +228,7 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());
-    // A wizard may close while the helper starts or a voice sample downloads. Its
+    // Either setup surface may close during helper startup or a voice download. Its
     // cancellation is confined to this invocation in this window, never a live session.
     const checks = new Map<Electron.WebContents, { id: string; controller: AbortController }>();
     yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, async (input, owner) => {
@@ -237,6 +237,7 @@ export const make = Effect.gen(function* () {
       if (
         ask.practiceId !== undefined ||
         ask.action === "cancelVoiceCheck" ||
+        ask.action === "voiceCheck" ||
         ask.action === "elevenLabsCheck" ||
         ask.action === "rehearsalCheck"
       ) {
@@ -255,7 +256,9 @@ export const make = Effect.gen(function* () {
           ask.action !== "rehearsalCheck"
         )
           return { ok: false, error: "bad_request" };
-        if (current) return { ok: false, error: "busy" };
+        // An aborted probe is already stopping. Sessions waits for its helper
+        // to exit before starting the next one, even after a window reload.
+        if (current && !current.controller.signal.aborted) return { ok: false, error: "busy" };
         const controller = new AbortController();
         checks.set(sender, { id, controller });
         const stop = () => controller.abort();
@@ -277,7 +280,7 @@ export const make = Effect.gen(function* () {
             },
           });
         } finally {
-          checks.delete(sender);
+          if (checks.get(sender)?.controller === controller) checks.delete(sender);
           sender.removeListener("destroyed", stop);
           sender.removeListener("render-process-gone", stop);
           sender.removeListener("did-navigate", stop);

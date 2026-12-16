@@ -187,6 +187,39 @@ it("cancels only its own mic check on dismissal and ignores late callbacks", asy
   expect(bridge.permissions).toHaveBeenCalledTimes(1);
 });
 
+it("stops in place, ignores late events and can retry with a different voice", async () => {
+  const { bridge, click, close } = await mount();
+  await click("Just try voice");
+  const pending = Promise.withResolvers<{ ok: false; error: "unavailable" }>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try ElevenLabs demo");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  act(() => ticket.onReady());
+  await click("Stop voice check");
+  expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => {
+    ticket.onReady();
+    pending.resolve({ ok: false, error: "unavailable" });
+  });
+  expect(JSON.stringify(tree.toJSON())).not.toContain("could not reach");
+  await click("Try Mac voice");
+  expect(bridge.permissionAction.mock.calls[1]![2]!.id).not.toEqual(ticket.id);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("shows revoked speech access before blaming the ElevenLabs account", async () => {
+  const { bridge, click, report } = await mount();
+  await click("Just try voice");
+  bridge.permissionAction.mockResolvedValueOnce({ ok: false, error: "unavailable" });
+  bridge.permissions.mockResolvedValueOnce(
+    ok({ ...report, permissions: { ...report.permissions, speech: "missing" } }),
+  );
+  await click("Try ElevenLabs");
+  expect(JSON.stringify(tree.toJSON())).toContain("Speech Recognition");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Check your voice, key and usage");
+});
+
 it("keeps the prior mode and its checklist when the new mode cannot be saved", async () => {
   const { bridge, click } = await mount({}, false);
   await click("Enable Hands");
@@ -222,6 +255,18 @@ it("offers a working replacement when another app owns the shortcut", async () =
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ enabled: true, shortcut: "Control+Alt+K" });
   await click("Continue");
   expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut is Control + Option + K");
+});
+
+it("stops offering previously refused shortcuts when all alternatives are taken", async () => {
+  const { bridge, click } = await mount();
+  bridge.saveConfig.mockResolvedValue({ ok: false, error: "shortcut_taken" });
+  await click("Enable Hands");
+  await click("Control + Option + K");
+  await click("Control + Option + J");
+  const labels = tree.root.findAllByType("button").map((button) => button.children.join(""));
+  expect(labels).toContain("More shortcuts");
+  expect(labels.some((label) => label.startsWith("Control + Option"))).toBe(false);
+  expect(bridge.permissions).not.toHaveBeenCalled();
 });
 
 it("explains missing compatible model settings without an unusable Continue", async () => {

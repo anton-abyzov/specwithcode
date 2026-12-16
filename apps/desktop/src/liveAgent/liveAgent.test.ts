@@ -3187,6 +3187,36 @@ describe("the Persi Hands shortcut (finding 33)", () => {
     expect(live.size).toBe(0);
   });
 
+  it("restores the stored shortcut if no previous registration survives recording", async () => {
+    const { registry, live } = shortcuts();
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      () => undefined,
+      "darwin",
+    );
+    let stored = config;
+    const bridge = makeLiveAgentSettingsBridge(
+      {
+        getConfig: async () => ({ ok: true, value: stored }),
+        saveConfig: async (patch) => {
+          stored = { ...stored, ...patch, version: stored.version + 1 };
+          registry.setRecordingSuppressed(true);
+          return { ok: true, value: stored };
+        },
+      },
+      keeper,
+      () => undefined,
+    );
+    expect(await bridge.saveConfig({ shortcut: "Control+Alt+M" })).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(stored.shortcut).toBe(config.shortcut);
+    expect(stored.enabled).toBe(true);
+    registry.setRecordingSuppressed(false);
+    expect(live.size).toBe(0);
+  });
+
   it("reports an unavailable service if the first opt-in cannot be restored", async () => {
     const { registry } = shortcuts();
     const keeper = makeLiveAgentShortcut(
