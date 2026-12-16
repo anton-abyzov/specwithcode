@@ -42,7 +42,8 @@ concurrency:
 jobs:
   promote:
     name: Promote to Latest
-    if: github.repository == 'anton-abyzov/specwithcode'
+    # The repository's name before and after its rename to anton-abyzov/persi.
+    if: contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

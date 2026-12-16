@@ -29,4 +29,8 @@ export const connectAdminFiltersJa: PhraseCatalog = {
   Descending: "降順",
   Ascending: "昇順",
   "No account matches these filters.": "これらのフィルターに一致するアカウントはありません。",
+  "2+ machines": "マシン2台以上",
+  "Active last 7 days": "過去7日にアクティブ",
+  "Has a phone": "電話あり",
+  "Joined last 7 days": "過去7日に参加",
 };

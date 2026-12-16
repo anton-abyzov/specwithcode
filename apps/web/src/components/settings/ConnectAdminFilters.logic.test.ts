@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  type AdminAccountsView,
   adminFilterParams,
   parseAdminAccountsView,
+  QUICK_FILTERS,
+  quickFiltersOn,
   readDates,
   readRange,
+  withQuickFilters,
   writeRange,
 } from "./ConnectAdminFilters.logic";
 
@@ -88,5 +92,39 @@ describe("the Accounts view in the URL", () => {
     const params = adminFilterParams({ joined: "2026-12-01..2026-12-08" }, NOW);
     expect(params.firstSeenFrom).toBe(new Date(2026, 11, 1).toISOString());
     expect(params.firstSeenBefore).toBe(new Date(2026, 11, 9).toISOString());
+  });
+});
+
+describe("the quick filters", () => {
+  it("are values the URL keeps and the relay reads", () => {
+    for (const quick of QUICK_FILTERS) {
+      const view = { [quick.field]: quick.value };
+      expect(parseAdminAccountsView(view)).toEqual(view);
+      expect(Object.keys(adminFilterParams(view, NOW)).length).toBeGreaterThan(0);
+    }
+    expect(adminFilterParams({ machines: "2-", phones: "1-" }, NOW)).toMatchObject({
+      machinesMin: "2",
+      phonesMin: "1",
+    });
+  });
+
+  it("are on only for their exact value", () => {
+    expect(quickFiltersOn({ machines: "2-", seen: "7d", plan: "free" })).toEqual([
+      "machines",
+      "seen",
+    ]);
+    expect(quickFiltersOn({ machines: "3-", seen: "30d", founder: "no" })).toEqual([]);
+  });
+
+  it("turn on and off without touching other filters or a custom value", () => {
+    const view: AdminAccountsView = { plan: "free", machines: "3-", by: "machines" };
+    // Turning one on keeps a custom value of another field.
+    expect(withQuickFilters(view, ["founder"])).toEqual({ ...view, founder: "yes" });
+    // Turning off a quick filter that is not on leaves the custom value alone.
+    expect(withQuickFilters(view, [])).toEqual(view);
+    // Pressing a quick filter replaces a custom value of the same field.
+    expect(withQuickFilters(view, ["machines"])).toEqual({ ...view, machines: "2-" });
+    expect(withQuickFilters({ founder: "1-50" }, ["founder"])).toEqual({ founder: "yes" });
+    expect(withQuickFilters({ seen: "7d", joined: "7d" }, ["joined"])).toEqual({ joined: "7d" });
   });
 });

@@ -7,6 +7,7 @@ import {
   MessageId,
   RuntimeRequestId,
   TurnItemId,
+  EnvironmentId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
@@ -487,6 +488,7 @@ it("does not call a nested repository's branch deleted when the project repo lac
 });
 
 function makeLocalCommandHarness(input: {
+  readonly coordinator?: boolean;
   readonly text: string;
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
@@ -1014,6 +1016,7 @@ function makeLocalCommandHarness(input: {
             Effect.succeed({
               runtimeMode: "approval-required",
               interactionMode: "default",
+              isCoordinator: input.coordinator,
               cwd: null,
             } as never),
         }),
@@ -1849,6 +1852,69 @@ effectIt.effect("sends a person's message to the agent as typed", () =>
 
     expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("Run the tests");
   }),
+);
+
+effectIt.effect(
+  "routes the RLHF explainer before coordinator dispatch without rewriting the worker request",
+  () =>
+    Effect.gen(function* () {
+      const text =
+        "Familiarity with RLHF, reward models, reward hacking, or test, CI, and verification infrastructure is a plus. Explain this in detail, maybe with graphics and visualizations, to understand it clearly.";
+      for (const coordinator of [true, false]) {
+        const harness = makeLocalCommandHarness({ text, startsRootRun: true, coordinator });
+        yield* harness.start;
+        const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+        expect(sent.endsWith(text)).toBe(true);
+        expect(sent.includes("studio_thread_send")).toBe(coordinator);
+      }
+    }),
+);
+
+effectIt.effect.each(["delegated", "local", "remote", "peer"] as const)(
+  "distinguishes %s notifications from ordinary coordinator messages",
+  (source) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Worker finished",
+        startsRootRun: true,
+        coordinator: true,
+      });
+      harness.editProjection((value) => ({
+        ...value,
+        messages: value.messages.map((message) => ({
+          ...message,
+          createdBy: "agent",
+          creationSource: "server",
+          ...(source === "delegated"
+            ? {
+                delegatedCompletion: {
+                  parentRunId: RunId.make("parent"),
+                  generation: 1,
+                  taskIds: [NodeId.make("task")],
+                },
+              }
+            : {
+                notification: {
+                  source: { kind: "background_task" as const },
+                  summary: "finished",
+                  outcome: source === "peer" ? ("updated" as const) : ("completed" as const),
+                  replySources: [
+                    {
+                      kind: "thread" as const,
+                      threadId: AGENT_SENDER,
+                      title: "Worker",
+                      ...(source === "remote" ? { environmentId: EnvironmentId.make("peer") } : {}),
+                    },
+                  ],
+                },
+              }),
+        })),
+      }));
+      yield* harness.start;
+      expect(harness.startRootRun.mock.calls[0]?.[0].message.text.includes("End silently")).toBe(
+        source !== "peer",
+      );
+    }),
 );
 
 const OPEN_DECISION = "two decisions are yours. Hero: Glass, Molten or Metal?";
