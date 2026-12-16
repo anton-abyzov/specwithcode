@@ -122,6 +122,9 @@ struct GuideClick {
     self.area = nil
   }
 
+  var clickedAt: Double? { result?.at }
+  var watching: Bool { area != nil || result != nil }
+
   func hit(through time: Double) -> Bool? {
     guard let result, result.at <= time else { return nil }
     return result.hit
@@ -137,6 +140,8 @@ final class LiveTakeover {
   private var guide = GuideClick()
 
   func watchGuide(_ rect: CGRect?) { locked { guide.watch(rect) } }
+  var watchingGuide: Bool { locked { guide.watching } }
+  var guideClickTime: Double? { locked { guide.clickedAt } }
   func guideHit(through time: Double) -> Bool? { locked { guide.hit(through: time) } }
   private var tap: CFMachPort?
   private var loop: CFRunLoop?

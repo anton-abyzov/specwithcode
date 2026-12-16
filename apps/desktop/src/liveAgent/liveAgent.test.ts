@@ -385,8 +385,12 @@ const defaults: Record<HelperReplyOp, Answer> = {
   permissions: () => ({ permissions: granted }),
   start: () => ({ started: true }),
   observe: () => frameBody(),
-  act: () => ({ outcome: "done", t: 20 }),
-  waitChange: () => ({ changed: true, t: 30 }),
+  act: (body) => ({
+    outcome: "done",
+    t: 20,
+    ...(body.op === "act" && body.command.verb === "focusElement" ? { focusedTarget: true } : {}),
+  }),
+  waitChange: () => ({ changed: true, atTarget: true, t: 30 }),
   fly: () => ({ landed: true }),
   ink: () => ({ drawn: true, t: 25 }),
   confirm: () => ({ answer: "approve" }),
@@ -1054,7 +1058,7 @@ describe("the turn loop", () => {
       answers: {
         act: () => {
           focusedButton = true;
-          return { outcome: "done", t: 20 };
+          return { outcome: "done", focusedTarget: true, t: 20 };
         },
         observe: () =>
           frameBody({
@@ -1084,7 +1088,7 @@ describe("the turn loop", () => {
   it.each(["click 315 120", "press #2"])(
     "keeps an anonymous %s in a web composer behind confirmation",
     async (line) => {
-      for (const next of ["Message", null, "Search"]) {
+      for (const next of ["Message", null, "", "Search"]) {
         let n = 0;
         const r = loopRig("act", {
           answers: {
@@ -1093,8 +1097,8 @@ describe("the turn loop", () => {
                 window: { id: 1, title: "Web chat" },
                 focused:
                   ++n === 1
-                    ? textFocus("Message", "AXTextArea")
-                    : next
+                    ? null
+                    : next !== null
                       ? textFocus(next, next === "Search" ? "AXSearchField" : "AXTextArea")
                       : null,
                 elements: [
@@ -2505,6 +2509,42 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(says(info)[0]).not.toContain("I clicked");
   });
 
+  it("previews a protected code entry without asking for real approval", async () => {
+    const r = loopRig("dry-run", {
+      answers: { observe: () => frameBody({ focused: textFocus("Sign-in code") }) },
+      turns: [stream('type "123456"\ndone\n')],
+    });
+    r.typed("walk me through completing this field");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("confirm") + r.count("act")).toBe(0);
+    expect(says(r)[0]).toContain("ask for approval");
+    expect(says(r)[0]).not.toContain("123456");
+  });
+
+  it.each([true, false])(
+    "requires verified focus and field-local typing evidence (%s)",
+    async (focusedTarget) => {
+      const r = loopRig("act", {
+        answers: {
+          observe: () =>
+            frameBody({
+              focused: textFocus("Name"),
+              elements: [{ n: 1, role: "AXTextField", name: "Name", x: 600, y: 600, w: 80, h: 30 }],
+            }),
+          act: () => ({ outcome: "done", focusedTarget, t: 20 }),
+          waitChange: () => ({ changed: true, t: 40 }),
+        },
+        turns: [stream('focus #1\ntype "Apple"\nmove 10 20\ndone\n')],
+      });
+      r.typed("fill in the form");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.rows[0]?.outcome).toBe("unverified");
+      expect(r.actRows.map((row) => row.outcome)).toEqual(
+        focusedTarget ? ["done", "unverified"] : ["unverified"],
+      );
+    },
+  );
+
   it("speaks only locally generated proposals in Dry run", async () => {
     const r = loopRig("dry-run", {
       turns: [stream('say "I clicked Search."\npress #1\ndone "I clicked Search."\n')],
@@ -2605,6 +2645,10 @@ describe("code review 2 fixes in the turn loop", () => {
     ["press cmd+s", "", "", [1], [1, 2], "done"],
     ["press cmd+a", "", "Preview", [1], [1, 2], "unverified"],
     ["press cmd+n", "", "Untitled", [1, 2], [1, 2], "unverified"],
+    ["press cmd+n", "", "Untitled", [], [2], "done"],
+    ["press cmd+w", "", "", [1], [], "done"],
+    ["press #1", "Settings…", "Project Settings", [1], [1, 2], "done"],
+    ["press #1", "Export…", "Export as PDF", [1], [1, 2], "done"],
   ] as const)(
     "proves %s from its own window transition to %s %s",
     async (line, name, title, oldIds, newIds, outcome) => {
@@ -2614,7 +2658,9 @@ describe("code review 2 fixes in the turn loop", () => {
           observe: () =>
             frameBody({
               t: after ? 500 : 10,
-              window: { id: after ? 2 : 1, title: after ? title : "Draft" },
+              window: (after ? newIds : oldIds).length
+                ? { id: after ? 2 : 1, title: after ? title : "Draft" }
+                : null,
               visibleWindows: [...(after ? newIds : oldIds)],
               elements: [{ n: 1, role: "AXButton", name, x: 60, y: 60, w: 180, h: 40 }],
             }),
@@ -2632,7 +2678,7 @@ describe("code review 2 fixes in the turn loop", () => {
     },
   );
 
-  it.each(["click", "hover", "wrong", "duplicate", "lost", "cleared"])(
+  it.each(["click", "hover", "wrong", "duplicate", "lost", "cleared", "ambient"])(
     "binds Guide to the active mark and a user action (%s)",
     async (testCase) => {
       let waits = 0;
@@ -2655,7 +2701,7 @@ describe("code review 2 fixes in the turn loop", () => {
             if (testCase === "lost" && waits === 1) return { changed: false, lost: true, t: 27 };
             return {
               changed: true,
-              atTarget: true,
+              atTarget: testCase !== "ambient",
               t: 55,
               clickedTarget: ["hover", "duplicate"].includes(testCase)
                 ? undefined

@@ -288,7 +288,7 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "act":
         return { id, op: "act", outcome: "done", t: (t += 10) };
       case "waitChange":
-        return { id, op: "waitChange", changed: true, t: (t += 10) };
+        return { id, op: "waitChange", changed: true, atTarget: true, t: (t += 10) };
       case "ink":
         return { id, op: "ink", drawn: true, t: 1 };
       case "say":

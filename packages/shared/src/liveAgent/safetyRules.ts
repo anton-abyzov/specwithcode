@@ -46,6 +46,8 @@ export interface SafetyContext {
    * set it. Null when unknown, also after a line that may have moved focus elsewhere.
    */
   readonly focused: SafetyFocus | null;
+  /** Last field deliberately targeted, kept across missing focus reads on anonymous clicks. */
+  readonly previousField?: SafetyTarget | null;
   /** Text was typed since the current field got focus. */
   readonly typedSinceFocus: boolean;
   /**
@@ -482,7 +484,7 @@ const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
 ];
 
 const CREDENTIAL_FIELD =
-  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code|authentication code|auth code|two factor code|2 factor code|sms code|text message code)\b/;
+  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code|authentication code|auth code|two factor code|2 factor code|sms code|text message code|sign in code|signin code|login code|log in code|confirmation code)\b/;
 
 /** Names that say "go ahead" without saying what; they inherit the task's category. */
 const GENERIC_APPROVAL = /^(?:ok|okay|yes|continue|confirm|done|next|go|allow|accept|agree|)$/;
@@ -688,7 +690,13 @@ function pressText(command: AgentCommand, name: string): string {
 
 /** The confirm-class reason and pill text for the effective gesture, or null. */
 function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null {
-  const sensitive = isSubmitSensitiveApp(ctx.app.bundleId) || composerFocused(ctx.focused);
+  const previous = ctx.previousField;
+  const sensitive =
+    isSubmitSensitiveApp(ctx.app.bundleId) ||
+    composerFocused(ctx.focused) ||
+    (!isSearchOrAddress(ctx.focused) &&
+      !!previous &&
+      composerFocused({ ...previous, isTextField: isEditableTarget(previous), isSecure: false }));
   switch (command.verb) {
     case "type":
     case "typeElement": {

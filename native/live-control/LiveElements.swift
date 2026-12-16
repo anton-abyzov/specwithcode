@@ -221,7 +221,8 @@ enum LiveElements {
 
   /// Read only from an open element. Never promote a fallback label over
   /// a primary label we could not read.
-  static func name(_ ax: AgentAX, _ open: AgentOpenElement, unreadable: () -> Void = {}) -> String {
+  static func name(_ ax: AgentAX, _ open: AgentOpenElement, unreadable: () -> Void = {},
+                   components: ([String]) -> Void = { _ in }) -> String {
     let element = open.element
     let role = open.role
     var known = true
@@ -233,7 +234,7 @@ enum LiveElements {
     if known && raw.isEmpty { raw = text(kAXDescriptionAttribute) }
     if known && raw.isEmpty && textRoles.contains(role) { raw = text(kAXPlaceholderValueAttribute) }
     if known && raw.isEmpty && role == "AXStaticText" { raw = text(kAXValueAttribute) }
-    if known && raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element, unreadable: failed) }
+    if known && raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element, unreadable: failed, components: components) }
     guard known else { unreadable(); return "" }
     return AgentText.line(raw, max: AgentWire.maxElementName)
   }
@@ -245,13 +246,14 @@ enum LiveElements {
 
   /// The labels a few levels below a control, in scan order: static text by its value, an image
   /// by its description. Bounded so a large container never stalls a read.
-  static func childLabel(_ ax: AgentAX, _ element: AXUIElement, unreadable: () -> Void) -> String {
-    labelWalk(element, children: { ax.childrenIfKnown($0, limit: 13) },
+  static func childLabel(_ ax: AgentAX, _ element: AXUIElement, unreadable: () -> Void,
+                         components: ([String]) -> Void) -> String {
+    labelWalk(element, children: { ax.childrenIfKnown($0, limit: 25) },
               open: { open(ax, $0, unreadable: unreadable)?.role }, text: { item, role in
       let key = role == "AXStaticText" ? kAXValueAttribute : kAXDescriptionAttribute
       return labelText(ax.read(item, key), unreadable: unreadable)
         ?? labelText(ax.read(item, kAXTitleAttribute), unreadable: unreadable)
-    }, expired: { ax.expired }, unreadable: unreadable)
+    }, expired: { ax.expired }, unreadable: unreadable, components: components)
   }
 
   /// Round 3, third pass, H12: the one walk that takes a control's name from inside it. Breadth
@@ -261,24 +263,32 @@ enum LiveElements {
   /// secure field. Text is read only from open static text and images. Pure over its closures.
   static func labelWalk<Node>(_ root: Node, children: (Node) -> [Node]?, open: (Node) -> String?,
                               text: (Node, String) -> String?, expired: () -> Bool = { false },
-                              unreadable: () -> Void = {}) -> String {
-    guard let first = children(root), first.count <= 12 else { unreadable(); return "" }
+                              unreadable: () -> Void = {}, components: ([String]) -> Void = { _ in }) -> String {
+    guard let first = children(root), first.count <= 24 else { unreadable(); return "" }
     var labels: [String] = []
-    var queue: [(Node, Int)] = first.prefix(12).map { ($0, 1) }
+    var queue: [(Node, Int)] = first.map { ($0, 1) }
     var index = 0
-    while index < queue.count, index < 24, labels.count < 3 {
+    while index < queue.count, index < 48 {
       if expired() { unreadable(); return "" }
       let (item, depth) = queue[index]
       index += 1
       guard let role = open(item) else { return "" }
-      if role == "AXStaticText" || role == "AXImage" { labels.append(text(item, role) ?? "") }
-      guard let below = children(item), below.count <= 12, depth < 3 || below.isEmpty else {
+      if role == "AXStaticText" || role == "AXImage",
+         let label = text(item, role)?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+        labels.append(label)
+      }
+      guard let below = children(item), below.count <= 24, depth < 6 || below.isEmpty,
+            queue.count + below.count <= 48 else {
         unreadable(); return ""
       }
       queue.append(contentsOf: below.map { ($0, depth + 1) })
     }
-    guard index == queue.count else { unreadable(); return "" }
-    return joinLabels(labels)
+    let joined = joinLabels(labels)
+    guard index == queue.count, !expired(), joined.count <= AgentWire.maxElementName else {
+      unreadable(); return ""
+    }
+    components(labels)
+    return joined
   }
 
   /// Non-empty labels joined by a space, as one name.
@@ -301,10 +311,12 @@ enum LiveElements {
     let readable = open(ax, element)
     // A focus nested inside a secure field is secure too, as `systemFocus` reads it; a focus
     // whose subrole cannot be read counts as secure.
+    var known = true
     let report = focusReport(role: role, subrole: readable?.subrole ?? ax.string(element, kAXSubroleAttribute),
                              nestedSecure: readable == nil || insideSecure(element, ax)) {
-      readable.map { name(ax, $0) } ?? ""
+      readable.map { name(ax, $0, unreadable: { known = false }) } ?? ""
     }
+    guard known, !ax.expired else { return nil }
     return (report, element)
   }
 
@@ -416,7 +428,10 @@ enum LiveElements {
     guard let role = ax.string(element, kAXRoleAttribute), let frame = ax.frame(element),
           let pid = AgentAX.pid(element) else { return nil }
     let readable = insideSecure(element, ax) ? nil : open(ax, element)
-    return Reading(role: AgentText.line(role, max: AgentWire.maxRole), name: readable.map { name(ax, $0) } ?? "",
+    var known = true
+    let label = readable.map { name(ax, $0, unreadable: { known = false }) } ?? ""
+    guard known, !ax.expired else { return nil }
+    return Reading(role: AgentText.line(role, max: AgentWire.maxRole), name: label,
                    frame: frame, pid: pid, secure: readable == nil)
   }
 
@@ -476,9 +491,11 @@ enum LiveElements {
   static func hitChain(_ hit: AXUIElement, target: AXUIElement?, _ ax: AgentAX) -> [AgentHitFacts]? {
     guard let read = chain(from: hit, ax)?.map({ hitFacts($0, target: target, ax) }) else { return nil }
     var known = true
-    let facts = namedChain(read.map(\.facts)) { index in
-      read[index].open.map { name(ax, $0, unreadable: { known = false }) } ?? ""
+    var parts: [Int: [String]] = [:]
+    var facts = namedChain(read.map(\.facts)) { index in
+      read[index].open.map { name(ax, $0, unreadable: { known = false }, components: { parts[index] = $0 }) } ?? ""
     }
+    for (index, labels) in parts { facts[index].components = labels }
     return ax.expired || !known ? nil : facts
   }
 
@@ -510,8 +527,11 @@ enum LiveElements {
           let role = ax.string(element, kAXRoleAttribute) else { return nil }
     let readable = insideSecure(element, ax) ? nil : open(ax, element)
     let secure = readable == nil
+    var known = true
+    let label = readable.map { name(ax, $0, unreadable: { known = false }) } ?? ""
+    guard known, !ax.expired else { return nil }
     let facts = AgentFocusFacts(pid: pid, role: AgentText.line(role, max: AgentWire.maxRole),
-                                name: readable.map { name(ax, $0) } ?? "", secure: secure,
+                                name: label, secure: secure,
                                 editable: readable.map { isEditable(role: role, subrole: $0.subrole) } ?? false)
     return (facts, element)
   }
@@ -557,4 +577,5 @@ struct AgentHitFacts: Equatable {
   var staticLabel: Bool = false
   var icon: Bool = false
   var tab: Bool = false
+  var components: [String] = []
 }

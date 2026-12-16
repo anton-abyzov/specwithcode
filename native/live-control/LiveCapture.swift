@@ -363,9 +363,11 @@ struct FrameStore {
   private(set) var recent: [(t: Double, grid: LumaGrid)] = []
   private(set) var epoch = 0
   private var guideArea: CGRect?
+  private var localOnly = false
   private var patches: [(t: Double, patch: GuidePatch)] = []
 
-  mutating func watch(_ area: CGRect?) {
+  mutating func watch(_ area: CGRect?, localOnly: Bool = false) {
+    self.localOnly = localOnly
     guideArea = area
     patches.removeAll()
     if let newest { sample(newest) }
@@ -420,6 +422,9 @@ struct FrameStore {
        let t = patches.first(where: { $0.t > after && $0.patch.changed(from: prior.patch) })?.t {
       return .atTarget(t)
     }
+    // An insertion needs evidence inside the field. Another window repainting
+    // cannot prove a key landed, even if the field was too small to sample.
+    if localOnly { return .pending }
     if let t = recent.first(where: { $0.t > after && $0.grid.changed(from: base.grid) })?.t { return .changed(t) }
     return .pending
   }
@@ -585,7 +590,8 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// The window owners on screen now; a test replaces it.
   var windowStateNow = CaptureOwners.read
   private var frameWaiters: [(display: UInt32, deadline: TimeInterval, done: (AgentFrame?) -> Void)] = []
-  private var changeWaiters: [(after: Double, epoch: Int, deadline: TimeInterval, done: (FrameStore.Change, Double) -> Void)] = []
+  private var changeWaiters: [(after: Double, epoch: Int, deadline: TimeInterval,
+                               clickedAt: (() -> Double?)?, done: (FrameStore.Change, Double) -> Void)] = []
   private var timer: Timer?
   private var leaseUntil: TimeInterval = 0
 
@@ -905,7 +911,14 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       return true
     }
     changeWaiters = changeWaiters.filter { waiter in
-      let change = snapshot.change(after: waiter.after, epoch: waiter.epoch)
+      // During a pointed lesson hover and unrelated repainting must not use
+      // up the learner's wait. Compare from the actual click, never before it.
+      let clicked = waiter.clickedAt?()
+      let change = snapshot.change(after: max(waiter.after, clicked ?? waiter.after), epoch: waiter.epoch)
+      if waiter.clickedAt != nil && clicked == nil && change != .lost {
+        if time >= waiter.deadline { waiter.done(.pending, helperTime); return false }
+        return true
+      }
       if change != .pending { waiter.done(change, helperTime); return false }
       if time >= waiter.deadline { waiter.done(.pending, helperTime); return false }
       return true
@@ -918,9 +931,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
   }
 
-  func watchGuide(_ area: CGRect?) {
+  func watchGuide(_ area: CGRect?, localOnly: Bool = false) {
     lock.lock()
-    store.watch(area)
+    store.watch(area, localOnly: localOnly)
     lock.unlock()
   }
 
@@ -931,7 +944,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   /// `.changed` with the change time, `.lost` when the frames it compares with were dropped (an
   /// invalidation, a withheld moment), or `.pending` when the timeout passed with no change.
-  func waitChange(after: Double, timeout: TimeInterval,
+  func waitChange(after: Double, timeout: TimeInterval, clickedAt: (() -> Double?)? = nil,
                   completion: @escaping (FrameStore.Change, Double) -> Void) {
     lock.lock()
     let epoch = store.epoch
@@ -939,7 +952,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     // A freshly authorized wait lasts for its own bounded deadline even
     // when planning or typing already used up most of the idle lease.
     leaseUntil = max(leaseUntil, now + timeout + 0.25)
-    changeWaiters.append((after, epoch, now + timeout, completion))
+    changeWaiters.append((after, epoch, now + timeout, clickedAt, completion))
     deliver()
   }
 

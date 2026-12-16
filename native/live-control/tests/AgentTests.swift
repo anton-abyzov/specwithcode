@@ -615,6 +615,9 @@ struct AgentTests {
       && !LiveCapture.reusable(sampled, nowMs: 300, current: { _ in false })
       && LiveCapture.reusable(sampled, nowMs: 300, current: { _ in true }),
       "a static screen with an empty, expired or invalid cache needs a fresh stream")
+    expect(!LiveInput.beginsEffect(.keyDown, positioning: true)
+      && !LiveInput.beginsEffect(.flagsChanged, positioning: false)
+      && LiveInput.beginsEffect(.keyDown, positioning: false), "a chord starts proof at the main key")
     expect(!LiveInput.beginsEffect(.mouseMoved, positioning: true)
       && LiveInput.beginsEffect(.mouseMoved, positioning: false)
       && LiveInput.beginsEffect(.leftMouseDown, positioning: false)
@@ -627,6 +630,9 @@ struct AgentTests {
     detail.watch(AgentInk.arrow(x1: 308, y1: 208, x2: 100, y2: 100).guideArea)
     detail.add(AgentFrame(image: dark, t: 500, map: tiny), grid: grid(10), admitted: true, epoch: 0)
     expect(detail.change(after: 410, epoch: 0) == .pending, "a change away from the arrow tip is not target evidence")
+    detail.watch(nil, localOnly: true)
+    detail.add(AgentFrame(image: lit, t: 600, map: tiny), grid: grid(200), admitted: true, epoch: 0)
+    expect(detail.change(after: 550, epoch: 0) == .pending, "a global repaint never proves typing")
     expect(AgentMessages.reply(["id": 1, "op": "waitChange", "changed": true, "atTarget": true, "t": 400])
       && !AgentMessages.reply(["id": 1, "op": "waitChange", "changed": false, "atTarget": true, "t": 400]),
       "a target flag requires a changed sample")
@@ -800,6 +806,9 @@ struct AgentTests {
         return node.text
       })
     }
+    let icons = Array(repeating: Node("AXImage", " "), count: 4)
+    let nested = Node("AXGroup", "", [Node("AXGroup", "", [Node("AXGroup", "", [Node("AXStaticText", "Save as")])])])
+    expect(label(Node("AXButton", "", icons + [nested])) == "Save as", "decorative images cannot hide a deep label")
     let plain = Node("AXButton", "", [Node("AXStaticText", "Delete"), Node("AXGroup", "", [Node("AXStaticText", "account")])])
     expect(label(plain) == "Delete account", "a control takes the labels inside it")
     // The reviewer's case: an unnamed button holds a secure field with a static text inside it.
@@ -1621,6 +1630,20 @@ struct AgentTests {
     for code: AXError in [.cannotComplete, .invalidUIElement, .notImplemented] {
       expect(AgentAX.actionList(code, names: nil) == nil, "unknown actions still withhold input")
     }
+    var compound = search
+    compound.name = "Open project Settings"
+    compound.components = ["Open project", "Settings"]
+    var caption = icon
+    caption.icon = false
+    caption.staticLabel = true
+    caption.name = "Open project"
+    expect(AgentRules.elementClickPath([caption, compound, window], targetName: compound.name, directPress: true) == nil,
+           "a complete label stays intact for direct AXPress")
+    expect(AgentRules.elementClickPath([caption, compound, window], targetName: compound.name) == "unjudged_control",
+           "component labels cannot authorize pixel input")
+    caption.name = "project Settings"
+    expect(AgentRules.elementClickPath([caption, compound, window], targetName: compound.name, directPress: true)
+      == "unjudged_control", "overlapping words from separate children are not a label")
     var close = search
     close.name = "Close"
     var glyph = icon
@@ -1636,7 +1659,7 @@ struct AgentTests {
            "a known absent name allows fallback")
     expect(LiveElements.labelText(.unknown, unreadable: { missing = true }) == nil && missing,
            "an AX name error prevents a local unique match")
-    for count in [1, 13] {
+    for count in [1, 25] {
       missing = false
       let result = LiveElements.labelWalk(0, children: { node -> [Int]? in
         node == 0 ? Array(1...count) : nil

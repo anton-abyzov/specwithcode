@@ -1222,7 +1222,8 @@ enum AgentRules {
     "one-time code", "one time code", "one-time password", "one time password",
     "one-time passcode", "one time passcode", "verification code", "otp",
     "2fa", "mfa", "authenticator code", "authentication code", "auth code",
-    "two factor code", "2 factor code", "sms code", "text message code"]
+    "two factor code", "2 factor code", "sms code", "text message code", "sign in code",
+    "signin code", "login code", "log in code", "confirmation code"]
   private static let credentialPattern = try! NSRegularExpression(
     pattern: "\\b(?:" + credentialWords.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
       + ")\\b", options: [.caseInsensitive])
@@ -1305,7 +1306,8 @@ enum AgentRules {
       // one part of that same label. A different handler is still refused.
       let closeGlyph = ["×", "✕", "✖"].contains(child.name) && ["close", "close window", "dismiss"].contains(targetName.lowercased())
       let settingsGlyph = child.name.lowercased() == "gear" && targetName.lowercased() == "settings"
-      let component = targetName.split(whereSeparator: { $0.isWhitespace }).contains(Substring(child.name))
+      let component = chain[target].components.contains(child.name) ||
+        targetName.split(whereSeparator: { $0.isWhitespace }).contains(Substring(child.name))
       let inherited = decoration && (child.name.isEmpty || closeGlyph || settingsGlyph || component)
       guard (child.staticLabel || decoration), chain[target].roleControl, !targetName.isEmpty,
             child.name == targetName || inherited else { return true }
@@ -1852,7 +1854,9 @@ final class AgentController {
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
     case .waitChange(let after, let timeout):
       pending[id] = Pending(op: "waitChange") { [weak self] in self?.fail(id, "waitChange", "stopped") }
-      capture.waitChange(after: after, timeout: Double(timeout) / 1000) { [weak self] change, t in
+      let clickedAt: (() -> Double?)? = mode == .guide && takeover.watchingGuide
+        ? { [weak self] in self?.takeover.guideClickTime } : nil
+      capture.waitChange(after: after, timeout: Double(timeout) / 1000, clickedAt: clickedAt) { [weak self] change, t in
         guard let self else { return }
         var body = AgentRules.waitChangeReply(change, t: t)
         if self.mode == .guide, let at = body["t"] as? Double, let clicked = self.takeover.guideHit(through: at) {
@@ -2422,6 +2426,15 @@ final class AgentController {
                                                      window: observation.window) }
       }
     }
+    // A short recheck can see a different field with an identical label. Bind
+    // dependent typing and keys to the object we just focused in this request.
+    if !admission.simulate, let pinned = expectedFocus?.focus,
+       command.verb == "type" || command.verb == "press" {
+      guard let focus, CFEqual(focus.element, pinned.element) else {
+        reply(id, "act", ["outcome": "stale_target", "t": t()])
+        return
+      }
+    }
     pending[id] = Pending(op: "act") { [weak self] in self?.reply(id, "act", ["outcome": "stopped", "t": t()]) }
     takeover.setWorking(true)
     if !admission.simulate {
@@ -2433,12 +2446,12 @@ final class AgentController {
       switch command {
       case .typeElement(let n, _): textArea = observation.element(n)?.pixels
       case .type:
-        textArea = observation.focusElement.flatMap { focus in
-          observation.elements.first(where: { CFEqual(focus, $0.element) })?.pixels
-        }
+        // Short focus observations deliberately have no element list.
+        textArea = focus.flatMap { AgentAX(budget: 0.1).frame($0.element) }
+          .map { LiveElements.pixels($0, map: observation.map) }
       default: textArea = nil
       }
-      capture.watchGuide(textArea)
+      capture.watchGuide(textArea, localOnly: command.verb == "type" || command.verb == "typeElement")
     }
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
@@ -2645,6 +2658,7 @@ final class AgentController {
   /// A new request from the person: input may follow an uncertain effect again.
   private func newRequest() {
     requestEpoch += 1
+    expectedFocus = nil
     if input.inFlight == 0 {
       uncertain = false
       input.clearUncertain()

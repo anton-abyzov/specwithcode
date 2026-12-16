@@ -399,10 +399,19 @@ final class LiveInput {
       var result = blocked && !simulate ? ("refused", "uncertain_effect")
         : run(command, observation, simulate: simulate, token: token, focus: focus, terminalHost: terminalHost,
               approved: approved)
-      if !simulate, result.0 == "done", case .focusElement(let n) = command,
-         let target = observation.element(n),
-         stillFocused(target.element, pid: target.pid, role: target.role, name: target.name) {
-        locked { times.focusedTarget = true }
+      if !simulate, result.0 == "done", case .focusElement(let n) = command {
+        let until = now + 0.16
+        if let target = observation.element(n) {
+          while live(token) {
+            if stillFocused(target.element, pid: target.pid, role: target.role, name: target.name) {
+              locked { times.focusedTarget = true }
+              break
+            }
+            if now >= until { break }
+            usleep(12_000)
+          }
+        }
+        if !locked({ times.focusedTarget }) { result = ("unknown_effect", "focus_unverified") }
       }
       result = Self.settle(result, attempted: attempted, simulate: simulate)
       if result.0 != "done" && result.0 != "refused" && result.0 != "stale_target",
@@ -727,10 +736,10 @@ final class LiveInput {
   /// One event. A down or any other new input posts only while the act is live; an up that
   /// releases what this act pressed always goes (round 2, H1), and the ledger keeps it out only
   /// after a stop, when `releaseAll` posts it instead. A down never posts without its up built.
-  /// A pre-click or pre-scroll hover can change the picture by itself.
-  /// It still counts for cancellation, but never starts effect verification.
+  /// A positioning move or a chord's modifier may change the picture on its own.
+  /// Track it for release, but start proof only at the intended event.
   static func beginsEffect(_ event: CGEventType, positioning: Bool) -> Bool {
-    event != .mouseMoved || !positioning
+    !positioning && event != .flagsChanged
   }
 
   private func send(_ event: CGEvent?, _ token: Int, down: AgentInputLedger.Entry? = nil,
@@ -853,7 +862,7 @@ final class LiveInput {
     // On an abort the caller releases the ledger, which holds every modifier pressed here.
     var pressed = 0
     for item in downs {
-      guard send(item.down, token, down: .key(item.code), releasing: item.up) else { return .stopped }
+      guard send(item.down, token, down: .key(item.code), releasing: item.up, positioning: true) else { return .stopped }
       pressed += 1
       usleep(4000)
     }

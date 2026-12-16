@@ -85,7 +85,6 @@ import {
   actionPrompt,
   admitsSpeculative,
   assessCommand,
-  isMutating,
   mergeRisk,
   needsRiskScore,
   reachableElements,
@@ -164,7 +163,7 @@ export interface LoopGrants {
  * One line of the local timing log: numbers and verbs only, never text or coordinates. Each
  * request writes one `request` row (its first act's moments, as before) and then one `act` row
  * per real act it posted, numbered from 1, with that act's own fly, post, acknowledgement and
- * change times (M4). Every row of a request carries the request's outcome.
+ * change times (M4). Action rows report their own proof, independent of later failures.
  */
 export interface TimingRow extends ClockRow {
   readonly scope: "request" | "act";
@@ -207,7 +206,11 @@ interface Task {
   finalAt: number | null;
   readonly verbs: AgentCommand["verb"][];
   /** Each real act this request posted, with its own clocks (M4). */
-  readonly acts: { readonly clocks: ActionClocks; readonly verb: AgentCommand["verb"] }[];
+  readonly acts: {
+    readonly clocks: ActionClocks;
+    readonly verb: AgentCommand["verb"];
+    readonly step: number;
+  }[];
   typedSinceFocus: boolean;
   typedSoFar: string;
   /** When the speech ended, by the helper's report, or when a typed request came; null if unknown. */
@@ -252,6 +255,7 @@ interface Turn {
   /** Generated locally from simulated commands, never the model's success claims. */
   readonly preview: string[];
   lostFrames: boolean;
+  atTarget?: boolean;
   clickedTarget?: boolean | undefined;
   /** When the screen state this turn rests on was last read, on the desktop clock. */
   checkedAt: number;
@@ -424,6 +428,7 @@ export function lessonEvidence(
   look: ObserveFrame,
   changed: boolean,
   clickedTarget?: boolean,
+  atTarget = false,
 ): "match" | "elsewhere" | "none" {
   const different = screenFacts(look) !== screenFacts(shown);
   if (!changed && !different && clickedTarget === undefined) return "none";
@@ -436,7 +441,14 @@ export function lessonEvidence(
     return clickedTarget && named?.role === "AXLink" && linkDestination(look)
       ? "match"
       : "elsewhere";
-  if (clickedTarget && (changed || different)) return "match";
+  if (clickedTarget && changed && atTarget) return "match";
+  if (
+    clickedTarget &&
+    last.ink.shape === "pointElement" &&
+    shown.window?.id !== look.window?.id &&
+    expectedTransition({ verb: "pressElement", n: last.ink.n }, shown, look)
+  )
+    return "match";
   if (
     !sameViewOf(viewOf(shown), look) ||
     !named ||
@@ -473,7 +485,7 @@ function expectedTransition(
   const target = targetOf(command, before)?.element;
   const hit = command.verb === "pressElement" || command.verb === "click";
   if (!sameOwner) return hit && target?.role === "AXLink" && linkDestination(look);
-  if (!before.window || !look.window || look.window.id === before.window.id) return false;
+  if (look.window?.id === before.window?.id) return false;
   const key = command.verb === "press" ? command.keys.join("+").toLowerCase() : "";
   const label = hit
     ? (target?.name ?? "")
@@ -481,11 +493,15 @@ function expectedTransition(
         .toLowerCase()
         .replace(/(?:…|\.\.\.)$/u, "")
     : "";
-  const title = look.window.title.trim().toLowerCase();
+  const title = look.window?.title.trim().toLowerCase() ?? "";
   const appeared =
+    !!look.window &&
+    (before.window !== null || before.visibleWindows?.length === 0) &&
     before.visibleWindows?.includes(look.window.id) === false &&
     look.visibleWindows?.includes(look.window.id) === true;
   const closed =
+    !!before.window &&
+    (look.window !== null || look.visibleWindows?.length === 0) &&
     before.visibleWindows?.includes(before.window.id) === true &&
     look.visibleWindows?.includes(before.window.id) === false;
   if (key === "cmd+w" || key === "escape" || /^(?:close(?: window)?|cancel|dismiss)$/.test(label))
@@ -502,6 +518,9 @@ function expectedTransition(
   if (key === "cmd+o" || label === "open") return !title || /^open\b/.test(title);
   if (key === "cmd+s" || key === "cmd+shift+s" || /^(?:save|save as)$/.test(label))
     return !title || /^save\b/.test(title);
+  if (key === "cmd+," || /^(settings|preferences)$/.test(label))
+    return /\b(settings|preferences)\b/.test(title);
+  if (label === "export") return /^export\b/.test(title);
   if (key === "cmd+p" || label === "print") return !title || /^print\b/.test(title);
   return hit && target?.role === "AXLink" && linkDestination(look);
 }
@@ -1122,7 +1141,7 @@ export class LiveAgentLoop {
       turns: task.turns,
     });
     task.acts.forEach((act, index) => {
-      act.clocks.finish(outcome);
+      act.clocks.finish(task.steps[act.step] === "proven" ? "done" : "unverified");
       this.#deps.record({
         ...act.clocks.row(),
         scope: "act",
@@ -1388,10 +1407,11 @@ export class LiveAgentLoop {
     // Never pass through a planner's completion summary as proof. An
     // informational answer with no action is labelled as a suggestion.
     const suggestion = turn.held.join(" ").trim();
+    const preview = turn.preview.length ? " I would " + turn.preview.join(", then ") + "." : "";
     const line = refused
-      ? "Dry run refused a step. No action was taken."
+      ? "Dry run refused a step. No action was taken." + preview
       : failed
-        ? "I couldn't preview that step. No action was taken."
+        ? "I couldn't preview that step. No action was taken." + preview
         : turn.preview.length
           ? "I would " + turn.preview.join(", then ") + "."
           : suggestion
@@ -1410,6 +1430,7 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || !reply || "error" in reply) return null;
     turn.lostFrames = reply.lost === true;
     turn.clickedTarget = reply.clickedTarget;
+    turn.atTarget = reply.atTarget === true;
     return !turn.lostFrames && reply.changed && reply.t > turn.lastT ? reply.t : null;
   }
 
@@ -1428,13 +1449,19 @@ export class LiveAgentLoop {
     const index = task.steps.push("unproven") - 1;
     turn.lastT = dispatch;
     turn.lostFrames = false;
-    if (command.verb === "focusElement" && focused) {
+    turn.atTarget = false;
+    if (command.verb === "focusElement") {
+      if (!focused) {
+        task.inputClosed = true;
+        return;
+      }
       task.steps[index] = "proven";
       // An already focused field needs no visual change and gets no change time.
       return;
     }
     let at = command.verb === "move" ? null : await this.#settle(task, turn, gen, CHANGE_WAIT_MS);
     if (this.#stale(gen) || task.finished) return;
+    if ((command.verb === "type" || command.verb === "typeElement") && !turn.atTarget) at = null;
     if (command.verb === "open" || command.verb === "move" || turn.lostFrames) {
       const look = await this.#peek(task, gen);
       const before = turn.obs;
@@ -1502,7 +1529,7 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || task.finished) return "end";
     let look = await this.#observe(task, gen);
     if (!look || this.#stale(gen) || task.finished) return "end";
-    let evidence = lessonEvidence(lines, shown, look, changed, turn.clickedTarget);
+    let evidence = lessonEvidence(lines, shown, look, changed, turn.clickedTarget, turn.atTarget);
     if (evidence === "none" && turn.lostFrames && sameViewOf(viewOf(shown), look)) {
       // Planning and speech can outlast the idle lease. Restore the mark
       // on this freshly authorized, unchanged view and wait once more.
@@ -1514,7 +1541,7 @@ export class LiveAgentLoop {
       if (this.#stale(gen) || task.finished) return "end";
       look = await this.#observe(task, gen);
       if (!look || this.#stale(gen) || task.finished) return "end";
-      evidence = lessonEvidence(lines, baseline, look, changed, turn.clickedTarget);
+      evidence = lessonEvidence(lines, baseline, look, changed, turn.clickedTarget, turn.atTarget);
     }
     if (evidence === "none") {
       this.#finish(task, "asked");
@@ -1758,10 +1785,7 @@ export class LiveAgentLoop {
     });
     const next = await this.#awaitLesson(task, turn, obs, redrawn, gen);
     if (next === "end") return;
-    this.#feedback(
-      task,
-      "The learner asked to see a step again and then did it. Check the result before the next step.",
-    );
+    // The common checker supplied either verified or still-uncertain feedback.
     this.#clocks(task, "guide");
     await this.#run(task, gen, next);
   }
@@ -2040,7 +2064,7 @@ export class LiveAgentLoop {
       if (!this.#stale(gen)) this.#history(task, line, "ok");
       return;
     }
-    if (task.inputClosed && isMutating(command)) {
+    if (task.inputClosed && !simulated) {
       // An earlier step may have happened after all: never risk doing it twice.
       this.#history(task, line, "refused", "an earlier step may already have happened");
       await this.#say(
@@ -2065,7 +2089,8 @@ export class LiveAgentLoop {
       // observation, since this short read has no element IDs.
       const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
       if (!fresh) return;
-      turn.focus = fresh.focused ?? turn.focus ?? turn.lastFocus;
+      const current = fresh.focused;
+      turn.focus = current?.name.trim() ? current : (turn.focus ?? turn.lastFocus ?? current);
     }
     if (real && keyed) {
       // Where keys land decides the rules (C2): focus is always read again right before the
@@ -2094,6 +2119,7 @@ export class LiveAgentLoop {
       reachable: target?.reachable ?? [],
       // Never the frame's focus once an earlier line of this turn may have moved it.
       focused: turn.focus,
+      previousField: anonymousClick ? (turn.focusHint ?? turn.lastFocus) : null,
       typedSinceFocus: task.typedSinceFocus,
       ...(task.typedSoFar ? { typedSoFar: task.typedSoFar } : {}),
       speculative: task.speculative,
@@ -2155,6 +2181,29 @@ export class LiveAgentLoop {
         `A step that needs approval types text too long to show. Type at most ${LIVE_AGENT_CONFIRM_TEXT_MAX} characters per step.`,
         "refused",
       );
+      return;
+    }
+    if (simulated && (confirmed || (keyed && turn.acted))) {
+      // A proposal grants nothing. Do not validate a hypothetical later key
+      // against the actual field that a simulated focus never changed.
+      const proposal =
+        command.verb === "type" || command.verb === "typeElement"
+          ? "type the requested text"
+          : command.verb === "press"
+            ? "press " + command.keys.join(" + ")
+            : actionPrompt(command, context);
+      turn.preview.push(
+        confirmed
+          ? "ask for approval before I " + proposal
+          : "if focus moves as expected, " + proposal,
+      );
+      this.#history(task, line, "simulated");
+      this.#moveFocus(turn, command, target?.element, "done");
+      turn.acted = true;
+      if (command.verb === "type" || command.verb === "typeElement") {
+        task.typedSinceFocus = true;
+        task.typedSoFar = (task.typedSoFar + command.text).slice(-4_000);
+      }
       return;
     }
     if (confirmed) {
@@ -2239,7 +2288,7 @@ export class LiveAgentLoop {
     if (!enoughTime()) return tooLate();
     task.verbs.push(command.verb);
     const sentAt = this.#deps.now();
-    const mutating = real && isMutating(command);
+    const mutating = real;
     if (mutating) task.inFlight++;
     const reply = await this.#deps.helper
       .request({
@@ -2304,7 +2353,7 @@ export class LiveAgentLoop {
           if (landedAt !== null) own.markAt("landed", landedAt);
           own.markAt("posted", postedAt);
           own.markAt("acknowledged", ackedAt);
-          task.acts.push({ clocks: own, verb: command.verb });
+          task.acts.push({ clocks: own, verb: command.verb, step: task.steps.length });
           const helperPost =
             reply.postT !== undefined && reply.postT <= reply.t ? reply.postT : reply.t;
           const dispatch =
