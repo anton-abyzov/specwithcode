@@ -103,6 +103,7 @@ import {
   resolveWorktreesDirectory,
 } from "./worktreesDirectory.ts";
 import { machineHeavyCheckPaths } from "./cli/checks.ts";
+import { machineHandoffWorktreeParent } from "./fleet/MachineHandoffStore.ts";
 import {
   collectInterruptedDownloads,
   findAnotherInstanceDatabaseSync,
@@ -467,8 +468,8 @@ export const make = Effect.gen(function* () {
     return newest;
   });
 
-  // Worktrees agents made without a thread, under the managed worktree folders
-  // and Scratch: direct children, or one level down in a per-project folder.
+  // Worktrees agents made without a thread, under the managed worktree folders,
+  // Scratch and received handoffs: direct children, or one level down.
   const orphanWorktreeCandidates = Effect.fn("StorageCleanup.orphanWorktreeCandidates")(function* (
     roots: ReadonlyArray<string>,
   ) {
@@ -601,6 +602,8 @@ export const make = Effect.gen(function* () {
       legacyStudioPathAlias(config.worktreesDir, path),
       current,
       path.resolve(config.baseDir, "scratch"),
+      // A received handoff's checkout, once no project is rooted in it (1889).
+      machineHandoffWorktreeParent(path, config.stateDir),
     ]) {
       if (directory === null) continue;
       const root = yield* fs.exists(directory).pipe(
