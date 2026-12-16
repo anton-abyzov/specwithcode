@@ -46,7 +46,6 @@ import {
 import {
   matchInstant,
   matchNamedControl,
-  namedControl,
   scrollRepeat,
   type InstantMatch,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
@@ -262,6 +261,7 @@ interface Turn {
    * line set. Null once a line may have moved it somewhere unknown.
    */
   focus: SafetyFocus | null;
+  lastFocus: SafetyFocus | null;
   /** The element an earlier line clicked or focused; `type` and `press` are judged against it. */
   focusHint: SafetyTarget | null;
   /** What this Guide turn said and drew, in order. */
@@ -726,6 +726,9 @@ export class LiveAgentLoop {
         void this.#request(event.text, null, null, null, now);
         return;
       }
+      case "speaking":
+        this.#voiceActions(this.#voice.onSpeaking(event.on, now));
+        return;
       case "mute":
         this.#voiceActions(this.#voice.onMute(event.on));
         return;
@@ -987,13 +990,19 @@ export class LiveAgentLoop {
       }
       if (this.#mode !== "guide") {
         const named = matchNamedControl(task.text, first.elements);
-        if (named === "ambiguous" || (first.controlsComplete !== true && namedControl(task.text))) {
+        // An omitted match may need a visual search. Never infer uniqueness
+        // from a partial scan that has already found a named candidate.
+        if (named === "ambiguous" || (named && first.controlsComplete !== true)) {
           this.#clocks(task, "instant");
           const why =
             named === "ambiguous"
               ? "More than one control has that name."
               : "I couldn't check all the controls in this window.";
-          await this.#say(why + " Point to one and say “click here”.", gen).catch(() => null);
+          const action =
+            first.controlsComplete === true
+              ? " Point to one and say “click here”."
+              : " Select it yourself or narrow the list and try again.";
+          await this.#say(why + action, gen).catch(() => null);
           if (!this.#stale(gen)) this.#finish(task, "asked");
           return;
         }
@@ -1175,9 +1184,9 @@ export class LiveAgentLoop {
       await this.#process(task, turn, { line, decision: null }, gen);
     }
     if (this.#stale(gen) || task.finished) return;
+    if (this.#mode === "dry-run") return this.#preview(task, turn, gen);
     if (turn.halted)
       return this.#finish(task, task.steps.includes("unknown") ? "unverified" : "failed");
-    if (this.#mode === "dry-run") return this.#preview(task, turn, gen);
     // Nothing visible changed (the end of a page, a pointer already there): not proven done.
     this.#finish(task, this.#verdict(task));
   }
@@ -1206,6 +1215,7 @@ export class LiveAgentLoop {
       checkedAt: this.#deps.now() - (obs.ageMs ?? 0),
       lastT: obs.t,
       focus: obs.focused,
+      lastFocus: obs.focused,
       focusHint: null,
       step: [],
     };
@@ -1299,16 +1309,16 @@ export class LiveAgentLoop {
       if (this.#stale(gen) || task.finished) return "end";
     }
     if (this.#stale(gen) || task.finished) return "end";
+    if (this.#mode === "dry-run" && !turn.rejected) {
+      await this.#preview(task, turn, gen);
+      return "end";
+    }
     // A hand-off ends the request, whatever else the turn stopped on (H-08).
     if (turn.asked) {
       this.#finish(task, "asked");
       return "end";
     }
     if (turn.halted) return "next";
-    if (this.#mode === "dry-run" && !turn.rejected) {
-      await this.#preview(task, turn, gen);
-      return "end";
-    }
     if (turn.rejected) {
       // The planner gets the reason and one more turn to correct itself; `done` beside a
       // rejected line is not a success, and the rejection stays in the ledger (H10). The turn
@@ -1372,12 +1382,23 @@ export class LiveAgentLoop {
 
   /** A simulation can describe a proposed action, never claim an effect. */
   async #preview(task: Task, turn: Turn, gen: number): Promise<void> {
-    if (task.steps.length > 0) return this.#conclude(task, turn, gen, "");
-    const line = turn.preview.length
-      ? "I would " + turn.preview.join(", then ") + "."
-      : "No actions to preview.";
+    const refused = task.steps.includes("refused");
+    const failed = task.steps.length > 0 || (turn.halted && !turn.asked);
+    const outcome = refused ? "refused" : failed ? "failed" : "simulated";
+    // Never pass through a planner's completion summary as proof. An
+    // informational answer with no action is labelled as a suggestion.
+    const suggestion = turn.held.join(" ").trim();
+    const line = refused
+      ? "Dry run refused a step. No action was taken."
+      : failed
+        ? "I couldn't preview that step. No action was taken."
+        : turn.preview.length
+          ? "I would " + turn.preview.join(", then ") + "."
+          : suggestion
+            ? "Dry run only. No action was taken. The model suggests “" + suggestion + "”"
+            : "No actions to preview.";
     await this.#say(line, gen).catch(() => null);
-    if (!this.#stale(gen)) this.#finish(task, "simulated");
+    if (!this.#stale(gen)) this.#finish(task, outcome);
   }
 
   /** The sample time on the helper clock, with a new grant check before the wait. */
@@ -1499,6 +1520,15 @@ export class LiveAgentLoop {
       this.#finish(task, "asked");
       return "end";
     }
+    if (evidence === "elsewhere" && lines.every((line) => line.kind !== "ink")) {
+      // A spoken-only instruction has no mark. Ask for a visual check
+      // on this new frame without claiming the person completed it.
+      this.#feedback(
+        task,
+        "Check the last spoken step against the screen. The change may be unrelated. Mark the target if the step is incomplete.",
+      );
+      return look;
+    }
     if (evidence === "elsewhere") {
       await this.#say("That doesn't look like this step yet. Here it is again.", gen).catch(
         () => null,
@@ -1615,6 +1645,7 @@ export class LiveAgentLoop {
         turn.halted = true;
         turn.abort.abort();
         if (admission.simulated) {
+          turn.preview.push("ask you before sending the request to Persi");
           this.#history(task, line, "simulated");
           return;
         }
@@ -1630,18 +1661,13 @@ export class LiveAgentLoop {
   async #say(text: string, gen?: number): Promise<number | null> {
     const line = toSayText(text);
     if (!line || this.#closed || (gen !== undefined && this.#stale(gen))) return null;
-    const now = this.#deps.now();
-    this.#voiceActions(this.#voice.onSpeaking(true, now));
-    try {
-      const reply = await this.#deps.helper.request({
-        op: "say",
-        text: line,
-        speak: this.#deps.speak,
-      });
-      return "t" in reply ? reply.t : null;
-    } finally {
-      this.#voiceActions(this.#voice.onSpeaking(false, this.#deps.now()));
-    }
+    // Only the native synthesizer knows whether this line actually plays.
+    const reply = await this.#deps.helper.request({
+      op: "say",
+      text: line,
+      speak: this.#deps.speak,
+    });
+    return "t" in reply ? reply.t : null;
   }
 
   async #ink(
@@ -1897,6 +1923,7 @@ export class LiveAgentLoop {
     outcome: string | false | null,
   ): void {
     if (outcome === "refused" || outcome === "stale_target") return;
+    if (turn.focus) turn.lastFocus = turn.focus;
     const known = outcome === "done";
     switch (command.verb) {
       case "focusElement":
@@ -2029,6 +2056,17 @@ export class LiveAgentLoop {
     const real = !simulated;
     /** The observation the effect is bound to: the helper checks it again at delivery. */
     let bound = obs.obs;
+    const anonymousClick =
+      (command.verb === "click" || command.verb === "pressElement") &&
+      !target?.element?.name?.trim();
+    if (real && anonymousClick) {
+      // A click may have moved focus to a web composer. A missing AX
+      // result is not proof we left it. Preserve the judged target's
+      // observation, since this short read has no element IDs.
+      const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
+      if (!fresh) return;
+      turn.focus = fresh.focused ?? turn.focus ?? turn.lastFocus;
+    }
     if (real && keyed) {
       // Where keys land decides the rules (C2): focus is always read again right before the
       // assessment, and the act and its pill are bound to that read, so the helper compares
@@ -2149,7 +2187,8 @@ export class LiveAgentLoop {
     if (
       real &&
       (confirmed ||
-        ((keyed || !turn.acted) && this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
+        ((keyed || anonymousClick || !turn.acted) &&
+          this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
     ) {
       // The model planned, or the pill waited, while nothing watched for the person. After a
       // pill the pointer moved to approve it, so only the app, window and focus are compared.
@@ -2157,7 +2196,7 @@ export class LiveAgentLoop {
         pointer: !turn.acted && !confirmed,
       });
       if (!fresh) return;
-      if (keyed && !sameFocus(fresh.focused, turn.focus)) {
+      if ((keyed || (anonymousClick && fresh.focused)) && !sameFocus(fresh.focused, turn.focus)) {
         this.#history(task, line, "stale_target", "keyboard focus moved");
         this.#halt(task, turn, "Keyboard focus moved before the step. Look again.");
         return;
@@ -2289,9 +2328,16 @@ export class LiveAgentLoop {
         } else {
           const name = target?.element?.name.trim();
           switch (command.verb) {
-            case "click":
+            case "click": {
+              const gesture = command.button === "left" ? "click" : command.button + "-click";
+              const times =
+                command.count === 2 ? " twice" : command.count === 3 ? " three times" : "";
+              const at = name || "at " + command.x + ", " + command.y;
+              turn.preview.push(gesture + " " + at + times);
+              break;
+            }
             case "pressElement":
-              turn.preview.push(name ? "click " + name : "click here");
+              turn.preview.push("click " + (name || "control " + command.n));
               break;
             case "focusElement":
               turn.preview.push(name ? "focus " + name : "focus the field");
@@ -2299,9 +2345,16 @@ export class LiveAgentLoop {
             case "move":
               turn.preview.push("move the pointer");
               break;
-            case "scroll":
-              turn.preview.push("scroll");
+            case "scroll": {
+              const directions = [
+                command.dy < 0 ? "up" : command.dy > 0 ? "down" : "",
+                command.dx < 0 ? "left" : command.dx > 0 ? "right" : "",
+              ].filter(Boolean);
+              turn.preview.push(
+                "scroll " + directions.join(" and ") + (name ? " over " + name : ""),
+              );
               break;
+            }
             case "type":
             case "typeElement":
               turn.preview.push("type the requested text");

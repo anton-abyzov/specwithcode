@@ -362,6 +362,11 @@ describe("safety rules", () => {
         expect(verdict(press("cmd", "v"), { focused }), label).toBe(
           group === "confirm" ? "deny" : "allow",
         );
+        if (group === "confirm") {
+          for (const keys of [["return"], ["enter"], ["cmd", "return"], ["shift", "enter"]]) {
+            expect(verdict(press(...keys), { focused }), label).toBe("confirm");
+          }
+        }
         expect(verdict(type("123456"), { focused }), label).toBe(
           group === "confirm" ? "confirm" : "allow",
         );

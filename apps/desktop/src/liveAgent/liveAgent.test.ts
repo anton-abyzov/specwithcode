@@ -665,9 +665,23 @@ describe("the turn loop", () => {
       r.typed("click Edit");
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
       expect(r.rows[0]?.outcome).toBe("asked");
+      expect(r.sent.find((x) => x.op === "say")).toMatchObject({
+        text: expect.stringContaining("Select it yourself"),
+      });
       expect(r.count("act")).toBe(0);
       expect(r.server.turn).not.toHaveBeenCalled();
     }
+  });
+
+  it("falls through to vision for a descriptive target absent from a partial control list", async () => {
+    const r = loopRig("act", {
+      answers: { observe: () => frameBody({ controlsComplete: false }) },
+      turns: [stream("click 600 600\ndone\n")],
+    });
+    r.typed("click the blue gear icon");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests).toHaveLength(1);
+    expect(r.count("act")).toBe(1);
   });
 
   it("never guesses between duplicate control names or treats a name as approval", async () => {
@@ -828,7 +842,8 @@ describe("the turn loop", () => {
     r.typed("show me the first result");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.count("act")).toBe(1);
-    expect(r.count("observe")).toBe(2);
+    // Initial view, anonymous click focus check, then the post-effect look.
+    expect(r.count("observe")).toBe(3);
     expect(r.turnRequests[1]?.feedback).toContain("not certain");
     expect(r.turnRequests[1]?.history.at(-1)).toMatchObject({ outcome: "unknown_effect" });
     expect(r.rows[0]).toMatchObject({ outcome: "unverified" });
@@ -1064,6 +1079,52 @@ describe("the turn loop", () => {
     // The address bar would take Return freely; the focused button gets the pill first.
     expect(confirmedVerbs(r)).toEqual(["focusElement", "confirm"]);
     expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
+  });
+
+  it.each(["click 315 120", "press #2"])(
+    "keeps an anonymous %s in a web composer behind confirmation",
+    async (line) => {
+      for (const next of ["Message", null, "Search"]) {
+        let n = 0;
+        const r = loopRig("act", {
+          answers: {
+            observe: () =>
+              frameBody({
+                window: { id: 1, title: "Web chat" },
+                focused:
+                  ++n === 1
+                    ? textFocus("Message", "AXTextArea")
+                    : next
+                      ? textFocus(next, next === "Search" ? "AXSearchField" : "AXTextArea")
+                      : null,
+                elements: [
+                  { n: 1, name: "Message", role: "AXTextArea", x: 100, y: 100, w: 180, h: 60 },
+                  { n: 2, name: "", role: "AXButton", x: 300, y: 100, w: 50, h: 50 },
+                ],
+              }),
+          },
+          turns: [stream("click 110 110\n" + line + "\ndone\n")],
+        });
+        r.typed("select the draft and click the arrow");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(confirmedVerbs(r)).toEqual([
+          "click",
+          ...(next === "Search" ? [] : ["confirm"]),
+          line.startsWith("press") ? "pressElement" : "click",
+        ]);
+      }
+    },
+  );
+
+  it("asks again before submitting a code even on a new request", async () => {
+    const r = loopRig("act", {
+      answers: { observe: () => frameBody({ focused: textFocus("Two-factor code") }) },
+    });
+    r.typed("type 123456");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    r.typed("press return");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(confirmedVerbs(r)).toEqual(["confirm", "type", "confirm", "press"]);
   });
 
   it("asks before typing into a card field that a click focused", async () => {
@@ -1928,8 +1989,8 @@ describe("code review 2 fixes in the turn loop", () => {
     });
     r.typed("search for flights");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    // The click acts on the frame it was planned on; each key act on its own fresh focus read.
-    expect(actObs(r)).toEqual(["obs-1", "obs-2", "obs-3"]);
+    // The click uses the planned frame. obs-2 checks the unnamed click's composer context.
+    expect(actObs(r)).toEqual(["obs-1", "obs-3", "obs-4"]);
   });
 
   it("refuses keys when the fresh focus read differs from what an earlier line set (C2)", async () => {
@@ -2366,6 +2427,82 @@ describe("code review 2 fixes in the turn loop", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.sent.find((b) => b.op === "waitChange")).toMatchObject({ after: 300 });
     expect(r.actRows[0]?.spans).toMatchObject({ toChange: 100, ack: 105, app: 0 });
+  });
+
+  it("hears Stop immediately after showing a silent bubble", async () => {
+    const pending = Promise.withResolvers<object>();
+    const r = loopRig("guide", {
+      answers: { say: () => ({ spoken: false, t: 26 }), waitChange: () => pending.promise },
+      turns: [stream('point #1 "Search"\nsay "Click this."\n')],
+    });
+    r.typed("guide me through searching");
+    await vi.waitFor(() => expect(r.count("waitChange")).toBe(1));
+    r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "stop" });
+    await flush();
+    pending.resolve({ changed: false, t: 55 });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.rows[0]?.outcome).toBe("stopped");
+  });
+
+  it("suppresses actual speech and its tail, then accepts a new spoken command", async () => {
+    const r = loopRig("act");
+    const say = (utterance: number) =>
+      r.loop.handle({ event: "final", utterance, revision: 1, text: "click Search" });
+    r.loop.handle({ event: "speaking", on: true });
+    say(1);
+    r.loop.handle({ event: "speaking", on: false });
+    r.advance(300);
+    say(2);
+    await flush();
+    expect(r.count("act")).toBe(0);
+    r.advance(301);
+    say(3);
+    await vi.waitFor(() => expect(r.count("act")).toBe(1));
+  });
+
+  it("checks the result of a spoken-only step after the learner's wait", async () => {
+    const r = loopRig("guide", {
+      turns: [stream('say "Click Search."\n'), stream('point #1 "Search"\n')],
+      answers: { waitChange: () => ({ changed: true, t: 50 }) },
+    });
+    r.typed("show me how to search");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests[1]?.feedback).toContain("may be unrelated");
+    expect(r.rows[0]?.outcome).toBe("asked");
+  });
+
+  it.each([
+    ["double 610 610", "click Search twice"],
+    ["click 610 610 x3", "click Search three times"],
+    ["click 610 610 right", "right-click Search"],
+    ["scroll 610 610 0 120", "scroll down over Search"],
+    ['ask persi "Check this"', "ask you before sending the request to Persi"],
+  ])("describes %s in Dry run without delivering the action", async (line, words) => {
+    const r = loopRig("dry-run", { turns: [stream(line + '\ndone "I sent it."\n')] });
+    r.typed("walk through my options");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(says(r)).toEqual(["I would " + words + "."]);
+    expect(r.rows[0]?.outcome).toBe("simulated");
+    expect(r.count("handoff")).toBe(0);
+    expect(r.sent.filter((x) => x.op === "act").every((x) => x.dryRun)).toBe(true);
+  });
+
+  it("describes refusals and informational answers without implying real input in Dry run", async () => {
+    const refused = loopRig("dry-run", {
+      answers: { observe: () => frameBody({ focused: textFocus("SMS code") }) },
+    });
+    refused.typed("press command v");
+    await vi.waitFor(() => expect(refused.rows).toHaveLength(1));
+    expect(refused.rows[0]?.outcome).toBe("refused");
+    expect(refused.count("act")).toBe(0);
+    expect(says(refused)[0]).toContain("No action was taken");
+    const info = loopRig("dry-run", {
+      turns: [stream('say "Search is at the top."\ndone "I clicked it."\n')],
+    });
+    info.typed("where is search");
+    await vi.waitFor(() => expect(info.rows).toHaveLength(1));
+    expect(says(info)[0]).toContain("Search is at the top.");
+    expect(says(info)[0]).not.toContain("I clicked");
   });
 
   it("speaks only locally generated proposals in Dry run", async () => {

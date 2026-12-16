@@ -112,6 +112,14 @@ struct AgentTests {
     for (group, names) in labels {
       for name in names {
         expect(AgentRules.isCredentialName(name) == (group == "confirm"), "shared field classification " + name)
+        if group == "confirm" {
+          for keys in [["return"], ["enter"], ["cmd", "return"], ["shift", "enter"]] {
+            expect(AgentRules.credentialGate(typing: false, keys: keys, names: [name], approved: false)
+              == "credential_field", "submission needs its own approval in " + name)
+            expect(AgentRules.credentialGate(typing: false, keys: keys, names: [name], approved: true)
+              == nil, "the approved submission in " + name)
+          }
+        }
       }
     }
     // protocol.ts possibleModes reads the same rows: both sides allow the same modes.
@@ -1584,6 +1592,28 @@ struct AgentTests {
     }
     for code: AXError in [.cannotComplete, .invalidUIElement, .notImplemented] {
       expect(AgentAX.actionList(code, names: nil) == nil, "unknown actions still withhold input")
+    }
+    var close = search
+    close.name = "Close"
+    var glyph = icon
+    glyph.name = "×"
+    expect(AgentRules.elementClickPath([glyph, close, window], targetName: "Close", directPress: true) == nil,
+           "the verified Close button can be pressed over its glyph")
+    expect(AgentRules.elementClickPath([glyph, close, window], targetName: "Close") == "unjudged_control",
+           "the same glyph cannot authorize a pixel click")
+    expect(AgentRules.elementClickPath([glyph, close, sendGroup, window], targetName: "Close", directPress: true)
+      == "unjudged_control", "the glyph cannot hide a Send handler")
+    var missing = false
+    expect(LiveElements.labelText(.absent, unreadable: { missing = true }) == nil && !missing,
+           "a known absent name allows fallback")
+    expect(LiveElements.labelText(.unknown, unreadable: { missing = true }) == nil && missing,
+           "an AX name error prevents a local unique match")
+    for count in [1, 13] {
+      missing = false
+      let result = LiveElements.labelWalk(0, children: { node -> [Int]? in
+        node == 0 ? Array(1...count) : nil
+      }, open: { _ in "AXStaticText" }, text: { _,_ in "Send" }, unreadable: { missing = true })
+      expect(missing && result.isEmpty, "a failed or truncated label walk cannot name a control")
     }
     let label = AgentHitFacts(roleControl: false, pressable: true, secure: false, isTarget: false,
                               name: "Search", staticLabel: true)

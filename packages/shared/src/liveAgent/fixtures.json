@@ -8,6 +8,12 @@
       "Verification code",
       "Authentication code",
       "Auth code",
+      "Two-factor code",
+      "Two‑factor code",
+      "2 factor code",
+      "SMS code",
+      "SMS   Code",
+      "Text message code",
       "One-time password",
       "OTP"
     ],
@@ -634,6 +640,11 @@
       "name": "cancel that released yet names something held",
       "line": "{\"id\":13,\"op\":\"cancel\",\"stopped\":true,\"released\":true,\"held\":[\"key:55\"]}",
       "type": null
+    },
+    {
+      "name": "native speech",
+      "line": "{\"event\":\"speaking\",\"on\":true}",
+      "type": "event"
     },
     {
       "name": "mute",

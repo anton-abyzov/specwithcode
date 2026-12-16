@@ -549,6 +549,7 @@ export type HelperEvent =
       readonly audioEndMsAgo?: number;
     }
   | { readonly event: "typed"; readonly text: string }
+  | { readonly event: "speaking"; readonly on: boolean }
   | { readonly event: "mute"; readonly on: boolean }
   | { readonly event: "mode"; readonly mode: LiveAgentMode }
   | { readonly event: "permissions"; readonly permissions: LiveAgentPermissions }
@@ -1119,6 +1120,7 @@ function readEvent(v: Rec): HelperEvent | null {
         return (
           keys(v, ["event", "text"]) && label(v.text, LIVE_AGENT_MAX_TEXT) && v.text.trim() !== ""
         );
+      case "speaking":
       case "mute":
         return keys(v, ["event", "on"]) && bool(v.on);
       case "mode":

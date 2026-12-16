@@ -206,18 +206,35 @@ enum LiveElements {
     return AgentOpenElement(element: element, role: role, subrole: nil)
   }
 
-  /// A visible name only: title, description or placeholder; static text shows its value. Read
-  /// only from an open element; a label taken from inside it comes from `labelWalk`.
-  static func name(_ ax: AgentAX, _ open: AgentOpenElement) -> String {
+  /// A missing attribute permits fallback. An AX read error means another
+  /// control may have the very name we are trying to match.
+  static func labelText(_ answer: AgentAXRead, unreadable: () -> Void) -> String? {
+    switch answer {
+    case .absent: return nil
+    case .value(let value):
+      if let text = value as? String { return text }
+      unreadable()
+    case .unknown: unreadable()
+    }
+    return nil
+  }
+
+  /// Read only from an open element. Never promote a fallback label over
+  /// a primary label we could not read.
+  static func name(_ ax: AgentAX, _ open: AgentOpenElement, unreadable: () -> Void = {}) -> String {
     let element = open.element
     let role = open.role
-    var raw = ax.string(element, kAXTitleAttribute) ?? ""
-    if raw.isEmpty { raw = ax.string(element, kAXDescriptionAttribute) ?? "" }
-    if raw.isEmpty && textRoles.contains(role) { raw = ax.string(element, kAXPlaceholderValueAttribute) ?? "" }
-    if raw.isEmpty && role == "AXStaticText" { raw = ax.string(element, kAXValueAttribute) ?? "" }
-    // Round 3: a control named only by the label inside it takes that label, because the
-    // snapshot no longer lists the label on its own (a "Delete account" text inside a button).
-    if raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element) }
+    var known = true
+    func failed() { known = false }
+    func text(_ key: String) -> String {
+      labelText(ax.read(element, key), unreadable: failed) ?? ""
+    }
+    var raw = text(kAXTitleAttribute)
+    if known && raw.isEmpty { raw = text(kAXDescriptionAttribute) }
+    if known && raw.isEmpty && textRoles.contains(role) { raw = text(kAXPlaceholderValueAttribute) }
+    if known && raw.isEmpty && role == "AXStaticText" { raw = text(kAXValueAttribute) }
+    if known && raw.isEmpty && namedByChildren(role: role) { raw = childLabel(ax, element, unreadable: failed) }
+    guard known else { unreadable(); return "" }
     return AgentText.line(raw, max: AgentWire.maxElementName)
   }
 
@@ -228,11 +245,13 @@ enum LiveElements {
 
   /// The labels a few levels below a control, in scan order: static text by its value, an image
   /// by its description. Bounded so a large container never stalls a read.
-  static func childLabel(_ ax: AgentAX, _ element: AXUIElement) -> String {
-    labelWalk(element, children: { ax.childrenIfKnown($0) }, open: { open(ax, $0)?.role }, text: { item, role in
-      role == "AXStaticText" ? ax.string(item, kAXValueAttribute) ?? ax.string(item, kAXTitleAttribute)
-        : ax.string(item, kAXDescriptionAttribute) ?? ax.string(item, kAXTitleAttribute)
-    }, expired: { ax.expired })
+  static func childLabel(_ ax: AgentAX, _ element: AXUIElement, unreadable: () -> Void) -> String {
+    labelWalk(element, children: { ax.childrenIfKnown($0, limit: 13) },
+              open: { open(ax, $0, unreadable: unreadable)?.role }, text: { item, role in
+      let key = role == "AXStaticText" ? kAXValueAttribute : kAXDescriptionAttribute
+      return labelText(ax.read(item, key), unreadable: unreadable)
+        ?? labelText(ax.read(item, kAXTitleAttribute), unreadable: unreadable)
+    }, expired: { ax.expired }, unreadable: unreadable)
   }
 
   /// Round 3, third pass, H12: the one walk that takes a control's name from inside it. Breadth
@@ -241,22 +260,24 @@ enum LiveElements {
   /// deadline withholds the whole label: no text is ever taken from beside, above or below a
   /// secure field. Text is read only from open static text and images. Pure over its closures.
   static func labelWalk<Node>(_ root: Node, children: (Node) -> [Node]?, open: (Node) -> String?,
-                              text: (Node, String) -> String?, expired: () -> Bool = { false }) -> String {
-    guard let first = children(root) else { return "" }
+                              text: (Node, String) -> String?, expired: () -> Bool = { false },
+                              unreadable: () -> Void = {}) -> String {
+    guard let first = children(root), first.count <= 12 else { unreadable(); return "" }
     var labels: [String] = []
     var queue: [(Node, Int)] = first.prefix(12).map { ($0, 1) }
     var index = 0
     while index < queue.count, index < 24, labels.count < 3 {
-      if expired() { return "" }
+      if expired() { unreadable(); return "" }
       let (item, depth) = queue[index]
       index += 1
       guard let role = open(item) else { return "" }
       if role == "AXStaticText" || role == "AXImage" { labels.append(text(item, role) ?? "") }
-      if depth < 3 {
-        guard let below = children(item) else { return "" }
-        queue.append(contentsOf: below.prefix(12).map { ($0, depth + 1) })
+      guard let below = children(item), below.count <= 12, depth < 3 || below.isEmpty else {
+        unreadable(); return ""
       }
+      queue.append(contentsOf: below.map { ($0, depth + 1) })
     }
+    guard index == queue.count else { unreadable(); return "" }
     return joinLabels(labels)
   }
 
@@ -354,7 +375,7 @@ enum LiveElements {
       if act && bounds == nil { complete = false }
       if let frame = bounds, frame.width >= 1,
          frame.height >= 1, frame.intersects(display) {
-        let label = name(ax, readable)
+        let label = name(ax, readable, unreadable: { if act { complete = false } })
         if act || !label.isEmpty {
           let item: Found = (AgentText.line(role, max: AgentWire.maxRole), label, frame, element)
           listed = act
@@ -454,8 +475,11 @@ enum LiveElements {
   /// when no element of the chain is secure or unreadable (H12).
   static func hitChain(_ hit: AXUIElement, target: AXUIElement?, _ ax: AgentAX) -> [AgentHitFacts]? {
     guard let read = chain(from: hit, ax)?.map({ hitFacts($0, target: target, ax) }) else { return nil }
-    let facts = namedChain(read.map(\.facts)) { index in read[index].open.map { name(ax, $0) } ?? "" }
-    return ax.expired ? nil : facts
+    var known = true
+    let facts = namedChain(read.map(\.facts)) { index in
+      read[index].open.map { name(ax, $0, unreadable: { known = false }) } ?? ""
+    }
+    return ax.expired || !known ? nil : facts
   }
 
   /// Fills in the names of pressable elements, only when the whole chain is open. Pure.

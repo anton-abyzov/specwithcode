@@ -482,7 +482,7 @@ const CATEGORY_PATTERNS: ReadonlyArray<readonly [Category, RegExp]> = [
 ];
 
 const CREDENTIAL_FIELD =
-  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code|authentication code|auth code)\b/;
+  /\b(?:password|passcode|passphrase|pin|card number|credit card|debit card|cvv|cvc|security code|one-time code|one time code|one-time password|one time password|one-time passcode|one time passcode|verification code|otp|2fa|mfa|authenticator code|authentication code|auth code|two factor code|2 factor code|sms code|text message code)\b/;
 
 /** Names that say "go ahead" without saying what; they inherit the task's category. */
 const GENERIC_APPROVAL = /^(?:ok|okay|yes|continue|confirm|done|next|go|allow|accept|agree|)$/;
@@ -617,7 +617,10 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   const control: SafetyTarget | null = focused ?? ctx.target;
   const chord = keys.join("+");
   // A key at a time is typing too (C5): a PIN entered digit by digit gets the same pill as typed.
-  const credential = producesText(keys) ? credentialField([focused, ctx.target]) : null;
+  const credential =
+    producesText(keys) || has("return") || has("enter")
+      ? credentialField([focused, ctx.target])
+      : null;
   if (credential)
     return { reason: "credential field", text: `Press ${chord} in ${quoteName(credential)}` };
   if (has("delete") || has("backspace")) {

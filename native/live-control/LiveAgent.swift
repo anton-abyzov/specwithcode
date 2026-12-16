@@ -939,7 +939,7 @@ enum AgentMessages {
     case "typed":
       guard J.keys(v, ["event", "text"]), let text = J.label(v["text"], AgentWire.maxText) else { return false }
       return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    case "mute": return J.keys(v, ["event", "on"]) && J.bool(v["on"]) != nil
+    case "speaking", "mute": return J.keys(v, ["event", "on"]) && J.bool(v["on"]) != nil
     case "mode": return J.keys(v, ["event", "mode"]) && J.oneOf(AgentWire.modes, v["mode"]) != nil
     case "permissions": return J.keys(v, ["event", "permissions"]) && permissions(v["permissions"])
     case "takeover", "idle": return J.keys(v, ["event"])
@@ -1221,7 +1221,8 @@ enum AgentRules {
                                 "debit card", "cvv", "cvc", "security code",
     "one-time code", "one time code", "one-time password", "one time password",
     "one-time passcode", "one time passcode", "verification code", "otp",
-    "2fa", "mfa", "authenticator code", "authentication code", "auth code"]
+    "2fa", "mfa", "authenticator code", "authentication code", "auth code",
+    "two factor code", "2 factor code", "sms code", "text message code"]
   private static let credentialPattern = try! NSRegularExpression(
     pattern: "\\b(?:" + credentialWords.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
       + ")\\b", options: [.caseInsensitive])
@@ -1270,7 +1271,7 @@ enum AgentRules {
   static func credentialGate(typing: Bool, keys: [String], names: [String], approved: Bool) -> String? {
     guard names.contains(where: isCredentialName) else { return nil }
     if !typing && insertsUnseen(keys) { return "credential_paste" }
-    guard producesText(typing: typing, keys: keys) else { return nil }
+    guard producesText(typing: typing, keys: keys) || keys.contains("return") || keys.contains("enter") else { return nil }
     return approved ? nil : "credential_field"
   }
 
@@ -1300,8 +1301,14 @@ enum AgentRules {
       // AXPress goes to the parent itself. Pixel delivery still checks the
       // actual hit, and a distinct child control is never decorative.
       let decoration = directControl && !child.roleControl && (child.icon || child.staticLabel)
+      // A direct AXPress on a verified parent can land over a glyph or
+      // one part of that same label. A different handler is still refused.
+      let closeGlyph = ["×", "✕", "✖"].contains(child.name) && ["close", "close window", "dismiss"].contains(targetName.lowercased())
+      let settingsGlyph = child.name.lowercased() == "gear" && targetName.lowercased() == "settings"
+      let component = targetName.split(whereSeparator: { $0.isWhitespace }).contains(Substring(child.name))
+      let inherited = decoration && (child.name.isEmpty || closeGlyph || settingsGlyph || component)
       guard (child.staticLabel || decoration), chain[target].roleControl, !targetName.isEmpty,
-            child.name == targetName || (decoration && child.name.isEmpty) else { return true }
+            child.name == targetName || inherited else { return true }
     }
     return chain[(target + 1)...].contains { above in
       if directControl && above.tab { return false }
@@ -1692,7 +1699,9 @@ final class AgentController {
     companion.onTyped = { [weak self] text in self?.typed(text) }
     companion.onMode = { [weak self] chosen in self?.choose(chosen) }
     companion.onSpeaking = { [weak self] speaking in
-      if speaking { self?.speech.suspend() } else { self?.speech.resume(after: 0.3) }
+      // Display-only captions leave listening alone. Match VOICE_SPEAKING_TAIL_MS.
+      self?.emit(["event": "speaking", "on": speaking])
+      if speaking { self?.speech.suspend() } else { self?.speech.resume(after: 0.6) }
     }
     permissions.onStop = { [weak self] in self?.stop("stop_button") }
     permissions.onMode = { [weak self] chosen in self?.choose(chosen) }
