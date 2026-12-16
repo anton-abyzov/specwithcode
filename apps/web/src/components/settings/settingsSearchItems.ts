@@ -841,7 +841,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: LIVE_AGENT_SETTINGS_LABEL,
     to: "/settings/models",
     searchTerms: [
-      "voice screen agent talk speak microphone see screen point click type guide act dry run mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients",
+      "voice screen agent talk speak microphone see screen point click type mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients",
     ],
   },
   {
