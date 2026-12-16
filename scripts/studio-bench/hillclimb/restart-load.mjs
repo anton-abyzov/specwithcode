@@ -16,6 +16,8 @@
 //   restore_reload_ok                   the position survives a reload
 //   draft_kept                          an unsent draft survives a reload
 //   home_chats                          chats the home summary counts (integrity)
+// --writer-load holds write transactions on the sample's fixture database while the
+// browser runs, as running threads do.
 // Results: <out>/samples.jsonl (one row per sample and build) and <out>/summary.json
 // with medians and paired deltas against the first build (95% bootstrap interval).
 // The browser is always headless. The builds must share this checkout's lockfile.
@@ -32,6 +34,7 @@ import {
   seed,
   sleep,
   startServer,
+  startWriterLoad,
   stopServer,
 } from "./lib.mjs";
 
@@ -51,6 +54,7 @@ function parseArgs(argv) {
     else if (flag === "--out") options.out = NodePath.resolve(value());
     else if (flag === "--app-root") options.appRoot = NodePath.resolve(value());
     else if (flag === "--keep-state") options.keep = true;
+    else if (flag === "--writer-load") options.writerLoad = true;
     else throw new Error(`Unknown flag ${flag}`);
   }
   if (options.builds.length < 1) throw new Error("Pass at least one --build name=path");
@@ -151,41 +155,32 @@ async function newContext(browser, origin, session) {
 
 const TIMELINE = ".messages-timeline-scroll";
 
-/** The row nearest the top of the timeline viewport, and its offset from that top. */
+/** The timeline row nearest the top of its viewport (by row id), and its offset. */
 function readAnchor(selector) {
   const scroller = document.querySelector(selector);
   if (!scroller) return null;
   const box = scroller.getBoundingClientRect();
-  const probeY = box.top + 120;
-  for (let x = box.left + box.width / 2; x > box.left; x -= 40) {
-    let element = document.elementFromPoint(x, probeY);
-    while (element && element !== scroller && !(element.textContent ?? "").trim())
-      element = element.parentElement;
-    const text = (element?.textContent ?? "").trim().slice(0, 80);
-    if (element && element !== scroller && text.length >= 8)
+  for (let y = box.top + 80; y < box.bottom - 80; y += 20) {
+    const row = document
+      .elementFromPoint(box.left + box.width / 2, y)
+      ?.closest("[data-timeline-row-id]");
+    if (row && scroller.contains(row))
       return {
-        text,
-        top: element.getBoundingClientRect().top - box.top,
-        scrollTop: scroller.scrollTop,
+        id: row.getAttribute("data-timeline-row-id"),
+        top: row.getBoundingClientRect().top - box.top,
       };
   }
   return null;
 }
 
-/** Where the anchor text is now, relative to the timeline top, or null. */
-function locateAnchor({ selector, text }) {
+/** Where that row is now, relative to the timeline top, or null when not on screen. */
+function locateAnchor({ selector, id }) {
   const scroller = document.querySelector(selector);
   if (!scroller) return null;
+  const row = scroller.querySelector(`[data-timeline-row-id="${CSS.escape(id)}"]`);
+  if (!row) return null;
   const box = scroller.getBoundingClientRect();
-  const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_ELEMENT);
-  let best = null;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node.textContent ?? "").trim().slice(0, 80) !== text) continue;
-    best = node;
-    break;
-  }
-  if (!best) return null;
-  const top = best.getBoundingClientRect().top - box.top;
+  const top = row.getBoundingClientRect().top - box.top;
   return top > -box.height && top < box.height ? top : null;
 }
 
@@ -196,14 +191,44 @@ async function measureRestore(page, timeoutMs) {
     restore_ok: false,
     restore_reload_ok: false,
   };
-  // Mid-thread: a third of the way down the loaded window.
-  await page.evaluate((selector) => {
-    const scroller = document.querySelector(selector);
-    scroller.scrollTop = Math.floor((scroller.scrollHeight - scroller.clientHeight) * 0.33);
-  }, TIMELINE);
+  // Mid-thread: two screens away from where the thread opens, so the default
+  // landing can never pass for a restored position.
+  const landing = await page.evaluate(readAnchor, TIMELINE);
+  const scrollAway = () =>
+    page.evaluate((selector) => {
+      const scroller = document.querySelector(selector);
+      const before = scroller.scrollTop;
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const screens = 2 * scroller.clientHeight;
+      // Toward whichever end of the loaded window has more room, up to two screens.
+      scroller.scrollTop =
+        before >= max - before ? Math.max(0, before - screens) : Math.min(max, before + screens);
+      return { moved: Math.abs(before - scroller.scrollTop), height: scroller.scrollHeight, max };
+    }, TIMELINE);
+  let { moved, height } = await scrollAway();
+  result.restore_mode = "window";
+  if (moved < 300) {
+    // The opening window fits on screen (one long folded turn): read earlier
+    // steps, as a reader going back through a long thread does.
+    const earlier = page.getByRole("button", { name: /Load earlier/ }).first();
+    if ((await earlier.count()) > 0) {
+      await earlier.click();
+      await sleep(1500);
+      result.restore_mode = "earlier-page";
+      ({ moved, height } = await scrollAway());
+    }
+  }
   await sleep(800);
   const anchor = await page.evaluate(readAnchor, TIMELINE);
   if (!anchor) return { ...result, restore_error: "no anchor row" };
+  if (anchor.id === landing?.id || moved < 300)
+    return {
+      ...result,
+      restore_error: `cannot leave the landing row (moved ${moved}px of ${height}px)`,
+    };
+  result.anchor_moved_px = moved;
+  result.anchor_id = anchor.id;
+  result.anchor_top = anchor.top;
   // Leave for home through the app, then come back through history.
   await page.getByRole("link", { name: "Overview" }).first().click();
   await page.waitForFunction((selector) => !document.querySelector(selector), TIMELINE, {
@@ -215,7 +240,7 @@ async function measureRestore(page, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let restoredAt = null;
   while (Date.now() < deadline) {
-    const top = await page.evaluate(locateAnchor, { selector: TIMELINE, text: anchor.text });
+    const top = await page.evaluate(locateAnchor, { selector: TIMELINE, id: anchor.id });
     if (top !== null && Math.abs(top - anchor.top) <= 48) {
       restoredAt = await page.evaluate(() => performance.now());
       break;
@@ -228,7 +253,7 @@ async function measureRestore(page, timeoutMs) {
     // Scroll stability: the anchor's largest drift over the next second.
     let shift = 0;
     for (let frame = 0; frame < 20; frame++) {
-      const top = await page.evaluate(locateAnchor, { selector: TIMELINE, text: anchor.text });
+      const top = await page.evaluate(locateAnchor, { selector: TIMELINE, id: anchor.id });
       shift = Math.max(shift, top === null ? Infinity : Math.abs(top - anchor.top));
       await sleep(50);
     }
@@ -238,7 +263,7 @@ async function measureRestore(page, timeoutMs) {
   await page.reload();
   await page.waitForSelector(TIMELINE, { timeout: timeoutMs });
   await sleep(2500);
-  const top = await page.evaluate(locateAnchor, { selector: TIMELINE, text: anchor.text });
+  const top = await page.evaluate(locateAnchor, { selector: TIMELINE, id: anchor.id });
   result.restore_reload_ok = top !== null && Math.abs(top - anchor.top) <= 48;
   return result;
 }
@@ -275,6 +300,11 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
   };
   const timeoutMs = 120_000;
   const session = { credential: server.credential, cookies: null };
+  // Running threads writing while the window opens: held write transactions.
+  const stopWriter = options.writerLoad
+    ? startWriterLoad(NodePath.join(baseDir, "userdata", "statev2.sqlite"))
+    : () => {};
+  row.writer_load = Boolean(options.writerLoad);
   try {
     const descriptor = await (await fetch(origin + "/.well-known/studio/environment")).json();
     const threadUrl = `${origin}/${descriptor.environmentId}/${fixture.bigThreadId}`;
@@ -325,6 +355,7 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
   } catch (error) {
     row.error = String(error?.message ?? error).slice(0, 500);
   } finally {
+    stopWriter();
     await stopServer(server.child);
     if (!options.keep) NodeFS.rmSync(baseDir, { recursive: true, force: true });
   }
@@ -367,12 +398,18 @@ function summarize(rows, builds) {
           (index) => rows.find((row) => row.build === name && row.sample === index)?.[metric],
         );
       const delta = pairedDelta(pick(base), pick(other));
+      // A verdict needs 6+ pairs, an interval clear of zero, and an effect of at
+      // least 5% of the baseline median (A/A runs on a loaded machine move ~3%).
+      const baseMedian = summary.builds[base][metric];
+      const big = Math.abs(delta.median ?? 0) >= Math.max(0.05 * Math.abs(baseMedian ?? 0), 1);
       delta.verdict =
-        delta.high !== null && delta.high < 0
-          ? "better"
-          : delta.low !== null && delta.low > 0
-            ? "worse"
-            : "noise";
+        delta.n < 6 || !big
+          ? "noise"
+          : delta.high !== null && delta.high < 0
+            ? "better"
+            : delta.low !== null && delta.low > 0
+              ? "worse"
+              : "noise";
       summary.deltas[other][metric] = delta;
     }
   }

@@ -231,3 +231,37 @@ export function diskBytes(path) {
   }
   return total;
 }
+
+// Holds write transactions on a fixture database, the way running threads write
+// events: BEGIN IMMEDIATE, write, hold `holdMs`, commit, pause `gapMs`. Only ever
+// pointed at a throwaway seeded database, never a live one.
+const WRITER_SOURCE = `
+const { DatabaseSync } = require("node:sqlite");
+const [path, holdMs, gapMs] = process.argv.slice(1);
+const db = new DatabaseSync(path);
+db.exec("PRAGMA busy_timeout = 10000");
+db.exec("CREATE TABLE IF NOT EXISTS hillclimb_writer_load (id INTEGER PRIMARY KEY, body BLOB)");
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const insert = db.prepare("INSERT INTO hillclimb_writer_load (body) VALUES (?)");
+const body = Buffer.alloc(16384, 7);
+for (;;) {
+  db.exec("BEGIN IMMEDIATE");
+  insert.run(body);
+  pause(Number(holdMs));
+  db.exec("COMMIT");
+  pause(Number(gapMs));
+}
+`;
+
+export function startWriterLoad(dbPath, { holdMs = 40, gapMs = 10 } = {}) {
+  const child = NodeChildProcess.spawn(
+    process.execPath,
+    ["-e", WRITER_SOURCE, dbPath, String(holdMs), String(gapMs)],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+  servers.add(child);
+  child.once("exit", () => servers.delete(child));
+  return () => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  };
+}
