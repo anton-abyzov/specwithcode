@@ -149,6 +149,11 @@ next to the black square, wait for **Listening**, and ask **“Can you hear me?�
 The white bar on the mic moves with the sound. Click the mic again and say
 **“Show me Stop”** to highlight the square. Click the square to finish.
 
+Say **“Make the reply bigger”**, **“Move the reply to the bottom left”**
+or **“Reset appearance”**. You can also say **“Make it bigger”** while
+a reply is visible. Practice changes last until the check closes.
+During a session, Persi saves these preferences on your Mac.
+
 This check uses on-device speech and fixed replies. It works before adding
 a model or enabling Hands. It shares no screen and cannot act on your Mac.
 You can change settings during practice. Click the square before starting a session.

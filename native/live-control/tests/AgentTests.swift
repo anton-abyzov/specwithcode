@@ -1198,6 +1198,28 @@ struct AgentTests {
       expect(duration > 0 && duration <= 0.3, "a short stroke for each mark")
       expect(InkGeometry.duration(item, reduceMotion: true) == 0, "Reduce Motion shows the final mark immediately")
     }
+    expect(ReplyAdjustment.parse("Could you make it bigger?", hasReply: true) == .scale(true),
+           "a visible answer gives a short resize command its context")
+    expect(ReplyAdjustment.parse("Make it bigger", hasReply: false) == nil,
+           "an ambiguous request away from a reply is not a bar adjustment")
+    expect(ReplyAdjustment.parse("Make the response window bigger.", hasReply: false) == .scale(true),
+           "explicit reply commands also work when the caption just closed")
+    expect(ReplyAdjustment.parse("Move your reply to the bottom right corner.", hasReply: true) == .move(1, 0),
+           "reply anchors use AppKit coordinates")
+    for words in ["make the Safari window bigger", "type make it bigger", "move it to the left and click",
+                  "stop", "make the reply smaller then send", "make the reply", "move the document up"] {
+      expect(ReplyAdjustment.parse(words, hasReply: true) == nil, "whole reply instructions only")
+    }
+    var adjusted = CompanionPlacement(["followPointer": 0])
+    for _ in 0..<10 {
+      _ = ReplyAdjustment.scale(true).apply(to: &adjusted)
+      _ = ReplyAdjustment.text(false).apply(to: &adjusted)
+    }
+    _ = ReplyAdjustment.move(1, 0).apply(to: &adjusted)
+    expect(adjusted.scale == 1.5 && adjusted.font == 0.9 && !adjusted.followPointer
+           && adjusted.x == 1 && adjusted.y == 0, "appearance stays bounded and preserves display preference")
+    _ = ReplyAdjustment.reset.apply(to: &adjusted)
+    expect(adjusted.values == CompanionPlacement().values, "reset matches the appearance menu")
     let saved = CompanionPlacement(["x": 0.7, "y": 0.4, "font": 1.25, "scale": 1.15])
     expect(saved.destination(current: 1, pointer: 2, fallback: 1, busy: false) == 2,
            "the display under the pointer wins over the saved display")

@@ -1716,7 +1716,7 @@ final class AgentVoiceCheck {
       self.panel.endDictation(number, empty: words.isEmpty)
       self.endMic()
       self.panel.setPartial(AgentText.line(words, max: 180))
-      let answer = Self.answer(words)
+      let answer = self.panel.replyAdjustment(words).map { self.panel.adjustReply($0) } ?? Self.answer(words)
       self.panel.showPracticeStop(answer == Self.stopTip)
       self.say(answer)
     }
@@ -2829,9 +2829,14 @@ final class AgentController {
                            spokeUntil: Double?) {
     guard phase == .running, listeningEnabled else { return }
     guard LiveAgentSpeech.authorized else { checkPermissions(); return }
-    let clean = AgentText.line(text, max: AgentWire.maxText)
-    if kind == "partial" { companion.setPartial(clean, utterance: utterance) } else {
-      companion.endDictation(utterance, empty: clean.isEmpty)
+    let words = AgentText.line(text, max: AgentWire.maxText)
+    let change = companion.replyAdjustment(words)
+    // An empty transcript retires any speculation for this utterance without
+    // authorizing a new desktop request. Never adjust the UI on a partial.
+    let clean = change == nil ? words : ""
+    if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
+      companion.endDictation(utterance, empty: words.isEmpty)
+      if let change { companion.adjustReply(change) }
       if !clean.isEmpty {
         lastRequest = now
         newRequest()
@@ -2849,6 +2854,10 @@ final class AgentController {
     guard phase == .running else { return }
     let text = AgentText.typed(raw, max: AgentWire.maxText)
     guard !text.isEmpty else { return }
+    if let change = companion.replyAdjustment(text) {
+      companion.adjustReply(change)
+      return
+    }
     lastRequest = now
     newRequest()
     // The keys that typed this request went to this helper's panel: no quiet interval.

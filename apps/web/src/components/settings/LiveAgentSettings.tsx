@@ -910,6 +910,10 @@ function VoiceIntroduction(props: {
   const lessons = [
     [tx("Can you hear me?"), tx("Listen for a spoken reply and check the words in the bar.")],
     [tx("What can you do?"), tx("Hear how Guide and Act work.")],
+    [
+      tx("Make the reply bigger"),
+      tx("Watch the bar grow. Then try “Move the reply to the bottom left.”"),
+    ],
     [tx("Show me Stop"), tx("Look for the yellow ring around the Stop button.")],
   ] as const;
   const [phrase, result] = lessons[example] ?? lessons[0];
@@ -948,7 +952,7 @@ function VoiceIntroduction(props: {
         role="group"
         aria-label={tx("Practice questions")}
       >
-        {[tx("Sound"), tx("Modes"), tx("Stop")].map((label, i) => (
+        {[tx("Sound"), tx("Modes"), tx("Size"), tx("Stop")].map((label, i) => (
           <Button
             key={label}
             size="xs"

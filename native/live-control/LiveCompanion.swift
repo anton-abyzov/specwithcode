@@ -150,6 +150,72 @@ private final class MarkView: NSView {
   }
 }
 
+/// Only whole requests about the companion belong here. Instructions naming
+/// an app, a document or a second action must still use the regular planner.
+enum ReplyAdjustment: Equatable {
+  case scale(Bool), text(Bool), move(CGFloat, CGFloat), reset
+
+  static let sizes = [85, 100, 115, 130, 150]
+  static let fonts = [90, 100, 110, 125, 140]
+
+  static func parse(_ words: String, hasReply: Bool) -> Self? {
+    var phrase = words.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+    for prefix in ["can you ", "could you ", "please "] where phrase.hasPrefix(prefix) {
+      phrase.removeFirst(prefix.count)
+    }
+    if phrase == "reset appearance" || phrase == "reset the reply window" { return .reset }
+    let targets = ["the reply", "the response", "the reply window", "the response window",
+                   "your window", "your reply", "your response", "the persi bar"]
+      + (hasReply ? ["it", "this"] : [])
+    if phrase.hasPrefix("make "), let size = phrase.split(separator: " ").last,
+       ["larger", "bigger", "smaller"].contains(size) {
+      let subject = String(phrase.dropFirst(5).dropLast(size.count + 1))
+      if targets.contains(subject) { return .scale(size != "smaller") }
+      if ["the reply text", "your text", "the response text"].contains(subject)
+          || (hasReply && ["the text", "the font"].contains(subject)) { return .text(size != "smaller") }
+    }
+    for target in targets where phrase.hasPrefix("move " + target + " ") {
+      var destination = String(phrase.dropFirst(6 + target.count))
+      if destination.hasPrefix("to ") { destination.removeFirst(3) }
+      if destination.hasPrefix("the ") { destination.removeFirst(4) }
+      if destination.hasSuffix(" corner") { destination.removeLast(7) }
+      switch destination {
+      case "top", "up": return .move(0.5, 1)
+      case "left", "top left": return .move(0, 1)
+      case "right", "top right": return .move(1, 1)
+      case "bottom", "down": return .move(0.5, 0)
+      case "bottom left": return .move(0, 0)
+      case "bottom right": return .move(1, 0)
+      default: return nil
+      }
+    }
+    return nil
+  }
+
+  func apply(to placement: inout CompanionPlacement) -> String {
+    func step(_ value: CGFloat, _ choices: [Int], _ larger: Bool) -> CGFloat {
+      let current = Int((value * 100).rounded())
+      let next = larger ? choices.first { $0 > current } : choices.last { $0 < current }
+      return CGFloat(next ?? current) / 100
+    }
+    switch self {
+    case .scale(let up):
+      placement.scale = step(placement.scale, Self.sizes, up)
+      return "Reply size is now \(Int((placement.scale * 100).rounded())) percent."
+    case .text(let up):
+      placement.font = step(placement.font, Self.fonts, up)
+      return "Text size is now \(Int((placement.font * 100).rounded())) percent."
+    case .move(let x, let y):
+      placement.x = x
+      placement.y = y
+      return "I've moved the reply."
+    case .reset:
+      placement = CompanionPlacement()
+      return "I've reset the bar and reply."
+    }
+  }
+}
+
 /// The anchor is the centre of the mark relative to the usable display. A
 /// temporary move around a target never overwrites the person's placement.
 struct CompanionPlacement {
@@ -723,11 +789,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       _ = add(position, name, id)
     }
     let size = group("Overlay size")
-    for value in [85, 100, 115, 130, 150] {
+    for value in ReplyAdjustment.sizes {
       _ = add(size, "\(value)%", "scale:\(value)", checked: Int((placement.scale * 100).rounded()) == value)
     }
     let font = group("Text size")
-    for value in [90, 100, 110, 125, 140] {
+    for value in ReplyAdjustment.fonts {
       _ = add(font, "\(value)%", "font:\(value)", checked: Int((placement.font * 100).rounded()) == value)
     }
     _ = add(menu, "Reset appearance", "reset")
@@ -761,6 +827,24 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     savePosition()
     render()
+  }
+
+  func replyAdjustment(_ words: String) -> ReplyAdjustment? {
+    ReplyAdjustment.parse(words, hasReply: practicing || bubble.isVisible)
+  }
+
+  @discardableResult
+  func adjustReply(_ change: ReplyAdjustment) -> String {
+    guard !confirming, !handingOff, flight == nil else { return "Finish the current step first." }
+    let feedback = change.apply(to: &placement)
+    if !practicing { savePosition() }
+    render()
+    // Keep the existing answer and extend its reading time. Practice speaks
+    // the result separately and never changes the saved appearance.
+    if !practicing {
+      showReply(bubble.isVisible ? bubbleText.stringValue : feedback)
+    }
+    return feedback
   }
 
   private func savePosition() {
@@ -1061,8 +1145,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     bubbleText.frame = CGRect(x: 16, y: 12, width: width - 32, height: height - 24)
   }
 
-  func say(_ text: String, speak: Bool, completion: @escaping (Bool) -> Void) {
-    silence()
+  private func showReply(_ text: String) {
     layoutReply(text)
     if !confirming && !handingOff { bubble.orderFrontRegardless() }
     bubbleHide?.cancel()
@@ -1070,6 +1153,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     bubbleHide = hide
     let readingTime = min(35, max(6, Double(text.count) / 15))
     DispatchQueue.main.asyncAfter(deadline: .now() + readingTime, execute: hide)
+  }
+
+  func say(_ text: String, speak: Bool, completion: @escaping (Bool) -> Void) {
+    silence()
+    showReply(text)
     guard speak else {
       completion(false)
       return
