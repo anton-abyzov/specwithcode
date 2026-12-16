@@ -80,8 +80,9 @@ enum AgentPolicy {
 }
 
 /// The host app family (this helper, its parent and every process inside the parent's app
-/// bundle) and every running protected app. A protected app that starts or quits changes the
-/// value, so the capture filter is rebuilt before the next frame is used.
+/// bundle) and every running protected app. The capture filter opts in only processes that were
+/// none of these when it was built, so a process that starts later is absent from every picture.
+/// The filter is rebuilt only when a process it included is excluded now (a reused pid).
 struct AgentExclusions: Equatable {
   let pids: Set<pid_t>
   let hostRoot: String?
@@ -137,7 +138,16 @@ struct AgentExclusions: Equatable {
   func excludes(pid: pid_t, bundle: String?, url: URL?) -> Bool {
     let path = url?.standardizedFileURL.path
     return pids.contains(pid) || AgentPolicy.isDenied(bundle ?? "") || Self.inside(path, hostRoot)
-      || deniedRoots.contains { Self.inside(path, $0) }
+      || deniedRoots.contains { Self.inside(path, $0) } || Self.insideProtectedBundle(path)
+  }
+
+  /// Whether the outermost app bundle around `path` is protected, read from the bundle itself, so
+  /// a helper of a protected app that started a moment ago is excluded before the running list
+  /// shows the app.
+  static func insideProtectedBundle(_ path: String?, bundleID: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier })
+    -> Bool {
+    guard let path, let outer = hostAppURL(executable: path) else { return false }
+    return bundleID(outer).map(AgentPolicy.isDenied) ?? false
   }
 
   static func isHost(pid: pid_t, bundle: String, url: URL?) -> Bool {
@@ -249,6 +259,31 @@ enum AgentDisplays {
 
   static func underPointer() -> AgentDisplayMap? { pointerScreen().flatMap(map(screen:)) }
 
+  /// The display an `observe` looks at. The pointer's display, unless the front app's window is
+  /// on another one: then that display, so nobody is asked to move the pointer or click a window.
+  static func choose(pointer: AgentDisplayMap?, displays: [AgentDisplayMap], window: CGRect?) -> AgentDisplayMap? {
+    guard let window, !window.isEmpty else { return pointer }
+    let area = { (map: AgentDisplayMap) -> CGFloat in
+      let part = window.intersection(CGRect(origin: map.origin, size: map.size))
+      return part.isNull ? 0 : part.width * part.height
+    }
+    guard let best = displays.max(by: { area($0) < area($1) }), area(best) > 0 else { return pointer }
+    if let pointer, area(pointer) >= area(best) { return pointer }
+    return best
+  }
+
+  /// The frontmost normal window of `pid` in Quartz points, from the window server (no AX call).
+  static func frontWindow(pid: pid_t) -> CGRect? {
+    guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] else { return nil }
+    for row in rows where row[kCGWindowOwnerPID as String] as? pid_t == pid && row[kCGWindowLayer as String] as? Int == 0 {
+      guard let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= 64, rect.height >= 64 else { continue }
+      return rect
+    }
+    return nil
+  }
+
   static func map(for id: UInt32) -> AgentDisplayMap? {
     NSScreen.screens.lazy.compactMap(map(screen:)).first { $0.displayID == id }
   }
@@ -324,15 +359,18 @@ struct CaptureView: Equatable {
 
 struct AgentFrame {
   let image: CGImage
-  let t: Double
+  var t: Double
   let map: AgentDisplayMap
   var view: CaptureView? = nil
-  var owners: Set<pid_t>? = nil
   var epoch: Int = 0
+  /// The host-clock display time of the sample this image came from.
+  var displayed: UInt64 = 0
 
-  func usable(in current: CaptureView?, owners currentOwners: Set<pid_t>?, epoch: Int, nowMs: Double) -> Bool {
-    owners != nil && owners == currentOwners && view != nil && current == view
-      && epoch == self.epoch && nowMs >= t && nowMs - t <= 2500
+  /// Background windows that open or close do not matter here: the filter opts in known
+  /// processes, so a window of any other process is never in the image. The front app and its
+  /// windows on this display must be the ones the sample was read with.
+  func usable(in current: CaptureView?, epoch: Int, nowMs: Double) -> Bool {
+    view != nil && current == view && epoch == self.epoch && nowMs >= t && nowMs - t <= 2500
   }
 }
 
@@ -427,6 +465,15 @@ struct FrameStore {
     }
   }
 
+  /// An idle sample says nothing changed since the last complete sample. When that sample is the
+  /// newest kept frame and the view is the same, the frame is confirmed as of `t`: a static screen
+  /// keeps a fresh frame without a new stream.
+  mutating func confirm(t: Double, lastComplete: UInt64?, view: CaptureView?, epoch captured: Int) {
+    guard captured == epoch, let newest, let lastComplete, newest.displayed == lastComplete,
+          newest.view == view, view != nil, t > newest.t else { return }
+    self.newest?.t = t
+  }
+
   /// A change wait registered in `epoch` for a change after `after`. It needs a frame at or before
   /// `after` in this epoch to compare with; without one it cannot prove anything.
   func change(after: Double, epoch started: Int) -> Change {
@@ -449,49 +496,50 @@ struct FrameStore {
 struct CaptureFacts: Equatable {
   let start: UInt64
   let end: UInt64
-  /// Owners of on-screen windows, or nil when the window server gave no list.
-  let owners: Set<pid_t>?
   let secure: Bool
   let epoch: Int
+  /// The front app and its windows on the display, or nil when the window server gave no list.
   var view: CaptureView? = nil
 }
 
 /// The one rule that decides whether a captured sample may be used (C3). A sample is admitted
-/// only when facts were read completely before it was displayed and again after, both owner sets
-/// are known, equal and made only of allowed processes (excluded by the filter that was actually
-/// built, or checked as unprotected when it was built), secure input was off at both reads, and no
-/// epoch ended between them. Anything else withholds: unknown is never treated as fine.
+/// only when facts were read completely before it was displayed and again after, both reads know
+/// the front view and agree on it, secure input was off at both, and no epoch ended between them.
+/// Anything else withholds: unknown is never treated as fine.
+///
+/// Which processes are in the image is not a fact read here. The filter opts in the processes it
+/// checked when it was built; a window of any other process, a protected app that starts later
+/// included, is never composited into the sample. So background windows that come and go are
+/// harmless and never cost a frame.
 enum CaptureAdmission {
   enum Verdict: Equatable {
     case admit
-    /// Drop this sample only: its timing is unproved or something changed around it.
+    /// Drop this sample only: its timing is unproved.
     case skip
-    /// Drop this sample and every cached frame on a withheld or changed view.
+    /// Drop this sample and every cached frame on a withheld, unknown or changed view.
     case withhold
     /// Drop everything and end the stream: the filter must be rebuilt before another frame.
     case end
   }
 
-  static func decide(before: CaptureFacts?, after: CaptureFacts, displayed: UInt64?, allowed: Set<pid_t>)
-    -> Verdict {
-    guard let before, let known = before.owners, let now = after.owners else { return .end }
-    // An owner the built filter neither excludes nor checked may be a protected app.
-    guard known.isSubset(of: allowed), now.isSubset(of: allowed) else { return .end }
+  static func decide(before: CaptureFacts?, after: CaptureFacts, displayed: UInt64?) -> Verdict {
+    guard let before else { return .end }
     // Invalidate even if this particular sample also has bad timing. Otherwise
     // a waiting observe can reuse the previous front window.
-    guard !before.secure, !after.secure, known == now, before.view == after.view else { return .withhold }
+    guard before.view != nil, after.view != nil, !before.secure, !after.secure, before.view == after.view else {
+      return .withhold
+    }
     guard let displayed, before.end < displayed, displayed < after.start else { return .skip }
     guard before.epoch == after.epoch else { return .skip }
     return .admit
   }
 
-  /// Which window owners a filter built now makes safe. Every process the system listed for the
-  /// filter is either excluded by it or was checked and found unprotected (one that cannot be
-  /// placed is excluded). `others` are on-screen owners the list lacked, each with whether it was
-  /// read and found unprotected; the filter cannot exclude them, so a protected or unreadable one
-  /// is not allowed. A requested exclusion the list lacked counts for nothing.
-  static func allowed(listed: Set<pid_t>, others: [(pid: pid_t, open: Bool)]) -> Set<pid_t> {
-    listed.union(others.filter { $0.open && !listed.contains($0.pid) }.map(\.pid))
+  /// The read a sample is judged from: the newest one that ended before it was displayed. Every
+  /// read kept since the last withhold agrees with the newest, so any of them bounds the sample
+  /// as well as the one just before it. A slow main queue then never costs a frame.
+  static func before(_ reads: [CaptureFacts], displayed: UInt64?) -> CaptureFacts? {
+    guard let displayed else { return reads.last }
+    return reads.last { $0.end < displayed } ?? reads.first
   }
 }
 
@@ -511,15 +559,12 @@ enum CaptureOwners {
     return CaptureView(pid: pid, windows: windows)
   }
 
-  static func read(_ map: AgentDisplayMap) -> (owners: Set<pid_t>?, view: CaptureView?) {
+  static func read(_ map: AgentDisplayMap) -> CaptureView? {
     dispatchPrecondition(condition: .onQueue(.main))
     guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
           let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return (nil, nil) }
-    let owners = Set(rows.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
-    // Keep the full owner set for protected-app admission, even for helper
-    // windows that cannot be the focused document on this display.
-    return (owners, view(pid: pid, rows: rows, display: CGRect(origin: map.origin, size: map.size)))
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+    return view(pid: pid, rows: rows, display: CGRect(origin: map.origin, size: map.size))
   }
 }
 
@@ -551,7 +596,7 @@ struct AgentObservation {
     // App launch is independent of keyboard focus. Never route an input
     // event to a window that was absent from this display's image.
     switch command {
-    case .open, .wait: return true
+    case .open, .visit, .wait: return true
     default: return false
     }
   }
@@ -561,6 +606,110 @@ struct AgentObservation {
   /// A changed display, scale or origin, or an old observation, makes every effect on it stale.
   func stale(display current: AgentDisplayMap?, now: TimeInterval) -> Bool {
     current != map || now - created > 120
+  }
+}
+
+/// How long one `observe` keeps trying for a frame. A miss on a busy Mac is usually transient (a
+/// window that changed during the read, a slow first frame), so `observe` tries again with a fresh
+/// stream before it answers `no_frame`, well inside the desktop's 5 s deadline. Pure.
+enum AgentObserveRetry {
+  static let budget: TimeInterval = 3.5
+  /// Less than this left is too little for another stream to start and deliver.
+  static let minimumTry: TimeInterval = 0.5
+
+  static func again(now: TimeInterval, deadline: TimeInterval) -> Bool { deadline - now >= minimumTry }
+
+  /// The wait for a frame on a ready stream: long enough for a few samples, never past the deadline.
+  static func frameWait(now: TimeInterval, deadline: TimeInterval) -> TimeInterval {
+    max(0.2, min(1.2, deadline - now))
+  }
+
+  /// The end of the tries for a look that began at `started`: the full budget from now, but never
+  /// past 4 s after the request, so the AX read and the encode still finish before the desktop's 5 s.
+  static func deadline(started: TimeInterval, now: TimeInterval) -> TimeInterval {
+    min(now + budget, started + 4)
+  }
+
+  /// Seconds one preparation may take (`LiveCapture.prepareDeadline`).
+  static let prepareCap: TimeInterval = 3
+
+  /// A preparation may use what is left, at most `prepareCap`.
+  static func prepareWithin(now: TimeInterval, deadline: TimeInterval) -> TimeInterval {
+    max(minimumTry, min(prepareCap, deadline - now))
+  }
+}
+
+/// What `observe` may yield from (wire `yield`).
+enum AgentYield: String, CaseIterable {
+  /// Only when Persi itself is in front.
+  case persi
+  /// Also when a protected app is in front.
+  case any
+}
+
+/// Apps the person brought forward, newest first, by pid. Pure.
+struct AgentRecentApps {
+  private(set) var pids: [pid_t] = []
+
+  mutating func activated(_ pid: pid_t) {
+    pids.removeAll { $0 == pid }
+    pids.insert(pid, at: 0)
+    if pids.count > 32 { pids.removeLast(pids.count - 32) }
+  }
+}
+
+/// Which app `observe` brings forward when Persi or a protected app is in front. Pure except the
+/// two readers of the running system.
+enum AgentYieldRules {
+  struct Candidate: Equatable {
+    let bundle: String
+    let host: Bool
+    let regular: Bool
+  }
+
+  static func yields(reason: String, scope: AgentYield?) -> Bool {
+    switch reason {
+    case "persi_front": return scope != nil
+    case "denied_app": return scope == .any
+    default: return false
+    }
+  }
+
+  /// The most recently used ordinary app with a window on screen: not Persi, not protected and a
+  /// regular app. Then the on-screen window order, front to back. Else Finder.
+  static func target(recent: [pid_t], windowOrder: [pid_t], candidates: [pid_t: Candidate], finder: pid_t?)
+    -> pid_t? {
+    let onScreen = Set(windowOrder)
+    let eligible = { (pid: pid_t) -> Bool in
+      guard let c = candidates[pid], onScreen.contains(pid) else { return false }
+      return !c.host && c.regular && !AgentPolicy.isDenied(c.bundle)
+    }
+    return recent.first(where: eligible) ?? windowOrder.first(where: eligible) ?? finder
+  }
+
+  /// Owners of normal on-screen windows, front to back, each once.
+  static func windowOrder() -> [pid_t] {
+    guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] else { return [] }
+    var seen = Set<pid_t>()
+    return rows.compactMap { row -> pid_t? in
+      guard row[kCGWindowLayer as String] as? Int == 0, (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+            let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= 64, rect.height >= 64,
+            let pid = row[kCGWindowOwnerPID as String] as? pid_t, seen.insert(pid).inserted else { return nil }
+      return pid
+    }
+  }
+
+  static func candidates() -> [pid_t: Candidate] {
+    var result: [pid_t: Candidate] = [:]
+    for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+      let bundle = app.bundleIdentifier ?? ""
+      result[app.processIdentifier] = Candidate(
+        bundle: bundle, host: AgentExclusions.isHost(pid: app.processIdentifier, bundle: bundle, url: app.bundleURL),
+        regular: app.activationPolicy == .regular && !bundle.isEmpty)
+    }
+    return result
   }
 }
 
@@ -601,7 +750,8 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   var admits: () -> Bool = { true }
   private let queue = DispatchQueue(label: "persi.agent.capture", qos: .userInitiated)
   private var stream: SCStream?
-  private var streaming: (display: AgentDisplayMap, exclusions: AgentExclusions)?
+  /// The display, the exclusions the filter was built under and the processes it opted in.
+  private var streaming: (display: AgentDisplayMap, exclusions: AgentExclusions, included: Set<pid_t>)?
   /// The preparation in flight: its generation and everyone waiting on it.
   private var preparing: (generation: Int, callbacks: [(Bool) -> Void])?
   /// A stop or an invalidation ends every callback of the older generation.
@@ -610,10 +760,18 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   var current: AgentExclusions? { streaming?.exclusions }
   private let lock = NSLock()
   private var store = FrameStore()
-  /// Under `lock`, for the capture queue: the stream the facts belong to, the owners its filter
-  /// makes safe, and the last facts read for it (the "before" of the next sample).
-  private var trail: (stream: ObjectIdentifier, allowed: Set<pid_t>, last: CaptureFacts)?
-  /// The window owners on screen now; a test replaces it.
+  /// Under `lock`: the stream the facts belong to and the reads taken for it since the view last
+  /// changed, oldest first. Every one agrees with the newest; a sample is judged from the newest
+  /// read that ended before it was displayed.
+  private var trail: (stream: ObjectIdentifier, reads: [CaptureFacts])?
+  /// Capture queue only: the display time of the stream's last complete sample. An idle sample
+  /// confirms the frame only when that sample is the one kept.
+  private var lastComplete: (stream: ObjectIdentifier, displayed: UInt64)?
+  /// Main queue only: the newest complete sample whose timing could not be proved. A later idle
+  /// sample that is admitted shows the screen still had exactly these pixels, so they are kept
+  /// then. Otherwise a static screen that skipped its one complete sample never gives a frame.
+  private var skipped: (stream: ObjectIdentifier, displayed: UInt64, pixels: CVPixelBuffer)?
+  /// The front view on screen now; a test replaces it.
   var windowStateNow = CaptureOwners.read
   private var frameWaiters: [(display: UInt32, deadline: TimeInterval, done: (AgentFrame?) -> Void)] = []
   private var changeWaiters: [(after: Double, epoch: Int, deadline: TimeInterval,
@@ -664,10 +822,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// Recheck after AX and JPEG work, including drops caused by secure input
   /// or a front window that switched away and back during encoding.
   func currentFrame(_ frame: AgentFrame) -> Bool {
-    let state = windowStateNow(frame.map)
+    let view = windowStateNow(frame.map)
     lock.lock()
     defer { lock.unlock() }
-    return frame.usable(in: state.view, owners: state.owners, epoch: store.epoch, nowMs: helperTime)
+    return frame.usable(in: view, epoch: store.epoch, nowMs: helperTime)
   }
 
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -688,10 +846,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// Reads the facts a sample depends on, bracketed on the host clock.
   private func readFacts(_ display: AgentDisplayMap) -> CaptureFacts {
     let start = mach_absolute_time()
-    let state = windowStateNow(display)
+    let view = windowStateNow(display)
     let secure = IsSecureEventInputEnabled()
-    return CaptureFacts(start: start, end: mach_absolute_time(), owners: state.owners,
-                        secure: secure, epoch: 0, view: state.view)
+    return CaptureFacts(start: start, end: mach_absolute_time(), secure: secure, epoch: 0, view: view)
   }
 
   /// Round 2, C3: what the filter excludes may have changed and changed back. The stream and every
@@ -734,12 +891,36 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     pending.callbacks.forEach { $0(ok) }
   }
 
-  /// A process that starts or quits and that the current filter excludes, or might have to:
-  /// a protected app, the host family, or one whose bundle cannot be named.
-  func affects(pid: pid_t, bundle: String?, url: URL?) -> Bool {
-    // While a preparation lists apps there is no stream yet: judge by the filter it will build.
-    guard let current = streaming?.exclusions ?? (preparing != nil ? exclusions : nil) else { return false }
-    return (bundle ?? "").isEmpty || current.excludes(pid: pid, bundle: bundle, url: url)
+  /// Whether a process that starts or quits makes the running filter unsafe. The filter opts in
+  /// the processes it checked, so a new process, protected or not, is never in a sample, and a
+  /// process that quits leaves nothing behind. Only a launch under a pid the filter included (a
+  /// reused pid) could put a new process in the image. A preparation in flight checks every
+  /// process it opts in when it builds, so a launch during it needs nothing either.
+  func affects(pid: pid_t, bundle: String?, url: URL?, launched: Bool) -> Bool {
+    Self.affects(pid: pid, launched: launched, included: streaming?.included)
+  }
+
+  static func affects(pid: pid_t, launched: Bool, included: Set<pid_t>?) -> Bool {
+    launched && included?.contains(pid) == true
+  }
+
+  /// Whether the running filter is still safe under `exclusions`: none of the processes it opted
+  /// in is excluded now.
+  func filterStillValid(_ exclusions: AgentExclusions = AgentExclusions.current()) -> Bool {
+    guard let streaming else { return false }
+    return Self.stillValid(included: streaming.included, under: exclusions)
+  }
+
+  static func stillValid(included: Set<pid_t>, under exclusions: AgentExclusions) -> Bool {
+    included.isDisjoint(with: exclusions.pids)
+  }
+
+  /// Whether the running filter opted `pid` in. An app that started after the filter was built
+  /// (one `open` or `visit` just launched) is absent from every sample of it, so a picture with
+  /// that app in front would show what is behind its windows.
+  func includes(_ pid: pid_t?) -> Bool {
+    guard let pid, let streaming else { return false }
+    return streaming.included.contains(pid)
   }
 
   /// A running stream without an admitted image can emit only idle samples
@@ -749,7 +930,8 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     return current(frame)
   }
 
-  func prepare(display: AgentDisplayMap?, completion: @escaping (Bool) -> Void) {
+  func prepare(display: AgentDisplayMap?, within: TimeInterval = LiveCapture.prepareDeadline,
+               completion: @escaping (Bool) -> Void) {
     guard let display, !gate.stopped else { completion(false); return }
     leaseUntil = now + 12
     if var pending = preparing {
@@ -757,7 +939,8 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       preparing = pending
       return
     }
-    if let streaming, streaming.display == display, streaming.exclusions == exclusions, stream != nil {
+    if let streaming, streaming.display == display, filterStillValid(exclusions), stream != nil,
+       includes(NSWorkspace.shared.frontmostApplication?.processIdentifier) {
       lock.lock()
       let cached = store.newest
       lock.unlock()
@@ -779,19 +962,17 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     let generation = gate.begin()
     preparing = (generation, [completion])
     // A preparation that has not settled by its deadline fails, never hangs its callers.
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.prepareDeadline) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + min(within, Self.prepareDeadline)) { [weak self] in
       guard let self, self.preparing?.generation == generation else { return }
       self.invalidate()
     }
-    // Read before the system lists apps: the "before" facts of the first sample.
-    let facts = readFacts(display)
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, error in
-      DispatchQueue.main.async { self?.build(generation, display, wanted, facts, content, error) }
+      DispatchQueue.main.async { self?.build(generation, display, wanted, content, error) }
     }
   }
 
   /// Seconds a preparation may take; under the desktop's 5 s observe deadline.
-  static let prepareDeadline: TimeInterval = 3
+  static let prepareDeadline = AgentObserveRetry.prepareCap
 
   /// Whether a process may stay in frames: placed (bundle or executable) and not protected.
   static func open(pid: pid_t, wanted: AgentExclusions) -> Bool {
@@ -802,7 +983,6 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   private func build(_ generation: Int, _ display: AgentDisplayMap, _ wanted: AgentExclusions,
-                     _ facts: CaptureFacts,
                      _ content: SCShareableContent?, _ error: Error?) {
     // Stopped or invalidated while the system listed windows: that already settled the waiters.
     guard gate.isCurrent(generation) else { return }
@@ -811,15 +991,12 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       settle(generation, false)
       return
     }
-    // Opt in known processes only. A protected app that appears and disappears between
-    // the two owner reads must also be absent from the compositor's output.
+    // Opt in known processes only, each checked now: a process that starts later, a protected
+    // app among them, is never composited into a sample of this filter.
     let included = content.applications.filter { app in
       !AgentPolicy.isDenied(app.bundleIdentifier) && Self.open(pid: app.processID, wanted: wanted)
     }
     guard !included.isEmpty else { settle(generation, false); return }
-    let listed = Set(content.applications.map(\.processID))
-    let others = (facts.owners ?? []).subtracting(listed).map { ($0, Self.open(pid: $0, wanted: wanted)) }
-    let allowed = CaptureAdmission.allowed(listed: listed, others: others.map { (pid: $0.0, open: $0.1) })
     let filter = SCContentFilter(display: screen, including: included, exceptingWindows: [])
     let size = AgentDisplayMap.frameSize(points: filter.contentRect.size, backing: CGFloat(filter.pointPixelScale))
     let configuration = SCStreamConfiguration()
@@ -837,12 +1014,13 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       return
     }
     self.stream = stream
-    streaming = (display, wanted)
+    streaming = (display, wanted, Set(included.map(\.processID)))
+    // Read before the stream starts: the "before" facts of the first sample.
+    let facts = readFacts(display)
     lock.lock()
     store.invalidate()
-    trail = (ObjectIdentifier(stream), allowed,
-             CaptureFacts(start: facts.start, end: facts.end, owners: facts.owners, secure: facts.secure,
-                          epoch: store.epoch, view: facts.view))
+    trail = (ObjectIdentifier(stream), [CaptureFacts(start: facts.start, end: facts.end, secure: facts.secure,
+                                                     epoch: store.epoch, view: facts.view)])
     lock.unlock()
     stream.startCapture { [weak self] error in
       DispatchQueue.main.async {
@@ -871,60 +1049,90 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
           let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
             as? [[SCStreamFrameInfo: Any]],
           let raw = attachments.first?[.status] as? Int else { return }
-    #if PERSI_FIXTURE_DIAGNOSTICS
-    if SCFrameStatus(rawValue: raw) == .idle {
+    let status = SCFrameStatus(rawValue: raw)
+    let displayed = (attachments.first?[.displayTime] as? NSNumber)?.uint64Value
+    let id = ObjectIdentifier(stream)
+    if status == .idle {
+      // Read on this serial queue, in sample order: the complete sample this idle one follows.
+      let confirms = lastComplete?.stream == id ? lastComplete?.displayed : nil
       DispatchQueue.main.async { [weak self] in
-        guard let self, self.stream === stream else { return }
+        guard let self, self.stream === stream, let display = self.streaming?.display else { return }
+        #if PERSI_FIXTURE_DIAGNOSTICS
         self.idleSamples += 1
+        #endif
+        self.admit(stream, pixels: nil, displayed: displayed, confirms: confirms, display: display)
       }
+      return
     }
-    #endif
-    guard SCFrameStatus(rawValue: raw) == .complete,
-          let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+    guard status == .complete, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+    lastComplete = displayed.map { (id, $0) }
     // Keep NSWorkspace reads on the main queue. The display stamp still
     // has to fall strictly between the preceding and following fact reads.
-    let displayed = (attachments.first?[.displayTime] as? NSNumber)?.uint64Value
     DispatchQueue.main.async { [weak self] in
       guard let self, self.stream === stream, let display = self.streaming?.display else { return }
-      self.admit(stream, pixels: pixels, displayed: displayed, display: display)
+      self.admit(stream, pixels: pixels, displayed: displayed, confirms: nil, display: display)
     }
   }
 
-  private func admit(_ stream: SCStream, pixels: CVPixelBuffer, displayed: UInt64?, display: AgentDisplayMap) {
+  /// One sample on the main queue: complete with `pixels`, or idle (nothing changed since the
+  /// complete sample displayed at `confirms`).
+  private func admit(_ stream: SCStream, pixels: CVPixelBuffer?, displayed: UInt64?, confirms: UInt64?,
+                     display: AgentDisplayMap) {
     let read = readFacts(display)
     lock.lock()
     guard let held = trail, held.stream == ObjectIdentifier(stream) else {
       lock.unlock()
       return
     }
-    let after = CaptureFacts(start: read.start, end: read.end, owners: read.owners, secure: read.secure,
-                             epoch: store.epoch, view: read.view)
-    let verdict = CaptureAdmission.decide(before: held.last, after: after, displayed: displayed, allowed: held.allowed)
+    let after = CaptureFacts(start: read.start, end: read.end, secure: read.secure, epoch: store.epoch,
+                             view: read.view)
+    // The newest read agrees with every one kept; a change against it ends the run.
+    let verdict = CaptureAdmission.decide(before: CaptureAdmission.before(held.reads, displayed: displayed),
+                                          after: after, displayed: displayed)
+    let changed = held.reads.last.map { CaptureAdmission.decide(before: $0, after: after, displayed: nil) }
     #if PERSI_FIXTURE_DIAGNOSTICS
-    decisions[verdict, default: 0] += 1
-    if verdict == .end {
-      let prior = held.last.owners?.subtracting(held.allowed).count ?? -1
-      let current = after.owners?.subtracting(held.allowed).count ?? -1
-      fputs("outsideFilter before=\(prior) after=\(current)\n", stderr)
-    }
+    if pixels != nil { decisions[verdict, default: 0] += 1 }
     #endif
-    if verdict == .withhold || verdict == .end { store.invalidate() }
+    if verdict == .withhold || verdict == .end || changed == .withhold { store.invalidate() }
     // The next sample may use this read as its starting point. The rejected
     // sample itself is never retained in the new epoch.
-    trail = (held.stream, held.allowed, CaptureFacts(start: after.start, end: after.end, owners: after.owners,
-             secure: after.secure, epoch: store.epoch, view: after.view))
+    let kept = CaptureFacts(start: after.start, end: after.end, secure: after.secure, epoch: store.epoch,
+                            view: after.view)
+    let reads = verdict == .admit || verdict == .skip ? held.reads + [kept] : [kept]
+    trail = (held.stream, Array(reads.suffix(32)))
+    var late: CVPixelBuffer?
+    if verdict == .admit, pixels == nil, let displayed {
+      let seconds = CMTimeGetSeconds(CMClockMakeHostTimeFromSystemUnits(displayed))
+      if store.newest?.displayed == confirms, seconds.isFinite {
+        store.confirm(t: (seconds * 10_000).rounded() / 10, lastComplete: confirms, view: after.view,
+                      epoch: after.epoch)
+      } else if let held = skipped, held.stream == ObjectIdentifier(stream), held.displayed == confirms {
+        late = held.pixels
+      }
+    }
     lock.unlock()
+    let id = ObjectIdentifier(stream)
+    if pixels != nil || verdict == .withhold || verdict == .end || late != nil { skipped = nil }
+    if verdict == .skip, let pixels, let displayed { skipped = (id, displayed, pixels) }
     guard verdict == .admit else {
       if verdict == .end { invalidate() } else if verdict == .withhold { deliver() }
       return
     }
     guard let displayed else { return }
+    guard let image = pixels ?? late else {
+      deliver()
+      return
+    }
+    // A late sample is the skipped one, shown unchanged at the idle sample's time.
+    let source = pixels == nil ? confirms ?? displayed : displayed
     queue.async { [weak self] in
-      self?.convert(stream, pixels: pixels, displayed: displayed, after: after)
+      self?.convert(stream, pixels: image, displayed: source, shown: displayed, after: after)
     }
   }
 
-  private func convert(_ stream: SCStream, pixels: CVPixelBuffer, displayed: UInt64, after: CaptureFacts) {
+  /// `displayed`: the sample the pixels came from; `shown`: when they were proved on screen.
+  private func convert(_ stream: SCStream, pixels: CVPixelBuffer, displayed: UInt64, shown: UInt64,
+                       after: CaptureFacts) {
     var image: CGImage?
     guard VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image) == noErr, let image else { return }
     CVPixelBufferLockBaseAddress(pixels, .readOnly)
@@ -936,14 +1144,14 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
     // The compositor and mach_absolute_time use host ticks. Account for time
     // spent queued and converting the sample before the main thread sees it.
-    let seconds = CMTimeGetSeconds(CMClockMakeHostTimeFromSystemUnits(displayed))
+    let seconds = CMTimeGetSeconds(CMClockMakeHostTimeFromSystemUnits(shown))
     guard seconds.isFinite else { return }
     let t = (seconds * 10_000).rounded() / 10
     DispatchQueue.main.async { [weak self] in
       guard let self, let streaming = self.streaming, self.stream === stream else { return }
-      // The running set differs from the one the filter was built with: a protected window may
-      // be in this sample. Nothing from this stream is used again.
-      if self.exclusionsNow() != streaming.exclusions {
+      // A process the filter opted in is excluded now (a reused pid): it may be in this sample.
+      // Nothing from this stream is used again.
+      if !Self.stillValid(included: streaming.included, under: self.exclusionsNow()) {
         self.invalidate()
         return
       }
@@ -955,7 +1163,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       // A conversion may finish after a drop and a new admission. An older
       // callback must neither repopulate nor empty the replacement cache.
       guard self.store.epoch == after.epoch else { self.lock.unlock(); return }
-      let frame = AgentFrame(image: image, t: t, map: map, view: after.view, owners: after.owners, epoch: after.epoch)
+      let frame = AgentFrame(image: image, t: t, map: map, view: after.view, epoch: after.epoch, displayed: displayed)
       self.store.add(frame, grid: grid, admitted: admitted, epoch: after.epoch)
       self.lock.unlock()
       self.deliver()
@@ -1035,6 +1243,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     stream?.stopCapture(completionHandler: nil)
     stream = nil
     streaming = nil
+    skipped = nil
     lock.lock()
     trail = nil
     store.invalidate()

@@ -177,7 +177,7 @@ describe("DesktopApplicationMenu", () => {
       yield* configureMenu(selected, menu, "darwin");
       const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
       if (!Array.isArray(file?.submenu)) throw new Error("Missing Mac file menu");
-      const item = file.submenu.find((entry) => entry.label === "Persi Hands…");
+      const item = file.submenu.find((entry) => entry.label === "Ask Persi…");
       if (!item?.click) throw new Error("Missing Hands menu item");
       item.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
       assert.equal(yield* Deferred.await(selected), "open-live-agent-settings");

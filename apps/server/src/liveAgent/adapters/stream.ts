@@ -12,6 +12,8 @@ export interface PlannerCall {
   /** Base64 JPEG, sent in memory as a data URL. Omitted for text-only calls (risk scores). */
   readonly jpeg?: string;
   readonly maxOutputTokens: number;
+  /** Only for an OpenAI preset that takes it; other adapters ignore it. */
+  readonly reasoningEffort?: "none" | "low";
   readonly signal: AbortSignal;
 }
 

@@ -5,7 +5,10 @@ import type {
   LiveAgentPermissionReport,
   LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
-import { LIVE_AGENT_DEFAULT_CONFIG } from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_DEFAULT_CONFIG,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -289,8 +292,7 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("No matching presets");
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     const checks = hosts(
-      (node) =>
-        node.props.role === "radiogroup" && node.props["aria-label"] === "Quick risk checks",
+      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Safety check",
     )[0]!;
     await act(async () => checks.props["data-change"]("planner"));
     expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
@@ -447,7 +449,7 @@ describe("LiveAgentSettings", () => {
 
   it("shows only where it is set up without the desktop bridge or off this Mac", async () => {
     await render();
-    expect(text()).toContain("Persi Hands is set up in the Persi app on your Mac.");
+    expect(text()).toContain("Ask Persi is set up in the Persi app on your Mac.");
     expect(hosts((node) => node.type === "button")).toHaveLength(0);
 
     const bridge = fakeBridge(configured);
@@ -458,7 +460,10 @@ describe("LiveAgentSettings", () => {
   });
 
   it("never renders the key: shows Saved, and a replaced key leaves the screen at once", async () => {
-    const bridge = fakeBridge({ ...configured, consent: { recipients: ["OpenAI"], version: 1 } });
+    const bridge = fakeBridge({
+      ...configured,
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
     setBridge(bridge);
     await render();
     expect(text()).toContain("Saved");
@@ -481,22 +486,26 @@ describe("LiveAgentSettings", () => {
 
     await click("Agree and allow");
     expect(bridge.saveConfig).toHaveBeenCalledWith({
-      consent: { recipients: ["OpenAI"], version: 1 },
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
     });
     expect(button("Start").props.disabled).toBe(false);
     await click("Start");
     expect(bridge.start).toHaveBeenCalledTimes(1);
-    expect(text()).toContain("Persi Hands started.");
+    expect(text()).toContain("Ask Persi started.");
   });
 
   it("asks again after a change of recipient", async () => {
-    const bridge = fakeBridge({ ...configured, consent: { recipients: ["OpenAI"], version: 1 } });
+    const bridge = fakeBridge({
+      ...configured,
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
     setBridge(bridge);
     await render();
     expect(button("Start").props.disabled).toBe(false);
 
     const planner = hosts(
-      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Planner",
+      (node) =>
+        node.props.role === "radiogroup" && node.props["aria-label"] === "Where the model runs",
     )[0]!;
     await act(async () => planner.props["data-change"]("openai-compatible"));
     expect(bridge.saveConfig).toHaveBeenCalledWith({ provider: "openai-compatible" });
@@ -509,17 +518,20 @@ describe("LiveAgentSettings", () => {
   });
 
   it("finding 34: says a rules hold, not missing setup, when Start is refused", async () => {
-    const bridge = fakeBridge({ ...configured, consent: { recipients: ["OpenAI"], version: 1 } });
+    const bridge = fakeBridge({
+      ...configured,
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
     setBridge(bridge);
     await render();
     // The team rules hold after the page was read; the desktop passes the reason through.
     bridge.start.mockImplementationOnce(async () => ({ ok: false, error: "rules_hold" }) as never);
     await click("Start");
-    expect(text()).toContain("Your team's rules hold Persi Hands on this Mac.");
+    expect(text()).toContain("Your team's rules hold Ask Persi on this Mac.");
     expect(text()).not.toContain("Finish the setup above first.");
   });
 
-  it("finding 23: asks for a separate OpenAI key for OpenAI Decisions beside another planner", async () => {
+  it("finding 23: asks for a separate OpenAI key for OpenAI Decisions beside another model server", async () => {
     const bridge = fakeBridge({
       ...configured,
       provider: "openai-compatible",
@@ -539,7 +551,9 @@ describe("LiveAgentSettings", () => {
     await render();
     expect(text()).toContain("OpenAI key for checks");
     expect(button("Start").props.disabled).toBe(true);
-    expect(text()).toContain("Add an OpenAI API key for OpenAI Decisions, or pick another check.");
+    expect(text()).toContain(
+      "Add an OpenAI API key for OpenAI Decisions, or pick another safety check.",
+    );
     const adds = hosts((node) => node.type === "button" && node.children.join("") === "Add key");
     // The planner's key is saved; only the check's key is missing.
     expect(adds).toHaveLength(1);
@@ -563,7 +577,7 @@ describe("LiveAgentSettings", () => {
     setBridge(bridge);
     await render();
     expect(text()).toContain("OpenAI key for checks");
-    expect(text()).toContain("Checks use this key, not the planner's key.");
+    expect(text()).toContain("Checks use this key, not the model's key.");
     // Checks set to something else: the slot still shows, and says it is not used now.
     await act(async () => {
       await bridge.saveConfig({ decider: "planner" });
@@ -720,20 +734,34 @@ describe("LiveAgentSettings", () => {
     }));
     setBridge(bridge);
     await render();
-    expect(text()).toContain("Set up Jev");
+    expect(text()).toContain("Choose where Jev runs and add its key");
     expect(text()).not.toContain("Add an OpenAI API key for OpenAI Decisions");
   });
 
-  it("says the ChatGPT plan is not available while the server keeps it off (H8)", async () => {
-    setBridge(fakeBridge(configured));
+  it("offers no Guide, Act or Dry run choice and keeps spoken replies off under More options", async () => {
+    const bridge = fakeBridge(configured);
+    setBridge(bridge);
     await render();
-    expect(text()).toContain("Your ChatGPT plan (signed-in Codex CLI)");
-    expect(text()).toContain("Not available in this version.");
-    expect(text()).not.toContain("Uses your plan limits");
+    expect(text()).not.toMatch(/Guide|Dry run|Starts in|\bAct\b/);
+    const more = text().indexOf("More options");
+    expect(more).toBeGreaterThan(-1);
+    expect(text().indexOf("Speak replies")).toBeGreaterThan(more);
+    const switches = hosts((node) => node.props.role === "switch");
+    // Use Ask Persi, then Speak replies: off until switched on.
+    expect(switches).toHaveLength(2);
+    expect(switches[1]!.props["aria-checked"]).toBe(false);
   });
 
-  it("round 5 H-02: the ChatGPT plan cannot be picked, and says why in plain words", async () => {
-    const bridge = fakeBridge(configured);
+  it("does not offer the ChatGPT plan while the server keeps it off (H8)", async () => {
+    setBridge(fakeBridge(configured));
+    await render();
+    expect(text()).not.toContain("ChatGPT plan");
+    expect(text()).not.toContain("Not available in this version");
+    expect(hosts((node) => node.props["data-radio"] === "codex-plan")).toHaveLength(0);
+  });
+
+  it("round 5 H-02: a saved ChatGPT plan stays listed and cannot be picked again", async () => {
+    const bridge = fakeBridge({ ...configured, provider: "codex-plan" });
     setBridge(bridge);
     await render();
     const plan = hosts((node) => node.props["data-radio"] === "codex-plan")[0]!;
@@ -741,16 +769,17 @@ describe("LiveAgentSettings", () => {
     expect(hosts((node) => node.props["data-radio"] === "openai")[0]!.props["data-disabled"]).toBe(
       false,
     );
-    expect(text()).toContain("Persi has not yet shown that the Codex CLI");
+    expect(text()).toContain("Uses your ChatGPT plan’s Codex limits");
     const planner = hosts(
-      (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Planner",
+      (node) =>
+        node.props.role === "radiogroup" && node.props["aria-label"] === "Where the model runs",
     )[0]!;
     await act(async () => planner.props["data-change"]("codex-plan"));
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     // The server's refusal reads as the same reason, not a generic error.
     const tx = (said: string) => said;
     expect(liveAgentErrorText("codex_unavailable", tx as never)).toContain(
-      "not available as a planner",
+      "not available as the model",
     );
   });
 });

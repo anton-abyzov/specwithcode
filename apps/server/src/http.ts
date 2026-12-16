@@ -357,7 +357,7 @@ const routeMatcher = (paths: ReadonlyArray<`/${string}`>) => {
 
 /**
  * Paths no page may call: the MCP transport (McpHttpServer), and the loose-file grant, live
- * selection and Persi Hands routes, which only the desktop app's own process uses.
+ * selection and Ask Persi routes, which only the desktop app's own process uses.
  */
 const isMcpRequest = routeMatcher([
   "/mcp",

@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off anyUnknownInErrorContext:off -- A real loopback server, a real socket pair for fd 3, a fake provider fetch and server modules the desktop type program cannot see.
 /**
- * Persi Hands end to end, offline: the real session, loop, pipe framing and server client on the
+ * Ask Persi end to end, offline: the real session, loop, pipe framing and server client on the
  * desktop side, the real routes, config, grant, spend and decision model on a loopback server,
  * and a fake helper that speaks the real protocol over a real socket pair. Only the provider's
  * fetch is fake; nothing posts input, captures the screen, opens the microphone or calls out.
@@ -16,6 +16,7 @@ import { it } from "@effect/vitest";
 import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import {
+  LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
   parseHelperRequest,
@@ -374,7 +375,7 @@ const until = (condition: () => boolean) => vi.waitFor(() => expect(condition())
 
 // ----------------------------------------------------------------------------------------------
 
-describe("Persi Hands end to end on this Mac", () => {
+describe("Ask Persi end to end on this Mac", () => {
   // A failed step must not leave the gate taken for the next test.
   afterEach(() => liveControlGate.end());
 
@@ -404,7 +405,7 @@ describe("Persi Hands end to end on this Mac", () => {
     prices: { inputPerM: 1, outputPerM: 1 },
     decider: "planner",
     speak: false,
-    consent: { recipients: ["OpenAI"], version: 1 },
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
   } as const;
 
   /** A session wired to a fake helper process; timers the loop asks for are kept, never run. */
@@ -518,56 +519,36 @@ describe("Persi Hands end to end on this Mac", () => {
     expect(helper.ops().at(-1)).toBe("cancel");
   }
 
-  it.live("teaches in Guide mode with ink and speech only, and posts nothing", () => {
+  it.live("acts in a session saved as Guide, and points for a show request", () => {
     const provider = fakeProvider();
     const owner: Owner = { token: "" };
     return Effect.flatMap(desktopClient(owner), (server) =>
-      Effect.promise(() => guide(server, provider)),
+      Effect.promise(() => showMe(server, provider)),
     ).pipe(Effect.provide(serverLayer(provider, owner)));
   });
 
-  async function guide(
+  async function showMe(
     server: InstanceType<typeof LiveAgentServer>,
     provider: ReturnType<typeof fakeProvider>,
   ) {
-    expect((await server.saveConfig({ ...ready, mode: "guide" })).ok).toBe(true);
+    // An older settings page may still send a mode: the product always acts.
+    const saved = await server.saveConfig({ ...ready, mode: "guide" });
+    expect(saved).toMatchObject({ ok: true, value: { mode: "act" } });
     const { sessions, helper, rows, stop } = await session(server);
     const started = helper.next("start");
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
-    expect((await started) as unknown).toMatchObject({ mode: "guide" });
-
-    // An instant command makes no model call and, in Guide, no input either.
-    const turnsBefore = provider.turns.length;
-    const refused = helper.next("say");
-    helper.emit({ event: "typed", text: "scroll down" });
-    expect(await refused).toMatchObject({ text: expect.stringContaining("Guide mode") });
-    await until(() => rows.length === 1);
-    expect(rows[0]).toMatchObject({ kind: "instant", outcome: "refused" });
-    expect(provider.turns.length).toBe(turnsBefore);
+    expect((await started) as unknown).toMatchObject({ mode: "act" });
 
     const turn = provider.nextTurn();
-    helper.emit({ event: "typed", text: "how do I search here" });
+    helper.emit({ event: "typed", text: "show me where search is" });
     const stream = await turn;
     const drawn = helper.next("ink");
-    const second = provider.nextTurn();
-    stream.push('point #2 "Search"\nsay "Click Search."\nclick 460 115\npress #2\ndone\n');
+    stream.push('point #2 "Search"\nsay "Search is here."\ndone\n');
     stream.finish();
     expect(await drawn).toMatchObject({ shape: "point", geometry: { x: 460, y: 115 } });
-    // The learner does the step: focus moves to the Search button the step pointed at, a fact
-    // the next look shows (M2: a change elsewhere would show the step again).
-    helper.focus({ role: "AXButton", name: "Search", isTextField: false, isSecure: false });
-    // `done` after a shown step still waits for the learner; the screen changed, so the planner
-    // looks again before it calls the lesson done.
-    const check = await second;
-    expect(helper.ops()).toContain("waitChange");
-    check.push("done\n");
-    check.finish();
-    await until(() => rows.length === 2);
-    expect(rows[1]).toMatchObject({ kind: "guide", outcome: "done" });
-    expect(helper.ops().filter((op) => op === "act" || op === "fly" || op === "confirm")).toEqual(
-      [],
-    );
-    expect(helper.ops()).toContain("say");
+    await until(() => rows.length === 1);
+    expect(rows[0]).toMatchObject({ kind: "act", outcome: "done" });
+    expect(helper.ops().filter((op) => op === "act" || op === "confirm")).toEqual([]);
     await stop();
   }
 });

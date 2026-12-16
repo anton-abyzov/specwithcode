@@ -58,7 +58,7 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
     }) === "denied";
   // The per-provider grid is derived from the tracks; it shows only for a saved override.
   const hasTierOverride = Object.keys(useScopedSettings().modelTiers ?? {}).length > 0;
-  // Persi Hands belongs to the Mac this desktop window runs on, never to a remote machine.
+  // Ask Persi belongs to the Mac this desktop window runs on, never to a remote machine.
   const onThisMac =
     isElectron &&
     environment.entry.target._tag === "PrimaryConnectionTarget" &&

@@ -38,7 +38,7 @@ export type ScreenViewerOpenResult =
   | "invalid"
   | "limit"
   | "failed"
-  /** Something that must have this screen alone (Persi Hands) holds it. */
+  /** Something that must have this screen alone (Ask Persi) holds it. */
   | "busy";
 
 export interface ScreenViewerWindowsDeps {
@@ -56,7 +56,7 @@ export interface ScreenViewerWindowsDeps {
   readonly register: (window: Electron.BrowserWindow) => void;
   readonly reveal: (window: Electron.BrowserWindow) => void;
   readonly openExternal: (url: string) => void;
-  /** True while no viewer window may open here (Persi Hands captures this screen). */
+  /** True while no viewer window may open here (Ask Persi captures this screen). */
   readonly blocked?: () => boolean;
 }
 
@@ -203,7 +203,7 @@ export class ScreenViewerWindows {
       },
     });
     if (window === null) return "failed";
-    // Persi Hands took this screen while the window was being made: it never shows (H-11).
+    // Ask Persi took this screen while the window was being made: it never shows (H-11).
     if (this.deps.blocked?.()) {
       window.destroy();
       return "busy";

@@ -183,10 +183,12 @@ struct ReplyContext {
 /// Only whole requests about the companion belong here. Instructions naming
 /// an app, a document or a second action must still use the regular planner.
 enum ReplyAdjustment: Equatable {
-  case scale(Bool), text(Bool), move(CGFloat, CGFloat), reset
+  /// `text`: the size of Persi's own words, by `steps` sizes ("much bigger" is two).
+  case scale(Bool), text(Bool, steps: Int = 1), move(CGFloat, CGFloat), reset
 
   static let sizes = [85, 100, 115, 130, 150]
-  static let fonts = [90, 100, 110, 125, 140]
+  /// The largest sizes read from a normal distance; the reply widens with them.
+  static let fonts = [90, 100, 115, 130, 150, 175]
   private static let resets = ["reset appearance", "reset the reply window"]
 
   private static func normalized(_ words: String) -> String {
@@ -211,7 +213,7 @@ enum ReplyAdjustment: Equatable {
   /// is still arriving. Only parse a whole instruction on the final.
   static func mayAdjust(_ words: String, hasReply: Bool) -> Bool {
     let phrase = normalized(words)
-    if phrase == "can you" || phrase == "could you" || phrase == "please" { return true }
+    if phrase == "can you" || phrase == "could you" || phrase == "please" || mayBeText(words) { return true }
     if phrase.hasPrefix("reset") { return resets.contains { $0.hasPrefix(phrase) } }
     guard phrase.hasPrefix("move ") || phrase.hasPrefix("make ") else {
       return phrase == "move" || phrase == "make"
@@ -221,9 +223,64 @@ enum ReplyAdjustment: Equatable {
     return candidates.contains { $0.hasPrefix(subject) || subject.hasPrefix($0 + " ") }
   }
 
+  // MARK: Persi's own words
+
+  /// Words a request about the size of Persi's text is made of. Any other word (a document, an
+  /// app, "in", "and", "type") leaves the request to the planner.
+  private static let textVocabulary: Set<String> = [
+    "make", "the", "your", "text", "font", "size", "letters", "letter", "words", "writing", "reply", "answer",
+    "bigger", "larger", "smaller", "increase", "decrease", "reduce", "enlarge", "shrink", "grow", "raise", "lower",
+    "much", "a", "lot", "way", "far", "little", "bit", "slightly", "more", "very", "really", "so", "please", "thanks",
+    "that", "you", "produce", "write", "show", "is", "are", "too", "small", "tiny", "big", "large", "i", "can't",
+    "cant", "cannot", "can", "not", "read", "this", "it", "hard", "to", "could", "would", "will", "me", "for", "up",
+    "down", "bump", "turn",
+  ]
+  private static let textSubjects: Set<String> = ["text", "font", "letters", "letter", "words", "writing"]
+  private static let upWords: Set<String> = ["bigger", "larger", "increase", "enlarge", "grow", "raise"]
+  private static let downWords: Set<String> = ["smaller", "decrease", "reduce", "shrink", "lower"]
+
+  private static func tokens(_ words: String) -> [String] {
+    words.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+      .split { !($0.isLetter || $0 == "'") }.map(String.init)
+  }
+
+  /// "Make the text bigger that you produce", "increase the font size", "text is too small",
+  /// "I can't read this, make it bigger", "make the letters much smaller". Nil when a word points
+  /// anywhere else, or the direction is missing or contradictory.
+  static func textChange(_ words: String, hasReply: Bool) -> Self? {
+    let list = tokens(words)
+    guard !list.isEmpty, list.allSatisfy(textVocabulary.contains) else { return nil }
+    let set = Set(list)
+    let complaint = set.contains("read")
+    // "It" or "this" is Persi's text only when the person says they cannot read it.
+    guard !set.isDisjoint(with: textSubjects) || (complaint && !set.isDisjoint(with: ["it", "this"])) else {
+      return nil
+    }
+    var up = !set.isDisjoint(with: upWords)
+    var down = !set.isDisjoint(with: downWords)
+    for (index, word) in list.enumerated() where word == "too" && index + 1 < list.count {
+      if ["small", "tiny"].contains(list[index + 1]) { up = true }
+      if ["big", "large"].contains(list[index + 1]) { down = true }
+    }
+    if list.contains("up") && (set.contains("turn") || set.contains("bump")) { up = true }
+    if list.contains("down") && set.contains("turn") { down = true }
+    guard up != down else { return nil }
+    let much = !set.isDisjoint(with: ["much", "lot", "way", "far"])
+    return .text(up, steps: much ? 2 : 1)
+  }
+
+  /// A partial that could still become a request about Persi's text.
+  private static func mayBeText(_ words: String) -> Bool {
+    let list = tokens(words)
+    guard !list.isEmpty, list.allSatisfy(textVocabulary.contains) else { return false }
+    // A size word alone ("make it bigger") may still be about the reply window or the screen.
+    return !Set(list).isDisjoint(with: textSubjects.union(["read"]))
+  }
+
   static func parse(_ words: String, hasReply: Bool) -> Self? {
     let phrase = normalized(words)
     if resets.contains(phrase) { return .reset }
+    if let change = textChange(words, hasReply: hasReply) { return change }
     let targets = subjects(hasReply)
     if phrase.hasPrefix("make "), let size = phrase.split(separator: " ").last,
        ["larger", "bigger", "smaller"].contains(size) {
@@ -260,8 +317,8 @@ enum ReplyAdjustment: Equatable {
     case .scale(let up):
       placement.scale = step(placement.scale, Self.sizes, up)
       return "Reply size is now \(Int((placement.scale * 100).rounded())) percent."
-    case .text(let up):
-      placement.font = step(placement.font, Self.fonts, up)
+    case .text(let up, let steps):
+      for _ in 0..<max(1, steps) { placement.font = step(placement.font, Self.fonts, up) }
       return "Text size is now \(Int((placement.font * 100).rounded())) percent."
     case .move(let x, let y):
       placement.x = x
@@ -291,7 +348,7 @@ struct CompanionPlacement {
     x = value("x", 0.5, 0...1)
     y = value("y", 1, 0...1)
     scale = value("scale", 1, 0.85...1.5)
-    font = value("font", 1, 0.9...1.4)
+    font = value("font", 1, 0.9...1.75)
     followPointer = saved["followPointer"] != 0
   }
 
@@ -872,11 +929,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     _ = add(menu, expanded ? "Hide input" : "Type a request", "input")
     _ = add(menu, mute.toolTip ?? "Microphone", "microphone")
-    let modes = group("Mode")
-    for option in AgentMode.allCases {
-      let item = add(modes, option.title, option.rawValue, checked: option == mode)
-      item.isEnabled = possible.contains(option) && !confirming && !handingOff
-    }
+    // No mode choice: Persi always acts, and a request to show or point at something points.
     menu.addItem(.separator())
     let position = group("Position")
     _ = add(position, "Follow pointer across displays", "follow", checked: placement.followPointer)
@@ -1038,8 +1091,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let area = usable
     let ui = min(placement.scale, max(0.8, area.width / 420))
     let type = ui * placement.font
-    badge.toolTip = "Click to type or dictate. Drag to move. Right-click for \(mode.title) and appearance settings."
-    status.toolTip = status.stringValue + " · " + mode.title + " · Click to type or dictate"
+    badge.toolTip = "Click to type or dictate. Drag to move. Right-click for appearance settings."
+    status.toolTip = status.stringValue + " · Click to type or dictate"
     if practicing {
       badge.toolTip = "Voice check only. No screen sharing or actions."
       status.toolTip = badge.toolTip
@@ -1247,9 +1300,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func layoutReply(_ text: String) {
     bubbleText.stringValue = text
     let area = usable
-    let width = min(area.width, 410 * placement.scale)
+    // Larger text gets a wider reply, so a line keeps a readable number of words.
+    let width = min(area.width, 410 * placement.scale * max(1, placement.font * 0.8))
     let available = max(44, area.height - panel.frame.height - 24)
-    bubbleText.font = .systemFont(ofSize: min(25, 16 * calloutScale), weight: .medium)
+    bubbleText.font = .systemFont(ofSize: min(30, 16 * calloutScale), weight: .medium)
     let measured = bubbleText.sizeThatFits(CGSize(width: width - 32, height: available))
     let height = min(available, max(44, ceil(measured.height) + 24))
     let requested = CGRect(x: panel.frame.midX - width / 2, y: panel.frame.minY - height - 8, width: width, height: height)

@@ -1,6 +1,6 @@
 // @effect-diagnostics globalTimers:off -- The first shortcut sync waits for this Mac's service outside any fiber.
 /**
- * Persi Hands in the desktop's main process: the one session owner, the settings bridge for the
+ * Ask Persi in the desktop's main process: the one session owner, the settings bridge for the
  * renderer, and the global shortcut.
  *
  * - The bridge exists on macOS only. Each call answers only the main window or a project window

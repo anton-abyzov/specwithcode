@@ -149,7 +149,7 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
       );
     case "codex_unavailable":
       return tx(
-        "Your ChatGPT plan is not available as a planner in this version. Choose an OpenAI key or a compatible server.",
+        "Your ChatGPT plan is not available as the model in this version. Choose an OpenAI key or a compatible server.",
       );
     case "shortcut_taken":
       return tx(

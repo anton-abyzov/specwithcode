@@ -1188,7 +1188,7 @@ export const ScreenShareOpenViewer = Schema.Struct({
 });
 export type ScreenShareOpenViewer = typeof ScreenShareOpenViewer.Type;
 
-/** `busy`: Persi Hands is capturing this screen, so no viewer window opens (1884). */
+/** `busy`: Ask Persi is capturing this screen, so no viewer window opens (1884). */
 export const ScreenShareOpenViewerResult = Schema.Literals([
   "opened",
   "focused",

@@ -14,7 +14,6 @@ import {
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
   type LiveAgentDecider,
-  type LiveAgentMode,
   type LiveAgentPermissionAction,
   type LiveAgentPermissionName,
   type LiveAgentPermissionReport,
@@ -60,13 +59,18 @@ const PROVIDERS: ReadonlyArray<{
   },
   {
     value: "codex-plan",
-    label: "Your ChatGPT plan (signed-in Codex CLI)",
-    // Off until the installed client is shown isolated and keeping frames off disk (H-02): the
-    // server refuses it as well, so this only says why it cannot be picked.
-    hint: "Not available in this version. Persi has not yet shown that the Codex CLI keeps your screen off disk and runs no tools.",
+    label: "Your ChatGPT plan (signed-in Codex app)",
+    // Listed only once it is the saved choice (`providerOptions`): the server refuses to save it
+    // until the installed client is shown isolated (H-02), so it is never offered as dead text.
+    hint: "Uses your ChatGPT plan’s Codex limits. OpenAI’s terms and your plan’s data settings apply.",
     disabled: true,
   },
 ];
+
+/** The ChatGPT plan shows only as the saved choice; the status reason says if it cannot run. */
+function providerOptions(saved: LiveAgentProvider) {
+  return PROVIDERS.filter((option) => option.value !== "codex-plan" || saved === "codex-plan");
+}
 
 const DECIDERS: ReadonlyArray<{
   readonly value: LiveAgentDecider;
@@ -74,43 +78,25 @@ const DECIDERS: ReadonlyArray<{
   readonly hint: string;
 }> = [
   {
-    value: "planner",
-    label: "Planner model",
-    hint: "The planner's company also gets each check.",
-  },
-  {
     value: "openai-decisions",
     label: "OpenAI Decisions",
-    hint: "OpenAI gets the step, the name of its target and your request.",
+    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request.",
   },
   {
     value: "jev",
     label: "Jev",
-    hint: "TypeSafe or OpenRouter, as set for Jev, gets the step, the name of its target and your request.",
+    hint: "A very fast, low-cost check. OpenRouter or TypeSafe, as set for Jev, gets the step, its target and your request.",
+  },
+  {
+    value: "planner",
+    label: "Same model",
+    hint: "The model checks its own steps. Nothing extra is sent.",
   },
   {
     value: "off",
-    label: "Off",
-    hint: "Nothing is sent for checks. The built-in rules still ask before risky steps.",
+    label: "Built-in rules only",
+    hint: "No second look. It still asks before it sends, pays, deletes, signs in or types a password.",
   },
-];
-
-const MODES: ReadonlyArray<{
-  readonly value: LiveAgentMode;
-  readonly label: string;
-  readonly hint: string;
-}> = [
-  {
-    value: "guide",
-    label: "Guide",
-    hint: "Explains, points and highlights. Never clicks or types.",
-  },
-  {
-    value: "act",
-    label: "Act",
-    hint: "Follows voice commands automatically. Sending, deleting and paying still need a click.",
-  },
-  { value: "dry-run", label: "Dry run", hint: "Plans each step and shows it without doing it." },
 ];
 
 const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
@@ -140,7 +126,7 @@ export function statusReasonText(
     case "disabled":
       return tx("Turn on {name} to start.", { name });
     case "no_model":
-      return tx("Choose a vision model in Model and spending.");
+      return tx("Choose a model.");
     case "no_key":
       return tx("Add an API key.");
     case "no_base_url":
@@ -151,14 +137,12 @@ export function statusReasonText(
       );
     case "no_decision_price":
       return tx(
-        "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another check.",
+        "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another safety check.",
       );
     case "no_decision_key":
       return decider === "jev"
-        ? tx(
-            "Set up Jev in Settings > Models > Tracks > Advanced with its API key and default model, or pick another check.",
-          )
-        : tx("Add an OpenAI API key for OpenAI Decisions, or pick another check.");
+        ? tx("Choose where Jev runs and add its key, or pick another safety check.")
+        : tx("Add an OpenAI API key for OpenAI Decisions, or pick another safety check.");
     case "consent_required":
       return tx("Review who receives your screen, then agree.");
     case "rules_hold":
@@ -167,7 +151,7 @@ export function statusReasonText(
       // The server keeps the installed Codex CLI off until its isolation is shown (H8), so a
       // sign-in alone does not make this choice work.
       return tx(
-        "Your ChatGPT plan is not available as a planner in this version. Choose an OpenAI key or a compatible server.",
+        "Your ChatGPT plan is not available as the model in this version. Choose an OpenAI key or a compatible server.",
       );
     case "unsupported_os":
       return tx("{name} needs macOS 14 or later.", { name });
@@ -177,7 +161,7 @@ export function statusReasonText(
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 /**
- * Persi Hands settings for this Mac. Every read and change goes through the desktop bridge, which
+ * Ask Persi settings for this Mac. Every read and change goes through the desktop bridge, which
  * talks to the owner-proved route; the generic settings patch never carries these values. The key
  * is write-only: the bridge only says whether one is saved.
  */
@@ -323,11 +307,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         setError(null);
         setConfig(result.value);
         if (patch.model !== undefined) setDiscovery("idle");
-        if (
-          (patch.enabled === true || patch.mode) &&
-          !practiceOpen.current &&
-          !refreshAfterPractice.current
-        )
+        if (patch.enabled === true && !practiceOpen.current && !refreshAfterPractice.current)
           await refreshPermissions();
         await refreshStatus();
         return true;
@@ -481,12 +461,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           setConfig(read.value);
           setCustomModel(false);
           setDiscovery(read.value.hasKey ? "changed" : "idle");
-          if (
-            read.value.enabled &&
-            read.value.mode !== config.mode &&
-            !practiceOpen.current &&
-            !refreshAfterPractice.current
-          ) {
+          if (read.value.enabled && !practiceOpen.current && !refreshAfterPractice.current) {
             await refreshPermissions();
           }
         } else {
@@ -534,7 +509,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
 
   const setupStep =
     blockingReason === "no_model"
-      ? ([manual ? "custom-model" : "model", tx("Choose a vision model")] as const)
+      ? ([manual ? "custom-model" : "model", tx("Choose a model")] as const)
       : blockingReason === "no_key"
         ? (["key", tx("Add an API key")] as const)
         : blockingReason === "no_base_url"
@@ -542,7 +517,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           : blockingReason === "no_price"
             ? (["prices", tx("Set model prices")] as const)
             : blockingReason === "no_decision_key"
-              ? (["decider", tx("Choose a risk check")] as const)
+              ? (["decider", tx("Choose a safety check")] as const)
               : blockingReason
                 ? null
                 : !consented
@@ -566,7 +541,6 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       {bridge.permissionAction ? (
         <VoiceIntroduction
           busy={busy || checkingVoice}
-          mode={config.mode}
           enabled={config.enabled}
           shortcut={config.shortcut}
           practice={practice}
@@ -585,7 +559,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         title={tx("Use {name}", { name: LIVE_AGENT_NAME })}
         literal
         description={tx(
-          "Set up screen guidance and control for this Mac. In Act, Persi can click and type. Move the pointer to pause or press Esc twice to stop.",
+          "Ask out loud or type, and Persi does it on your screen. Move the pointer to pause or press Esc twice to stop.",
         )}
         control={
           <Switch
@@ -618,10 +592,10 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         </summary>
         <ChoiceRow
           id="live-agent-provider"
-          title={tx("Planner")}
-          description={tx("The model that sees your screen and plans each step.")}
+          title={tx("Where the model runs")}
+          description={tx("The model sees your screen and decides each step.")}
           value={config.provider}
-          options={PROVIDERS}
+          options={providerOptions(config.provider)}
           disabled={busy}
           onChange={(provider) => {
             setCustomModel(false);
@@ -632,13 +606,13 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         {config.provider === "openai" ? (
           <SettingsRow
             id="live-agent-model"
-            title={tx("Vision model")}
+            title={tx("Model")}
             literal
             description={tx(
-              "Choose a model your OpenAI API account can use. Prices are per million input and output tokens.",
+              "Choose a model your OpenAI API account can use. Prices are per million tokens read and written.",
             )}
           >
-            <div className="grid gap-2 pb-3" role="group" aria-label={tx("Vision model")}>
+            <div className="grid gap-2 pb-3" role="group" aria-label={tx("Model")}>
               {config.enabled && bridge.visionModels ? (
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <Button
@@ -752,7 +726,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             id="live-agent-key"
             title={tx("API key")}
             description={tx(
-              "Kept in this Mac's secret store and sent only to the planner. It is never shown again.",
+              "Kept in this Mac's secret store and sent only to the model's company. It is never shown again.",
             )}
             hasKey={config.hasKey}
             disabled={busy}
@@ -775,9 +749,9 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
 
         <ChoiceRow
           id="live-agent-decider"
-          title={tx("Quick risk checks")}
+          title={tx("Safety check")}
           description={tx(
-            "A second model scores each click, typing and key press. A high score asks you first.",
+            "A quick second look before each click, typing or key press. A risky step asks you first.",
           )}
           value={config.decider}
           options={DECIDERS}
@@ -824,35 +798,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         />
       </details>
       <details open={config.enabled || undefined}>
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
-          {tx("Mode, voice and shortcut")}
-        </summary>
-        <ChoiceRow
-          id="live-agent-mode"
-          title={tx("Starts in")}
-          description={tx("You can switch modes in the panel while a session runs.")}
-          value={config.mode}
-          options={MODES}
-          disabled={busy}
-          onChange={(mode) => void save({ mode })}
-        />
-
-        <SettingsRow
-          id="live-agent-speak"
-          title={tx("Spoken replies")}
-          description={tx(
-            "Reads short replies aloud on this Mac. Listening pauses while it speaks.",
-          )}
-          control={
-            <Switch
-              checked={config.speak}
-              disabled={busy}
-              aria-label={tx("Spoken replies")}
-              onCheckedChange={(speak) => void save({ speak })}
-            />
-          }
-        />
-
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{tx("Shortcut")}</summary>
         <TextRow
           id="live-agent-shortcut"
           title={tx("Shortcut")}
@@ -865,6 +811,26 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           disabled={busy}
           valid={(value) => parseConfigPatch({ shortcut: value }) !== null}
           onSave={(shortcut) => save({ shortcut })}
+        />
+      </details>
+      <details>
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+          {tx("More options")}
+        </summary>
+        <SettingsRow
+          id="live-agent-speak"
+          title={tx("Speak replies")}
+          description={tx(
+            "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
+          )}
+          control={
+            <Switch
+              checked={config.speak}
+              disabled={busy}
+              aria-label={tx("Speak replies")}
+              onCheckedChange={(speak) => void save({ speak })}
+            />
+          }
         />
       </details>
       {config.enabled ? (
@@ -998,7 +964,6 @@ function hasVoiceAccess(report: LiveAgentPermissionReport): boolean {
 
 function VoiceIntroduction(props: {
   readonly enabled: boolean;
-  readonly mode: LiveAgentMode;
   readonly busy: boolean;
   readonly shortcut: string;
   readonly practice: "idle" | "access" | "opened";
@@ -1010,7 +975,7 @@ function VoiceIntroduction(props: {
   const [example, setExample] = useState(0);
   const lessons = [
     [tx("Can you hear me?"), tx("Listen for a spoken reply and check the words in the bar.")],
-    [tx("What can you do?"), tx("Hear how Guide and Act work.")],
+    [tx("What can you do?"), tx("Hear what it can do for you.")],
     [
       tx("Make the reply bigger"),
       tx("Watch the bar grow. Then try “Move the reply to the bottom left.”"),
@@ -1023,12 +988,7 @@ function VoiceIntroduction(props: {
     props.practice === "access" && props.report
       ? VOICE_ACCESS.filter((name) => props.report?.permissions[name] !== "granted")
       : [];
-  const sample =
-    props.mode === "guide"
-      ? tx("Show me where to open a new tab.")
-      : props.mode === "act"
-        ? tx("Open Safari.")
-        : tx("Show how you would open Safari.");
+  const sample = tx("Open a new tab in Safari.");
   return (
     <div className="rounded-t-xl bg-linear-to-b from-primary/5 to-transparent px-4 py-5 text-center">
       {opened ? (
@@ -1053,7 +1013,7 @@ function VoiceIntroduction(props: {
         role="group"
         aria-label={tx("Practice questions")}
       >
-        {[tx("Sound"), tx("Modes"), tx("Size"), tx("Stop")].map((label, i) => (
+        {[tx("Sound"), tx("Help"), tx("Size"), tx("Stop")].map((label, i) => (
           <Button
             key={label}
             size="xs"
@@ -1255,10 +1215,10 @@ export function decisionsKeySource(
       : tx("Not used now.");
   if (own)
     return config.provider === "openai"
-      ? tx("Checks use this key, not the planner's key.")
+      ? tx("Checks use this key, not the model's key.")
       : tx("Checks use this key.");
   return config.provider === "openai" && config.hasKey
-    ? tx("Checks use the planner's OpenAI key.")
+    ? tx("Checks use the model's OpenAI key.")
     : tx("No key for checks yet.");
 }
 
@@ -1453,7 +1413,7 @@ function PermissionsRow(props: {
       title={tx("Permissions")}
       literal
       description={tx(
-        "Allow control and screen recording to use Act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
+        "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
       )}
       control={
         <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onCheck}>
@@ -1551,11 +1511,7 @@ function PermissionsRow(props: {
                   }
                 >
                   {tx(PERMISSION_STATES[state])}
-                  {voice
-                    ? " · " + tx("Optional for voice")
-                    : !met && !needed
-                      ? ` · ${tx("Not needed for this mode")}`
-                      : ""}
+                  {voice ? " · " + tx("Optional for voice") : ""}
                 </span>
                 {props.canAct && !met ? (
                   <span className="flex flex-wrap gap-1.5">
@@ -1595,17 +1551,6 @@ function PermissionsRow(props: {
           })}
         </ul>
       )}
-      {report !== null && !report.ready ? (
-        <p className="pb-2 text-xs text-muted-foreground">
-          {report.modes.length === 0
-            ? tx("No mode can start with these permissions yet.")
-            : tx("With these permissions you can start in: {modes}.", {
-                modes: report.modes
-                  .map((mode) => tx(MODES.find((option) => option.value === mode)?.label ?? mode))
-                  .join(", "),
-              })}
-        </p>
-      ) : null}
     </SettingsRow>
   );
 }

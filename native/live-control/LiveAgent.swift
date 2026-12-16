@@ -11,7 +11,7 @@ typealias AgentJSONObject = [String: Any]
 
 /// The visible name. Mirrors packages/shared/src/liveAgent/names.ts; AgentTests pins the copy.
 enum AgentNames {
-  static let name = "Persi Hands"
+  static let name = "Ask Persi"
   static let stop = "Stop \(name)"
 }
 
@@ -381,6 +381,8 @@ enum AgentCommand: Equatable {
   case press([String])
   case wait(Int)
   case open(String)
+  /// A public https page (`AgentVisit.isURL`) in the default browser, or in the named app.
+  case visit(url: String, app: String?)
   case arrange(AgentLayout, [String])
   case pressElement(Int)
   case typeElement(Int, String)
@@ -395,6 +397,7 @@ enum AgentCommand: Equatable {
     case .press: return "press"
     case .wait: return "wait"
     case .open: return "open"
+    case .visit: return "visit"
     case .arrange: return "arrange"
     case .pressElement: return "pressElement"
     case .typeElement: return "typeElement"
@@ -426,6 +429,7 @@ enum AgentCommand: Equatable {
     case .press(let keys): return ["verb": verb, "keys": keys]
     case .wait(let ms): return ["verb": verb, "ms": ms]
     case .open(let name): return ["verb": verb, "name": name]
+    case .visit(let url, let app): return ["verb": verb, "url": url, "app": app ?? NSNull()]
     case .arrange(let layout, let apps): return ["verb": verb, "layout": layout.rawValue, "apps": apps]
     case .pressElement(let n), .focusElement(let n): return ["verb": verb, "n": n]
     case .typeElement(let n, let text): return ["verb": verb, "n": n, "text": text]
@@ -474,6 +478,11 @@ enum AgentCommand: Equatable {
     case "open":
       guard J.keys(c, ["verb", "name"]), let name = J.label(c["name"], AgentWire.maxOpenName) else { return nil }
       return .open(name)
+    case "visit":
+      guard J.keys(c, ["verb", "url", "app"]), let url = c["url"] as? String, AgentVisit.isURL(url) else { return nil }
+      if c["app"] is NSNull { return .visit(url: url, app: nil) }
+      guard let app = J.label(c["app"], AgentWire.maxOpenName) else { return nil }
+      return .visit(url: url, app: app)
     case "pressElement", "focusElement":
       guard J.keys(c, ["verb", "n"]), let index = n(c["n"]) else { return nil }
       return verb == "pressElement" ? .pressElement(index) : .focusElement(index)
@@ -484,6 +493,40 @@ enum AgentCommand: Equatable {
     default:
       return nil
     }
+  }
+}
+
+/// Mirror of `isVisitUrl` in protocol.ts: `https` to a public dotted host name, at most 200
+/// characters, with no user name, password, port, query or fragment. Never an IP address,
+/// `localhost`, a `.local` or `.internal` name or a cloud metadata host. Pure.
+enum AgentVisit {
+  static let maxURL = 200
+  static let metadataHosts: Set<String> = ["metadata.google.internal", "metadata", "instance-data"]
+
+  /// The lower-case host of an address `isURL` accepts.
+  static func host(_ url: String) -> String? {
+    guard isURL(url) else { return nil }
+    let rest = url.dropFirst("https://".count)
+    let host = rest.prefix { $0 != "/" }.lowercased()
+    return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+  }
+
+  static func isURL(_ value: String) -> Bool {
+    let units = Array(value.utf8)
+    guard (1...maxURL).contains(units.count), units.allSatisfy({ (0x21...0x7e).contains($0) }),
+          !value.contains("\\") else { return false }
+    guard value.range(of: #"^https://[^/?#@:]+(?:/[^?#]*)?$"#, options: [.regularExpression, .caseInsensitive])
+      != nil else { return false }
+    let rest = value.dropFirst("https://".count)
+    let host = rest.prefix { $0 != "/" }.lowercased()
+    // A percent sign or any other character outside a name is refused; URL parsing on the other
+    // side may decode it, so this side is never the looser one.
+    guard host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"#,
+                     options: .regularExpression) != nil else { return false }
+    guard URLComponents(string: value)?.host != nil else { return false }
+    return !host.hasSuffix(".local") && !host.hasSuffix(".internal") && host != "localhost"
+      && !host.hasSuffix(".localhost")
+      && !metadataHosts.contains(host)
   }
 }
 
@@ -591,7 +634,8 @@ struct AgentRequest {
     case hello(version: Int, mode: AgentMode)
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
-    case observe(elements: Bool)
+    /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
+    case observe(elements: Bool, yield: AgentYield? = nil)
     /// `focusObs`: a newer look (often a focus recheck) whose focus keys and text must go to.
     case act(obs: String, command: AgentCommand, dryRun: Bool, actId: String?, focusObs: String? = nil)
     case waitChange(after: Double, timeoutMs: Int)
@@ -641,7 +685,9 @@ struct AgentRequest {
       result["mode"] = mode.rawValue
       result["speak"] = speak
       result["recipients"] = recipients
-    case .observe(let elements): result["elements"] = elements
+    case .observe(let elements, let scope):
+      result["elements"] = elements
+      if let scope { result["yield"] = scope.rawValue }
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       result["obs"] = obs
       result["command"] = command.json
@@ -738,8 +784,9 @@ struct AgentRequest {
       else { return nil }
       return make(.start(mode: mode, speak: speak, recipients: recipients))
     case "observe":
-      guard J.keys(v, ["id", "op", "elements"]), let elements = J.bool(v["elements"]) else { return nil }
-      return make(.observe(elements: elements))
+      guard J.keys(v, ["id", "op", "elements"], ["yield"]), let elements = J.bool(v["elements"]),
+            J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }) else { return nil }
+      return make(.observe(elements: elements, yield: (v["yield"] as? String).flatMap(AgentYield.init(rawValue:))))
     case "act":
       guard J.keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]), let obs = obsID(v["obs"]),
             let command = AgentCommand.read(v["command"]), let dryRun = J.bool(v["dryRun"]),
@@ -849,7 +896,8 @@ enum AgentMessages {
       return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
     }
     guard J.keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-                 ["controlsComplete", "ageMs", "visibleWindows", "focusOnOtherDisplay"]),
+                 ["controlsComplete", "ageMs", "visibleWindows", "focusOnOtherDisplay", "yieldedFrom"]),
+          J.optional(v["yieldedFrom"], { J.label($0, 200) != nil }),
           J.optional(v["visibleWindows"], { value in
             guard let ids = value as? [Any], ids.count <= 64 else { return false }
             return ids.allSatisfy { J.int($0, 0, 4_294_967_295) != nil }
@@ -1443,7 +1491,7 @@ enum AgentRules {
     if outcome == "refused" || outcome == "stale_target" { return .keep }
     switch command {
     case .typeElement(let n, _), .focusElement(let n): return outcome == "done" ? .element(n) : .unknown
-    case .click, .pressElement, .open, .arrange: return .unknown
+    case .click, .pressElement, .open, .visit, .arrange: return .unknown
     case .press(let keys):
       guard outcome == "done" else { return .unknown }
       // A caret move or Select All still targets the same editor. For Find,
@@ -1597,6 +1645,9 @@ enum AgentRules {
       if layout == .pair { return "Place " + apps.joined(separator: " and ") + " side by side" }
       return layout == .fill ? "Fill the screen" : "Move the window to the " + layout.rawValue + " half"
     case .open(let name): return "Open \(AgentText.line(name, max: 60))"
+    case .visit(let url, let app):
+      let host = AgentVisit.host(url) ?? url
+      return "Open \(AgentText.line(host, max: 60))" + (app.map { " in \(AgentText.line($0, max: 40))" } ?? "")
     case .wait(let ms): return "Wait \(ms) ms"
     }
     return AgentText.prefix(step + place, units: 600)
@@ -1740,7 +1791,7 @@ final class AgentVoiceCheck {
   private var listenUntil: TimeInterval = 0
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-  nonisolated static let stopTip = "Click the square. During a Hands session you can also press Escape twice."
+  nonisolated static let stopTip = "Click the square. During a session you can also press Escape twice."
 
   nonisolated static func answer(_ words: String) -> String {
     let heard = words.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
@@ -1748,7 +1799,7 @@ final class AgentVoiceCheck {
     case "": return "I didn’t catch that. Click the mic and try again."
     case "how do i stop", "how do i stop you", "show me stop": return stopTip
     case "what can you do", "what can you do for me":
-      return "Guide shows you where to click. Act can click and type for you."
+      return "I can see your screen, point at things and click and type for you."
     case "can you hear me", "can you hear me now":
       return heardReply
     case "find thirty minutes", "find thirty minutes for us", "find 30 minutes", "find 30 minutes for us":
@@ -1879,7 +1930,8 @@ final class AgentController {
   private var phase = Phase.hello
   private var mode = AgentMode.guide
   private var chosenMode = AgentMode.guide
-  private var speak = true
+  /// Replies are shown, not spoken, unless the desktop's start asks for speech.
+  private var speak = false
   private var recipients: [String] = []
   private var seen = Set<Int>()
   private var answered = Set<Int>()
@@ -1912,6 +1964,8 @@ final class AgentController {
   private var approvalPresses: UInt64 = 0
   /// The app a confirmation pill was asked for; another app coming forward cancels the pill.
   private var confirmPid: pid_t?
+  /// Apps the person brought forward, newest first: where `observe` yields to when Persi is in front.
+  private var recentApps = AgentRecentApps()
   private let access = LiveAccess()
   private let permissions = LivePermissions()
   private let capture = LiveCapture()
@@ -2023,16 +2077,18 @@ final class AgentController {
         MainActor.assumeIsolated { self?.stop(reason) }
       }
     }
-    // Round 2, C3: a protected app that starts or quits may be in a sample the old filter let
-    // through, even when the running set is the same again by the next look.
+    // Round 2, C3, with an opt-in filter: a process that starts later is never in a sample, so
+    // only a launch under a pid the running filter included (a reused pid) rebuilds it.
     for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+      let launched = name == NSWorkspace.didLaunchApplicationNotification
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         MainActor.assumeIsolated {
           guard let self, let app else { return }
           if self.capture.affects(pid: app.processIdentifier, bundle: app.bundleIdentifier,
                                   url: AgentExclusions.location(bundle: app.bundleURL,
-                                                                executable: app.executableURL?.path)) {
+                                                                executable: app.executableURL?.path),
+                                  launched: launched) {
             self.capture.invalidate()
           }
         }
@@ -2041,7 +2097,10 @@ final class AgentController {
     center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) {
       [weak self] note in
       let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
-      MainActor.assumeIsolated { self?.activated(pid) }
+      MainActor.assumeIsolated {
+        if let pid { self?.recentApps.activated(pid) }
+        self?.activated(pid)
+      }
     }
     for name in ["com.apple.screenIsLocked", "com.apple.screensaver.didstart"] {
       DistributedNotificationCenter.default().addObserver(
@@ -2145,7 +2204,7 @@ final class AgentController {
     // Whatever state the desktop sent last, the person now moves to the pill to answer it.
     if AgentRules.answeredByPerson(request.op) { takeover.setWorking(false) }
     switch request.body {
-    case .observe(let elements): observe(id, elements: elements)
+    case .observe(let elements, let scope): observe(id, elements: elements, yield: scope)
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
     case .waitChange(let after, let timeout):
@@ -2528,7 +2587,7 @@ final class AgentController {
                                hostFront: host ?? false, deniedFront: AgentPolicy.isDenied(bundle))
   }
 
-  private func observe(_ id: Int, elements: Bool) {
+  private func observe(_ id: Int, elements: Bool, yield scope: AgentYield? = nil) {
     // An approval is for the step on the frame it was shown on; a new look ends it. The desktop's
     // recheck just before input (no elements) is not a new look, so the approved step survives it.
     if AgentRules.observeEndsApproval(elements: elements) {
@@ -2540,65 +2599,154 @@ final class AgentController {
       fail(id, "observe", "busy")
       return
     }
+    let started = now
+    let front = NSWorkspace.shared.frontmostApplication
     if let reason = withheldReason() {
-      // A frame cached before the withheld moment never goes out later.
+      guard AgentYieldRules.yields(reason: reason, scope: scope) else {
+        // A frame cached before the withheld moment never goes out later.
+        capture.flush()
+        reply(id, "observe", ["withheld": reason])
+        return
+      }
+      // Persi (or with "any" a protected app) is in front: bring the app the person used last
+      // forward and look at it. Persi itself stays off limits for input.
+      pending[id] = Pending(op: "observe") { [weak self] in self?.fail(id, "observe", "stopped") }
+      capture.flush()
+      let from = yieldName(front)
+      yieldFront { [weak self] ok in
+        guard let self, self.phase == .running, self.pending[id] != nil else { return }
+        if !ok || self.withheldReason() != nil {
+          self.capture.flush()
+          self.reply(id, "observe", ["withheld": self.withheldReason() ?? reason])
+          return
+        }
+        self.look(id, elements: elements, yieldedFrom: from, deadline: AgentObserveRetry.deadline(started: started, now: self.now))
+      }
+      return
+    }
+    pending[id] = Pending(op: "observe") { [weak self] in self?.fail(id, "observe", "stopped") }
+    look(id, elements: elements, yieldedFrom: nil, deadline: AgentObserveRetry.deadline(started: started, now: now))
+  }
+
+  /// The name sent as `yieldedFrom`: the app that was in front, or Persi for this helper's own panel.
+  private func yieldName(_ front: NSRunningApplication?) -> String {
+    let own = front?.processIdentifier == getpid()
+    let name = own ? NSRunningApplication(processIdentifier: getppid())?.localizedName : front?.localizedName
+    let line = AgentText.line(name ?? "", max: 200)
+    return line.isEmpty ? "Persi" : line
+  }
+
+  /// Brings the most recently used ordinary app forward and waits up to 1.5 s for it to be in front.
+  private func yieldFront(_ completion: @escaping (Bool) -> Void) {
+    guard let target = AgentYieldRules.target(recent: recentApps.pids, windowOrder: AgentYieldRules.windowOrder(),
+                                              candidates: AgentYieldRules.candidates(),
+                                              finder: NSRunningApplication.runningApplications(
+                                                withBundleIdentifier: "com.apple.finder").first?.processIdentifier),
+          let app = NSRunningApplication(processIdentifier: target), !app.isTerminated else {
+      completion(false)
+      return
+    }
+    // This helper's own panel may hold activation: hand it over first.
+    if NSApp.isActive { NSApp.yieldActivation(to: app) }
+    app.activate()
+    let until = now + 1.5
+    var reopened = false
+    func check() {
+      if NSWorkspace.shared.frontmostApplication?.processIdentifier == target { return completion(true) }
+      guard now < until, !app.isTerminated else { return completion(false) }
+      // A background helper may not be allowed to activate another app: ask Launch Services,
+      // which brings a running app forward the way the Dock does.
+      if !reopened, now >= until - 1.2, let url = app.bundleURL {
+        reopened = true
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { check() }
+    }
+    check()
+  }
+
+  /// The display to look at: the one with the front app's frontmost window, or the pointer's
+  /// display when that window is on it too or cannot be placed.
+  private func observeDisplay() -> AgentDisplayMap? {
+    let pointer = AgentDisplays.underPointer()
+    guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return pointer }
+    let displays = NSScreen.screens.compactMap(AgentDisplays.map(screen:))
+    return AgentDisplays.choose(pointer: pointer, displays: displays, window: AgentDisplays.frontWindow(pid: pid))
+  }
+
+  /// One try for a frame. A transient miss tries again with a fresh stream until `deadline`, and
+  /// only then answers `no_frame`.
+  private func look(_ id: Int, elements: Bool, yieldedFrom: String?, deadline: TimeInterval,
+                    baseline: UInt64? = nil, acts known: Int? = nil) {
+    guard phase == .running, pending[id] != nil else { return }
+    if let reason = withheldReason() {
       capture.flush()
       reply(id, "observe", ["withheld": reason])
       return
     }
-    guard let display = AgentDisplays.underPointer() else {
+    guard let display = observeDisplay() else {
       reply(id, "observe", ["withheld": "no_display"])
       return
     }
-    pending[id] = Pending(op: "observe") { [weak self] in self?.fail(id, "observe", "stopped") }
     // Counted before the capture: input during it also makes the frame old.
-    let baseline = takeover.inputs.all
+    let baseline = baseline ?? takeover.inputs.all
     // A look taken while an act may still post names no focus keys can bind to.
-    let acts = input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }) ? -1 : actsPosted
-    capture.exclusions = AgentExclusions.current()
-    capture.prepare(display: display) { [weak self] ok in
-      guard let self, self.phase == .running, self.pending[id] != nil else { return }
-      // A preparation that failed or was invalidated never waits for a frame (R3-2).
-      guard ok else {
+    let acts = known ?? (input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }) ? -1 : actsPosted)
+    let retry: (String) -> Void = { [weak self] why in
+      guard let self, self.pending[id] != nil else { return }
+      guard AgentObserveRetry.again(now: self.now, deadline: deadline) else {
         #if PERSI_FIXTURE_DIAGNOSTICS
-        fputs("No frame during stream preparation.\n", stderr)
+        fputs("No frame: \(why).\n", stderr)
         #endif
         self.reply(id, "observe", ["withheld": "no_frame"])
         return
       }
-      self.capture.latest(for: display.displayID, wait: 0.8) { frame in
-        self.observed(id, elements: elements, frame: frame, inputs: baseline, acts: acts)
+      // Out of the capture callbacks first: a fresh stream settles every older waiter.
+      DispatchQueue.main.async {
+        guard self.pending[id] != nil else { return }
+        self.capture.invalidate()
+        self.look(id, elements: elements, yieldedFrom: yieldedFrom, deadline: deadline, baseline: baseline, acts: acts)
+      }
+    }
+    capture.exclusions = AgentExclusions.current()
+    capture.prepare(display: display, within: AgentObserveRetry.prepareWithin(now: now, deadline: deadline)) {
+      [weak self] ok in
+      guard let self, self.phase == .running, self.pending[id] != nil else { return }
+      // A preparation that failed or was invalidated never waits for a frame (R3-2).
+      guard ok else { return retry("preparation") }
+      self.capture.latest(for: display.displayID, wait: AgentObserveRetry.frameWait(now: self.now, deadline: deadline)) {
+        frame in
+        self.observed(id, elements: elements, frame: frame, inputs: baseline, acts: acts, yieldedFrom: yieldedFrom,
+                      retry: retry)
       }
     }
   }
 
-  private func observed(_ id: Int, elements: Bool, frame: AgentFrame?, inputs: UInt64, acts: Int) {
+  private func observed(_ id: Int, elements: Bool, frame: AgentFrame?, inputs: UInt64, acts: Int,
+                        yieldedFrom: String?, retry: @escaping (String) -> Void) {
     guard pending[id] != nil else { return }
     if let reason = withheldReason() {
       capture.flush()
       reply(id, "observe", ["withheld": reason])
       return
     }
-    // A protected app that started since the filter was built may be in this frame: never encode it.
-    guard let frame, let front = NSWorkspace.shared.frontmostApplication,
+    // A process the filter opted in that is excluded now may be in this frame: never encode it.
+    guard let frame else { return retry("no admitted frame before the deadline or invalidation") }
+    guard let front = NSWorkspace.shared.frontmostApplication,
           frame.view?.pid == front.processIdentifier, capture.currentFrame(frame),
-          capture.current == AgentExclusions.current() else {
-      #if PERSI_FIXTURE_DIAGNOSTICS
-      fputs(frame == nil ? "No admitted frame before the capture deadline or invalidation.\n"
-                         : "Capture context changed before encoding.\n", stderr)
-      #endif
-      reply(id, "observe", ["withheld": "no_frame"])
-      return
-    }
+          capture.filterStillValid() else { return retry("capture context changed before encoding") }
+    // An app that started after the filter was built is not in its samples: rebuild to see it.
+    guard capture.includes(front.processIdentifier) else { return retry("front app started after the filter") }
     let pid = front.processIdentifier
     let bundle = front.bundleIdentifier ?? ""
     let name = AgentText.line(front.localizedName, max: 200)
     let map = frame.map
     let read = elements && AXIsProcessTrusted()
     let mouse = NSEvent.mouseLocation
+    // Null when the pointer is on another display than the one observed.
     let cursor = map.frame(fromAppKit: mouse, primaryHeight: AgentDisplays.primaryHeight)
-    observationCount += 1
-    let obs = "o\(observationCount)"
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45)
       let jpeg = LiveCapture.encode(frame.image, budget: AgentWire.maxFrameBase64 - 16 * 1024)
@@ -2610,19 +2758,17 @@ final class AgentController {
           self.reply(id, "observe", ["withheld": reason])
           return
         }
-        guard self.capture.current == AgentExclusions.current(), self.capture.currentFrame(frame),
+        guard self.capture.filterStillValid(), self.capture.currentFrame(frame),
               frame.view?.matches(pid: pid, window: snapshot.window?.id) == true,
-              AgentDisplays.underPointer()?.displayID == map.displayID else {
-          #if PERSI_FIXTURE_DIAGNOSTICS
-          fputs("Capture context changed during encoding.\n", stderr)
-          #endif
-          self.reply(id, "observe", ["withheld": "no_frame"])
-          return
+              self.observeDisplay()?.displayID == map.displayID else {
+          return retry("capture context changed during encoding")
         }
         guard let jpeg else {
           self.fail(id, "observe", "too_large")
           return
         }
+        self.observationCount += 1
+        let obs = "o\(self.observationCount)"
         let workArea = NSScreen.screens.first { AgentDisplays.id($0) == map.displayID }
           .map { AgentLayout.quartz($0.visibleFrame, primaryHeight: AgentDisplays.primaryHeight) }
         let observation = AgentObservation(id: obs, map: map, t: frame.t, pid: pid, bundleID: bundle,
@@ -2642,6 +2788,7 @@ final class AgentController {
           "ageMs": max(0, Int((self.helperTime - frame.t).rounded())),
         ]
         if snapshot.focusOnOtherDisplay { body["focusOnOtherDisplay"] = true }
+        if let yieldedFrom { body["yieldedFrom"] = yieldedFrom }
         if let cursor, cursor.x >= 0, cursor.y >= 0, cursor.x < CGFloat(map.frameWidth),
            cursor.y < CGFloat(map.frameHeight) {
           body["cursor"] = ["x": Int(cursor.x.rounded(.down)), "y": Int(cursor.y.rounded(.down))]

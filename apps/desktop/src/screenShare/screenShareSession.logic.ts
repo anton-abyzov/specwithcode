@@ -144,7 +144,7 @@ import type {
  */
 export interface ScreenShareViewerAdmission {
   readonly admitViewer?: () => (() => void) | null;
-  /** True while Persi Hands holds the screen: `status().busy`, so the server turns viewers away. */
+  /** True while Ask Persi holds the screen: `status().busy`, so the server turns viewers away. */
   readonly viewerBusy?: () => boolean;
 }
 
@@ -448,7 +448,7 @@ export class ScreenShareSessions {
     if (!store.enabled) return refuse("off");
     if (!this.deps.screenRecording()) return refuse("no_permission");
     if (store.inCooldown(device.thumbprint)) return refuse("cooldown");
-    // Taken here, synchronously with the checks above: Persi Hands holds the screen.
+    // Taken here, synchronously with the checks above: Ask Persi holds the screen.
     const releaseViewer = this.deps.admitViewer ? this.deps.admitViewer() : () => undefined;
     if (releaseViewer === null) return this.deps.close(sid, "busy");
 

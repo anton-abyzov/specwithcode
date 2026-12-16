@@ -83,7 +83,7 @@ export function rig(options?: {
   readonly helper?: (
     events: Parameters<NonNullable<ScreenShareSessionDeps["control"]>["start"]>[0],
   ) => Promise<ScreenControlStart>;
-  /** 1884: whether Persi Hands holds the screen, as the main process's gate says. */
+  /** 1884: whether Ask Persi holds the screen, as the main process's gate says. */
   readonly viewerBusy?: () => boolean;
 }) {
   let now = START;

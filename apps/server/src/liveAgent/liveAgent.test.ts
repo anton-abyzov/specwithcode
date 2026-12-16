@@ -8,7 +8,10 @@ import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@specweave-
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import {
+  LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_ROUTES,
+  LIVE_AGENT_VISION_MODELS,
+  visionModelEffort,
   parseStreamChunk,
   parseTurnRequest,
   type LiveAgentStreamChunk,
@@ -43,7 +46,7 @@ import {
   type ServiceUpdateHoldShape,
 } from "../serviceUpdate/ServiceUpdateHold.ts";
 import { CodexPlanClient, type CodexOpen } from "./adapters/codexPlan.ts";
-import { openaiResponses } from "./adapters/openaiResponses.ts";
+import { openaiResponses, responsesBody } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
 import {
   checkedAddresses,
@@ -273,7 +276,7 @@ const READY = {
   apiKey: `sk-${CANARY}-key`,
   prices: { inputPerM: 1, outputPerM: 1 },
   decider: "planner",
-  consent: { recipients: ["OpenAI"], version: 1 },
+  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
 } as const;
 
 const turnBody = (session: string, task = "show me what matters here") => ({
@@ -330,10 +333,20 @@ it.effect(
       expect((yield* list(0)).status).toBe(409);
       expect(h.provider.calls).toHaveLength(0);
       h.provider.onCall((req) => {
-        req.push(JSON.stringify({ data: [{ id: "gpt-5.4" }, { id: CANARY }, { id: "gpt-5.4" }] }));
+        req.push(
+          JSON.stringify({
+            data: [
+              { id: "gpt-6.1-terra" },
+              { id: "gpt-5.4" },
+              { id: CANARY },
+              { id: "gpt-6.1-terra" },
+            ],
+          }),
+        );
         req.close();
       });
-      expect((yield* list(1)).body).toEqual(["gpt-5.4"]);
+      // A retired preset is offered only to a setup that already chose it.
+      expect((yield* list(1)).body).toEqual(["gpt-6.1-terra"]);
       expect(h.provider.calls).toHaveLength(1);
       expect(h.provider.calls[0]).toMatchObject({
         url: "https://api.openai.com/v1/models",
@@ -416,7 +429,7 @@ it.effect("discards model lists when the saved config or team rules change mid-r
       return { lookup, req };
     });
     const reply = (req: Upstream) => {
-      req.push(JSON.stringify({ data: [{ id: "gpt-5.4" }] }));
+      req.push(JSON.stringify({ data: [{ id: "gpt-6.1-terra" }] }));
       req.close();
     };
     const first = yield* pending(1);
@@ -985,7 +998,7 @@ it("refuses and interrupts a plan turn that starts a command or asks for approva
 const JEV_READY = {
   ...READY,
   decider: "jev",
-  consent: { recipients: ["OpenAI", "OpenRouter"], version: 1 },
+  consent: { recipients: ["OpenAI", "OpenRouter"], version: LIVE_AGENT_CONSENT_VERSION },
 } as const;
 
 const decideBody = (session: string) => ({
@@ -1010,7 +1023,7 @@ it.effect("sends a Jev risk question only to the destination the grant was issue
     h.provider.onCall((upstream) => upstream.close());
     expect((yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session))).status).toBe(200);
     expect(h.provider.calls.map((call) => new URL(call.url).hostname)).toEqual(["openrouter.ai"]);
-    // A generic settings change moves Jev without a new Persi Hands config version.
+    // A generic settings change moves Jev without a new Ask Persi config version.
     const settings = yield* ServerSettings.ServerSettingsService;
     yield* settings.updateSettings({ decisionModel: { provider: "typesafe" } });
     expect(yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session))).toEqual({
@@ -1138,8 +1151,11 @@ it.effect("takes a turn in a narrower mode than its grant, never a wider one", (
       const r = await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(act), main);
       await r.text();
     });
-    // The prompt follows the request's narrower mode.
-    expect(JSON.parse((yield* arrival).body).input[0].content[0].text).toContain("Mode: guide.");
+    // One prompt for every mode: the product acts, and a show or find request points instead.
+    const system = JSON.parse((yield* arrival).body).input[0].content[0].text as string;
+    expect(system).not.toContain("Mode:");
+    expect(system).toContain("point at it or highlight it");
+    expect(system).toContain('visit "https://example.com/"');
   }).pipe(Effect.provide(h.socket));
 });
 
@@ -1282,7 +1298,7 @@ it.effect(
         baseUrl: "http://127.0.0.1:11434/v1",
       });
       yield* json("PUT", LIVE_AGENT_ROUTES.config, {
-        consent: { recipients: ["Local server"], version: 1 },
+        consent: { recipients: ["Local server"], version: LIVE_AGENT_CONSENT_VERSION },
       });
       expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
       yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 10, outputPerM: 10 } });
@@ -1557,7 +1573,7 @@ it.effect("finding 23: OpenAI Decisions has its own OpenAI key beside another pl
       apiKey: "sk-router-key",
       prices: { inputPerM: 1, outputPerM: 1 },
       decider: "openai-decisions",
-      consent: { recipients: ["router.example", "OpenAI"], version: 1 },
+      consent: { recipients: ["router.example", "OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
     });
     // No OpenAI key: the check is shown as unavailable, never silently skipped.
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
@@ -1634,7 +1650,7 @@ it.effect("review 2 H-04: a paid server elsewhere with prices of 0 and 0 is refu
       baseUrl: "https://router.example/v1",
       apiKey: "sk-router-key",
       prices: { inputPerM: 0, outputPerM: 0 },
-      consent: { recipients: ["router.example"], version: 1 },
+      consent: { recipients: ["router.example"], version: LIVE_AGENT_CONSENT_VERSION },
     });
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
     // One paid side is not enough (round 5 L-01): the other side would run unmetered.
@@ -2035,7 +2051,7 @@ it.effect(
         apiKey: `sk-${CANARY}-router`,
         prices: { inputPerM: 1, outputPerM: 1 },
         decider: "planner",
-        consent: { recipients: ["router.example"], version: 1 },
+        consent: { recipients: ["router.example"], version: LIVE_AGENT_CONSENT_VERSION },
       });
       const session = yield* startGrant(json, "guide");
       h.dns.answer = () => [{ address: "10.0.0.7", family: 4 }];
@@ -2367,3 +2383,56 @@ it.effect(
     }).pipe(Effect.provide(h.socket));
   },
 );
+
+it.effect("loads an older file in Act with speech off once, then keeps the person's choice", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...READY, speak: true });
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const file = path.join(stateDir, LiveAgentConfig.LIVE_AGENT_CONFIG_FILE);
+    const published = JSON.parse(yield* fs.readFileString(file)) as Record<string, unknown>;
+    expect(published.speechDefault).toBe(LiveAgentConfig.SPEECH_DEFAULT);
+    expect(published.speak).toBe(true);
+    // A file written before this change: no marker, Guide chosen, replies spoken.
+    const { speechDefault: _marker, ...older } = published;
+    yield* fs.writeFileString(file, JSON.stringify({ ...older, mode: "guide" }));
+    let store = yield* restartedStore;
+    expect(yield* store.read).toMatchObject({ mode: "act", speak: false });
+    // A save names the marker, and a later explicit choice is kept across a restart.
+    expect(yield* store.save({ speak: true, mode: "dry-run" })).toMatchObject({
+      mode: "act",
+      speak: true,
+    });
+    store = yield* restartedStore;
+    expect(yield* store.read).toMatchObject({ mode: "act", speak: true });
+  }).pipe(Effect.provide(h.socket));
+});
+
+it("asks Terra and Astra for their lowest reasoning effort, and no other model for any", () => {
+  const call = {
+    system: "s",
+    context: "c",
+    maxOutputTokens: 10,
+    signal: new AbortController().signal,
+  };
+  expect(responsesBody({ ...call, model: "gpt-6.1-terra", reasoningEffort: "none" })).toMatchObject(
+    {
+      reasoning: { effort: "none" },
+    },
+  );
+  expect(responsesBody({ ...call, model: "gpt-test" })).not.toHaveProperty("reasoning");
+  expect(visionModelEffort("gpt-6.1-terra")).toBe("none");
+  expect(visionModelEffort("gpt-6.3-astra")).toBe("low");
+  expect(visionModelEffort("gpt-5.4")).toBeNull();
+  expect(LIVE_AGENT_VISION_MODELS[0]).toMatchObject({
+    value: "gpt-6.1-terra",
+    recommended: true,
+    prices: { inputPerM: 1, outputPerM: 5 },
+  });
+  expect(
+    LiveAgentModels.contextText({ ...turnBody("session-0001"), yielded: true } as never),
+  ).toContain("Persi was in front; the app behind it is shown.");
+});

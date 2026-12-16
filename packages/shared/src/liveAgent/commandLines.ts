@@ -5,13 +5,14 @@
  * hand-off offer, `say`, `done` or a note. The parser never lets a cut-off quoted string, an
  * off-frame point or an unknown key through, and drag, held keys and releases are not supported.
  */
-import type {
-  AgentCommand,
-  HistoryOutcome,
-  InkCommand,
-  LiveAgentHistoryLine,
-  LiveAgentMode,
-  MouseButton,
+import {
+  isVisitUrl,
+  type AgentCommand,
+  type HistoryOutcome,
+  type InkCommand,
+  type LiveAgentHistoryLine,
+  type LiveAgentMode,
+  type MouseButton,
 } from "./protocol.ts";
 import {
   LIVE_AGENT_GRID,
@@ -227,6 +228,10 @@ export function formatCommand(command: AgentCommand): string {
       return "arrange " + JSON.stringify([command.layout, ...command.apps]);
     case "open":
       return `open ${quoteText(command.name)}`;
+    case "visit":
+      return command.app === null
+        ? `visit ${quoteText(command.url)}`
+        : `visit ${quoteText(command.url)} ${quoteText(command.app)}`;
     case "pressElement":
       return `press #${command.n}`;
     case "typeElement":
@@ -270,6 +275,7 @@ type Verb =
   | "press"
   | "wait"
   | "open"
+  | "visit"
   | "focus"
   | "point"
   | "highlight"
@@ -304,6 +310,8 @@ const VERBS: Readonly<Record<string, Verb>> = {
   sleep: "wait",
   open: "open",
   launch: "open",
+  visit: "visit",
+  navigate: "visit",
   focus: "focus",
   point: "point",
   highlight: "highlight",
@@ -335,7 +343,7 @@ const VERBS: Readonly<Record<string, Verb>> = {
 };
 
 /** Verbs whose argument is free text; written with a capital letter they need quotes. */
-const TEXT_VERBS = new Set<Verb>(["say", "done", "note", "open", "handoff"]);
+const TEXT_VERBS = new Set<Verb>(["say", "done", "note", "open", "visit", "handoff"]);
 
 class LineError {
   readonly reason: string;
@@ -553,7 +561,23 @@ function parseVerb(
       if (rest.startsWith('"') || (!rest.trimStart().startsWith('"') && /[\s"]/.test(name))) {
         throw new LineError('use open "App name" on a line of its own');
       }
+      // A web address is a page, not an app: it opens in the browser like `visit`.
+      if (/^https?:\/\//i.test(name)) return visitCommand(name, null);
       return { verb: "open", name };
+    }
+    case "visit": {
+      const tokens = tokenize(rest);
+      const url = tokens[0];
+      if (!url) throw new LineError('visit needs an address like "https://example.com/"');
+      if (capital && !url.quoted) throw new LineError("visit needs a quoted address");
+      const app = tokens[1];
+      if (app && !app.quoted) throw new LineError('visit takes an optional quoted "App name"');
+      noMore(tokens, app ? 2 : 1);
+      if (app && (app.text.length === 0 || app.text.length > LIVE_AGENT_MAX_OPEN_NAME))
+        throw new LineError("visit app name must be 1 to 200 characters");
+      if (app && CONTROL.test(app.text))
+        throw new LineError("visit app name has control characters");
+      return visitCommand(url.text, app ? app.text : null);
     }
     default:
       break;
@@ -699,6 +723,15 @@ function parseVerb(
     default:
       throw new LineError("unknown command");
   }
+}
+
+/** A `visit` command, or a line error naming what the address may not have. */
+function visitCommand(url: string, app: string | null): AgentCommand {
+  if (!isVisitUrl(url))
+    throw new LineError(
+      "visit takes an https address on a public host name, with no port, query or fragment, up to 200 characters",
+    );
+  return { verb: "visit", url, app };
 }
 
 const inkResult = (ink: InkCommand): LineResult => ({

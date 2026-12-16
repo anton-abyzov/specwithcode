@@ -1340,7 +1340,7 @@ const layerMakeRoutes = Layer.mergeAll(
       ScreenShareHttp.routeLayer,
       LooseFileGrantHttp.routeLayer,
       LiveSelectionHttp.routeLayer.pipe(Layer.provide(layerServerSettings)),
-      // Persi Hands (1884): config, session grant, turn stream, decide and hand-off.
+      // Ask Persi (1884): config, session grant, turn stream, decide and hand-off.
       LiveAgentHttp.layer.pipe(Layer.provide(layerServerSettings)),
     ),
     BrowserExtension.routeLayer,

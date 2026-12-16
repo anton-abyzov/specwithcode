@@ -7,6 +7,7 @@ import * as NodeStream from "node:stream";
 
 import { LIVE_AGENT_MAX_RECORD_BYTES } from "@specweave-studio/shared/liveAgent/limits";
 import {
+  LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
   parseHelperRequest,
@@ -42,8 +43,15 @@ vi.mock("../electron/DesktopOffscreen.ts", () => ({ isDesktopOffscreenTest: () =
 
 const { LiveAgentPipe, PipeClosedError } = await import("./LiveAgentPipe.ts");
 const { GrantKeeper, LiveAgentServer } = await import("./LiveAgentServer.ts");
-const { GUIDE_WAIT_MS, HANDOFF_POLL_MS, LiveAgentLoop, UNSURE_TEXT } =
-  await import("./liveAgentLoop.ts");
+const {
+  GUIDE_WAIT_MS,
+  HANDOFF_POLL_MS,
+  LiveAgentLoop,
+  NO_FRAME_RETRY_MS,
+  UNSURE_TEXT,
+  PERSI_CHOSEN_TEXT,
+  WITHHELD_TEXT,
+} = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { makeLiveAgentShortcut, shortcutAfter } = await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
@@ -823,18 +831,16 @@ describe("the turn loop", () => {
       }));
       const r = loopRig("act", {
         answers: { observe: () => frameBody({ elements, controlsComplete: false }) },
+        turns: [stream("done\n")],
       });
       r.typed("click Edit");
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-      expect(r.rows[0]?.outcome).toBe("asked");
-      expect(r.sent.find((x) => x.op === "say")).toMatchObject({
-        text: expect.stringContaining("Select it yourself"),
-      });
+      // Nothing is pressed by name; the planner looks instead of handing it back to the person.
+      expect(r.server.turn).toHaveBeenCalledTimes(1);
+      expect(r.sent.filter((x) => x.op === "say")).toEqual([]);
       expect(r.count("act")).toBe(0);
-      expect(r.server.turn).not.toHaveBeenCalled();
     }
   });
-
   it("falls through to vision for a descriptive target absent from a partial control list", async () => {
     const r = loopRig("act", {
       answers: { observe: () => frameBody({ controlsComplete: false }) },
@@ -856,17 +862,19 @@ describe("the turn loop", () => {
           }),
         confirm: () => ({ answer: "cancel" }),
       },
+      turns: [stream("done\n")],
     });
     r.typed("click Search");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    expect(r.rows[0]?.outcome).toBe("asked");
+    // Two controls of one name: the planner looks, nothing is pressed by name.
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.count("act")).toBe(0);
     r.typed("click Send");
     await vi.waitFor(() => expect(r.rows).toHaveLength(2));
     expect(r.count("confirm")).toBe(1);
     expect(r.count("act")).toBe(0);
-    expect(r.server.turn).not.toHaveBeenCalled();
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
   });
-
   it("refuses acting lines in Guide and posts nothing", async () => {
     const r = loopRig("guide", { turns: [stream("click 10 20\n")] });
     r.typed("scroll down");
@@ -899,38 +907,29 @@ describe("the turn loop", () => {
     expect(r.rows[0]?.outcome).toBe("done");
   });
 
-  it("asks for the active window on this display before planning, confirming or posting input", async () => {
+  it("lets the planner look when focus is on another display, and never types there", async () => {
     const answers = {
       observe: () =>
         frameBody({ focusOnOtherDisplay: true, elements: [], window: null, focused: null }),
     };
     for (const text of ["scroll down", "press command q", "find the email from Anna"]) {
-      const r = loopRig("act", { answers });
+      const r = loopRig("act", { answers, turns: [stream("press cmd+q\n")] });
       r.typed(text);
       await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-      expect(r.rows[0]?.outcome, text).toBe("asked");
-      expect(r.sent.find((body) => body.op === "say")).toMatchObject({
-        text: expect.stringContaining("this display"),
-      });
+      // Never "click the window you want": the planner gets the screen this display shows.
+      expect(r.sent.filter((body) => body.op === "say").map((body) => body.text)).not.toContain(
+        expect.stringContaining("this display"),
+      );
+      expect(r.server.turn, text).toHaveBeenCalled();
+      // Keys would land in a window this screenshot does not show: refused, nothing posted.
       expect(r.count("act") + r.count("confirm")).toBe(0);
-      expect(r.server.turn).not.toHaveBeenCalled();
-      expect(r.server.decide).not.toHaveBeenCalled();
+      expect(r.turnRequests[1]?.feedback).toContain("another display");
     }
     const launch = loopRig("act", { answers });
     launch.typed("open Safari");
     await vi.waitFor(() => expect(launch.count("act")).toBe(1));
     expect(launch.server.turn).not.toHaveBeenCalled();
-    const guide = loopRig("guide", {
-      answers,
-      turns: [stream('say "Here is the window"\ndone\n')],
-    });
-    guide.typed("where is the blue tile");
-    await vi.waitFor(() => expect(guide.rows).toHaveLength(1));
-    expect(guide.turnRequests[0]).toMatchObject({ mode: "guide" });
-    expect(guide.count("act")).toBe(0);
-    guide.loop.close();
   });
-
   it("requires physical approval for a local quit chord even with no model", async () => {
     const r = loopRig("act", { answers: { confirm: () => ({ answer: "cancel" }) } });
     r.typed("press command q");
@@ -1281,16 +1280,15 @@ describe("the turn loop", () => {
         observe: () =>
           frameBody({
             focused: focusedButton
-              ? { role: "AXButton", name: "Archive all", isTextField: false, isSecure: false }
+              ? { role: "AXButton", name: "", isTextField: false, isSecure: false }
               : {
                   role: "AXTextField",
                   name: "Address and search bar",
                   isTextField: true,
                   isSecure: false,
                 },
-            elements: [
-              { n: 5, role: "AXButton", name: "Archive all", x: 600, y: 600, w: 80, h: 30 },
-            ],
+            // An unnamed button: Return on it could press anything, so it asks.
+            elements: [{ n: 5, role: "AXButton", name: "", x: 600, y: 600, w: 80, h: 30 }],
           }),
         confirm: () => ({ answer: "cancel" }),
       },
@@ -1772,7 +1770,8 @@ describe("review round 1 fixes in the turn loop", () => {
       },
       turns: [stream("press #4\n")],
     });
-    r.typed("tidy my inbox");
+    // The request names a deletion, so a score may ask about any step of it.
+    r.typed("delete the old newsletters");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.sent.find((body) => body.op === "confirm")).toMatchObject({
       text: "Press \u201cArchive\u201d in Safari",
@@ -1885,13 +1884,40 @@ describe("review round 1 fixes in the turn loop", () => {
       },
       turns: [stream("press #4\n")],
     });
-    r.typed("tidy my inbox");
+    // The request names a deletion, so a score may ask about any step of it.
+    r.typed("delete the old newsletters");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.server.decide).toHaveBeenCalledTimes(1);
     expect(r.sent.find((body) => body.op === "confirm")).toMatchObject({
       action: { verb: "pressElement", n: 4 },
     });
     expect(r.count("act")).toBe(0);
+  });
+
+  it("never lets a score, or a missing one, stop a routine step", async () => {
+    for (const score of [0.9, null]) {
+      const r = rig("act", {
+        grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+        server: (base) => ({
+          ...base,
+          decide: vi.fn(async (request) =>
+            score === null ? null : { command: request.command, score },
+          ),
+        }),
+        answers: {
+          observe: () =>
+            frameBody({
+              elements: [{ n: 4, role: "AXButton", name: "Archive", x: 0, y: 0, w: 9, h: 9 }],
+            }),
+        },
+        turns: [stream("press #4\n"), stream("done\n")],
+      });
+      r.typed("tidy my inbox");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      // A named control of no kept kind, in a browser, for a request that names none.
+      expect(r.count("confirm")).toBe(0);
+      expect(r.count("act")).toBe(1);
+    }
   });
 
   it("seeds a hand-off with the person's request, never the planner's text (finding 20)", async () => {
@@ -3116,7 +3142,142 @@ describe("code review 2 fixes in the turn loop", () => {
   });
 });
 
-describe("the Persi Hands shortcut (finding 33)", () => {
+describe("the owner's first real test, replayed offline", () => {
+  /**
+   * A fake helper that starts with Persi in front, as on his Mac: a look that may yield brings the
+   * app behind it forward and says so; one that may not answers `persi_front`.
+   */
+  const persiInFront = () => {
+    let front: "persi" | "chrome" = "persi";
+    const yields: (string | undefined)[] = [];
+    const observe: Answer = (body) => {
+      const asked = body.op === "observe" ? body.yield : undefined;
+      yields.push(asked);
+      if (front === "persi" && asked === undefined) return { withheld: "persi_front" };
+      const yielded = front === "persi";
+      front = "chrome";
+      return frameBody({
+        app: { name: "Google Chrome", bundleId: "com.google.Chrome", pid: 9 },
+        ...(yielded ? { yieldedFrom: "Persi" } : {}),
+      });
+    };
+    return { observe, yields };
+  };
+  const said = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+
+  it("never asks him to switch away from Persi, and plans on the app behind it", async () => {
+    const helper = persiInFront();
+    const r = loopRig("act", {
+      answers: { observe: helper.observe },
+      turns: [stream('say "Done."\ndone\n')],
+    });
+    r.typed("Make the text bigger that you produce");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(helper.yields[0]).toBe("persi");
+    expect(r.turnRequests).toHaveLength(1);
+    expect(r.turnRequests[0]).toMatchObject({ yielded: true, app: { name: "Google Chrome" } });
+    expect(said(r).join(" ")).not.toMatch(/switch/i);
+    expect(r.rows[0]?.outcome).not.toBe("refused");
+  });
+
+  it("opens LinkedIn in Chrome with no model, past Persi in front", async () => {
+    for (const [text, app] of [
+      ["Open a Google Chrome tab and open LinkedIn", "Google Chrome"],
+      ["open LinkedIn", null],
+    ] as const) {
+      const helper = persiInFront();
+      const r = loopRig("act", {
+        answers: { observe: helper.observe },
+        installedApp: async () => false,
+      });
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      // Only opening something: the first look may also pass a protected app.
+      expect(helper.yields[0], text).toBe("any");
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.sent.find((body) => body.op === "act")).toMatchObject({
+        command: { verb: "visit", url: "https://www.linkedin.com/", app },
+      });
+      expect(r.rows[0], text).toMatchObject({ kind: "instant", outcome: "done" });
+      expect(said(r)).toEqual([]);
+    }
+  });
+
+  it("gives an empty capture one more look, and never blames a permission", async () => {
+    let looks = 0;
+    const r = loopRig("act", {
+      answers: { observe: () => (++looks === 1 ? { withheld: "no_frame" } : frameBody()) },
+      turns: [stream("done\n")],
+    });
+    r.typed("summarise this page");
+    await vi.waitFor(() => expect(looks).toBe(1));
+    expect(r.server.turn).not.toHaveBeenCalled();
+    r.advance(NO_FRAME_RETRY_MS);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(looks).toBe(2);
+    expect(r.turnRequests).toHaveLength(1);
+    expect(said(r)).toEqual([]);
+
+    const empty = loopRig("act", { answers: { observe: () => ({ withheld: "no_frame" }) } });
+    empty.typed("summarise this page");
+    await flush();
+    empty.advance(NO_FRAME_RETRY_MS);
+    await vi.waitFor(() => expect(empty.rows).toHaveLength(1));
+    expect(said(empty)).toEqual([WITHHELD_TEXT.no_frame]);
+    expect(WITHHELD_TEXT.no_frame).not.toMatch(/permission|allow|screen recording/i);
+    expect(WITHHELD_TEXT.persi_front).not.toMatch(/switch/i);
+  });
+
+  it("says plainly when Persi stays in front, without sending him elsewhere", async () => {
+    const r = loopRig("act", { answers: { observe: () => ({ withheld: "persi_front" }) } });
+    r.typed("Open a Google Chrome tab and open LinkedIn");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(said(r)).toEqual([WITHHELD_TEXT.persi_front]);
+    expect(r.count("act")).toBe(0);
+  });
+
+  it("only the first look yields: Persi chosen mid-request stops it and is never pulled back", async () => {
+    const yields: (string | undefined)[] = [];
+    const r = loopRig("act", {
+      answers: {
+        observe: (body) => {
+          const asked = body.op === "observe" ? body.yield : undefined;
+          yields.push(asked);
+          // The person goes to Persi after the first look.
+          return yields.length === 1
+            ? frameBody({
+                app: { name: "Google Chrome", bundleId: "com.google.Chrome", pid: 9 },
+                yieldedFrom: "Persi",
+              })
+            : { withheld: "persi_front" };
+        },
+      },
+      turns: [stream("scroll 100 100 down\n"), stream("done\n")],
+    });
+    r.typed("Make the text bigger that you produce");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(yields[0]).toBe("persi");
+    expect(yields.length).toBeGreaterThan(1);
+    expect(yields.slice(1).every((value) => value === undefined)).toBe(true);
+    expect(said(r)).toContain(PERSI_CHOSEN_TEXT);
+    expect(r.rows[0]?.outcome).toBe("stopped");
+  });
+
+  it("gives a named control to the planner right after the helper brought its app forward", async () => {
+    const helper = persiInFront();
+    const r = loopRig("act", {
+      answers: { observe: helper.observe },
+      turns: [stream("done\n")],
+    });
+    r.typed("click Search");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests).toHaveLength(1);
+    expect(r.count("act")).toBe(0);
+  });
+});
+
+describe("the Ask Persi shortcut (finding 33)", () => {
   const taken = new Set<string>(["Control+Alt+K"]);
   function shortcuts() {
     const live = new Map<string, () => void>();
@@ -3443,7 +3604,7 @@ const config: LiveAgentConfig = {
   capUsd: 2,
   confirmSeconds: 8,
   shortcut: "Control+Alt+H",
-  consent: { recipients: ["OpenAI"], version: 1 },
+  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
 };
 
 function helperWire(
@@ -3734,101 +3895,16 @@ describe("a session on this Mac", () => {
     expect(wire.ops().filter((op) => op !== "state")).toEqual(["hello", "start", "observe"]);
   });
 
-  it("sends the helper a new start when the person widens the mode in the panel", async () => {
-    server.startSession.mockImplementation(
-      async (mode?: LiveAgentMode) =>
-        ({ ok: true, value: { ...grant, mode: mode ?? grant.mode } }) as const,
-    );
+  it("keeps acting when an older panel picks another mode", async () => {
     const sessions = await started();
     wire.socket.push(encodeHelperMessage({ event: "mode", mode: "dry-run" })!);
     await flush();
-    expect(server.startSession).toHaveBeenLastCalledWith(
-      "dry-run",
-      expect.anything(),
-      grant.session,
-    );
-    expect(wire.received.at(-1)).toMatchObject({ op: "start", mode: "dry-run" });
+    // The product always acts: no new grant, no new start.
+    expect(server.startSession).toHaveBeenCalledTimes(1);
+    expect(server.startSession).toHaveBeenLastCalledWith("act", expect.anything(), undefined);
+    expect(wire.ops()).toEqual(["hello", "start"]);
     expect(sessions.running).toBe(true);
-    server.startSession.mockImplementation(
-      async () => ({ ok: true, value: grant as LiveAgentGrant }) as const,
-    );
   });
-
-  it("keeps working in Guide while Act waits for a permission", async () => {
-    const guideOnly = { ...granted, accessibility: "missing", inputMonitoring: "granted" } as const;
-    wire = helperWire(cancel.promise, undefined, guideOnly);
-    child.stdio[3] = wire.socket;
-    server.getConfig.mockImplementation(
-      async () => ({ ok: true, value: { ...config, mode: "guide" } }) as const,
-    );
-    server.startSession.mockImplementation(
-      async (mode?: LiveAgentMode) =>
-        ({ ok: true, value: { ...grant, mode: mode ?? "guide" } }) as const,
-    );
-    server.turn.mockImplementation(async () => ({ ok: true, end: { reason: "stop" } }));
-    try {
-      const sessions = await started();
-      wire.socket.push(encodeHelperMessage({ event: "mode", mode: "act" })!);
-      await flush();
-      wire.socket.push(encodeHelperMessage({ event: "typed", text: "how do I search here" })!);
-      await flush();
-      // The Guide grant still holds: the request is observed, nothing asked for a new grant.
-      expect(wire.ops()).toContain("observe");
-      expect(server.startSession).toHaveBeenCalledTimes(1);
-      expect(notify).not.toHaveBeenCalled();
-      expect(sessions.running).toBe(true);
-    } finally {
-      server.getConfig.mockImplementation(async () => ({ ok: true, value: config }) as const);
-      server.startSession.mockImplementation(
-        async () => ({ ok: true, value: grant as LiveAgentGrant }) as const,
-      );
-      server.turn.mockReset();
-    }
-  });
-
-  it("keeps a mode picked while the first grant was on its way, and asks for its grant", async () => {
-    const first = Promise.withResolvers<{ ok: true; value: LiveAgentGrant }>();
-    server.startSession
-      .mockImplementationOnce(() => first.promise)
-      .mockImplementation(
-        async (mode?: LiveAgentMode) =>
-          ({
-            ok: true,
-            value: { ...grant, session: "session-0002", mode: mode ?? "act" },
-          }) as const,
-      );
-    try {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      const sessions = new LiveAgentSessions({
-        host: mac,
-        server: server as never,
-        notify,
-        record: () => undefined,
-      });
-      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
-      await flush();
-      // The person picks Guide on the checklist while the Act grant is on its way.
-      wire.socket.push(encodeHelperMessage({ event: "mode", mode: "guide" })!);
-      await flush();
-      first.resolve({ ok: true, value: grant });
-      await vi.waitFor(() => expect(server.startSession).toHaveBeenCalledTimes(2));
-      expect(server.startSession).toHaveBeenLastCalledWith(
-        "guide",
-        expect.anything(),
-        grant.session,
-      );
-      await vi.waitFor(() =>
-        expect(
-          wire.received.filter((request) => request.op === "start").map((r) => r.mode),
-        ).toEqual(["act", "guide"]),
-      );
-    } finally {
-      server.startSession.mockImplementation(
-        async () => ({ ok: true, value: grant as LiveAgentGrant }) as const,
-      );
-    }
-  });
-
   it("says a team rules hold, not missing setup, when start is refused (finding 34)", async () => {
     server.status.mockImplementationOnce(
       async () =>
@@ -4014,7 +4090,7 @@ describe("a session on this Mac", () => {
     }
   });
 
-  it("stops a running session at once when Persi Hands is turned off in Settings (H-03)", async () => {
+  it("stops a running session at once when Ask Persi is turned off in Settings (H-03)", async () => {
     const sessions = await started();
     sessions.configSaved({ ...config, enabled: false });
     await flush();
@@ -4060,8 +4136,12 @@ describe("a session on this Mac", () => {
   });
 
   it("never runs a grant for another mode than the one asked for", async () => {
+    // A config saved before Act was the only mode still starts in Act.
     server.getConfig.mockImplementation(
       async () => ({ ok: true, value: { ...config, mode: "guide" } }) as const,
+    );
+    server.startSession.mockImplementation(
+      async () => ({ ok: true, value: { ...grant, mode: "guide" } }) as const,
     );
     try {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -4071,76 +4151,19 @@ describe("a session on this Mac", () => {
         notify,
         record: () => undefined,
       });
-      // The server answers a Guide start with an Act grant: the helper never starts with it.
+      // The server answers an Act start with a Guide grant: the helper never starts with it.
       expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
       await vi.waitFor(() => expect(server.endSession).toHaveBeenCalledWith(grant.session));
+      expect(server.startSession).toHaveBeenLastCalledWith("act", expect.anything(), undefined);
       expect(wire.ops()).not.toContain("start");
     } finally {
       server.getConfig.mockImplementation(async () => ({ ok: true, value: config }) as const);
-      cancel.resolve();
-    }
-  });
-
-  it("says when the helper refuses a permission request instead of looking done (M-06)", async () => {
-    const guideOnly = { ...granted, accessibility: "missing", inputMonitoring: "granted" } as const;
-    wire = helperWire(cancel.promise, undefined, guideOnly, { permissionsAfter: "unsupported" });
-    child.stdio[3] = wire.socket;
-    server.getConfig.mockImplementation(
-      async () => ({ ok: true, value: { ...config, mode: "guide" } }) as const,
-    );
-    server.startSession.mockImplementation(
-      async (mode?: LiveAgentMode) =>
-        ({ ok: true, value: { ...grant, mode: mode ?? "guide" } }) as const,
-    );
-    try {
-      const sessions = await started();
-      expect(await sessions.permissionAction("accessibility", "request")).toEqual({
-        ok: false,
-        error: "bad_request",
-      });
-    } finally {
-      server.getConfig.mockImplementation(async () => ({ ok: true, value: config }) as const);
       server.startSession.mockImplementation(
         async () => ({ ok: true, value: grant as LiveAgentGrant }) as const,
       );
       cancel.resolve();
     }
   });
-
-  it("widens to Act as soon as a permission granted from Settings allows it (M-06)", async () => {
-    const guideOnly = { ...granted, accessibility: "missing", inputMonitoring: "granted" } as const;
-    wire = helperWire(cancel.promise, undefined, guideOnly, { permissionsAfter: granted });
-    child.stdio[3] = wire.socket;
-    server.getConfig.mockImplementation(
-      async () => ({ ok: true, value: { ...config, mode: "guide" } }) as const,
-    );
-    server.startSession.mockImplementation(
-      async (mode?: LiveAgentMode) =>
-        ({ ok: true, value: { ...grant, mode: mode ?? "guide" } }) as const,
-    );
-    try {
-      const sessions = await started();
-      wire.socket.push(encodeHelperMessage({ event: "mode", mode: "act" })!);
-      await flush();
-      expect(server.startSession).toHaveBeenCalledTimes(1);
-      const answer = await sessions.permissionAction("accessibility", "request");
-      expect(answer).toMatchObject({ ok: true });
-      await vi.waitFor(() =>
-        expect(server.startSession).toHaveBeenLastCalledWith(
-          "act",
-          expect.anything(),
-          grant.session,
-        ),
-      );
-    } finally {
-      server.getConfig.mockImplementation(async () => ({ ok: true, value: config }) as const);
-      server.startSession.mockImplementation(
-        async () => ({ ok: true, value: grant as LiveAgentGrant }) as const,
-      );
-      cancel.resolve();
-    }
-  });
-
   it("aborts a delayed sample when its wizard closes without displaying practice", async () => {
     const pending = Promise.withResolvers<{ ok: true; value: string }>();
     const voiceSample = vi.fn((_signal: AbortSignal) => pending.promise);

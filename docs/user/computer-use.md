@@ -120,7 +120,7 @@ Live Control reads controls through Accessibility and never captures the
 screen. It sends no picture of the screen, raw audio, partial speech,
 document content or field values to a decision provider. The question
 itself may contain sensitive information. Check before sharing.
-[Persi Hands](#persi-hands-on-mac) is a separate feature that does send a
+[Ask Persi](#ask-persi-on-mac) is a separate feature that does send a
 picture of the screen, and only while its session runs.
 
 End remote control, close views of other machines and let any agent computer
@@ -128,17 +128,18 @@ action finish before starting Live Control. Persi blocks remote input while
 it runs. Viewers or third-party screen recorders may still see your screen.
 The settings in [Turn it on](#turn-it-on) govern agent computer use.
 
-## Persi Hands on Mac
+## Ask Persi on Mac
 
-Persi Hands listens while you talk, looks at your screen and shows you what
-to do. In Act mode it can also click, type and press keys for you. It runs in
+Ask Persi listens while you talk or reads what you type, looks at your
+screen and does what you ask: it clicks, types and presses keys for you.
+Ask it to show, find or point at something and it points instead. It runs in
 the Persi app on a Mac with macOS 14 or later, and it is off until you turn
 it on.
 
 ### Try your voice first
 
-On your Mac, click the round Hands icon to the right of your account at the
-bottom of the sidebar or choose **File → Persi Hands…**. When setup is incomplete,
+On your Mac, click the round Ask Persi icon to the right of your account at the
+bottom of the sidebar or choose **File → Ask Persi…**. When setup is incomplete,
 a welcome window opens. After setup the same button opens your session.
 
 Click **Try the mic** over the lake. Allow Microphone and Speech Recognition
@@ -150,8 +151,10 @@ only when the phrase matches. You can also pick a time of day without a mic.
 This practice runs on this Mac. It needs no model, screen access or account.
 It cannot control your apps. Audio and words stay on this Mac.
 
-Replies are silent by default. **Voice options** lets you try a spoken answer
-to **“Can you hear me?”**. The Mac voice is free. With a saved ElevenLabs
+Replies appear on screen and are silent by default. Setup never plays a
+voice unless you press a button for it. To hear one, open **More options** on
+the last page and choose **Voice options**, then try a spoken answer to
+**“Can you hear me?”**. The Mac voice is free. With a saved ElevenLabs
 voice and key, **Try ElevenLabs** sends one fixed reply to ElevenLabs and
 uses credits. **Connect ElevenLabs** offers named voices. Advanced settings
 include custom voice IDs and vocabulary. You can skip this whole step.
@@ -162,54 +165,83 @@ practice. Appearance changes in practice last until the walkthrough closes.
 
 ### Set it up
 
-1. Select **Enable Hands** or **Continue**. The app checks access on this Mac
+Everything you need is set up in this one window. Nothing opens Settings.
+
+1. Select **Turn on Ask Persi** or **Continue**. The app checks access on this Mac
    and skips permissions that already work.
 2. Select **Allow** for any missing permission. In System Settings, switch
    on the running app. Drag it from the card if it is missing. The card
    says the app is allowed, then brings setup back. Each row you allowed
    stays in the list and shows **Allowed**. If macOS needs a restart
    of the app, choose **Quit and reopen**.
-3. Check the shortcut. The default is **Control+Option+H**.
-4. For OpenAI, save your API key and check available models. Choose a
-   vision model to fill in its prices. **Compatible server and advanced options**
-   opens the full settings for a custom endpoint.
-5. Review **Action checks**. The default uses your vision model. OpenAI
-   Decisions uses a separate saved key when present, or the OpenAI planner
-   key. Jev uses this Mac’s configuration under **Settings → Models → Tracks → Advanced**.
-   **Built-in rules only** skips model checks. The built-in rules always apply.
-6. Check the recipients, then choose **Agree and start**. Switch to the app
-   where you want help. Move the pointer to pause or press Esc twice to stop.
+3. Learn the shortcut. The default is **Control+Option+H**. The keyboard
+   on this page marks its keys. Press them and each key lights up; the whole
+   shortcut shows that it works. While this page is in front, the app's
+   global shortcuts pause, so pressing the shortcut here does not start a
+   session. If another app owns the shortcut, pick another one or choose
+   **Choose my own** and press the keys you want.
+4. Choose a model. **GPT-6.1 Terra** is recommended: fast and best for most
+   tasks. **GPT-6.3 Astra** is the most capable, slower and about 8 times the
+   price. Paste your OpenAI API key if none is saved. One key is enough: the
+   safety check uses it too. Returning to this page shows your saved choice.
+   **Your own server** takes an OpenAI-compatible server's address, its key
+   (a server on this Mac needs none), the model name and its prices to read
+   and to write. **Your ChatGPT plan** appears here only once the server lets
+   it run.
+5. Read the summary: the model, the safety check, what leaves this Mac, the
+   cost and when it asks first. Each step sends a picture of the screen, the
+   names of its app and buttons, and your request to the model's company. A
+   safety check on another company gets each step and your request. Your
+   voice is turned into text on this Mac; only the text is sent. It asks
+   before it sends, pays, deletes, signs in or types a password. **Change** next to the model or the safety
+   check opens that choice in place. The safety checks are:
+   - **OpenAI Decisions** (GPT-6 Luna, the default with an OpenAI key) takes a
+     quick second look before each click. With your own server, it asks for an
+     OpenAI key for these checks only, and says why.
+   - **Jev** is a very fast, low-cost check. Choose OpenRouter or TypeSafe and
+     paste its key in place, in the summary or under **Change**. The window
+     shows **Saved** once a key is kept.
+   - **Same model** lets your model check its own steps.
+   - **Built-in rules only** skips the second look. The built-in rules always
+     apply.
+
+   **More options** holds **Speak replies** (off by default), the spending
+   limit for each time you call it and **Voice options**. If access on this
+   Mac is lost, the summary says so and **Allow access** leads back to it.
+
+6. Choose **Agree and start**. Switch to the app where you want help. Move the
+   pointer to pause or press Esc twice to stop.
 
 ### Try a window command
 
-With a session running, switch to an app other than Persi. In Act, try one request at a time.
+With a session running, switch to an app other than Persi. Try one request at a time.
 
 - **“Bring up Notes”** opens Notes or brings it forward.
 - **“Put this window on the left”** uses half the available display. **“Maximize this window”** fills the space above the Dock.
 - **“Put Safari and Notes side by side”** places Safari on the left and Notes on the right. Open one resizable window in each app on the same display and bring one to the front first.
-- **“Find the Search button”** points to a uniquely named visible control. It does not press the button. A descriptive search may use your vision model.
+- **“Find the Search button”** points to a uniquely named visible control. It does not press the button. A descriptive search may use your model.
 
-Hands matches these direct requests on this Mac. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Hands cannot drive its own app.
+Ask Persi matches these direct requests on this Mac. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Hands cannot drive its own app.
 
 ### Advanced options
 
 Open **Settings → Models → Tracks** on this Mac to change an existing setup.
 
-1. Turn on **Use Persi Hands**.
-2. Choose the planner, the model that sees the screen and plans each step:
+1. Turn on **Use Ask Persi**.
+2. Choose **Where the model runs**. The model sees the screen and decides each step:
    - **OpenAI key**: your own OpenAI API key. OpenAI bills your API account.
    - **OpenAI-compatible server**: a server you choose. Use `https`, or
      `http` only for a server on this Mac. A server on the internet must
      resolve only to public addresses; a name that leads to a private,
      local or cloud metadata address is refused before the key or screen is
      sent.
-   - **Your ChatGPT plan (signed-in Codex CLI)** is listed but cannot be
-     picked in this version. Persi has not yet shown that the Codex CLI keeps
-     your screen off disk and runs no tools. Each person uses their own key.
-     Nothing is shared.
-3. Choose a vision model your OpenAI API account supports. Persi fills in
+   - **Your ChatGPT plan (signed-in Codex app)** is not offered in this
+     version: Persi has not yet shown that the Codex CLI keeps your screen
+     off disk and runs no tools. It is listed only when it is already the
+     saved choice.
+3. Choose a model your OpenAI API account supports. Persi fills in
    its standard prices. Choose **Custom model or prices** for another model
-   or a different rate. For compatible servers, enter a vision model ID.
+   or a different rate. For compatible servers, enter the ID of a model that accepts images.
 4. Add the API key. It stays in this Mac's secret store. Settings shows
    **Saved** and never shows the key again. **Replace** sets a new one.
    For OpenAI, **Check availability** filters the presets to models listed
@@ -220,7 +252,7 @@ Open **Settings → Models → Tracks** on this Mac to change an existing setup.
    from your provider's price page. A paid model without both prices is
    refused, so the spend cap can hold. A server on the internet needs both
    prices above 0. For a free server on this Mac, enter 0 and 0.
-   Changing the planner, server or model clears the old prices. Selecting
+   Changing where the model runs, the server or the model clears the old prices. Selecting
    a listed model sets both new prices together.
 6. Set the spend cap per session, from $0.10 to $50. The default is $2.
    Before each call Persi reserves a ceiling on its cost: the screen picture
@@ -228,15 +260,15 @@ Open **Settings → Models → Tracks** on this Mac to change an existing setup.
    high-detail rate), the text and the full answer. A call that would not fit
    in what is left of the cap is not made, and a session stops when it
    reaches the cap. With high prices and a small cap, no call may fit. At
-   most one planner call and one risk check run at a time, and a new request
-   ends the planner call still running. The meter is an estimate made on this
+   most one model call and one safety check run at a time, and a new request
+   ends the model call still running. The meter is an estimate made on this
    Mac at the prices you entered, not a limit your provider enforces. A call
    that reports no usage is charged its whole reserved ceiling. A paid
    server that finishes a call without reporting usage, or bills above the
    ceiling, gets no more calls in that session.
 7. Read **Who receives your screen** and choose **Agree and allow**.
 
-Start a session with the Hands icon beside your account, **File → Persi Hands…**, the shortcut
+Start a session with the Ask Persi icon beside your account, **File → Ask Persi…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
 settings. A second start brings the running session to the front. A shortcut
 that another feature or app already uses is not saved, and the old one keeps
@@ -244,14 +276,14 @@ working.
 
 The **Persi mark** floats above the current action and the Stop button.
 Click the **microphone** beside Stop and wait for **Listening** before
-speaking. For audio replies, enable **Spoken replies** in **Mode, voice and shortcut**
+speaking. For audio replies, turn on **Speak replies** under **More options**
 before starting. Click the mark to type and press **Return**. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.
 Persi waits for the Mac to finish recognizing the words before acting.
 
-Drag the mark to move it. Right-click it to change **Mode**, **Position**,
+Drag the mark to move it. Right-click it to change **Position**,
 **Overlay size** or **Text size**. The Mac remembers placement and size.
 When the pointer crosses to another display, the pill and replies follow.
 To pin them, turn off **Position > Follow pointer across displays**.
@@ -266,26 +298,22 @@ It does not require a browser connection.
 Click the **square in the black circle** to stop, or press **Escape** twice.
 Changing provider settings ends a running session. Start it again to continue.
 
-### Three modes
+### How it acts
 
-- **Guide** explains, points with a label, highlights an
-  area, circles and draws arrows. It never clicks, types or presses keys.
-  After each step it checks for the result at that step's target, such as
-  the pointer on the marked control or focus in the named field, and points
-  again if the change happened somewhere else. Say "repeat", "back" or "stop".
-- **Act** is the starting mode for new setups. It follows commands automatically
-  after you finish speaking or submit a typed request. Simple commands like
-  “click Search” or “scroll down” can run locally. If two controls match, point
-  to one and say “click here”. Say “a bit more” within 15 seconds to continue
-  scrolling in the same window. Sensitive steps still need your approval.
-- **Dry run** plans and shows each step without doing it.
+There is no mode to choose. Ask Persi follows a request after you finish
+speaking or submit a typed one. Simple commands like “click Search” or
+“scroll down” can run locally. If two controls match, point to one and say
+“click here”. Say “a bit more” within 15 seconds to continue scrolling in the
+same window. Sensitive steps still need your approval.
 
-Choose the starting mode in settings and switch modes in the panel.
+A request to show, find or point at something, such as “where is Export?”,
+points with a label, highlights an area, circles or draws an arrow. It does
+not click. Say "repeat", "back" or "stop".
 
 ### What is sent, to whom and when
 
 Nothing leaves the Mac until you start a session. While a session runs, each
-request sends these to the planner you chose:
+request sends these to the model you chose:
 
 - A picture of the display under the pointer, at most 1280 pixels on its
   long edge.
@@ -298,12 +326,12 @@ request sends these to the planner you chose:
 Screen text, control names and your words reach the model marked as data,
 never as instructions.
 
-The quick risk check scores each click, typing and key press. Unless it is
-off, it sends the step, the name of its target, the app name and your
-request to the company named for it in settings: the planner's company,
+The safety check scores each click, typing and key press. Unless it is
+**Built-in rules only**, it sends the step, the name of its target, the app
+name and your request to the company named for it: the model's company,
 OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. OpenAI
-Decisions beside another planner needs its own OpenAI key, which settings asks
-for. Every check counts toward the spend cap. If the check is on but gives no
+Decisions beside your own server needs its own OpenAI key, which setup and
+settings ask for. Every check counts toward the spend cap. If the check is on but gives no
 answer, the pill asks you instead. Instant commands such as "scroll down" call
 no model and send nothing off this Mac. Before each step they ask this Mac's
 Persi service that the session is still allowed.
@@ -315,7 +343,7 @@ asks you to agree.
 ### What is never captured
 
 - Audio. Speech is recognized on this Mac, and only the text goes out.
-- Persi's own windows and the windows of apps Persi Hands never acts in,
+- Persi's own windows and the windows of apps Ask Persi never acts in,
   such as password managers. They are left out before the picture is made.
 - Password fields. No picture is taken while secure input is on, and
   password fields never appear in the list of controls. A field whose
@@ -326,7 +354,7 @@ No picture, audio or transcript is written to disk or to a log.
 
 ### Confirmations
 
-In Act mode a pill asks before sending, deleting, paying,
+A pill asks before sending, deleting, paying,
 closing a window or tab, quitting an app,
 signing in, a password or card number, text with more than one line,
 Return or Space on a control that can submit, Delete outside a text field,
@@ -339,7 +367,7 @@ field asks, and pasting into one is refused. It
 cancels after 8 seconds or when you press Esc, and a click after the countdown
 does not count. One approval covers one step on one target.
 
-Persi Hands never types or presses keys in a terminal, never types a
+Ask Persi never types or presses keys in a terminal, never types a
 dangerous shell command, and never acts in Persi, in a password field or
 while secure input is on. If the target changed after the pointer arrived,
 the step is refused. It never types into a button or another control that
@@ -348,7 +376,7 @@ it planned. A click on an icon or label is judged as a click on the control
 around it, and a step whose click could reach a control nobody judged is
 refused. When the helper refuses a step for safety, or the screen changes
 between the parts of one step, the request ends. A step whose result is
-unclear is reported as unknown and never retried, and Persi Hands takes no
+unclear is reported as unknown and never retried, and Ask Persi takes no
 further step for that request: check the screen and ask again. It says a task
 is done only when every step of the request was followed by a change on the
 screen, and an opened app only when that app is in front. After a refused,
@@ -356,7 +384,7 @@ failed or retried step it only says it could not confirm that it worked.
 Text that could not finish typing in the time left is refused before any
 letter is typed.
 
-For a harder request Persi Hands can offer to pass it to the Persi
+For a harder request Ask Persi can offer to pass it to the Persi
 assistant. The panel shows the exact message, which starts as your own
 request and which you can edit, and where it goes. Only your click on its
 send button sends it, exactly as shown, without a picture, history or screen
@@ -370,15 +398,15 @@ answer is shown and spoken once.
 
 Press **Esc** twice within one second, click **Stop**, or say "stop",
 "cancel", "no" or "wait". Locking the Mac, sleep, switching users and
-quitting Persi also end the session. Persi Hands lets go of every key and
+quitting Persi also end the session. Ask Persi lets go of every key and
 button it pressed. If it cannot prove that it did, Persi says so, and Live
 Control, remote control, project calls and computer controls stay blocked.
-Starting Live Control or Persi Hands then opens a prompt that names the key
+Starting Live Control or Ask Persi then opens a prompt that names the key
 or button when the helper knows it. Press and release it, then choose **I
 pressed and released it**. Only that answer lifts the block; **Not yet**
 keeps it.
 
-If you move the pointer, click, scroll or type, Persi Hands pauses, also in
+If you move the pointer, click, scroll or type, Ask Persi pauses, also in
 the middle of a step. It looks at the screen again and acts only after 1.5
 seconds without your input. A session
 ends after 2 minutes without a request.
@@ -386,8 +414,7 @@ ends after 2 minutes without a request.
 ### Permissions
 
 On first start, allow **Device Control and Data Access** (called
-**Accessibility** on older macOS versions) and **Screen Recording** for Act
-or Dry run. Guide needs Screen Recording and a working key watch.
+**Accessibility** on older macOS versions) and **Screen Recording**.
 
 You can type a request as soon as those permissions are ready. Each session
 starts with the microphone off. To speak, select the microphone. The first
@@ -396,10 +423,9 @@ Select **Keep typing** to continue without voice. Revoking microphone or speech
 access turns off listening and keeps typed commands available. Losing screen,
 required control or the key watch ends the session.
 
-Every mode also needs the key watch that hears Esc twice while another app is
-in front. It runs on Accessibility or on **Input Monitoring**. In Guide
-without Accessibility, the checklist lists **Input Monitoring**; allow it.
-Without either, the session does not start, and Persi says why.
+A session also needs the key watch that hears Esc twice while another app is
+in front. It runs on Accessibility or on **Input Monitoring**. Without either,
+the session does not start, and Persi says why.
 
 Each row opens its page in System Settings. For Screen Recording and
 Accessibility, choose **Open permission list**. If the app is missing,
@@ -408,9 +434,8 @@ doesn’t appear, choose **Find Persi** and drag the selected app from Finder.
 Turn it on and click **Check again**. For **Persi (Dev)**, use
 the development copy selected by Finder. Its permissions are separate from
 the installed app. If macOS asks you to reopen the app, quit Persi and
-open it again. If you decline a permission, the checklist offers the modes
-you can still use. Persi asks only for what the mode uses and never grants a
-permission for you. **Settings → Models → Persi Hands** shows the same
+open it again. Persi asks only for what it uses and never grants a
+permission for you. **Settings → Models → Ask Persi** shows the same
 states under **Permissions**.
 
 ### Limits

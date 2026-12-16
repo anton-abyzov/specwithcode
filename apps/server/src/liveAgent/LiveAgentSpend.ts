@@ -1,5 +1,5 @@
 /**
- * The Persi Hands spend meter. Before each paid call the worst case (a conservative image ceiling,
+ * The Ask Persi spend meter. Before each paid call the worst case (a conservative image ceiling,
  * every input byte with template overhead, and the whole output cap) is reserved against the
  * session cap in one step, so parallel calls can never each see the same balance, and a call whose
  * worst case does not fit is never sent.

@@ -11,7 +11,7 @@ export interface GlobalShortcutBackend {
   readonly unregister: (accelerator: string) => void;
 }
 
-/** Capture, the quick pop-up, Persi Hands, or one installed page (`page:<install id>`). */
+/** Capture, the quick pop-up, Ask Persi, or one installed page (`page:<install id>`). */
 export type GlobalShortcutOwner = "snap-shot" | "quick-ask" | "live-agent" | `page:${string}`;
 
 export type GlobalShortcutClaim =

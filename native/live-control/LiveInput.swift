@@ -775,6 +775,37 @@ final class LiveInput {
       // The desktop still has to observe this exact process in front.
       locked { times.opened = (bundle, pid) }
       return ("done", nil)
+    case .visit(let address, let name):
+      guard AgentVisit.isURL(address), let page = URL(string: address) else { return ("refused", "bad_request") }
+      if let name, AgentPolicy.isDeniedName(name) { return ("refused", "denied_app") }
+      // A named app must be installed and handle https; without one, the default browser.
+      guard let browser = name.map({ Self.resolveApp($0) }) ?? NSWorkspace.shared.urlForApplication(toOpen: page),
+            let bundle = Bundle(url: browser)?.bundleIdentifier else { return ("refused", "app_not_found") }
+      guard NSWorkspace.shared.urlsForApplications(toOpen: page).contains(where: {
+        $0.standardizedFileURL == browser.standardizedFileURL
+      }) else { return ("refused", "not_browser") }
+      if AgentPolicy.isDenied(bundle) || AgentPolicy.isTerminal(bundle) { return ("refused", "denied_app") }
+      if simulate { return ("done", "would_open_url") }
+      guard claim(token) else { return stopped(token) }
+      let done = DispatchSemaphore(value: 0)
+      var opened: pid_t?
+      let configuration = NSWorkspace.OpenConfiguration()
+      configuration.activates = true
+      // An open browser adds a tab; one that is not running starts with the page.
+      NSWorkspace.shared.open([page], withApplicationAt: browser, configuration: configuration) { app, error in
+        if error == nil, let app, !app.isTerminated, app.bundleIdentifier == bundle { opened = app.processIdentifier }
+        done.signal()
+      }
+      guard done.wait(timeout: .now() + 3) == .success, let pid = opened, pid > 0,
+            AgentJSON.label(bundle, 255) != nil else { return ("unknown_effect", nil) }
+      // Done only once that browser is in front: the next look then sees the page.
+      let until = Date().addingTimeInterval(1.5)
+      while NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+        guard Date() < until, live(token) else { return ("unknown_effect", "not_front") }
+        usleep(50_000)
+      }
+      locked { times.opened = (bundle, pid) }
+      return ("done", nil)
     case .wait:
       return ("done", nil)
     }

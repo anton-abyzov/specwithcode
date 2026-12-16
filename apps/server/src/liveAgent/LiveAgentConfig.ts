@@ -1,5 +1,5 @@
 /**
- * Persi Hands settings: their own private file, never part of the generic server settings, and
+ * Ask Persi settings: their own private file, never part of the generic server settings, and
  * changed only through the owner-proved desktop route. The API key lives in the server secret
  * store under its own name, bound to the provider and origin it was saved for, and never leaves
  * the server: reads say only `hasKey`. No environment variable and never the voice key is used.
@@ -10,6 +10,10 @@
  *
  * The OpenAI Decisions check has its own key, bound to OpenAI, so a non-OpenAI planner and the
  * Decisions check can both have a key.
+ *
+ * The product always acts: a file that names Guide or Dry run loads as Act, and a save never
+ * stores another mode. Speech is off by default: a file written before `SPEECH_DEFAULT` loads with
+ * `speak: false` once, and every save after that keeps the person's own choice.
  *
  * The invariant, enforced in one place (`keyIn`): a key is handed out only from the slot the
  * published config file names, and only when that slot's record carries the id the file names
@@ -64,6 +68,11 @@ type KeyKind = keyof KeyRefs;
 /** The secret name of one key slot. */
 export const keySlotName = (kind: KeyKind, slot: KeySlot) => `${KIND_SECRET[kind]}.${slot}`;
 export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
+/**
+ * Written with every saved file. A file without it predates spoken replies being off by default
+ * (and consent version 2), so it loads with `speak: false`; a later save keeps any choice.
+ */
+export const SPEECH_DEFAULT = 2;
 export const OPENAI_ORIGIN = "https://api.openai.com";
 
 export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigError>()(
@@ -76,8 +85,8 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
 ) {
   override get message(): string {
     return this.reason === "invalid"
-      ? "The Persi Hands settings change does not fit the provider."
-      : "Could not save the Persi Hands settings.";
+      ? "The Ask Persi settings change does not fit the provider."
+      : "Could not save the Ask Persi settings.";
   }
 }
 
@@ -152,10 +161,15 @@ const parseRef = (value: unknown): KeyRef | null => {
  */
 function parsePublished(text: string): Published | null {
   try {
-    const { keyRefs, ...fields } = JSON.parse(text) as Record<string, unknown>;
+    const { keyRefs, speechDefault, ...fields } = JSON.parse(text) as Record<string, unknown>;
     const parsed = parseConfig({ ...fields, hasKey: false });
     if (parsed === null) return null;
-    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...stored } = parsed;
+    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...saved } = parsed;
+    const stored: Stored = {
+      ...saved,
+      mode: "act",
+      ...(speechDefault === SPEECH_DEFAULT ? {} : { speak: false }),
+    };
     const refs = keyRefs as { api?: unknown; decisions?: unknown } | null | undefined;
     return {
       stored,
@@ -178,7 +192,8 @@ const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
 /** The config after a patch, or null when the patch cannot apply. Pure. */
 export function applyPatch(current: Stored, patch: LiveAgentConfigPatch): Stored | null {
   const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
-  const next: Stored = { ...current, ...fields, version: current.version + 1 };
+  // No client chooses another mode: an older settings page may still send one.
+  const next: Stored = { ...current, ...fields, mode: "act", version: current.version + 1 };
   const withUrl = next.provider === "openai-compatible" ? next : { ...next, baseUrl: "" as const };
   const changed = CONSENT_FIELDS.some((field) => withUrl[field] !== current[field]);
   const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
@@ -286,7 +301,13 @@ const make = Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* fs.open(temp, { flag: "wx", mode: 0o600 });
-          yield* handle.writeAll(encode({ ...published.stored, keyRefs: published.refs }));
+          yield* handle.writeAll(
+            encode({
+              ...published.stored,
+              keyRefs: published.refs,
+              speechDefault: SPEECH_DEFAULT,
+            }),
+          );
           yield* handle.sync;
         }),
       );

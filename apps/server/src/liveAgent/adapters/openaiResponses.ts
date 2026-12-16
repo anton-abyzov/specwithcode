@@ -25,6 +25,7 @@ export function responsesBody(call: PlannerCall) {
     stream: true,
     store: false,
     max_output_tokens: call.maxOutputTokens,
+    ...(call.reasoningEffort === undefined ? {} : { reasoning: { effort: call.reasoningEffort } }),
     input: [
       { role: "system", content: [{ type: "input_text", text: call.system }] },
       {

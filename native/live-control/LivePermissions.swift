@@ -271,9 +271,7 @@ private final class ChecklistPanel: NSPanel {
     place(heading, 22, 18, width - 44, 24)
     let detail = NSTextField(wrappingLabelWithString: voiceSetup
       ? "Allow both to speak to Persi. You can keep typing without voice access."
-      : mode == .act
-        ? "Act follows commands automatically. Allow the listed permissions to begin. Use the microphone for voice. Press Esc twice to stop."
-        : "\(mode.title) shows you what to do without clicking or typing. Allow access to begin.")
+      : "Persi does what you ask on your screen. Allow the listed permissions to begin. Use the microphone for voice. Press Esc twice to stop.")
     detail.font = .systemFont(ofSize: 13)
     detail.textColor = .secondaryLabelColor
     place(detail, 22, 48, width - 44, 38)
@@ -331,22 +329,14 @@ private final class ChecklistPanel: NSPanel {
     }
     let stop = button("Stop", AgentNames.stop) { [weak self] in self?.onStop?() }
     place(stop, width - 90, y, 70, 28)
-    let possible = AgentPermissionReport.possibleModes(map)
-    var left: CGFloat = 20
     if voiceSetup {
       let later = button("Keep typing", "Return to typed commands") { [weak self] in
         self?.orderOut(nil)
         self?.onKeepTyping?()
       }
-      place(later, left, y, 140, 28)
+      place(later, 20, y, 140, 28)
     }
-    for option in possible where option != mode && !voiceSetup {
-      let use = button("Use \(option.title) instead", "Start in \(option.title) mode with the permissions you have") {
-        [weak self] in self?.onMode?(option)
-      }
-      place(use, left, y, 170, 28)
-      left += 178
-    }
+    // No mode choice: Persi always acts once the listed permissions are allowed.
     let height = y + 44
     setContentSize(CGSize(width: width, height: height))
     body.frame = CGRect(x: 0, y: 0, width: width, height: height)

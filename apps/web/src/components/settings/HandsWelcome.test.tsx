@@ -1,12 +1,14 @@
 import {
+  LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_DEFAULT_CONFIG,
+  LIVE_AGENT_VISION_MODELS,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
   type LiveAgentPermissionReport,
   type LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { act } from "react";
-import { create, type ReactTestRenderer } from "react-test-renderer";
+import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, it, expect, vi } from "vite-plus/test";
 import { deferredPromise } from "../../../test/deferredPromise";
 import type { HandsBridge } from "./liveAgentBridge";
@@ -29,7 +31,26 @@ vi.mock("../studio/VoiceSettings", () => ({ VoiceSettings: () => null }));
 vi.mock("./LiveAgentSettings", () => ({ statusReasonText: () => "check setup" }));
 vi.mock("../ui/dialog", () => ({ DialogTitle: "h2", DialogDescription: "p" }));
 vi.mock("../ui/input", () => ({ Input: "input" }));
+const Input = "input";
 vi.mock("../ui/button", () => ({ Button: "button" }));
+vi.mock("../ui/switch", () => ({ Switch: "switch" }));
+vi.mock("./HandsKeyboard", () => ({ HandsKeyboard: () => null }));
+vi.mock("./DecisionModelSettings", () => ({ JevConnection: () => "jev-connection" }));
+
+const offered = LIVE_AGENT_VISION_MODELS.filter((p) => !p.retired);
+const first = offered.find((p) => p.recommended) ?? offered[0]!;
+const other = offered.find((p) => p !== first)!;
+/** A finished model choice: only consent is left. */
+const chosen = {
+  enabled: true,
+  hasKey: true,
+  model: first.value,
+  prices: first.prices,
+  decider: "openai-decisions" as const,
+};
+const text = () => JSON.stringify(tree.toJSON());
+const textOf = (el: ReactTestInstance): string =>
+  el.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
 
 let tree: ReactTestRenderer;
 afterEach(() => {
@@ -37,7 +58,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const ok = <T,>(value: T) => ({ ok: true as const, value });
-async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
+async function mount(
+  initial: Partial<LiveAgentConfig> = {},
+  granted = true,
+  answer: Partial<LiveAgentStatus> = {},
+) {
   const events = new EventTarget();
   vi.stubGlobal("window", events);
   vi.stubGlobal("document", { hasFocus: () => false });
@@ -57,9 +82,17 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
   };
   const bridge = {
     getConfig: vi.fn(async () => ok(config)),
-    saveConfig: vi.fn<HandsBridge["saveConfig"]>(async (p: LiveAgentConfigPatch) =>
-      ok((config = { ...config, ...p, version: config.version + 1 })),
-    ),
+    saveConfig: vi.fn<HandsBridge["saveConfig"]>(async (p: LiveAgentConfigPatch) => {
+      const { apiKey, decisionsApiKey, ...rest } = p;
+      config = {
+        ...config,
+        ...rest,
+        ...(apiKey ? { hasKey: true } : {}),
+        ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
+        version: config.version + 1,
+      };
+      return ok(config);
+    }),
     status: vi.fn(async () =>
       ok<LiveAgentStatus>({
         ...config,
@@ -68,17 +101,20 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
         recipients: ["OpenAI"],
         ready: !!config.consent,
         ...(config.consent ? {} : { reason: config.model ? "consent_required" : "no_model" }),
+        ...answer,
       }),
     ),
     start: vi.fn(async () => ok({ state: "started" as const })),
     permissions: vi.fn<HandsBridge["permissions"]>(async () => ok(report)),
     permissionAction: vi.fn<NonNullable<HandsBridge["permissionAction"]>>(async () => ok(report)),
     cancelVoiceCheck: vi.fn(async () => ok(null)),
-    visionModels: vi.fn<NonNullable<HandsBridge["visionModels"]>>(async () => ok(["gpt-5.4"])),
+    visionModels: vi.fn<NonNullable<HandsBridge["visionModels"]>>(async () =>
+      ok(offered.map((p) => p.value)),
+    ),
   };
   const close = vi.fn();
   await act(async () => {
-    tree = create(<HandsSteps bridge={bridge} onClose={close} advanced={vi.fn()} />);
+    tree = create(<HandsSteps bridge={bridge} onClose={close} />);
   });
   const click = (label: string) =>
     act(async () => {
@@ -89,28 +125,52 @@ async function mount(initial: Partial<LiveAgentConfig> = {}, granted = true) {
       expect(button!.props.disabled).not.toBe(true);
       button!.props.onClick();
     });
-  return { bridge, close, events, click, report };
+  const buttons = (label: string) =>
+    tree.root.findAllByType("button").filter((el) => textOf(el).includes(label));
+  /** A choice card, found by its title. */
+  const pick = (label: string) =>
+    act(async () => {
+      const card = tree.root
+        .findAllByProps({ role: "radio" })
+        .find((el) => textOf(el).includes(label));
+      expect(card, label).toBeDefined();
+      card!.props.onClick();
+    });
+  /** From the first page of a finished setup to the last page. */
+  const toReview = async () => {
+    await click("Continue");
+    await click("Continue");
+    expect(text()).toContain("Ready when you are");
+  };
+  /** The optional voice sample lives under More options on the last page. */
+  const openVoiceOptions = async () => {
+    await click("More options");
+    await click("Voice options");
+  };
+  return { bridge, close, events, click, report, buttons, pick, toReview, openVoiceOptions };
 }
 
-it("retries a busy permission read in place without opening the mic or starting Hands", async () => {
-  const { bridge, click, close } = await mount();
+it("retries a busy permission read in place without opening the mic or starting a session", async () => {
+  const { bridge, click, close, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
   bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });
-  await click("Voice options");
-  expect(JSON.stringify(tree.toJSON())).toContain("is busy");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Try Mac voice");
+  await openVoiceOptions();
+  expect(text()).toContain("is busy");
+  expect(text()).not.toContain("Try Mac voice");
   await click("Check again");
-  expect(bridge.permissions).toHaveBeenCalledTimes(2);
-  expect(JSON.stringify(tree.toJSON())).toContain("Try Mac voice");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("is busy");
+  expect(bridge.permissions).toHaveBeenCalledTimes(3);
+  expect(text()).toContain("Try Mac voice");
+  expect(text()).not.toContain("is busy");
   expect(bridge.permissionAction).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
 });
 
 it("rehearses the saved sample without a paid synthesis, desktop session or consent", async () => {
-  const { bridge, events, click, report } = await mount();
+  const { bridge, events, click, report, toReview, openVoiceOptions } = await mount(chosen);
   expect(bridge.permissions).not.toHaveBeenCalled();
-  await click("Voice options");
+  await toReview();
+  await openVoiceOptions();
   const deferred = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(deferred.promise);
   await click("Try ElevenLabs demo");
@@ -122,7 +182,7 @@ it("rehearses the saved sample without a paid synthesis, desktop session or cons
   await act(async () => {
     events.dispatchEvent(new Event("focus"));
   });
-  expect(bridge.permissions).toHaveBeenCalledTimes(1);
+  expect(bridge.permissions).toHaveBeenCalledTimes(2);
   await act(async () => {
     deferred.resolve(ok(report));
   });
@@ -130,12 +190,25 @@ it("rehearses the saved sample without a paid synthesis, desktop session or cons
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
 });
+
+it("never plays a voice on the way through setup and keeps spoken replies off until switched on", async () => {
+  const { bridge, click, toReview } = await mount(chosen);
+  await toReview();
+  expect(text()).not.toContain("Voice options");
+  await click("More options");
+  const speak = tree.root.findByProps({ "aria-label": "Speak replies" });
+  expect(speak.props.checked).toBe(false);
+  await act(async () => speak.props.onCheckedChange(true));
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ speak: true });
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+});
+
 it("opens the macOS list and rechecks on focus, without assuming a grant", async () => {
   const { bridge, events, click, report } = await mount({}, false);
-  await click("Enable Hands");
+  await click("Turn on Ask Persi");
   await click("Allow");
   expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
-  expect(JSON.stringify(tree.toJSON())).toContain("Show in Finder");
+  expect(text()).toContain("Show in Finder");
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, ready: true, permissions: { ...report.permissions, screen: "granted" } }),
   );
@@ -144,47 +217,92 @@ it("opens the macOS list and rechecks on focus, without assuming a grant", async
     await act(async () => {
       events.dispatchEvent(new Event("focus"));
     });
-    expect(JSON.stringify(tree.toJSON())).toContain("Screen Recording");
-    expect(JSON.stringify(tree.toJSON())).toContain("Allowed");
+    expect(text()).toContain("Screen Recording");
+    expect(text()).toContain("Allowed");
     await act(async () => {
       vi.advanceTimersByTime(1_400);
     });
   } finally {
     vi.useRealTimers();
   }
-  expect(JSON.stringify(tree.toJSON())).toContain("Control + Option + H");
+  expect(text()).toContain("Control + Option + H");
   expect(bridge.start).not.toHaveBeenCalled();
 });
-it("uses only listed models, binds the rate pair and waits for explicit consent", async () => {
-  const { bridge, click, close } = await mount({
+
+it("preselects the recommended model, saves only a listed one with its price and waits for consent", async () => {
+  const { bridge, click, close, pick } = await mount({
     enabled: true,
     hasKey: true,
     shortcut: "Control+Alt+K",
   });
   await click("Continue");
-  expect(JSON.stringify(tree.toJSON())).toContain("Control + Option + K");
+  expect(text()).toContain("Control + Option + K");
   await click("Continue");
+  expect(text()).toContain("Choose a model");
+  expect(
+    tree.root.findAllByProps({ role: "radio" }).find((el) => el.props["aria-checked"])?.children,
+  ).toBeDefined();
+  expect(text()).toContain(first.label);
+  // One key: a saved OpenAI key is never asked for again here.
+  expect(text()).not.toContain("Paste your OpenAI API key");
   expect(bridge.visionModels).not.toHaveBeenCalled();
-  await click("Check available models");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Astra");
+  bridge.visionModels.mockResolvedValueOnce(ok([other.value]));
+  await click("Continue");
+  expect(text()).toContain("can’t use");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await pick(other.label);
   await click("Continue");
   expect(bridge.saveConfig).toHaveBeenCalledWith({
-    model: "gpt-5.4",
-    prices: { inputPerM: 2.5, outputPerM: 15 },
+    model: other.value,
+    prices: other.prices,
+    decider: "openai-decisions",
   });
+  expect(text()).toContain("Uses the same OpenAI key");
+  expect(text()).not.toContain("Manage OpenAI key");
   expect(bridge.start).not.toHaveBeenCalled();
   await click("Agree and start");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
-    consent: { recipients: ["OpenAI"], version: 1 },
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
 });
-it("will not approve a different model saved during review", async () => {
-  const { bridge, click } = await mount({ enabled: true, hasKey: true, model: "gpt-5.4" });
-  await click("Continue");
-  await click("Continue");
 
+it("asks for the OpenAI key in place only when none is saved, and saves it with the model", async () => {
+  const { bridge, click } = await mount({ enabled: true });
+  await click("Continue");
+  await click("Continue");
+  const field = tree.root.findByProps({ placeholder: "Paste your OpenAI API key" });
+  await act(async () => field.props.onChange({ target: { value: " sk-test " } }));
+  await click("Continue");
+  expect(bridge.saveConfig.mock.calls[0]![0]).toEqual({ apiKey: "sk-test" });
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+    model: first.value,
+    prices: first.prices,
+    decider: "openai-decisions",
+  });
+});
+
+it("comes back to the saved model, says it is saved and keeps it without another save", async () => {
+  const { bridge, click, buttons } = await mount(chosen);
+  await click("Continue");
+  await click("Continue");
+  await act(async () => buttons("Change")[0]!.props.onClick());
+  expect(text()).toContain("Saved");
+  expect(text()).toContain("this model are saved");
+  expect(
+    tree.root.findAllByProps({ role: "radio" }).find((el) => el.props["aria-checked"] === true)
+      ?.props.children,
+  ).toBeDefined();
+  await click("Continue");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.visionModels).not.toHaveBeenCalled();
+  expect(text()).toContain("Ready when you are");
+});
+
+it("will not approve a different model saved during review", async () => {
+  const { bridge, click, toReview } = await mount(chosen);
+  await toReview();
   bridge.getConfig.mockResolvedValueOnce(ok({ ...LIVE_AGENT_DEFAULT_CONFIG, version: 12 }));
   await click("Agree and start");
   expect(bridge.start).not.toHaveBeenCalled();
@@ -192,30 +310,31 @@ it("will not approve a different model saved during review", async () => {
 });
 
 it("cancels only its own mic check on dismissal and ignores late callbacks", async () => {
-  const { bridge, click, report } = await mount();
-  await click("Voice options");
+  const { bridge, click, report, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
+  await openVoiceOptions();
   const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(delayed.promise);
   await click("Try ElevenLabs");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
-  expect(JSON.stringify(tree.toJSON())).toContain("Getting ready");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Click the mic in the floating bar");
+  expect(text()).toContain("Getting ready");
   act(() => ticket.onReady());
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Listening…");
+  expect(text()).not.toContain("Listening…");
   act(() => ticket.onSignal?.("listening"));
-  expect(JSON.stringify(tree.toJSON())).toContain("Listening…");
+  expect(text()).toContain("Listening…");
   act(() => tree.unmount());
   expect(bridge.cancelVoiceCheck).toHaveBeenCalledWith(ticket.id);
   await act(async () => {
     ticket.onReady();
     delayed.resolve(ok(report));
   });
-  expect(bridge.permissions).toHaveBeenCalledTimes(1);
+  expect(bridge.permissions).toHaveBeenCalledTimes(2);
 });
 
 it("stops in place, ignores late events and can retry with a different voice", async () => {
-  const { bridge, click, close } = await mount();
-  await click("Voice options");
+  const { bridge, click, close, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
+  await openVoiceOptions();
   const pending = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try ElevenLabs demo");
@@ -228,45 +347,43 @@ it("stops in place, ignores late events and can retry with a different voice", a
     ticket.onReady();
     pending.resolve({ ok: false, error: "unavailable" });
   });
-  expect(JSON.stringify(tree.toJSON())).not.toContain("could not reach");
+  expect(text()).not.toContain("could not reach");
   await click("Try Mac voice");
   expect(bridge.permissionAction.mock.calls[1]![2]!.id).not.toEqual(ticket.id);
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("shows revoked speech access before blaming the ElevenLabs account", async () => {
-  const { bridge, click, report } = await mount();
-  await click("Voice options");
+  const { bridge, click, report, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
+  await openVoiceOptions();
   bridge.permissionAction.mockResolvedValueOnce({ ok: false, error: "unavailable" });
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, permissions: { ...report.permissions, speech: "missing" } }),
   );
   await click("Try ElevenLabs");
-  expect(JSON.stringify(tree.toJSON())).toContain("Speech Recognition");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Check your voice, key and usage");
+  expect(text()).toContain("Speech Recognition");
+  expect(text()).not.toContain("Check your voice, key and usage");
 });
 
-it.each(["guide", "dry-run"] as const)(
-  "preserves %s without showing mode tabs or requesting granted access",
-  async (mode) => {
-    const { bridge, click } = await mount({ mode }, false);
-    await click("Enable Hands");
-    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ enabled: true });
-    expect(tree.root.findAllByProps({ "aria-label": "Mode" })).toHaveLength(0);
-    expect(JSON.stringify(tree.toJSON())).not.toContain("Device Control and Data Access");
-    await click("Allow");
-    expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
-  },
-);
+it("turns on with only the enabled flag, offers no mode choice and skips granted access", async () => {
+  const { bridge, click } = await mount({}, false);
+  await click("Turn on Ask Persi");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ enabled: true });
+  expect(text()).not.toMatch(/Guide|Dry run/);
+  expect(text()).not.toContain("Device Control and Data Access");
+  await click("Allow");
+  expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
+});
 
 it("waits for the native preflight and skips access when the current grants suffice", async () => {
   const { bridge, click, report } = await mount();
   const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissions.mockReturnValueOnce(delayed.promise);
-  await click("Enable Hands");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Allow access");
+  await click("Turn on Ask Persi");
+  expect(text()).not.toContain("Allow access");
   await act(async () => delayed.resolve(ok(report)));
-  expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut");
+  expect(text()).toContain("Your shortcut");
   expect(bridge.permissionAction).not.toHaveBeenCalled();
 });
 
@@ -287,7 +404,7 @@ it("only transforms the scene on a spoken final, never on readiness, noise, or a
   });
   expect(state()).toBe("day");
   await act(async () => pending.resolve(ok(report)));
-  expect(JSON.stringify(tree.toJSON())).toContain("didn’t catch");
+  expect(text()).toContain("didn’t catch");
   bridge.permissionAction.mockImplementationOnce(async (_name, _action, p) => {
     p?.onSignal?.("sunset");
     return ok(report);
@@ -301,48 +418,44 @@ it("only transforms the scene on a spoken final, never on readiness, noise, or a
 });
 
 it("can continue setup during a sample without reviving a cancelled response", async () => {
-  const { bridge, click, report } = await mount();
+  const { bridge, click, report, buttons } = await mount();
   const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(pending.promise);
   await click("Try the mic");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
-  const secondAction = tree.root
-    .findAllByType("button")
-    .find((el) => el.children.includes("Voice options"))!.props.onClick;
-  await click("Enable Hands");
-  act(() => secondAction());
+  const again = buttons("Turn on Ask Persi")[0]!.props.onClick;
+  await click("Turn on Ask Persi");
+  act(() => again());
   expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   await act(async () => {
     ticket.onSignal?.("night");
     pending.resolve(ok(report));
   });
-  expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut");
+  expect(text()).toContain("Your shortcut");
   expect(bridge.saveConfig).toHaveBeenCalledOnce();
 });
 
 it("explains a decision model refusal after consent without starting a session", async () => {
-  const { bridge, click } = await mount({ enabled: true, hasKey: true, model: "gpt-5.4" });
-  await click("Continue");
-  await click("Continue");
-
+  const { bridge, click, toReview } = await mount(chosen);
+  await toReview();
   const status = await bridge.status();
   bridge.status.mockResolvedValueOnce(
     ok<LiveAgentStatus>({ ...status.value, ready: false, reason: "no_decision_key" }),
   );
   await click("Agree and start");
-  expect(JSON.stringify(tree.toJSON())).toContain("check setup");
+  expect(text()).toContain("check setup");
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("offers a working replacement when another app owns the shortcut", async () => {
   const { bridge, click } = await mount();
   bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });
-  await click("Enable Hands");
+  await click("Turn on Ask Persi");
   expect(bridge.permissions).not.toHaveBeenCalled();
   await click("Control + Option + K");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ enabled: true, shortcut: "Control+Alt+K" });
-  expect(JSON.stringify(tree.toJSON())).toContain("Your shortcut is Control + Option + K");
+  expect(text()).toContain("Your shortcut is Control + Option + K");
 });
 
 it("shows the latest failure without losing shortcut alternatives", async () => {
@@ -350,57 +463,82 @@ it("shows the latest failure without losing shortcut alternatives", async () => 
   bridge.saveConfig
     .mockResolvedValueOnce({ ok: false, error: "shortcut_taken" })
     .mockResolvedValueOnce({ ok: false, error: "busy" });
-  await click("Enable Hands");
+  await click("Turn on Ask Persi");
   await click("Control + Option + K");
-  expect(JSON.stringify(tree.toJSON())).toContain("is busy");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("is taken");
+  expect(text()).toContain("is busy");
+  expect(text()).not.toContain("is taken");
   await click("Control + Option + K");
   expect(bridge.permissions).toHaveBeenCalledOnce();
 });
 
-it("stops offering previously refused shortcuts when all alternatives are taken", async () => {
-  const { bridge, click } = await mount();
+it("stops offering refused shortcuts and records one in place, never in Settings", async () => {
+  const { bridge, click, buttons } = await mount();
   bridge.saveConfig.mockResolvedValue({ ok: false, error: "shortcut_taken" });
-  await click("Enable Hands");
+  await click("Turn on Ask Persi");
   await click("Control + Option + K");
   await click("Control + Option + J");
   const labels = tree.root.findAllByType("button").map((button) => button.children.join(""));
-  expect(labels).toContain("More shortcuts");
+  expect(labels).toContain("Choose my own");
   expect(labels.some((label) => label.startsWith("Control + Option"))).toBe(false);
+  expect(text()).not.toContain("Settings");
   expect(bridge.permissions).not.toHaveBeenCalled();
+  await act(async () => buttons("Choose my own")[0]!.props.onClick());
+  expect(text()).toContain("Press your shortcut");
 });
 
-it("explains missing compatible model settings without an unusable Continue", async () => {
-  const { click } = await mount({ provider: "openai-compatible" });
-  await click("Enable Hands");
+it("sets up a compatible server in place with the same validation as the settings page", async () => {
+  const { bridge, click } = await mount({ provider: "openai-compatible" });
+  await click("Turn on Ask Persi");
   await click("Continue");
-
-  expect(JSON.stringify(tree.toJSON())).toContain("check setup");
-  expect(tree.root.findAllByType("button").some((b) => b.children.includes("Continue"))).toBe(
-    false,
+  expect(text()).toContain("Your own server");
+  await click("Continue");
+  expect(text()).toContain("Enter the server address");
+  expect(bridge.saveConfig).toHaveBeenCalledOnce();
+  const [address, model, key, input, output] = tree.root.findAllByType(Input);
+  await act(async () => {
+    address!.props.onChange({ target: { value: "http://192.168.1.4/v1" } });
+    model!.props.onChange({ target: { value: "vision-1" } });
+    key!.props.onChange({ target: { value: "sk-server" } });
+    input!.props.onChange({ target: { value: "0.5" } });
+    output!.props.onChange({ target: { value: "2" } });
+  });
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenCalledOnce();
+  await act(async () =>
+    address!.props.onChange({ target: { value: "https://api.example.com/v1" } }),
   );
-  await click("Configure compatible server");
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+    provider: "openai-compatible",
+    baseUrl: "https://api.example.com/v1",
+    model: "vision-1",
+    prices: { inputPerM: 0.5, outputPerM: 2 },
+    apiKey: "sk-server",
+  });
+  expect(text()).toContain("Ready when you are");
+  expect(text()).toContain("Billed by api.example.com");
 });
 
 it("does not suggest a System Settings list for a pending microphone prompt or IPC failure", async () => {
-  const { bridge, click, report } = await mount();
+  const { bridge, click, report, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, permissions: { ...report.permissions, microphone: "missing" } }),
   );
-  await click("Voice options");
+  await openVoiceOptions();
   const prompt = deferredPromise<{ ok: false; error: "unavailable" }>();
   bridge.permissionAction.mockReturnValueOnce(prompt.promise);
   await click("Allow");
   expect(bridge.permissionAction).toHaveBeenCalledWith("microphone", "request");
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Open list");
+  expect(text()).not.toContain("Open list");
   await act(async () => prompt.resolve({ ok: false, error: "unavailable" }));
-  expect(JSON.stringify(tree.toJSON())).not.toContain("Open list");
+  expect(text()).not.toContain("Open list");
 });
 
 it("does not refresh permissions when a pane opens after leaving the wizard", async () => {
   const { bridge, click, report } = await mount({}, false);
   vi.stubGlobal("document", { hasFocus: () => true });
-  await click("Enable Hands");
+  await click("Turn on Ask Persi");
   const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissionAction.mockReturnValueOnce(delayed.promise);
   await click("Allow");
@@ -413,39 +551,63 @@ it("does not reload configuration after closing during model discovery", async (
   const { bridge, click } = await mount({ enabled: true, hasKey: true });
   await click("Continue");
   await click("Continue");
-
   const delayed = deferredPromise<{ ok: false; error: "busy" }>();
   bridge.visionModels.mockReturnValueOnce(delayed.promise);
-  await click("Check available models");
+  await click("Continue");
   act(() => tree.unmount());
   await act(async () => delayed.resolve({ ok: false, error: "busy" }));
   expect(bridge.getConfig).toHaveBeenCalledTimes(1);
 });
 
-it("names the risk checker before consent and blocks a missing Jev connection", async () => {
-  const { click, bridge } = await mount({
-    enabled: true,
-    hasKey: true,
-    model: "gpt-5.4",
-    decider: "openai-decisions",
-  });
-  await click("Continue");
-  await click("Continue");
-  expect(JSON.stringify(tree.toJSON())).toContain("gpt-6-luna uses your vision");
+it("names the safety check in plain words, changes it in place and blocks a missing Jev key", async () => {
+  const { click, bridge, buttons, pick, toReview } = await mount(chosen);
+  await toReview();
+  expect(text()).toContain("OpenAI Decisions (GPT-6 Luna)");
+  expect(text()).toContain("Uses the same OpenAI key");
+  expect(text()).toMatch(
+    /picture of your screen, the names of its app and buttons, and your request to OpenAI\..*only the text is sent/,
+  );
+  expect(text()).not.toMatch(/planner|Vision model|Recipients|Manage OpenAI key/);
+  await act(async () => buttons("Change")[1]!.props.onClick());
   const status = await bridge.status();
   if (!status.ok) throw Error();
   bridge.status.mockResolvedValueOnce(
     ok({ ...status.value, decider: "jev", ready: false, reason: "no_decision_key" }),
   );
-  await act(async () =>
-    tree.root.findByType("select").props.onChange({ target: { value: "jev" } }),
-  );
+  await pick("Jev");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "jev" });
+  expect(text()).toContain("Jev is set up in the Persi app");
+  await click("Done");
   expect(
     tree.root.findAllByType("button").find((el) => el.children.includes("Agree and start"))?.props
       .disabled,
   ).toBe(true);
   expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("asks for a separate OpenAI key for checks only beside another server, and says why", async () => {
+  const { bridge, click } = await mount(
+    {
+      ...chosen,
+      provider: "openai-compatible",
+      baseUrl: "https://api.example.com/v1",
+      model: "vision-1",
+      prices: { inputPerM: 1, outputPerM: 2 },
+    },
+    true,
+    { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
+  );
+  await click("Continue");
+  await click("Continue");
+  expect(text()).toContain("doesn’t run on OpenAI");
+  expect(text()).toContain(
+    "your request to api.example.com. OpenAI gets each step and your request",
+  );
+  const field = tree.root.findByProps({ "aria-label": "OpenAI API key for safety checks" });
+  await act(async () => field.props.onChange({ target: { value: "sk-check" } }));
+  const form = tree.root.findAllByType("form")[0]!;
+  await act(async () => form.props.onSubmit({ preventDefault() {} }));
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ decisionsApiKey: "sk-check" });
 });
 
 it("offers an explicit restart instead of asking for an applied grant again", async () => {
@@ -455,7 +617,7 @@ it("offers an explicit restart instead of asking for an applied grant again", as
   bridge.permissions.mockResolvedValueOnce(
     ok({ ...report, permissions: { ...report.permissions, screen: "relaunch" } }),
   );
-  await click("Enable Hands");
+  await click("Turn on Ask Persi");
   expect(restart).not.toHaveBeenCalled();
   expect(tree.root.findAllByType("button").some((el) => el.children.includes("Allow"))).toBe(false);
   await click("Quit and reopen");
@@ -463,4 +625,48 @@ it("offers an explicit restart instead of asking for an applied grant again", as
   expect(bridge.permissionAction).not.toHaveBeenCalled();
   await click("Open System Settings");
   expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
+});
+
+it("says why Start is off when access is lost after setup, and leads back to it", async () => {
+  const { bridge, click, report, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
+  const lost = {
+    ...report,
+    ready: false,
+    permissions: { ...report.permissions, screen: "denied" as const },
+  };
+  bridge.permissions.mockResolvedValue(ok(lost));
+  await openVoiceOptions();
+  await click("Back");
+  expect(text()).toContain("needs access on this Mac before it can start");
+  expect(
+    tree.root.findAllByType("button").find((el) => el.children.includes("Agree and start"))?.props
+      .disabled,
+  ).toBe(true);
+  await click("Allow access");
+  expect(text()).toContain("Allow access on this Mac");
+});
+
+it("names the ChatGPT plan only when the server lets it run", async () => {
+  const off = await mount(
+    { ...chosen, provider: "codex-plan", model: "gpt-plan", prices: null, hasKey: false },
+    true,
+    { ready: false, reason: "codex_unavailable" },
+  );
+  await off.click("Continue");
+  await off.click("Continue");
+  expect(text()).toContain("Choose a model");
+  expect(text()).not.toContain("ChatGPT plan");
+  act(() => tree.unmount());
+  const on = await mount({
+    ...chosen,
+    provider: "codex-plan",
+    model: "gpt-plan",
+    prices: null,
+    hasKey: false,
+  });
+  await on.toReview();
+  expect(text()).toContain("Your ChatGPT plan");
+  expect(text()).toContain("Codex limits");
+  expect(text()).not.toContain("Stops at");
 });

@@ -14,9 +14,12 @@ import {
   isNonActingMatch,
   matchInstant,
   matchNamedControl,
+  matchSite,
+  onlyLaunches,
   type InstantContext,
 } from "./instantCommands.ts";
 import {
+  LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_MAX_ELEMENT_NAME,
   LIVE_AGENT_MAX_ELEMENTS,
@@ -32,6 +35,7 @@ import {
   inkToWire,
   isAllowedBaseUrl,
   isCompatibleHello,
+  isVisitUrl,
   narrowerMode,
   parseConfig,
   parseConfigPatch,
@@ -65,6 +69,7 @@ import {
   TERMINAL_HOST_BUNDLE_IDS,
   admitsSpeculative,
   assessCommand,
+  couldBeKept,
   dangerousShellReason,
   describeAction,
   isDeniedApp,
@@ -853,12 +858,12 @@ describe("server routes", () => {
   it("asks for consent again when a recipient is new or the text changed", () => {
     const config = {
       ...LIVE_AGENT_DEFAULT_CONFIG,
-      consent: { recipients: ["OpenAI"], version: 1 },
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
     };
     expect(consentCovers(config, ["OpenAI"])).toBe(true);
     expect(consentCovers(config, ["OpenAI", "Jev"])).toBe(false);
     expect(
-      consentCovers({ ...config, consent: { recipients: ["OpenAI"], version: 0 } }, ["OpenAI"]),
+      consentCovers({ ...config, consent: { recipients: ["OpenAI"], version: 1 } }, ["OpenAI"]),
     ).toBe(false);
   });
 
@@ -1469,5 +1474,289 @@ describe("code review 2 fixes in the shared rules", () => {
     expect(describeAction({ verb: "press", keys: ["cmd", "v"] }, { ...mail, focused })).toBe(
       "Press cmd+v in \u201cNotes\u201d",
     );
+  });
+});
+
+describe("the owner's first real test", () => {
+  const frame = { width: 1280, height: 800 };
+  const ctx: InstantContext = { pointer: null, frame, nowMs: 0 };
+
+  it("reads visit only for public https pages, on both wires", () => {
+    for (const url of [
+      "https://www.linkedin.com/",
+      "https://x.com/",
+      "https://docs.google.com/a/b",
+    ])
+      expect(isVisitUrl(url), url).toBe(true);
+    for (const url of [
+      "http://www.linkedin.com/",
+      "https://192.168.1.1/",
+      "https://localhost/",
+      "https://printer.local/",
+      "https://intranet/",
+      "https://user:pw@example.com/",
+      "https://example.com:8443/",
+      "https://example.com/?q=1",
+      "https://example.com/#top",
+      "https://example.com./",
+      `https://example.com/${"a".repeat(200)}`,
+      "javascript:alert(1)",
+    ])
+      expect(isVisitUrl(url), url).toBe(false);
+    expect(
+      parseCommandLine('visit "https://www.linkedin.com/" "Google Chrome"', frame),
+    ).toMatchObject({
+      kind: "command",
+      command: { verb: "visit", url: "https://www.linkedin.com/", app: "Google Chrome" },
+    });
+    expect(parseCommandLine("visit https://x.com/", frame)).toMatchObject({
+      kind: "command",
+      command: { verb: "visit", url: "https://x.com/", app: null },
+      canonical: 'visit "https://x.com/"',
+    });
+    // A page written as an app opens as a page.
+    expect(parseCommandLine('open "https://x.com/"', frame)).toMatchObject({
+      command: { verb: "visit", app: null },
+    });
+    expect(parseCommandLine('visit "http://x.com/"', frame)).toMatchObject({ kind: "reject" });
+    expect(
+      parseHelperRequest(
+        '{"id":9,"op":"act","obs":"a","command":{"verb":"visit","url":"https://x.com/","app":null},"dryRun":false}',
+      ),
+    ).not.toBeNull();
+    expect(
+      parseHelperRequest(
+        '{"id":9,"op":"act","obs":"a","command":{"verb":"visit","url":"https://10.0.0.1/","app":null},"dryRun":false}',
+      ),
+    ).toBeNull();
+  });
+
+  it("asks the helper to look past Persi, and reads which app it brought forward", () => {
+    expect(
+      parseHelperRequest('{"id":4,"op":"observe","elements":true,"yield":"persi"}'),
+    ).not.toBeNull();
+    expect(
+      parseHelperRequest('{"id":4,"op":"observe","elements":true,"yield":"any"}'),
+    ).not.toBeNull();
+    expect(parseHelperRequest('{"id":4,"op":"observe","elements":true,"yield":"all"}')).toBeNull();
+    const frameLine = (extra: string) =>
+      `{"id":4,"op":"observe","obs":"o1","frame":{"jpeg":"AAAA","width":1280,"height":800},"t":1,"cursor":null,"app":{"name":"Safari","bundleId":"com.apple.Safari","pid":7},"window":null,"focused":null,"elements":[]${extra}}`;
+    expect(parseHelperMessage(frameLine(',"yieldedFrom":"Persi"'))).toMatchObject({
+      reply: { yieldedFrom: "Persi" },
+    });
+    expect(parseHelperMessage(frameLine(',"yieldedFrom":7'))).toBeNull();
+    expect(parseHelperMessage(frameLine(`,"yieldedFrom":"${"a".repeat(201)}"`))).toBeNull();
+  });
+
+  it("opens his sites with no model, in every way speech writes them", () => {
+    const linkedin = 'visit "https://www.linkedin.com/"';
+    const cases: Record<string, string> = {
+      "open LinkedIn": linkedin,
+      "open linkedin.com": linkedin,
+      "Open Linked In.": linkedin,
+      "open linked-in please": linkedin,
+      "Can you open LinkedIn?": linkedin,
+      "Open a Google Chrome tab and open LinkedIn": `${linkedin} "Google Chrome"`,
+      "open Chrome and go to LinkedIn": `${linkedin} "Google Chrome"`,
+      "open LinkedIn in Chrome": `${linkedin} "Google Chrome"`,
+      "open LinkedIn in Safari": `${linkedin} "Safari"`,
+      "go to x.com": 'visit "https://x.com/"',
+      "open a new tab with YouTube": 'visit "https://www.youtube.com/"',
+    };
+    for (const [text, line] of Object.entries(cases)) {
+      expect(matchInstant(text, ctx)?.lines, text).toEqual([line]);
+      expect(onlyLaunches(text), text).toBe(true);
+    }
+    // A longer request is the planner's, and so is a name that is neither an app nor a site.
+    expect(matchSite("open LinkedIn and message Anna")).toBeNull();
+    expect(matchInstant("open LinkedIn and message Anna", ctx)).toBeNull();
+    expect(onlyLaunches("open LinkedIn and message Anna")).toBe(false);
+    expect(matchInstant("open Foo", { ...ctx, missingApp: "Foo" })).toBeNull();
+    // An installed app wins over the site of the same name.
+    expect(matchInstant("open Slack", { ...ctx, installedApp: "Slack" })?.lines).toEqual([
+      'open "Slack"',
+    ]);
+    expect(matchInstant("open Slack", { ...ctx, missingApp: "Slack" })?.lines).toEqual([
+      'visit "https://app.slack.com/"',
+    ]);
+    expect(matchInstant("Make the text bigger that you produce", ctx)).toBeNull();
+  });
+
+  it("waits for the final words before an opening that may still name a site", () => {
+    for (const partial of ["open a Google Chrome tab and", "Open a new", "can you open"]) {
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, partial, 0);
+      expect(voice.onTick(1_000), partial).toEqual([]);
+    }
+    const voice = new VoiceIntent();
+    voice.onPartial(1, 1, "open LinkedIn in Chrome", 0);
+    expect(voice.onTick(1_000)).toEqual([]);
+  });
+
+  const chrome: SafetyContext = {
+    task: "look at this page",
+    app: { name: "Google Chrome", bundleId: "com.google.Chrome" },
+    target: null,
+    focused: null,
+    typedSinceFocus: false,
+    speculative: false,
+  };
+  const field = (name: string, role = "AXTextField") => ({
+    role,
+    name,
+    isTextField: true,
+    isSecure: false,
+  });
+
+  it("stops asking for routine steps the request itself asks for", () => {
+    const closeButton = { role: "AXButton", name: "Close" };
+    const press = { verb: "pressElement", n: 1 } as const;
+    expect(
+      assessCommand(press, { ...chrome, task: "close this tab", target: closeButton }).verdict,
+    ).toBe("allow");
+    expect(assessCommand(press, { ...chrome, target: closeButton }).verdict).toBe("confirm");
+    const quit = { verb: "press", keys: ["cmd", "q"] } as const;
+    expect(
+      assessCommand(quit, { ...chrome, task: "quit Chrome", focused: field("Search") }).verdict,
+    ).toBe("allow");
+    expect(assessCommand(quit, { ...chrome, focused: field("Search") }).verdict).toBe("confirm");
+    const closeTab = { verb: "press", keys: ["cmd", "w"] } as const;
+    expect(
+      assessCommand(closeTab, { ...chrome, task: "close the tab", focused: field("Search") })
+        .verdict,
+    ).toBe("allow");
+    const signIn = { role: "AXLink", name: "Sign in" };
+    expect(
+      assessCommand(press, { ...chrome, task: "sign in to LinkedIn", target: signIn }).verdict,
+    ).toBe("allow");
+    expect(assessCommand(press, { ...chrome, target: signIn }).verdict).toBe("confirm");
+    // Screen text never takes a pill away: a control named "close this tab" still asks to send.
+    expect(
+      assessCommand(press, {
+        ...chrome,
+        target: { role: "AXButton", name: "Send and close this tab" },
+      }).verdict,
+    ).toBe("confirm");
+    // The routine part of a request never hides a kept one.
+    expect(
+      assessCommand(press, {
+        ...chrome,
+        task: "close this tab and send the reply",
+        target: { role: "AXButton", name: "OK" },
+      }),
+    ).toMatchObject({ verdict: "confirm", reason: "send action" });
+    // Kept kinds still ask, whatever the request says.
+    for (const name of [
+      "Send",
+      "Post",
+      "Pay now",
+      "Delete",
+      "Transfer",
+      "Merge",
+      "Deploy",
+      "Uninstall",
+      "Reset",
+      "Revoke",
+      "Close account",
+      "Change password",
+    ])
+      expect(
+        assessCommand(press, { ...chrome, task: "send it", target: { role: "AXButton", name } })
+          .verdict,
+        name,
+      ).toBe("confirm");
+  });
+
+  it("takes Return in a one-line field and multi-line text in a document without asking", () => {
+    const enter = { verb: "press", keys: ["return"] } as const;
+    const form = { ...chrome, focused: field("First name"), typedSinceFocus: true };
+    expect(assessCommand(enter, form).verdict).toBe("allow");
+    expect(assessCommand(enter, { ...form, task: "pay the invoice" }).verdict).toBe("confirm");
+    expect(assessCommand(enter, { ...form, focused: field("Message") }).verdict).toBe("confirm");
+    expect(
+      assessCommand(enter, {
+        ...form,
+        app: { name: "Messages", bundleId: "com.apple.MobileSMS" },
+      }).verdict,
+    ).toBe("confirm");
+    const lines = { verb: "type", text: "first line\nsecond line" } as const;
+    const notes = {
+      ...chrome,
+      app: { name: "Notes", bundleId: "com.apple.Notes" },
+      focused: field("Note", "AXTextArea"),
+    };
+    expect(assessCommand(lines, notes).verdict).toBe("allow");
+    // A one-line field, a composer, a mail app or a request that names a send still ask.
+    expect(assessCommand(lines, { ...notes, focused: field("Title") }).verdict).toBe("confirm");
+    expect(
+      assessCommand(lines, { ...notes, focused: field("Write a comment", "AXTextArea") }).verdict,
+    ).toBe("confirm");
+    expect(
+      assessCommand(lines, { ...notes, app: { name: "Mail", bundleId: "com.apple.mail" } }).verdict,
+    ).toBe("confirm");
+    expect(assessCommand(lines, { ...notes, task: "email this to Anna" }).verdict).toBe("confirm");
+  });
+
+  it("lets a score add a pill only to a step that could be of a kept kind", () => {
+    const press = { verb: "pressElement", n: 1 } as const;
+    const archive = { ...chrome, target: { role: "AXButton", name: "Archive" } };
+    expect(couldBeKept(press, archive)).toBe(false);
+    expect(mergeRisk({ verdict: "allow", reason: "allowed" }, 0.9, "x", false).verdict).toBe(
+      "allow",
+    );
+    expect(mergeRisk({ verdict: "allow", reason: "allowed" }, 0.9, "x", true).verdict).toBe(
+      "confirm",
+    );
+    // The request, the app, an unnamed or generic target, or a control around it can make it plausible.
+    expect(couldBeKept(press, { ...archive, task: "delete the old newsletters" })).toBe(true);
+    expect(
+      couldBeKept(press, {
+        ...archive,
+        app: { name: "Slack", bundleId: "com.tinyspeck.slackmacgap" },
+      }),
+    ).toBe(true);
+    expect(couldBeKept(press, { ...chrome, target: { role: "AXButton", name: "" } })).toBe(true);
+    expect(couldBeKept(press, { ...chrome, target: { role: "AXButton", name: "OK" } })).toBe(true);
+    expect(
+      couldBeKept(press, { ...archive, reachable: [{ role: "AXButton", name: "Delete" }] }),
+    ).toBe(true);
+    expect(couldBeKept(press, { ...archive, focused: field("Password") })).toBe(true);
+    // Navigation keys, plain chords, typing and opening never are; Return and shortcuts may be.
+    expect(couldBeKept({ verb: "press", keys: ["down"] }, chrome)).toBe(false);
+    expect(couldBeKept({ verb: "press", keys: ["cmd", "t"] }, chrome)).toBe(false);
+    expect(
+      couldBeKept({ verb: "type", text: "hello" }, { ...chrome, focused: field("Search") }),
+    ).toBe(false);
+    expect(couldBeKept({ verb: "visit", url: "https://x.com/", app: null }, chrome)).toBe(false);
+    expect(
+      couldBeKept({ verb: "press", keys: ["return"] }, { ...chrome, focused: field("Name") }),
+    ).toBe(true);
+    expect(
+      couldBeKept({ verb: "press", keys: ["return"] }, { ...chrome, focused: field("Search") }),
+    ).toBe(false);
+    expect(couldBeKept({ verb: "press", keys: ["cmd", "backspace"] }, chrome)).toBe(true);
+    // Screen text cannot make a kept step routine: a kept name always counts.
+    expect(
+      couldBeKept(press, {
+        ...chrome,
+        task: "close this tab",
+        target: { role: "AXButton", name: "Send" },
+      }),
+    ).toBe(true);
+  });
+
+  it("opens apps and pages even with a protected app in front, never into it", () => {
+    const keychain = { ...chrome, app: { name: "Passwords", bundleId: "com.apple.Passwords" } };
+    expect(
+      assessCommand({ verb: "visit", url: "https://x.com/", app: null }, keychain).verdict,
+    ).toBe("allow");
+    expect(assessCommand({ verb: "open", name: "Safari" }, keychain).verdict).toBe("allow");
+    expect(assessCommand({ verb: "type", text: "x" }, keychain).verdict).toBe("deny");
+    expect(
+      assessCommand({ verb: "visit", url: "https://x.com/", app: "Terminal" }, chrome).verdict,
+    ).toBe("deny");
+    expect(
+      describeAction({ verb: "visit", url: "https://www.linkedin.com/", app: "Safari" }, chrome),
+    ).toBe("Open \u201clinkedin.com\u201d in \u201cSafari\u201d");
   });
 });

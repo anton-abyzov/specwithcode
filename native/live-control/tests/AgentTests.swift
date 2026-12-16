@@ -685,7 +685,23 @@ struct AgentTests {
     let after = AgentExclusions.make(apps: safe + [(41, "com.1password.1password", "/Applications/1Password.app")],
                                      own: [1, 2], root: "/Applications/Persi.app")
     expect(before.pids == [1, 2] && after.pids == [1, 2, 41], "running protected apps are excluded by pid")
-    expect(before != after, "a launch rebuilds the capture filter")
+    expect(before != after, "a launch changes the exclusions")
+    // The filter opts in the processes it checked, so a protected app that starts later is never in
+    // a sample: only a process the filter included that is excluded now (a reused pid) ends it.
+    expect(LiveCapture.stillValid(included: [40], under: after), "a protected launch outside the filter is harmless")
+    expect(!LiveCapture.stillValid(included: [40, 41], under: after), "an included pid that is protected now is not")
+    expect(!LiveCapture.affects(pid: 41, launched: true, included: [40])
+      && LiveCapture.affects(pid: 40, launched: true, included: [40])
+      && !LiveCapture.affects(pid: 40, launched: false, included: [40])
+      && !LiveCapture.affects(pid: 40, launched: true, included: nil),
+      "only a launch under a pid the running filter included rebuilds it")
+    expect(AgentExclusions.insideProtectedBundle("/Applications/1Password.app/Contents/Library/LoginItems/H.app",
+                                                 bundleID: { $0.lastPathComponent == "1Password.app" ? "com.1password.1password" : nil }),
+           "a helper of a protected app that just started is excluded by its outer bundle")
+    expect(!AgentExclusions.insideProtectedBundle("/Applications/Notes.app/Contents/MacOS/Notes",
+                                                  bundleID: { _ in "com.apple.Notes" })
+      && !AgentExclusions.insideProtectedBundle("/usr/bin/tool", bundleID: { _ in "com.1password.1password" }),
+      "an ordinary bundle or a process outside any app is not")
     let host = AgentExclusions.make(apps: [(42, "x.helper", "/Applications/Persi.app/Contents/Helpers/H.app")],
                                     own: [1], root: "/Applications/Persi.app")
     expect(host.pids.contains(42), "the host family is excluded")
@@ -725,15 +741,26 @@ struct AgentTests {
     context.setFillColor(gray: 1, alpha: 1)
     context.fill(CGRect(x: 300, y: 800-216, width: 16, height: 16))
     let lit = context.makeImage()!
-    let sampled = AgentFrame(image: dark, t: 100, map: tiny, view: CaptureView(pid: 10, windows: [81]), owners: [10,11], epoch: 5)
-    expect(sampled.usable(in: sampled.view, owners: [10,11], epoch: 5, nowMs: 200)
-      && !sampled.usable(in: sampled.view, owners: [10,11], epoch: 5, nowMs: 3000)
-      && !sampled.usable(in: sampled.view, owners: [10,11], epoch: 6, nowMs: 200)
-      && !sampled.usable(in: CaptureView(pid: 10, windows: [83]), owners: [10,11], epoch: 5, nowMs: 200),
-      "reject old, invalidated and mismatched frames even after warm reads")
+    let sampled = AgentFrame(image: dark, t: 100, map: tiny, view: CaptureView(pid: 10, windows: [81]), epoch: 5)
+    expect(sampled.usable(in: sampled.view, epoch: 5, nowMs: 200)
+      && !sampled.usable(in: sampled.view, epoch: 5, nowMs: 3000)
+      && !sampled.usable(in: sampled.view, epoch: 6, nowMs: 200)
+      && !sampled.usable(in: CaptureView(pid: 10, windows: [83]), epoch: 5, nowMs: 200)
+      && !sampled.usable(in: nil, epoch: 5, nowMs: 200),
+      "reject old, invalidated, mismatched and unknown views even after warm reads")
     var detail = FrameStore()
-    expect(!sampled.usable(in: sampled.view, owners: [10], epoch: 5, nowMs: 120),
-           "leaving the front view unchanged cannot hide a lost background owner")
+    // An idle sample confirms the kept frame only when it follows that very sample.
+    var still = FrameStore()
+    still.add(AgentFrame(image: dark, t: 100, map: tiny, view: CaptureView(pid: 10, windows: [81]), epoch: 0,
+                         displayed: 7), grid: grid(10), admitted: true, epoch: 0)
+    still.confirm(t: 900, lastComplete: 6, view: CaptureView(pid: 10, windows: [81]), epoch: 0)
+    expect(still.newest?.t == 100, "an idle sample after a newer, unkept sample confirms nothing")
+    still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [82]), epoch: 0)
+    expect(still.newest?.t == 100, "nor under another front view")
+    still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [81]), epoch: 1)
+    expect(still.newest?.t == 100, "nor from another epoch")
+    still.confirm(t: 900, lastComplete: 7, view: CaptureView(pid: 10, windows: [81]), epoch: 0)
+    expect(still.newest?.t == 900, "a static screen keeps a fresh frame without a new stream")
     expect(!LiveCapture.reusable(nil, nowMs: 300, current: { _ in true })
       && !LiveCapture.reusable(sampled, nowMs: 1600, current: { _ in true })
       && !LiveCapture.reusable(sampled, nowMs: 300, current: { _ in false })
@@ -790,43 +817,42 @@ struct AgentTests {
            "the set changes and changes back: equality alone cannot prove continuity")
     captureAdmission()
     changeWait()
+    handsRequests()
   }
 
   /// Round 3, third pass, C3: `CaptureAdmission.decide` is the only rule that admits a sample.
   static func captureAdmission() {
-    let allowed: Set<pid_t> = [1, 2, 10, 11]
-    func facts(_ start: UInt64, _ owners: Set<pid_t>?, secure: Bool = false, epoch: Int = 3) -> CaptureFacts {
-      CaptureFacts(start: start, end: start + 1, owners: owners, secure: secure, epoch: epoch)
+    let front = CaptureView(pid: 10, windows: [81])
+    func facts(_ start: UInt64, _ view: CaptureView? = CaptureView(pid: 10, windows: [81]), secure: Bool = false,
+               epoch: Int = 3) -> CaptureFacts {
+      CaptureFacts(start: start, end: start + 1, secure: secure, epoch: epoch, view: view)
     }
-    let before = facts(100, [10, 11, 1])
-    let after = facts(300, [10, 11, 1])
-    expect(CaptureAdmission.decide(before: before, after: after, displayed: 200, allowed: allowed) == .admit,
-           "owners read before and after the sample, equal and allowed")
-    // The reviewer's trace: a protected window appears after the filter, the frame is queued, the
-    // window closes before the callback. The "after" read alone agrees with the old set, but the
-    // read before the sample is the previous sample's "after", taken while the window was open.
-    let during = facts(150, [10, 11, 1, 41])
-    expect(CaptureAdmission.decide(before: during, after: after, displayed: 200, allowed: allowed) == .end,
-           "a protected owner present before the sample ends the stream even when gone after")
-    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 41]), displayed: 200, allowed: allowed) == .end,
-           "an owner the built filter never checked, after the sample")
-    expect(CaptureAdmission.decide(before: nil, after: after, displayed: 200, allowed: allowed) == .end,
+    let before = facts(100)
+    let after = facts(300)
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: 200) == .admit,
+           "the front view read before and after the sample, equal, with secure input off")
+    expect(CaptureAdmission.decide(before: nil, after: after, displayed: 200) == .end,
            "no read before the sample: unknown")
-    expect(CaptureAdmission.decide(before: facts(100, nil), after: after, displayed: 200, allowed: allowed) == .end,
-           "no window list before")
-    expect(CaptureAdmission.decide(before: before, after: facts(300, nil), displayed: 200, allowed: allowed) == .end,
-           "no window list after")
-    expect(CaptureAdmission.decide(before: before, after: after, displayed: nil, allowed: allowed) == .skip,
+    expect(CaptureAdmission.decide(before: facts(100, nil), after: after, displayed: 200) == .withhold,
+           "no window list before: drop the cache")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, nil), displayed: 200) == .withhold,
+           "no window list after: drop the cache")
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: nil) == .skip,
            "no display time: the sample cannot be placed between the reads")
-    expect(CaptureAdmission.decide(before: before, after: after, displayed: 100, allowed: allowed) == .skip,
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: 100) == .skip,
            "a sample shown while the 'before' read ran is not after it")
-    expect(CaptureAdmission.decide(before: before, after: after, displayed: 300, allowed: allowed) == .skip,
+    expect(CaptureAdmission.decide(before: before, after: after, displayed: 300) == .skip,
            "a sample shown once the 'after' read began is not before it")
-    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 11, 1], epoch: 4), displayed: 200,
-                                   allowed: allowed) == .skip, "an epoch ended between the reads")
-    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 1]), displayed: 200, allowed: allowed)
-      == .withhold, "invalidate cached frames even for a change among allowed owners")
-    let first = CaptureView(pid: 10, windows: [81])
+    expect(CaptureAdmission.decide(before: before, after: facts(300, epoch: 4), displayed: 200) == .skip,
+           "an epoch ended between the reads")
+    // The reads are judged in a run: the newest that ended before the sample was shown, so a main
+    // queue that is late by more than one frame interval no longer skips every other sample.
+    let run = [facts(100), facts(150), facts(250)]
+    expect(CaptureAdmission.before(run, displayed: 200) == facts(150), "the newest read before the sample")
+    expect(CaptureAdmission.before(run, displayed: 90) == facts(100), "the oldest when none ended before it")
+    expect(CaptureAdmission.decide(before: CaptureAdmission.before(run, displayed: 90), after: after, displayed: 90)
+      == .skip, "which still cannot place the sample")
+    expect(CaptureAdmission.before(run, displayed: nil) == facts(250), "no display time: the newest read")
     let second = CaptureView(pid: 10, windows: [83])
     func row(_ id: UInt32, x: Int = 30, size: Int = 150, alpha: Double = 1) -> [String: Any] {
       [kCGWindowNumber as String: id, kCGWindowLayer as String: 0, kCGWindowAlpha as String: alpha,
@@ -841,27 +867,154 @@ struct AgentTests {
       "bind AX to an on-display window of this owner without guessing the first CG row")
     expect(windows != CaptureOwners.view(pid: 10, rows: [row(81),row(82)], display: display),
       "a reordered pair invalidates the old view")
-    var old = before
-    var next = after
-    old.view = first
-    next.view = second
-    expect(CaptureAdmission.decide(before: old, after: next, displayed: 200, allowed: allowed) == .withhold,
+    expect(CaptureAdmission.decide(before: facts(100, front), after: facts(300, second), displayed: 200) == .withhold,
            "invalidate when two windows of the same owner swap")
-    expect(!first.matches(pid: 10, window: 83) && !first.matches(pid: 11, window: nil),
+    expect(CaptureAdmission.decide(before: facts(100, front), after: facts(300, CaptureView(pid: 11, windows: [81])),
+                                   displayed: 200) == .withhold, "invalidate when the front app changes")
+    expect(!front.matches(pid: 10, window: 83) && !front.matches(pid: 11, window: nil),
            "reject a window or owner swap during encoding")
     expect(!LiveCapture.expired(now: 14, lease: 12, inputUntil: 62, busy: true)
       && LiveCapture.expired(now: 14, lease: 12, inputUntil: 62, busy: false)
       && LiveCapture.expired(now: 63, lease: 12, inputUntil: 62, busy: true),
       "only bounded in-flight input may outlive the idle lease")
-    expect(CaptureAdmission.decide(before: facts(100, [10], secure: true), after: after, displayed: 200,
-                                   allowed: allowed) == .withhold, "secure input on before the sample")
-    expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 11, 1], secure: true), displayed: 200,
-                                   allowed: allowed) == .withhold, "secure input on after the sample")
-    // The second mismatch: a requested exclusion the system did not list was credited as excluded.
-    expect(CaptureAdmission.allowed(listed: [10, 11], others: [(1, false), (12, true)]) == [10, 11, 12],
-           "only listed processes and checked unprotected owners are allowed; a requested pid alone is not")
-    expect(!CaptureAdmission.allowed(listed: [10], others: [(41, false)]).contains(41),
-           "an unlisted protected or unreadable owner never is")
+    expect(CaptureAdmission.decide(before: facts(100, secure: true), after: after, displayed: 200) == .withhold,
+           "secure input on before the sample")
+    expect(CaptureAdmission.decide(before: before, after: facts(300, secure: true), displayed: 200) == .withhold,
+           "secure input on after the sample")
+
+    // observe tries again with a fresh stream while the miss may be transient, inside 5 s.
+    expect(AgentObserveRetry.deadline(started: 10, now: 10) == 13.5
+      && AgentObserveRetry.deadline(started: 10, now: 11.5) == 14, "3.5 s of tries, never past 4 s from the request")
+    expect(AgentObserveRetry.again(now: 12, deadline: 13.5) && !AgentObserveRetry.again(now: 13.2, deadline: 13.5),
+           "no try with too little time left for a stream to deliver")
+    expect(AgentObserveRetry.frameWait(now: 10, deadline: 13.5) == 1.2
+      && AgentObserveRetry.frameWait(now: 13.4, deadline: 13.5) == 0.2, "a frame wait bounded by the deadline")
+    expect(AgentObserveRetry.prepareWithin(now: 10, deadline: 13.5) == LiveCapture.prepareDeadline
+      && AgentObserveRetry.prepareWithin(now: 12.5, deadline: 13.5) == 1, "a preparation bounded by the deadline")
+  }
+
+  /// The owner's first real test: never ask to switch apps or click a window, open pages, and
+  /// understand requests about Persi's own words.
+  static func handsRequests() {
+    // observe "yield": Persi or, with "any", a protected app in front.
+    let plain = AgentWire.parseRequest(#"{"id":1,"op":"observe","elements":true}"#)
+    let yielding = AgentWire.parseRequest(#"{"id":2,"op":"observe","elements":false,"yield":"persi"}"#)
+    if case .observe(let elements, let scope)? = plain?.body { expect(elements && scope == nil, "observe without yield") }
+    else { expect(false, "observe without yield parses") }
+    if case .observe(_, let scope)? = yielding?.body { expect(scope == .persi, "observe with yield") }
+    else { expect(false, "observe with yield parses") }
+    expect(AgentWire.parseRequest(#"{"id":3,"op":"observe","elements":true,"yield":"never"}"#) == nil,
+           "an unknown yield is refused")
+    expect(AgentYieldRules.yields(reason: "persi_front", scope: .persi)
+      && !AgentYieldRules.yields(reason: "persi_front", scope: nil)
+      && !AgentYieldRules.yields(reason: "denied_app", scope: .persi)
+      && AgentYieldRules.yields(reason: "denied_app", scope: .any)
+      && !AgentYieldRules.yields(reason: "secure_input", scope: .any)
+      && !AgentYieldRules.yields(reason: "locked", scope: .any), "yield only from Persi or a protected app")
+    typealias C = AgentYieldRules.Candidate
+    let apps: [pid_t: C] = [
+      1: C(bundle: "com.specweave.studio", host: true, regular: true),
+      2: C(bundle: "com.1password.1password", host: false, regular: true),
+      3: C(bundle: "com.google.Chrome", host: false, regular: true),
+      4: C(bundle: "com.apple.Notes", host: false, regular: true),
+      5: C(bundle: "com.example.agent", host: false, regular: false),
+    ]
+    expect(AgentYieldRules.target(recent: [1, 2, 4, 3], windowOrder: [1, 3, 4, 2, 5], candidates: apps, finder: 9) == 4,
+           "the most recently used ordinary app, skipping Persi and protected apps")
+    expect(AgentYieldRules.target(recent: [1, 5, 7], windowOrder: [2, 3, 4], candidates: apps, finder: 9) == 3,
+           "else the front window of an ordinary app")
+    expect(AgentYieldRules.target(recent: [4], windowOrder: [3], candidates: apps, finder: 9) == 3,
+           "a recent app needs a window on screen")
+    expect(AgentYieldRules.target(recent: [1, 2], windowOrder: [1, 2, 5], candidates: apps, finder: 9) == 9
+      && AgentYieldRules.target(recent: [], windowOrder: [], candidates: apps, finder: nil) == nil, "else Finder")
+    var recent = AgentRecentApps()
+    for pid: pid_t in [3, 4, 3, 7] { recent.activated(pid) }
+    expect(recent.pids == [7, 3, 4], "newest first, each once")
+    for pid in 100..<140 { recent.activated(pid_t(pid)) }
+    expect(recent.pids.count == 32 && recent.pids.first == 139, "bounded")
+    let frame: AgentJSONObject = ["id": 1, "op": "observe", "obs": "o1", "frame": ["jpeg": "AAAA", "width": 1, "height": 1],
+                                  "t": 1, "cursor": NSNull(), "app": ["name": "Notes", "bundleId": "com.apple.Notes", "pid": 5],
+                                  "window": NSNull(), "focused": NSNull(), "elements": [] as [Any]]
+    expect(AgentMessages.reply(frame), "a frame without yieldedFrom")
+    expect(AgentMessages.reply(frame.merging(["yieldedFrom": "Persi"]) { $1 }), "a frame after yielding")
+    expect(!AgentMessages.reply(frame.merging(["yieldedFrom": String(repeating: "x", count: 201)]) { $1 })
+      && !AgentMessages.reply(frame.merging(["yieldedFrom": 3]) { $1 }), "yieldedFrom is a short name")
+
+    // The display of the front window, not the pointer's, when they differ.
+    let left = AgentDisplayMap(displayID: 1, origin: .zero, size: CGSize(width: 1440, height: 900), backing: 2)
+    let right = AgentDisplayMap(displayID: 2, origin: CGPoint(x: 1440, y: 0), size: CGSize(width: 1920, height: 1080),
+                                backing: 1)
+    let displays = [left, right]
+    expect(AgentDisplays.choose(pointer: left, displays: displays, window: CGRect(x: 1600, y: 100, width: 800, height: 600))
+      == right, "a window on the other display is observed there")
+    expect(AgentDisplays.choose(pointer: left, displays: displays, window: CGRect(x: 100, y: 100, width: 800, height: 600))
+      == left, "a window on the pointer's display stays there")
+    expect(AgentDisplays.choose(pointer: left, displays: displays, window: CGRect(x: 1000, y: 100, width: 800, height: 600))
+      == left, "a window across both goes where more of it is, the pointer's display on a tie or more")
+    expect(AgentDisplays.choose(pointer: left, displays: displays, window: nil) == left
+      && AgentDisplays.choose(pointer: left, displays: displays, window: CGRect(x: 9000, y: 0, width: 100, height: 100))
+      == left, "no window or one off every display: the pointer's display")
+    expect(right.frame(fromAppKit: CGPoint(x: 100, y: 100), primaryHeight: 900) == nil,
+           "a pointer on another display maps to no cursor")
+
+    // visit: the same rule as isVisitUrl.
+    for url in ["https://www.linkedin.com/", "https://example.com", "https://docs.example.co.uk/guide/start",
+                "HTTPS://Example.COM/a-b_c~d", "https://xn--bcher-kva.example/"] {
+      expect(AgentVisit.isURL(url), "visit accepts \(url)")
+    }
+    for url in ["http://example.com/", "https://localhost/", "https://printer.local/", "https://10.0.0.1/",
+                "https://8.8.8.8/", "https://[::1]/", "https://user:pw@example.com/", "https://user@example.com/",
+                "https://example.com:8443/", "https://example.com/?q=1", "https://example.com/#top", "https://example/",
+                "https://example.com./", "https://exa%6dple.com/", "https://metadata.google.internal/",
+                "https://a.localhost/", "https://example.com/a b", "https://bücher.example/", "file:///etc/passwd",
+                "javascript:alert(1)", "https://example.com\\@evil.com/", "",
+                "https://example.com/" + String(repeating: "a", count: 181)] {
+      expect(!AgentVisit.isURL(url), "visit refuses \(url)")
+    }
+    expect(AgentVisit.isURL("https://example.com/" + String(repeating: "a", count: 180)), "200 characters is the limit")
+    expect(AgentCommand.read(["verb": "visit", "url": "https://www.linkedin.com/", "app": "Google Chrome"])
+      == .visit(url: "https://www.linkedin.com/", app: "Google Chrome")
+      && AgentCommand.read(["verb": "visit", "url": "https://www.linkedin.com/", "app": NSNull()])
+      == .visit(url: "https://www.linkedin.com/", app: nil), "visit with a browser or the default one")
+    expect(AgentCommand.read(["verb": "visit", "url": "https://www.linkedin.com/"]) == nil
+      && AgentCommand.read(["verb": "visit", "url": "http://www.linkedin.com/", "app": NSNull()]) == nil
+      && AgentCommand.read(["verb": "visit", "url": "https://www.linkedin.com/", "app": ""]) == nil
+      && AgentCommand.read(["verb": "visit", "url": "https://www.linkedin.com/", "app": NSNull(), "x": 1]) == nil,
+      "visit needs an allowed address and an app or null, nothing else")
+    let visit = AgentCommand.visit(url: "https://www.linkedin.com/", app: nil)
+    expect(AgentCommand.read(visit.json) == visit, "visit round trips")
+    expect(AgentVisit.host("https://www.LinkedIn.com/feed") == "linkedin.com", "the step names the site")
+    expect(AgentRules.nextFocus(visit, outcome: "done") == .unknown, "a new tab moves focus")
+
+    // Requests about Persi's own words.
+    let bigger: [(String, ReplyAdjustment)] = [
+      ("make the text bigger that you produce", .text(true)), ("Make your text larger.", .text(true)),
+      ("Increase the font size", .text(true)), ("I can't read this, make it bigger", .text(true)),
+      ("I can\u{2019}t read this. Make it bigger!", .text(true)), ("Text is too small", .text(true)),
+      ("the text is too small", .text(true)), ("Bigger text please", .text(true)),
+      ("make the letters smaller", .text(false)), ("decrease the font size", .text(false)),
+      ("make the text much bigger", .text(true, steps: 2)), ("make your text a lot smaller", .text(false, steps: 2)),
+      ("Could you make the text bigger?", .text(true)), ("make the reply text bigger", .text(true)),
+    ]
+    for (words, change) in bigger {
+      for reply in [true, false] {
+        expect(ReplyAdjustment.parse(words, hasReply: reply) == change, "Persi's text: \(words)")
+        expect(ReplyAdjustment.mayAdjust(words, hasReply: reply), "a partial of it waits: \(words)")
+      }
+    }
+    for words in ["make the text in this document bigger", "type make it bigger", "make the text on this page bigger",
+                  "increase the font size in Word", "make the text bigger and click send", "make the text",
+                  "make the text bigger smaller", "make the Safari text bigger", "select the text and make it bigger",
+                  "make it bigger", "I can't read this"] {
+      expect(ReplyAdjustment.textChange(words, hasReply: true) == nil, "left to the planner: \(words)")
+    }
+    expect(ReplyAdjustment.parse("make it bigger", hasReply: true) == .scale(true), "a short resize still scales the reply")
+    var placement = CompanionPlacement()
+    _ = ReplyAdjustment.text(true, steps: 2).apply(to: &placement)
+    expect(placement.font == 1.3, "much bigger is two sizes")
+    for _ in 0..<5 { _ = ReplyAdjustment.text(true).apply(to: &placement) }
+    expect(placement.font == 1.75 && CompanionPlacement(placement.values).font == 1.75,
+           "the largest text size is kept and saved")
   }
 
   /// R3-1 and R3-2 as `FrameStore` decides them: an ended epoch answers a change wait "lost".

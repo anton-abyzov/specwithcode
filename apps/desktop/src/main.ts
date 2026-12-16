@@ -329,7 +329,7 @@ const layerDesktopApplication = Layer.mergeAll(
   layerDesktopSsh,
   layerArtifactApps,
 ).pipe(
-  // Persi Hands on macOS: the session owner, its settings bridge and shortcut (1884).
+  // Ask Persi on macOS: the session owner, its settings bridge and shortcut (1884).
   Layer.provideMerge(DesktopLiveAgent.layer),
   Layer.provideMerge(layerDesktopQuickEntry),
   Layer.provideMerge(DesktopUpdates.layer),

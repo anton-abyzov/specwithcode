@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Offline by default. Only the explicit agent-live check opens windows and the helper.
+# Offline by default. Only the explicit agent-live check opens windows and the helper;
+# capture-soak reads the screen into memory without any window or input.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$root"
@@ -48,6 +49,16 @@ case "${1:-all}" in
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/AgentTests.swift" -o "$out"
     "$out" packages/shared/src/liveAgent
+    ;;
+  capture-soak)
+    # Opt-in. Takes looks at this Mac's screen as observe does, frames in memory only. It opens no
+    # window, never activates, posts no input and prints counts, reasons and timings only.
+    # PERSI_SOAK_TRACE=1 adds per-stream sample counts on stderr.
+    trace=()
+    [[ ${PERSI_SOAK_TRACE:-} == 1 ]] && trace=(-D PERSI_FIXTURE_DIAGNOSTICS)
+    "${compiler[@]}" -target "$agent_host" -parse-as-library ${trace[@]+"${trace[@]}"} "${panel[@]}" "${agent[@]}" \
+      "$src/tests/CaptureSoak.swift" -o "$out"
+    "$out" "${2:-60}" "${@:3}"
     ;;
   agent-live)
     # Opt-in only. The extended check starts a fresh helper for each mode and trial.
@@ -161,5 +172,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|agent|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|agent|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

@@ -1,5 +1,5 @@
 /**
- * The Persi Hands global shortcut. A new chord is checked before the settings save it, taken
+ * The Ask Persi global shortcut. A new chord is checked before the settings save it, taken
  * before the old one is let go, and the old one stays active when the new one cannot be had, so a
  * saved shortcut is always the one that works or the save is refused.
  */

@@ -153,7 +153,7 @@ Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens
 
 ### Talk to Persi while it sees your screen
 
-On a Mac with macOS 14 or later, turn on **Persi Hands** in **Settings → Models** and start it from **File → Persi Hands…**. Allow device control and screen recording, then type a request or select the microphone to set up voice. Act follows ordinary commands automatically and asks before consequential steps. Guide points and highlights. Use your own OpenAI key or a compatible server and set a spending cap. [What is sent, to whom and when](docs/user/computer-use.md#persi-hands-on-mac).
+On a Mac with macOS 14 or later, turn on **Ask Persi** in **Settings → Models** and start it from **File → Ask Persi…**. Allow device control and screen recording, then type a request or select the microphone to set up voice. Act follows ordinary commands automatically and asks before consequential steps. Guide points and highlights. Use your own OpenAI key or a compatible server and set a spending cap. [What is sent, to whom and when](docs/user/computer-use.md#ask-persi-on-mac).
 
 ### The command line
 

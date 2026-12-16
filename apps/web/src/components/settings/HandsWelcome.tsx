@@ -1,40 +1,48 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
+  LIVE_AGENT_CAP_USD,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_VISION_MODELS,
-  LIVE_AGENT_DECIDERS,
   OPENAI_DECISIONS_MODEL,
   consentCovers,
+  isAllowedBaseUrl,
+  parseConfigPatch,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
+  type LiveAgentDecider,
   type LiveAgentPermissionReport,
   type LiveAgentPermissionName,
   type LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
-import { useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId } from "@specweave-studio/contracts";
 import {
+  AudioLinesIcon,
   CheckCircle2Icon,
+  ChevronRightIcon,
   ChevronLeftIcon,
+  KeyboardIcon,
   MicIcon,
   MonitorIcon,
   MousePointer2Icon,
-  Volume2Icon,
-  KeyboardIcon,
-  AudioLinesIcon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isThisMachineTarget } from "../../connection/desktopLocal";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useTx } from "../../i18n";
+import { renderRich } from "../../i18n/rich";
+import { cn } from "../../lib/utils";
 import { canHostVoiceCall } from "../../studio/voiceCallSupport";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { VoiceSettings } from "../studio/VoiceSettings";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
 import accessArt from "../../assets/hands-access.webp";
+import { JevConnection } from "./DecisionModelSettings";
 import { HandsScene, type Light, type Listening } from "./HandsScene";
-import { HandsArtwork, macShortcut } from "./HandsArtwork";
+import { macShortcut } from "./HandsArtwork";
+import { HandsKeyboard } from "./HandsKeyboard";
 import { statusReasonText } from "./LiveAgentSettings";
 import {
   readLiveAgentBridge,
@@ -42,11 +50,11 @@ import {
   type HandsBridge,
   useVoicePractice,
 } from "./liveAgentBridge";
-import { handsSettingsLocation } from "./settingsScopeNavigation";
 
 const ACCESS_DONE_MS = 1_400;
 type Page = "welcome" | "access" | "voice" | "model" | "shortcut" | "review";
 type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
+type Tx = ReturnType<typeof useTx>;
 const descriptions = {
   accessibility: [
     "Device Control and Data Access",
@@ -63,10 +71,89 @@ const descriptions = {
   speech: ["Speech Recognition", "Turn speech into words on this Mac.", AudioLinesIcon],
 } as const;
 
+const MODEL_NOTES: Readonly<Record<string, string>> = {
+  "gpt-6.1-terra": "Fast. Best for most tasks.",
+  "gpt-6.3-astra": "Most capable. Slower and about 8 times the price.",
+};
+type Preset = (typeof LIVE_AGENT_VISION_MODELS)[number];
+/** Presets a new setup is offered, the recommended one first. */
+const OFFERED: readonly Preset[] = LIVE_AGENT_VISION_MODELS.filter((p) => !p.retired).sort(
+  (a, b) => Number(b.recommended) - Number(a.recommended),
+);
+const CUSTOM = "custom";
+const PLAN = "codex-plan";
+const OPENAI_KEYS_URL = "https://platform.openai.com/api-keys";
+const FIRST_SHORTCUTS = ["Control+Alt+H", "Control+Alt+K", "Control+Alt+J"];
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const wholeDollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+/** `$8`, `$0.75`: no cents on a whole amount. */
+const usd = { format: (n: number) => (Number.isInteger(n) ? wholeDollars : dollars).format(n) };
+
+/** A model's name for people: the preset's label, or the id a custom server uses. */
+export function friendlyModel(id: string): string {
+  if (id === OPENAI_DECISIONS_MODEL) return "GPT-6 Luna";
+  return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
+}
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function serverHost(baseUrl: string): { host: string; local: boolean } {
+  try {
+    const { hostname } = new URL(baseUrl);
+    return { host: hostname, local: LOOPBACK.has(hostname) };
+  } catch {
+    return { host: "", local: false };
+  }
+}
+
+/** The recipient name the server gives the model's company, as `recipientsOf` writes it. */
+function plannerRecipient(config: LiveAgentConfig): string {
+  if (config.provider !== "openai-compatible") return "OpenAI";
+  const { host, local } = serverHost(config.baseUrl);
+  return local ? "Local server" : host.slice(0, 100) || "Compatible server";
+}
+
+function list(names: readonly string[], tx: Tx): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return tx("{first} and {last}", {
+    first: names.slice(0, -1).join(", "),
+    last: names.at(-1)!,
+  });
+}
+
+/** What each safety check does, in one line. */
+function deciderLine(decider: LiveAgentDecider, config: LiveAgentConfig, tx: Tx): string {
+  switch (decider) {
+    case "openai-decisions":
+      return tx("{model} takes a quick second look before each click.", {
+        model: friendlyModel(OPENAI_DECISIONS_MODEL),
+      });
+    case "jev":
+      return tx("A very fast, low-cost check through OpenRouter or TypeSafe.");
+    case "planner":
+      return tx("{model} checks its own steps. Nothing extra is sent.", {
+        model: friendlyModel(config.model) || tx("Your model"),
+      });
+    case "off":
+      return tx(
+        "No second look. It still asks before it sends, pays, deletes, signs in or types a password.",
+      );
+  }
+}
+const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
+  "openai-decisions": "OpenAI Decisions",
+  jev: "Jev",
+  planner: "Same model",
+  off: "Built-in rules only",
+};
+const DECIDER_ORDER: readonly LiveAgentDecider[] = ["openai-decisions", "jev", "planner", "off"];
+
 export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const primary = usePrimaryEnvironment();
   const bridge = readLiveAgentBridge();
-  const navigate = useNavigate();
   const tx = useTx();
   const local =
     primary?.entry.target._tag === "PrimaryConnectionTarget" && isThisMachineTarget(primary.entry);
@@ -79,20 +166,12 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
     >
       <DialogPopup
         bottomStickOnMobile={false}
-        className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto bg-popover p-0 [&_[data-slot=dialog-close]]:bg-popover/90"
+        // Above the toast stack, so an update notice never covers this window.
+        viewportClassName="z-[101]"
+        className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto bg-popover p-0 [&_[data-slot=dialog-close]]:bg-popover/90"
       >
         {bridge && local ? (
-          <HandsSteps
-            bridge={bridge}
-            onClose={onClose}
-            advanced={(destination) => {
-              onClose();
-              const location = handsSettingsLocation(primary.environmentId);
-              void navigate(
-                destination === "jev" ? { ...location, hash: "model-advanced" } : location,
-              );
-            }}
-          />
+          <HandsSteps bridge={bridge} onClose={onClose} environmentId={primary.environmentId} />
         ) : (
           <div className="space-y-2 p-7">
             <DialogTitle>{LIVE_AGENT_NAME}</DialogTitle>
@@ -104,14 +183,129 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** One line of the last page: a plain label, the value, and what it means. */
+function SummaryRow({
+  label,
+  value,
+  detail,
+  action,
+  children,
+}: {
+  label: string;
+  value?: ReactNode;
+  detail?: ReactNode;
+  action?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-2.5 max-sm:grid-cols-[1fr_auto]">
+      <dt className="pt-0.5 text-sm text-muted-foreground max-sm:col-span-2">{label}</dt>
+      <dd className="min-w-0">
+        {value && <p className="text-base font-medium leading-snug">{value}</p>}
+        {detail && <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{detail}</p>}
+      </dd>
+      <div className="flex justify-end">{action}</div>
+      {children && <div className="col-span-full sm:col-start-2">{children}</div>}
+    </div>
+  );
+}
+
+/** A choice drawn as a card; one of a radio group. */
+function ChoiceCard({
+  checked,
+  disabled,
+  onSelect,
+  title,
+  note,
+  badge,
+  meta,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  title: string;
+  note: string;
+  badge?: ReactNode;
+  meta?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-start gap-3 rounded-lg border px-4 py-2.5 text-left outline-hidden motion-safe:transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+        checked ? "border-primary bg-primary/8" : "border-border hover:bg-accent/60",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "mt-1 grid size-4 shrink-0 place-items-center rounded-full border",
+          checked ? "border-primary bg-primary" : "border-muted-foreground/50",
+        )}
+      >
+        {checked && <span className="size-1.5 rounded-full bg-primary-foreground" />}
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="flex flex-wrap items-center gap-2 text-base font-medium">
+          {title}
+          {badge}
+        </span>
+        <span className="text-sm text-muted-foreground">{note}</span>
+        {meta && <span className="text-sm text-muted-foreground tabular-nums">{meta}</span>}
+      </span>
+    </button>
+  );
+}
+
+function Badge({ tone, children }: { tone: "gold" | "success"; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "rounded-full px-2 py-0.5 text-2xs font-medium",
+        tone === "gold"
+          ? "bg-gold-fill text-gold-fill-foreground"
+          : "bg-success/12 text-success-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: (id: string) => ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      {children(id)}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
 export function HandsSteps({
   bridge,
   onClose,
-  advanced,
+  environmentId,
 }: {
   bridge: HandsBridge;
   onClose: () => void;
-  advanced: (destination?: "jev") => void;
+  /** Where Jev's provider and key are saved; without it the window cannot set up Jev. */
+  environmentId?: EnvironmentId;
 }) {
   const tx = useTx();
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -135,9 +329,18 @@ export function HandsSteps({
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [models, setModels] = useState<readonly string[] | null>(null);
-  const [model, setModel] = useState("");
+  // Model page.
+  const [choice, setChoice] = useState("");
+  const [listed, setListed] = useState<readonly string[] | null>(null);
   const [key, setKey] = useState("");
+  const [replaceKey, setReplaceKey] = useState(false);
+  const [server, setServer] = useState({ baseUrl: "", model: "", key: "", input: "", output: "" });
+  // Last page.
+  // The last page shows the summary, or one of its choices in its place.
+  const [view, setView] = useState<"summary" | "check" | "more">("summary");
+  const editing = view !== "summary";
+  const [checkKey, setCheckKey] = useState("");
+  const [cap, setCap] = useState("");
   const voice = usePrimarySettings((settings) => settings.voice);
   const paid =
     voice.provider === "elevenlabs" && !!voice.elevenLabsApiKey && !!voice.elevenLabsVoiceId;
@@ -146,8 +349,9 @@ export function HandsSteps({
   const host = window.desktopBridge?.getAppBranding?.()?.displayName ?? "Persi";
   const config = setup?.config;
   const status = setup?.status;
-  const selected = LIVE_AGENT_VISION_MODELS.find((p) => p.value === model);
   const consent = !!setup && consentCovers(setup.config, setup.status.recipients);
+  // The ChatGPT plan is shown only once the server lets it run; until then nothing names it.
+  const planWorks = config?.provider === "codex-plan" && status?.reason !== "codex_unavailable";
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => report?.permissions[name] !== "granted",
   );
@@ -174,13 +378,56 @@ export function HandsSteps({
       if (active.current) setBusy(false);
     }
   }
+  function savedPreset(saved: LiveAgentConfig | undefined) {
+    return saved?.provider === "openai"
+      ? LIVE_AGENT_VISION_MODELS.find(
+          (p) =>
+            p.value === saved.model &&
+            p.prices.inputPerM === saved.prices?.inputPerM &&
+            p.prices.outputPerM === saved.prices.outputPerM,
+        )
+      : undefined;
+  }
+  /** A new model choice drops the previous choice's error. */
+  function pick(next: string) {
+    setChoice(next);
+    setError("");
+  }
   function go(next: Page) {
     setVoiceOpen(false);
     setPhase(null);
     setShowVoiceAccess(false);
     setError("");
     setKey("");
+    setCheckKey("");
+    setReplaceKey(false);
+    setView("summary");
     setPendingPane(null);
+    if (next === "model" && config) {
+      // The saved choice comes back selected; a first visit starts on the recommended model.
+      const saved = savedPreset(config);
+      setChoice(
+        config.provider === "openai-compatible"
+          ? CUSTOM
+          : planWorks
+            ? PLAN
+            : (saved?.value ?? OFFERED[0]?.value ?? CUSTOM),
+      );
+      setServer({
+        baseUrl: config.baseUrl,
+        model: config.provider === "openai-compatible" ? config.model : "",
+        key: "",
+        input:
+          config.provider === "openai-compatible" && config.prices
+            ? String(config.prices.inputPerM)
+            : "",
+        output:
+          config.provider === "openai-compatible" && config.prices
+            ? String(config.prices.outputPerM)
+            : "",
+      });
+    }
+    if (next === "review" && config) setCap(String(config.capUsd));
     setPage(next);
   }
   async function read(patch?: LiveAgentConfigPatch) {
@@ -204,7 +451,6 @@ export function HandsSteps({
     const next = { config: saved.value, status: result.value };
     setSetup(next);
     setConflicts([]);
-    if (!patch || patch.model !== undefined) setModel(next.config.model);
     return next;
   }
   async function refresh() {
@@ -388,7 +634,7 @@ export function HandsSteps({
         return;
       }
       if (!heard && !failed) setPhase("missed");
-      // A practice report is for Guide. Never use it to authorize a live session.
+      // A practice report is only for this exercise. Never use it to authorize a live session.
       if (
         result.value.permissions.microphone !== "granted" ||
         result.value.permissions.speech !== "granted"
@@ -413,37 +659,7 @@ export function HandsSteps({
         }
       });
   }
-  async function checkModels() {
-    if (!bridge.visionModels || !config) return;
-    setModels(null);
-    const current = key.trim() ? await read({ apiKey: key.trim() }) : setup;
-    if (!active.current) return;
-    setKey("");
-    if (!current?.config.hasKey) return;
-    const result = await bridge.visionModels(current.config.version);
-    if (!active.current) return;
-    if (!result.ok) {
-      if (result.error === "busy" || result.error === "not_configured") {
-        if (await read()) setError(tx("Setup changed. Check your models again."));
-        return;
-      }
-      fail(result.error);
-      return;
-    }
-    setModels(result.value);
-    if (!result.value.includes(model)) setModel(result.value.length === 1 ? result.value[0]! : "");
-  }
-  async function choose() {
-    if (!config || !selected || !models?.includes(selected.value)) return;
-    const fresh = await bridge.getConfig();
-    if (!active.current) return;
-    if (!fresh.ok) return fail(fresh.error);
-    if (fresh.value.version !== config.version) {
-      setModels(null);
-      if (await read()) setError(tx("Setup changed. Check your models again."));
-      return;
-    }
-    const next = await read({ model: selected.value, prices: selected.prices });
+  function afterSave(next: Setup | undefined) {
     if (!next) return;
     if (
       next.status.ready ||
@@ -455,13 +671,101 @@ export function HandsSteps({
     else if (next.status.reason)
       setError(statusReasonText(next.status.reason, next.config.decider, tx));
   }
+  async function chooseModel() {
+    if (!setup) return;
+    if (choice === PLAN) return afterSave(await read());
+    const preset = LIVE_AGENT_VISION_MODELS.find((p) => p.value === choice);
+    if (!preset) return;
+    let current: Setup | undefined = setup;
+    const typed = key.trim();
+    // One key for everything: a key typed here is the model's, and the checks reuse it.
+    if (current.config.provider !== "openai" || typed) {
+      current = await read({
+        ...(current.config.provider !== "openai" ? { provider: "openai" as const } : {}),
+        ...(typed ? { apiKey: typed } : {}),
+      });
+      if (!current) return;
+      setKey("");
+      setReplaceKey(false);
+    }
+    if (!current.config.hasKey) {
+      setError(tx("Paste your OpenAI API key to continue."));
+      return;
+    }
+    const firstRun = current.config.decider === "planner" && current.config.consent === null;
+    if (savedPreset(current.config) === preset && !firstRun) return afterSave(current);
+    if (bridge.visionModels) {
+      const result = await bridge.visionModels(current.config.version);
+      if (!active.current) return;
+      if (!result.ok) {
+        if (result.error === "busy" || result.error === "not_configured") {
+          setListed(null);
+          if (await read()) setError(tx("Setup changed. Check your choice again."));
+          return;
+        }
+        fail(result.error);
+        return;
+      }
+      setListed(result.value);
+      if (!result.value.includes(preset.value)) {
+        setError(
+          tx("Your OpenAI account can’t use {model}. Choose another model.", {
+            model: preset.label,
+          }),
+        );
+        return;
+      }
+    }
+    const fresh = await bridge.getConfig();
+    if (!active.current) return;
+    if (!fresh.ok) return fail(fresh.error);
+    if (fresh.value.version !== current.config.version) {
+      setListed(null);
+      if (await read()) setError(tx("Setup changed. Check your choice again."));
+      return;
+    }
+    afterSave(
+      await read({
+        model: preset.value,
+        prices: preset.prices,
+        // A first setup with an OpenAI key checks each click with OpenAI Decisions.
+        ...(firstRun ? { decider: "openai-decisions" as const } : {}),
+      }),
+    );
+  }
+  async function chooseServer() {
+    const baseUrl = server.baseUrl.trim();
+    const model = server.model.trim();
+    const input = server.input.trim();
+    const output = server.output.trim();
+    if (!isAllowedBaseUrl(baseUrl))
+      return setError(
+        tx("Enter the server address with https, or http only for a server on this Mac."),
+      );
+    if (!model || parseConfigPatch({ model }) === null)
+      return setError(tx("Enter the model name your server uses."));
+    const prices = { inputPerM: Number(input), outputPerM: Number(output) };
+    if (input === "" || output === "" || parseConfigPatch({ prices }) === null)
+      return setError(tx("Enter both prices in US dollars per million tokens, from 0 to 1000."));
+    const patch: LiveAgentConfigPatch = {
+      provider: "openai-compatible",
+      baseUrl,
+      model,
+      prices,
+      ...(server.key.trim() ? { apiKey: server.key.trim() } : {}),
+    };
+    if (parseConfigPatch(patch) === null) return setError(tx("Check the server details."));
+    const next = await read(patch);
+    if (next) setServer((previous) => ({ ...previous, key: "" }));
+    afterSave(next);
+  }
   async function launch() {
     if (!setup || !ready || !report?.ready || !status?.recipients.length) return;
     const current = await bridge.getConfig();
     if (!active.current) return;
     if (!current.ok) return fail(current.error);
     if (current.value.version !== setup.config.version) {
-      setModels(null);
+      setListed(null);
       go("welcome");
       if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
@@ -510,7 +814,7 @@ export function HandsSteps({
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{tx(title)}</div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-sm text-muted-foreground">
               {state === "relaunch"
                 ? tx("Quit and reopen {host} to apply this change.", { host })
                 : state === "restricted"
@@ -521,7 +825,7 @@ export function HandsSteps({
           {granted ? (
             <span
               role="status"
-              className="flex items-center gap-1 text-xs font-medium text-primary motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-300"
+              className="flex items-center gap-1 text-sm font-medium text-success-foreground motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-300"
             >
               <CheckCircle2Icon className="size-4" />
               {tx("Allowed")}
@@ -572,7 +876,7 @@ export function HandsSteps({
           </div>
         )}
         {pane && (
-          <div className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+          <div className="mt-3 border-t pt-3 text-sm text-muted-foreground">
             {canDrag
               ? tx("Drag {host} from the card into the macOS list, then switch it on.", { host })
               : tx("Turn on {host} in System Settings.", { host })}
@@ -657,36 +961,600 @@ export function HandsSteps({
                     : recognized
                       ? tx("Your mic is off. Try “{phrase}” next.", { phrase })
                       : tx(
-                          "Click the mic and say “{phrase}” or pick a time of day. Only this scene changes.",
-                          { phrase },
+                          "Ask out loud or type, and {name} does it on your screen. Try it here: click the mic and say “{phrase}”.",
+                          { phrase, name: LIVE_AGENT_NAME },
                         );
+  const shortcutKeys = macShortcut(config?.shortcut ?? "");
   const titles = {
     welcome: title,
     access: report?.ready ? tx("Access is ready") : tx("Allow access on this Mac"),
     voice: title,
-    model: tx("Choose a vision model"),
-    review: tx("Review your setup"),
-    shortcut: tx("Your shortcut is {keys}", { keys: macShortcut(config?.shortcut ?? "") }),
+    model: tx("Choose a model"),
+    review:
+      view === "check"
+        ? tx("Choose a safety check")
+        : view === "more"
+          ? tx("More options")
+          : tx("Ready when you are"),
+    shortcut: tx("Your shortcut is {keys}", { keys: shortcutKeys }),
   };
   const copy = {
     welcome: hint,
-    access: tx("Turn on {host} in System Settings. Persi will bring you back here.", { host }),
+    access: report?.ready
+      ? tx("Everything {name} needs is allowed.", { name: LIVE_AGENT_NAME })
+      : tx("Turn on {host} in System Settings. This page updates when you come back.", { host }),
     voice: hint,
-    model: tx(
-      "Persi uses this model to understand your screen. Checking availability sends no screen or prompt.",
-    ),
+    model: tx("The model sees your screen and decides each step."),
     review:
-      config?.mode === "act"
-        ? tx(
-            "Persi can click and type for you. Move the pointer to pause, or press Esc twice to stop.",
-          )
-        : tx("Start in {mode}. Press Esc twice to stop.", {
-            mode: config?.mode === "guide" ? "Guide" : "Dry run",
-          }),
-    shortcut: tx(
-      "After setup, press it in the app you want help with. Move the pointer to pause. Press Esc twice to stop.",
-    ),
+      view === "check"
+        ? tx("A quick second look before each click, typing or key press.")
+        : view === "more"
+          ? tx("Optional. Nothing here is needed to start.")
+          : tx(
+              "Press {keys} in any app, then say or type what you want. Move the pointer to pause. Press Esc twice to stop.",
+              { keys: shortcutKeys },
+            ),
+    shortcut: tx("Press it in any app to call {name}.", { name: LIVE_AGENT_NAME }),
   };
+
+  // Model page --------------------------------------------------------------------------------
+  const preset = savedPreset(config);
+  // A saved model that is no longer offered stays listed, with its saved price.
+  const shown = preset && !OFFERED.includes(preset) ? [...OFFERED, preset] : OFFERED;
+  const needsKey = config?.provider !== "openai" || !config.hasKey || replaceKey;
+  const modelPage = config && (
+    <div className="mt-4 grid w-full gap-4 text-left">
+      <div role="radiogroup" aria-label={tx("Model")} className="grid gap-2">
+        {planWorks && (
+          <ChoiceCard
+            checked={choice === PLAN}
+            disabled={busy}
+            onSelect={() => pick(PLAN)}
+            title={tx("Your ChatGPT plan")}
+            note={tx(
+              "Runs on OpenAI through the Codex app you are signed in to, and uses your plan’s Codex limits.",
+            )}
+            badge={<Badge tone="success">{tx("Saved")}</Badge>}
+          />
+        )}
+        {shown.map((p) => {
+          const unlisted = listed !== null && !listed.includes(p.value);
+          return (
+            <ChoiceCard
+              key={p.value}
+              checked={choice === p.value}
+              disabled={busy || unlisted}
+              onSelect={() => pick(p.value)}
+              title={p.label}
+              note={
+                unlisted
+                  ? tx("Not available on your OpenAI account.")
+                  : tx(MODEL_NOTES[p.value] ?? p.hint)
+              }
+              badge={
+                preset?.value === p.value ? (
+                  <Badge tone="success">{tx("Saved")}</Badge>
+                ) : p.recommended ? (
+                  <Badge tone="gold">{tx("Recommended")}</Badge>
+                ) : undefined
+              }
+              // The server's own fields take this room while they are open.
+              meta={
+                choice === CUSTOM
+                  ? undefined
+                  : tx("{input} to read and {output} to write, per million tokens", {
+                      input: usd.format(p.prices.inputPerM),
+                      output: usd.format(p.prices.outputPerM),
+                    })
+              }
+            />
+          );
+        })}
+        <ChoiceCard
+          checked={choice === CUSTOM}
+          disabled={busy}
+          onSelect={() => pick(CUSTOM)}
+          title={tx("Your own server")}
+          note={tx("Any OpenAI-compatible server, such as one on this Mac.")}
+          badge={
+            config.provider === "openai-compatible" && config.model ? (
+              <Badge tone="success">{tx("Saved")}</Badge>
+            ) : undefined
+          }
+        />
+      </div>
+      {choice === CUSTOM ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Field label={tx("Server address")}>
+              {(id) => (
+                <Input
+                  id={id}
+                  disabled={busy}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://api.example.com/v1"
+                  value={server.baseUrl}
+                  onChange={(e) => setServer((s) => ({ ...s, baseUrl: e.target.value }))}
+                />
+              )}
+            </Field>
+          </div>
+          <Field label={tx("Model name")}>
+            {(id) => (
+              <Input
+                id={id}
+                disabled={busy}
+                autoComplete="off"
+                spellCheck={false}
+                value={server.model}
+                onChange={(e) => setServer((s) => ({ ...s, model: e.target.value }))}
+              />
+            )}
+          </Field>
+          <Field label={tx("API key")}>
+            {(id) => (
+              <Input
+                id={id}
+                type="password"
+                disabled={busy}
+                autoComplete="off"
+                placeholder={
+                  config.provider === "openai-compatible" && config.hasKey ? tx("Saved") : ""
+                }
+                value={server.key}
+                onChange={(e) => setServer((s) => ({ ...s, key: e.target.value }))}
+              />
+            )}
+          </Field>
+          <Field label={tx("Price to read")}>
+            {(id) => (
+              <Input
+                id={id}
+                disabled={busy}
+                inputMode="decimal"
+                autoComplete="off"
+                value={server.input}
+                onChange={(e) => setServer((s) => ({ ...s, input: e.target.value }))}
+              />
+            )}
+          </Field>
+          <Field label={tx("Price to write")}>
+            {(id) => (
+              <Input
+                id={id}
+                disabled={busy}
+                inputMode="decimal"
+                autoComplete="off"
+                value={server.output}
+                onChange={(e) => setServer((s) => ({ ...s, output: e.target.value }))}
+              />
+            )}
+          </Field>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            {tx(
+              "Prices in US dollars per million tokens. A server on this Mac needs no key; enter 0 and 0 if it is free.",
+            )}
+          </p>
+        </div>
+      ) : choice === PLAN ? null : needsKey ? (
+        <Field
+          label={tx("OpenAI API key")}
+          hint={renderRich(
+            tx(
+              "Get one at {a}. It stays in this Mac’s secret store and is used for every OpenAI request.",
+            ),
+            {
+              a: (
+                <a
+                  href={OPENAI_KEYS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-primary underline underline-offset-2"
+                >
+                  platform.openai.com
+                </a>
+              ),
+            },
+          )}
+        >
+          {(id) => (
+            <Input
+              id={id}
+              disabled={busy}
+              type="password"
+              autoComplete="off"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={tx("Paste your OpenAI API key")}
+            />
+          )}
+        </Field>
+      ) : (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <CheckCircle2Icon aria-hidden className="size-4 text-success-foreground" />
+          {preset?.value === choice
+            ? tx("Your OpenAI key and this model are saved.")
+            : tx("Your OpenAI key is saved.")}
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => setReplaceKey(true)}>
+            {tx("Replace key")}
+          </Button>
+        </p>
+      )}
+    </div>
+  );
+
+  // Last page ---------------------------------------------------------------------------------
+  const recipients = status?.recipients ?? [];
+  const planner = config ? plannerRecipient(config) : "";
+  const checkers = recipients.filter((name) => name !== planner);
+  const sharedKey = config?.provider === "openai" && config.hasKey;
+  const needsCheckKey =
+    config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
+  // Jev chosen without a provider or key: it is finished right in the summary.
+  const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
+  const local = config?.provider === "openai-compatible" && serverHost(config.baseUrl).local;
+  const free = local && config?.prices?.inputPerM === 0 && config.prices.outputPerM === 0;
+  const checkKeyField = (
+    <form
+      className="grid gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const typed = checkKey.trim();
+        if (!typed) return;
+        setCheckKey("");
+        void run(async () => {
+          await read({ decisionsApiKey: typed });
+        });
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label={tx("OpenAI API key for safety checks")}
+          type="password"
+          autoComplete="off"
+          disabled={busy}
+          value={checkKey}
+          placeholder={tx("Paste your OpenAI API key")}
+          onChange={(event) => setCheckKey(event.target.value)}
+        />
+        <Button type="submit" size="sm" variant="outline" disabled={busy || !checkKey.trim()}>
+          {tx("Save")}
+        </Button>
+      </div>
+    </form>
+  );
+  const jevConnection = (hint = true) =>
+    environmentId ? (
+      <JevConnection
+        environmentId={environmentId}
+        disabled={busy}
+        hint={hint}
+        onSaved={() =>
+          void run(async () => {
+            await read();
+          })
+        }
+      />
+    ) : (
+      <p className="text-sm text-muted-foreground">
+        {tx("Jev is set up in the Persi app on this Mac.")}
+      </p>
+    );
+  const deciderEditor = config && (
+    <div className="grid w-full gap-3 text-left">
+      <div role="radiogroup" aria-label={tx("Safety check")} className="grid gap-2">
+        {DECIDER_ORDER.map((decider) => (
+          <ChoiceCard
+            key={decider}
+            checked={config.decider === decider}
+            disabled={busy}
+            onSelect={() => {
+              if (decider === config.decider) return;
+              void run(async () => {
+                await read({ decider });
+              });
+            }}
+            title={
+              decider === "openai-decisions"
+                ? `${tx(DECIDER_LABELS[decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
+                : tx(DECIDER_LABELS[decider])
+            }
+            note={deciderLine(decider, config, tx)}
+          />
+        ))}
+      </div>
+      {config.decider === "jev" && jevConnection()}
+      {needsCheckKey && checkKeyField}
+    </div>
+  );
+  const deciderDetail = config ? (
+    config.decider === "openai-decisions" ? (
+      sharedKey ? (
+        tx("A quick second look before each click. Uses the same OpenAI key.")
+      ) : config.hasDecisionsKey ? (
+        tx("A quick second look before each click. Uses its own OpenAI key.")
+      ) : (
+        // The reason Start is off until the key below is saved.
+        <span role="alert">
+          {tx(
+            "Your model doesn’t run on OpenAI, so this check needs its own OpenAI key. It is used only for these checks.",
+          )}
+        </span>
+      )
+    ) : needsJev ? (
+      <span role="alert">
+        {tx("Choose where Jev runs and add its key, or pick another safety check.")}
+      </span>
+    ) : config.decider === "jev" && checkers[0] ? (
+      tx("A very fast, low-cost check through {provider}.", { provider: checkers[0] })
+    ) : (
+      deciderLine(config.decider, config, tx)
+    )
+  ) : (
+    ""
+  );
+  const moreOptions = config && (
+    <div className="grid gap-5">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium">{tx("Speak replies")}</p>
+          <p className="text-sm text-muted-foreground">
+            {tx("Off by default. Replies are read aloud with your Mac voice.")}
+          </p>
+        </div>
+        <Switch
+          checked={config.speak}
+          disabled={busy}
+          aria-label={tx("Speak replies")}
+          onCheckedChange={(speak) =>
+            void run(async () => {
+              await read({ speak });
+            })
+          }
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium">{tx("Spending limit")}</p>
+          <p className="text-sm text-muted-foreground">
+            {tx("For each time you call it, in US dollars, from {min} to {max}.", {
+              min: usd.format(LIVE_AGENT_CAP_USD.min),
+              max: usd.format(LIVE_AGENT_CAP_USD.max),
+            })}
+          </p>
+        </div>
+        <Input
+          aria-label={tx("Spending limit")}
+          className="w-24"
+          inputMode="decimal"
+          autoComplete="off"
+          disabled={busy}
+          value={cap}
+          onChange={(event) => setCap(event.target.value)}
+          onBlur={() => {
+            const value = Number(cap.trim());
+            if (cap.trim() === "" || value === config.capUsd) return setCap(String(config.capUsd));
+            if (parseConfigPatch({ capUsd: value }) === null) {
+              setCap(String(config.capUsd));
+              return setError(
+                tx("Enter a limit from {min} to {max}.", {
+                  min: usd.format(LIVE_AGENT_CAP_USD.min),
+                  max: usd.format(LIVE_AGENT_CAP_USD.max),
+                }),
+              );
+            }
+            void run(async () => {
+              await read({ capUsd: value });
+            });
+          }}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium">{tx("Voice")}</p>
+          <p className="text-sm text-muted-foreground">
+            {tx("Hear how replies sound. Nothing plays until you press a button.")}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void leavePractice(() => void run(() => begin(true)))}
+        >
+          {tx("Voice options")}
+        </Button>
+      </div>
+    </div>
+  );
+  const reviewPage = config && status && (
+    <div className="mt-4 w-full text-left">
+      {view === "check" ? (
+        deciderEditor
+      ) : view === "more" ? (
+        moreOptions
+      ) : (
+        <dl className="divide-y divide-border/70 border-y border-border/70">
+          <SummaryRow
+            label={tx("Model")}
+            value={
+              config.provider === "codex-plan"
+                ? tx("Your ChatGPT plan")
+                : friendlyModel(config.model)
+            }
+            detail={
+              config.provider === "codex-plan"
+                ? tx("Runs {model} through the Codex app you are signed in to.", {
+                    model: friendlyModel(config.model),
+                  })
+                : config.provider === "openai-compatible"
+                  ? local
+                    ? tx("Runs on your server on this Mac.")
+                    : tx("Runs on {host}.", { host: serverHost(config.baseUrl).host })
+                  : tx("Sees your screen and decides each step.")
+            }
+            action={
+              <Button size="sm" variant="link" disabled={busy} onClick={() => go("model")}>
+                {tx("Change")}
+              </Button>
+            }
+          />
+          <SummaryRow
+            label={tx("Safety check")}
+            value={
+              config.decider === "openai-decisions"
+                ? `${tx(DECIDER_LABELS[config.decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
+                : tx(DECIDER_LABELS[config.decider])
+            }
+            detail={deciderDetail}
+            action={
+              <Button size="sm" variant="link" disabled={busy} onClick={() => setView("check")}>
+                {tx("Change")}
+              </Button>
+            }
+          >
+            {needsCheckKey && checkKeyField}
+            {needsJev && jevConnection(false)}
+          </SummaryRow>
+          <SummaryRow
+            label={tx("What leaves this Mac")}
+            detail={
+              <span className="text-foreground">
+                {recipients.length === 0
+                  ? tx("Nothing is sent until setup is finished.")
+                  : (local && recipients.includes(planner)
+                      ? tx(
+                          "Pictures of your screen, the names of its app and buttons, and your request stay on your server.",
+                        )
+                      : tx(
+                          "Each step sends a picture of your screen, the names of its app and buttons, and your request to {names}.",
+                          { names: recipients.includes(planner) ? planner : list(recipients, tx) },
+                        )) +
+                    (recipients.includes(planner) && checkers.length
+                      ? " " +
+                        tx("{names} gets each step and your request to check it.", {
+                          names: list(checkers, tx),
+                        })
+                      : "") +
+                    " " +
+                    tx("Your voice is turned into text on this Mac; only the text is sent.")}
+              </span>
+            }
+          />
+          <SummaryRow
+            label={tx("Cost")}
+            detail={
+              <span className="text-foreground">
+                {(config.provider === "codex-plan"
+                  ? tx(
+                      "Uses your ChatGPT plan’s Codex limits, shared with ChatGPT and Codex. OpenAI’s terms and your plan’s data settings apply.",
+                    )
+                  : config.provider === "openai"
+                    ? tx("Billed to your OpenAI API account.")
+                    : free
+                      ? tx("Free. Your server runs on this Mac.")
+                      : tx("Billed by {host} at your prices.", {
+                          host: serverHost(config.baseUrl).host,
+                        })) +
+                  (config.decider === "openai-decisions" && config.provider !== "openai"
+                    ? " " + tx("Safety checks bill your OpenAI account.")
+                    : config.decider === "jev"
+                      ? " " +
+                        (checkers[0]
+                          ? tx("Jev checks bill your {provider} key.", { provider: checkers[0] })
+                          : tx("Jev checks bill the key you add for Jev."))
+                      : "") +
+                  (free || config.provider === "codex-plan"
+                    ? ""
+                    : " " +
+                      tx("Stops at {cap} each time you call it.", {
+                        cap: usd.format(config.capUsd),
+                      }))}
+              </span>
+            }
+          />
+          <SummaryRow
+            label={tx("It asks first")}
+            detail={
+              <span className="text-foreground">
+                {tx("Before it sends, pays, deletes, signs in or types a password.")}
+              </span>
+            }
+          />
+        </dl>
+      )}
+      {!editing && (
+        <Button
+          size="sm"
+          variant="ghost-muted"
+          className="mt-2 -ml-2"
+          onClick={() => setView("more")}
+        >
+          {tx("More options")}
+          <ChevronRightIcon aria-hidden className="size-4" />
+        </Button>
+      )}
+      {!ready && status.reason && !needsCheckKey && !needsJev && (
+        <p role="alert" className="mt-3 text-sm text-warning-foreground">
+          {statusReasonText(status.reason, config.decider, tx)}
+        </p>
+      )}
+      {ready && !editing && !report?.ready && (
+        // Start stays off until access is back; say so and offer the way there.
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-warning-foreground">
+            {tx("{name} needs access on this Mac before it can start.", { name: LIVE_AGENT_NAME })}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const current = await refresh();
+                if (current && !current.ready) go("access");
+              })
+            }
+          >
+            {tx("Allow access")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
+  const shortcutAlternatives = (
+    <div className="mt-2 w-full rounded-xl border p-4 text-sm">
+      {!error && (
+        <p role="alert">
+          {tx("{shortcut} is taken. Choose another shortcut to turn on {name}.", {
+            shortcut: macShortcut(conflict ?? ""),
+            name: LIVE_AGENT_NAME,
+          })}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        {FIRST_SHORTCUTS.filter(
+          (shortcut) => !conflicts.includes(shortcut) && shortcut !== config?.shortcut,
+        ).map((shortcut) => (
+          <Button
+            key={shortcut}
+            variant="outline"
+            disabled={busy}
+            onClick={() => void run(() => begin(false, shortcut))}
+          >
+            {macShortcut(shortcut)}
+          </Button>
+        ))}
+        <ShortcutRecorder
+          disabled={busy}
+          onRecord={(shortcut) => void run(() => begin(false, shortcut))}
+        />
+      </div>
+    </div>
+  );
+
   return (
     <>
       {page === "welcome" || page === "voice" ? (
@@ -705,7 +1573,9 @@ export function HandsSteps({
           }
         />
       ) : page === "shortcut" ? (
-        <HandsArtwork shortcut={config?.shortcut ?? ""} />
+        <div className="px-4 pt-14 sm:px-6">
+          <HandsKeyboard key={config?.shortcut} shortcut={config?.shortcut ?? ""} />
+        </div>
       ) : page === "access" ? (
         <div aria-hidden className="relative h-44 shrink-0 overflow-hidden bg-primary sm:h-52">
           <img
@@ -714,17 +1584,23 @@ export function HandsSteps({
             className="size-full object-cover motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 motion-safe:duration-500"
           />
         </div>
-      ) : (
-        <div className="mx-auto mt-10 grid size-14 place-items-center rounded-dialog bg-primary/10 text-primary">
-          <MonitorIcon className="size-8" />
-        </div>
-      )}
+      ) : null}
       <div
-        className="flex flex-col items-center gap-2 px-6 pt-6 text-center sm:px-10"
+        className={cn(
+          "flex flex-col gap-2 px-6 sm:px-10",
+          page === "model" || page === "review"
+            ? "items-start pt-7"
+            : "items-center pt-6 text-center",
+        )}
         aria-live="polite"
       >
         <DialogTitle className="text-2xl font-semibold tracking-tight">{titles[page]}</DialogTitle>
-        <DialogDescription className="max-w-sm text-sm text-muted-foreground">
+        <DialogDescription
+          className={cn(
+            "text-base text-muted-foreground",
+            page !== "model" && page !== "review" && "max-w-md",
+          )}
+        >
           {copy[page]}
         </DialogDescription>
         {page === "welcome" &&
@@ -734,57 +1610,19 @@ export function HandsSteps({
           ) : (
             checkAgain
           ))}
-        {page === "welcome" && conflict !== undefined && (
-          <div className="mt-2 w-full rounded-xl bg-muted p-3 text-sm">
-            {!error && (
-              <p role="alert">
-                {tx("{shortcut} is taken. Choose another shortcut to enable Hands.", {
-                  shortcut: macShortcut(conflict),
-                })}
-              </p>
-            )}
-            <div className="mt-2 flex flex-wrap justify-center gap-2">
-              {["Control+Alt+H", "Control+Alt+K", "Control+Alt+J"]
-                .filter(
-                  (shortcut) => !conflicts.includes(shortcut) && shortcut !== config?.shortcut,
-                )
-                .map((shortcut) => (
-                  <Button
-                    key={shortcut}
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void run(() => begin(false, shortcut))}
-                  >
-                    {macShortcut(shortcut)}
-                  </Button>
-                ))}
-              <Button variant="link" disabled={busy} onClick={() => advanced()}>
-                {tx("More shortcuts")}
-              </Button>
-            </div>
-          </div>
-        )}
+        {page === "welcome" && conflict !== undefined && shortcutAlternatives}
         {page === "access" && config && (
-          <>
-            {config.mode !== "act" && (
-              <p className="mb-2 text-xs text-muted-foreground">
-                {config.mode === "guide"
-                  ? tx("Persi points to controls. You make every click.")
-                  : tx("Persi previews actions without clicking or typing.")}
-              </p>
-            )}
-            <div className="grid w-full gap-2">
-              {report?.required
-                .filter(
-                  (name) =>
-                    (report.permissions[name] !== "granted" || asked.includes(name)) &&
-                    (name !== "inputMonitoring" ||
-                      config.mode === "guide" ||
-                      report.permissions.accessibility === "granted"),
-                )
-                .map(row)}
-            </div>
-          </>
+          <div className="grid w-full gap-2">
+            {report?.required
+              .filter(
+                (name) =>
+                  (report.permissions[name] !== "granted" || asked.includes(name)) &&
+                  (name !== "inputMonitoring" ||
+                    !report.required.includes("accessibility") ||
+                    report.permissions.accessibility === "granted"),
+              )
+              .map(row)}
+          </div>
         )}
         {page === "voice" && !practicing && (
           <>
@@ -818,11 +1656,11 @@ export function HandsSteps({
                   </Button>
                 </div>
                 {report?.hasRehearsal && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm text-muted-foreground">
                     {tx("The demo plays a saved ElevenLabs reply offline. Repeat it for free.")}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   {paid
                     ? tx(
                         "ElevenLabs receives one sample sentence. Voice credits apply. Your audio stays on this Mac.",
@@ -849,177 +1687,19 @@ export function HandsSteps({
             )}
           </>
         )}
-        {page === "model" && config && (
-          <div className="mt-3 grid w-full gap-3 text-left text-sm">
-            {config.provider === "openai" && (
-              <>
-                {(!config.hasKey || models?.length === 0 || error) && (
-                  <Input
-                    disabled={busy}
-                    type="password"
-                    autoComplete="off"
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
-                    aria-label={tx("OpenAI API key")}
-                    placeholder={tx("OpenAI API key")}
-                  />
-                )}
-                <Button
-                  variant="outline"
-                  disabled={busy || (!config.hasKey && !key.trim()) || !bridge.visionModels}
-                  onClick={() => void run(checkModels)}
-                >
-                  {key.trim() ? tx("Save key and check models") : tx("Check available models")}
-                </Button>
-                {models?.length === 0 && (
-                  <p>{tx("No supported vision models were listed for this key.")}</p>
-                )}
-                {LIVE_AGENT_VISION_MODELS.filter((p) => models?.includes(p.value)).map((p) => (
-                  <Button
-                    key={p.value}
-                    variant="outline"
-                    className="h-auto justify-between whitespace-normal py-2 text-left aria-pressed:border-primary aria-pressed:bg-primary/10 sm:h-auto"
-                    aria-pressed={p.value === model}
-                    disabled={busy}
-                    onClick={() => setModel(p.value)}
-                  >
-                    <span>
-                      {p.label}
-                      <span className="block text-xs font-normal">{tx(p.hint)}</span>
-                    </span>
-                    <span className="text-xs">
-                      {tx("${input} in · ${output} out", {
-                        input: p.prices.inputPerM,
-                        output: p.prices.outputPerM,
-                      })}
-                    </span>
-                  </Button>
-                ))}
-                <div className="text-xs text-muted-foreground">
-                  {tx(
-                    "OpenAI bills API usage per million tokens at the rates shown. Your session cap is ${cap}.",
-                    { cap: config.capUsd },
-                  )}
-                </div>
-              </>
-            )}
-            {status?.reason &&
-              (config.provider !== "openai" ||
-                !["no_model", "no_key", "no_price"].includes(status.reason)) && (
-                <p>{statusReasonText(status.reason, config.decider, tx)}</p>
-              )}
-            <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-              {tx(
-                "ChatGPT subscription access for screen tasks is unavailable in this build. Try voice without a key or use a compatible server.",
-              )}
-            </p>
-            <Button variant="link" onClick={() => advanced()} disabled={busy}>
-              {config.provider === "openai-compatible"
-                ? tx("Configure compatible server")
-                : tx("Compatible server and advanced options")}
-            </Button>
-          </div>
-        )}
-        {page === "review" && config && status && (
-          <div className="mt-2 grid w-full gap-3 rounded-lg bg-muted p-4 text-left text-sm">
-            <div>
-              <p className="font-medium">
-                {tx("Vision model")} · {config.model}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {tx(
-                  "The planner receives your screen, request and control names. Audio stays on this Mac.",
-                )}
-              </p>
-            </div>
-            <label className="flex flex-wrap items-center justify-between gap-2 font-medium">
-              {tx("Action checks")}
-              <select
-                className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1.5 text-sm font-normal"
-                value={config.decider}
-                disabled={busy}
-                onChange={(event) => {
-                  const decider = LIVE_AGENT_DECIDERS.find((value) => value === event.target.value);
-                  if (!decider || decider === config.decider) return;
-                  void run(async () => {
-                    await read({ decider });
-                  });
-                }}
-              >
-                <option value="planner">{tx("Same as vision model")}</option>
-                <option value="openai-decisions">{tx("OpenAI Decisions")}</option>
-                <option value="jev">Jev</option>
-                <option value="off">{tx("Built-in rules only")}</option>
-              </select>
-            </label>
-            <p className="text-xs text-muted-foreground" aria-live="polite">
-              {config.decider === "planner"
-                ? tx("{model} checks proposed actions using the same connection.", {
-                    model: config.model,
-                  })
-                : config.decider === "openai-decisions"
-                  ? config.hasDecisionsKey
-                    ? tx("{model} uses the separate OpenAI key saved for checks.", {
-                        model: OPENAI_DECISIONS_MODEL,
-                      })
-                    : config.provider === "openai" && config.hasKey
-                      ? tx("{model} uses your vision model’s OpenAI key.", {
-                          model: OPENAI_DECISIONS_MODEL,
-                        })
-                      : tx("{model} needs an OpenAI key for checks.", {
-                          model: OPENAI_DECISIONS_MODEL,
-                        })
-                  : config.decider === "jev"
-                    ? tx(
-                        "Jev uses the provider and key saved on this Mac in Models › Tracks › Advanced.",
-                      )
-                    : tx("No model receives action checks. Built-in rules still apply.")}
-              {config.decider !== "off" &&
-                " " +
-                  tx(
-                    "The checker receives your request, the action and its target. API charges may apply.",
-                  )}
-            </p>
-            {(config.decider === "jev" || config.decider === "openai-decisions") && (
-              <Button
-                size="sm"
-                variant="link"
-                className="justify-self-start"
-                disabled={busy}
-                onClick={() => advanced(config.decider === "jev" ? "jev" : undefined)}
-              >
-                {config.decider === "jev" ? tx("Configure Jev") : tx("Manage OpenAI key")}
-              </Button>
-            )}
-            {!ready && status.reason && (
-              <p role="alert">{statusReasonText(status.reason, config.decider, tx)}</p>
-            )}
-            <p className="font-medium">
-              {tx("Recipients")} · {status.recipients.join(", ") || tx("This Mac only")}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {config.speak
-                ? tx("Spoken replies use your Mac voice.")
-                : tx("Replies appear on screen. Speech is off.")}
-            </p>
-          </div>
-        )}
+        {page === "model" && modelPage}
+        {page === "review" && reviewPage}
         {error && (
           <p role="alert" className="text-sm text-destructive-foreground">
             {error}
           </p>
         )}
       </div>
-      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 p-5 pt-7">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 p-5 pt-6">
         {page === "welcome" ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void leavePractice(() => void run(() => begin(true)))}
-          >
-            <Volume2Icon />
-            {tx("Voice options")}
-          </Button>
+          <span />
+        ) : editing ? (
+          <span />
         ) : (
           <Button
             disabled={busy}
@@ -1027,11 +1707,15 @@ export function HandsSteps({
             onClick={() =>
               void leavePractice(() =>
                 go(
-                  page === "access" || page === "voice" || page === "shortcut"
+                  page === "access" || page === "shortcut"
                     ? "welcome"
-                    : page === "review" && models
-                      ? "model"
-                      : "shortcut",
+                    : page === "voice"
+                      ? canReview
+                        ? "review"
+                        : "welcome"
+                      : page === "review"
+                        ? "model"
+                        : "shortcut",
                 ),
               )
             }
@@ -1056,7 +1740,11 @@ export function HandsSteps({
               )
             }
           >
-            {!config && error ? tx("Retry") : config?.enabled ? tx("Continue") : tx("Enable Hands")}
+            {!config && error
+              ? tx("Retry")
+              : config?.enabled
+                ? tx("Continue")
+                : tx("Turn on {name}", { name: LIVE_AGENT_NAME })}
           </Button>
         )}
         {page === "access" && !report?.ready && checkAgain}
@@ -1065,20 +1753,101 @@ export function HandsSteps({
             {tx("Continue")}
           </Button>
         )}
-        {page === "model" && config?.provider === "openai" && (
-          <Button disabled={busy || !models?.includes(model)} onClick={() => void run(choose)}>
+        {page === "model" && (
+          <Button
+            disabled={busy || !choice}
+            onClick={() => void run(choice === CUSTOM ? chooseServer : chooseModel)}
+          >
             {tx("Continue")}
           </Button>
         )}
-        {page === "review" && (
-          <Button
-            disabled={busy || !ready || !report?.ready || !status?.recipients.length}
-            onClick={() => void run(launch)}
-          >
-            {consent ? tx("Start Hands") : tx("Agree and start")}
-          </Button>
-        )}
+        {page === "review" &&
+          (editing ? (
+            <Button disabled={busy} onClick={() => setView("summary")}>
+              {tx("Done")}
+            </Button>
+          ) : (
+            <Button
+              disabled={busy || !ready || !report?.ready || !status?.recipients.length}
+              onClick={() => void run(launch)}
+            >
+              {consent ? tx("Start {name}", { name: LIVE_AGENT_NAME }) : tx("Agree and start")}
+            </Button>
+          ))}
       </div>
     </>
+  );
+}
+
+const MODIFIER_NAMES: Readonly<Record<string, string>> = {
+  ControlLeft: "Control",
+  ControlRight: "Control",
+  AltLeft: "Alt",
+  AltRight: "Alt",
+  MetaLeft: "Command",
+  MetaRight: "Command",
+  ShiftLeft: "Shift",
+  ShiftRight: "Shift",
+};
+
+/** Turns the next chord pressed into an accelerator. Only physical key positions are read. */
+export function acceleratorFromKeys(codes: readonly string[], code: string): string | null {
+  const key = /^Key([A-Z])$/.exec(code)?.[1] ?? /^Digit(\d)$/.exec(code)?.[1];
+  if (!key) return null;
+  const order = ["Control", "Alt", "Shift", "Command"];
+  const modifiers = order.filter((name) => codes.some((held) => MODIFIER_NAMES[held] === name));
+  if (modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === "Shift")) return null;
+  return [...modifiers, key].join("+");
+}
+
+function ShortcutRecorder({
+  disabled,
+  onRecord,
+}: {
+  disabled: boolean;
+  onRecord: (shortcut: string) => void;
+}) {
+  const tx = useTx();
+  const [recording, setRecording] = useState(false);
+  const record = useRef(onRecord);
+  useEffect(() => {
+    record.current = onRecord;
+  }, [onRecord]);
+  useEffect(() => {
+    if (!recording) return;
+    const held = new Set<string>();
+    const onDown = (event: KeyboardEvent) => {
+      if (event.code === "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (MODIFIER_NAMES[event.code]) {
+        held.add(event.code);
+        return;
+      }
+      const shortcut = acceleratorFromKeys([...held], event.code);
+      if (!shortcut) return;
+      setRecording(false);
+      record.current(shortcut);
+    };
+    const onUp = (event: KeyboardEvent) => held.delete(event.code);
+    const stop = () => setRecording(false);
+    window.addEventListener("keydown", onDown, true);
+    window.addEventListener("keyup", onUp, true);
+    window.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("keydown", onDown, true);
+      window.removeEventListener("keyup", onUp, true);
+      window.removeEventListener("blur", stop);
+    };
+  }, [recording]);
+  return (
+    <Button
+      variant={recording ? "default" : "ghost"}
+      disabled={disabled}
+      aria-pressed={recording}
+      onClick={() => setRecording(!recording)}
+    >
+      {recording ? tx("Press your shortcut…") : tx("Choose my own")}
+    </Button>
   );
 }

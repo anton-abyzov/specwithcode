@@ -203,7 +203,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
           const contents =
             event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
           if (contents === undefined) return "invalid" as const;
-          // 1884: Persi Hands captures this screen; another machine's picture stays off it.
+          // 1884: Ask Persi captures this screen; another machine's picture stays off it.
           if (liveControlGate.agentRunning && !screenViewing.holds(contents.id, input.token))
             return "busy" as const;
           watch(contents);
@@ -278,7 +278,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       handler: (input, event) =>
         event !== undefined && viewerWindows.owns(event.sender.id)
           ? Effect.succeed("invalid" as const)
-          : // 1884: no new viewer window while Persi Hands captures this screen.
+          : // 1884: no new viewer window while Ask Persi captures this screen.
             liveControlGate.agentRunning
             ? Effect.succeed("busy" as const)
             : Effect.promise(() => viewerWindows.open(input.environmentId, input.name)),
@@ -744,7 +744,7 @@ export const installScreenShare = Effect.fn("desktop.ipc.installScreenShare")(fu
       ),
   );
 
-  // 1884: the server hears "busy" as soon as Persi Hands starts, and idle again once it ended.
+  // 1884: the server hears "busy" as soon as Ask Persi starts, and idle again once it ended.
   yield* Effect.acquireRelease(
     Effect.sync(() => liveControlGate.onAgentChange(() => host.publishStatus())),
     (stopAgentWatch) => Effect.sync(stopAgentWatch),

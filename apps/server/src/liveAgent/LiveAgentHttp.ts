@@ -1,5 +1,5 @@
 /**
- * The desktop-only Persi Hands routes (`LIVE_AGENT_ROUTES`). Every route checks, before it reads
+ * The desktop-only Ask Persi routes (`LIVE_AGENT_ROUTES`). Every route checks, before it reads
  * a body: no cookie and no `Origin` (no page), a bearer session of this machine's own app with the
  * operate scope, and the desktop main process's owner proof, as the live selection route does.
  * Failures answer `{"error": code}` with a fixed code. The turn route streams NDJSON.

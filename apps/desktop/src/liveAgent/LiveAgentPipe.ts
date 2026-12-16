@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The helper's inherited fd 3 is a Node duplex socket.
 // @effect-diagnostics globalTimers:off -- A missing helper reply must end the session even outside any Effect fiber.
 /**
- * The desktop end of the Persi Hands helper wire (fd 3, one JSON object per line).
+ * The desktop end of the Ask Persi helper wire (fd 3, one JSON object per line).
  *
  * - A record is at most `LIVE_AGENT_MAX_RECORD_BYTES` of UTF-8, its newline included. A partial
  *   line is kept across chunks as bytes, so a character split between two reads decodes whole.

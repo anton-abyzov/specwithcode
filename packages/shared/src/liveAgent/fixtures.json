@@ -26,7 +26,7 @@
     "ordinary": ["Search", "Spinner", "Code editor", "Authentication settings"]
   },
   "denylist": {
-    "$comment": "The apps Persi Hands never captures, acts in or opens. safetyRules.ts and the Swift helper (AgentPolicy) must both equal these lists; their tests read them from here.",
+    "$comment": "The apps Ask Persi never captures, acts in or opens. safetyRules.ts and the Swift helper (AgentPolicy) must both equal these lists; their tests read them from here.",
     "bundleIds": [
       "com.1password.1password",
       "com.agilebits.onepassword7",
@@ -484,6 +484,86 @@
       "name": "not JSON",
       "line": "observe please",
       "valid": false
+    },
+    {
+      "name": "observe yield persi",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":true,\"yield\":\"persi\"}",
+      "valid": true
+    },
+    {
+      "name": "observe yield any",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"yield\":\"any\"}",
+      "valid": true
+    },
+    {
+      "name": "observe yield unknown",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":true,\"yield\":\"all\"}",
+      "valid": false
+    },
+    {
+      "name": "visit default browser",
+      "line": "{\"id\":61,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://www.linkedin.com/\",\"app\":null},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "visit named browser",
+      "line": "{\"id\":62,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://x.com/\",\"app\":\"Google Chrome\"},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "visit plain http",
+      "line": "{\"id\":63,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"http://x.com/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit ip address",
+      "line": "{\"id\":64,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://192.168.1.1/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit local name",
+      "line": "{\"id\":65,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://printer.local/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit with port",
+      "line": "{\"id\":66,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://x.com:8443/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit with query",
+      "line": "{\"id\":67,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://x.com/?q=1\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit with user info",
+      "line": "{\"id\":68,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://a:b@x.com/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit missing app",
+      "line": "{\"id\":69,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://x.com/\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit percent-escaped host",
+      "line": "{\"id\":70,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://ex%61mple.com/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit internal name",
+      "line": "{\"id\":70,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://wiki.corp.internal/\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit trailing dot host",
+      "line": "{\"id\":70,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"https://example.com./\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "visit upper-case address",
+      "line": "{\"id\":70,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"visit\",\"url\":\"HTTPS://Example.com/Path\",\"app\":null},\"dryRun\":false}",
+      "valid": true
     }
   ],
   "helperMessages": [
@@ -875,6 +955,16 @@
     {
       "name": "bad off-display flag",
       "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Notes\",\"bundleId\":\"com.apple.Notes\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"focusOnOtherDisplay\":1}",
+      "type": null
+    },
+    {
+      "name": "observe after yielding",
+      "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":null,\"app\":{\"name\":\"Safari\",\"bundleId\":\"com.apple.Safari\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"yieldedFrom\":\"Persi\"}",
+      "type": "reply"
+    },
+    {
+      "name": "observe with a non-text yieldedFrom",
+      "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":null,\"app\":{\"name\":\"Safari\",\"bundleId\":\"com.apple.Safari\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"yieldedFrom\":7}",
       "type": null
     }
   ],

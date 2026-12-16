@@ -1,10 +1,11 @@
 /**
  * A small fixed English grammar that runs with no model and no network: scroll, tab switching,
- * zoom, key chords, clicks at the pointer, typing, opening an app and "again". A match becomes
- * ordinary command lines, which still go through the line parser, the safety gate and the mode.
- * Anything with a connector word, a comma or more words than the grammar has goes to the planner.
+ * zoom, key chords, clicks at the pointer, typing, opening an app or a well-known site, and
+ * "again". A match becomes ordinary command lines, which still go through the line parser, the
+ * safety gate and the mode. Anything with a connector word, a comma or more words than the
+ * grammar has goes to the planner.
  */
-import type { AgentCommand } from "./protocol.ts";
+import { isVisitUrl, type AgentCommand } from "./protocol.ts";
 import {
   allowedInMode,
   formatKeys,
@@ -29,8 +30,13 @@ export const INSTANT_MAX_TYPE_WORDS = 6;
 export interface InstantContext {
   /** The pointer in frame pixels, or null when it is not over the captured display. */
   readonly pointer: { readonly x: number; readonly y: number } | null;
-  /** A switch/bring-up target verified by the local app lookup. */
+  /** A switch, bring-up or open target verified by the local app lookup. */
   readonly installedApp?: string;
+  /**
+   * An open target the local app lookup did not find. A known site opens in the browser instead;
+   * any other name goes to the planner, which can look for it.
+   */
+  readonly missingApp?: string;
   readonly frame: FrameSize;
   readonly lastScroll?: { readonly dy: number; readonly atMs: number };
   readonly nowMs: number;
@@ -279,6 +285,180 @@ export function scrollRepeat(text: string): "same" | "smaller" | null {
   return repeat ? (repeat[1] ? "same" : "smaller") : null;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Sites
+
+/**
+ * Well-known sites by their spoken name, spaces and hyphens removed ("Linked In" and "linked-in"
+ * are both `linkedin`). Every value is a public https origin `visit` accepts.
+ */
+export const KNOWN_SITES: Readonly<Record<string, string>> = {
+  linkedin: "https://www.linkedin.com/",
+  youtube: "https://www.youtube.com/",
+  google: "https://www.google.com/",
+  gmail: "https://mail.google.com/",
+  googlemaps: "https://maps.google.com/",
+  googledrive: "https://drive.google.com/",
+  googledocs: "https://docs.google.com/",
+  googlecalendar: "https://calendar.google.com/",
+  github: "https://github.com/",
+  twitter: "https://x.com/",
+  facebook: "https://www.facebook.com/",
+  instagram: "https://www.instagram.com/",
+  reddit: "https://www.reddit.com/",
+  wikipedia: "https://www.wikipedia.org/",
+  amazon: "https://www.amazon.com/",
+  netflix: "https://www.netflix.com/",
+  slack: "https://app.slack.com/",
+  notion: "https://www.notion.so/",
+  figma: "https://www.figma.com/",
+  outlook: "https://outlook.live.com/",
+};
+
+/** The browsers a request may name, spoken name to app name. */
+const BROWSERS: Readonly<Record<string, string>> = {
+  chrome: "Google Chrome",
+  "google chrome": "Google Chrome",
+  safari: "Safari",
+  firefox: "Firefox",
+  "mozilla firefox": "Firefox",
+  arc: "Arc",
+  brave: "Brave Browser",
+  edge: "Microsoft Edge",
+  "microsoft edge": "Microsoft Edge",
+};
+const BROWSER =
+  "(google chrome|chrome|safari|mozilla firefox|firefox|arc|brave|microsoft edge|edge)";
+const GO = "(?:open|go to|visit|navigate to|load|pull up|bring up)";
+
+/** Known site origins by host, so "linkedin.com" opens the same page as "LinkedIn". */
+const SITE_HOSTS: ReadonlyMap<string, string> = new Map(
+  Object.values(KNOWN_SITES).map((origin) => [
+    new URL(origin).hostname.replace(/^www\./, ""),
+    origin,
+  ]),
+);
+
+/** A spoken or written site: a known name or a literal domain ("x.com", "x dot com"). */
+export function siteUrl(slot: string): string | null {
+  const spoken = slot
+    .toLowerCase()
+    .replace(/^(?:the |my )/, "")
+    .replace(/\s+(?:website|site|page|web ?site|home ?page)$/, "")
+    .replace(/\s+dot\s+/g, ".")
+    .trim();
+  const known = KNOWN_SITES[spoken.replace(/[\s-]+/g, "")];
+  if (known) return known;
+  const domain =
+    /^(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})\/?$/.exec(
+      spoken,
+    );
+  if (!domain) return null;
+  const host = domain[1]!;
+  const url = SITE_HOSTS.get(host) ?? `https://${spoken.includes("www.") ? "www." : ""}${host}/`;
+  return isVisitUrl(url) ? url : null;
+}
+
+export interface SiteRequest {
+  readonly url: string;
+  /** The browser the request names, or null for the default browser. */
+  readonly app: string | null;
+}
+
+/** Courtesy words speech recognition and people put around a request. */
+function plainRequest(text: string): string | null {
+  if (text.length > 300 || /[\r\n,;"]/.test(text)) return null;
+  let s = text.trim().toLowerCase().replace(/\s+/g, " ");
+  let asked = false;
+  for (;;) {
+    const next = s
+      .replace(/^(?:hey |ok |okay )?(?:can|could|would|will) you (?:please )?/, () => {
+        asked = true;
+        return "";
+      })
+      .replace(/^please /, "")
+      .replace(/^(?:i want to|i'd like to|let's) /, "")
+      .replace(/[.!]+$/, "")
+      .replace(/ (?:please|for me|now)$/, "")
+      .trim();
+    if (next === s) break;
+    s = next;
+  }
+  // "Can you open LinkedIn?" is a request; any other question goes to the planner.
+  if (s.endsWith("?")) {
+    if (!asked) return null;
+    s = s.replace(/\?+$/, "").trim();
+  }
+  return s.includes("?") ? null : s;
+}
+
+/**
+ * A request that only opens a site, with no model: "open LinkedIn", "open linkedin.com", "go to
+ * x.com", "open LinkedIn in Safari", "open Chrome and go to LinkedIn", "open a new tab with
+ * YouTube", "open a Google Chrome tab and open LinkedIn". Anything after the site ("open LinkedIn
+ * and message Anna") is not one: the slot must be a site and nothing else.
+ */
+export function matchSite(text: string): SiteRequest | null {
+  const s = plainRequest(text);
+  if (!s) return null;
+  const browser = (name: string | undefined) => (name ? BROWSERS[name]! : null);
+  const tab = `(?:a |the )?(?:new )?(?:${BROWSER} )?(?:tab|window)`;
+  const forms: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => SiteRequest | null]> = [
+    // "open a new Chrome tab and go to LinkedIn", "open a tab with YouTube in Safari"
+    [
+      new RegExp(
+        `^open ${tab}(?: in ${BROWSER})? (?:with|for|to|on|and (?:then )?${GO}) (.+?)(?: in ${BROWSER})?$`,
+      ),
+      (m) => site(m[3]!, browser(m[1] ?? m[2] ?? m[4])),
+    ],
+    // "open Chrome and go to LinkedIn", "in Safari open x.com"
+    [
+      new RegExp(`^(?:open|launch|start) ${BROWSER} (?:and |then |and then )${GO} (.+)$`),
+      (m) => site(m[2]!, browser(m[1])),
+    ],
+    [new RegExp(`^(?:in|on|using) ${BROWSER} ${GO} (.+)$`), (m) => site(m[2]!, browser(m[1]))],
+    // "open LinkedIn", "go to x.com in Chrome", "open YouTube in a new tab"
+    [
+      new RegExp(`^${GO} (.+?)(?: (?:in|on) ${tab})?(?: (?:in|on|with|using) ${BROWSER})?$`),
+      (m) => site(m[1]!, browser(m[2] ?? m[3])),
+    ],
+  ];
+  for (const [pattern, read] of forms) {
+    const match = pattern.exec(s);
+    if (!match) continue;
+    const found = read(match);
+    if (found) return found;
+  }
+  return null;
+}
+
+function site(slot: string, app: string | null): SiteRequest | null {
+  const url = siteUrl(slot.trim());
+  return url ? { url, app } : null;
+}
+
+/** The app name a plain "open X" or "switch to X" names, for the local app lookup. */
+export function launchTarget(text: string): string | null {
+  const target = switchTarget(text);
+  if (target) return target;
+  if (text.length > 300 || /[\r\n?,;"]/.test(text)) return null;
+  const open = /^open (.+)$/i.exec(
+    withoutCourtesy(text)
+      .replace(/\s+/g, " ")
+      .replace(/[.!]+$/, "")
+      .trim(),
+  );
+  return open ? appName(open[1]!) : null;
+}
+
+/**
+ * Whether the request only opens an app or a site, so its first look may bring forward the app
+ * behind Persi or a protected app (`observe.yield` "any"): nothing is typed or clicked there.
+ */
+export function onlyLaunches(text: string): boolean {
+  return matchSite(text) !== null || launchTarget(text) !== null;
+}
+
 /**
  * The lines for a phrase the grammar covers, or null to send it to the planner. Click needs the
  * pointer over the captured display; "again" needs a scroll in the last 15 seconds.
@@ -379,9 +559,20 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
   if (target && target === ctx.installedApp) return { lines: [`open ${quoteText(target)}`] };
   const open = /^open (.+)$/i.exec(s);
   const name = open && !text.includes("?") ? appName(open[1]!) : null;
-  if (name) return { lines: [`open ${quoteText(name)}`] };
+  // An installed app wins over a site of the same name: "open Slack" opens the Slack app.
+  if (name && name === ctx.installedApp) return { lines: [`open ${quoteText(name)}`] };
+  const page = matchSite(text);
+  if (page) return { lines: [visitLine(page)] };
+  // A name the lookup did not find may still be an app it cannot see; the planner looks for it.
+  if (name && name !== ctx.missingApp) return { lines: [`open ${quoteText(name)}`] };
 
   return null;
+}
+
+function visitLine(page: SiteRequest): string {
+  return page.app === null
+    ? `visit ${quoteText(page.url)}`
+    : `visit ${quoteText(page.url)} ${quoteText(page.app)}`;
 }
 
 /**

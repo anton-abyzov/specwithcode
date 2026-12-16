@@ -8,7 +8,7 @@ export interface HeldWarning {
   readonly held: readonly string[];
 }
 
-/** Said while Persi Hands may have left a key or mouse button held. */
+/** Said while Ask Persi may have left a key or mouse button held. */
 export const HELD_WARNING = `A key or mouse button ${LIVE_AGENT_NAME} pressed may still be held. Press and release it on this Mac, then try again.`;
 
 /**
@@ -16,7 +16,7 @@ export const HELD_WARNING = `A key or mouse button ${LIVE_AGENT_NAME} pressed ma
  * use. Reserve a controller synchronously, before any permissions or IPC can
  * yield to a new session. No renderer can grant itself a turn.
  *
- * `agent` (Persi Hands) is exclusive like `controls`, and stricter: it is
+ * `agent` (Ask Persi) is exclusive like `controls`, and stricter: it is
  * refused while a device views this Mac, a view is still opening or tearing
  * down, and while it runs no new viewer, remote controller or agent computer
  * action is admitted. Every check and reservation here is synchronous, so the
@@ -29,13 +29,13 @@ class LiveControlGate {
   private viewers = 0;
   private readonly agentListeners = new Set<() => void>();
   /**
-   * Set when Persi Hands exited while a key or button it pressed may still be down (H3). No
+   * Set when Ask Persi exited while a key or button it pressed may still be down (H3). No
    * controller, Live Control, project call or computer action is admitted while it is set. Every
    * start path only reads it; `acknowledgeHeldWarning` is the one place that clears it.
    */
   private held: HeldWarning | null = null;
 
-  /** What Persi Hands may have left held, or null. A copy: reading it never clears anything. */
+  /** What Ask Persi may have left held, or null. A copy: reading it never clears anything. */
   get releasePending(): readonly string[] | null {
     return this.held ? [...this.held.held] : null;
   }
@@ -64,7 +64,7 @@ class LiveControlGate {
     return this.overlay === "display";
   }
 
-  /** Persi Hands holds the gate, from before its helper starts until the helper exited. */
+  /** Ask Persi holds the gate, from before its helper starts until the helper exited. */
   get agentRunning(): boolean {
     return this.overlay === "agent";
   }
@@ -84,7 +84,7 @@ class LiveControlGate {
     return true;
   }
 
-  /** `mayBeHeld`: Persi Hands exited without proving its keys and buttons were released. */
+  /** `mayBeHeld`: Ask Persi exited without proving its keys and buttons were released. */
   end(mayBeHeld?: readonly string[] | null): void {
     const wasAgent = this.overlay === "agent";
     // A new record is a new object, so a prompt shown for an older one cannot lift it.
@@ -97,7 +97,7 @@ class LiveControlGate {
   }
 
   /**
-   * Called after Persi Hands takes or gives back the gate, so screen sharing can tell its server
+   * Called after Ask Persi takes or gives back the gate, so screen sharing can tell its server
    * that this Mac is busy for viewers. Returns the unsubscribe.
    */
   onAgentChange(listener: () => void): () => void {
@@ -132,7 +132,7 @@ class LiveControlGate {
 
   /**
    * A device viewing this Mac takes this when its session opens and before anything awaits, and
-   * gives it back once the session and its helpers are gone. Null while Persi Hands runs.
+   * gives it back once the session and its helpers are gone. Null while Ask Persi runs.
    */
   admitViewer(): (() => void) | null {
     if (this.overlay === "agent") return null;

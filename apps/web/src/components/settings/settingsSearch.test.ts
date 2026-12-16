@@ -237,7 +237,7 @@ describe("searchSettings", () => {
     ).toContain("slack-project-access");
   });
 
-  it("finds the Persi Hands section by name and by what it does", () => {
+  it("finds the Ask Persi section by name and by what it does", () => {
     for (const query of ["persi hands", "voice screen agent", "spend cap"]) {
       expect(
         searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),

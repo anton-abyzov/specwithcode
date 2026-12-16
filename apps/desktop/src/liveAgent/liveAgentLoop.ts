@@ -1,5 +1,5 @@
 /**
- * The Persi Hands turn loop. No Electron, no files and no timers of its own: the helper, the
+ * The Ask Persi turn loop. No Electron, no files and no timers of its own: the helper, the
  * server, the grant, the clocks and the timer are handed in, so every rule here runs in a plain
  * test.
  *
@@ -44,10 +44,11 @@ import {
   type ParsedLine,
 } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
+  launchTarget,
   matchInstant,
   matchNamedControl,
+  onlyLaunches,
   scrollRepeat,
-  switchTarget,
   type InstantMatch,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
 import { typingBudgetMs } from "@specweave-studio/shared/liveAgent/limits";
@@ -73,6 +74,7 @@ import {
   type LiveAgentHandoffStatus,
   type LiveAgentHistoryLine,
   type LiveAgentMode,
+  type LiveAgentObserveYield,
   type LiveAgentState,
   type LiveAgentStreamChunk,
   type LiveAgentTurnRequest,
@@ -87,6 +89,7 @@ import {
   describeAction,
   admitsSpeculative,
   assessCommand,
+  couldBeKept,
   mergeRisk,
   needsRiskScore,
   reachableElements,
@@ -123,6 +126,8 @@ export const RECHECK_AFTER_MS = 300;
 export const CONFIRM_SLACK_MS = 500;
 /** Said when a request ends without proof that its last step worked. */
 export const UNSURE_TEXT = "I could not confirm that it worked. Check the screen.";
+/** How long the loop waits before its one more look after the helper had no picture. */
+export const NO_FRAME_RETRY_MS = 300;
 
 export interface LoopHelper {
   readonly actOpen?: boolean;
@@ -303,16 +308,27 @@ interface Item {
   readonly decision: Promise<number | null> | null;
 }
 
-const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
-  secure_input: "Secure typing is on, so I can't look at the screen right now.",
+/**
+ * What the person hears when the helper gives no picture. Plain words, and never a step the person
+ * must take for Persi: only `no_permission` names a permission, and only the helper says it.
+ */
+export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
+  secure_input:
+    "A password field is taking secure typing, so I can't look at the screen right now.",
   locked: "This Mac is locked.",
-  persi_front: "Persi is in front. Switch to the app you want help with.",
-  denied_app: "I don't look at this app.",
-  no_permission: "Screen Recording is not allowed for Persi yet.",
-  no_display: "I can't find the display under the pointer.",
-  no_frame: "I couldn't get a picture of the screen. Try again.",
+  persi_front: "Persi is in front, and I couldn't bring the app behind it forward.",
+  denied_app: "That app is protected, so I don't look at it or act in it.",
+  no_permission: "Persi isn't allowed to record the screen yet.",
+  no_display: "I can't find a display to look at.",
+  no_frame: "I couldn't get a picture of the screen just now. Ask me again in a moment.",
   stopped: "Stopped.",
 };
+
+/**
+ * Said when Persi comes forward after the first look of a request. Only the request's first look
+ * brings the app behind Persi forward; later the person chose Persi, and it is never taken away.
+ */
+export const PERSI_CHOSEN_TEXT = "You moved to Persi, so I stopped.";
 
 const ONE_LINE = (text: string, max: number) => toSayText(text).slice(0, max);
 
@@ -1006,13 +1022,16 @@ export class LiveAgentLoop {
     if (lesson && !task.speculative) return this.#lessonStep(task, lesson, gen);
     let first: ObserveFrame | null = null;
     if (!task.speculative) {
-      first = await this.#observe(task, gen);
+      // A request that only opens an app or a site may look past Persi and a protected app: it
+      // types and clicks nothing there. Any other request looks past Persi only.
+      first = await this.#observe(task, gen, onlyLaunches(task.text) ? "any" : "persi");
       if (!first || this.#stale(gen)) return;
-      const candidate = switchTarget(task.text);
-      const installed = candidate && (await this.#deps.installedApp?.(candidate));
+      const candidate = launchTarget(task.text);
+      const installed = candidate ? await this.#deps.installedApp?.(candidate) : undefined;
       if (this.#stale(gen) || task.finished) return;
       const match = matchInstant(task.text, {
         ...(installed && candidate ? { installedApp: candidate } : {}),
+        ...(installed === false && candidate ? { missingApp: candidate } : {}),
         pointer: first.cursor,
         frame: first.frame,
         ...(this.#lastScroll && first.window && sameViewOf(this.#lastScroll.view, first)
@@ -1028,28 +1047,18 @@ export class LiveAgentLoop {
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
+      // Right after the helper brought an app forward, the person never saw that window: a
+      // named control there is the planner's to find, never pressed by name alone.
       if (
         (this.#mode !== "guide" || /^(?:please\s+)?find\s/i.test(task.text.trim())) &&
-        !first.focusOnOtherDisplay
+        !first.focusOnOtherDisplay &&
+        first.yieldedFrom === undefined
       ) {
         const named = matchNamedControl(task.text, first.elements);
-        // An omitted match may need a visual search. Never infer uniqueness
-        // from a partial scan that has already found a named candidate.
-        if (named === "ambiguous" || (named && first.controlsComplete !== true)) {
-          this.#clocks(task, "instant");
-          const why =
-            named === "ambiguous"
-              ? "More than one control has that name."
-              : "I couldn't check all the controls in this window.";
-          const action =
-            first.controlsComplete === true
-              ? " Point to one and say “click here”."
-              : " Select it yourself or narrow the list and try again.";
-          await this.#say(why + action, gen).catch(() => null);
-          if (!this.#stale(gen)) this.#finish(task, "asked");
-          return;
-        }
-        if (named) return this.#instant(task, named, first, gen);
+        // An omitted match may need a visual search, and two controls of one name need a look
+        // at the screen: both go to the planner, which can see, instead of back to the person.
+        if (named && named !== "ambiguous" && first.controlsComplete === true)
+          return this.#instant(task, named, first, gen);
       }
     }
     this.#clocks(task, this.#mode === "guide" ? "guide" : "act");
@@ -1122,12 +1131,27 @@ export class LiveAgentLoop {
     return false;
   }
 
-  async #observe(task: Task, gen: number): Promise<ObserveFrame | null> {
-    if (!(await this.#grantOk(task, gen))) return null;
-    const reply = await this.#deps.helper
-      .request({ op: "observe", elements: true })
-      .catch(() => null);
-    if (this.#stale(gen)) return null;
+  /**
+   * A full look, elements included. `yieldTo`, only on a request's first look after its final
+   * words, lets the helper bring forward the app behind Persi (`persi`), or also past a protected
+   * app (`any`, only for a request that just opens an app or a site). Any later look leaves Persi
+   * in front when the person went there. A capture that came back empty gets one more look before
+   * anything is said.
+   */
+  async #observe(
+    task: Task,
+    gen: number,
+    yieldTo?: LiveAgentObserveYield,
+  ): Promise<ObserveFrame | null> {
+    let reply = await this.#look(task, gen, true, yieldTo);
+    if (reply !== "lost" && reply && "withheld" in reply && reply.withheld === "no_frame") {
+      // A busy Mac sometimes has no picture for one look; the grant is still the gate.
+      await new Promise<void>((resolve) => this.#deps.after(NO_FRAME_RETRY_MS, resolve));
+      if (this.#stale(gen) || task.finished) return null;
+      reply = await this.#look(task, gen, true, yieldTo);
+    }
+    if (this.#stale(gen) || task.finished) return null;
+    if (reply === "lost") return null;
     if (!reply || "error" in reply) {
       if (!this.#dropSpeculative(task)) this.#finish(task, "failed");
       return null;
@@ -1139,11 +1163,27 @@ export class LiveAgentLoop {
         this.#finish(task, "asked");
         return null;
       }
+      if (reply.withheld === "persi_front" && yieldTo === undefined) {
+        // The person went to Persi during the request: never pull the app back and act there.
+        await this.#say(PERSI_CHOSEN_TEXT).catch(() => undefined);
+        this.#finish(task, "stopped");
+        return null;
+      }
+      // Never a request to switch apps: the helper already tried to look past Persi.
       await this.#say(WITHHELD_TEXT[reply.withheld]).catch(() => undefined);
       this.#finish(task, reply.withheld === "stopped" ? "stopped" : "refused");
       return null;
     }
     return reply;
+  }
+
+  /** One gated observe request; `lost` when the grant check ended the request. */
+  async #look(task: Task, gen: number, elements: boolean, yieldTo?: LiveAgentObserveYield) {
+    if (!(await this.#grantOk(task, gen))) return "lost" as const;
+    const reply = await this.#deps.helper
+      .request({ op: "observe", elements, ...(yieldTo ? { yield: yieldTo } : {}) })
+      .catch(() => null);
+    return this.#stale(gen) ? ("lost" as const) : reply;
   }
 
   #finish(task: Task, outcome: ActionOutcome): void {
@@ -1210,14 +1250,6 @@ export class LiveAgentLoop {
   // ---------------------------------------------------------------------------------------------
   // Instant commands: no model, no network
 
-  async #askForWindow(task: Task, gen: number): Promise<void> {
-    if (this.#dropSpeculative(task)) return;
-    await this.#say("Click the window you want on this display, then ask again.", gen).catch(
-      () => null,
-    );
-    if (!this.#stale(gen)) this.#finish(task, "asked");
-  }
-
   async #instant(task: Task, match: InstantMatch, obs: ObserveFrame, gen: number): Promise<void> {
     this.#clocks(task, "instant");
     const results = match.lines.map((line): ParsedLine =>
@@ -1229,17 +1261,21 @@ export class LiveAgentLoop {
           },
     );
     if (this.#mode === "guide" && results.some((r) => !allowedInMode(r, "guide").admit)) {
-      await this.#say(`Guide mode shows the way and never acts. Switch to Act to do it.`).catch(
-        () => undefined,
-      );
+      await this.#say(
+        "This session only points the way, so I didn't click or type anything.",
+      ).catch(() => undefined);
       return this.#finish(task, "refused");
     }
     if (
       obs.focusOnOtherDisplay &&
       this.#mode !== "guide" &&
-      !results.every((r) => r.kind === "command" && r.command.verb === "open")
+      !results.every(
+        (r) => r.kind === "command" && (r.command.verb === "open" || r.command.verb === "visit"),
+      )
     ) {
-      return this.#askForWindow(task, gen);
+      // The focused window is on another display: the planner looks at what this one shows.
+      this.#clocks(task, "act");
+      return this.#run(task, gen, obs);
     }
     const turn: Turn = { ...this.#newTurn(obs), planned: false };
     for (const line of results) {
@@ -1251,10 +1287,7 @@ export class LiveAgentLoop {
     // For a local Find the visible pointer is the entire result. No input
     // steps are recorded, so an empty step list alone cannot prove success.
     if (results.some((line) => line.kind === "ink") && !turn.guideMarked) {
-      await this.#say(
-        "I couldn’t point to that control. Try again with the window in front.",
-        gen,
-      ).catch(() => null);
+      await this.#say("I couldn’t find that control on the screen.", gen).catch(() => null);
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "unverified");
       return;
     }
@@ -1262,9 +1295,9 @@ export class LiveAgentLoop {
       if (!turn.said) {
         const text = match.layout
           ? task.steps.includes("refused")
-            ? "I can’t arrange those windows. Choose two permitted apps or a single resizable window."
-            : "The window changed. Bring it to the front and try again."
-          : "I couldn’t complete that step. Check the active window and try again.";
+            ? "I can’t arrange those windows: one of them is protected or can’t be resized."
+            : "The window changed before I could arrange it, so I stopped."
+          : "I couldn’t complete that step in the window in front.";
         await this.#say(text, gen).catch(() => null);
         if (this.#stale(gen) || task.finished) return;
       }
@@ -1312,10 +1345,6 @@ export class LiveAgentLoop {
   ): Promise<"next" | "end" | ObserveFrame> {
     const obs = first ?? (await this.#observe(task, gen));
     if (!obs || this.#stale(gen)) return "end";
-    if (obs.focusOnOtherDisplay && this.#mode !== "guide") {
-      await this.#askForWindow(task, gen);
-      return "end";
-    }
     const grant = this.#deps.grants.grant;
     if (!grant) {
       this.#finish(task, "stopped");
@@ -1349,6 +1378,7 @@ export class LiveAgentLoop {
       elements: obs.elements,
       history: task.history.slice(-LIVE_AGENT_MAX_HISTORY),
       ...(feedback ? { feedback } : {}),
+      ...(obs.yieldedFrom !== undefined ? { yielded: true as const } : {}),
     };
     this.#state("thinking", task.text);
     const enqueue = (lines: readonly ParsedLine[]) => {
@@ -1520,9 +1550,9 @@ export class LiveAgentLoop {
     turn.lastT = dispatch;
     turn.lostFrames = false;
     turn.atTarget = false;
-    if (command.verb === "arrange") {
-      // For a layout, native done means every AX frame was read back. An
-      // unrelated pixel change cannot prove this, and a no-op may change none.
+    if (command.verb === "arrange" || command.verb === "visit") {
+      // For a layout, native done means every AX frame was read back. For a page, native done
+      // means the browser is frontmost. An unrelated pixel change cannot prove either.
       task.steps[index] = "proven";
       const verifiedAt = Math.min(this.#deps.now(), postedAt + (dispatch - helperPost));
       own.markAt("changed", verifiedAt);
@@ -1580,6 +1610,7 @@ export class LiveAgentLoop {
    */
   async #peek(task: Task, gen: number): Promise<ObserveFrame | null> {
     if (!(await this.#grantOk(task, gen))) return null;
+    // No yield: Persi in front now is the person's choice, and the look is no evidence then.
     const reply = await this.#deps.helper
       .request({ op: "observe", elements: false })
       .catch(() => null);
@@ -2073,6 +2104,7 @@ export class LiveAgentLoop {
         return;
       case "arrange":
       case "open":
+      case "visit":
         turn.focusHint = null;
         turn.focus = null;
         return;
@@ -2118,12 +2150,18 @@ export class LiveAgentLoop {
     // Every capture is gated, this short one too (H5): a hold that came while the model planned
     // stops it.
     if (!(await this.#grantOk(task, gen))) return null;
+    // No yield: Persi in front just before a step means the person went there, so the step
+    // stops instead of pulling the app back.
     const reply = await this.#deps.helper
       .request({ op: "observe", elements: false })
       .catch(() => null);
     if (this.#stale(gen) || task.finished) return null;
     if (reply && "withheld" in reply && reply.withheld === "stopped") {
       this.#finish(task, "stopped");
+      return null;
+    }
+    if (reply && "withheld" in reply && reply.withheld === "persi_front") {
+      this.#halt(task, turn, "The person went to Persi before the step.");
       return null;
     }
     if (!reply || "error" in reply || "withheld" in reply) {
@@ -2181,6 +2219,16 @@ export class LiveAgentLoop {
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;
+    if (real && keyed && obs.focusOnOtherDisplay) {
+      // Keys go to the focused window, which this screenshot does not show.
+      this.#history(task, line, "refused", "keyboard focus is on another display");
+      this.#halt(
+        task,
+        turn,
+        "Keyboard focus is in a window on another display. Click the window you want to type in first.",
+      );
+      return;
+    }
     /** The observation the effect is bound to: the helper checks it again at delivery. */
     let bound = obs.obs;
     const anonymousClick =
@@ -2243,6 +2291,9 @@ export class LiveAgentLoop {
       speculative: task.speculative,
     };
     let assessment: Assessment = assessCommand(command, context);
+    // A score may only add a pill to a step that could be a send, payment, deletion or another
+    // kept kind; a routine step is never stopped by a score alone, nor by a missing one.
+    const plausible = couldBeKept(command, context);
     // Only a model turn is scored: an instant command never calls a model (H4, AC-16).
     if (keyed && turn.planned && assessment.verdict === "allow")
       decision = this.#decide(task, turn, line, turn.focus ?? context.target);
@@ -2252,13 +2303,13 @@ export class LiveAgentLoop {
       // An enabled check that gave no valid answer grants nothing: a local click decides
       // instead of the step running unchecked (finding 23).
       assessment =
-        score === null
+        score === null && plausible
           ? {
               verdict: "confirm",
               reason: "risk check unavailable",
               confirmText: actionPrompt(command, context),
             }
-          : mergeRisk(assessment, score, actionPrompt(command, context));
+          : mergeRisk(assessment, score, actionPrompt(command, context), plausible);
     }
     if (assessment.verdict === "deny" || assessment.verdict === "hold") {
       this.#history(
@@ -2548,6 +2599,11 @@ export class LiveAgentLoop {
             case "open":
               turn.preview.push("open " + command.name);
               break;
+            case "visit":
+              turn.preview.push(
+                "open " + command.url + (command.app === null ? "" : " in " + command.app),
+              );
+              break;
           }
         }
         if (command.verb === "type" || command.verb === "typeElement") {
@@ -2558,6 +2614,7 @@ export class LiveAgentLoop {
           command.verb === "pressElement" ||
           command.verb === "focusElement" ||
           command.verb === "open" ||
+          command.verb === "visit" ||
           command.verb === "arrange"
         ) {
           task.typedSinceFocus = false;

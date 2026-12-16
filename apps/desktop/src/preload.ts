@@ -174,7 +174,7 @@ function takeThreadNotificationOpen() {
 ipcRenderer.on(IpcChannels.THREAD_NOTIFICATION_OPEN_CHANNEL, takeThreadNotificationOpen);
 takeThreadNotificationOpen();
 
-/** One Persi Hands call; anything but a well-formed answer reads as unavailable. */
+/** One Ask Persi call; anything but a well-formed answer reads as unavailable. */
 async function liveAgentCall(channel: string, payload?: unknown): Promise<DesktopLiveAgentResult> {
   try {
     const result: unknown = await ipcRenderer.invoke(channel, payload);
@@ -239,7 +239,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     keysToMachine: (on) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL, on),
   },
   commandLineTool: (action) => ipcRenderer.invoke(IpcChannels.COMMAND_LINE_TOOL_CHANNEL, action),
-  // Persi Hands settings: the main process asks this Mac's server; no key reaches this page.
+  // Ask Persi settings: the main process asks this Mac's server; no key reaches this page.
   ...(clientPlatform === "darwin"
     ? {
         liveAgent: {

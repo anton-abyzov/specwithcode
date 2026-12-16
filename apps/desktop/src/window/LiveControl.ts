@@ -69,7 +69,7 @@ function unavailable(): string | null {
   return null;
 }
 
-/** The same checks for Persi Hands, as a reason the settings page and the menu can name. */
+/** The same checks for Ask Persi, as a reason the settings page and the menu can name. */
 function agentUnavailable(): LiveAgentStartRefusal | null {
   let state: string;
   try {
@@ -113,7 +113,7 @@ export function openCallDisplay(host: Host, display: CallDisplay) {
   return openOverlay(host, display.closed, { kind: "display", ...display });
 }
 
-/** Persi Hands: one helper in agent mode, its fd 3 a duplex socket for the versioned protocol. */
+/** Ask Persi: one helper in agent mode, its fd 3 a duplex socket for the versioned protocol. */
 export interface AgentOverlay {
   /** Aborting it stops the helper: release first, then end stdin, SIGTERM and SIGKILL. */
   signal: AbortSignal;

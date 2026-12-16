@@ -1,5 +1,5 @@
 /**
- * The held-input warning (H3). After Persi Hands exited without proving it let go of a key or
+ * The held-input warning (H3). After Ask Persi exited without proving it let go of a key or
  * mouse button, the person on this Mac must say they pressed and released it before anything can
  * control this Mac again. This prompt is the only caller of `acknowledgeHeldWarning`: no start
  * path, project call, screen share or settings check lifts the record by trying.

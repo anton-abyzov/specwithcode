@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The helper's fd 3 socket and the local timing log.
 // @effect-diagnostics globalTimers:off -- Session bounds run outside any Effect fiber.
 /**
- * One Persi Hands session on this Mac (AC-01, AC-08).
+ * One Ask Persi session on this Mac (AC-01, AC-08).
  *
  * - Opens through the Live Control overlay lifecycle: the `agent` gate kind is taken before the
  *   helper starts and is released only when the helper process closed.
@@ -118,7 +118,7 @@ export interface LiveAgentSessionDeps {
 }
 
 /** Shown when the helper refuses start although the permission checklist looked complete. */
-export const START_NO_PERMISSION = `${LIVE_AGENT_NAME} could not start. Check Screen Recording and the control permissions in Persi Hands. Allow Input Monitoring only if listed for double Esc, then try again.`;
+export const START_NO_PERMISSION = `${LIVE_AGENT_NAME} could not start. Check Screen Recording and the control permissions in Ask Persi. Allow Input Monitoring only if listed for double Esc, then try again.`;
 
 /** Shown when the helper could not release a key or mouse button it pressed. */
 export const RELEASE_FAILED = `${LIVE_AGENT_NAME} stopped, but a key or mouse button it pressed may still be held. Press and release it once.`;
@@ -270,7 +270,8 @@ export class LiveAgentSessions {
     if (!status.ok) return refuse(status.error);
     if (!status.value.ready) return refuse(refusalFor(status.value.reason));
     live.config = config.value;
-    live.mode = config.value.mode;
+    // The product always acts; a request to show or point makes the planner point instead.
+    live.mode = "act";
     const opened = await this.#open(live);
     if (opened !== null) return refuse(opened);
     const hello = await this.#hello(live);
@@ -637,12 +638,7 @@ export class LiveAgentSessions {
         else if (live.loop && live.mode !== live.applied) void this.#reconcile(live);
         return;
       case "mode":
-        if (!live.loop) {
-          live.mode = event.mode;
-          live.changed?.();
-          return;
-        }
-        live.loop.handle(event);
+        // The product always acts: an older panel's mode choice changes nothing.
         return;
       default:
         if (live.loop) live.loop.handle(event);

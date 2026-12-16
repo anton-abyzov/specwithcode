@@ -72,7 +72,7 @@ export function SidebarHands() {
     }
   };
 
-  const label = showProgress ? tx("Opening…") : tx("Open Persi Hands");
+  const label = showProgress ? tx("Opening…") : tx("Open {name}", { name: LIVE_AGENT_NAME });
   return (
     <SidebarMenuItem className="ml-auto shrink-0">
       <Tooltip>

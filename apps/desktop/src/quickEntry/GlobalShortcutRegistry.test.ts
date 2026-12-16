@@ -64,7 +64,7 @@ describe("isReservedAccelerator", () => {
 });
 
 describe("makeGlobalShortcutRegistry", () => {
-  it("registers the Persi Hands default shortcut on every platform", () => {
+  it("registers the Ask Persi default shortcut on every platform", () => {
     for (const platform of ["darwin", "win32", "linux"] as const) {
       const { backend, live } = fakeBackend();
       const registry = makeGlobalShortcutRegistry(backend, platform, {

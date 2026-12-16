@@ -179,6 +179,11 @@ const instantByDefault = (text: string): boolean =>
   /^(?:please\s+)?(?:(?:put|tile|snap|split|arrange|switch to|bring up)\s|move (?:the window|this|it)\b|maximize (?:this|the)\b|fill the screen\b)/i.test(
     text.trim(),
   ) ||
+  // "Open a Google Chrome tab and open LinkedIn" may still become a local site visit: an opening
+  // that so far names only a browser, a tab or courtesy words waits for the complete phrase.
+  /^(?:(?:please|can|could|would|will|you|hey|ok|okay)\s+)*(?:open|go to|visit|launch)(?:\s+(?:a|the|new|google|chrome|safari|firefox|arc|brave|edge|microsoft|browser|tab|window|in|on|and|then|with|to|for|open|go|visit))*[\s.!?]*$/i.test(
+    text.trim(),
+  ) ||
   // A prior scroll is only needed at dispatch. Defer every possible repeat until the final.
   matchInstant(text, {
     pointer: { x: 0, y: 0 },

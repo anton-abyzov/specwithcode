@@ -2,7 +2,7 @@
 // @effect-diagnostics globalTimers:off -- Request and stream bounds run outside any Effect fiber.
 // @effect-diagnostics globalDate:off -- The grant's expiry is on the server's wall clock.
 /**
- * Persi Hands talks to this machine's own server only, through the desktop-only routes:
+ * Ask Persi talks to this machine's own server only, through the desktop-only routes:
  * bearer token plus the desktop owner proof, no cookies, no redirects, a URL on this machine.
  * Every body is bounded and checked with the shared contract before anything uses it.
  */

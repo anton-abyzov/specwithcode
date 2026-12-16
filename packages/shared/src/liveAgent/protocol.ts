@@ -40,8 +40,11 @@ export * from "./limits.ts";
 
 /** Bumped on any change a peer built against the previous version would misread. */
 export const LIVE_AGENT_PROTOCOL_VERSION = 5;
-/** Bumped when the consent text changes; older consent no longer covers a session. */
-export const LIVE_AGENT_CONSENT_VERSION = 1;
+/**
+ * Bumped when the consent text changes; older consent no longer covers a session. 2: the product
+ * always acts (Guide and Dry run are gone), so people who had chosen either agree again.
+ */
+export const LIVE_AGENT_CONSENT_VERSION = 2;
 
 /** Base64 of one JPEG frame. The whole observe record must still fit the record cap. */
 export const LIVE_AGENT_MAX_FRAME_BASE64 = LIVE_AGENT_MAX_RECORD_BYTES - 64 * 1024;
@@ -67,13 +70,18 @@ export const LIVE_AGENT_RISK_CONFIRM = 0.6;
 export const LIVE_AGENT_DECIDE_TIMEOUT_MS = 2500;
 
 // ---------------------------------------------------------------------------------------------
-// Settings vocabulary (Persi Hands settings are not part of generic server settings)
+// Settings vocabulary (Ask Persi settings are not part of generic server settings)
 
 export const LIVE_AGENT_PROVIDERS = ["openai", "openai-compatible", "codex-plan"] as const;
 export type LiveAgentProvider = (typeof LIVE_AGENT_PROVIDERS)[number];
 /** Alias kept for readers built against the first draft. */
 export const LIVE_AGENT_PROVIDER_IDS = LIVE_AGENT_PROVIDERS;
 
+/**
+ * Every mode a saved config or an older peer may still name. The product always acts: a config
+ * loads as `act`, and the settings route never saves another mode. A request to show, find or
+ * point at something makes the planner point instead of clicking.
+ */
 export const LIVE_AGENT_MODES = ["guide", "act", "dry-run"] as const;
 export type LiveAgentMode = (typeof LIVE_AGENT_MODES)[number];
 
@@ -132,7 +140,7 @@ export const LIVE_AGENT_REVEAL_PERMISSIONS: readonly LiveAgentPermissionName[] =
 
 /**
  * The grants a mode needs. Guide sees and draws; Act and Dry run also read and drive
- * Accessibility. Every mode needs the takeover tap (double Esc stops Persi Hands from any app),
+ * Accessibility. Every mode needs the takeover tap (double Esc stops Ask Persi from any app),
  * which runs on Accessibility or Input Monitoring: the helper reports Input Monitoring
  * `notRequired` once Accessibility runs the tap and `missing` when neither grant can.
  * fixtures.json `modeReadiness` holds the cases the Swift helper must agree with.
@@ -183,6 +191,12 @@ export type AgentCommand =
   | { readonly verb: "press"; readonly keys: readonly string[] }
   | { readonly verb: "wait"; readonly ms: number }
   | { readonly verb: "open"; readonly name: string }
+  /**
+   * Opens a public https page (`isVisitUrl`) with the default browser, or with `app`: an installed
+   * app that handles https and is not denied. An open browser gets a new tab. Needs no keyboard
+   * focus; the helper answers `done` only when that browser is frontmost.
+   */
+  | { readonly verb: "visit"; readonly url: string; readonly app: string | null }
   | {
       readonly verb: "arrange";
       readonly layout: "left" | "right" | "fill";
@@ -401,7 +415,19 @@ export type HelperRequest =
         readonly recipients: readonly string[];
       }
     >
-  | Req<"observe", { readonly elements: boolean }>
+  | Req<
+      "observe",
+      {
+        readonly elements: boolean;
+        /**
+         * Optional. `persi`: when Persi itself is frontmost, the helper first brings forward the most
+         * recently used ordinary app (not Persi, not a denied app, with a window on screen; else
+         * Finder), waits up to 1.5 s for it to be frontmost, then observes it. `any`: the same also
+         * when a denied app is in front. When it cannot, it answers withheld as before.
+         */
+        readonly yield?: LiveAgentObserveYield;
+      }
+    >
   | Req<
       "act",
       {
@@ -457,6 +483,9 @@ export type HelperRequest =
     >
   | Req<"cancel", { readonly generation: number }>;
 
+export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
+export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
+
 export type HelperOp = HelperRequest["op"];
 export type HelperReplyOp = Exclude<HelperOp, "state">;
 export const LIVE_AGENT_HELPER_OPS = [
@@ -495,6 +524,8 @@ export type ObserveFrame = Req<
     readonly visibleWindows?: readonly number[];
     /** Age since the compositor displayed the sample, at helper reply time. */
     readonly ageMs?: number;
+    /** The app that was in front before the helper yielded to this one (`observe.yield`). */
+    readonly yieldedFrom?: string;
   }
 >;
 
@@ -763,6 +794,13 @@ export function readAgentCommand(value: unknown): AgentCommand | null {
         );
       case "open":
         return keys(c, ["verb", "name"]) && label(c.name, LIVE_AGENT_MAX_OPEN_NAME);
+      case "visit":
+        return (
+          keys(c, ["verb", "url", "app"]) &&
+          typeof c.url === "string" &&
+          isVisitUrl(c.url) &&
+          (c.app === null || label(c.app, LIVE_AGENT_MAX_OPEN_NAME))
+        );
       case "pressElement":
       case "focusElement":
         return keys(c, ["verb", "n"]) && elementN(c.n);
@@ -940,7 +978,11 @@ function readRequest(v: Rec): HelperRequest | null {
           (v.recipients as unknown[]).length > 0
         );
       case "observe":
-        return keys(v, ["id", "op", "elements"]) && bool(v.elements);
+        return (
+          keys(v, ["id", "op", "elements"], ["yield"]) &&
+          bool(v.elements) &&
+          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x))
+        );
       case "act":
         return (
           keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]) &&
@@ -1026,8 +1068,9 @@ function readObserve(v: Rec): boolean {
     !keys(
       v,
       ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-      ["controlsComplete", "ageMs", "visibleWindows", "focusOnOtherDisplay"],
+      ["controlsComplete", "ageMs", "visibleWindows", "focusOnOtherDisplay", "yieldedFrom"],
     ) ||
+    !optional(v.yieldedFrom, (x) => label(x, 200)) ||
     !optional(
       v.visibleWindows,
       (ids) =>
@@ -1319,29 +1362,72 @@ export function parseRouteError(value: unknown): { readonly error: LiveAgentRout
 
 // Config -------------------------------------------------------------------------------------
 
-// Published standard input/output USD per million tokens, December 16, 2026.
-// https://developers.openai.com/api/docs/models/ — availability depends on the API account.
-// Keep the pair in one patch. Changing a model separately clears its prices and consent.
+/** The lowest reasoning effort a preset accepts, for the quickest answer on a screen task. */
+export type LiveAgentReasoningEffort = "none" | "low";
+
+// Published standard input/output USD per million tokens. Terra and Astra: official model pages
+// checked December 16, 2026 (https://developers.openai.com/api/docs/models/), both take image
+// input. Availability depends on the API account. Keep the pair in one patch: changing a model
+// separately clears its prices and consent.
+//
+// `recommended` marks the preset the settings offer first. `retired` presets are no longer in the
+// official catalog: they are not offered to a new setup, and a saved choice keeps its price.
+// `effort` is the reasoning effort the planner asks for; null sends none.
 export const LIVE_AGENT_VISION_MODELS = [
   {
-    value: "gpt-5.4-mini",
-    label: "GPT-5.4 mini",
-    hint: "Fast everyday guidance",
-    prices: { inputPerM: 0.75, outputPerM: 4.5 },
-  },
-  {
-    value: "gpt-5.4",
-    label: "GPT-5.4",
-    hint: "Detailed screen tasks",
-    prices: { inputPerM: 2.5, outputPerM: 15 },
+    value: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
+    hint: "Fast screen tasks",
+    prices: { inputPerM: 1, outputPerM: 5 },
+    recommended: true,
+    retired: false,
+    effort: "none",
   },
   {
     value: "gpt-6.3-astra",
     label: "GPT-6.3 Astra",
     hint: "Complex visual tasks",
     prices: { inputPerM: 8, outputPerM: 40 },
+    recommended: false,
+    retired: false,
+    // Astra has no `none`.
+    effort: "low",
   },
-] as const;
+  {
+    value: "gpt-5.4-mini",
+    label: "GPT-5.4 mini",
+    hint: "Fast everyday guidance",
+    prices: { inputPerM: 0.75, outputPerM: 4.5 },
+    recommended: false,
+    retired: true,
+    effort: null,
+  },
+  {
+    value: "gpt-5.4",
+    label: "GPT-5.4",
+    hint: "Detailed screen tasks",
+    prices: { inputPerM: 2.5, outputPerM: 15 },
+    recommended: false,
+    retired: true,
+    effort: null,
+  },
+] as const satisfies readonly {
+  readonly value: string;
+  readonly label: string;
+  readonly hint: string;
+  readonly prices: LiveAgentPrices;
+  readonly recommended: boolean;
+  readonly retired: boolean;
+  readonly effort: LiveAgentReasoningEffort | null;
+}[];
+
+/** The preset offered first to a new setup. */
+export const LIVE_AGENT_RECOMMENDED_MODEL = "gpt-6.1-terra";
+
+/** The reasoning effort to ask for with a preset model; null for any other model. */
+export function visionModelEffort(model: string): LiveAgentReasoningEffort | null {
+  return LIVE_AGENT_VISION_MODELS.find((entry) => entry.value === model)?.effort ?? null;
+}
 
 /** Account discovery can only return identifiers with known image support and a price. */
 export function parseVisionModels(input: unknown): readonly string[] | null {
@@ -1533,6 +1619,36 @@ export function isNonPublicHost(hostname: string): boolean {
   const v6 = ipv6Groups(host);
   if (v6) return nonPublicIpv6(v6);
   return host.startsWith("[");
+}
+
+/** The longest page address `visit` takes. */
+export const LIVE_AGENT_MAX_VISIT_URL = 200;
+
+/**
+ * A page `visit` may open: `https` to a public dotted host name, at most 200 characters, with no
+ * user name, password, port, query or fragment. Never an IP address, `localhost`, a `.local` or
+ * `.internal` name, or a host written with percent escapes. The Swift helper checks the same rule.
+ */
+export function isVisitUrl(value: string): boolean {
+  if (typeof value !== "string" || value.length === 0 || value.length > LIVE_AGENT_MAX_VISIT_URL)
+    return false;
+  // Plain ASCII only, so both sides read the same host; a trailing dot is not a name either.
+  if (!/^[\x21-\x7e]+$/.test(value) || value.includes("\\")) return false;
+  if (!/^https:\/\/[^/?#@:]+(?:\/[^?#]*)?$/i.test(value)) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  if (url.search || url.hash) return false;
+  const host = url.hostname.toLowerCase();
+  // The host as written: URL parsing decodes `%61` and the helper does not, so both read it raw.
+  if (value.slice("https://".length).split("/")[0]!.toLowerCase() !== host) return false;
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(host))
+    return false;
+  return !host.endsWith(".local") && !host.endsWith(".internal") && !isNonPublicHost(host);
 }
 
 /**
@@ -1762,6 +1878,8 @@ export interface LiveAgentTurnRequest {
   readonly elements: readonly ScreenElement[];
   readonly history: readonly LiveAgentHistoryLine[];
   readonly feedback?: string;
+  /** Persi was in front; the helper brought the app behind it forward, and that app is shown. */
+  readonly yielded?: true;
 }
 
 function readHistory(value: unknown): readonly LiveAgentHistoryLine[] | null {
@@ -1799,11 +1917,12 @@ export function parseTurnRequest(value: unknown): LiveAgentTurnRequest | null {
         "elements",
         "history",
       ],
-      ["feedback"],
+      ["feedback", "yielded"],
     )
   )
     return null;
   const { session, turn, of, task, transcripts, speculative, frame, cursor, app, feedback } = value;
+  if (value.yielded !== undefined && value.yielded !== true) return null;
   if (
     typeof session !== "string" ||
     !SESSION_ID.test(session) ||

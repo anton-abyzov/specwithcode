@@ -109,7 +109,7 @@ describe("a screen viewer window per machine (1519 AC-01)", () => {
   });
 });
 
-describe("a viewer window and Persi Hands never share this screen (1884 H-11)", () => {
+describe("a viewer window and Ask Persi never share this screen (1884 H-11)", () => {
   it("counts a window as viewing while it is made, and never shows it if the agent started", async () => {
     const making = Promise.withResolvers<void>();
     let agent = false;

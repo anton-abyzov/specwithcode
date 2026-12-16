@@ -1261,7 +1261,7 @@ export interface FirstRunResumeMarker {
   readonly at: number;
 }
 
-/** Every Persi Hands bridge answer: a value, or a fixed error word. Never a key or a token. */
+/** Every Ask Persi bridge answer: a value, or a fixed error word. Never a key or a token. */
 export type DesktopLiveAgentResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: string };
@@ -1373,7 +1373,7 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   /** Screen sharing on this machine (1490). Absent on desktop builds predating it. */
   screenShare?: ScreenShareBridge;
   /**
-   * Persi Hands settings and start (1884), on macOS only. Absent elsewhere and on builds
+   * Ask Persi settings and start (1884), on macOS only. Absent elsewhere and on builds
    * predating it. The typed shape is `LiveAgentBridge` in
    * `@specweave-studio/shared/liveAgent/protocol`.
    */
