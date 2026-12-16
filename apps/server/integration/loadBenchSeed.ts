@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot CLI that seeds files.
 // Seeds a fresh Persi state directory for the load benchmark, through the
 // real event sink and projections, before the server under test starts on it.
-// Usage: node apps/server/integration/loadBenchSeed.ts <base-dir> [default|small]
+// Usage: node apps/server/integration/loadBenchSeed.ts <base-dir> [default|small|large]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -34,7 +34,7 @@ import {
 const [baseDir, scaleName = "default"] = process.argv.slice(2);
 const scale = LOAD_BENCH_SCALES[scaleName];
 if (!baseDir || !scale) {
-  console.error("Usage: loadBenchSeed.ts <base-dir> [default|small]");
+  console.error("Usage: loadBenchSeed.ts <base-dir> [default|small|large]");
   process.exit(2);
 }
 const dbPath = NodePath.join(NodePath.resolve(baseDir), "userdata", "statev2.sqlite");
@@ -49,6 +49,10 @@ NodeFS.mkdirSync(NodePath.dirname(dbPath), { recursive: true });
 NodeFS.writeFileSync(
   NodePath.join(NodePath.dirname(dbPath), "settings.json"),
   JSON.stringify({
+    // Keep every seeded thread live: archiving them at startup would write during the
+    // measured launch and shrink the shell the benchmark means to load.
+    archiveInactiveThreadsAfterDays: null,
+    keepActiveThreadsPerProject: null,
     providers: Object.fromEntries(drivers.map((driver) => [driver, { enabled: false }])),
     providerInstances: Object.fromEntries(
       drivers.map((driver) => [driver, { driver, enabled: false, config: {} }]),
@@ -91,7 +95,12 @@ const program = Effect.gen(function* () {
           faviconPath: null,
           projectIcon: null,
           scripts: [],
-          workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "code" },
+          // The person's own projects: a scratch path alone would list them under Automated.
+          workspaceSettings: {
+            ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+            kind: "code",
+            origin: "user",
+          },
           createdAt,
           updatedAt: createdAt,
         },

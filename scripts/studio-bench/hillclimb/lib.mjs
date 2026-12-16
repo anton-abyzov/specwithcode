@@ -1,0 +1,233 @@
+// Shared helpers for the restart, load and reclaim hill-climb benchmarks.
+// Standalone Node scripts: no Effect runtime, no app imports.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+export const log = (...parts) => console.error("[hillclimb]", ...parts);
+
+export const freePort = () =>
+  new Promise((done, reject) => {
+    const server = NodeNet.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+
+export function loadPlaywright(root) {
+  const require = NodeModule.createRequire(import.meta.url);
+  const candidates = [
+    process.env.STUDIO_PLAYWRIGHT_MODULE,
+    "playwright",
+    NodePath.join(root, "node_modules/playwright"),
+    NodePath.join(root, "apps/server/node_modules/playwright-core"),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch {}
+  }
+  throw new Error("Playwright not found; set STUDIO_PLAYWRIGHT_MODULE");
+}
+
+/** Seeds a fresh state directory with the measured checkout's own seeder. */
+export function seed(appRoot, baseDir, scale) {
+  const seeder = NodePath.join(appRoot, "apps/server/integration/loadBenchSeed.ts");
+  const output = NodeChildProcess.execFileSync(process.execPath, [seeder, baseDir, scale], {
+    cwd: NodePath.dirname(seeder),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 << 20,
+  });
+  return JSON.parse(output.trim().split("\n").at(-1));
+}
+
+const servers = new Set();
+const killAll = () => {
+  for (const child of servers) if (child.exitCode === null) child.kill("SIGKILL");
+};
+process.once("exit", killAll);
+for (const signal of ["SIGINT", "SIGTERM"])
+  process.once(signal, () => {
+    killAll();
+    process.exit(130);
+  });
+
+/**
+ * Starts `entry serve` on a throwaway base directory. Returns spawn-to-token and
+ * spawn-to-ready times; ready means the environment descriptor answers 200, which
+ * the server only does after command readiness.
+ */
+export async function startServer({ entry, baseDir, port, extraEnv = {} }) {
+  const home = NodePath.join(baseDir, "home");
+  NodeFS.mkdirSync(home, { recursive: true });
+  const started = performance.now();
+  const child = NodeChildProcess.spawn(
+    process.execPath,
+    [
+      entry,
+      "serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--base-dir",
+      baseDir,
+      "--no-browser",
+    ],
+    {
+      cwd: baseDir,
+      env: {
+        PATH: `${NodePath.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+        HOME: home,
+        TMPDIR: NodePath.join(baseDir, "tmp"),
+        LANG: "en_US.UTF-8",
+        GIT_CONFIG_NOSYSTEM: "1",
+        STUDIO_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
+        STUDIO_DISABLE_AUTO_UPDATE: "true",
+        STUDIO_TRACE_SAMPLE_RATE: "1",
+        ...extraEnv,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  NodeFS.mkdirSync(NodePath.join(baseDir, "tmp"), { recursive: true });
+  servers.add(child);
+  child.once("exit", () => servers.delete(child));
+  const logFile = NodeFS.createWriteStream(NodePath.join(baseDir, "server.log"), { flags: "a" });
+  let buffer = "";
+  let tokenMs = null;
+  const credential = await new Promise((done, reject) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`server did not print a token in 600 s: ${buffer.slice(-2000)}`));
+    }, 600_000);
+    const observe = (chunk) => {
+      logFile.write(chunk);
+      buffer = (buffer + chunk).slice(-65536);
+      const match = buffer.match(/(?:^|\n)Token: ([^\s]+)/);
+      if (match && tokenMs === null) {
+        tokenMs = performance.now() - started;
+        clearTimeout(timer);
+        done(match[1]);
+      }
+    };
+    child.stdout.on("data", observe);
+    child.stderr.on("data", observe);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`server exited ${code}: ${buffer.slice(-2000)}`));
+    });
+  });
+  const readyMs = await waitReady(port, started, 600_000);
+  return { child, credential, tokenMs, readyMs };
+}
+
+async function waitReady(port, started, timeoutMs) {
+  const url = `http://127.0.0.1:${port}/.well-known/studio/environment`;
+  while (performance.now() - started < timeoutMs) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+      if (response.ok) {
+        await response.arrayBuffer();
+        return performance.now() - started;
+      }
+    } catch {}
+    await sleep(20);
+  }
+  throw new Error(`server not ready within ${timeoutMs} ms`);
+}
+
+export async function stopServer(child) {
+  if (child.exitCode !== null) return;
+  const exited = new Promise((done) => child.once("exit", done));
+  child.kill("SIGTERM");
+  const timeout = sleep(15_000).then(() => "timeout");
+  if ((await Promise.race([exited, timeout])) === "timeout") child.kill("SIGKILL");
+  await exited;
+}
+
+export function median(values) {
+  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const middle = sorted.length / 2;
+  return sorted.length % 2 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** Deterministic PRNG so bootstrap intervals are reproducible run to run. */
+function mulberry32(seedValue) {
+  let state = seedValue >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Paired comparison: median of per-pair differences (candidate minus baseline)
+ * with a 95% bootstrap interval. A gain counts only when the whole interval is
+ * below zero (for lower-is-better metrics).
+ */
+export function pairedDelta(baseline, candidate, iterations = 4000) {
+  const pairs = [];
+  for (let index = 0; index < Math.min(baseline.length, candidate.length); index++)
+    if (Number.isFinite(baseline[index]) && Number.isFinite(candidate[index]))
+      pairs.push(candidate[index] - baseline[index]);
+  if (pairs.length < 2) return { n: pairs.length, median: median(pairs), low: null, high: null };
+  const random = mulberry32(pairs.length * 7919);
+  const medians = [];
+  for (let round = 0; round < iterations; round++) {
+    const sample = [];
+    for (let index = 0; index < pairs.length; index++)
+      sample.push(pairs[Math.floor(random() * pairs.length)]);
+    medians.push(median(sample));
+  }
+  medians.sort((a, b) => a - b);
+  return {
+    n: pairs.length,
+    median: median(pairs),
+    low: medians[Math.floor(0.025 * iterations)],
+    high: medians[Math.floor(0.975 * iterations)],
+  };
+}
+
+export function machine() {
+  return {
+    platform: NodeOS.platform(),
+    arch: NodeOS.arch(),
+    os: `${NodeOS.type()} ${NodeOS.release()}`,
+    cpus: NodeOS.cpus().length,
+    cpuModel: NodeOS.cpus()[0]?.model,
+    memoryGb: Math.round(NodeOS.totalmem() / 2 ** 30),
+    node: process.version,
+    loadavg: NodeOS.loadavg().map((value) => Math.round(value * 100) / 100),
+  };
+}
+
+/** Bytes on disk under a path (allocated blocks, like du), without following links. */
+export function diskBytes(path) {
+  let total = 0;
+  const stack = [path];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    let stat;
+    try {
+      stat = NodeFS.lstatSync(current);
+    } catch {
+      continue;
+    }
+    total += stat.blocks * 512;
+    if (stat.isDirectory())
+      for (const name of NodeFS.readdirSync(current)) stack.push(NodePath.join(current, name));
+  }
+  return total;
+}
