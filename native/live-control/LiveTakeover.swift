@@ -123,7 +123,9 @@ struct GuideClick {
   }
 
   mutating func key(at: Double) {
-    guard watching else { return }
+    // A key can follow a miss, but typing between capture frames must
+    // preserve an on-target click or the first keyboard action.
+    guard watching, actionTime == nil else { return }
     result = (nil, at)
   }
 

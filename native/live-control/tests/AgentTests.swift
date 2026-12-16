@@ -479,10 +479,14 @@ struct AgentTests {
     var guide = GuideClick()
     let row = CGRect(x: 50, y: 100, width: 600, height: 30)
     guide.watch(row)
-    guide.down(CGPoint(x: 56, y: 110), at: 500, primary: true)
-    expect(guide.hit(through: 499) == nil && guide.hit(through: 500) == true,
+    guide.down(CGPoint(x: 56, y: 110), at: 300, primary: true)
+    expect(guide.hit(through: 299) == nil && guide.hit(through: 300) == true,
            "the edge of a wide marked row counts only after the click")
+    guide.key(at: 380)
+    expect(guide.actionTime == 300 && guide.hit(through: 350) == true && guide.hit(through: 425) == true,
+           "typing before the next frame preserves a target hit and its time")
     guide.watch(row)
+    expect(guide.actionTime == nil && guide.hit(through: 425) == nil, "a new guide mark resets the hit")
     guide.down(CGPoint(x: 55, y: 99), at: 501, primary: true)
     expect(guide.hit(through: 501) == false && guide.actionTime == nil,
            "a miss cannot credit the step or finish the wait")
@@ -498,6 +502,8 @@ struct AgentTests {
     guide.key(at: 506)
     expect(guide.actionTime == 506 && guide.hit(through: 507) == nil,
            "a key after a miss wakes verification without claiming a click")
+    guide.key(at: 507)
+    expect(guide.actionTime == 506, "typing more keys cannot postpone the first keyboard check")
     guide.watch(nil)
     guide.key(at: 508)
     expect(guide.hit(through: 509) == nil && guide.actionTime == nil, "only an armed lesson watches actions")
