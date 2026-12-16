@@ -105,7 +105,7 @@ jobs:
           # Changes to the runner or shard assignment have no Vitest import edges.
           server_full=$(any '^(scripts/release/test-sharded\.mjs|apps/server/src/testUtils/(weightedShardSequencer\.ts|shardWeights\.json)|\.github/workflows/checks\.yml)$')
           out server_full "$server_full"
-          is_server=$(any "^(apps/server/)|$shared_re")
+          is_server=$(any "^(apps/server/|scripts/studio-verify/core-outcomes\.mjs$)|$shared_re")
           if [ "$server_full" = true ]; then is_server=true; fi
           # Use vitest --changed for apps/web ONLY on ordinary source/test edits under apps/web/src/
           # (no shared packages, manifests, lockfiles, configs, setup/test fixtures, or deletions/renames).
@@ -392,6 +392,13 @@ jobs:
             exit 1
           fi
           echo "STUDIO_TEST_HEADLESS_SHELL=$shell" >> "$GITHUB_ENV"
+
+      # Keep the outcome floor independent of changed-file dependency discovery.
+      - name: Grade core thread outcomes
+        if: matrix.job == 1
+        env:
+          PERSI_EVAL_SEED: ${{ github.run_id }}
+        run: node scripts/studio-verify/core-outcomes.mjs
 
       - name: Run server shards ${{ matrix.run }} of 6
         env:
