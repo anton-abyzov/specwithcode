@@ -83,6 +83,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   actionPrompt,
+  describeAction,
   admitsSpeculative,
   assessCommand,
   mergeRisk,
@@ -1163,11 +1164,12 @@ export class LiveAgentLoop {
     if (this.#task === task) this.#task = null;
   }
 
-  #state(state: LiveAgentState, transcript?: string): void {
+  #state(state: LiveAgentState, transcript?: string, label?: string): void {
     if (this.#closed) return;
     this.#deps.helper.notify({
       op: "state",
       state,
+      ...(label ? { label: ONE_LINE(label, 110) } : {}),
       ...(transcript === undefined ? {} : { transcript: ONE_LINE(transcript, 2_000) }),
     });
   }
@@ -1714,6 +1716,14 @@ export class LiveAgentLoop {
       this.#history(task, line, "rejected", "no such element");
       return;
     }
+    if (line.ink.shape !== "clear")
+      this.#state(
+        "working",
+        undefined,
+        line.ink.shape === "pointElement" || line.ink.shape === "point"
+          ? "Point out the control"
+          : "Highlight the screen",
+      );
     task.clocks?.mark("firstTarget");
     const reply = await this.#deps.helper
       .request({ op: "ink", obs: turn.obs.obs, ...wire })
@@ -2230,7 +2240,13 @@ export class LiveAgentLoop {
       }
     }
     if (!(await this.#grantOk(task, gen))) return;
-    this.#state("working");
+    // Describe the real gesture. Typed contents (including verification
+    // codes) belong only on the physical confirmation, never in the status.
+    const activity =
+      command.verb === "type" || command.verb === "typeElement"
+        ? "Enter text"
+        : describeAction(command, context);
+    this.#state("working", undefined, simulated ? "Preview step" : activity);
     // After a pill the app and window are always read again (H-13), however fast the approval
     // came: a dialog or another window may now be where the step would land (round 5 L-02).
     if (

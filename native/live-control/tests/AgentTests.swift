@@ -1069,6 +1069,24 @@ struct AgentTests {
       expect(duration > 0 && duration <= 0.3, "a short stroke for each mark")
       expect(InkGeometry.duration(item, reduceMotion: true) == 0, "Reduce Motion shows the final mark immediately")
     }
+    let saved = CompanionPlacement(["x": 0.7, "y": 0.4, "font": 1.25, "scale": 1.15])
+    expect(CompanionPlacement(saved.values).values == saved.values, "drag, font and size preferences survive restart")
+    let bad = CompanionPlacement(["scale": 0, "font": .nan, "x": 5, "y": -1])
+    expect(bad.scale == 0.85 && bad.font == 1 && bad.x == 1 && bad.y == 0, "bounded display preferences")
+    for offset: CGFloat in [-1600, 0, 1512] {
+      let screen = CGRect(x: offset, y: -200, width: 1024, height: 768)
+      for x in [screen.minX, screen.midX, screen.maxX] {
+        for y in [screen.minY, screen.maxY] {
+          let desired = CGRect(x: x - 80, y: y - 50, width: 160, height: 96)
+          let obstacle = desired.intersection(screen)
+          let placed = CompanionPlacement.fit(desired, inside: screen, avoiding: [obstacle])
+          expect(screen.contains(placed) && !placed.intersects(obstacle), "companion clears the targeted corner")
+          let reply = CompanionPlacement.fit(desired, inside: screen, avoiding: [placed, obstacle])
+          expect(screen.contains(reply) && !reply.intersects(placed) && !reply.intersects(obstacle),
+                 "reply avoids the target and Stop on each display")
+        }
+      }
+    }
     let canvas = CGRect(x: 0, y: 0, width: 600, height: 400)
     let button = CGRect(x: 180, y: 182, width: 240, height: 36)
     let pixels = CGRect(x: button.minX * sx, y: (982 - button.maxY) * sy,

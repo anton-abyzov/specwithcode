@@ -140,7 +140,8 @@ final class InkView: NSView {
     occupied = []
   }
 
-  func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool, control: CGRect? = nil) {
+  func append(_ mark: InkGeometry.Mark, scale: CGFloat, reduceMotion: Bool, control: CGRect? = nil,
+              textScale: CGFloat = 1, avoiding: [CGRect] = []) {
     guard bounds.width > 32, bounds.height > 32 else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -160,8 +161,14 @@ final class InkView: NSView {
       layer.add(appear, forKey: "reveal")
     }
     let path = CGMutablePath()
-    let tint = NSColor.systemIndigo
+    let tint = NSColor(srgbRed: 0.50, green: 0.39, blue: 0.93, alpha: 1)
     switch mark.kind {
+    case .point where control != nil:
+      if let control {
+        let box = control.insetBy(dx: -3, dy: -3)
+        let radius = min(10, min(box.width, box.height) / 2)
+        path.addRoundedRect(in: box, cornerWidth: radius, cornerHeight: radius)
+      }
     case .point, .circle:
       path.addEllipse(in: mark.rect)
     case .highlight:
@@ -204,7 +211,7 @@ final class InkView: NSView {
         line.add(draw, forKey: "draw")
       }
     }
-    if mark.kind == .point {
+    if mark.kind == .point && control == nil {
       let core = CAShapeLayer()
       core.frame = bounds
       core.contentsScale = scale
@@ -215,24 +222,34 @@ final class InkView: NSView {
       reveal(core)
     }
     if let text = mark.label {
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.lineBreakMode = .byWordWrapping
+      let fontSize = min(25, max(13, 16 * textScale))
       let caption = NSAttributedString(string: text, attributes: [
-        .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white,
+        .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+        .paragraphStyle: paragraph, .foregroundColor: NSColor.white,
       ])
-      let box = InkGeometry.caption(CGSize(width: ceil(caption.size().width) + 22, height: 28),
-                                    mark: mark, bounds: bounds, occupied: occupied, control: control)
+      let pad = ceil(fontSize * 0.8)
+      let limit = max(1, min(bounds.width - 2 * pad - 24, 340 * textScale))
+      let measured = caption.boundingRect(with: CGSize(width: limit, height: .greatestFiniteMagnitude),
+                                          options: [.usesLineFragmentOrigin, .usesFontLeading])
+      let size = CGSize(width: ceil(measured.width) + 2 * pad + 2, height: ceil(measured.height) + 1.5 * pad + 2)
+      let box = InkGeometry.caption(size, mark: mark, bounds: bounds, occupied: occupied + avoiding, control: control)
+      guard !box.intersects(control ?? mark.rect) else { return }
       let pill = CALayer()
       pill.frame = box
-      pill.backgroundColor = NSColor(srgbRed: 0.23, green: 0.20, blue: 0.70, alpha: 0.98).cgColor
-      pill.cornerRadius = box.height / 2
-      pill.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
+      pill.backgroundColor = NSColor(white: 0.025, alpha: 0.97).cgColor
+      pill.cornerRadius = min(box.height / 2, pad * 1.3)
+      pill.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
       pill.borderWidth = 1
       pill.shadowOffset = CGSize(width: 0, height: -2)
       pill.shadowRadius = 5
       pill.shadowOpacity = 0.18
       let label = CATextLayer()
       label.contentsScale = scale
-      label.frame = pill.bounds.insetBy(dx: 10, dy: 5)
-      label.alignmentMode = .center
+      label.frame = pill.bounds.insetBy(dx: pad, dy: pad * 0.75)
+      label.isWrapped = true
+      label.alignmentMode = .left
       label.truncationMode = .end
       label.string = caption
       pill.addSublayer(label)
@@ -274,7 +291,8 @@ final class LiveInk {
   private var fade: DispatchWorkItem?
   private var fades = InkFade()
 
-  func draw(_ ink: AgentInk, map: AgentDisplayMap, observation: String, target: CGRect? = nil) -> Bool {
+  func draw(_ ink: AgentInk, map: AgentDisplayMap, observation: String, target: CGRect? = nil,
+            textScale: CGFloat = 1, avoiding: [CGRect] = []) -> Bool {
     guard let mark = InkGeometry.mark(ink, map: map) else {
       clear()
       return true
@@ -299,7 +317,8 @@ final class LiveInk {
     // The panel may still report the scale of its previous display.
     view.append(mark, scale: screen.backingScaleFactor,
                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                control: target.map { InkGeometry.localTarget($0, map) })
+                control: target.map { InkGeometry.localTarget($0, map) }, textScale: textScale,
+                avoiding: avoiding.map { $0.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY) })
     let work = DispatchWorkItem { [weak self] in
       guard let self else { return }
       let token = self.fades.begin()

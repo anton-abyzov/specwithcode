@@ -182,13 +182,20 @@ settings. A second start brings the running session to the front. A shortcut
 that another feature or app already uses is not saved, and the old one keeps
 working.
 
-One box floats at the top of your screen. Type a request and press **Return**,
-or click the **microphone** to speak. Dictation leaves any text you are typing
-intact. Answers appear just below the box. The menu on the left shows the
-active mode. The line below your request shows who receives your screen.
-Click the **red square** to stop, or press **Escape** twice.
+The **Persi mark** floats above the current action and the Stop button.
+Click the mark to type a request and press **Return**, or select the
+**microphone** to speak. Click again to collapse the input. Dictation leaves
+your typed draft intact. The pill shows who receives your screen. Answers
+and instructions appear over the current app.
 
-Saving any Persi Hands setting ends a running session; start it again.
+Drag the mark to move it. Right-click it to change **Mode**, **Position**,
+**Overlay size** or **Text size**. The Mac remembers placement and size.
+Persi moves clear of a target temporarily. **Reset appearance** restores
+the defaults. Choosing an app uses the Mac's installed and running apps.
+It does not require a browser connection.
+
+Click the **square in the black circle** to stop, or press **Escape** twice.
+Changing provider settings ends a running session. Start it again to continue.
 
 ### Three modes
 

@@ -150,6 +150,109 @@ private final class MarkView: NSView {
   }
 }
 
+/// The anchor is the centre of the mark relative to the usable display. A
+/// temporary move around a target never overwrites the person's placement.
+struct CompanionPlacement {
+  var x: CGFloat = 0.5
+  var y: CGFloat = 1
+  var scale: CGFloat = 1
+  var font: CGFloat = 1
+
+  init(_ saved: [String: Double] = [:]) {
+    func value(_ name: String, _ fallback: Double, _ limits: ClosedRange<Double>) -> CGFloat {
+      guard let value = saved[name], value.isFinite else { return fallback }
+      return min(limits.upperBound, max(limits.lowerBound, value))
+    }
+    x = value("x", 0.5, 0...1)
+    y = value("y", 1, 0...1)
+    scale = value("scale", 1, 0.85...1.5)
+    font = value("font", 1, 0.9...1.4)
+  }
+
+  var values: [String: Double] { ["x": x, "y": y, "scale": scale, "font": font] }
+
+  static func fit(_ rect: CGRect, inside area: CGRect, avoiding obstacles: [CGRect]) -> CGRect {
+    func clamped(_ x: CGFloat, _ y: CGFloat) -> CGRect {
+      CGRect(x: max(area.minX, min(x, area.maxX - rect.width)),
+             y: max(area.minY, min(y, area.maxY - rect.height)), width: rect.width, height: rect.height)
+    }
+    let origin = clamped(rect.minX, rect.minY)
+    guard obstacles.contains(where: { $0.intersects(origin) }) else { return origin }
+    let options = obstacles.flatMap { box in
+      [clamped(origin.minX, box.minY - rect.height - 10), clamped(origin.minX, box.maxY + 10),
+       clamped(box.minX - rect.width - 10, origin.minY), clamped(box.maxX + 10, origin.minY)]
+    }
+    func score(_ box: CGRect) -> CGFloat {
+      let overlap = obstacles.reduce(CGFloat.zero) { prior, other in
+        let common = box.intersection(other)
+        return prior + (common.isNull ? 0 : common.width * common.height)
+      }
+      return overlap * 10_000 + hypot(box.minX - origin.minX, box.minY - origin.minY)
+    }
+    return ([origin] + options).min { score($0) < score($1) } ?? origin
+  }
+}
+
+/// Drag the official Persi mark. A click opens the single input, a secondary
+/// click opens local controls. The rest of the desktop keeps its focus.
+private final class CompanionBadge: NSView {
+  var toggle: (() -> Void)?
+  var drag: ((CGPoint, Bool) -> Void)?
+  var options: (() -> NSMenu)?
+  private var start: CGPoint?
+  private var moved = false
+  override var isFlipped: Bool { true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func menu(for event: NSEvent) -> NSMenu? { options?() }
+  override func accessibilityPerformPress() -> Bool { toggle?(); return true }
+  override func accessibilityPerformShowMenu() -> Bool {
+    options?().popUp(positioning: nil, at: CGPoint(x: 0, y: bounds.maxY), in: self)
+    return true
+  }
+  override func mouseDown(with event: NSEvent) { start = NSEvent.mouseLocation; moved = false }
+  override func mouseDragged(with event: NSEvent) {
+    let p = NSEvent.mouseLocation
+    guard let start, moved || hypot(p.x - start.x, p.y - start.y) > 3 else { return }
+    moved = true
+    drag?(p, false)
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard start != nil else { return }
+    start = nil
+    if moved { drag?(NSEvent.mouseLocation, true) } else { toggle?() }
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let tile = bounds.insetBy(dx: 2, dy: 2)
+    let path = NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.32, yRadius: tile.width * 0.32)
+    NSGradient(colors: [NSColor(srgbRed: 0.53, green: 0.39, blue: 0.93, alpha: 1),
+                        NSColor(srgbRed: 0.23, green: 0.10, blue: 0.55, alpha: 1)])?.draw(in: path, angle: 75)
+    NSColor.white.withAlphaComponent(0.4).setStroke()
+    path.stroke()
+    guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+    ctx.saveGState()
+    defer { ctx.restoreGState() }
+    ctx.concatenate(PersiMarkOutlines.transform(fitting: tile.insetBy(dx: tile.width * 0.08, dy: 0)))
+    func fill(_ rings: [[CGFloat]], _ colour: NSColor) {
+      ctx.addPath(PersiMarkOutlines.path(rings).cgPath)
+      ctx.setFillColor(colour.cgColor)
+      ctx.fillPath(using: .evenOdd)
+    }
+    fill(PersiMarkOutlines.orbit, NSColor(srgbRed: 0.78, green: 0.73, blue: 1, alpha: 1))
+    fill(PersiMarkOutlines.chevron, .white)
+    fill(PersiMarkOutlines.underscore, .white)
+    fill(PersiMarkOutlines.moon, .white)
+    fill(PersiMarkOutlines.planet, NSColor(srgbRed: 1, green: 0.84, blue: 0.36, alpha: 1))
+  }
+}
+
+private final class CompanionStatus: NSTextField {
+  var toggle: (() -> Void)?
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) { toggle?() }
+  override func accessibilityPerformPress() -> Bool { toggle?(); return true }
+}
+
 /// Stop always wins and fires on mouse-down, even on an inactive panel.
 private final class CompanionStop: NSButton {
   var stop: (() -> Void)?
@@ -206,6 +309,7 @@ private final class CompanionSurface: NSPanel {
 
 /// A high-contrast writing surface, including over moving or brightly coloured windows.
 private final class CompanionCard: NSView {
+  var reply = false
   override var isFlipped: Bool { true }
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
@@ -214,7 +318,7 @@ private final class CompanionCard: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 18, yRadius: 18)
-    NSColor.textBackgroundColor.setFill()
+    (reply ? NSColor(white: 0.035, alpha: 0.97) : NSColor.textBackgroundColor).setFill()
     path.fill()
     NSColor.separatorColor.setStroke()
     path.stroke()
@@ -305,8 +409,19 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   private static let height: CGFloat = 64
   private let glass = CompanionCard(frame: CGRect(x: 0, y: 0, width: width, height: height))
   private lazy var panel = CompanionSurface(size: CGSize(width: Self.width, height: Self.height), keyable: true)
-  private let modes = NSPopUpButton(frame: .zero, pullsDown: false)
-  private let status = NSTextField(labelWithString: "")
+  private let badge = CompanionBadge()
+  private let status = CompanionStatus(labelWithString: "")
+  private let root = NSView()
+  private var mode: AgentMode = .guide
+  private var possible: [AgentMode] = []
+  private var expanded = false
+  private var target: CGRect?
+  private var display: NSScreen?
+  // Keep presentation preferences local. No grants, content or mode are stored here.
+  private static let defaults = UserDefaults(suiteName: (Bundle.main.bundleIdentifier ?? "dev.persi") + ".hands.overlay") ?? .standard
+  private var placement = CompanionPlacement(defaults.dictionary(forKey: "appearance") as? [String: Double] ?? [:])
+  var calloutScale: CGFloat { placement.scale * placement.font }
+  var occupied: [CGRect] { [panel.frame] + (bubble.isVisible ? [bubble.frame] : []) }
   private let mute = NSButton()
   private let stop = CompanionStop()
   // Speech is only a visual hint. It never enters the field editor or a typed submission.
@@ -329,6 +444,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   private lazy var bubble: CompanionSurface = {
     let surface = CompanionSurface(size: CGSize(width: Self.width, height: 60), keyable: false, clickThrough: true)
     let view = CompanionCard(frame: CGRect(x: 0, y: 0, width: Self.width, height: 60))
+    bubbleText.textColor = .white
+    view.reply = true
     bubbleText.font = .systemFont(ofSize: 16)
     bubbleText.maximumNumberOfLines = 0
     bubbleText.frame = CGRect(x: 16, y: 10, width: Self.width - 32, height: 40)
@@ -372,20 +489,17 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   override init() {
     super.init()
-    panel.contentView = glass
-    modes.addItems(withTitles: AgentMode.allCases.map(\.title))
-    modes.autoenablesItems = false
-    modes.isBordered = false
-    modes.font = .systemFont(ofSize: 13, weight: .medium)
-    modes.toolTip = "Choose Guide, Act or Dry run"
-    modes.setAccessibilityLabel("Mode")
-    let modeAction = closure { [weak self] in self?.modeChanged() }
-    modes.target = modeAction
-    modes.action = #selector(AgentClosure.fire(_:))
-    place(modes, in: glass, 10, 19, 84, 26)
-    let divider = NSBox()
-    divider.boxType = .separator
-    place(divider, in: glass, 99, 16, 1, 32)
+    panel.contentView = root
+    root.addSubview(glass)
+    root.addSubview(badge)
+    badge.setAccessibilityElement(true)
+    badge.setAccessibilityRole(.button)
+    badge.setAccessibilityLabel("Ask Persi or show overlay settings")
+    badge.toggle = { [weak self] in self?.toggleInput() }
+    badge.options = { [weak self] in self?.menu() ?? NSMenu() }
+    badge.drag = { [weak self] p, done in self?.drag(to: p, finished: done) }
+    status.toggle = badge.toggle
+    status.setAccessibilityRole(.button)
     for button in [mute, stop] {
       button.isBordered = false
       button.imagePosition = .imageOnly
@@ -401,8 +515,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     place(mute, in: glass, Self.width - 92, 14, 36, 36)
     stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-    stop.contentTintColor = .systemRed
-    stop.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.11).cgColor
+    stop.contentTintColor = .white
+    stop.layer?.backgroundColor = NSColor.black.cgColor
+    stop.layer?.borderWidth = 1
+    stop.layer?.borderColor = NSColor.white.withAlphaComponent(0.48).cgColor
     stop.toolTip = AgentNames.stop + " (Esc twice)"
     stop.setAccessibilityLabel(AgentNames.stop)
     stop.stop = { [weak self] in self?.onStop?() }
@@ -427,6 +543,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
       label.lineBreakMode = .byTruncatingTail
       place(label, in: glass, 112, 37, 150, 17)
     }
+    status.textColor = .labelColor
     updateRecipient([])
     render()
     voice.finished = { [weak self] token, spoken in self?.voiceFinished(token, spoken) }
@@ -437,22 +554,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
   func show(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
     speechAvailable = false
     update(mode: mode, possible: possible, recipients: recipients)
-    let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-    if let area = screen?.visibleFrame {
-      panel.setFrameOrigin(CGPoint(x: area.midX - Self.width / 2, y: area.maxY - Self.height - 8))
-    }
-    panel.orderFrontRegardless()
-    let start = CGPoint(x: panel.frame.minX - 40, y: panel.frame.maxY - 20)
-    moveMark(to: start)
-    mark.orderFrontRegardless()
+    let saved = Self.defaults.integer(forKey: "display")
+    display = NSScreen.screens.first { AgentDisplays.map(screen: $0).map { Int($0.displayID) == saved } == true }
+      ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    expanded = false
     render()
+    panel.orderFrontRegardless()
+    tip = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 24)
   }
 
   func update(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
-    for (index, option) in AgentMode.allCases.enumerated() {
-      modes.item(at: index)?.isEnabled = possible.contains(option)
-      if option == mode { modes.selectItem(at: index) }
-    }
+    self.mode = mode
+    self.possible = possible
     updateRecipient(recipients)
     render()
   }
@@ -472,13 +585,112 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     field.placeholderAttributedString = nil
     bubbleText.stringValue = ""
     panel.orderOut(nil)
+    target = nil
     mark.orderOut(nil)
     bubble.orderOut(nil)
   }
 
-  private func modeChanged() {
-    guard modes.indexOfSelectedItem >= 0, modes.indexOfSelectedItem < AgentMode.allCases.count else { return }
-    onMode?(AgentMode.allCases[modes.indexOfSelectedItem])
+  private func toggleInput() {
+    guard !confirming, !handingOff else { return }
+    expanded.toggle()
+    if !expanded { panel.makeFirstResponder(nil); panel.resignKey() }
+    render()
+    if expanded {
+      panel.makeKeyAndOrderFront(nil)
+      panel.makeFirstResponder(field)
+    }
+  }
+
+  private func menu() -> NSMenu {
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    func add(_ to: NSMenu, _ title: String, _ value: String, checked: Bool = false) -> NSMenuItem {
+      let item = to.addItem(withTitle: title, action: #selector(choose(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = value
+      item.state = checked ? .on : .off
+      return item
+    }
+    func group(_ title: String) -> NSMenu {
+      let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+      let submenu = NSMenu(title: title)
+      submenu.autoenablesItems = false
+      item.submenu = submenu
+      return submenu
+    }
+    _ = add(menu, expanded ? "Hide input" : "Type a request", "input")
+    _ = add(menu, mute.toolTip ?? "Microphone", "microphone")
+    let modes = group("Mode")
+    for option in AgentMode.allCases {
+      let item = add(modes, option.title, option.rawValue, checked: option == mode)
+      item.isEnabled = possible.contains(option) && !confirming && !handingOff
+    }
+    menu.addItem(.separator())
+    let position = group("Position")
+    for (name, id) in [("Top centre", "top"), ("Top left", "left"), ("Top right", "right"), ("Bottom centre", "bottom")] {
+      _ = add(position, name, id)
+    }
+    let size = group("Overlay size")
+    for value in [85, 100, 115, 130, 150] {
+      _ = add(size, "\(value)%", "scale:\(value)", checked: Int((placement.scale * 100).rounded()) == value)
+    }
+    let font = group("Text size")
+    for value in [90, 100, 110, 125, 140] {
+      _ = add(font, "\(value)%", "font:\(value)", checked: Int((placement.font * 100).rounded()) == value)
+    }
+    _ = add(menu, "Reset appearance", "reset")
+    return menu
+  }
+
+  @objc private func choose(_ sender: NSMenuItem) {
+    guard let pick = sender.representedObject as? String else { return }
+    if let choice = AgentMode(rawValue: pick) {
+      if possible.contains(choice), !confirming, !handingOff { onMode?(choice) }
+      return
+    }
+    switch pick {
+    case "input": toggleInput(); return
+    case "microphone": mute.performClick(nil); return
+    case "reset": placement = CompanionPlacement()
+    case "left", "right", "top", "bottom":
+      placement.x = pick == "left" ? 0 : (pick == "right" ? 1 : 0.5)
+      placement.y = pick == "bottom" ? 0 : 1
+    default:
+      let parts = pick.split(separator: ":")
+      guard parts.count == 2, let percent = Double(parts[1]) else { return }
+      var values = placement.values
+      values[String(parts[0])] = percent / 100
+      placement = CompanionPlacement(values)
+    }
+    savePosition()
+    render()
+  }
+
+  private func savePosition() {
+    Self.defaults.set(placement.values, forKey: "appearance")
+    if let display, let id = AgentDisplays.map(screen: display)?.displayID {
+      Self.defaults.set(Int(id), forKey: "display")
+    }
+  }
+
+  private func drag(to point: CGPoint, finished: Bool) {
+    guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return }
+    display = screen
+    let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+    placement.x = min(1, max(0, (point.x - area.minX) / max(1, area.width)))
+    placement.y = min(1, max(0, (point.y - area.minY) / max(1, area.height)))
+    layoutStatus()
+    if finished { savePosition() }
+  }
+
+  func avoid(_ rect: CGRect?) {
+    target = rect?.insetBy(dx: -10, dy: -10)
+    layoutStatus()
+  }
+
+  private var usable: CGRect {
+    let active = display.flatMap { NSScreen.screens.contains($0) ? $0 : nil }
+    return (active ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
   }
 
   func controlTextDidBeginEditing(_ notification: Notification) {
@@ -493,6 +705,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     field.stringValue = ""
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
     transcript = ""
+    expanded = false
+    panel.makeFirstResponder(nil)
+    panel.resignKey()
     render()
     onTyped?(text)
   }
@@ -505,16 +720,55 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     else if shown == .idle || shown == .listening {
       status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Ready"))
     } else { status.stringValue = shown.title }
+    if shown == .idle || shown == .listening || shown == .done || shown == .error {
+      mark.orderOut(nil)
+    }
     layoutStatus()
     updateInput()
   }
 
   private func layoutStatus() {
-    status.toolTip = status.stringValue
-    let statusWidth = min(158, ceil(status.intrinsicContentSize.width) + 12)
-    status.frame.size.width = statusWidth
-    recipient.frame.origin.x = status.frame.maxX + 2
-    recipient.frame.size.width = field.frame.maxX - recipient.frame.minX
+    let area = usable
+    let ui = min(placement.scale, max(0.8, area.width / 420))
+    let type = ui * placement.font
+    badge.toolTip = "Click to type or dictate. Drag to move. Right-click for \(mode.title) and appearance settings."
+    status.toolTip = status.stringValue + " · " + mode.title + " · Click to type or dictate"
+    status.font = .systemFont(ofSize: 13 * type, weight: .medium)
+    recipient.font = .systemFont(ofSize: 10.5 * type, weight: .medium)
+    field.font = .systemFont(ofSize: 16 * type)
+    let mic = 32 * ui, circle = 23 * ui, logo = 52 * ui
+    let pad = 13 * ui, gap = 7 * ui
+    let small = min(350 * ui, ceil(max(status.intrinsicContentSize.width, recipient.intrinsicContentSize.width)) + 6)
+    let width = min(area.width, ceil(expanded ? 435 * ui : max(108 * ui, small + pad * 2 + circle + gap)))
+    let height = ceil(max((expanded ? 58 : 43) * ui, (expanded ? 41 : 33) * type + 8 * ui))
+    let size = CGSize(width: width, height: height + logo - 3 * ui)
+    let requested = CGRect(x: area.minX + area.width * placement.x - width / 2,
+                           y: area.minY + area.height * placement.y - size.height + logo / 2,
+                           width: width, height: size.height)
+    let obstacles = [target, confirmSurface?.frame, handoffSurface?.frame].compactMap { $0 }
+    let frame = CompanionPlacement.fit(requested, inside: area, avoiding: obstacles)
+    if panel.frame != frame { panel.setFrame(frame, display: true) }
+    glass.frame = CGRect(x: 0, y: 0, width: width, height: height)
+    badge.frame = CGRect(x: (width - logo) / 2, y: size.height - logo, width: logo, height: logo)
+    stop.frame = CGRect(x: width - circle - 9 * ui, y: (height - circle) / 2, width: circle, height: circle)
+    stop.layer?.cornerRadius = circle / 2
+    stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 10 * ui, weight: .bold))
+    mute.isHidden = !expanded
+    field.isHidden = !expanded
+    mute.frame = CGRect(x: stop.frame.minX - gap - mic, y: (height - mic) / 2, width: mic, height: mic)
+    mute.layer?.cornerRadius = mic / 2
+    let available = (expanded ? mute.frame.minX : stop.frame.minX) - gap - pad
+    let top = ceil((expanded ? 22 : 17) * type), bottom = ceil(14 * type)
+    let inset = max(0, (height - top - bottom) / 2)
+    field.frame = CGRect(x: pad, y: inset, width: available, height: top)
+    status.frame = expanded
+      ? CGRect(x: pad, y: inset + top, width: min(available * 0.46, ceil(status.intrinsicContentSize.width) + 4), height: bottom)
+      : field.frame
+    if expanded { status.font = recipient.font }
+    let left = expanded ? status.frame.maxX + gap : pad
+    recipient.frame = CGRect(x: left, y: inset + top, width: max(0, pad + available - left), height: bottom)
+    if bubble.isVisible { layoutReply(bubbleText.stringValue) }
   }
 
   private func updateInput() {
@@ -535,13 +789,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
     state = CompanionState(rawValue: raw) ?? .idle
+    if text != nil && state == .thinking { target = nil }
     override = label
     if let text { transcript = text }
     else if state == .idle || state == .listening { transcript = "" }
     if let name { updateRecipient([name]) }
     render()
     // The desktop re-sends the last state to focus a running session; the panel never activates.
-    if panel.isVisible { panel.orderFrontRegardless() }
+    if panel.isVisible && !confirming && !handingOff { panel.orderFrontRegardless() }
   }
 
   func setPartial(_ text: String) {
@@ -596,7 +851,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     abortFlight()
     mark.orderFrontRegardless()
     let from = tip ?? target
-    if let label { status.stringValue = label; layoutStatus() }
+    if let label, override == nil { status.stringValue = label }
+    avoid(CGRect(x: target.x - 24, y: target.y - 24, width: 48, height: 48))
     if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || from == target {
       moveMark(to: target)
       completion(true)
@@ -629,13 +885,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   private func layoutReply(_ text: String) {
     bubbleText.stringValue = text
-    let available = max(44, min(440, (panel.screen?.visibleFrame.height ?? 600) - Self.height - 32))
-    let measured = bubbleText.sizeThatFits(CGSize(width: Self.width - 32, height: available))
-    let height = min(available, max(44, ceil(measured.height) + 20))
-    bubble.setContentSize(CGSize(width: Self.width, height: height))
-    bubble.contentView?.frame = CGRect(x: 0, y: 0, width: Self.width, height: height)
-    bubbleText.frame = CGRect(x: 16, y: 10, width: Self.width - 32, height: height - 20)
-    bubble.setFrameOrigin(CGPoint(x: panel.frame.minX, y: panel.frame.minY - height - 8))
+    let area = usable
+    let width = min(area.width, 410 * placement.scale)
+    let available = max(44, area.height - panel.frame.height - 24)
+    bubbleText.font = .systemFont(ofSize: min(25, 16 * calloutScale), weight: .medium)
+    let measured = bubbleText.sizeThatFits(CGSize(width: width - 32, height: available))
+    let height = min(available, max(44, ceil(measured.height) + 24))
+    let requested = CGRect(x: panel.frame.midX - width / 2, y: panel.frame.minY - height - 8, width: width, height: height)
+    let frame = CompanionPlacement.fit(requested, inside: area, avoiding: [panel.frame, target].compactMap { $0 })
+    bubble.setFrame(frame, display: false)
+    bubbleText.frame = CGRect(x: 16, y: 12, width: width - 32, height: height - 24)
   }
 
   func say(_ text: String, speak: Bool, completion: @escaping (Bool) -> Void) {
@@ -677,7 +936,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     bubble.orderOut(nil)
     let size = surface.frame.size
     guard let point, let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else {
-      surface.setFrameOrigin(CGPoint(x: panel.frame.midX - size.width / 2, y: panel.frame.minY - size.height - 12))
+      let requested = CGRect(x: panel.frame.midX - size.width / 2, y: panel.frame.minY - size.height - 12,
+                             width: size.width, height: size.height)
+      surface.setFrame(CompanionPlacement.fit(requested, inside: usable, avoiding: [panel.frame]), display: false)
       return
     }
     let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
@@ -685,7 +946,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
     if origin.y < area.minY { origin.y = point.y + 28 }
     origin.x = min(max(area.minX, origin.x), area.maxX - size.width)
     origin.y = min(max(area.minY, origin.y), area.maxY - size.height)
-    surface.setFrameOrigin(origin)
+    surface.setFrame(CompanionPlacement.fit(CGRect(origin: origin, size: size), inside: area, avoiding: [panel.frame]), display: false)
   }
 
   /// `detail` is the exact step, from the helper's own reading of the command and its target.
@@ -835,6 +1096,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate {
 
   /// Esc once: cancel the open pill and stop the voice.
   func escape() {
+    if expanded && !confirming && !handingOff { toggleInput() }
     bubble.orderOut(nil)
     dismissConfirm()
     dismissHandoff()

@@ -1,6 +1,6 @@
 /** Both binaries ship outside app.asar under Resources/voice, with separate entry points. */
 export const MAC_LIVE_CONTROL_NAME = "persi-live-control";
-export const MAC_LIVE_CONTROL_SOURCES = [
+const liveControlSources = [
   "LiveAccess.swift",
   "LiveSpeech.swift",
   "LiveResolver.swift",
@@ -20,6 +20,12 @@ export const MAC_LIVE_CONTROL_SOURCES = [
   "LiveAgentSpeech.swift",
   "main.swift",
 ].map((name) => `native/live-control/${name}`);
+
+// Share the generated official vector artwork with the native companion.
+export const MAC_LIVE_CONTROL_SOURCES = [
+  ...liveControlSources,
+  "apps/ios/Watch/PersiMarkOutlines.swift",
+];
 
 export function macVoicePrograms(voiceExecutable: string) {
   return [

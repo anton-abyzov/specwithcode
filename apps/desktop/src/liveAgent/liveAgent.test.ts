@@ -411,6 +411,7 @@ function loopRig(
   const clock = { now: 1_000 };
   const sent: HelperRequestBody[] = [];
   const states: LiveAgentState[] = [];
+  const labels: string[] = [];
   const rows: TimingRow[] = [];
   /** One row per real act (M4), kept apart from the request rows most checks count. */
   const actRows: TimingRow[] = [];
@@ -441,6 +442,7 @@ function loopRig(
         },
         notify: (body) => {
           states.push(body.state);
+          if (body.label) labels.push(body.label);
           return true;
         },
       },
@@ -478,6 +480,7 @@ function loopRig(
     clock,
     sent,
     states,
+    labels,
     rows,
     actRows,
     server,
@@ -2544,6 +2547,24 @@ describe("code review 2 fixes in the turn loop", () => {
       );
     },
   );
+
+  it("shows the current action in the compact status without repeating input contents", async () => {
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            elements: [
+              { n: 1, name: "Search", role: "AXButton", x: 300, y: 30, w: 80, h: 30 },
+              { n: 2, name: "Name", role: "AXTextField", x: 60, y: 30, w: 180, h: 30 },
+            ],
+          }),
+      },
+      turns: [stream('press #1\ntype #2 "apples"\ndone\n')],
+    });
+    r.typed("fill the field for me");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.labels).toEqual(["Press “Search”", "Enter text"]);
+  });
 
   it("speaks only locally generated proposals in Dry run", async () => {
     const r = loopRig("dry-run", {

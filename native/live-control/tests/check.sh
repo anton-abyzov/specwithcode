@@ -13,7 +13,7 @@ panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/Li
 # Agent mode runs on macOS 14 and later; the production binary still targets macOS 12.
 agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
   "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
-  "$src/LiveAgentSpeech.swift")
+  "$src/LiveAgentSpeech.swift" "apps/ios/Watch/PersiMarkOutlines.swift")
 agent_host="$(uname -m)-apple-macos14.0"
 
 # The production binary for this Mac, built and never opened.
