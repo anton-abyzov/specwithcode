@@ -110,6 +110,9 @@ import {
   withMessageSenderNote,
 } from "./messageSenderNote.ts";
 import { withSpokenTurnNote } from "./spokenTurnNote.ts";
+import { parseRoutedMessage } from "@specweave-studio/shared/routedMessage";
+import { coordinatorTurnNote } from "../project/coordinatorRouting.ts";
+import { ownerCheckWords } from "../project/workerFollowUp.ts";
 import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
@@ -1527,9 +1530,25 @@ export const layer: Layer.Layer<
       // A decision the thread still shows the person outlives this turn unless
       // its report says otherwise, so the agent is told what is open. An
       // unreadable shell costs only the note.
+      const routingNote = coordinatorTurnNote({
+        coordinator: resolvedRuntimePolicy.isCoordinator,
+        completion:
+          message.delegatedCompletion !== undefined ||
+          message.notification?.source.kind === "delegated_task" ||
+          message.notification?.source.kind === "subagent" ||
+          (message.notification?.source.kind === "background_task" &&
+            message.notification.replySources?.some((source) => source.kind === "thread") === true),
+        words:
+          resolvedRuntimePolicy.isCoordinator && questionAnswerRequestId(message.id) === null
+            ? (ownerCheckWords({ ...message, messageId: message.id }) ??
+              (message.senderThreadId && message.createdBy === "user"
+                ? (parseRoutedMessage(message.text)?.words ?? null)
+                : null))
+            : null,
+      });
       const providerText = projectComposerContextForProvider({
         // Words said aloud carry one short instruction for the reply (1886).
-        text: withSpokenTurnNote(message, message.text),
+        text: [routingNote, withSpokenTurnNote(message, message.text)].filter(Boolean).join("\n\n"),
         records: message.context?.records ?? [],
       });
       // The shell is read only when a note could be added: not for a thread
@@ -1822,18 +1841,25 @@ export const layer: Layer.Layer<
                   children: children.map((child) => ({
                     id: child.id,
                     revision: childResultRevision(child),
-                    full: childContinuationContext({
-                      child,
-                      parentInstructions: userText,
-                      progress: child.progress,
-                      effects,
-                      evidence:
-                        child.childThreadId === null
-                          ? []
-                          : [
-                              `Thread ${child.childThreadId}; receipt revision ${DateTime.formatIso(child.updatedAt)}`,
-                            ],
-                    }),
+                    full:
+                      resolvedRuntimePolicy.isCoordinator &&
+                      child.origin === "app_owned" &&
+                      child.childThreadId !== null &&
+                      child.purpose !== "advisor" &&
+                      child.status === "completed"
+                        ? null
+                        : childContinuationContext({
+                            child,
+                            parentInstructions: userText,
+                            progress: child.progress,
+                            effects,
+                            evidence:
+                              child.childThreadId === null
+                                ? []
+                                : [
+                                    `Thread ${child.childThreadId}; receipt revision ${DateTime.formatIso(child.updatedAt)}`,
+                                  ],
+                          }),
                     pointer: childContinuationPointer({
                       child,
                       effectIds: effects.map((effect) => effect.id),

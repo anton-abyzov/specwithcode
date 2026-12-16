@@ -487,6 +487,7 @@ it("does not call a nested repository's branch deleted when the project repo lac
 });
 
 function makeLocalCommandHarness(input: {
+  readonly coordinator?: boolean;
   readonly text: string;
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
@@ -1014,6 +1015,7 @@ function makeLocalCommandHarness(input: {
             Effect.succeed({
               runtimeMode: "approval-required",
               interactionMode: "default",
+              isCoordinator: input.coordinator,
               cwd: null,
             } as never),
         }),
@@ -1849,6 +1851,22 @@ effectIt.effect("sends a person's message to the agent as typed", () =>
 
     expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe("Run the tests");
   }),
+);
+
+effectIt.effect(
+  "routes the RLHF explainer before coordinator dispatch without rewriting the worker request",
+  () =>
+    Effect.gen(function* () {
+      const text =
+        "Familiarity with RLHF, reward models, reward hacking, or test, CI, and verification infrastructure is a plus. Explain this in detail, maybe with graphics and visualizations, to understand it clearly.";
+      for (const coordinator of [true, false]) {
+        const harness = makeLocalCommandHarness({ text, startsRootRun: true, coordinator });
+        yield* harness.start;
+        const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+        expect(sent.endsWith(text)).toBe(true);
+        expect(sent.includes("studio_thread_send")).toBe(coordinator);
+      }
+    }),
 );
 
 const OPEN_DECISION = "two decisions are yours. Hero: Glass, Molten or Metal?";

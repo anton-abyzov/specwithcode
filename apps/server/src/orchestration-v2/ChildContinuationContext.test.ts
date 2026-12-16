@@ -45,6 +45,16 @@ const bytes = (text: string) => Buffer.byteLength(text);
 describe("child continuation fit", () => {
   const children = [child("491", "Clean review"), child("492", null, "interrupted")].map(brief);
 
+  it("records only the retrieval pointer for a coordinator worker even with ample room", () => {
+    const fit = fitChildContinuations({
+      children: [{ ...children[0]!, full: null }],
+      budget: 64000,
+    });
+    assert.equal(fit.pointerOnly, 1);
+    assert.include(fit.text, "studio_thread_read");
+    assert.notInclude(fit.text, "Clean review");
+  });
+
   it("sends whole briefs while they fit the measured room", () => {
     const fit = fitChildContinuations({ children, budget: 64_000 });
     assert.equal(fit.pointerOnly, 0);
