@@ -187,7 +187,8 @@ describe("LiveAgentSettings", () => {
     const check = new Promise<typeof report>((resolve) => {
       close = () => resolve(report);
     });
-    setBridge({ ...bridge, permissionAction: () => check });
+    const local = { ...bridge, permissionAction: () => check };
+    setBridge(local);
     await render();
     await click("Try voice");
     bridge.permissions.mockClear();
