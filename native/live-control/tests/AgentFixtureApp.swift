@@ -9,7 +9,7 @@ import Darwin
 /// label, a short list and a Send button, each with an accessibility identifier. It quits when
 /// its stdin closes, so the driver never leaves it running.
 @MainActor
-final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
   let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 300),
                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
   let search = NSSearchField()
@@ -20,6 +20,7 @@ final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate 
   override init() {
     super.init()
     window.title = "Persi test only · Agent Fixture"
+    window.delegate = self
     window.isRestorable = false
     window.isReleasedWhenClosed = false
     let view = NSView(frame: window.contentLayoutRect)
@@ -70,6 +71,10 @@ final class FixtureWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate 
   }
 
   @objc func runSend() { sent.stringValue = "Sent" }
+
+  // A manual close ends the disposable process, even if the driver is
+  // still waiting for a helper reply.
+  func windowWillClose(_ notification: Notification) { _exit(0) }
 
   func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 

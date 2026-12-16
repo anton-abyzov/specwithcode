@@ -72,7 +72,14 @@ case "${1:-all}" in
       "$src/tests/AgentTests.swift" -o "$out"
     # A build can take long enough for the user to come back.
     check_idle
-    PERSI_FIXTURE_OWNER=$$ "$out" --live "$out.helper" "$out.fixture"
+    # Bash defers traps for a foreground executable. Interrupt wait instead:
+    # EXIT removes the temporary binaries and the driver observes parent loss.
+    # No signal is sent to a PID that may already have been recycled.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    PERSI_FIXTURE_OWNER=$$ "$out" --live "$out.helper" "$out.fixture" &
+    wait "$!"
     ;;
   render)
     shift

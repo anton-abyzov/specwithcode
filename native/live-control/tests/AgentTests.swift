@@ -1823,10 +1823,10 @@ enum LiveDriver {
   static func spawn(_ path: String, _ arguments: [String], stdin: Int32, fd3: Int32?, environment: [String: String])
     -> pid_t? {
     var actions: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&actions)
+    guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
     defer { posix_spawn_file_actions_destroy(&actions) }
-    posix_spawn_file_actions_adddup2(&actions, stdin, 0)
-    if let fd3 { posix_spawn_file_actions_adddup2(&actions, fd3, 3) }
+    guard posix_spawn_file_actions_adddup2(&actions, stdin, STDIN_FILENO) == 0 else { return nil }
+    if let fd3, posix_spawn_file_actions_adddup2(&actions, fd3, 3) != 0 { return nil }
     let argv = ([path] + arguments).map { strdup($0) } + [nil]
     let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer {
@@ -1838,11 +1838,18 @@ enum LiveDriver {
     return status == 0 ? pid : nil
   }
 
-  static func pipePair() -> (read: Int32, write: Int32) {
-    var fds: [Int32] = [0, 0]
-    _ = pipe(&fds)
-    _ = fcntl(fds[1], F_SETFD, FD_CLOEXEC)
-    return (fds[0], fds[1])
+  // Close both originals on exec. Only the explicit stdin and fd 3
+  // duplicates may survive in the spawned process.
+  static func descriptors(socket: Bool = false) -> (local: Int32, remote: Int32)? {
+    var fds: [Int32] = [-1, -1]
+    let result = socket ? socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) : pipe(&fds)
+    guard result == 0 else { return nil }
+    for fd in fds where fcntl(fd, F_SETFD, FD_CLOEXEC) == -1 {
+      close(fds[0])
+      close(fds[1])
+      return nil
+    }
+    return socket ? (fds[0], fds[1]) : (fds[1], fds[0])
   }
 
   static func step(_ name: String, started: TimeInterval, _ detail: AgentJSONObject = [:]) {
@@ -1865,7 +1872,13 @@ enum LiveDriver {
         while true {
           let result = waitpid(pid, &status, WNOHANG)
           if result == pid {
-            summary[label + "Exit"] = Int((status >> 8) & 0xff)
+            // waitpid without WUNTRACED reports termination. A child killed
+            // by a signal has no exit code, so report the shell convention.
+            let termination = Int(status & 0x7f)
+            let code = termination == 0 ? Int((status >> 8) & 0xff) : 128 + termination
+            if termination != 0 { summary[label + "Signal"] = termination }
+            if code != 0 { fail("\(label) exited with status \(code)") }
+            summary[label + "Exit"] = code
             summary[label + "Reaped"] = true
             return
           }
@@ -1895,13 +1908,16 @@ enum LiveDriver {
 
   static func run(helper path: String, fixture fixturePath: String) -> Never {
     let started = clock.systemUptime
-    let fixtureLife = pipePair()
-    guard let fixture = spawn(fixturePath, ["--show-fixture", String(getpid())], stdin: fixtureLife.read, fd3: nil,
+    guard let fixtureLife = descriptors() else {
+      fail("could not create the test window liveness pipe")
+      finish(nil, nil, [])
+    }
+    guard let fixture = spawn(fixturePath, ["--show-fixture", String(getpid())], stdin: fixtureLife.remote, fd3: nil,
                               environment: ["PATH": "/usr/bin:/bin", "PERSI_AGENT_LIVE": "1"]) else {
       fail("fixture app did not start")
-      finish(nil, nil, [fixtureLife.write])
+      finish(nil, nil, [fixtureLife.remote, fixtureLife.local])
     }
-    close(fixtureLife.read)
+    close(fixtureLife.remote)
     summary["fixturePid"] = Int(fixture)
     let frontDeadline = clock.systemUptime + 8
     while NSWorkspace.shared.frontmostApplication?.processIdentifier != fixture && clock.systemUptime < frontDeadline {
@@ -1911,21 +1927,25 @@ enum LiveDriver {
     step("fixture", started: started, ["frontmost": front])
     guard front else {
       fail("the test window never gained focus")
-      finish(nil, fixture, [fixtureLife.write])
+      finish(nil, fixture, [fixtureLife.local])
     }
 
-    var pair: [Int32] = [0, 0]
-    _ = socketpair(AF_UNIX, SOCK_STREAM, 0, &pair)
-    _ = fcntl(pair[0], F_SETFD, FD_CLOEXEC)
-    let helperLife = pipePair()
-    guard let helper = spawn(path, ["--agent"], stdin: helperLife.read, fd3: pair[1],
+    guard let pair = descriptors(socket: true) else {
+      fail("could not create the helper socket")
+      finish(nil, fixture, [fixtureLife.local])
+    }
+    guard let helperLife = descriptors() else {
+      fail("could not create the helper liveness pipe")
+      finish(nil, fixture, [fixtureLife.local, pair.local, pair.remote])
+    }
+    guard let helper = spawn(path, ["--agent"], stdin: helperLife.remote, fd3: pair.remote,
                              environment: ["PERSI_AGENT_PIPE": "3", "PATH": "/usr/bin:/bin"]) else {
       fail("helper did not start")
-      finish(nil, fixture, [fixtureLife.write])
+      finish(nil, fixture, [fixtureLife.local, helperLife.remote, helperLife.local, pair.local, pair.remote])
     }
-    close(helperLife.read)
-    close(pair[1])
-    let socket = pair[0]
+    close(helperLife.remote)
+    close(pair.remote)
+    let socket = pair.local
     let inbox = Inbox()
     Thread {
       var splitter = AgentLineSplitter()
@@ -1971,7 +1991,7 @@ enum LiveDriver {
       }
       return inbox.replies[next]
     }
-    let close = { finish(helper, fixture, [helperLife.write, fixtureLife.write, socket]) }
+    let close = { finish(helper, fixture, [helperLife.local, fixtureLife.local, socket]) }
 
     var t = clock.systemUptime
     let hello = send(["op": "hello", "version": 1, "mode": "act"])
