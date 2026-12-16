@@ -18,7 +18,6 @@ import * as Electron from "electron";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type {
   LiveAgentBridgeError,
-  LiveAgentConfig,
   LiveAgentStartRefusal,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
@@ -37,13 +36,10 @@ import {
 } from "../ipc/channels.ts";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
+import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
-import {
-  LIVE_AGENT_SHORTCUT_OWNER,
-  makeLiveAgentShortcut,
-  shortcutAfter,
-} from "./liveAgentShortcut.ts";
+import { LIVE_AGENT_SHORTCUT_OWNER, makeLiveAgentShortcut } from "./liveAgentShortcut.ts";
 
 /** The local timing log, beside the app's other logs. Numbers and verbs only. */
 export const LIVE_AGENT_TIMING_FILE = "live-agent-timings.jsonl";
@@ -122,9 +118,12 @@ export const make = Effect.gen(function* () {
     record: timingLog(environment.path.join(environment.logDir, LIVE_AGENT_TIMING_FILE)),
   });
 
+  // Never start on the transient enabled state between a write and a shortcut rollback.
+  const start = (): Promise<StartResult> =>
+    settings.saving() ? Promise.resolve({ ok: false, error: "unavailable" }) : sessions.start();
   const open = () => {
     if (sessions.focus()) return;
-    void sessions.start().then(
+    void start().then(
       (result) => {
         if (!result.ok) notify(startRefusalMessage(result.error));
       },
@@ -133,11 +132,9 @@ export const make = Effect.gen(function* () {
   };
 
   const shortcut = makeLiveAgentShortcut(appGlobalShortcuts, open, environment.platform);
-  const syncShortcut = (config: LiveAgentConfig) => {
-    if (environment.platform !== "darwin") return;
-    // A chord refused at start leaves the menu item as the way in.
-    shortcut.sync(config);
-  };
+  const settings = makeLiveAgentSettingsBridge(server, shortcut, (config) =>
+    sessions.configSaved(config),
+  );
 
   if (environment.platform === "darwin") {
     /** Only the app's own windows: an installed page or a screen viewer gets nothing. */
@@ -167,42 +164,8 @@ export const make = Effect.gen(function* () {
             ),
         }),
       );
-    yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, async () => {
-      const result = await server.getConfig();
-      if (result.ok) syncShortcut(result.value);
-      return result;
-    });
-    yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, async (patch) => {
-      // The chord the save would make active is taken before the save and kept only when the
-      // save holds (L1): no other app can claim it in between, and a patch that only turns the
-      // feature on is checked too. A chord another feature or app holds refuses the save.
-      let wanted = shortcutAfter(patch, null);
-      if (wanted === undefined) {
-        const current = await server.getConfig().catch(() => null);
-        if (!current?.ok) return { ok: false as const, error: "unavailable" as const };
-        wanted = shortcutAfter(patch, current.value) ?? null;
-      }
-      const reservation = shortcut.reserve(wanted);
-      if (!reservation.ok) return { ok: false as const, error: "shortcut_taken" as const };
-      // Whatever the answer, the running session's grant may now be over; a saved change stops a
-      // running session at once (H-03, H6).
-      const result = await server.saveConfig(patch).catch(() => null);
-      sessions.configSaved(result?.ok ? result.value : null);
-      if (!result?.ok) reservation.rollback();
-      if (result === null) return { ok: false as const, error: "unavailable" as const };
-      // The reserved chord becomes the active one. Only when the service saved another chord
-      // than the one reserved does this fall back to taking that chord now.
-      if (!result.ok) return result;
-      if (reservation.commit(result.value)) return result;
-      // Recording temporarily releases every OS shortcut. Roll back to the previous
-      // registration even when the registry is waiting to restore it.
-      const prior = shortcut.retained();
-      if (prior !== null && prior !== result.value.shortcut) {
-        const restored = await server.saveConfig({ shortcut: prior }).catch(() => null);
-        sessions.configSaved(restored?.ok ? restored.value : null);
-      }
-      return { ok: false as const, error: "shortcut_taken" as const };
-    });
+    yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
+    yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, () => sessions.permissions());
     yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, (input) => {
@@ -210,7 +173,7 @@ export const make = Effect.gen(function* () {
         typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
       return sessions.permissionAction(ask.name, ask.action);
     });
-    yield* method(LIVE_AGENT_START_CHANNEL, () => sessions.start());
+    yield* method(LIVE_AGENT_START_CHANNEL, start);
 
     // The shortcut needs the app ready and this Mac's service up; try a few times.
     let tries = 0;
@@ -218,10 +181,10 @@ export const make = Effect.gen(function* () {
     let retry: ReturnType<typeof setTimeout> | undefined;
     const first = async () => {
       if (cancelled) return;
-      const config = await server.getConfig();
+      const config = await settings.getConfig();
       if (cancelled) return;
       if (config.ok && (!config.value.enabled || !appGlobalShortcuts().isRecordingSuppressed()))
-        return syncShortcut(config.value);
+        return;
       if (++tries < 8) retry = setTimeout(() => void first(), 15_000);
     };
     void Electron.app.whenReady().then(first);
@@ -230,12 +193,12 @@ export const make = Effect.gen(function* () {
         cancelled = true;
         clearTimeout(retry);
         sessions.stop();
-        shortcut.release();
+        settings.close();
       }),
     );
   }
 
-  return DesktopLiveAgent.of({ open, start: () => sessions.start() });
+  return DesktopLiveAgent.of({ open, start });
 });
 
 export const layer = Layer.effect(DesktopLiveAgent, make);

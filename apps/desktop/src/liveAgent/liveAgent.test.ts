@@ -12,6 +12,7 @@ import {
   type HelperReplyOp,
   type HelperRequest,
   type LiveAgentConfig,
+  type LiveAgentConfigPatch,
   type LiveAgentGrant,
   type LiveAgentMode,
   type LiveAgentPermissions,
@@ -40,6 +41,7 @@ const { LiveAgentPipe, PipeClosedError } = await import("./LiveAgentPipe.ts");
 const { GrantKeeper, LiveAgentServer } = await import("./LiveAgentServer.ts");
 const { GUIDE_WAIT_MS, HANDOFF_POLL_MS, LiveAgentLoop, UNSURE_TEXT } =
   await import("./liveAgentLoop.ts");
+const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { makeLiveAgentShortcut, shortcutAfter } = await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
 const { askHeldRelease } = await import("../window/heldInputWarning.ts");
@@ -3041,6 +3043,113 @@ describe("the Persi Hands shortcut (finding 33)", () => {
     expect(keeper.reserve(null).commit({ ...current, enabled: false })).toBe(true);
     registry.setRecordingSuppressed(false);
     expect(live.size).toBe(0);
+  });
+
+  it("restores a refused first opt-in before another window reads or saves settings", async () => {
+    const { registry, live } = shortcuts();
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      () => undefined,
+      "darwin",
+    );
+    const writes: LiveAgentConfigPatch[] = [];
+    let stored = { ...config, enabled: false };
+    const bridge = makeLiveAgentSettingsBridge(
+      {
+        getConfig: async () => ({ ok: true, value: stored }),
+        saveConfig: async (patch) => {
+          writes.push(patch);
+          stored = { ...stored, ...patch, version: stored.version + 1 };
+          if (writes.length === 1) registry.setRecordingSuppressed(true);
+          return { ok: true, value: stored };
+        },
+      },
+      keeper,
+      () => undefined,
+    );
+    const enable = bridge.saveConfig({ enabled: true, shortcut: "Control+Alt+M" });
+    const read = bridge.getConfig();
+    const later = bridge.saveConfig({ shortcut: "Control+Alt+L" });
+    expect(bridge.saving()).toBe(true);
+    expect(await enable).toEqual({ ok: false, error: "shortcut_taken" });
+    expect(await read).toMatchObject({
+      ok: true,
+      value: { enabled: false, shortcut: config.shortcut },
+    });
+    expect(await later).toMatchObject({
+      ok: true,
+      value: { enabled: false, shortcut: "Control+Alt+L" },
+    });
+    expect(writes[1]).toEqual({ enabled: false, shortcut: config.shortcut });
+    expect(bridge.saving()).toBe(false);
+    registry.setRecordingSuppressed(false);
+    expect(live.size).toBe(0);
+    expect(keeper.retained()).toBeNull();
+  });
+
+  it("restores only the prior shortcut on an enabled session and lets disable skip the read", async () => {
+    const { registry, live } = shortcuts();
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      () => undefined,
+      "darwin",
+    );
+    keeper.sync(config);
+    let stored = config;
+    const writes: LiveAgentConfigPatch[] = [];
+    const read = vi.fn(async () => ({ ok: true as const, value: stored }));
+    const bridge = makeLiveAgentSettingsBridge(
+      {
+        getConfig: read,
+        saveConfig: async (patch) => {
+          writes.push(patch);
+          stored = { ...stored, ...patch, version: stored.version + 1 };
+          registry.setRecordingSuppressed(true);
+          return { ok: true, value: stored };
+        },
+      },
+      keeper,
+      () => undefined,
+    );
+    expect(await bridge.saveConfig({ shortcut: "Control+Alt+M" })).toEqual({
+      ok: false,
+      error: "shortcut_taken",
+    });
+    expect(writes[1]).toEqual({ shortcut: config.shortcut });
+    expect(stored.enabled).toBe(true);
+    expect(keeper.retained()).toBe(config.shortcut);
+    expect(await bridge.saveConfig({ enabled: false })).toMatchObject({
+      ok: true,
+      value: { enabled: false },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    registry.setRecordingSuppressed(false);
+    expect(live.size).toBe(0);
+  });
+
+  it("reports an unavailable service if the first opt-in cannot be restored", async () => {
+    const { registry } = shortcuts();
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      () => undefined,
+      "darwin",
+    );
+    const saved = vi.fn();
+    const bridge = makeLiveAgentSettingsBridge(
+      {
+        getConfig: async () => ({ ok: true, value: { ...config, enabled: false } }),
+        saveConfig: async (patch) => {
+          if (patch.enabled === false) throw new Error("service stopped");
+          registry.setRecordingSuppressed(true);
+          return { ok: true, value: config };
+        },
+      },
+      keeper,
+      saved,
+    );
+    expect(await bridge.saveConfig({ enabled: true })).toEqual({ ok: false, error: "unavailable" });
+    expect(saved.mock.calls).toEqual([[config], [null]]);
+    expect(bridge.saving()).toBe(false);
   });
 
   it("takes its chord again after the registry lost it (L-02)", () => {
