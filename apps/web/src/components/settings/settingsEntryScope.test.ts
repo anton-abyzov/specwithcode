@@ -23,7 +23,11 @@ import {
 } from "./settingsEntryScope";
 import { resolveSettingsScope } from "./settingsScope";
 import { selectSingleEnvironmentScope } from "./settingsScopeAxis";
-import { retainSettingsScope, validateSettingsRouteSearch } from "./settingsScopeNavigation";
+import {
+  handsSettingsLocation,
+  retainSettingsScope,
+  validateSettingsRouteSearch,
+} from "./settingsScopeNavigation";
 import { SETTINGS_SECTION_LABELS, type SettingsPath } from "./settingsSearch";
 
 const mac = EnvironmentId.make("mac");
@@ -206,6 +210,24 @@ describe("settings entry scope", () => {
     expect(router.state.location.search).toEqual({});
   });
 
+  it("opens Hands on the local Mac from remote settings or a project", async () => {
+    for (const origin of [
+      "/settings/providers?machine=server",
+      "/projects/" + encodeURIComponent(projectKey),
+    ]) {
+      const router = createAppRouter(origin);
+      await router.load();
+      rememberSettingsOriginProject(projectKey);
+      const target = handsSettingsLocation(mac);
+      await go(router, { ...target, search: target.search as never });
+      expect(router.state.location).toMatchObject({
+        pathname: "/settings/models",
+        hash: "live-agent",
+      });
+      expect(router.state.location.search).toEqual({ machine: mac });
+    }
+  });
+
   it("keeps an explicit link target and other search keys", async () => {
     const router = createAppRouter(`/projects/${encodeURIComponent(projectKey)}`);
     await router.load();
@@ -217,5 +239,4 @@ describe("settings entry scope", () => {
     await go(router, { to: "/settings/scheduled-tasks", search: { taskId: "task-1" } as never });
     expect(router.state.location.search).toEqual({ project: projectKey, taskId: "task-1" });
   });
-
 });

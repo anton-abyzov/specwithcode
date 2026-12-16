@@ -514,8 +514,8 @@ const nameOf = (element: SafetyTarget | null | undefined) => element?.name.trim(
 const isGeneric = (element: SafetyTarget | null) =>
   !element || GENERIC_APPROVAL.test(lower(nameOf(element)));
 
-/** The words on the element, or the task's when the element says nothing specific. */
-function elementCategory(element: SafetyTarget | null, task: string): Category | null {
+/** Judge the control itself, including the parent of an icon. */
+function controlCategory(element: SafetyTarget | null): Category | null {
   if (
     element &&
     (element.role === "AXCloseButton" ||
@@ -524,7 +524,12 @@ function elementCategory(element: SafetyTarget | null, task: string): Category |
   ) {
     return "close";
   }
-  return category(nameOf(element)) ?? (isGeneric(element) ? taskCategory(task) : null);
+  return category(nameOf(element));
+}
+
+/** Only the chosen target can inherit a verb from the request. */
+function elementCategory(element: SafetyTarget | null, task: string): Category | null {
+  return controlCategory(element) ?? (isGeneric(element) ? taskCategory(task) : null);
 }
 
 /** `AXSecureTextField` and any role the helper marks as secure. */
@@ -757,8 +762,14 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
       // The control that handles the click may be around the named element, or inside it where
       // the helper clicks (C1): an icon in a Send button sends as surely as the button.
       for (const other of ctx.reachable ?? []) {
-        const around = category(nameOf(other));
-        if (around) return { reason: `${around} action`, text: pressText(command, nameOf(other)) };
+        const around = controlCategory(other);
+        if (around)
+          return {
+            reason: `${around} action`,
+            text: nameOf(other)
+              ? pressText(command, nameOf(other))
+              : `${clickWords(command) ?? "Click"} to ${around}`,
+          };
       }
       if (sensitive && !name)
         return { reason: "unnamed target in a messaging app", text: describeAction(command, ctx) };

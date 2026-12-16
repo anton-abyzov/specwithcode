@@ -1262,6 +1262,22 @@ describe("code review 2 fixes in the shared rules", () => {
       verdict: "confirm",
       confirmText: "Press \u201cSend\u201d in Mail",
     });
+    // Clicking the image hits the close control around it, even when the AX name is empty.
+    for (const [role, name] of [
+      ["AXCloseButton", ""],
+      ["AXButton", "Close"],
+      ["AXMenuItem", "Close"],
+    ] as const) {
+      const parent = { ...send, role, name };
+      const nested = assessCommand(click(11, 11), {
+        ...mail,
+        task: "select the icon",
+        target: plane,
+        reachable: reachableElements([parent, plane], 11, 11, plane, "around"),
+      });
+      expect(nested, role).toMatchObject({ verdict: "confirm", reason: "close action" });
+      expect(nested.confirmText).toMatch(/close/i);
+    }
     // A Send button inside a message field: a fallback click to focus the field presses it.
     const field = { n: 4, role: "AXTextArea", name: "Message", x: 0, y: 0, w: 300, h: 60 };
     const button = { n: 5, role: "AXButton", name: "Send", x: 140, y: 20, w: 20, h: 20 };

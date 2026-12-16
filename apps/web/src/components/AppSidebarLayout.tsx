@@ -29,6 +29,8 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { cn, isMacPlatform } from "../lib/utils";
+import { handsSettingsLocation } from "./settings/settingsScopeNavigation";
+import { usePrimaryEnvironmentId } from "../state/environments";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import {
   useEnvironmentIdentificationMode,
@@ -301,6 +303,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [isMacosDesktop]);
 
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const openFeedback = useOpenFeedback();
   useEffect(() => {
     const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
@@ -311,7 +314,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         }
       }
       if (action === "open-live-agent-settings") {
-        void navigate({ to: "/settings/models", hash: "live-agent" });
+        void navigate(handsSettingsLocation(primaryEnvironmentId));
       }
       // A setup notice from screen sharing (1519): its section, on this machine's page.
       if (action === "open-screen-share-settings") {
@@ -331,7 +334,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     return () => {
       unsubscribe?.();
     };
-  }, [navigate, openFeedback, pathname]);
+  }, [navigate, openFeedback, pathname, primaryEnvironmentId]);
 
   return (
     <UnreachableHostsProvider>
