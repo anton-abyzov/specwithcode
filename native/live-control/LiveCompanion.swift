@@ -187,10 +187,15 @@ enum ReplyAdjustment: Equatable {
 
   static let sizes = [85, 100, 115, 130, 150]
   static let fonts = [90, 100, 110, 125, 140]
+  private static let resets = ["reset appearance", "reset the reply window"]
 
   private static func normalized(_ words: String) -> String {
     var phrase = words.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-    for prefix in ["can you ", "could you ", "please "] where phrase.hasPrefix(prefix) {
+    // Recognition can insert a comma after “please”. Accept it on either
+    // side of “can you” without stripping words from the instruction itself.
+    let prefixes = ["can you ", "could you ", "please ", "please, "]
+    for _ in 0..<2 {
+      guard let prefix = prefixes.first(where: { phrase.hasPrefix($0) }) else { break }
       phrase.removeFirst(prefix.count)
     }
     return phrase
@@ -206,7 +211,8 @@ enum ReplyAdjustment: Equatable {
   /// is still arriving. Only parse a whole instruction on the final.
   static func mayAdjust(_ words: String, hasReply: Bool) -> Bool {
     let phrase = normalized(words)
-    if phrase.hasPrefix("reset") { return true }
+    if phrase == "can you" || phrase == "could you" || phrase == "please" { return true }
+    if phrase.hasPrefix("reset") { return resets.contains { $0.hasPrefix(phrase) } }
     guard phrase.hasPrefix("move ") || phrase.hasPrefix("make ") else {
       return phrase == "move" || phrase == "make"
     }
@@ -217,7 +223,7 @@ enum ReplyAdjustment: Equatable {
 
   static func parse(_ words: String, hasReply: Bool) -> Self? {
     let phrase = normalized(words)
-    if phrase == "reset appearance" || phrase == "reset the reply window" { return .reset }
+    if resets.contains(phrase) { return .reset }
     let targets = subjects(hasReply)
     if phrase.hasPrefix("make "), let size = phrase.split(separator: " ").last,
        ["larger", "bigger", "smaller"].contains(size) {
@@ -981,9 +987,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private func render() {
     let shown: CompanionState = paused ? .paused : state
     markView.state = shown
-    if replyNotice != nil { status.stringValue = "Finish the current step first." }
-    else if let override, !paused { status.stringValue = override }
-    else if paused { status.stringValue = "Paused while you work" }
+    if paused { status.stringValue = "Paused while you work" }
+    else if replyNotice != nil { status.stringValue = "Finish the current step first." }
+    else if let override { status.stringValue = override }
     else if shown == .idle || shown == .listening {
       status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Mic off"))
     } else { status.stringValue = shown.title }

@@ -248,7 +248,7 @@ describe("LiveAgentSettings", () => {
   );
 
   it("distinguishes a team hold from a key with no matching models", async () => {
-    const bridge = fakeBridge(configured);
+    const bridge = fakeBridge({ ...configured, decider: "openai-decisions" });
     const visionModels = vi.fn(async () => ({ ok: false as const, error: "rules_hold" as const }));
     setBridge({ ...bridge, visionModels });
     await render();
@@ -256,6 +256,14 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain("Your team's rules hold");
     expect(text()).not.toContain("No matching presets");
     expect(bridge.saveConfig).not.toHaveBeenCalled();
+    const checks = hosts(
+      (node) =>
+        node.props.role === "radiogroup" && node.props["aria-label"] === "Quick risk checks",
+    )[0]!;
+    await act(async () => checks.props["data-change"]("planner"));
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
+    expect(text()).not.toContain("Your team's rules hold");
+    expect(visionModels).toHaveBeenCalledOnce();
   });
 
   it("uses Finder for Input Monitoring without promising a drag card", async () => {

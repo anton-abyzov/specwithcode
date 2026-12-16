@@ -292,7 +292,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       }
       setBusy(true);
       setNotice(null);
-      if (patch.apiKey !== undefined || patch.provider !== undefined || patch.enabled === false) {
+      if (
+        patch.apiKey !== undefined ||
+        patch.provider !== undefined ||
+        patch.decider !== undefined ||
+        patch.enabled === false
+      ) {
         setListed(null);
         setDiscovery("idle");
       }
@@ -311,6 +316,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         }
         setError(null);
         setConfig(result.value);
+        if (patch.model !== undefined) setDiscovery("idle");
         if (
           (patch.enabled === true || patch.mode) &&
           !practiceOpen.current &&
@@ -465,7 +471,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           setConfig(read.value);
           setCustomModel(false);
           setDiscovery(read.value.hasKey ? "changed" : "idle");
-          if (read.value.enabled && read.value.mode !== config.mode && !practiceOpen.current) {
+          if (
+            read.value.enabled &&
+            read.value.mode !== config.mode &&
+            !practiceOpen.current &&
+            !refreshAfterPractice.current
+          ) {
             await refreshPermissions();
           }
         } else {

@@ -1224,6 +1224,18 @@ struct AgentTests {
     let other = "move the response window to the bottom left and click"
     expect(context.speech(other, number: 4, visible: false, final: true).text == other,
            "a compound command still needs the regular policy checks")
+    for prefix in ["Please can you", "Can you please", "Please, could you", "Could you please"] {
+      let command = prefix + " move the reply window to the left"
+      let partial = context.speech(command, number: 5, visible: false, final: false)
+      let final = context.speech(command, number: 5, visible: false, final: true)
+      expect(partial.text.isEmpty && partial.change == nil && final.text.isEmpty && final.change == .move(0, 1),
+             "both orders of a polite window request stay local")
+      let compound = command + " and click"
+      expect(ReplyAdjustment.parse(compound, hasReply: false) == nil, "no second action in a reply adjustment")
+    }
+    expect(ReplyAdjustment.mayAdjust("Please can you", hasReply: false), "wait for an instruction")
+    expect(!ReplyAdjustment.mayAdjust("Reset the document formatting", hasReply: true),
+           "unrelated reset requests still allow speculative planning")
     context.edit(empty: false, visible: false)
     expect(ReplyAdjustment.parse("move it left", hasReply: context.submit(visible: false)) == .move(0, 1),
            "typing retains its own reply after expiry")
