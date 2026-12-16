@@ -42,7 +42,7 @@ enum AgentWire {
   static let modes = ["guide", "act", "dry-run"]
   static let permissionNames = ["microphone", "speech", "screen", "accessibility", "inputMonitoring"]
   static let permissionStates = ["missing", "denied", "granted", "restricted", "relaunch", "notRequired"]
-  static let permissionActions = ["check", "request", "openPane", "reveal"]
+  static let permissionActions = ["check", "request", "openPane", "reveal", "voiceCheck"]
   static let revealPermissions = ["screen", "accessibility", "inputMonitoring"]
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
@@ -707,6 +707,7 @@ struct AgentRequest {
             let action = J.oneOf(AgentWire.permissionActions, v["action"]) else { return nil }
       if action == "check" { return v["name"] == nil ? make(.permissions(action: action, name: nil)) : nil }
       guard let name = J.oneOf(AgentWire.permissionNames, v["name"]).flatMap(AgentPermission.init(rawValue:)),
+            action != "voiceCheck" || name == .microphone,
             action != "reveal" || name.canReveal else { return nil }
       return make(.permissions(action: action, name: name))
     case "start":
@@ -1628,6 +1629,124 @@ enum AgentRules {
   }
 }
 
+/// Standalone voice practice has no channel, grant, screen, planner or input driver.
+/// Only the floating mic button starts one utterance. The reply never reads private words aloud.
+@available(macOS 14, *)
+@MainActor
+final class AgentVoiceCheck {
+  private let panel = LiveCompanion()
+  private var mic: LiveAgentSpeech?
+  private var done: (() -> Void)?
+  private var speaking = false
+  private var until: TimeInterval = 0
+  private var listenUntil: TimeInterval = 0
+  private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+  nonisolated static let stopTip = "Click the square. During a Hands session you can also press Escape twice."
+
+  nonisolated static func answer(_ words: String) -> String {
+    let heard = words.lowercased().split(whereSeparator: { !$0.isLetter }).joined(separator: " ")
+    switch heard {
+    case "": return "I didn’t catch that. Click the mic and try again."
+    case "how do i stop", "how do i stop you", "show me stop": return stopTip
+    case "what can you do", "what can you do for me":
+      return "Guide shows you where to click. Act can click and type for you."
+    case "can you hear me", "can you hear me now":
+      return "Yes, I can hear you. Click the square to finish."
+    default:
+      if heard.split(separator: " ").contains("linkedin") {
+        return "I heard LinkedIn. This voice check doesn’t open websites."
+      }
+      return "I heard you. Check the words in the bar. Nothing was run."
+    }
+  }
+
+  func show(done: @escaping () -> Void) {
+    self.done = done
+    until = now + 55
+    panel.onStop = { [weak self] in self?.finish() }
+    panel.onEnableVoice = { [weak self] in self?.listen() }
+    panel.onMute = { [weak self] _ in self?.endMic() }
+    panel.onFinishDictation = { [weak self] number in self?.mic?.finishDictation(number) }
+    panel.onSpeaking = { [weak self] on in
+      self?.speaking = on
+      if on { self?.mic?.suspend() } else { self?.mic?.resume(after: 0.6) }
+    }
+    panel.show(mode: .guide, possible: [.guide], recipients: [], practice: true)
+    say("Click the mic and ask, “Can you hear me?”")
+  }
+
+  private func say(_ text: String) {
+    panel.say(text, speak: true) { [weak self] spoken in
+      guard !spoken, let self, self.done != nil, self.mic == nil else { return }
+      self.panel.voiceUnavailable("Check sound output")
+    }
+  }
+
+  private func listen() {
+    guard done != nil, mic == nil, now < until else { return }
+    guard until - now >= 5 else { finish(); return }
+    guard LiveAgentSpeech.available else {
+      panel.voiceUnavailable("Speech unavailable")
+      panel.say("Check microphone and speech permissions and on-device dictation.", speak: false) { _ in }
+      return
+    }
+    let input = LiveAgentSpeech()
+    mic = input
+    listenUntil = now + 18
+    input.onFailure = { [weak self, weak input] reason in
+      guard let self, let input, self.mic === input else { return }
+      self.endMic()
+      self.panel.voiceUnavailable(reason)
+    }
+    input.onListening = { [weak self] on in self?.panel.setListening(on) }
+    input.onLevel = { [weak self] db in self?.panel.setInputLevel(db) }
+    input.onPartial = { [weak self, weak input] number, _, words in
+      guard let self, let input, self.mic === input else { return }
+      self.panel.setPartial(words, utterance: number)
+    }
+    input.onFinal = { [weak self, weak input] number, _, words, _ in
+      guard let self, let input, self.mic === input else { return }
+      self.panel.endDictation(number, empty: words.isEmpty)
+      self.endMic()
+      self.panel.setPartial(AgentText.line(words, max: 180))
+      let answer = Self.answer(words)
+      self.panel.showPracticeStop(answer == Self.stopTip)
+      self.say(answer)
+    }
+    panel.showPracticeStop(false)
+    panel.setPartial("")
+    panel.voiceEnabled()
+    if speaking {
+      input.suspend()
+      panel.silence()
+    }
+    input.start()
+  }
+
+  private func endMic() {
+    mic?.stop()
+    mic = nil
+    panel.voiceDisabled()
+  }
+
+  func tick() {
+    if now >= until || (mic != nil && !LiveAgentSpeech.authorized) { finish(); return }
+    if mic != nil && now >= listenUntil {
+      endMic()
+      panel.say("I didn’t hear a question. Check Sound → Input, then click the mic to retry.", speak: false) { _ in }
+    }
+  }
+
+  func finish() {
+    guard let done else { return }
+    self.done = nil
+    endMic()
+    panel.hide()
+    done()
+  }
+}
+
 @available(macOS 14, *)
 @MainActor
 final class AgentController {
@@ -1653,6 +1772,7 @@ final class AgentController {
   private var lastRequest = ProcessInfo.processInfo.systemUptime
   private var poll: Timer?
   private var permissionsBusy = false
+  private var practice: AgentVoiceCheck?
   private var escapeAt: TimeInterval = -10
   private var localKeys: Any?
   /// Where keys and text must still go: per observation, the element focused since, or nil when
@@ -1707,6 +1827,16 @@ final class AgentController {
       self?.speechEvent("final", utterance, revision, text, spokeUntil: until)
     }
     speech.onListening = { [weak self] listening in self?.companion.setListening(listening) }
+    speech.onLevel = { [weak self] db in self?.companion.setInputLevel(db) }
+    speech.onFailure = { [weak self] reason in
+      guard let self, self.phase == .running else { return }
+      self.listeningEnabled = false
+      self.voiceRequested = false
+      self.speech.stop()
+      self.companion.voiceDisabled()
+      self.companion.voiceUnavailable(reason)
+      self.emit(["event": "mute", "on": true])
+    }
     companion.onStop = { [weak self] in self?.stop("stop_button") }
     companion.onPanelKey = { [weak self] key in self?.takeover.setPanelKey(key) }
     companion.onPanelFrame = { [weak self] panel, badge in
@@ -1858,6 +1988,11 @@ final class AgentController {
   private func handle(_ request: AgentRequest) {
     let id = request.id
     let op = request.op
+    // A voice check is mutually exclusive with all session operations, including start.
+    if practice != nil {
+      if case .cancel = request.body { practice?.finish() }
+      else { if op != "state" { fail(id, op, "busy") }; return }
+    }
     if phase == .hello {
       guard case .hello(let version, let mode) = request.body else {
         if case .state = request.body { return }
@@ -2060,6 +2195,7 @@ final class AgentController {
 
   private func tick() {
     guard phase != .stopped else { return }
+    if let practice { practice.tick(); return }
     capture.expireIfIdle(busy: input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }))
     if permissions.checklistVisible || phase == .running { checkPermissions() }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
@@ -2116,6 +2252,18 @@ final class AgentController {
       self.checkPermissions()
     }
     switch action {
+    case "voiceCheck":
+      guard phase == .ready, !permissionsBusy, !permissions.checklistVisible, name == .microphone else {
+        fail(id, "permissions", "busy")
+        return
+      }
+      let check = AgentVoiceCheck()
+      practice = check
+      check.show { [weak self] in
+        guard let self, self.phase == .ready else { return }
+        self.practice = nil
+        report()
+      }
     case "check":
       // Before start, a check is the session asking for the first-run checklist (AC-14).
       let map = permissions.snapshot()
@@ -2593,6 +2741,8 @@ final class AgentController {
     input.afterCurrent { _ = AgentInputLedger.shared.releaseAll() }
     DispatchQueue.global(qos: .userInteractive).async { _ = AgentInputLedger.shared.releaseAll() }
     phase = .stopped
+    practice?.finish()
+    practice = nil
     voiceRequested = false
     listeningEnabled = false
     abortPending(before: Int.max)
@@ -2708,9 +2858,9 @@ final class AgentController {
 
   private func mute(_ on: Bool) {
     guard phase == .running else { return }
-    speech.setMuted(on)
     companion.setMuted(on)
     emit(["event": "mute", "on": on])
+    speech.setMuted(on)
   }
 
   private func choose(_ chosen: AgentMode) {

@@ -135,12 +135,26 @@ to do. In Act mode it can also click, type and press keys for you. It runs in
 the Persi app on a Mac with macOS 14 or later, and it is off until you turn
 it on.
 
-### Set it up
+### Try your voice first
 
 Choose **File → Persi Hands…** on your Mac. The first time, it takes you to
 **Settings → Models → Persi Hands**. After setup it opens the session. Only
 the app on that Mac can change these settings. A phone, a web page or
 another machine cannot.
+
+Select **Try voice**. If asked, allow Microphone and Speech Recognition,
+then choose **Try voice** again. You’ll hear a prompt. Click the microphone
+next to the black square, wait for **Listening**, and ask **“Can you hear me?”**
+The white bar on the mic moves with the sound. Click the mic again and say
+**“Show me Stop”** to highlight the square. Click the square to finish.
+
+This check uses on-device speech and fixed replies. It works before adding
+a model or enabling Hands. It shares no screen and cannot act on your Mac.
+Each click listens for one question or up to 18 seconds. The check closes
+within a minute. If you hear the prompt but the meter stays still, check
+**System Settings → Sound → Input**. If you hear nothing, check **Output**.
+
+### Set it up
 
 1. Turn on **Use Persi Hands**.
 2. Choose the planner, the model that sees the screen and plans each step:
@@ -184,11 +198,12 @@ that another feature or app already uses is not saved, and the old one keeps
 working.
 
 The **Persi mark** floats above the current action and the Stop button.
-Click the mark to type a request and press **Return**, or select the
-**microphone** to speak. Click again to collapse the input. Dictation leaves
+Click the **microphone** beside Stop and wait for **Listening** before
+speaking. For audio replies, enable **Spoken replies** in **Mode, voice and shortcut**
+before starting. Click the mark to type and press **Return**. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.
-If background noise keeps dictation open, click **Finish** beside the microphone.
+If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.
 Persi waits for the Mac to finish recognizing the words before acting.
 
 Drag the mark to move it. Right-click it to change **Mode**, **Position**,

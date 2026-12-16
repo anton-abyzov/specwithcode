@@ -58,6 +58,7 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
       return 5_000;
     case "permissions":
       // A system prompt waits on the person.
+      if (request.action === "voiceCheck") return 65_000;
       return request.action === "request" ? 120_000 : 10_000;
     case "start":
       return 10_000;

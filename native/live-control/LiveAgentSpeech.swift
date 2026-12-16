@@ -279,6 +279,9 @@ final class LiveAgentSpeech {
   /// Utterance, revision, text, and the uptime when its sound ended (nil for a cancel).
   var onFinal: ((Int, Int, String, Double?) -> Void)?
   var onListening: ((Bool) -> Void)?
+  var onFailure: ((String) -> Void)?
+  var onLevel: ((Float) -> Void)?
+  private var lastMeter: Double = 0
 
   private let queue = DispatchQueue(label: "persi.agent.speech", qos: .userInitiated)
   private lazy var operations: OperationQueue = {
@@ -394,12 +397,14 @@ final class LiveAgentSpeech {
   }
 
   private func listen() {
-    guard running, !muted, !speaking, engine == nil, recognizer != nil, Self.authorized else { return }
+    guard running, !muted, !speaking, engine == nil else { return }
+    guard Self.authorized else { onFailure?("Check mic and speech access"); return }
+    guard recognizer?.isAvailable == true else { onFailure?("Speech unavailable"); return }
     let engine = AVAudioEngine()
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else {
-      onListening?(false)
+      onFailure?("No microphone input")
       return
     }
     let source = engineGeneration
@@ -417,7 +422,7 @@ final class LiveAgentSpeech {
     } catch {
       input.removeTap(onBus: 0)
       silenceEngine()
-      onListening?(false)
+      onFailure?("Mic could not start")
       return
     }
     self.engine = engine
@@ -463,6 +468,13 @@ final class LiveAgentSpeech {
 
   private func process(_ buffer: AVAudioPCMBuffer, level: Float, at t: Double, source: UInt64) {
     guard source == audioGeneration else { return }
+    if t - lastMeter >= 0.1 {
+      lastMeter = t
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.engineGeneration == source else { return }
+        self.onLevel?(level)
+      }
+    }
     let event = endpoint.feed(level, at: t)
     switch event {
     case .start: apply(log.speechStarted())

@@ -671,6 +671,13 @@ describe("voice intent", () => {
 });
 
 describe("helper wire", () => {
+  it("allows local voice practice only as an explicit microphone request", () => {
+    const parse = (name?: string) =>
+      parseHelperRequest(JSON.stringify({ id: 1, op: "permissions", action: "voiceCheck", name }));
+    expect(parse("microphone")).not.toBeNull();
+    expect(parse("screen")).toBeNull();
+    expect(parse()).toBeNull();
+  });
   it("reads every shared fixture request and message the same way", () => {
     for (const row of fixtures.helperRequests) {
       const parsed = parseHelperRequest(row.line);

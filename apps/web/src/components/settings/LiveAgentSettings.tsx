@@ -295,6 +295,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
   const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [practice, setPractice] = useState<"idle" | "access" | "opened">("idle");
   const alive = useRef(true);
 
   useEffect(() => {
@@ -319,10 +320,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
   }, [bridge, errorText]);
 
   const load = useCallback(async () => {
-    const [read] = await Promise.all([bridge.getConfig(), refreshStatus(), refreshPermissions()]);
+    const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
     if (!alive.current) return;
-    if (read.ok) setConfig(read.value);
-    else {
+    if (read.ok) {
+      setConfig(read.value);
+      if (read.value.enabled) await refreshPermissions();
+    } else {
       setLoadFailed(true);
       setError(errorText(read.error));
     }
@@ -336,10 +339,11 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
   // Coming back from System Settings: read the permissions again.
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    if (busy || (!config?.enabled && practice !== "access")) return;
     const onFocus = () => void refreshPermissions();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refreshPermissions]);
+  }, [busy, config?.enabled, practice, refreshPermissions]);
 
   const save = useCallback(
     async (patch: LiveAgentConfigPatch): Promise<boolean> => {
@@ -364,22 +368,66 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         }
         setError(null);
         setConfig(result.value);
+        if (patch.enabled === true || patch.mode) await refreshPermissions();
         await refreshStatus();
         return true;
       } finally {
         if (alive.current) setBusy(false);
       }
     },
-    [bridge, errorText, refreshStatus],
+    [bridge, errorText, refreshStatus, refreshPermissions],
   );
+
+  // No voice session starts on mount, permission grant, focus, or model selection.
+  // The native panel waits for its own mic button before opening an audio device.
+  const tryVoice = async () => {
+    if (busy || !bridge.permissionAction) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await bridge.permissions();
+      if (!alive.current) return;
+      if (!result.ok) {
+        setError(errorText(result.error));
+        return;
+      }
+      setPermissions(result.value);
+      const { microphone, speech } = result.value.permissions;
+      if (microphone !== "granted" || speech !== "granted") {
+        setPractice("access");
+        return;
+      }
+      setPractice("opened");
+      const checked = await bridge.permissionAction("microphone", "voiceCheck");
+      if (!alive.current) return;
+      if (!checked.ok) setError(errorText(checked.error));
+      else if (config?.enabled) await refreshPermissions();
+    } catch {
+      if (alive.current) setError(errorText("unavailable"));
+    } finally {
+      if (alive.current) {
+        setPractice((current) => (current === "opened" ? "idle" : current));
+        setBusy(false);
+      }
+    }
+  };
 
   const runPermissionAction = useCallback(
     async (name: LiveAgentPermissionName, action: Exclude<LiveAgentPermissionAction, "check">) => {
-      if (bridge.permissionAction === undefined) return;
-      const result = await bridge.permissionAction(name, action);
-      if (!alive.current) return;
-      if (result.ok) setPermissions(result.value);
-      else setError(errorText(result.error));
+      if (bridge.permissionAction === undefined || action === "voiceCheck") return;
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await bridge.permissionAction(name, action);
+        if (!alive.current) return;
+        if (result.ok) setPermissions(result.value);
+        else setError(errorText(result.error));
+      } catch {
+        if (alive.current) setError(errorText("unavailable"));
+      } finally {
+        if (alive.current) setBusy(false);
+      }
     },
     [bridge, errorText],
   );
@@ -443,12 +491,29 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
 
   return (
     <>
+      {bridge.permissionAction ? (
+        <VoiceIntroduction
+          busy={busy}
+          mode={config.mode}
+          enabled={config.enabled}
+          shortcut={config.shortcut}
+          practice={practice}
+          report={permissions}
+          onTry={() => void tryVoice()}
+          onPermission={(name, action) => void runPermissionAction(name, action)}
+        />
+      ) : null}
+      {error && (
+        <p role="alert" className="px-4 py-3 text-sm text-error-foreground">
+          {error}
+        </p>
+      )}
       <SettingsRow
         id="live-agent-enabled"
         title={tx("Use {name}", { name: LIVE_AGENT_NAME })}
         literal
         description={tx(
-          "Off until you turn it on. Act mode automatically clicks and types when you ask. Move the pointer to pause or press Esc twice to stop.",
+          "Set up screen guidance and control for this Mac. In Act, Persi can click and type. Move the pointer to pause or press Esc twice to stop.",
         )}
         control={
           <Switch
@@ -460,212 +525,386 @@ function LiveAgentControls({ bridge }: { readonly bridge: LiveAgentBridge & Perm
         }
       />
 
-      <ChoiceRow
-        id="live-agent-provider"
-        title={tx("Planner")}
-        description={tx("The model that sees your screen and plans each step.")}
-        value={config.provider}
-        options={PROVIDERS}
-        disabled={busy}
-        onChange={(provider) => void save({ provider })}
-      />
+      <details open={config.enabled || undefined}>
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+          {tx("Model and spending")}
+        </summary>
+        <ChoiceRow
+          id="live-agent-provider"
+          title={tx("Planner")}
+          description={tx("The model that sees your screen and plans each step.")}
+          value={config.provider}
+          options={PROVIDERS}
+          disabled={busy}
+          onChange={(provider) => void save({ provider })}
+        />
 
-      <TextRow
-        id="live-agent-model"
-        title={tx("Model")}
-        description={
-          config.provider === "codex-plan"
-            ? tx("A model your plan offers. It must accept images.")
-            : tx("The exact model name. It must accept images.")
-        }
-        key={config.model}
-        saved={config.model}
-        placeholder={tx("Model name")}
-        disabled={busy}
-        valid={(value) => parseConfigPatch({ model: value }) !== null}
-        onSave={(model) => save({ model })}
-      />
-
-      {config.provider === "openai-compatible" ? (
         <TextRow
-          id="live-agent-endpoint"
-          title={tx("Server address")}
-          description={tx("Use https, or http only for a server on this Mac.")}
-          key={config.baseUrl}
-          saved={config.baseUrl}
-          placeholder="https://api.example.com/v1"
-          disabled={busy}
-          valid={(value) => value === "" || isAllowedBaseUrl(value)}
-          onSave={(baseUrl) => save({ baseUrl })}
-        />
-      ) : null}
-
-      {config.provider === "codex-plan" ? null : (
-        <KeyRow
-          id="live-agent-key"
-          title={tx("API key")}
-          description={tx(
-            "Kept in this Mac's secret store and sent only to the planner. It is never shown again.",
-          )}
-          hasKey={config.hasKey}
-          disabled={busy}
-          onSave={(apiKey) => save({ apiKey })}
-        />
-      )}
-
-      {config.provider === "codex-plan" ? null : (
-        <PricesRow
-          key={
-            config.prices === null
-              ? "none"
-              : `${config.prices.inputPerM}/${config.prices.outputPerM}`
+          id="live-agent-model"
+          title={tx("Model")}
+          description={
+            config.provider === "codex-plan"
+              ? tx("A model your plan offers. It must accept images.")
+              : tx("The exact model name. It must accept images.")
           }
-          saved={config.prices}
+          key={config.model}
+          saved={config.model}
+          placeholder={tx("Model name")}
           disabled={busy}
-          onSave={(prices) => save({ prices })}
+          valid={(value) => parseConfigPatch({ model: value }) !== null}
+          onSave={(model) => save({ model })}
         />
-      )}
 
-      <ChoiceRow
-        id="live-agent-decider"
-        title={tx("Quick risk checks")}
-        description={tx(
-          "A second model scores each click, typing and key press. A high score asks you first.",
-        )}
-        value={config.decider}
-        options={DECIDERS}
-        disabled={busy}
-        onChange={(decider) => void save({ decider })}
-      />
-
-      {/* Shown whenever the slot holds a key, in every mode: a saved key is used first, so it
-          must stay visible and removable even when the planner's own OpenAI key could serve. */}
-      {(config.decider === "openai-decisions" && config.provider !== "openai") ||
-      config.hasDecisionsKey === true ? (
-        <KeyRow
-          id="live-agent-decisions-key"
-          title={tx("OpenAI key for checks")}
-          description={`${tx(
-            "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
-          )} ${decisionsKeySource(config, tx)}`}
-          hasKey={config.hasDecisionsKey === true}
-          disabled={busy}
-          onSave={(decisionsApiKey) => save({ decisionsApiKey })}
-        />
-      ) : null}
-
-      <ChoiceRow
-        id="live-agent-mode"
-        title={tx("Starts in")}
-        description={tx("You can switch modes in the panel while a session runs.")}
-        value={config.mode}
-        options={MODES}
-        disabled={busy}
-        onChange={(mode) => void save({ mode })}
-      />
-
-      <SettingsRow
-        id="live-agent-speak"
-        title={tx("Spoken replies")}
-        description={tx("Reads short replies aloud on this Mac. Listening pauses while it speaks.")}
-        control={
-          <Switch
-            checked={config.speak}
+        {config.provider === "openai-compatible" ? (
+          <TextRow
+            id="live-agent-endpoint"
+            title={tx("Server address")}
+            description={tx("Use https, or http only for a server on this Mac.")}
+            key={config.baseUrl}
+            saved={config.baseUrl}
+            placeholder="https://api.example.com/v1"
             disabled={busy}
-            aria-label={tx("Spoken replies")}
-            onCheckedChange={(speak) => void save({ speak })}
+            valid={(value) => value === "" || isAllowedBaseUrl(value)}
+            onSave={(baseUrl) => save({ baseUrl })}
           />
-        }
-      />
+        ) : null}
 
-      <TextRow
-        id="live-agent-cap"
-        title={tx("Spend cap per session")}
-        description={
-          status === null
-            ? tx("In US dollars, from {min} to {max}. A session stops when it is reached.", {
-                min: usd.format(LIVE_AGENT_CAP_USD.min),
-                max: usd.format(LIVE_AGENT_CAP_USD.max),
+        {config.provider === "codex-plan" ? null : (
+          <KeyRow
+            id="live-agent-key"
+            title={tx("API key")}
+            description={tx(
+              "Kept in this Mac's secret store and sent only to the planner. It is never shown again.",
+            )}
+            hasKey={config.hasKey}
+            disabled={busy}
+            onSave={(apiKey) => save({ apiKey })}
+          />
+        )}
+
+        {config.provider === "codex-plan" ? null : (
+          <PricesRow
+            key={
+              config.prices === null
+                ? "none"
+                : `${config.prices.inputPerM}/${config.prices.outputPerM}`
+            }
+            saved={config.prices}
+            disabled={busy}
+            onSave={(prices) => save({ prices })}
+          />
+        )}
+
+        <ChoiceRow
+          id="live-agent-decider"
+          title={tx("Quick risk checks")}
+          description={tx(
+            "A second model scores each click, typing and key press. A high score asks you first.",
+          )}
+          value={config.decider}
+          options={DECIDERS}
+          disabled={busy}
+          onChange={(decider) => void save({ decider })}
+        />
+
+        {/* Shown whenever the slot holds a key, in every mode: a saved key is used first, so it
+          must stay visible and removable even when the planner's own OpenAI key could serve. */}
+        {(config.decider === "openai-decisions" && config.provider !== "openai") ||
+        config.hasDecisionsKey === true ? (
+          <KeyRow
+            id="live-agent-decisions-key"
+            title={tx("OpenAI key for checks")}
+            description={`${tx(
+              "OpenAI Decisions needs an OpenAI API key. Kept in this Mac's secret store and sent only to OpenAI for checks. It is never shown again.",
+            )} ${decisionsKeySource(config, tx)}`}
+            hasKey={config.hasDecisionsKey === true}
+            disabled={busy}
+            onSave={(decisionsApiKey) => save({ decisionsApiKey })}
+          />
+        ) : null}
+
+        <TextRow
+          id="live-agent-cap"
+          title={tx("Spend cap per session")}
+          description={
+            status === null
+              ? tx("In US dollars, from {min} to {max}. A session stops when it is reached.", {
+                  min: usd.format(LIVE_AGENT_CAP_USD.min),
+                  max: usd.format(LIVE_AGENT_CAP_USD.max),
+                })
+              : tx("{spent} of {cap} spent. A session stops when it reaches the cap.", {
+                  spent: usd.format(status.spentUsd),
+                  cap: usd.format(status.capUsd),
+                })
+          }
+          key={String(config.capUsd)}
+          saved={String(config.capUsd)}
+          inputMode="decimal"
+          disabled={busy}
+          valid={(value) => parseConfigPatch({ capUsd: Number(value) }) !== null && value !== ""}
+          onSave={(value) => save({ capUsd: Number(value) })}
+        />
+      </details>
+      <details open={config.enabled || undefined}>
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+          {tx("Mode, voice and shortcut")}
+        </summary>
+        <ChoiceRow
+          id="live-agent-mode"
+          title={tx("Starts in")}
+          description={tx("You can switch modes in the panel while a session runs.")}
+          value={config.mode}
+          options={MODES}
+          disabled={busy}
+          onChange={(mode) => void save({ mode })}
+        />
+
+        <SettingsRow
+          id="live-agent-speak"
+          title={tx("Spoken replies")}
+          description={tx(
+            "Reads short replies aloud on this Mac. Listening pauses while it speaks.",
+          )}
+          control={
+            <Switch
+              checked={config.speak}
+              disabled={busy}
+              aria-label={tx("Spoken replies")}
+              onCheckedChange={(speak) => void save({ speak })}
+            />
+          }
+        />
+
+        <TextRow
+          id="live-agent-shortcut"
+          title={tx("Shortcut")}
+          description={tx("Starts {name} from any app. The default is Control+Alt+H.", {
+            name: LIVE_AGENT_NAME,
+          })}
+          key={config.shortcut}
+          saved={config.shortcut}
+          mono
+          disabled={busy}
+          valid={(value) => parseConfigPatch({ shortcut: value }) !== null}
+          onSave={(shortcut) => save({ shortcut })}
+        />
+      </details>
+      {config.enabled ? (
+        <>
+          <PermissionsRow
+            report={permissions}
+            canAct={!busy && bridge.permissionAction !== undefined}
+            onCheck={() => void refreshPermissions()}
+            onAction={(name, action) => void runPermissionAction(name, action)}
+          />
+
+          <ConsentRow
+            recipients={recipients}
+            consented={consented}
+            changed={config.consent !== null && !consented}
+            statusRead={status !== null}
+            disabled={busy}
+            onRetry={() => void refreshStatus()}
+            onAgree={() =>
+              void save({
+                consent: { recipients: [...recipients], version: LIVE_AGENT_CONSENT_VERSION },
               })
-            : tx("{spent} of {cap} spent. A session stops when it reaches the cap.", {
-                spent: usd.format(status.spentUsd),
-                cap: usd.format(status.capUsd),
-              })
-        }
-        key={String(config.capUsd)}
-        saved={String(config.capUsd)}
-        inputMode="decimal"
-        disabled={busy}
-        valid={(value) => parseConfigPatch({ capUsd: Number(value) }) !== null && value !== ""}
-        onSave={(value) => save({ capUsd: Number(value) })}
-      />
+            }
+          />
 
-      <TextRow
-        id="live-agent-shortcut"
-        title={tx("Shortcut")}
-        description={tx("Starts {name} from any app. The default is Control+Alt+H.", {
-          name: LIVE_AGENT_NAME,
-        })}
-        key={config.shortcut}
-        saved={config.shortcut}
-        mono
-        disabled={busy}
-        valid={(value) => parseConfigPatch({ shortcut: value }) !== null}
-        onSave={(shortcut) => save({ shortcut })}
-      />
-
-      <PermissionsRow
-        report={permissions}
-        canAct={bridge.permissionAction !== undefined}
-        onCheck={() => void refreshPermissions()}
-        onAction={(name, action) => void runPermissionAction(name, action)}
-      />
-
-      <ConsentRow
-        recipients={recipients}
-        consented={consented}
-        changed={config.consent !== null && !consented}
-        statusRead={status !== null}
-        disabled={busy}
-        onRetry={() => void refreshStatus()}
-        onAgree={() =>
-          void save({
-            consent: { recipients: [...recipients], version: LIVE_AGENT_CONSENT_VERSION },
-          })
-        }
-      />
-
-      <SettingsRow
-        id="live-agent-start"
-        title={tx("Start {name}", { name: LIVE_AGENT_NAME })}
-        literal
-        description={
-          <span className="grid gap-1">
-            {blockingReason !== undefined ? (
-              <span>{statusReasonText(blockingReason, status?.decider ?? config.decider, tx)}</span>
-            ) : null}
-            {error !== null ? (
-              <span role="alert" className="text-error-foreground">
-                {error}
+          <SettingsRow
+            id="live-agent-start"
+            title={tx("Start {name}", { name: LIVE_AGENT_NAME })}
+            literal
+            description={
+              <span className="grid gap-1">
+                {blockingReason !== undefined ? (
+                  <span>
+                    {statusReasonText(blockingReason, status?.decider ?? config.decider, tx)}
+                  </span>
+                ) : null}
+                {error !== null ? <span className="text-error-foreground">{error}</span> : null}
+                {notice !== null ? <span role="status">{notice}</span> : null}
+                {error === null && notice === null && blockingReason === undefined ? (
+                  <span>{tx("Esc twice or Stop ends a session at once.")}</span>
+                ) : null}
               </span>
-            ) : null}
-            {notice !== null ? <span role="status">{notice}</span> : null}
-            {error === null && notice === null && blockingReason === undefined ? (
-              <span>{tx("Esc twice or Stop ends a session at once.")}</span>
-            ) : null}
-          </span>
-        }
-        control={
-          <Button
-            size="sm"
-            disabled={busy || !config.enabled || !consented || blockingReason !== undefined}
-            onClick={() => void start()}
-          >
-            {tx("Start")}
-          </Button>
-        }
-      />
+            }
+            control={
+              <Button
+                size="sm"
+                disabled={busy || !config.enabled || !consented || blockingReason !== undefined}
+                onClick={() => void start()}
+              >
+                {tx("Start")}
+              </Button>
+            }
+          />
+        </>
+      ) : null}
     </>
+  );
+}
+
+/** The illustration never reads the microphone. Only the native panel has an input meter. */
+function VoiceIllustration() {
+  const bars = [
+    2, 4, 6, 4, 8, 16, 10, 7, 22, 32, 20, 9, 5, 11, 24, 50, 38, 28, 12, 9, 14, 23, 12, 5, 3,
+  ];
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 360 84"
+      width="360"
+      height="84"
+      className="mx-auto h-auto w-full max-w-sm text-primary"
+    >
+      {[false, true].map((mirror) => (
+        <g
+          key={String(mirror)}
+          transform={mirror ? "translate(360 0) scale(-1 1)" : undefined}
+          fill="currentColor"
+        >
+          {bars.map((h, i) => (
+            <rect
+              key={i}
+              x={i * 5.5 + 2}
+              y={42 - h / 2}
+              width="3"
+              height={h}
+              rx="1.5"
+              opacity={0.16 + i / 32}
+            />
+          ))}
+        </g>
+      ))}
+      <circle cx="180" cy="42" r="40" fill="currentColor" opacity=".07" />
+      <circle cx="180" cy="42" r="33" fill="none" stroke="currentColor" opacity=".22" />
+      <circle cx="180" cy="42" r="26" fill="currentColor" />
+      <g
+        className="text-primary-foreground"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        fill="none"
+        strokeLinecap="round"
+      >
+        <rect x="175" y="28" width="10" height="19" rx="5" />
+        <path d="M170 42a10 10 0 0 0 20 0M180 52v5M175 57h10" />
+      </g>
+    </svg>
+  );
+}
+
+const VOICE_ACCESS = ["microphone", "speech"] as const;
+
+function VoiceIntroduction(props: {
+  readonly enabled: boolean;
+  readonly mode: LiveAgentMode;
+  readonly busy: boolean;
+  readonly shortcut: string;
+  readonly practice: "idle" | "access" | "opened";
+  readonly report: LiveAgentPermissionReport | null;
+  readonly onTry: () => void;
+  readonly onPermission: (name: LiveAgentPermissionName, action: "request" | "openPane") => void;
+}) {
+  const tx = useTx();
+  const [example, setExample] = useState(0);
+  const lessons = [
+    [tx("Can you hear me?"), tx("Listen for a spoken reply and check the words in the bar.")],
+    [tx("What can you do?"), tx("Hear how Guide and Act work.")],
+    [tx("Show me Stop"), tx("Look for the yellow ring around the Stop button.")],
+  ] as const;
+  const [phrase, result] = lessons[example] ?? lessons[0];
+  const opened = props.practice === "opened";
+  const missing =
+    props.practice === "access" && props.report
+      ? VOICE_ACCESS.filter((name) => props.report?.permissions[name] !== "granted")
+      : [];
+  const sample =
+    props.mode === "guide"
+      ? tx("Show me where to open a new tab.")
+      : props.mode === "act"
+        ? tx("Open Safari.")
+        : tx("Show how you would open Safari.");
+  return (
+    <div className="rounded-t-xl bg-linear-to-b from-primary/5 to-transparent px-4 py-5 text-center">
+      <VoiceIllustration />
+      <h3 className="mt-2 text-xl font-semibold tracking-tight">{tx("“{phrase}”", { phrase })}</h3>
+      <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
+        {result}
+      </p>
+      <div
+        className="mt-3 flex flex-wrap justify-center gap-1.5"
+        role="group"
+        aria-label={tx("Practice questions")}
+      >
+        {[tx("Sound"), tx("Modes"), tx("Stop")].map((label, i) => (
+          <Button
+            key={label}
+            size="xs"
+            variant={i === example ? "secondary" : "ghost"}
+            aria-pressed={i === example}
+            onClick={() => setExample(i)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {missing.length ? (
+        <div className="mx-auto mt-4 grid max-w-sm gap-2 text-left text-sm">
+          <p>{tx("Allow both to practice. You can also skip voice and type.")}</p>
+          {missing.map((name) => {
+            const state = props.report!.permissions[name];
+            const request = state === "missing";
+            return (
+              <div key={name} className="flex flex-wrap items-center justify-between gap-1">
+                <span>{tx(PERMISSION_LABELS[name])}</span>
+                {state === "restricted" || state === "relaunch" ? (
+                  <span>{tx(PERMISSION_STATES[state])}</span>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={props.busy}
+                    onClick={() => props.onPermission(name, request ? "request" : "openPane")}
+                  >
+                    {request
+                      ? tx("Allow {name}", { name: tx(PERMISSION_LABELS[name]) })
+                      : tx("Open System Settings")}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="mt-4">
+        <Button disabled={props.busy} onClick={props.onTry}>
+          {opened
+            ? tx("Voice check open")
+            : missing.length
+              ? tx("Check access again")
+              : tx("Try voice")}
+        </Button>
+      </div>
+      <p className="mx-auto mt-2 max-w-md text-compact text-muted-foreground" role="status">
+        {opened
+          ? tx(
+              "Click the mic on the floating bar, say the phrase, then click the square to finish.",
+            )
+          : tx(
+              "Hear a prompt, then click the mic to speak. This check stays on your Mac. No model or screen sharing.",
+            )}
+      </p>
+      {props.enabled ? (
+        <p className="mt-4 border-t border-border/50 pt-3 text-sm">
+          {tx("After setup, press {shortcut} and click the mic.", {
+            shortcut: props.shortcut.replace("Alt", "Option"),
+          })}{" "}
+          <span className="font-medium">{tx("Try “{sample}”", { sample })}</span>
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -743,7 +982,9 @@ function TextRow(props: {
   const invalid = value !== props.saved && !props.valid(value);
   const commit = () => {
     if (value === props.saved || invalid) return;
-    void props.onSave(value);
+    void props.onSave(value).then((saved) => {
+      if (!saved) setDraft((current) => (current === draft ? props.saved : current));
+    });
   };
   return (
     <SettingsRow
@@ -901,6 +1142,7 @@ function PricesRow(props: {
     props.saved === null ? "" : String(props.saved[field]);
   const [input, setInput] = useState(initial("inputPerM"));
   const [output, setOutput] = useState(initial("outputPerM"));
+  const [checked, setChecked] = useState(false);
   const next =
     input.trim() === "" && output.trim() === ""
       ? null
@@ -915,6 +1157,7 @@ function PricesRow(props: {
         props.saved.inputPerM === next.inputPerM &&
         props.saved.outputPerM === next.outputPerM;
   const commit = () => {
+    setChecked(true);
     if (!valid || unchanged) return;
     void props.onSave(next);
   };
@@ -928,9 +1171,14 @@ function PricesRow(props: {
       placeholder={tx("USD")}
       value={value}
       disabled={props.disabled}
-      aria-invalid={!valid || undefined}
-      onChange={(event) => set(event.target.value)}
-      onBlur={commit}
+      aria-invalid={(checked && !valid) || undefined}
+      onChange={(event) => {
+        setChecked(false);
+        set(event.target.value);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) commit();
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") commit();
       }}
@@ -946,7 +1194,7 @@ function PricesRow(props: {
           {tx(
             "Copy both prices for this model from your provider's price page. A paid model without prices is refused. A new model needs its prices again. For a free server on this Mac, enter 0 and 0.",
           )}
-          {valid ? null : (
+          {!checked || valid ? null : (
             <span className="block text-error-foreground">
               {tx("Enter both prices, from 0 to 1000.")}
             </span>

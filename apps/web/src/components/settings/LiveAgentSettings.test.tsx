@@ -161,6 +161,50 @@ describe("LiveAgentSettings", () => {
   beforeEach(() => setBridge(undefined));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("offers a local voice check before setup without changing settings or starting a session", async () => {
+    const bridge = fakeBridge({ ...LIVE_AGENT_DEFAULT_CONFIG, enabled: false });
+    const permissionAction = vi.fn(async () => bridge.permissions());
+    const local = { ...bridge, permissionAction };
+    setBridge(local);
+    await render();
+    expect(bridge.permissions).not.toHaveBeenCalled();
+    expect(permissionAction).not.toHaveBeenCalled();
+    await click("Try voice");
+    expect(permissionAction).toHaveBeenCalledWith("microphone", "voiceCheck");
+    expect(bridge.start).not.toHaveBeenCalled();
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+    expect(text()).toContain("Can you hear me?");
+  });
+
+  it("requires a deliberate retry after granting voice access and keeps the screen off", async () => {
+    const bridge = fakeBridge({ ...LIVE_AGENT_DEFAULT_CONFIG, enabled: false });
+    const report = await bridge.permissions();
+    const needed = {
+      ...report,
+      value: {
+        ...report.value,
+        ready: false,
+        permissions: { ...report.value.permissions, screen: "missing", microphone: "missing" },
+      },
+    };
+    bridge.permissions.mockResolvedValueOnce(needed as never);
+    const permissionAction = vi.fn(async () => report);
+    const local = { ...bridge, permissionAction };
+    setBridge(local);
+    await render();
+    await click("Stop");
+    expect(text()).toContain("Show me Stop");
+    await click("Try voice");
+    expect(permissionAction).not.toHaveBeenCalled();
+    await click("Allow Microphone");
+    expect(permissionAction).toHaveBeenCalledExactlyOnceWith("microphone", "request");
+    expect(bridge.start).not.toHaveBeenCalled();
+    await click("Try voice");
+    expect(permissionAction).toHaveBeenLastCalledWith("microphone", "voiceCheck");
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("shows only where it is set up without the desktop bridge or off this Mac", async () => {
     await render();
     expect(text()).toContain("Persi Hands is set up in the Persi app on your Mac.");

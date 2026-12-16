@@ -437,8 +437,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var placement = CompanionPlacement(defaults.dictionary(forKey: "appearance") as? [String: Double] ?? [:])
   var calloutScale: CGFloat { placement.scale * placement.font }
   var occupied: [CGRect] { [panel.frame] + (bubble.isVisible ? [bubble.frame] : []) }
-  private let mute = NSButton()
-  private let finish = NSButton()
+  private let mute = AgentPanelButton()
+  private let finish = AgentPanelButton()
+  private let level = CALayer()
+  private var practicing = false
   private var dictation: Int?
   private var finishing: Int?
   private let stop = CompanionStop()
@@ -529,6 +531,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.target = muteAction
     mute.action = #selector(AgentClosure.fire(_:))
     place(mute, in: glass, Self.width - 92, 14, 36, 36)
+    level.backgroundColor = NSColor.white.cgColor
+    level.cornerRadius = 1
+    level.isHidden = true
+    mute.layer?.addSublayer(level)
     finish.title = "Finish"
     finish.toolTip = "Finish dictating this request"
     finish.setAccessibilityLabel("Finish dictation")
@@ -584,14 +590,22 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   // MARK: Panel
 
-  func show(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
+  func show(mode: AgentMode, possible: [AgentMode], recipients: [String], practice: Bool = false) {
+    practicing = practice
+    if practice {
+      stop.toolTip = "End voice check"
+      stop.setAccessibilityLabel(stop.toolTip)
+      badge.setAccessibilityLabel("Voice check")
+      badge.options = { NSMenu() }
+    }
     speechAvailable = false
     update(mode: mode, possible: possible, recipients: recipients)
     let saved = Self.defaults.integer(forKey: "display")
     let pinned = NSScreen.screens.first { AgentDisplays.map(screen: $0).map { Int($0.displayID) == saved } == true }
     display = placement.destination(current: pinned, pointer: AgentDisplays.pointerScreen(),
                                     fallback: NSScreen.main, busy: false)
-    expanded = false
+    expanded = practice
+    field.isEditable = !practice
     render()
     panel.orderFrontRegardless()
     tip = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 24)
@@ -639,7 +653,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func updateRecipient(_ recipients: [String]) {
     let names = recipients.joined(separator: ", ")
-    recipient.stringValue = names.isEmpty ? "On this Mac" : "Screen → \(names)"
+    recipient.stringValue = names.isEmpty ? (practicing ? "Voice check" : "Local only") : "Screen → \(names)"
     recipient.toolTip = names.isEmpty ? "Nothing leaves this Mac" : "Sharing the screen and your request with \(names)"
     recipient.setAccessibilityLabel(recipient.toolTip)
   }
@@ -667,7 +681,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private func toggleInput() {
-    guard !confirming, !handingOff else { return }
+    guard !practicing, !confirming, !handingOff else { return }
     expanded.toggle()
     if !expanded { panel.makeFirstResponder(nil); panel.resignKey() }
     render()
@@ -815,7 +829,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if let override, !paused { status.stringValue = override }
     else if paused { status.stringValue = "Paused while you work" }
     else if shown == .idle || shown == .listening {
-      status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Ready"))
+      status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Mic off"))
     } else { status.stringValue = shown.title }
     if shown == .idle || shown == .listening || shown == .done || shown == .error {
       mark.orderOut(nil)
@@ -831,13 +845,17 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let type = ui * placement.font
     badge.toolTip = "Click to type or dictate. Drag to move. Right-click for \(mode.title) and appearance settings."
     status.toolTip = status.stringValue + " · " + mode.title + " · Click to type or dictate"
+    if practicing {
+      badge.toolTip = "Voice check only. No screen sharing or actions."
+      status.toolTip = badge.toolTip
+    }
     recipient.font = .systemFont(ofSize: 10.5 * type, weight: .medium)
     status.font = expanded ? recipient.font : .systemFont(ofSize: 13 * type, weight: .medium)
     field.font = .systemFont(ofSize: 16 * type)
     let mic = 32 * ui, circle = 23 * ui, logo = 52 * ui
     let pad = 13 * ui, gap = 7 * ui
     let small = min(350 * ui, ceil(max(status.intrinsicContentSize.width, recipient.intrinsicContentSize.width)) + 6)
-    let width = min(area.width, ceil(expanded ? 435 * ui : max(108 * ui, small + pad * 2 + circle + gap)))
+    let width = min(area.width, ceil(expanded ? 435 * ui : max(108 * ui, small + pad * 2 + circle + gap * 2 + mic)))
     let height = ceil(max((expanded ? 58 : 43) * ui, (expanded ? 41 : 33) * type + 8 * ui))
     let size = CGSize(width: width, height: height + logo - 3 * ui)
     let requested = CGRect(x: area.minX + area.width * placement.x - width / 2,
@@ -854,11 +872,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     stop.layer?.cornerRadius = circle / 2
     stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 10 * ui, weight: .bold))
-    mute.isHidden = !expanded
+    mute.isHidden = false
     field.isHidden = !expanded
     mute.frame = CGRect(x: stop.frame.minX - gap - mic, y: (height - mic) / 2, width: mic, height: mic)
     mute.layer?.cornerRadius = mic / 2
-    let available = (expanded ? mute.frame.minX : stop.frame.minX) - gap - pad
+    let available = mute.frame.minX - gap - pad
     let top = ceil((expanded ? 22 : 17) * type), bottom = ceil(14 * type)
     let inset = max(0, (height - top - bottom) / 2)
     finish.isHidden = !expanded || dictation == nil || finishing == dictation || !listening || muted || !field.stringValue.isEmpty
@@ -884,9 +902,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
     mute.layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(live ? 1 : 0.13).cgColor
     mute.contentTintColor = live ? .white : .systemIndigo
-    mute.toolTip = !speechAvailable ? "Set up voice commands" : (muted ? "Listen again" : "Mute the microphone")
+    mute.toolTip = !speechAvailable ? "Start microphone" : (muted ? "Listen again" : "Mute the microphone")
     mute.setAccessibilityLabel(mute.toolTip)
-    let prompt = live ? "Speak or type a request" : "Type or click the mic to speak"
+    if !live { level.isHidden = true }
+    let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
+                            : (live ? "Speak or type a request" : "Type or click the mic to speak")
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,
       attributes: [.font: field.font ?? NSFont.systemFont(ofSize: 17),
@@ -926,6 +946,25 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
   }
 
+  /// A short, local meter. No sample or level is stored or sent to the desktop.
+  func setInputLevel(_ db: Float) {
+    guard listening, !muted else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    defer { CATransaction.commit() }
+    let width = max(2, min(1, CGFloat((db + 65) / 45)) * mute.bounds.width * 0.62)
+    level.frame = CGRect(x: (mute.bounds.width - width) / 2, y: mute.bounds.height * 0.13,
+                         width: width, height: 2)
+    level.isHidden = false
+  }
+
+  /// Teach the real Stop control without sending a click or moving the pointer.
+  func showPracticeStop(_ on: Bool) {
+    guard practicing else { return }
+    stop.layer?.borderColor = (on ? NSColor.systemYellow : NSColor.white.withAlphaComponent(0.48)).cgColor
+    stop.layer?.borderWidth = on ? 3 : 1
+  }
+
   func setListening(_ on: Bool) {
     listening = on
     if !on { dictation = nil; finishing = nil; transcript = ""; voiceNotice = nil }
@@ -950,8 +989,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
   }
 
-  func voiceUnavailable() {
-    voiceNotice = "Speech unavailable"
+  func voiceUnavailable(_ reason: String = "Speech unavailable") {
+    voiceNotice = reason
     render()
   }
 

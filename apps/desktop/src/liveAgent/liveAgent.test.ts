@@ -3955,6 +3955,44 @@ describe("a session on this Mac", () => {
     }
   });
 
+  it("keeps a voice check out of a running session and out of the planner", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    await expect(sessions.permissionAction("screen", "voiceCheck")).resolves.toEqual({
+      ok: false,
+      error: "bad_request",
+    });
+    wire = helperWire(cancel.promise, undefined, granted, { permissionsAfter: granted });
+    child.stdio[3] = wire.socket;
+    const check = sessions.permissionAction("microphone", "voiceCheck");
+    await flush();
+    expect(wire.ops()).toContain("permissions");
+    expect(wire.ops()).not.toContain("start");
+    expect(server.startSession).not.toHaveBeenCalled();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await expect(check).resolves.toMatchObject({ ok: true });
+  });
+
+  it("refuses to change a live session into a voice test", async () => {
+    const sessions = await started();
+    try {
+      await expect(sessions.permissionAction("microphone", "voiceCheck")).resolves.toEqual({
+        ok: false,
+        error: "busy",
+      });
+      expect(wire.ops()).not.toContain("permissions");
+    } finally {
+      sessions.stop();
+      cancel.resolve();
+    }
+  });
+
   it("waits for a settings probe to give back the gate instead of refusing a start (M-06)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const sessions = new LiveAgentSessions({

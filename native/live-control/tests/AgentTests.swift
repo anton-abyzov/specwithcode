@@ -971,6 +971,16 @@ struct AgentTests {
   }
 
   static func speech() {
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone"}"#) != nil,
+           "only an explicit mic check can request voice practice")
+    expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"screen"}"#) == nil,
+           "screen permission cannot request voice practice")
+    expect(AgentVoiceCheck.answer("Can you hear me?").hasPrefix("Yes"), "a real final gets an audible answer")
+    expect(AgentVoiceCheck.answer("").contains("try again"), "no false positive for an empty final")
+    expect(AgentVoiceCheck.answer("How do I stop?").contains("square"), "teaches Stop")
+    expect(AgentVoiceCheck.answer("Did you hear LinkedIn?").contains("LinkedIn") &&
+           !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
+    expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")
     var endpoint = SpeechEndpoint()
     var t = 0.0
     var events: [SpeechEndpoint.Event] = []

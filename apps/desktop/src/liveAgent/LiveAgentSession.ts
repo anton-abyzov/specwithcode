@@ -229,7 +229,10 @@ export class LiveAgentSessions {
     const known =
       typeof name === "string" &&
       (LIVE_AGENT_PERMISSION_NAMES as readonly string[]).includes(name) &&
-      (action === "request" || action === "openPane" || action === "reveal") &&
+      (action === "request" ||
+        action === "openPane" ||
+        action === "reveal" ||
+        (action === "voiceCheck" && name === "microphone")) &&
       (action !== "reveal" || LIVE_AGENT_REVEAL_PERMISSIONS.includes(name as never));
     if (!known) return Promise.resolve({ ok: false, error: "bad_request" });
     return this.#permissions({ name: name as LiveAgentPermissionName, action });
@@ -238,13 +241,13 @@ export class LiveAgentSessions {
   async #permissions(
     ask: {
       readonly name: LiveAgentPermissionName;
-      readonly action: "request" | "openPane" | "reveal";
+      readonly action: "request" | "openPane" | "reveal" | "voiceCheck";
     } | null,
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
     if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
     const running = this.#live;
     if (running) {
-      if (!running.permissions) return { ok: false, error: "busy" };
+      if (ask?.action === "voiceCheck" || !running.permissions) return { ok: false, error: "busy" };
       if (ask === null || !running.pipe || running.probe || running.halted)
         return ask === null
           ? { ok: true, value: this.#report(running.mode, running.permissions) }
@@ -262,8 +265,11 @@ export class LiveAgentSessions {
       return { ok: true, value: this.#report(running.mode, running.permissions) };
     }
     const live = this.#newLive(true);
-    const config = await this.#deps.server.getConfig(live.controller.signal);
-    live.mode = config.ok ? config.value.mode : "guide";
+    // Practice has no screen recipient, planner, grant, or desktop session.
+    if (ask?.action !== "voiceCheck") {
+      const config = await this.#deps.server.getConfig(live.controller.signal);
+      live.mode = config.ok ? config.value.mode : "guide";
+    }
     const opened = await this.#open(live);
     if (opened !== null) {
       if (this.#live === live) this.#live = null;

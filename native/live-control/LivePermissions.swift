@@ -11,6 +11,12 @@ final class AgentClosure: NSObject {
   @objc func fire(_ sender: Any?) { run() }
 }
 
+/// Ordinary controls in nonactivating panels must work on the first click.
+/// Physical approvals and Stop have their own mouse handling.
+final class AgentPanelButton: NSButton {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Live permission state for this process. `snapshot` never prompts; `request` prompts once,
 /// serially, from this process, which is the one that captures, listens and posts.
 @MainActor
@@ -216,7 +222,7 @@ private final class ChecklistPanel: NSPanel {
   private func button(_ title: String, _ help: String, _ run: @escaping () -> Void) -> NSButton {
     let action = AgentClosure(run)
     actions.append(action)
-    let button = NSButton(title: title, target: action, action: #selector(AgentClosure.fire(_:)))
+    let button = AgentPanelButton(title: title, target: action, action: #selector(AgentClosure.fire(_:)))
     button.bezelStyle = .rounded
     button.controlSize = .small
     button.font = .systemFont(ofSize: 12, weight: .medium)

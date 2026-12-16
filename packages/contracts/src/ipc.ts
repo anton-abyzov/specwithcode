@@ -1278,10 +1278,10 @@ export interface DesktopLiveAgentBridge {
   ) => Promise<DesktopLiveAgentResult>;
   readonly status: () => Promise<DesktopLiveAgentResult>;
   readonly permissions: () => Promise<DesktopLiveAgentResult>;
-  /** A permission row's button: ask macOS, open the System Settings pane or show the app in Finder. */
+  /** A permission button or the explicit local voice check. No grants are automatic. */
   readonly permissionAction: (
     name: string,
-    action: "request" | "openPane" | "reveal",
+    action: "request" | "openPane" | "reveal" | "voiceCheck",
   ) => Promise<DesktopLiveAgentResult>;
   readonly start: () => Promise<DesktopLiveAgentResult>;
 }

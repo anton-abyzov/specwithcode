@@ -113,7 +113,13 @@ export type LiveAgentPermissions = Readonly<
   Record<LiveAgentPermissionName, LiveAgentPermissionState>
 >;
 
-export const LIVE_AGENT_PERMISSION_ACTIONS = ["check", "request", "openPane", "reveal"] as const;
+export const LIVE_AGENT_PERMISSION_ACTIONS = [
+  "check",
+  "request",
+  "openPane",
+  "reveal",
+  "voiceCheck",
+] as const;
 export type LiveAgentPermissionAction = (typeof LIVE_AGENT_PERMISSION_ACTIONS)[number];
 
 /** Grants **Show Persi in Finder** applies to: the lists a person drags the app into. */
@@ -879,6 +885,7 @@ function readRequest(v: Rec): HelperRequest | null {
         )
           return false;
         if (v.action === "check") return v.name === undefined;
+        if (v.action === "voiceCheck") return v.name === "microphone";
         if (!oneOf(LIVE_AGENT_PERMISSION_NAMES, v.name)) return false;
         return v.action !== "reveal" || LIVE_AGENT_REVEAL_PERMISSIONS.includes(v.name);
       }
