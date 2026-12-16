@@ -14,6 +14,9 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+// Load the auth module first: Sqlite.ts reaches it through a cycle, and
+// entering the cycle at Sqlite.ts reads a binding before it exists.
+import "../src/auth/EnvironmentAuth.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
