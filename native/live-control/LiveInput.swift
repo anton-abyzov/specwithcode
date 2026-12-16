@@ -306,6 +306,7 @@ final class LiveInput {
     locked {
       guard generation == token, !paused(), !AgentStopLatch.shared.tripped else { return false }
       touched = true
+      if times.posted == nil { times.posted = now }
       return true
     }
   }
@@ -700,7 +701,6 @@ final class LiveInput {
       // Stopped after a step went: the app may have acted (focus moved, secure input started).
       return result.posted ? ("unknown_effect", "changed_between_steps") : stopped(token)
     }
-    if result.posted, result.outcome == "done" { locked { if times.posted == nil { times.posted = now } } }
     return (result.outcome, nil)
   }
 
@@ -730,13 +730,12 @@ final class LiveInput {
     } else {
       // Secure input can switch on between two keys; nothing more is typed once it does.
       posted = AgentInputLedger.shared.post(event, down: down, releasing: upEvent) {
-        live(token) && !(keyboard && IsSecureEventInputEnabled())
+        guard live(token), !(keyboard && IsSecureEventInputEnabled()) else { return false }
+        locked { if times.posted == nil { times.posted = now } }
+        return true
       }
     }
-    if posted {
-      last = stamp
-      locked { if times.posted == nil { times.posted = now } }
-    }
+    if posted { last = stamp }
     return posted
   }
 

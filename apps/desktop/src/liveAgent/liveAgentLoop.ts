@@ -23,7 +23,7 @@
  *   Every step result goes into the request's ledger, and `#verdict` alone decides from it what
  *   may be said: after a refused, failed or uncertain step no success is spoken (H10).
  * - Guide moves past a shown step only on evidence at that step's target (M2).
- * - A task ends as done, asked, stopped, failed, unverified, budget or refused, within 6 turns
+ * - A task ends as done, simulated, asked, stopped, failed, unverified, budget or refused, within 6 turns
  *   and 120 s of its first plan; a replacement counts toward both.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Act ids only need to differ between loops on one helper.
@@ -250,15 +250,10 @@ interface Turn {
   asked: boolean;
   /** A line was rejected: the turn never completes, and the next one gets the reason. */
   rejected: boolean;
-  /** A real (not simulated) input was posted in this turn. */
-  posted: boolean;
-  /** The app name of the last real `open` this turn posted, for its proof (R3-1). */
-  opened: string | null;
-  /** Timings of each real act this turn posted, marked `changed` when the change is seen (M4). */
-  readonly actClocks: ActionClocks[];
-  readonly postedSteps: number[];
-  pendingScroll?: { dy: number; atMs: number; view: StepView };
+  /** Generated locally from simulated commands, never the model's success claims. */
+  readonly preview: string[];
   lostFrames: boolean;
+  changedAtTarget?: boolean;
   /** When the screen state this turn rests on was last read, on the desktop clock. */
   checkedAt: number;
   lastT: number;
@@ -472,40 +467,41 @@ function lessonTargets(
   return { areas, elements };
 }
 
-/**
- * M2: whether a fresh look after a shown Guide step shows that step done. `none` when neither the
- * pixels nor the screen facts changed; `match` when the pointer rests at the step's mark (which
- * needs no Accessibility, so an image-only change counts) or focus is on the element it named;
- * `elsewhere` for any other change. A step that marked nothing has no target to compare, so any
- * change is all the evidence there is.
- */
+/** A new focus on the named control, or a visible change at the
+ * last mark. A pointer resting on the mark cannot prove a click. */
 export function lessonEvidence(
   lines: readonly LessonLine[],
   shown: ObserveFrame,
   look: ObserveFrame,
   changed: boolean,
+  changedAtTarget = false,
 ): "match" | "elsewhere" | "none" {
   if (!changed && screenFacts(look) === screenFacts(shown)) return "none";
   const { areas, elements } = lessonTargets(lines, shown);
-  if (areas.length === 0 && elements.length === 0) return "match";
-  const sameFrame =
-    look.frame.width === shown.frame.width && look.frame.height === shown.frame.height;
+  if (!sameViewOf(viewOf(shown), look) || look.app.bundleId !== shown.app.bundleId)
+    return "elsewhere";
   const at = look.cursor;
   const pointed =
-    sameFrame &&
+    changed &&
+    changedAtTarget &&
     at !== null &&
-    areas.some(
-      (area) =>
-        at.x >= area.x - TARGET_PAD &&
-        at.y >= area.y - TARGET_PAD &&
-        at.x < area.x + area.w + TARGET_PAD &&
-        at.y < area.y + area.h + TARGET_PAD,
-    );
+    areas
+      .slice(-1)
+      .some(
+        (area) =>
+          at.x >= area.x - TARGET_PAD &&
+          at.y >= area.y - TARGET_PAD &&
+          at.x < area.x + area.w + TARGET_PAD &&
+          at.y < area.y + area.h + TARGET_PAD,
+      );
   const focus = look.focused;
   const focused =
     focus !== null &&
+    !sameFocus(focus, shown.focused) &&
     elements.some((element) => element.role === focus.role && element.name === focus.name);
-  return pointed || focused ? "match" : "elsewhere";
+  const elsewhere =
+    focus !== null && !sameFocus(focus, shown.focused) && elements.length > 0 && !focused;
+  return (pointed && !elsewhere) || focused ? "match" : "elsewhere";
 }
 
 /** Helper errors that answer an act before anything was posted. */
@@ -1179,8 +1175,7 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || task.finished) return;
     if (turn.halted)
       return this.#finish(task, task.steps.includes("unknown") ? "unverified" : "failed");
-    await this.#prove(task, turn, gen, CHANGE_WAIT_MS);
-    if (this.#stale(gen) || task.finished) return;
+    if (this.#mode === "dry-run") return this.#preview(task, turn, gen);
     // Nothing visible changed (the end of a page, a pointer already there): not proven done.
     this.#finish(task, this.#verdict(task));
   }
@@ -1204,12 +1199,9 @@ export class LiveAgentLoop {
       planned: true,
       asked: false,
       rejected: false,
-      posted: false,
-      opened: null,
-      actClocks: [],
-      postedSteps: [],
+      preview: [],
       lostFrames: false,
-      checkedAt: this.#deps.now(),
+      checkedAt: this.#deps.now() - (obs.ageMs ?? 0),
       lastT: obs.t,
       focus: obs.focused,
       focusHint: null,
@@ -1246,7 +1238,12 @@ export class LiveAgentLoop {
       task: task.text,
       transcripts: task.transcripts,
       speculative: task.speculative,
-      frame: { jpeg: obs.frame.jpeg, width: obs.frame.width, height: obs.frame.height, ageMs: 0 },
+      frame: {
+        jpeg: obs.frame.jpeg,
+        width: obs.frame.width,
+        height: obs.frame.height,
+        ageMs: obs.ageMs ?? 0,
+      },
       cursor: obs.cursor,
       app: { name: obs.app.name },
       elements: obs.elements,
@@ -1306,11 +1303,14 @@ export class LiveAgentLoop {
       return "end";
     }
     if (turn.halted) return "next";
+    if (this.#mode === "dry-run" && !turn.rejected) {
+      await this.#preview(task, turn, gen);
+      return "end";
+    }
     if (turn.rejected) {
       // The planner gets the reason and one more turn to correct itself; `done` beside a
       // rejected line is not a success, and the rejection stays in the ledger (H10). The turn
       // and time budget bound the corrections.
-      if (turn.acted) await this.#prove(task, turn, gen, CHANGE_WAIT_MS);
       return this.#stale(gen) || task.finished ? "end" : "next";
     }
     if (this.#mode === "guide" && (turn.drew || turn.said)) {
@@ -1320,16 +1320,12 @@ export class LiveAgentLoop {
       return this.#awaitLesson(task, turn, turn.obs, turn.step, gen);
     }
     if (turn.done) {
-      if (turn.acted) await this.#prove(task, turn, gen, CHANGE_WAIT_MS);
       if (this.#stale(gen) || task.finished) return "end";
       await this.#conclude(task, turn, gen, turn.summary);
       return "end";
     }
     if (turn.acted) {
-      const changed = await this.#prove(task, turn, gen, CHANGE_WAIT_MS);
-      if (this.#stale(gen) || task.finished) return "end";
-      // A line after input waits for the change it may claim, simulated input included.
-      if (changed) await this.#sayHeld(task, turn, gen);
+      await this.#sayHeld(task, turn, gen);
       return this.#stale(gen) || task.finished ? "end" : "next";
     }
     if (this.#mode !== "guide" && this.#verdict(task) !== "done") {
@@ -1372,61 +1368,98 @@ export class LiveAgentLoop {
     if (!this.#stale(gen) && !task.finished) this.#finish(task, outcome);
   }
 
-  /** Waits for the screen to change after the turn's last effect; marks the change. */
-  async #settle(task: Task, turn: Turn, gen: number, timeoutMs: number): Promise<boolean> {
+  /** A simulation can describe a proposed action, never claim an effect. */
+  async #preview(task: Task, turn: Turn, gen: number): Promise<void> {
+    if (task.steps.length > 0) return this.#conclude(task, turn, gen, "");
+    const line = turn.preview.length
+      ? "I would " + turn.preview.join(", then ") + "."
+      : "No actions to preview.";
+    await this.#say(line, gen).catch(() => null);
+    if (!this.#stale(gen)) this.#finish(task, "simulated");
+  }
+
+  /** The sample time on the helper clock, with a new grant check before the wait. */
+  async #settle(task: Task, turn: Turn, gen: number, timeoutMs: number): Promise<number | null> {
+    if (!(await this.#grantOk(task, gen))) return null;
     const reply = await this.#deps.helper
       .request({ op: "waitChange", after: turn.lastT, timeoutMs })
       .catch(() => null);
-    if (this.#stale(gen) || !reply || "error" in reply) return false;
-    // `lost`: the frames the wait compared with were dropped, so the answer proves nothing either
-    // way (R3-1). It never counts as a change; the step stays unproven and the request can only
-    // end unverified, while Guide still takes its fresh look.
+    if (this.#stale(gen) || !reply || "error" in reply) return null;
     turn.lostFrames = reply.lost === true;
-    if (turn.lostFrames || !reply.changed) return false;
-    task.clocks?.mark("changed");
-    return true;
+    turn.changedAtTarget = reply.atTarget === true;
+    return !turn.lostFrames && reply.changed && reply.t > turn.lastT ? reply.t : null;
   }
 
-  /**
-   * Waits for the change after the turn's input; the only thing that turns `unproven` steps into
-   * `proven` (H10) and marks each act's `changed` (M4). An `open` is proven only by a fresh look
-   * that shows that app in front (R3-1): a changed frame, or a new window of some other owner, is
-   * not evidence on its own, and a wait that saw nothing is not the end of the question.
-   */
-  async #prove(task: Task, turn: Turn, gen: number, timeoutMs: number): Promise<boolean> {
-    let changed = await this.#settle(task, turn, gen, timeoutMs);
-    if (this.#stale(gen) || task.finished) return false;
-    if (turn.opened !== null || (turn.lostFrames && turn.posted)) {
+  /** Verify this input before another one may run. No later step can lend it a result. */
+  async #prove(
+    task: Task,
+    turn: Turn,
+    gen: number,
+    command: AgentCommand,
+    own: ActionClocks,
+    postedAt: number,
+    helperPost: number,
+  ): Promise<void> {
+    const index = task.steps.push("unproven") - 1;
+    turn.lastT = helperPost;
+    turn.lostFrames = false;
+    let at = command.verb === "move" ? null : await this.#settle(task, turn, gen, CHANGE_WAIT_MS);
+    if (this.#stale(gen) || task.finished) return;
+    if (command.verb === "open" || command.verb === "move" || turn.lostFrames) {
       const look = await this.#peek(task, gen);
       const before = turn.obs;
-      // A sheet can invalidate the capture stream. Compare a freshly authorized view.
-      // A foreign window by itself proves nothing about the command.
-      if (turn.opened !== null) {
-        changed = look !== null && sameAppName(look.app.name, turn.opened);
-      } else if (look && look.t > turn.lastT && look.window && before.window) {
+      at = null;
+      if (look && command.verb === "move") {
+        // ScreenCaptureKit excludes the cursor. This position was read anew
+        // by the helper after dispatch, even if the screen pixels stayed still.
+        if (sameViewOf(viewOf(before), look) && look.cursor && !moved(look.cursor, command))
+          at = helperPost + Math.max(0, this.#deps.now() - postedAt);
+      } else if (look && look.t > helperPost) {
         const sameOwner =
           look.app.pid === before.app.pid && look.app.bundleId === before.app.bundleId;
-        const action = task.acts.at(-1)?.verb;
-        const canOpen = action === "press" || action === "click" || action === "pressElement";
-        const requestedApp = look.app.name.trim().toLowerCase();
-        const named =
-          requestedApp.length > 1 &&
-          task.text
+        if (command.verb === "open") {
+          if (sameAppName(look.app.name, command.name)) at = look.t;
+        } else if (look.window && before.window) {
+          // A new window alone cannot prove an unrelated keystroke. Match
+          // an explicitly requested app or a named sheet of this same app.
+          const canOpen =
+            command.verb === "click" ||
+            command.verb === "pressElement" ||
+            (command.verb === "press" &&
+              command.keys.some((k) => k === "cmd" || k === "return" || k === "enter"));
+          const label = (sameOwner ? look.window.title : look.app.name).trim().toLowerCase();
+          const wanted = task.text
             .toLowerCase()
-            .split(/\b(?:in|with|to|open)\s+/u)
-            .slice(1)
-            .some((part) => part.replace(/[.!?]$/, "").trim() === requestedApp);
-        changed = canOpen && (sameOwner ? look.window.id !== before.window.id : named);
+            .split(/\b(?:and|then)\b/gu)
+            .some((part) =>
+              part
+                .trim()
+                .replace(/[.!?]$/, "")
+                .split(/\b(?:in|with|to|open|click|show|the)\s+/u)
+                .some((value) => value.trim() === label),
+            );
+          if (
+            canOpen &&
+            label.length > 1 &&
+            wanted &&
+            (!sameOwner || look.window.id !== before.window.id)
+          )
+            at = look.t;
+        }
       }
-      if (changed) task.clocks?.mark("changed");
     }
-    if (this.#stale(gen) || task.finished || !changed) return false;
-    if (turn.pendingScroll) this.#lastScroll = turn.pendingScroll;
-    for (const index of turn.postedSteps)
-      if (task.steps[index] === "unproven") task.steps[index] = "proven";
-    const at = this.#deps.now();
-    for (const clocks of turn.actClocks) clocks.markAt("changed", at);
-    return true;
+    if (this.#stale(gen) || task.finished) return;
+    if (at === null) {
+      task.inputClosed = true;
+      return;
+    }
+    task.steps[index] = "proven";
+    if (command.verb === "scroll" && command.dy !== 0 && turn.obs.window) {
+      this.#lastScroll = { dy: command.dy, atMs: postedAt, view: viewOf(turn.obs) };
+    }
+    const changedAt = Math.min(this.#deps.now(), postedAt + (at - helperPost));
+    own.markAt("changed", changedAt);
+    task.clocks?.markAt("changed", changedAt);
   }
 
   /**
@@ -1461,11 +1494,11 @@ export class LiveAgentLoop {
     lines: readonly LessonLine[],
     gen: number,
   ): Promise<"end" | ObserveFrame> {
-    const changed = await this.#settle(task, turn, gen, GUIDE_WAIT_MS);
+    const changed = (await this.#settle(task, turn, gen, GUIDE_WAIT_MS)) !== null;
     if (this.#stale(gen) || task.finished) return "end";
     const look = await this.#observe(task, gen);
     if (!look || this.#stale(gen) || task.finished) return "end";
-    const evidence = lessonEvidence(lines, shown, look, changed);
+    const evidence = lessonEvidence(lines, shown, look, changed, turn.changedAtTarget);
     if (evidence === "none") {
       this.#finish(task, "asked");
       return "end";
@@ -1479,6 +1512,7 @@ export class LiveAgentLoop {
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "asked");
       return "end";
     }
+    task.clocks?.mark("changed");
     this.#feedback(
       task,
       "The learner did the last step at its target. Check the result on the screen before the next step.",
@@ -1946,7 +1980,7 @@ export class LiveAgentLoop {
       this.#halt(task, turn, "The screen could not be checked before the step. Look again.");
       return null;
     }
-    turn.checkedAt = this.#deps.now();
+    turn.checkedAt = this.#deps.now() - (reply.ageMs ?? 0);
     const was = turn.obs;
     if (
       reply.app.pid !== was.app.pid ||
@@ -2214,15 +2248,7 @@ export class LiveAgentLoop {
         this.#history(task, line, simulated ? "simulated" : "ok");
         if (real) {
           // Only input that really posted is timed; a refusal or a simulation is not an action.
-          // The step waits for proof that the screen changed after it (H10).
-          turn.posted = true;
           this.#lastScroll = undefined;
-          delete turn.pendingScroll;
-          if (command.verb === "scroll" && command.dy !== 0 && turn.obs.window)
-            turn.pendingScroll = { dy: command.dy, atMs: this.#deps.now(), view: viewOf(turn.obs) };
-          turn.postedSteps.push(task.steps.length);
-          task.steps.push("unproven");
-          if (command.verb === "open") turn.opened = command.name;
           // The helper says when this act's first event posted and when its tap saw the last
           // one, on its own clock (M4). Its reply time `t` maps that clock onto this one; the
           // error is the local socket's one-way delay. Without them, the send and answer times.
@@ -2241,8 +2267,38 @@ export class LiveAgentLoop {
           if (landedAt !== null) own.markAt("landed", landedAt);
           own.markAt("posted", postedAt);
           own.markAt("acknowledged", ackedAt);
-          turn.actClocks.push(own);
           task.acts.push({ clocks: own, verb: command.verb });
+          const helperPost =
+            reply.postT !== undefined && reply.postT <= reply.t ? reply.postT : reply.t;
+          await this.#prove(task, turn, gen, command, own, postedAt, helperPost);
+          if (this.#stale(gen) || task.finished) return;
+        } else {
+          const name = target?.element?.name.trim();
+          switch (command.verb) {
+            case "click":
+            case "pressElement":
+              turn.preview.push(name ? "click " + name : "click here");
+              break;
+            case "focusElement":
+              turn.preview.push(name ? "focus " + name : "focus the field");
+              break;
+            case "move":
+              turn.preview.push("move the pointer");
+              break;
+            case "scroll":
+              turn.preview.push("scroll");
+              break;
+            case "type":
+            case "typeElement":
+              turn.preview.push("type the requested text");
+              break;
+            case "press":
+              turn.preview.push("press " + command.keys.join(" + "));
+              break;
+            case "open":
+              turn.preview.push("open " + command.name);
+              break;
+          }
         }
         if (command.verb === "type" || command.verb === "typeElement") {
           task.typedSinceFocus = true;

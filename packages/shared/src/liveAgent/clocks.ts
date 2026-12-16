@@ -60,6 +60,7 @@ export type ActionKind = (typeof ACTION_KINDS)[number];
  */
 export const ACTION_OUTCOMES = [
   "done",
+  "simulated",
   "asked",
   "stopped",
   "failed",
@@ -105,8 +106,11 @@ export class ActionClocks {
    */
   markAt(name: ClockMark, t: number): boolean {
     if (this.#marks[name] !== undefined) return false;
-    if (!Number.isFinite(t) || t < this.#last) return false;
-    this.#last = t;
+    // A frame can change between dispatch and acknowledgement. It is
+    // discovered later, but retains its real time relative to speech.
+    const earliest = name === "changed" ? (this.#marks.posted ?? this.#last) : this.#last;
+    if (!Number.isFinite(t) || t < earliest) return false;
+    this.#last = Math.max(this.#last, t);
     this.#marks[name] = t;
     return true;
   }
@@ -127,7 +131,8 @@ export class ActionClocks {
     const [from, to] = CLOCK_SPANS[name];
     const a = this.#marks[from];
     const b = this.#marks[to];
-    return a === undefined || b === undefined ? null : Math.round(b - a);
+    if (a === undefined || b === undefined) return null;
+    return name === "app" ? Math.max(0, Math.round(b - a)) : Math.round(b - a);
   }
 
   row(): ClockRow {

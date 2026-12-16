@@ -470,6 +470,8 @@ export type ObserveFrame = Req<
     readonly elements: readonly ScreenElement[];
     /** Helper-only evidence for local named clicks. Missing means unknown. */
     readonly controlsComplete?: boolean;
+    /** Age since the compositor displayed the sample, at helper reply time. */
+    readonly ageMs?: number;
   }
 >;
 
@@ -502,7 +504,15 @@ export type HelperReply =
    * Optional `lost` (round 3, R3-1): the frames the wait compared with were dropped (a capture
    * invalidation or a withheld moment), so `changed: false` proves nothing; look again.
    */
-  | Req<"waitChange", { readonly changed: boolean; readonly t: number; readonly lost?: true }>
+  | Req<
+      "waitChange",
+      {
+        readonly changed: boolean;
+        readonly t: number;
+        readonly lost?: true;
+        readonly atTarget?: true;
+      }
+    >
   | Req<"fly", { readonly landed: boolean }>
   /** `t`: when the ink was up, on the helper's clock; a Guide step waits for change after it. */
   | Req<"ink", { readonly drawn: boolean; readonly t: number }>
@@ -954,8 +964,9 @@ function readObserve(v: Rec): boolean {
     !keys(
       v,
       ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-      ["controlsComplete"],
+      ["controlsComplete", "ageMs"],
     ) ||
+    !optional(v.ageMs, (value) => int(value, 0, 600_000)) ||
     !optional(v.controlsComplete, bool)
   )
     return false;
@@ -1028,10 +1039,11 @@ function readReply(v: Rec): HelperReply | null {
         );
       case "waitChange":
         return (
-          keys(v, ["id", "op", "changed", "t"], ["lost"]) &&
+          keys(v, ["id", "op", "changed", "t"], ["lost", "atTarget"]) &&
           bool(v.changed) &&
           num(v.t, 0, MAX_T) &&
           optional(v.lost, (x) => x === true) &&
+          optional(v.atTarget, (x) => x === true && v.changed === true) &&
           !(v.lost === true && v.changed === true)
         );
       case "fly":

@@ -562,7 +562,7 @@ describe("the turn loop", () => {
         return `${parsed.hostname}${parsed.pathname}${parsed.search}`;
       }),
     ).toEqual(
-      Array(3).fill(
+      Array(4).fill(
         `127.0.0.1/api/desktop/live-agent/status?session=${grant.session}&mode=${grant.mode}`,
       ),
     );
@@ -865,6 +865,10 @@ describe("the turn loop", () => {
           // 40 ms before it answered.
           box.clock!.now += 100;
           return { outcome: "done", t: 500, postT: 440, ackT: 460 };
+        },
+        waitChange: () => {
+          box.clock!.now += 15;
+          return { changed: true, t: 515 };
         },
       },
       turns: [stream("click 10 20\n"), stream('done "Opened it."\n')],
@@ -1999,7 +2003,7 @@ describe("code review 2 fixes in the turn loop", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     // The instant act asked before its look and again right after the flight, before the act.
     expect(checks[0]).toBe("start");
-    expect(checks.at(-1)).toBe("fly");
+    expect(checks.slice(-2)).toEqual(["fly", "act"]);
     // A hold that came while a model planned stops the focus read before any key.
     const held = loopRig("act", {
       grants: () => ({
@@ -2198,6 +2202,7 @@ describe("code review 2 fixes in the turn loop", () => {
     looks = 0;
     const imageOnly = loopRig("guide", {
       answers: {
+        waitChange: () => ({ changed: true, atTarget: true, t: 35 }),
         observe: () =>
           frameBody({
             elements: [],
@@ -2224,7 +2229,9 @@ describe("code review 2 fixes in the turn loop", () => {
         waitChange: () => ({ changed: false, t: 30 }),
         observe: () =>
           frameBody(
-            ++looks > 1 ? { app: { name: "Notes", bundleId: "com.apple.Notes", pid: 9 } } : {},
+            ++looks > 1
+              ? { t: 50, app: { name: "Notes", bundleId: "com.apple.Notes", pid: 9 } }
+              : {},
           ),
       },
       turns: [stream('open "Notes"\n'), stream('done "Opened Notes."\n')],
@@ -2252,7 +2259,7 @@ describe("code review 2 fixes in the turn loop", () => {
     const r = loopRig("act", {
       answers: {
         observe: () =>
-          frameBody({ t: ++looks === 1 ? 10 : 500, window: { id: looks, title: "Open" } }),
+          frameBody({ t: ++looks === 1 ? 10 : 500, window: { id: looks, title: "Search" } }),
         waitChange: () => ({ changed: false, lost: true, t: 30 }),
       },
     });
@@ -2305,6 +2312,106 @@ describe("code review 2 fixes in the turn loop", () => {
     });
   });
 
+  it("stops before a dependent step if the first input has no evidence", async () => {
+    const r = loopRig("act", {
+      answers: {
+        waitChange: () => ({ changed: false, lost: true, t: 30 }),
+        observe: () => frameBody({ t: 50, window: { id: 7, title: "Results" } }),
+      },
+      turns: [stream('scroll 100 200 0 200\nopen "Notes"\ndone "Scrolled and opened Notes."\n')],
+    });
+    r.typed("show more results and open Notes");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(1);
+    expect(r.rows[0]?.outcome).toBe("unverified");
+    expect(r.actRows[0]?.spans.app).toBeNull();
+    expect(says(r)).not.toContain("Scrolled and opened Notes.");
+  });
+
+  it("keeps a letter key unverified when an unrelated sheet appears", async () => {
+    let acts = 0;
+    const r = loopRig("act", {
+      answers: {
+        act: () => {
+          acts++;
+          return { outcome: "done", t: 30 };
+        },
+        waitChange: () => ({ changed: false, lost: true, t: 40 }),
+        observe: () =>
+          frameBody({
+            focused: textFocus("Search"),
+            t: acts ? 60 : 10,
+            window: { id: acts ? 2 : 1, title: "Updates" },
+          }),
+      },
+    });
+    r.typed("press a");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(acts).toBe(1);
+    expect(r.rows[0]?.outcome).toBe("unverified");
+    expect(r.actRows[0]?.spans.toChange).toBeNull();
+  });
+
+  it("uses the frame after dispatch even when it preceded the acknowledgement", async () => {
+    const r = loopRig("act", {
+      answers: {
+        act: () => {
+          r.clock.now += 110;
+          return { outcome: "done", t: 410, postT: 300, ackT: 405 };
+        },
+        waitChange: () => ({ changed: true, t: 400 }),
+      },
+    });
+    r.typed("scroll down");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((b) => b.op === "waitChange")).toMatchObject({ after: 300 });
+    expect(r.actRows[0]?.spans).toMatchObject({ toChange: 100, ack: 105, app: 0 });
+  });
+
+  it("speaks only locally generated proposals in Dry run", async () => {
+    const r = loopRig("dry-run", {
+      turns: [stream('say "I clicked Search."\npress #1\ndone "I clicked Search."\n')],
+    });
+    r.typed("find the search control for me");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((b) => b.op === "act")).toMatchObject({ dryRun: true });
+    expect(says(r)).toEqual(["I would click Search."]);
+    expect(r.count("waitChange")).toBe(0);
+    expect(r.rows[0]?.outcome).toBe("simulated");
+    expect(r.actRows).toEqual([]);
+  });
+
+  it("does not credit a stationary pointer when a different field gets focus", async () => {
+    let looks = 0;
+    const r = loopRig("guide", {
+      answers: {
+        observe: () =>
+          frameBody({
+            cursor: { x: 610, y: 615 },
+            focused: ++looks > 1 ? textFocus("Notes") : null,
+          }),
+        waitChange: () => ({ changed: false, lost: true, t: 60 }),
+      },
+      turns: [stream('point #1 "Search"\nsay "Click Search."\n'), stream('done "You did it."\n')],
+    });
+    r.typed("show me how to search");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests).toHaveLength(1);
+    expect(r.count("ink")).toBe(2);
+    expect(says(r)).not.toContain("You did it.");
+  });
+
+  it("reports the sample age and checks an old frame before acting", async () => {
+    const r = loopRig("act", {
+      answers: { observe: () => frameBody({ ageMs: 500 }) },
+      turns: [stream("click 10 20\ndone\n")],
+    });
+    r.typed("select that result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests[0]?.frame.ageMs).toBe(500);
+    expect(r.count("observe")).toBeGreaterThan(1);
+  });
+
   it("writes one timing row per act besides the request row (round 3 review, M4)", async () => {
     const box: { clock: { now: number } | null } = { clock: null };
     const r = loopRig("act", {
@@ -2313,7 +2420,12 @@ describe("code review 2 fixes in the turn loop", () => {
           // Each act takes 100 ms; the helper posted 60 ms and saw its last event 40 ms before
           // it answered.
           box.clock!.now += 100;
-          return { outcome: "done", t: 500, postT: 440, ackT: 460 };
+          const t = box.clock!.now;
+          return { outcome: "done", t, postT: t - 60, ackT: t - 40 };
+        },
+        waitChange: () => {
+          box.clock!.now += 15;
+          return { changed: true, t: box.clock!.now };
         },
       },
       turns: [stream("click 10 20\nclick 30 40\n"), stream('done "Done."\n')],

@@ -573,6 +573,31 @@ struct AgentTests {
                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
     let tiny = AgentDisplayMap(displayID: 1, origin: .zero, size: CGSize(width: 10, height: 10), frameWidth: 10,
                                frameHeight: 10)
+    let context = CGContext(data: nil, width: 1280, height: 800, bitsPerComponent: 8, bytesPerRow: 1280,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+    context.setFillColor(gray: 0, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 1280, height: 800))
+    let dark = context.makeImage()!
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(CGRect(x: 300, y: 800-216, width: 16, height: 16))
+    let lit = context.makeImage()!
+    let sampled = AgentFrame(image: dark, t: 100, map: tiny, view: CaptureView(pid: 10, window: 81), epoch: 5)
+    expect(sampled.usable(in: sampled.view, epoch: 5, nowMs: 200)
+      && !sampled.usable(in: sampled.view, epoch: 5, nowMs: 3000)
+      && !sampled.usable(in: sampled.view, epoch: 6, nowMs: 200)
+      && !sampled.usable(in: CaptureView(pid: 10, window: 83), epoch: 5, nowMs: 200),
+      "reject old, invalidated and mismatched frames even after warm reads")
+    var detail = FrameStore()
+    detail.add(AgentFrame(image: dark, t: 300, map: tiny), grid: grid(10), admitted: true, epoch: 0)
+    detail.watch(AgentInk.point(x: 308, y: 208, label: nil).guideArea)
+    detail.add(AgentFrame(image: lit, t: 400, map: tiny), grid: grid(10), admitted: true, epoch: 0)
+    expect(detail.change(after: 310, epoch: 0) == .atTarget(400), "a 16px Guide target changes inside a quiet global cell")
+    detail.watch(AgentInk.arrow(x1: 308, y1: 208, x2: 100, y2: 100).guideArea)
+    detail.add(AgentFrame(image: dark, t: 500, map: tiny), grid: grid(10), admitted: true, epoch: 0)
+    expect(detail.change(after: 410, epoch: 0) == .pending, "a change away from the arrow tip is not target evidence")
+    expect(AgentMessages.reply(["id": 1, "op": "waitChange", "changed": true, "atTarget": true, "t": 400])
+      && !AgentMessages.reply(["id": 1, "op": "waitChange", "changed": false, "atTarget": true, "t": 400]),
+      "a target flag requires a changed sample")
     var store = FrameStore()
     store.add(AgentFrame(image: image, t: 1, map: tiny), grid: grid(10), admitted: true, epoch: store.epoch)
     expect(store.newest?.t == 1 && store.recent.count == 1, "an admitted frame is kept")
@@ -638,7 +663,21 @@ struct AgentTests {
     expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 11, 1], epoch: 4), displayed: 200,
                                    allowed: allowed) == .skip, "an epoch ended between the reads")
     expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 1]), displayed: 200, allowed: allowed)
-      == .skip, "the owners changed between the reads, even among allowed ones")
+      == .withhold, "invalidate cached frames even for a change among allowed owners")
+    let first = CaptureView(pid: 10, window: 81)
+    let second = CaptureView(pid: 10, window: 83)
+    var old = before
+    var next = after
+    old.view = first
+    next.view = second
+    expect(CaptureAdmission.decide(before: old, after: next, displayed: 200, allowed: allowed) == .withhold,
+           "invalidate when two windows of the same owner swap")
+    expect(!first.matches(pid: 10, window: 83) && !first.matches(pid: 11, window: nil),
+           "reject a window or owner swap during encoding")
+    expect(!LiveCapture.expired(now: 14, lease: 12, inputUntil: 62, busy: true)
+      && LiveCapture.expired(now: 14, lease: 12, inputUntil: 62, busy: false)
+      && LiveCapture.expired(now: 63, lease: 12, inputUntil: 62, busy: true),
+      "only bounded in-flight input may outlive the idle lease")
     expect(CaptureAdmission.decide(before: facts(100, [10], secure: true), after: after, displayed: 200,
                                    allowed: allowed) == .withhold, "secure input on before the sample")
     expect(CaptureAdmission.decide(before: before, after: facts(300, [10, 11, 1], secure: true), displayed: 200,
@@ -1416,6 +1455,10 @@ struct AgentTests {
     expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: nil, typed: 16, plain: true)
       && !AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: nil, typed: 16),
            "an opaque editor can continue plain text but never submit without proof")
+    expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 0, typed: 16, plain: true)
+      && !AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 0, typed: 16)
+      && !AgentRules.mayContinueTyping(acked: true, sameFocus: false, before: 0, now: 0, typed: 16, plain: true),
+      "a constant empty editor value never authorizes Return or a focus switch")
     expect(AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 16, typed: 16),
            "every unit is in the field")
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: 4, typed: 16),

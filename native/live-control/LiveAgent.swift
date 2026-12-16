@@ -485,6 +485,17 @@ enum AgentInk: Equatable {
   case arrow(x1: Int, y1: Int, x2: Int, y2: Int)
   case clear
 
+  /// The same frame-pixel targets as the desktop lesson, including an arrow's tip.
+  var guideArea: CGRect? {
+    switch self {
+    case .point(let x, let y, _), .arrow(_, _, let x, let y):
+      return CGRect(x: x - 24, y: y - 24, width: 48, height: 48)
+    case .highlight(let x, let y, let w, let h, _): return CGRect(x: x, y: y, width: w, height: h)
+    case .circle(let x, let y, let r): return CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+    case .clear: return nil
+    }
+  }
+
   var shape: String {
     switch self {
     case .point: return "point"
@@ -813,7 +824,8 @@ enum AgentMessages {
       return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
     }
     guard J.keys(v, ["id", "op", "obs", "frame", "t", "cursor", "app", "window", "focused", "elements"],
-                 ["controlsComplete"]),
+                 ["controlsComplete", "ageMs"]),
+          J.optional(v["ageMs"], { J.int($0, 0, 600_000) != nil }),
           v["controlsComplete"] == nil || J.bool(v["controlsComplete"]) != nil,
           AgentRequest.obsID(v["obs"]) != nil, let frame = v["frame"] as? AgentJSONObject,
           J.keys(frame, ["jpeg", "width", "height"]), base64(frame["jpeg"]),
@@ -864,9 +876,10 @@ enum AgentMessages {
         && J.optional(v["ackT"], { J.num($0, 0, AgentWire.maxT) != nil })
     case "waitChange":
       // `lost`: the frames the wait compared with were dropped, so `changed` false proves nothing.
-      return J.keys(v, ["id", "op", "changed", "t"], ["lost"]) && J.bool(v["changed"]) != nil
+      return J.keys(v, ["id", "op", "changed", "t"], ["lost", "atTarget"]) && J.bool(v["changed"]) != nil
         && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["lost"], { J.bool($0) == true })
         && !(v["lost"] != nil && J.bool(v["changed"]) == true)
+        && J.optional(v["atTarget"], { J.bool($0) == true && J.bool(v["changed"]) == true })
     case "fly": return J.keys(v, ["id", "op", "landed"]) && J.bool(v["landed"]) != nil
     case "ink": return J.keys(v, ["id", "op", "drawn", "t"]) && J.bool(v["drawn"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
     case "confirm": return J.keys(v, ["id", "op", "answer"]) && J.oneOf(AgentWire.confirmAnswers, v["answer"]) != nil
@@ -1294,7 +1307,10 @@ enum AgentRules {
                                 plain: Bool = false) -> Bool {
     guard acked, sameFocus else { return false }
     guard let before, let now else { return plain && before == nil && now == nil }
-    return now - before >= typed
+    // Some event-only editors expose a permanently empty AXValue. A
+    // confirmed plain run can continue in that exact editor. A Return or
+    // any nonzero short update still needs complete, measured growth.
+    return (plain && before == 0 && now == 0) || now - before >= typed
   }
 
   /// Round 2, C1: a click that an element act falls back to lands on the judged element itself,
@@ -1340,6 +1356,7 @@ enum AgentRules {
   static func waitChangeReply(_ change: FrameStore.Change, t: Double) -> AgentJSONObject {
     switch change {
     case .changed(let at): return ["changed": true, "t": at]
+    case .atTarget(let at): return ["changed": true, "t": at, "atTarget": true]
     case .pending: return ["changed": false, "t": t]
     case .lost: return ["changed": false, "t": t, "lost": true]
     }
@@ -1836,7 +1853,9 @@ final class AgentController {
         fail(id, "ink", "bad_request")
         return
       }
-      reply(id, "ink", ["drawn": ink.draw(shape, map: observation.map, now: now), "t": helperTime])
+      let drawn = ink.draw(shape, map: observation.map, now: now)
+      if mode == .guide { capture.watchGuide(drawn ? shape.guideArea : nil) }
+      reply(id, "ink", ["drawn": drawn, "t": helperTime])
     case .confirm(let obs, let text, let seconds, let x, let y, let action):
       guard let observation = current(id, "confirm", obs) else { return }
       // Never a pill without the exact step it approves.
@@ -1951,7 +1970,7 @@ final class AgentController {
 
   private func tick() {
     guard phase != .stopped else { return }
-    capture.expireIfIdle()
+    capture.expireIfIdle(busy: input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }))
     if permissions.checklistVisible || phase == .running { checkPermissions() }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
     let idleLimit = AgentRules.idleLimit(handoffOpen: handoffOpen, voiceSetup: permissions.checklistVisible)
@@ -2145,7 +2164,10 @@ final class AgentController {
   private func observe(_ id: Int, elements: Bool) {
     // An approval is for the step on the frame it was shown on; a new look ends it. The desktop's
     // recheck just before input (no elements) is not a new look, so the approved step survives it.
-    if AgentRules.observeEndsApproval(elements: elements) { approval = nil }
+    if AgentRules.observeEndsApproval(elements: elements) {
+      approval = nil
+      capture.watchGuide(nil)
+    }
     guard pending.values.contains(where: { $0.op == "observe" }) == false else {
       fail(id, "observe", "busy")
       return
@@ -2188,6 +2210,7 @@ final class AgentController {
     }
     // A protected app that started since the filter was built may be in this frame: never encode it.
     guard let frame, let front = NSWorkspace.shared.frontmostApplication,
+          frame.view?.pid == front.processIdentifier, capture.currentFrame(frame),
           capture.current == AgentExclusions.current() else {
       reply(id, "observe", ["withheld": "no_frame"])
       return
@@ -2212,7 +2235,9 @@ final class AgentController {
           self.reply(id, "observe", ["withheld": reason])
           return
         }
-        guard self.capture.current == AgentExclusions.current() else {
+        guard self.capture.current == AgentExclusions.current(), self.capture.currentFrame(frame),
+              frame.view?.matches(pid: pid, window: snapshot.window?.id) == true,
+              AgentDisplays.underPointer()?.displayID == map.displayID else {
           self.reply(id, "observe", ["withheld": "no_frame"])
           return
         }
@@ -2222,7 +2247,7 @@ final class AgentController {
         }
         let observation = AgentObservation(id: obs, map: map, t: frame.t, pid: pid, bundleID: bundle,
                                            window: snapshot.window?.id, elements: snapshot.elements,
-                                           focused: snapshot.focused, created: self.now,
+                                           focused: snapshot.focused, created: frame.t / 1000,
                                            focusElement: snapshot.focusElement, appName: name, inputs: inputs,
                                            acts: acts)
         self.remember(observation)
@@ -2230,6 +2255,7 @@ final class AgentController {
           "obs": obs, "frame": ["jpeg": jpeg, "width": map.frameWidth, "height": map.frameHeight],
           "t": frame.t, "app": ["name": name, "bundleId": AgentText.line(bundle, max: 255), "pid": Int(pid)],
           "elements": snapshot.elements.map(\.json), "controlsComplete": snapshot.controlsComplete,
+          "ageMs": max(0, Int((self.helperTime - frame.t).rounded())),
         ]
         if let cursor, cursor.x >= 0, cursor.y >= 0, cursor.x < CGFloat(map.frameWidth),
            cursor.y < CGFloat(map.frameHeight) {
@@ -2357,13 +2383,17 @@ final class AgentController {
     }
     pending[id] = Pending(op: "act") { [weak self] in self?.reply(id, "act", ["outcome": "stopped", "t": t()]) }
     takeover.setWorking(true)
-    if !admission.simulate { inputEpoch = requestEpoch }
+    if !admission.simulate {
+      inputEpoch = requestEpoch
+      capture.beginInput()
+    }
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
       [weak self] outcome, reason, times in
       DispatchQueue.main.async {
         guard let self else { return }
         if !admission.simulate {
+          self.capture.endInput()
           if outcome == "unknown_effect" || reason == "release_failed" { self.uncertain = true }
           // A step refused before anything posted may be tried again on a fresh frame.
           if outcome != "refused" && outcome != "stale_target" {

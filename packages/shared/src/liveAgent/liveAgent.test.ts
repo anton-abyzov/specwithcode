@@ -928,6 +928,14 @@ describe("action clocks", () => {
     early.mark("audioEnd");
     expect(early.span("toGuidance")).toBe(-300);
 
+    const fast = new ActionClocks({ clock, kind: "act" });
+    fast.markAt("audioEnd", 100);
+    fast.markAt("posted", 300);
+    fast.markAt("acknowledged", 405);
+    expect(fast.markAt("changed", 299)).toBe(false);
+    expect(fast.markAt("changed", 400)).toBe(true);
+    expect(fast.row().spans).toMatchObject({ app: 0, toChange: 300 });
+
     const summary = summarise([act, early]);
     expect(summary.count).toBe(2);
     expect(summary.failures).toBe(1);

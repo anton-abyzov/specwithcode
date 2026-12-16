@@ -496,6 +496,16 @@
       "type": null
     },
     {
+      "name": "Guide changed at the last mark",
+      "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":true,\"atTarget\":true,\"t\":400}",
+      "type": "reply"
+    },
+    {
+      "name": "no target proof on a lost frame",
+      "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":false,\"lost\":true,\"atTarget\":true,\"t\":400}",
+      "type": null
+    },
+    {
       "name": "wait change reply",
       "line": "{\"id\":6,\"op\":\"waitChange\",\"changed\":true,\"t\":30}",
       "type": "reply"
