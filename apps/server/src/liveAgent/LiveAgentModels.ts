@@ -455,7 +455,9 @@ const make = Effect.gen(function* () {
       if (!ids) return "internal" as const;
       if ((yield* store.read).version !== version || (yield* updateHold.isHeld))
         return "busy" as const;
-      return (yield* allowed).map((entry) => entry.value).filter((id) => ids.has(id));
+      const permitted = yield* allowed;
+      if (!permitted.length) return "rules_hold" as const;
+      return permitted.map((entry) => entry.value).filter((id) => ids.has(id));
     });
 
   const sessionId = Effect.map(

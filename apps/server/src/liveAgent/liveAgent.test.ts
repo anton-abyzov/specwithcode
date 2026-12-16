@@ -352,6 +352,35 @@ it.effect(
   },
 );
 
+it.effect("discards model lists when the saved config or team rules change mid-request", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    const pending = Effect.fn(function* (version: number) {
+      const arrival = h.provider.nextCall();
+      const lookup = yield* Effect.forkChild(json("POST", LIVE_AGENT_ROUTES.visionModels, version));
+      const req = yield* arrival;
+      return { lookup, req };
+    });
+    const reply = (req: Upstream) => {
+      req.push(JSON.stringify({ data: [{ id: "gpt-5.4" }] }));
+      req.close();
+    };
+    const first = yield* pending(1);
+    expect((yield* json("PUT", LIVE_AGENT_ROUTES.config, { model: "another" })).status).toBe(200);
+    reply(first.req);
+    expect(yield* Fiber.join(first.lookup)).toEqual({ status: 429, body: { error: "busy" } });
+    const second = yield* pending(2);
+    h.rules.state = { status: "hold", issues: ["broken"] };
+    reply(second.req);
+    expect(yield* Fiber.join(second.lookup)).toEqual({
+      status: 403,
+      body: { error: "rules_hold" },
+    });
+  }).pipe(Effect.provide(h.socket));
+});
+
 it.effect("refuses pages, other sessions and missing proof before reading any body", () => {
   const h = harness();
   return Effect.gen(function* () {

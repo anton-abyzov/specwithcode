@@ -150,6 +150,36 @@ private final class MarkView: NSView {
   }
 }
 
+/// The caption can time out before recognition finishes or Return is pressed.
+/// Track only the reference to a reply, never the partial words. Overlapping
+/// recognition segments and the typed draft must not borrow each other's target.
+struct ReplyContext {
+  private var spoken = Set<Int>()
+  private var draft = false
+
+  mutating func speech(_ words: String, number: Int, visible: Bool, final: Bool)
+      -> (text: String, change: ReplyAdjustment?) {
+    if visible { spoken.insert(number) }
+    if !final {
+      let local = ReplyAdjustment.mayAdjust(words, hasReply: spoken.contains(number))
+      return (local ? "" : words, nil)
+    }
+    let change = ReplyAdjustment.parse(words, hasReply: spoken.remove(number) != nil)
+    return (change == nil ? words : "", change)
+  }
+
+  mutating func edit(empty: Bool, visible: Bool) {
+    draft = !empty && (draft || visible)
+  }
+
+  mutating func submit(visible: Bool) -> Bool {
+    defer { draft = false }
+    return draft || visible
+  }
+
+  mutating func cancelSpeech() { spoken.removeAll() }
+}
+
 /// Only whole requests about the companion belong here. Instructions naming
 /// an app, a document or a second action must still use the regular planner.
 enum ReplyAdjustment: Equatable {
@@ -158,15 +188,37 @@ enum ReplyAdjustment: Equatable {
   static let sizes = [85, 100, 115, 130, 150]
   static let fonts = [90, 100, 110, 125, 140]
 
-  static func parse(_ words: String, hasReply: Bool) -> Self? {
+  private static func normalized(_ words: String) -> String {
     var phrase = words.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
     for prefix in ["can you ", "could you ", "please "] where phrase.hasPrefix(prefix) {
       phrase.removeFirst(prefix.count)
     }
-    if phrase == "reset appearance" || phrase == "reset the reply window" { return .reset }
-    let targets = ["the reply", "the response", "the reply window", "the response window",
-                   "your window", "your reply", "your response", "the persi bar"]
+    return phrase
+  }
+
+  private static func subjects(_ hasReply: Bool) -> [String] {
+    ["the reply", "the response", "the reply window", "the response window",
+     "your window", "your reply", "your response", "the persi bar"]
       + (hasReply ? ["it", "this"] : [])
+  }
+
+  /// Avoid starting a speculative plan while the rest of a local request
+  /// is still arriving. Only parse a whole instruction on the final.
+  static func mayAdjust(_ words: String, hasReply: Bool) -> Bool {
+    let phrase = normalized(words)
+    if phrase.hasPrefix("reset") { return true }
+    guard phrase.hasPrefix("move ") || phrase.hasPrefix("make ") else {
+      return phrase == "move" || phrase == "make"
+    }
+    let subject = String(phrase.dropFirst(5))
+    let candidates = subjects(hasReply) + ["your text"] + (hasReply ? ["the text", "the font"] : [])
+    return candidates.contains { $0.hasPrefix(subject) || subject.hasPrefix($0 + " ") }
+  }
+
+  static func parse(_ words: String, hasReply: Bool) -> Self? {
+    let phrase = normalized(words)
+    if phrase == "reset appearance" || phrase == "reset the reply window" { return .reset }
+    let targets = subjects(hasReply)
     if phrase.hasPrefix("make "), let size = phrase.split(separator: " ").last,
        ["larger", "bigger", "smaller"].contains(size) {
       let subject = String(phrase.dropFirst(5).dropLast(size.count + 1))
@@ -186,7 +238,7 @@ enum ReplyAdjustment: Equatable {
       case "bottom", "down": return .move(0.5, 0)
       case "bottom left": return .move(0, 0)
       case "bottom right": return .move(1, 0)
-      default: return nil
+      default: continue // "the reply" may be followed by "window".
       }
     }
     return nil
@@ -479,7 +531,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   var onMute: ((Bool) -> Void)?
   var onFinishDictation: ((Int) -> Void)?
   var onEnableVoice: (() -> Void)?
-  var onTyped: ((String) -> Void)?
+  var onTyped: ((String, Bool) -> Void)?
   var onMode: ((AgentMode) -> Void)?
   var onSpeaking: ((Bool) -> Void)?
 
@@ -540,6 +592,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     return surface
   }()
   private var bubbleHide: DispatchWorkItem?
+  private var replyContext = ReplyContext()
+  private var replyNotice: DispatchWorkItem?
   private let voice = Voice()
   private var turns = VoiceTurns()
   private var saying: [Int: (Bool) -> Void] = [:]
@@ -728,6 +782,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func windowDidResignKey(_ notification: Notification) { onPanelKey?(false) }
 
   func hide() {
+    replyContext = ReplyContext()
+    replyNotice?.cancel()
+    replyNotice = nil
     displayTimer?.invalidate()
     displayTimer = nil
     candidate = nil
@@ -829,13 +886,25 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
   }
 
-  func replyAdjustment(_ words: String) -> ReplyAdjustment? {
-    ReplyAdjustment.parse(words, hasReply: practicing || bubble.isVisible)
+  func routeSpeech(_ words: String, utterance: Int, final: Bool) -> (text: String, change: ReplyAdjustment?) {
+    replyContext.speech(words, number: utterance, visible: bubble.isVisible, final: final)
   }
 
   @discardableResult
   func adjustReply(_ change: ReplyAdjustment) -> String {
-    guard !confirming, !handingOff, flight == nil else { return "Finish the current step first." }
+    guard !confirming, !handingOff, flight == nil else {
+      // Keep the approval and the pointer target in place. Only the bar's
+      // status changes, then it returns to the current state.
+      replyNotice?.cancel()
+      let clear = DispatchWorkItem { [weak self] in
+        self?.replyNotice = nil
+        self?.render()
+      }
+      replyNotice = clear
+      render()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: clear)
+      return "Finish the current step first."
+    }
     let feedback = change.apply(to: &placement)
     if !practicing { savePosition() }
     render()
@@ -887,6 +956,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func controlTextDidChange(_ notification: Notification) {
+    replyContext.edit(empty: field.stringValue.isEmpty, visible: bubble.isVisible)
     if dictation != nil { layoutStatus() }
   }
 
@@ -897,6 +967,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func submitTyped() {
     let text = field.stringValue
+    let hasReply = replyContext.submit(visible: bubble.isVisible)
     field.stringValue = ""
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
     if dictation == nil { transcript = "" }
@@ -904,13 +975,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     expanded = false
     releaseInput()
     render()
-    onTyped?(text)
+    onTyped?(text, hasReply)
   }
 
   private func render() {
     let shown: CompanionState = paused ? .paused : state
     markView.state = shown
-    if let override, !paused { status.stringValue = override }
+    if replyNotice != nil { status.stringValue = "Finish the current step first." }
+    else if let override, !paused { status.stringValue = override }
     else if paused { status.stringValue = "Paused while you work" }
     else if shown == .idle || shown == .listening {
       status.stringValue = voiceNotice ?? (muted ? "Muted" : (listening ? "Listening" : "Mic off"))
@@ -1051,6 +1123,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func setListening(_ on: Bool) {
     listening = on
+    if !on { replyContext.cancelSpeech() }
     if !on { dictation = nil; finishing = nil; transcript = ""; voiceNotice = nil }
     render()
   }
@@ -1063,6 +1136,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func voiceDisabled() {
+    replyContext.cancelSpeech()
     speechAvailable = false
     listening = false
     dictation = nil

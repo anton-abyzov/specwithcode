@@ -1716,7 +1716,7 @@ final class AgentVoiceCheck {
       self.panel.endDictation(number, empty: words.isEmpty)
       self.endMic()
       self.panel.setPartial(AgentText.line(words, max: 180))
-      let answer = self.panel.replyAdjustment(words).map { self.panel.adjustReply($0) } ?? Self.answer(words)
+      let answer = ReplyAdjustment.parse(words, hasReply: true).map { self.panel.adjustReply($0) } ?? Self.answer(words)
       self.panel.showPracticeStop(answer == Self.stopTip)
       self.say(answer)
     }
@@ -1876,7 +1876,7 @@ final class AgentController {
         self.companion.voiceUnavailable()
       }
     }
-    companion.onTyped = { [weak self] text in self?.typed(text) }
+    companion.onTyped = { [weak self] text, hasReply in self?.typed(text, hasReply: hasReply) }
     companion.onMode = { [weak self] chosen in self?.choose(chosen) }
     companion.onSpeaking = { [weak self] speaking in
       // Display-only captions leave listening alone. Match VOICE_SPEAKING_TAIL_MS.
@@ -2830,17 +2830,14 @@ final class AgentController {
     guard phase == .running, listeningEnabled else { return }
     guard LiveAgentSpeech.authorized else { checkPermissions(); return }
     let words = AgentText.line(text, max: AgentWire.maxText)
-    let change = companion.replyAdjustment(words)
     // An empty transcript retires any speculation for this utterance without
     // authorizing a new desktop request. Never adjust the UI on a partial.
-    let clean = change == nil ? words : ""
+    let (clean, change) = companion.routeSpeech(words, utterance: utterance, final: kind == "final")
     if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
       companion.endDictation(utterance, empty: words.isEmpty)
+      if !words.isEmpty { lastRequest = now }
       if let change { companion.adjustReply(change) }
-      if !clean.isEmpty {
-        lastRequest = now
-        newRequest()
-      }
+      if !clean.isEmpty { newRequest() }
     }
     var event: AgentJSONObject = ["event": kind, "utterance": utterance, "revision": revision, "text": clean]
     if kind == "final", !clean.isEmpty,
@@ -2850,15 +2847,15 @@ final class AgentController {
     emit(event)
   }
 
-  private func typed(_ raw: String) {
+  private func typed(_ raw: String, hasReply: Bool) {
     guard phase == .running else { return }
     let text = AgentText.typed(raw, max: AgentWire.maxText)
     guard !text.isEmpty else { return }
-    if let change = companion.replyAdjustment(text) {
+    lastRequest = now
+    if let change = ReplyAdjustment.parse(text, hasReply: hasReply) {
       companion.adjustReply(change)
       return
     }
-    lastRequest = now
     newRequest()
     // The keys that typed this request went to this helper's panel: no quiet interval.
     takeover.forgive()

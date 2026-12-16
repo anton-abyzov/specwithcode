@@ -214,7 +214,9 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const [practice, setPractice] = useState<"idle" | "access" | "opened">("idle");
   const [customModel, setCustomModel] = useState(false);
   const [listed, setListed] = useState<readonly string[] | null>(null);
-  const [discovery, setDiscovery] = useState<"idle" | "checking" | "failed">("idle");
+  const [discovery, setDiscovery] = useState<
+    "idle" | "checking" | "failed" | "changed" | "busy" | "not_configured" | "rules_hold"
+  >("idle");
   const practiceOpen = useRef(false);
   const refreshAfterPractice = useRef(false);
   const checkingVoice = practice === "opened";
@@ -454,6 +456,25 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       if (result.ok) {
         setListed(result.value);
         setDiscovery("idle");
+      } else if (result.error === "busy" || result.error === "not_configured") {
+        // Another window may have replaced the key. Refresh the local view,
+        // but never retry a provider request without a new click.
+        const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
+        if (!alive.current) return;
+        if (read.ok && read.value.version !== config.version) {
+          setConfig(read.value);
+          setCustomModel(false);
+          setDiscovery(read.value.hasKey ? "changed" : "idle");
+          if (read.value.enabled && read.value.mode !== config.mode && !practiceOpen.current) {
+            await refreshPermissions();
+          }
+        } else {
+          setDiscovery(result.error);
+          if (!read.ok) setError(errorText(read.error));
+        }
+      } else if (result.error === "rules_hold") {
+        setDiscovery("rules_hold");
+        await refreshStatus();
       } else {
         setDiscovery("failed");
       }
@@ -463,6 +484,26 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       if (alive.current) setBusy(false);
     }
   };
+  function modelListStatus() {
+    switch (discovery) {
+      case "changed":
+        return tx("Settings changed. Check availability again.");
+      case "rules_hold":
+      case "busy":
+      case "not_configured":
+        return errorText(discovery);
+      case "failed":
+        return tx("Couldn’t check availability. Showing all presets.");
+      case "checking":
+        return tx("Checking this account’s model list…");
+      case "idle":
+        if (!listed) return tx("Checks the model list only. No screen or prompt is sent.");
+        return listed.length === 0
+          ? tx("No matching presets for this key.")
+          : tx("Showing presets listed for this key.");
+    }
+  }
+
   const recipients = status?.recipients ?? [];
   const consented = recipients.length > 0 && consentCovers(config, recipients);
   const blockingReason =
@@ -601,15 +642,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
                       {tx("Show all presets")}
                     </Button>
                   ) : null}
-                  <span role="status">
-                    {discovery === "failed"
-                      ? tx("Couldn’t check this key. Showing all presets.")
-                      : listed
-                        ? listed.length === 0
-                          ? tx("No matching presets for this key.")
-                          : tx("Showing presets listed for this key.")
-                        : tx("Checks the model list only. No screen or prompt is sent.")}
-                  </span>
+                  <span role="status">{modelListStatus()}</span>
                 </div>
               ) : null}
               {listed && preset && !listed.includes(preset.value) ? (
@@ -1429,14 +1462,21 @@ function PermissionsRow(props: {
               {tx("Allow {permission}", { permission: tx(PERMISSION_LABELS[missing]) })}
             </strong>
             <p>
-              {tx(
-                "Open the list and turn on {host}. If it’s missing, drag the app from the card beside System Settings into the list. Then click Check again.",
-                { host },
-              )}
+              {missing === "inputMonitoring"
+                ? tx(
+                    "Turn on {host} in Input Monitoring. If it’s missing, choose Find {host} and drag the selected app from Finder into the list. Then click Check again.",
+                    { host },
+                  )
+                : tx(
+                    "Open the list and turn on {host}. If it’s missing, drag the app from the card beside System Settings into the list. Then click Check again.",
+                    { host },
+                  )}
             </p>
-            <p>
-              {tx("No card? Choose Find {host} and drag the selected app from Finder.", { host })}
-            </p>
+            {missing !== "inputMonitoring" ? (
+              <p>
+                {tx("No card? Choose Find {host} and drag the selected app from Finder.", { host })}
+              </p>
+            ) : null}
             {host !== "Persi" ? <p>{tx("This build has its own permissions.")}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1524,7 +1564,7 @@ function PermissionsRow(props: {
                         disabled={props.busy}
                         onClick={() => props.onAction(name, "reveal")}
                       >
-                        {tx("Show Persi in Finder")}
+                        {tx("Show {host} in Finder", { host })}
                       </Button>
                     ) : null}
                   </span>

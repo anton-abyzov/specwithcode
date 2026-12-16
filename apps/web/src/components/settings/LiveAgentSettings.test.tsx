@@ -225,6 +225,66 @@ describe("LiveAgentSettings", () => {
     expect(bridge.start).not.toHaveBeenCalled();
   });
 
+  it.each(["busy", "not_configured"] as const)(
+    "refreshes a stale model list after %s and waits for another click before sending",
+    async (error) => {
+      const bridge = fakeBridge(configured);
+      const visionModels = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, error })
+        .mockResolvedValueOnce({ ok: true, value: ["gpt-5.4-mini"] });
+      setBridge({ ...bridge, visionModels });
+      await render();
+      await bridge.saveConfig({ model: "gpt-5.4", prices: { inputPerM: 2.5, outputPerM: 15 } });
+      await click("Check availability");
+      expect(visionModels).toHaveBeenCalledExactlyOnceWith(configured.version);
+      expect(text()).toContain("Settings changed. Check availability again.");
+      await click("Check availability");
+      expect(visionModels).toHaveBeenLastCalledWith(configured.version + 1);
+      expect(text()).toContain("Your saved model, GPT-5.4");
+      expect(bridge.saveConfig).toHaveBeenCalledOnce();
+      expect(bridge.start).not.toHaveBeenCalled();
+    },
+  );
+
+  it("distinguishes a team hold from a key with no matching models", async () => {
+    const bridge = fakeBridge(configured);
+    const visionModels = vi.fn(async () => ({ ok: false as const, error: "rules_hold" as const }));
+    setBridge({ ...bridge, visionModels });
+    await render();
+    await click("Check availability");
+    expect(text()).toContain("Your team's rules hold");
+    expect(text()).not.toContain("No matching presets");
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+  });
+
+  it("uses Finder for Input Monitoring without promising a drag card", async () => {
+    const bridge = fakeBridge({ ...configured, mode: "act" });
+    const report = (await bridge.permissions()).value;
+    bridge.permissions.mockResolvedValue({
+      ok: true,
+      value: {
+        ...report,
+        required: ["screen", "accessibility", "inputMonitoring"],
+        permissions: {
+          ...report.permissions,
+          accessibility: "granted",
+          inputMonitoring: "missing",
+        },
+        ready: false,
+      },
+    });
+    const permissionAction = vi.fn(() => bridge.permissions());
+    setBridge({ ...bridge, permissionAction });
+    await render();
+    expect(text()).toContain("drag the selected app from Finder");
+    expect(text()).not.toContain("card beside System Settings");
+    await click("Open permission list");
+    expect(permissionAction).toHaveBeenCalledWith("inputMonitoring", "openPane");
+    await click("Find Persi");
+    expect(permissionAction).toHaveBeenCalledWith("inputMonitoring", "reveal");
+  });
+
   it("submits the chosen vision model and both rates together without consent or a key", async () => {
     const bridge = fakeBridge({ ...configured, model: "", prices: null });
     setBridge(bridge);

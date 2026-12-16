@@ -1202,6 +1202,35 @@ struct AgentTests {
            "a visible answer gives a short resize command its context")
     expect(ReplyAdjustment.parse("Make it bigger", hasReply: false) == nil,
            "an ambiguous request away from a reply is not a bar adjustment")
+    var context = ReplyContext()
+    let partial = context.speech("make it bigger", number: 1, visible: true, final: false)
+    expect(partial.text.isEmpty && partial.change == nil, "no planner or adjustment for a local partial")
+    context.edit(empty: false, visible: true)
+    expect(context.speech("make it bigger", number: 2, visible: false, final: false).text == "make it bigger",
+           "overlapping requests have separate targets")
+    let spoken = context.speech("make it bigger", number: 1, visible: false, final: true)
+    expect(spoken.text.isEmpty && spoken.change == .scale(true),
+           "a final after caption expiry still adjusts the answer locally")
+    expect(context.speech("make it bigger", number: 2, visible: false, final: true).change == nil,
+           "another final never inherits the reply")
+    for phrase in ["Move the reply", "move the response window to", "please make your text", "reset the reply"] {
+      let pending = context.speech(phrase, number: 3, visible: false, final: false)
+      expect(pending.text.isEmpty && pending.change == nil, "do not speculate on an unfinished reply command")
+    }
+    let moved = context.speech("Move the reply window to the bottom left", number: 3, visible: false, final: true)
+    expect(moved.text.isEmpty && moved.change == .move(0, 0), "recognize the full reply window target")
+    expect(ReplyAdjustment.parse("Move the response window to the top right.", hasReply: false) == .move(1, 1),
+           "recognize the full response window target")
+    let other = "move the response window to the bottom left and click"
+    expect(context.speech(other, number: 4, visible: false, final: true).text == other,
+           "a compound command still needs the regular policy checks")
+    context.edit(empty: false, visible: false)
+    expect(ReplyAdjustment.parse("move it left", hasReply: context.submit(visible: false)) == .move(0, 1),
+           "typing retains its own reply after expiry")
+    expect(!context.submit(visible: false), "submitting consumes the typed reference")
+    context.edit(empty: false, visible: true)
+    context.edit(empty: true, visible: false)
+    expect(!context.submit(visible: false), "clearing a draft clears its reference")
     expect(ReplyAdjustment.parse("Make the response window bigger.", hasReply: false) == .scale(true),
            "explicit reply commands also work when the caption just closed")
     expect(ReplyAdjustment.parse("Move your reply to the bottom right corner.", hasReply: true) == .move(1, 0),
