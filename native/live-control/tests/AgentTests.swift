@@ -1077,6 +1077,40 @@ struct AgentTests {
       time += 0.02
     }
     expect(noisy.threshold > -30 && !noisy.speaking, "the threshold adapts to a loud room")
+
+    // A mic gate can close during calibration, then leave a fan above the old
+    // absolute threshold after the speaker stops. Do not join two requests.
+    var room = SpeechEndpoint()
+    var audio = 0.0
+    var starts = 0, ends = 0
+    func frames(_ level: Float, _ count: Int) {
+      for _ in 0..<count {
+        switch room.feed(level, at: audio) {
+        case .start: starts += 1
+        case .end: ends += 1
+        default: break
+        }
+        audio += 0.02
+      }
+    }
+    frames(-100, 25)
+    frames(-19, 20)
+    frames(-37, 35)
+    frames(-49, 20)
+    expect(starts == 1 && ends == 0, "a quieter word and a short pause keep the same utterance")
+    frames(-43, 1)
+    frames(-49, 7)
+    expect(ends == 1, "a single near-threshold noise frame does not restart the pause")
+    frames(-49, 37)
+    expect(starts == 1 && ends == 1, "a sustained drop to new room noise ends speech exactly once")
+    frames(-21, 18)
+    frames(-49, 40)
+    expect(starts == 2 && ends == 2, "the next command stands on its own after a change in noise")
+    room.reset()
+    frames(-80, 30)
+    frames(-40, 20)
+    frames(-48, 35)
+    expect(starts == 3 && ends == 2, "a previous loud speaker never cuts off quiet dictation")
   }
 
   static func ink() {
@@ -1105,6 +1139,19 @@ struct AgentTests {
       expect(InkGeometry.duration(item, reduceMotion: true) == 0, "Reduce Motion shows the final mark immediately")
     }
     let saved = CompanionPlacement(["x": 0.7, "y": 0.4, "font": 1.25, "scale": 1.15])
+    expect(saved.destination(current: 1, pointer: 2, fallback: 1, busy: false) == 2,
+           "the display under the pointer wins over the saved display")
+    expect(saved.destination(current: 1, pointer: 2, fallback: 1, busy: true) == 1,
+           "an active press, approval or handoff stays put")
+    expect(saved.destination(current: 2, pointer: nil, fallback: 1, busy: false) == 2,
+           "a pointer between displays does not jump to the main screen")
+    var fixed = saved
+    fixed.followPointer = false
+    let pinned = CompanionPlacement(fixed.values)
+    expect(pinned.destination(current: 1, pointer: 2, fallback: 2, busy: false) == 1,
+           "pinning the display survives a restart")
+    expect(pinned.destination(current: nil, pointer: 2, fallback: 1, busy: true) == 2,
+           "an unplugged screen cannot strand Stop")
     expect(CompanionPlacement(saved.values).values == saved.values, "drag, font and size preferences survive restart")
     let bad = CompanionPlacement(["scale": 0, "font": .nan, "x": 5, "y": -1])
     expect(bad.scale == 0.85 && bad.font == 1 && bad.x == 1 && bad.y == 0, "bounded display preferences")

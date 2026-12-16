@@ -187,9 +187,14 @@ Click the mark to type a request and press **Return**, or select the
 **microphone** to speak. Click again to collapse the input. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.
+If background noise keeps dictation open, click **Finish** beside the microphone.
+Persi waits for the Mac to finish recognizing the words before acting.
 
 Drag the mark to move it. Right-click it to change **Mode**, **Position**,
 **Overlay size** or **Text size**. The Mac remembers placement and size.
+When the pointer crosses to another display, the pill and replies follow.
+To pin them, turn off **Position > Follow pointer across displays**.
+Approval buttons stay still while you decide. Highlights stay on their targets.
 Persi moves clear of a target temporarily. **Reset appearance** restores
 the defaults. Choosing an app uses the Mac's installed and running apps.
 It does not require a browser connection.

@@ -157,6 +157,7 @@ struct CompanionPlacement {
   var y: CGFloat = 1
   var scale: CGFloat = 1
   var font: CGFloat = 1
+  var followPointer = true
 
   init(_ saved: [String: Double] = [:]) {
     func value(_ name: String, _ fallback: Double, _ limits: ClosedRange<Double>) -> CGFloat {
@@ -167,9 +168,17 @@ struct CompanionPlacement {
     y = value("y", 1, 0...1)
     scale = value("scale", 1, 0.85...1.5)
     font = value("font", 1, 0.9...1.4)
+    followPointer = saved["followPointer"] != 0
   }
 
-  var values: [String: Double] { ["x": x, "y": y, "scale": scale, "font": font] }
+  var values: [String: Double] {
+    ["x": x, "y": y, "scale": scale, "font": font, "followPointer": followPointer ? 1 : 0]
+  }
+
+  func destination<Screen>(current: Screen?, pointer: Screen?, fallback: Screen?, busy: Bool) -> Screen? {
+    if let current, busy || !followPointer { return current }
+    return pointer ?? current ?? fallback
+  }
 
   static func fit(_ rect: CGRect, inside area: CGRect, avoiding obstacles: [CGRect]) -> CGRect {
     func clamped(_ x: CGFloat, _ y: CGFloat) -> CGRect {
@@ -402,6 +411,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   var onPanelFrame: ((CGRect) -> Void)?
   var onPanelKey: ((Bool) -> Void)?
   var onMute: ((Bool) -> Void)?
+  var onFinishDictation: ((Int) -> Void)?
   var onEnableVoice: (() -> Void)?
   var onTyped: ((String) -> Void)?
   var onMode: ((AgentMode) -> Void)?
@@ -419,12 +429,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private var expanded = false
   private var target: CGRect?
   private var display: NSScreen?
+  private var displayTimer: Timer?
+  private weak var candidate: NSScreen?
   // Keep presentation preferences local. No grants, content or mode are stored here.
   private static let defaults = UserDefaults(suiteName: (Bundle.main.bundleIdentifier ?? "dev.persi") + ".hands.overlay") ?? .standard
   private var placement = CompanionPlacement(defaults.dictionary(forKey: "appearance") as? [String: Double] ?? [:])
   var calloutScale: CGFloat { placement.scale * placement.font }
   var occupied: [CGRect] { [panel.frame] + (bubble.isVisible ? [bubble.frame] : []) }
   private let mute = NSButton()
+  private let finish = NSButton()
+  private var dictation: Int?
   private let stop = CompanionStop()
   // Speech is only a visual hint. It never enters the field editor or a typed submission.
   private var transcript = ""
@@ -513,6 +527,16 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.target = muteAction
     mute.action = #selector(AgentClosure.fire(_:))
     place(mute, in: glass, Self.width - 92, 14, 36, 36)
+    finish.title = "Finish"
+    finish.toolTip = "Finish dictating this request"
+    finish.setAccessibilityLabel("Finish dictation")
+    finish.bezelStyle = .rounded
+    finish.target = closure { [weak self] in
+      guard let self, let number = self.dictation, !self.finish.isHidden else { return }
+      self.onFinishDictation?(number)
+    }
+    finish.action = #selector(AgentClosure.fire(_:))
+    glass.addSubview(finish)
     stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     stop.contentTintColor = .white
@@ -555,12 +579,39 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     speechAvailable = false
     update(mode: mode, possible: possible, recipients: recipients)
     let saved = Self.defaults.integer(forKey: "display")
-    display = NSScreen.screens.first { AgentDisplays.map(screen: $0).map { Int($0.displayID) == saved } == true }
-      ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    let pinned = NSScreen.screens.first { AgentDisplays.map(screen: $0).map { Int($0.displayID) == saved } == true }
+    display = placement.destination(current: pinned, pointer: AgentDisplays.pointerScreen(),
+                                    fallback: NSScreen.main, busy: false)
     expanded = false
     render()
     panel.orderFrontRegardless()
     tip = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 24)
+    // Read the same point as capture, without installing another global input monitor.
+    // Default run-loop mode also leaves an open menu or a drag alone.
+    displayTimer?.invalidate()
+    displayTimer = Timer.scheduledTimer(withTimeInterval: 0.125, repeats: true) { [weak self] timer in
+      MainActor.assumeIsolated {
+        guard let self else { timer.invalidate(); return }
+        self.followDisplay()
+      }
+    }
+    displayTimer?.tolerance = 0.02
+  }
+
+  private func followDisplay(pointer: NSScreen? = AgentDisplays.pointerScreen()) {
+    let current = display.flatMap { d in NSScreen.screens.first { $0 === d } }
+    let busy = confirming || handingOff || NSEvent.pressedMouseButtons != 0 || flight != nil
+      || (expanded && panel.isKeyWindow && !field.stringValue.isEmpty)
+    guard let next = placement.destination(current: current, pointer: pointer,
+                                            fallback: NSScreen.main, busy: busy),
+          next !== display else { candidate = nil; return }
+    // Ignore a brief pass over a display seam. Do not delay unplug recovery.
+    if current != nil && candidate !== next { candidate = next; return }
+    candidate = nil
+    display = next
+    layoutStatus()
+    // A visible flight and any ink stay at their real, observed target.
+    if !mark.isVisible { tip = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 24) }
   }
 
   func update(mode: AgentMode, possible: [AgentMode], recipients: [String]) {
@@ -581,6 +632,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   func windowDidResignKey(_ notification: Notification) { onPanelKey?(false) }
 
   func hide() {
+    displayTimer?.invalidate()
+    displayTimer = nil
+    candidate = nil
+    dictation = nil
     onPanelKey?(false)
     cancelAll()
     field.abortEditing()
@@ -631,6 +686,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     }
     menu.addItem(.separator())
     let position = group("Position")
+    _ = add(position, "Follow pointer across displays", "follow", checked: placement.followPointer)
+    position.addItem(.separator())
     for (name, id) in [("Top centre", "top"), ("Top left", "left"), ("Top right", "right"), ("Bottom centre", "bottom")] {
       _ = add(position, name, id)
     }
@@ -659,6 +716,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     switch pick {
     case "input": toggleInput(); return
     case "microphone": toggleMicrophone(); return
+    case "follow": placement.followPointer.toggle()
     case "reset": placement = CompanionPlacement()
     case "left", "right", "top", "bottom":
       placement.x = pick == "left" ? 0 : (pick == "right" ? 1 : 0.5)
@@ -682,7 +740,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   private func drag(to point: CGPoint, finished: Bool) {
-    guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return }
+    guard let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else { return }
     display = screen
     let area = screen.visibleFrame.insetBy(dx: 8, dy: 8)
     placement.x = min(1, max(0, (point.x - area.minX) / max(1, area.width)))
@@ -706,6 +764,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     editor.isAutomaticQuoteSubstitutionEnabled = false
     editor.isAutomaticDashSubstitutionEnabled = false
     editor.isAutomaticSpellingCorrectionEnabled = false
+  }
+
+  func controlTextDidChange(_ notification: Notification) {
+    if dictation != nil { layoutStatus() }
   }
 
   private func submitTyped() {
@@ -770,12 +832,18 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let available = (expanded ? mute.frame.minX : stop.frame.minX) - gap - pad
     let top = ceil((expanded ? 22 : 17) * type), bottom = ceil(14 * type)
     let inset = max(0, (height - top - bottom) / 2)
-    field.frame = CGRect(x: pad, y: inset, width: available, height: top)
+    finish.isHidden = !expanded || dictation == nil || !listening || muted || !field.stringValue.isEmpty
+      || confirming || handingOff || available < 160 * ui
+    finish.font = .systemFont(ofSize: min(16, 12 * type), weight: .medium)
+    let button = max(62 * ui, ceil(finish.intrinsicContentSize.width))
+    finish.frame = CGRect(x: pad + available - button, y: (height - 28 * ui) / 2, width: button, height: 28 * ui)
+    let inputWidth = finish.isHidden ? available : available - button - gap
+    field.frame = CGRect(x: pad, y: inset, width: max(0, inputWidth), height: top)
     status.frame = expanded
-      ? CGRect(x: pad, y: inset + top, width: min(available * 0.46, ceil(status.intrinsicContentSize.width) + 4), height: bottom)
+      ? CGRect(x: pad, y: inset + top, width: min(inputWidth * 0.46, ceil(status.intrinsicContentSize.width) + 4), height: bottom)
       : field.frame
     let left = expanded ? status.frame.maxX + gap : pad
-    recipient.frame = CGRect(x: left, y: inset + top, width: max(0, pad + available - left), height: bottom)
+    recipient.frame = CGRect(x: left, y: inset + top, width: max(0, pad + inputWidth - left), height: bottom)
     if bubble.isVisible { layoutReply(bubbleText.stringValue) }
   }
 
@@ -807,13 +875,25 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if panel.isVisible && !confirming && !handingOff { panel.orderFrontRegardless() }
   }
 
-  func setPartial(_ text: String) {
+  func setPartial(_ text: String, utterance: Int? = nil) {
+    if let current = dictation, let utterance, utterance < current { return }
+    dictation = text.isEmpty ? nil : utterance
+    voiceNotice = nil
     transcript = text
+    render()
+  }
+
+  func endDictation(_ number: Int, empty: Bool) {
+    guard dictation == number else { return }
+    dictation = nil
+    transcript = ""
+    if empty && listening && !muted { voiceNotice = "Try again or type" }
     render()
   }
 
   func setListening(_ on: Bool) {
     listening = on
+    if !on { dictation = nil; transcript = ""; voiceNotice = nil }
     render()
   }
 

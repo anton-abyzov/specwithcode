@@ -230,11 +230,12 @@ enum AgentDisplays {
     return AgentDisplayMap(displayID: id, origin: bounds.origin, size: bounds.size, backing: screen.backingScaleFactor)
   }
 
-  static func underPointer() -> AgentDisplayMap? {
+  static func pointerScreen() -> NSScreen? {
     let mouse = NSEvent.mouseLocation
-    guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return nil }
-    return map(screen: screen)
+    return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
   }
+
+  static func underPointer() -> AgentDisplayMap? { pointerScreen().flatMap(map(screen:)) }
 
   static func map(for id: UInt32) -> AgentDisplayMap? {
     NSScreen.screens.lazy.compactMap(map(screen:)).first { $0.displayID == id }

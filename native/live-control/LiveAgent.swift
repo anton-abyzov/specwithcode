@@ -1712,6 +1712,7 @@ final class AgentController {
                                          width: rect.width, height: rect.height))
     }
     companion.onMute = { [weak self] on in self?.mute(on) }
+    companion.onFinishDictation = { [weak self] number in self?.speech.finishDictation(number) }
     companion.onEnableVoice = { [weak self] in
       guard let self, self.phase == .running else { return }
       self.lastRequest = self.now
@@ -2650,8 +2651,8 @@ final class AgentController {
     guard phase == .running, listeningEnabled else { return }
     guard LiveAgentSpeech.authorized else { checkPermissions(); return }
     let clean = AgentText.line(text, max: AgentWire.maxText)
-    if kind == "partial" { companion.setPartial(clean) } else {
-      companion.setPartial("")
+    if kind == "partial" { companion.setPartial(clean, utterance: utterance) } else {
+      companion.endDictation(utterance, empty: clean.isEmpty)
       if !clean.isEmpty {
         lastRequest = now
         newRequest()

@@ -24,29 +24,34 @@ struct SpeechEndpoint {
   private var startedAt: Double?
   private var above: Double?
   private var below: Double?
+  private var spike: Double?
+  private var previous: Float = -100
+  private var voice: Float = -100
+  private var quietFloor: Float = -100
   private var began: Double = 0
 
   var threshold: Float { max(floor + 12, -52) }
-  var release: Float { max(floor + 7, -58) }
+  // A mic can start digitally silent, then leave room noise above -58 dBFS.
+  // A sustained 24 dB drop can count as quiet, but never raise the threshold
+  // above -44 dBFS on the strength of speech alone. Ignore isolated peaks.
+  var release: Float { max(floor + 7, -58, min(-44, voice - 24)) }
 
   mutating func reset() {
-    speaking = false
-    startedAt = nil
-    above = nil
-    below = nil
+    self = SpeechEndpoint()
   }
 
   mutating func feed(_ raw: Float, at t: Double) -> Event? {
     let level = raw.isFinite ? max(raw, -100) : -100
     let start = startedAt ?? t
     startedAt = start
+    defer { previous = level }
     if t - start < Self.calibration {
-      floor += (level - floor) * 0.3
+      if level > -90 { floor += (level - floor) * 0.3 }
       return nil
     }
     guard speaking else {
-      floor += (level - floor) * (level < floor ? 0.2 : 0.01)
       guard level > threshold else {
+        if level > -90 { floor += (level - floor) * 0.1 }
         above = nil
         return nil
       }
@@ -55,20 +60,32 @@ struct SpeechEndpoint {
       guard t - first >= Self.attack else { return nil }
       speaking = true
       began = first
+      voice = min(previous, level)
+      spike = nil
       above = nil
       below = nil
       return .start(at: first)
     }
+    voice = max(voice, min(previous, level))
     guard level < release else {
-      below = nil
+      if below != nil {
+        let peak = spike ?? t
+        spike = peak
+        if level >= release + 6 || t - peak >= 0.04 { below = nil; spike = nil }
+      }
       return rollover(t)
     }
+    if let spike, t - spike > 0.04 { below = nil }
+    spike = nil
+    quietFloor = below == nil ? level : quietFloor + (level - quietFloor) * 0.2
     let quiet = below ?? t
     below = quiet
     guard t - quiet >= Self.silence else { return rollover(t) }
     speaking = false
     below = nil
     spokeUntil = quiet
+    if quietFloor > -90 { floor = max(floor, quietFloor) }
+    voice = -100
     return .end(at: t)
   }
 
@@ -295,6 +312,10 @@ final class LiveAgentSpeech {
 
   static var available: Bool { authorized && makeRecognizer() != nil }
 
+  /// Local vocabulary hints, never substitutions. "Lincoln" can be a real request.
+  static let vocabulary = ["Persi", "LinkedIn", "Google Chrome", "Safari", "TextEdit", "Finder",
+                           "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers"]
+
   private static func makeRecognizer() -> SFSpeechRecognizer? {
     [SFSpeechRecognizer(locale: .current), SFSpeechRecognizer(locale: Locale(identifier: "en-US"))]
       .compactMap { $0 }.first { $0.supportsOnDeviceRecognition && $0.isAvailable }
@@ -441,16 +462,26 @@ final class LiveAgentSpeech {
       let limit = AVAudioFrameCount(buffer.format.sampleRate * 0.35)
       while prerollFrames > limit, !preroll.isEmpty { prerollFrames -= preroll.removeFirst().frameLength }
     }
-    if case .end = event {
-      let number = log.current
-      if let number, let until = endpoint.spokeUntil { spokeUntil[number] = until }
-      apply(log.speechEnded())
-      if let number {
-        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
-          guard let self else { return }
-          self.apply(self.log.expire(number))
-        }
-      }
+    if case .end = event { endAudio(until: endpoint.spokeUntil) }
+  }
+
+  /// A deliberate click ends audio for the displayed utterance only. The
+  /// recognizer still owes a final. A click is not a speech-end measurement.
+  func finishDictation(_ number: Int) {
+    queue.async { [weak self] in
+      guard let self, self.log.current == number else { return }
+      self.endpoint.reset()
+      self.endAudio(until: nil)
+    }
+  }
+
+  private func endAudio(until: Double?) {
+    guard let number = log.current else { return }
+    spokeUntil[number] = until
+    apply(log.speechEnded())
+    queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self else { return }
+      self.apply(self.log.expire(number))
     }
   }
 
@@ -482,6 +513,7 @@ final class LiveAgentSpeech {
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = true
     request.taskHint = .dictation
+    request.contextualStrings = Self.vocabulary
     for buffer in preroll { request.append(buffer) }
     preroll.removeAll()
     prerollFrames = 0
