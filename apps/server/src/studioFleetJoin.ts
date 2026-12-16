@@ -272,7 +272,7 @@ export interface FleetAddResult {
   readonly change: "added" | "updated";
   /** The machine was configured before at another address. */
   readonly previousUrl?: string;
-  /** The machine's Persi Connect address, when the invitation carried one. */
+  /** The machine's Persi address, when the invitation carried one. */
   readonly connectUrl?: string;
   /**
    * The management session a v2 line was redeemed for on that machine, so a

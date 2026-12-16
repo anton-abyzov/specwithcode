@@ -176,7 +176,7 @@ export function CloudEnvironmentConnectRows({
           : "Machine added",
         description: savedWithoutRelay.has(environment.environmentId)
           ? connectRouteDescription(environment.label)
-          : `Connecting to ${environment.label} through Persi Connect.`,
+          : `Connecting to ${environment.label} through Persi.`,
       });
       return true;
     }
@@ -185,9 +185,7 @@ export function CloudEnvironmentConnectRows({
     }
     const cause = squashAtomCommandFailure(result);
     const message =
-      cause instanceof Error
-        ? cause.message
-        : "Could not connect this machine through Persi Connect.";
+      cause instanceof Error ? cause.message : "Could not connect this machine through Persi.";
     const traceId = findErrorTraceId(cause);
     console.error("[studio-connect] Could not connect environment", { message, traceId, cause });
     toastManager.add({
@@ -309,7 +307,7 @@ export function CloudEnvironmentConnectRows({
       return (
         <div className={ITEM_ROW_CLASSNAME}>
           <p className="text-sm font-medium text-destructive-foreground">
-            Could not load Persi Connect environments
+            Could not load Persi environments
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{discoveryProblem}</p>
           <Button
@@ -387,11 +385,11 @@ export function CloudEnvironmentConnectRows({
         </div>
       );
     const notAdded = savedWithoutRelay.has(environment.environmentId)
-      ? "Saved without Persi Connect"
+      ? "Saved without Persi"
       : "Not added";
     const statusText =
       unsupported && !savedEnvironment
-        ? `Persi Connect · ${notAdded} · Client not supported`
+        ? `Persi · ${notAdded} · Client not supported`
         : waitingLabel !== null
           ? waitingLabel
           : offlineReason !== null
@@ -399,13 +397,13 @@ export function CloudEnvironmentConnectRows({
             : savedConnection
               ? savedConnection.statusText
               : availability === "online"
-                ? `Persi Connect · ${notAdded} · Online`
+                ? `Persi · ${notAdded} · Online`
                 : availability === "offline"
-                  ? `Persi Connect · ${notAdded} · Offline`
+                  ? `Persi · ${notAdded} · Offline`
                   : availability === "checking"
-                    ? `Persi Connect · ${notAdded} · Checking…`
+                    ? `Persi · ${notAdded} · Checking…`
                     : (Option.getOrNull(error)?.message ??
-                      `Persi Connect · ${notAdded} · Status unavailable`);
+                      `Persi · ${notAdded} · Status unavailable`);
     if (selection) {
       return (
         <div key={environment.environmentId}>

@@ -9,13 +9,13 @@ describe("connectReachCopy", () => {
     const m3 = { environmentId: "env-m3", label: "M3", onConnect: true, hasConnectRoute: false };
     const copy = connectReachCopy([m3, anna], true, new Set(["env-m3"]));
     expect(copy).toMatchObject({
-      title: "M3 is on Persi Connect",
+      title: "M3 is on Persi",
       signIn: false,
       addRoutes: [m3],
     });
     expect(copy?.description).toContain("Tailscale stays as a fallback");
     // An unlinked machine still gets its guidance alongside.
-    expect(copy?.description).toContain("Anna isn't on Persi Connect yet");
+    expect(copy?.description).toContain("Anna isn't on Persi yet");
   });
 
   it("stays quiet about a machine that already has its Connect route", () => {

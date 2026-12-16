@@ -78,7 +78,7 @@ type PairPhoneSettingsProps = {
 
 /**
  * Pairing a phone over the person's own network, the alternative to
- * Persi Connect: prepare the phone's route to this computer, then mint
+ * Persi: prepare the phone's route to this computer, then mint
  * a short-lived pairing credential. Its dialog opens straight at those steps.
  */
 export const PairPhoneSettings = memo(function PairPhoneSettings({

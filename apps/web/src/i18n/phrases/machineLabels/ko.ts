@@ -33,10 +33,10 @@ export const machineLabelsKo: PhraseCatalog = {
     '{machine}에 연결하지 못했습니다. 다시 시도하려면 "연결…"을 선택하세요.',
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "승인 대기 중: {machine} 또는 {machine}이 허용한 기기에서 {code}를 입력하세요",
-  "{machine} is offline on Persi Connect": "{machine}은 Persi Connect에서 오프라인입니다",
+  "{machine} is offline on Persi": "{machine}은 Persi에서 오프라인입니다",
   "Choose Connect… to open {machine}": '"연결…"을 선택하여 {machine}을 엽니다',
-  "Sign in to Persi Connect on this device to open {machine}":
-    "{machine}을 열려면 이 기기에서 Persi Connect에 로그인하세요",
+  "Sign in to Persi on this device to open {machine}":
+    "{machine}을 열려면 이 기기에서 Persi에 로그인하세요",
   "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
     "{machine}에서 멀리 있나요? {machine}이 이미 허용한 휴대폰이나 컴퓨터의 Persi에서 코드를 입력하세요.",
   "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":

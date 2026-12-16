@@ -109,8 +109,8 @@ export function ConnectCliAuthorizeSurface() {
         title="Connecting your terminal"
         description={
           isSignedIn
-            ? "Redirecting to authorize Persi Connect for your CLI…"
-            : "Sign in to continue authorizing Persi Connect for your CLI."
+            ? "Redirecting to authorize Persi for your CLI…"
+            : "Sign in to continue authorizing Persi for your CLI."
         }
       />
       {isLoaded && !isSignedIn ? (

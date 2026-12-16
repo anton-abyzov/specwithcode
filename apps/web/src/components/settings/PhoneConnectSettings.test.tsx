@@ -188,7 +188,7 @@ describe("Your phone", () => {
     expect(view.buttons()).toEqual([]);
   });
 
-  it("draws nothing in a build without Persi Connect or before the machine is known", () => {
+  it("draws nothing in a build without Persi or before the machine is known", () => {
     vi.mocked(hasCloudPublicConfig).mockReturnValue(false);
     expect(show(setupOf(on, { kind: "add-phone" })).empty()).toBe(true);
     act(() => renderer?.unmount());

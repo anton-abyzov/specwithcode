@@ -167,7 +167,7 @@ async function invite(input: {
   return { result, auth, tailscale, fetched };
 }
 
-describe("fleet invitation over Persi Connect", () => {
+describe("fleet invitation over Persi", () => {
   it("without Tailscale, carries the Connect address and a one-time credential, no bearer", async () => {
     const { result, auth } = await invite({
       via: "auto",

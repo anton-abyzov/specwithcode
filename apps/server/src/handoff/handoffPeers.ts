@@ -585,7 +585,7 @@ export const make = Effect.gen(function* () {
               : error instanceof FleetError && error.kind === "connect-unbound"
                 ? new HandoffPeerError({
                     code: "needs_grant",
-                    message: `${target.label} answers only through Persi Connect, and this machine's work grant there works only over Tailscale.`,
+                    message: `${target.label} answers only through Persi, and this machine's work grant there works only over Tailscale.`,
                     check: "grant",
                     uncertain: false,
                     local: true,

@@ -1,7 +1,6 @@
 # Screen sharing
 
-See the screen of one of your own machines from another of your own devices, through Persi
-Connect. The machine being viewed must be a Mac. A device that views it can also ask to control it
+See the screen of one of your own machines from another of your own devices, through Persi. The machine being viewed must be a Mac. A device that views it can also ask to control it
 (pointer, scroll and keys), which a person at the Mac allows separately. Windows and Linux machines
 and the phone viewer come in later versions.
 
@@ -59,7 +58,7 @@ else: no names, paths, devices or history. Only a person's approved device can r
 
 ## View a machine
 
-On another of your devices that is signed in to Persi Connect and on that machine's approved
+On another of your devices that is signed in to Persi and on that machine's approved
 list, open Settings > Machines and press "View screen" on the machine's card.
 
 In the desktop app the screen opens in a window of its own, titled "Screen of <machine>". Each

@@ -136,7 +136,7 @@ import { CONNECT_ACCOUNT_AUTH } from "~/cloud/connectOnboarding";
 import { ConnectOnboardingDialog } from "./ConnectOnboardingDialog";
 
 const TURNED_ON =
-  "This machine is now reachable from your other devices on this account. Turn it off here or any time in Settings > Machines > Persi Connect.";
+  "This machine is now reachable from your other devices on this account. Turn it off here or any time in Settings > Machines > Persi remote access.";
 const OFF_KEY = "studio:connect-turned-off:v1";
 const OPT_OUT_KEY = "studio:connect-onboarding-opt-out:v1";
 
@@ -194,7 +194,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("Persi Connect after sign-in", () => {
+describe("Persi after sign-in", () => {
   it("turns Connect on by itself once, and the wizard says so and where to turn it off", async () => {
     await signIn();
     expect(runtime.reconcile).toHaveBeenCalledExactlyOnceWith({
@@ -203,7 +203,7 @@ describe("Persi Connect after sign-in", () => {
     });
     expect(runtime.toast).toHaveBeenCalledExactlyOnceWith({
       type: "success",
-      title: "Persi Connect is on",
+      title: "Persi remote access is on",
       description: TURNED_ON,
     });
     expect(texts()).toContain(TURNED_ON);
@@ -234,7 +234,7 @@ describe("Persi Connect after sign-in", () => {
     expect(runtime.reconcile).toHaveBeenLastCalledWith({ managedTunnel: false, publish: false });
     expect(runtime.storage[OFF_KEY]).toEqual({ accounts: ["user_a"] });
     expect(runtime.toast).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: "Persi Connect turned off" }),
+      expect.objectContaining({ title: "Persi remote access turned off" }),
     );
     // Signed out, the machine is unlinked again; the same account signs back in.
     runtime.linkState = { ...runtime.linkState, data: { linked: false, cloudUserId: null } };
@@ -311,12 +311,12 @@ describe("Persi Connect after sign-in", () => {
   });
   it("shows the failure and offers to retry when turning it on failed, never a silent off", async () => {
     runtime.reconcile.mockResolvedValue(false);
-    runtime.operationError = "Could not reach Persi Connect.";
+    runtime.operationError = "Could not reach Persi.";
     await signIn();
     expect(runtime.reconcile).toHaveBeenCalledOnce();
     expect(runtime.toast).not.toHaveBeenCalled();
     expect(texts()).not.toContain(TURNED_ON);
-    expect(texts()).toContain("Could not reach Persi Connect.");
+    expect(texts()).toContain("Could not reach Persi.");
     expect(publishSwitch()?.props.checked).toBe(true);
     expect(button("Continue")?.props.disabled).toBe(false);
     expect(runtime.storage[OFF_KEY]).toBeUndefined();

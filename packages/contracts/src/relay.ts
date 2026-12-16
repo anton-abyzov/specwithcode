@@ -191,7 +191,7 @@ export const RelayEnvironmentConfigRequest = Schema.Struct({
   /**
    * The managed endpoint the relay assigned, as the client received it with the
    * link. Optional: older clients omit it. The environment keeps it as its
-   * Persi Connect origin only when the hostname hash matches its own link.
+   * Persi origin only when the hostname hash matches its own link.
    */
   endpoint: Schema.optional(RelayManagedEndpoint),
 });
@@ -564,7 +564,7 @@ export class RelayEnvironmentLinkLimitExceededError extends Schema.TaggedError<R
 ) {
   override get message(): string {
     return this.reason === "service_capacity"
-      ? "Relay managed tunnel capacity reached: Persi Connect is not accepting new machines right now"
+      ? "Relay managed tunnel capacity reached: Persi is not accepting new machines right now"
       : `Relay managed tunnel limit reached: this account allows at most ${this.maxTunnels} tunnels`;
   }
 }
@@ -682,7 +682,7 @@ export class RelayEnvironmentPrincipal extends Context.Service<
 const RelayClientBearerAuthorization = HttpApiSecurity.http({ scheme: "bearer" }).pipe(
   HttpApiSecurity.annotate(
     OpenApi.Description,
-    "Clerk session or OAuth bearer token for the signed-in Persi Connect user.",
+    "Clerk session or OAuth bearer token for the signed-in Persi user.",
   ),
 );
 

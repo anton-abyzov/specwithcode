@@ -1,17 +1,17 @@
-# Persi Connect setup
+# Persi setup
 
-Deployment and client configuration for Persi Connect. The [architecture note](../internals/studio-connect.md)
+Deployment and client configuration for Persi. The [architecture note](../internals/studio-connect.md)
 explains the trust boundaries; the [relay README](../../infra/relay/README.md#deployment) owns relay
 provisioning instructions. To launch the hosted service on spec-weave.com, follow
 [connect-launch.md](./connect-launch.md).
 
 ## Public application configuration
 
-Persi Connect is disabled in a fresh clone, and the repository configures no hosted deployment
+Persi remote access is disabled in a fresh clone, and the repository configures no hosted deployment
 to build against. Every value in the repository-root `.env.example` is empty, so
 `cp .env.example .env` builds the same app as a checkout with no `.env`.
 
-To run Persi Connect against a Clerk instance and relay you operate, set these values in the
+To run Persi against a Clerk instance and relay you operate, set these values in the
 repository-root `.env` or `.env.local`:
 
 ```dotenv
@@ -35,7 +35,7 @@ that check it:
 
 `vp run dev` loads the root `.env` and `.env.local` into the environment it starts the server and
 web client with, so both lines can go there during development. Any other value, or none, leaves
-Persi Connect off and direct private pairing working.
+Persi off and direct private pairing working.
 
 Client and bundled-server builds embed the public values, so set them before building.
 EAS preview and production environments need the publishable key, JWT template name, and relay URL.

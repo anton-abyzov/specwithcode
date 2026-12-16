@@ -87,7 +87,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * The recommended way for agents to use Chrome: the Persi Browser
+ * The recommended way for agents to use Chrome: the Persi
  * extension, installed once per Chrome profile and paired with this machine.
  */
 export function BrowserExtensionCard({
@@ -596,7 +596,7 @@ function PreferSpecWithCodeBrowser({
       data-testid="prefer-specwithcode-browser"
     >
       <div className="min-w-0 max-w-prose space-y-0.5">
-        <p className="text-sm font-medium">{tx("Use Persi Browser in Claude threads")}</p>
+        <p className="text-sm font-medium">{tx("Use the Persi extension in Claude threads")}</p>
         <p className="text-xs text-muted-foreground">
           {renderRich(
             tx(
@@ -607,7 +607,7 @@ function PreferSpecWithCodeBrowser({
         </p>
       </div>
       <Switch
-        aria-label={tx("Use Persi Browser in Claude threads")}
+        aria-label={tx("Use the Persi extension in Claude threads")}
         checked={prefer}
         disabled={!canWrite}
         onCheckedChange={(checked) =>
@@ -653,7 +653,7 @@ function AllowHandLoadedExtension({
         <p className="text-xs text-muted-foreground">
           {renderRich(
             tx(
-              "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.",
+              "Off, only the Persi extension from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.",
             ),
             { machine: machine },
           )}

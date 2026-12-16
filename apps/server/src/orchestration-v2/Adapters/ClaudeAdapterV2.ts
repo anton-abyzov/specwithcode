@@ -1205,7 +1205,7 @@ export function makeClaudeQueryOptions(input: {
   /** The user's Claude Code default for Claude in Chrome. */
   readonly claudeInChromeDefault?: boolean;
   /**
-   * A Chrome profile is paired with Persi Browser here and the user
+   * A Chrome profile is paired with Persi here and the user
    * prefers it: start without Claude in Chrome, whose unnamed browsers make
    * agents ask the user to pick one.
    */
@@ -1268,7 +1268,7 @@ export function makeClaudeQueryOptions(input: {
   if (requestThinkingSummaries && extraArgs["thinking-display"] === undefined) {
     extraArgs["thinking-display"] = "summarized";
   }
-  // Launch args win; then a paired Persi Browser; then the user's
+  // Launch args win; then a paired Persi; then the user's
   // Claude Code default. `--no-chrome` is checked before CLAUDE_CODE_ENABLE_CFC
   // and the "Enabled by default" setting, so it also stops auto-enable.
   if (input.claudeInChromeRefused === true) {
@@ -4002,7 +4002,7 @@ export interface ClaudeAdapterV2Options {
   readonly environment: NodeJS.ProcessEnv;
   readonly attachmentsDir: string;
   /**
-   * Persi Browser's pairing file. While it records a paired Chrome
+   * Persi's pairing file. While it records a paired Chrome
    * profile, threads start without Claude in Chrome unless the user turned
    * Settings › Machines › Chrome's preference off. Absent keeps Claude in Chrome.
    */

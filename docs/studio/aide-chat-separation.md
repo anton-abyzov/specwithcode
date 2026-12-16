@@ -24,7 +24,7 @@ Existing conversation history is preserved.
 
 Only the owner can copy a personal conversation. Turn on Persi in **Settings > Persi**
 on both machines and link them to the same account. Keep both online and open
-them through Persi Connect on an approved device. Wait for any running or queued
+them through Persi on an approved device. Wait for any running or queued
 turns to finish. A machine pairing alone cannot authorize the copy.
 
 On desktop or web, open the machine control in the main conversation or a topic.

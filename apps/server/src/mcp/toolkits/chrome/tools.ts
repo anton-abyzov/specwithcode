@@ -47,12 +47,12 @@ const dependencies = [
 const ChromeToolFailure = Schema.Union([BrowserExtensionToolError, OrchestratorMcpFailure]);
 
 /**
- * The user's own Chrome, through the Persi Browser extension. Unlike
+ * The user's own Chrome, through the Persi browser extension. Unlike
  * preview_* (a headless browser with no logins), these act in a real Chrome
  * profile with the user's sessions, so they are for tasks the user asked for.
  */
 const USER_CHROME =
-  "Acts in the user's real, signed-in Chrome profile through the Persi Browser extension; use preview_* for testing your own app.";
+  "Acts in the user's real, signed-in Chrome profile through the Persi browser extension; use preview_* for testing your own app.";
 
 const make = <
   const Name extends string,

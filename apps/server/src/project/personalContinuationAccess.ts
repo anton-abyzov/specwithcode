@@ -54,7 +54,7 @@ export const continuationOwner = (
     const checked = yield* personDeviceOf(session, approved);
     if ("refusal" in checked) {
       return yield* refused(
-        "Use the app on this machine or open both machines through Persi Connect on an approved personal device.",
+        "Use the app on this machine or open both machines through Persi on an approved personal device.",
         "approval_required",
       );
     }

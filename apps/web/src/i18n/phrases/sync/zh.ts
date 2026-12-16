@@ -283,9 +283,8 @@ export const syncZh: PhraseCatalog = {
   "Its state could not be read after the run": "运行后无法读取其状态",
   "Could not compare: a repository could not be read": "无法比较：有仓库无法读取",
   "Over your local network": "通过本地网络",
-  "Over Persi Connect": "通过 Persi Connect",
-  "Partly over your local network, the rest over Persi Connect":
-    "部分通过本地网络，其余通过 Persi Connect",
+  "Over Persi": "通过 Persi",
+  "Partly over your local network, the rest over Persi": "部分通过本地网络，其余通过 Persi",
   "{machine}: fetching…": "{machine}：正在获取…",
   "{machine}: still fetching after {seconds} s…": "{machine}：已过 {seconds} 秒，仍在获取…",
   "{machine}: fetched": "{machine}：已获取",

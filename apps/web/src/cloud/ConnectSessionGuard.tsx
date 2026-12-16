@@ -47,7 +47,7 @@ export function ConnectSessionGuard() {
   const { getToken } = useAuth();
   const discovery = useRelayEnvironmentDiscovery();
   const refresh = useAtomCommand(relayEnvironmentDiscovery.refresh, {
-    label: "Check the Persi Connect session",
+    label: "Check the Persi session",
     reportFailure: false,
   });
   const checking = useRef(false);

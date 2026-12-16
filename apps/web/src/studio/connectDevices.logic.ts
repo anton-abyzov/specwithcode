@@ -478,9 +478,9 @@ const DEVICE_REFUSALS: ReadonlyArray<
       }),
   ],
   [
-    /^Sign in to (?:Persi|SpecWithCode) Connect again on this device to ask (.+) for approval\.$/,
+    /^Sign in to (?:Persi|SpecWithCode)(?: Connect)? again on this device to ask (.+) for approval\.$/,
     (m, tx) =>
-      tx("Sign in to Persi Connect again on this device to ask {machine} for approval.", {
+      tx("Sign in to Persi again on this device to ask {machine} for approval.", {
         machine: m[1]!,
       }),
   ],

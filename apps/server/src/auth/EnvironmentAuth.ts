@@ -242,7 +242,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
       options?: {
-        /** The request came through Persi Connect (see `refuseUnboundCoordinatorGrant`). */
+        /** The request came through Persi (see `refuseUnboundCoordinatorGrant`). */
         readonly overConnect?: boolean;
       },
     ) => Effect.Effect<
@@ -260,7 +260,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
-        /** The request came through Persi Connect (see `refuseUnboundCoordinatorGrant`). */
+        /** The request came through Persi (see `refuseUnboundCoordinatorGrant`). */
         readonly overConnect?: boolean;
         /** The attached app's proof, read only from a direct loopback request (`deviceApprover.ts`). */
         readonly desktopOwnerProof?: string;
@@ -374,7 +374,7 @@ export class EnvironmentAuth extends Context.Service<
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<ReadonlyArray<AuthClientSession>, ServerAuthInternalError>;
     /**
-     * Revoking a Persi Connect phone's session ends every session bound
+     * Revoking a Persi phone's session ends every session bound
      * to its DPoP key and reports that key, so the caller can remove the phone
      * from the account too.
      */
@@ -448,7 +448,7 @@ export class EnvironmentAuth extends Context.Service<
     /**
      * Only `mcp-client` sessions: a bearer one with `Bearer`, or a proof-bound
      * one with `DPoP` and a valid proof. Never cookies. A bearer grant held by
-     * another machine is refused over Persi Connect.
+     * another machine is refused over Persi.
      */
     readonly authenticateMcpClient: (
       request: HttpServerRequest.HttpServerRequest,
@@ -893,15 +893,13 @@ export const make = Effect.gen(function* () {
         // long-lived bearer is never accepted from the internet-facing
         // Connect address, only from the tailnet.
         if (session.principal?.kind === "coordinator" && arrivedOverConnect(request)) {
-          return Effect.logWarning(
-            "Rejected an unbound fleet machine credential over Persi Connect.",
-          ).pipe(
+          return Effect.logWarning("Rejected an unbound fleet machine credential over Persi.").pipe(
             Effect.andThen(
               Effect.fail(
                 new ServerAuthInvalidCredentialError({
                   diagnostic:
                     session.subject === FLEET_INVITATION_SUBJECT
-                      ? "This management token works only over Tailscale. On that machine, choose Join one of your machines again and add the new line here to use Persi Connect."
+                      ? "This management token works only over Tailscale. On that machine, choose Join one of your machines again and add the new line here to use Persi."
                       : "This credential works only over Tailscale.",
                 }),
               ),
@@ -1051,13 +1049,13 @@ export const make = Effect.gen(function* () {
     options?.overConnect === true &&
     options.proofKeyThumbprint === undefined
       ? Effect.logWarning(
-          "Refused an unbound exchange of a fleet machine's pairing code over Persi Connect.",
+          "Refused an unbound exchange of a fleet machine's pairing code over Persi.",
         ).pipe(
           Effect.andThen(
             Effect.fail(
               new ServerAuthInvalidCredentialError({
                 diagnostic:
-                  "Over Persi Connect this code works only with a DPoP proof. Use Tailscale, or pair again.",
+                  "Over Persi this code works only with a DPoP proof. Use Tailscale, or pair again.",
               }),
             ),
           ),
@@ -2067,7 +2065,7 @@ export class StaticMcpTokenInputError extends Schema.TaggedError<StaticMcpTokenI
  * `mcp` tool, n8n, a bot). It carries its own device principal, so work
  * grants bind it like any signed-in agent, and it is listed and revoked with
  * the other MCP clients. Never key-bound, and not a machine's grant, so it is
- * accepted over Persi Connect within its access ceiling. The token is
+ * accepted over Persi within its access ceiling. The token is
  * returned once and never logged.
  */
 export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcpClientToken")(

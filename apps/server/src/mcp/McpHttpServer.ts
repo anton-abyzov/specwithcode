@@ -369,7 +369,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         ? authorization.slice("Bearer ".length).trim()
         : "";
     // A proof-bound grant (another machine reaching this one over
-    // Persi Connect). Never a provider token, so only OAuth clients
+    // Persi). Never a provider token, so only OAuth clients
     // can answer it; the authenticator checks the proof.
     const dpopToken =
       authorization?.startsWith("DPoP ") === true ? authorization.slice("DPoP ".length).trim() : "";

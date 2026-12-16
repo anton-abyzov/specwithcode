@@ -48,7 +48,9 @@ function popupDocument(stateName) {
       prefill
         ? `addEventListener("DOMContentLoaded", () => {
       document.getElementById("code").value = "swc-chrome:1:eyJ1Ijoid3M6Ly8xMjcuMC4wLjE6NDc1MTEvYXBpL2Jyb3dzZXItcmVsYXkiLCJ0IjoiNmY0YzlhLi4uIiwibSI6Ik1hY0Jvb2sgUHJvIn0";
-      document.getElementById("label").value = "Personal";
+      const label = document.getElementById("label");
+      label.value = "Personal";
+      label.dispatchEvent(new Event("input"));
     });`
         : ""
     }
@@ -98,7 +100,22 @@ try {
     });
     await page.goto(`${base}/store/screenshots/src/${shot.scene}`, { waitUntil: "networkidle" });
     for (const frame of page.frames()) await frame.waitForLoadState("networkidle");
-    await page.waitForTimeout(400);
+    for (const frame of page.frames()) {
+      if (!frame.url().startsWith(base + "/popup?")) continue;
+      if (frame.url().includes("state=not_paired")) {
+        await frame.locator("#pair-button:enabled").waitFor({ timeout: 3000 });
+      } else {
+        await frame.locator("#rename-toggle").waitFor({ timeout: 3000 });
+        if (await frame.locator("#rename-form").isVisible())
+          throw new Error("Unexpected rename form");
+      }
+      const height = await frame.evaluate(() => document.body.offsetHeight);
+      await page.locator(".popup-card").evaluate((card, h) => {
+        card.style.setProperty("--h", h + "px");
+        if (card.getBoundingClientRect().bottom > innerHeight) throw new Error("Popup clipped");
+      }, height);
+      console.log(shot.scene, height);
+    }
     await page.screenshot({ path: path.join(outDir, shot.out), omitBackground: false });
     await page.close();
     console.log(`wrote ${shot.out}`);

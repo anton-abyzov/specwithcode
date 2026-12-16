@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Packages the extension for the Chrome Web Store:
- *   - dist/specwithcode-browser-<version>.zip, the store upload;
+ *   - dist/persi-<version>.zip, the store upload;
  *   - apps/server/src/browserExtension/extensionVersion.generated.ts, the
  *     version the Persi service reports as current.
  * `--check` fails when the generated version is stale instead of writing it.
@@ -145,7 +145,7 @@ function main() {
     return;
   }
   NodeFS.mkdirSync(NodePath.join(root, "dist"), { recursive: true });
-  const zipPath = NodePath.join(root, "dist", `specwithcode-browser-${manifest.version}.zip`);
+  const zipPath = NodePath.join(root, "dist", `persi-${manifest.version}.zip`);
   NodeFS.writeFileSync(zipPath, zip(entries));
   NodeFS.writeFileSync(generatedPath, moduleText);
   console.log(`wrote ${NodePath.relative(process.cwd(), zipPath)} (${entries.length} files)`);

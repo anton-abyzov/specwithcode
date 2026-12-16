@@ -68,11 +68,11 @@ type OfflineServices = Layer.Success<typeof EnvironmentAuth.layerRuntime>;
 /** How far a phone's revoke reached beyond this machine, in the CLI's words (1690). */
 const accountWideNote = (accountWide: "removed" | "pending" | "failed" | "none") =>
   accountWide === "removed"
-    ? " The phone was also removed from your Persi Connect account."
+    ? " The phone was also removed from your Persi account."
     : accountWide === "pending"
-      ? " Your Persi Connect account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
+      ? " Your Persi account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
       : accountWide === "failed"
-        ? " Your Persi Connect account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
+        ? " Your Persi account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
         : "";
 
 const runWithEnvironmentAuth = <A, E, A2, E2>(

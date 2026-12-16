@@ -143,7 +143,7 @@ export type TailscaleState =
   | { readonly state: "unavailable" };
 
 /**
- * Persi Connect on this Mac. `managed` runs a tunnel for phone and
+ * Persi on this Mac. `managed` runs a tunnel for phone and
  * browser access; `publish_only` only publishes agent activity. `tunnel` is
  * the connector's runtime state, `unknown` when this process cannot see it.
  */
@@ -611,7 +611,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
     services.push({
       id: "connect",
       group: "machines",
-      name: "Persi Connect",
+      name: "Persi",
       level: levelOf(connectComponents),
       detail: detailOf(connectComponents, linkDetail),
       source: "This machine",

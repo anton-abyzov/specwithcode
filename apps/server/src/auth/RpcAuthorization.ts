@@ -545,7 +545,7 @@ const ownerOnlyRpcMessage = (method: string) => {
     method === WS_METHODS.personalLinkPrepareContinuation ||
     method === WS_METHODS.personalLinkSendContinuation
   ) {
-    return "Open both machines through Persi Connect on an approved device. A machine pairing alone cannot copy a personal chat.";
+    return "Open both machines through Persi on an approved device. A machine pairing alone cannot copy a personal chat.";
   }
   return method === WS_METHODS.clearCopilotSignInFailure
     ? "Only this machine's owner can retry Copilot sign-in."
@@ -676,7 +676,7 @@ const voiceScopeDecision = (
 };
 
 export const VOICE_PHONE_NOT_APPROVED_MESSAGE =
-  "This phone is no longer approved on this machine. Unlock it and sign in to Persi Connect again.";
+  "This phone is no longer approved on this machine. Unlock it and sign in to Persi again.";
 
 /**
  * A voice-only call goes on only while this machine approves the phone now

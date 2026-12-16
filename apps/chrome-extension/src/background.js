@@ -1,5 +1,5 @@
 /**
- * Persi Browser service worker.
+ * Persi service worker.
  *
  * Holds one WebSocket to the Persi service on this computer
  * (ws://127.0.0.1:<port>/api/browser-relay), proves itself with the pairing

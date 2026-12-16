@@ -88,7 +88,7 @@ async function call<W, A, E>(
     throw new Error(error.message);
   }
   throw new Error(
-    "Check that both machines are online, up to date and open through Persi Connect on an approved device. Then recheck.",
+    "Check that both machines are online, up to date and open through Persi on an approved device. Then recheck.",
   );
 }
 

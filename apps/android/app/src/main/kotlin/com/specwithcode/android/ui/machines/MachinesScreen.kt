@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 internal fun MachineSummary.detailLine(): String = buildList {
     platform?.let(::add)
     serverVersion?.let { add("v$it") }
-    if (viaConnect || connectedViaConnect) add("Persi Connect")
+    if (viaConnect || connectedViaConnect) add("Persi")
     when {
         viaConnect -> Unit
         tokenDaysLeft != null && tokenDaysLeft!! <= 0 -> add("Pairing expired")
@@ -86,7 +86,7 @@ fun MachinesScreen(
     onBack: () -> Unit,
     onPair: (MachineSummary?) -> Unit,
     onOpen: (MachineSummary) -> Unit = {},
-    /** Set when Persi Connect is available: opens "Add a device or machine". */
+    /** Set when Persi is available: opens "Add a device or machine". */
     onAddDevice: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()

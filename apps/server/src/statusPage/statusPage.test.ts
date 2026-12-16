@@ -425,7 +425,7 @@ describe("status catalog", () => {
     expect(tailscale.level).toBe("operational");
     expect(tailscale.dependents).toEqual(["Remote machines (worker delegation)"]);
     expect(services.find((entry) => entry.id === "connect")).toMatchObject({
-      name: "Persi Connect",
+      name: "Persi",
       level: "operational",
       dependents: ["Phone and browser access"],
     });

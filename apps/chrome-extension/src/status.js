@@ -26,7 +26,7 @@ export function badgeFor(phase) {
 }
 
 export function titleFor(view) {
-  const name = "Persi Browser";
+  const name = "Persi";
   const since = view.disconnectedAt ? ` since ${clock(view.disconnectedAt)}` : "";
   const next = view.nextRetryAt ? ` Next try at ${clock(view.nextRetryAt)}.` : "";
   switch (view.phase) {

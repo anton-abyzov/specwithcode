@@ -40,7 +40,7 @@ export interface FleetTarget {
   readonly environmentId: EnvironmentId;
   /** Primary address: a tailnet origin, or a Connect origin when the machine has no tailnet. */
   readonly url: string;
-  /** Optional Persi Connect origin, only beside a tailnet `url`. */
+  /** Optional Persi origin, only beside a tailnet `url`. */
   readonly connectUrl?: string;
   readonly managementToken?: string;
   readonly scopes: AuthGrantScopes;
@@ -92,11 +92,11 @@ export class FleetError extends Error {
             "That machine no longer accepts the invitation saved here: its update asks every machine that manages it to be approved again. On that machine, choose Join one of your machines in Settings > Machines (or run `specwithcode fleet invite --coordinator '<main-machine-environment-id>'`), and add the new line here. Replace <main-machine-environment-id> with the environment ID from Settings > Machines on your main machine.",
           forbidden: "This connection cannot pair with that machine.",
           "connect-unbound":
-            "This machine answers only through Persi Connect, and the invitation saved here works only over Tailscale. On that machine choose Join one of your machines again and add the new line here.",
+            "This machine answers only through Persi, and the invitation saved here works only over Tailscale. On that machine choose Join one of your machines again and add the new line here.",
           "connect-key-missing":
             "This machine's fleet key is missing or unreadable, so the invitation saved for that machine cannot be used. On that machine choose Join one of your machines again and add the new line here.",
           "connect-browser-unsupported":
-            "That machine answers only through Persi Connect right now, and opening it in this window needs Tailscale. Work you send to it still goes through.",
+            "That machine answers only through Persi right now, and opening it in this window needs Tailscale. Work you send to it still goes through.",
           "team-rules": "Team rules do not allow this connection.",
         }[kind],
     );
@@ -136,17 +136,17 @@ function parseFleetTarget(m: unknown, allowConnectFrom: unknown): FleetTarget {
   if (!text(m.environmentId, 150)) return invalid("environmentId is missing or malformed.");
   if (!text(m.url, 300)) return invalid("url is missing or malformed.");
   // Even operator-configured machines are reached only over a private Tailscale
-  // HTTPS name or a Persi Connect managed endpoint.
+  // HTTPS name or a Persi managed endpoint.
   const primary = parseFleetOrigin(m.url);
   if (primary === null)
     return invalid(
-      "url must be a private https://<name>.ts.net address or a Persi Connect address, with no path, query or credentials.",
+      "url must be a private https://<name>.ts.net address or a Persi address, with no path, query or credentials.",
     );
   let connectUrl: string | undefined;
   if (m.connectUrl !== undefined) {
     const connect = text(m.connectUrl, 300) ? parseFleetOrigin(m.connectUrl) : null;
     if (connect === null || connect.transport !== "connect")
-      return invalid("connectUrl must be a Persi Connect address with no path or query.");
+      return invalid("connectUrl must be a Persi address with no path or query.");
     if (primary.transport !== "tailnet")
       return invalid("connectUrl is allowed only when url is a Tailscale address.");
     connectUrl = connect.origin;

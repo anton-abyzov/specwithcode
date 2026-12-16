@@ -309,9 +309,9 @@ export const syncKo: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "비교할 수 없습니다: 저장소를 읽을 수 없었습니다",
   "Over your local network": "로컬 네트워크로 전송",
-  "Over Persi Connect": "Persi Connect로 전송",
-  "Partly over your local network, the rest over Persi Connect":
-    "일부는 로컬 네트워크로, 나머지는 Persi Connect로 전송",
+  "Over Persi": "Persi로 전송",
+  "Partly over your local network, the rest over Persi":
+    "일부는 로컬 네트워크로, 나머지는 Persi로 전송",
   "{machine}: fetching…": "{machine}: 가져오는 중…",
   "{machine}: still fetching after {seconds} s…": "{machine}: {seconds}초째 가져오는 중…",
   "{machine}: fetched": "{machine}: 가져옴",

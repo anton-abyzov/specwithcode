@@ -38,7 +38,7 @@ extension MachineSummary {
       return "\(teamRulesRefusal) Your pairing stays on this phone, and the app connects again when the rule is removed."
     }
     if needsSignIn {
-      return "Open Persi Connect below and sign in with the same account as your computer. A network outage does not require a new pairing."
+      return "Open Persi below and sign in with the same account as your computer. A network outage does not require a new pairing."
     }
     if status == .unsupported {
       return "Update Persi on this phone and on \(displayName), then reconnect."
@@ -48,13 +48,13 @@ extension MachineSummary {
     }
     if status == .needsRepair {
       if viaConnect {
-        return "Check your account in Persi Connect, and on the computer check that Settings > Machines > Your phones says it is ready for your iPhone. As a fallback, you can pair with a fresh link or QR code from that computer."
+        return "Check your account in Persi, and on the computer check that Settings > Machines > Your phones says it is ready for your iPhone. As a fallback, you can pair with a fresh link or QR code from that computer."
       }
-      return "Use Persi Connect to restore access. The fallback pairing is expired or no longer accepted. To refresh that fallback, open Settings > Machines on the computer, choose Pair a phone, then Use a private QR code instead, and use its new link or QR code here."
+      return "Use Persi to restore access. The fallback pairing is expired or no longer accepted. To refresh that fallback, open Settings > Machines on the computer, choose Pair a phone, then Use a private QR code instead, and use its new link or QR code here."
     }
     if viaConnect {
-      return "Persi Connect is the primary connection. Check that the computer is awake, Persi is running, and its Settings > Machines > Your phones says it is ready for your iPhone. A saved Wi-Fi or Tailscale pairing is used only as a fallback."
+      return "Persi is the primary connection. Check that the computer is awake, Persi is running, and its Settings > Machines > Your phones says it is ready for your iPhone. A saved Wi-Fi or Tailscale pairing is used only as a fallback."
     }
-    return "Use Persi Connect to reach this computer. On the computer, open Settings > Machines > Your phones, sign in and turn it on. Then sign in with the same account on this phone. Keep the computer awake with Persi running. Wi-Fi or Tailscale pairing is only a fallback."
+    return "Use Persi to reach this computer. On the computer, open Settings > Machines > Your phones, sign in and turn it on. Then sign in with the same account on this phone. Keep the computer awake with Persi running. Wi-Fi or Tailscale pairing is only a fallback."
   }
 }

@@ -69,14 +69,13 @@ export function useCloudLinkController() {
   const [operationError, setOperationError] = useState<string | null>(null);
 
   const reportUpdateFailure = (cause: unknown) => {
-    const message =
-      cause instanceof Error ? cause.message : "Could not update Persi Connect access.";
+    const message = cause instanceof Error ? cause.message : "Could not update Persi access.";
     const traceId = findErrorTraceId(cause);
     console.error("[studio-connect] Could not update Studio Connect", { message, traceId, cause });
     setOperationError(traceId ? `${message} Trace ID: ${traceId}` : message);
     toastManager.add({
       type: "error",
-      title: "Could not update Persi Connect",
+      title: "Could not update Persi",
       description: message,
       data: traceId
         ? {
@@ -111,7 +110,7 @@ export function useCloudLinkController() {
         !readEnvironmentScope(environmentId, AuthRelayWriteScope)
       ) {
         reportUpdateFailure(
-          new Error("This connection needs permission to view and manage Persi Connect settings."),
+          new Error("This connection needs permission to view and manage Persi settings."),
         );
         return false;
       }
@@ -120,9 +119,7 @@ export function useCloudLinkController() {
     const readLinkState = () => {
       const state = readCachedPrimaryCloudLinkState(target);
       if (state === null) {
-        reportUpdateFailure(
-          new Error("Wait until the current Persi Connect settings can be read."),
-        );
+        reportUpdateFailure(new Error("Wait until the current Persi settings can be read."));
       }
       return state;
     };
@@ -136,9 +133,7 @@ export function useCloudLinkController() {
       // A signed-in window that cannot read whose link this is does not change
       // it: the link may be another account's. Signed out, it unlinks as before.
       if (state === null && userId) {
-        reportUpdateFailure(
-          new Error("Wait until the current Persi Connect settings can be read."),
-        );
+        reportUpdateFailure(new Error("Wait until the current Persi settings can be read."));
         return true;
       }
       if (!isLinkedToAnotherAccount(state, userId)) return false;
@@ -178,7 +173,7 @@ export function useCloudLinkController() {
       }
       const clerkToken = tokenResult.value;
       if (!clerkToken) {
-        reportUpdateFailure(new Error("Sign in to Persi Connect before enabling this."));
+        reportUpdateFailure(new Error("Sign in to Persi before enabling this."));
         return false;
       }
       const currentManagedTunnel = currentLinkState.managedTunnelActive ?? currentLinkState.linked;

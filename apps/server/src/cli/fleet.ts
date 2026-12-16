@@ -1,10 +1,10 @@
 /**
  * `specweave-studio fleet` - add your other machines over Tailscale or
- * Persi Connect.
+ * Persi.
  *
  * `fleet invite` runs on the machine to add: it publishes the running server
  * on that machine's own Tailscale name (Serve, never Funnel) and/or names its
- * Persi Connect address, and prints one line for the primary. A
+ * Persi address, and prints one line for the primary. A
  * Tailscale-only line holds a management token; a line with a Connect address
  * holds a one-time credential the primary redeems for a token bound to its
  * own fleet key. `fleet add <line>` runs on the primary machine and writes it
@@ -191,13 +191,13 @@ const inviteCommand = Command.make("invite", {
   ),
   via: Flag.Literals("via", ["auto", "tailscale", "connect"]).pipe(
     Flag.withDescription(
-      "Which address the line carries: `tailscale`, `connect` (Persi Connect), or `auto` (both when both work). Default auto.",
+      "Which address the line carries: `tailscale`, `connect` (Persi), or `auto` (both when both work). Default auto.",
     ),
     Flag.withDefault("auto" as const),
   ),
 }).pipe(
   Command.withDescription(
-    "On a machine to add: publish this server on its Tailscale name or Persi Connect address and print a line for `fleet add` on your primary machine.",
+    "On a machine to add: publish this server on its Tailscale name or Persi address and print a line for `fleet add` on your primary machine.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -224,10 +224,10 @@ const inviteCommand = Command.make("invite", {
       const { code, url } = invitation;
       const label = fleetInviteLabel(Option.getOrUndefined(flags.label), descriptor.label);
       const where = invitation.connectUrl
-        ? `${url} (private to your tailnet) and ${invitation.connectUrl} (Persi Connect)`
+        ? `${url} (private to your tailnet) and ${invitation.connectUrl} (Persi)`
         : invitation.sessionId
           ? `${url} (private to your tailnet)`
-          : `${url} (Persi Connect)`;
+          : `${url} (Persi)`;
       const revoke = invitation.sessionId
         ? `Revoke it with \`${cliName()} auth session revoke ${invitation.sessionId}\`.`
         : `Use it within an hour, by ${invitation.redeemBy ?? "then"}; it works once, and anyone who sees it first can use it from the internet. Revoke it unused with \`${cliName()} auth pairing revoke ${invitation.pairingId ?? "<id>"}\`.`;
@@ -279,7 +279,7 @@ const addCommand = Command.make("add", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const baseDir = yield* resolveFleetBaseDir(flags.baseDir);
-      // A line with a Persi Connect address is redeemed for this machine's id.
+      // A line with a Persi address is redeemed for this machine's id.
       const localEnvironmentId = yield* discoverPairTarget(
         Option.getOrUndefined(flags.baseDir),
       ).pipe(
@@ -554,7 +554,7 @@ export function fleetUpdateActionOf(flags: {
 
 /** A human line for one `fleet update` outcome. */
 export function describeFleetUpdate(label: string, outcome: Record<string, unknown>): string {
-  const via = outcome.transport === "connect" ? "over Persi Connect" : "over Tailscale";
+  const via = outcome.transport === "connect" ? "over Persi" : "over Tailscale";
   if (outcome.result === undefined)
     return `${label} runs ${String(outcome.version ?? outcome.serverVersion)} (${String(outcome.method ?? "no update path")}, ${String(outcome.phase)}${outcome.message ? `: ${String(outcome.message)}` : ""}), reached ${via}.`;
   const request = outcome.request as { installRequest?: { version?: string } | null } | undefined;
@@ -611,7 +611,7 @@ const updateCommand = Command.make("update", {
     Flag.optional,
   ),
   connectOnly: Flag.Boolean("connect-only").pipe(
-    Flag.withDescription("Use only the Persi Connect address for this operation."),
+    Flag.withDescription("Use only the Persi address for this operation."),
     Flag.withDefault(false),
   ),
   json: Flag.Boolean("json").pipe(
@@ -622,7 +622,7 @@ const updateCommand = Command.make("update", {
   ),
 }).pipe(
   Command.withDescription(
-    "On the primary machine: ask another machine to install a release, over Persi Connect or Tailscale, with the management token saved for it.",
+    "On the primary machine: ask another machine to install a release, over Persi or Tailscale, with the management token saved for it.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -709,7 +709,7 @@ export function fleetDiskRoomAskOf(flags: {
 
 /** A human line for one `fleet room` report. */
 export function describeFleetDiskRoom(label: string, report: Record<string, unknown>): string {
-  const via = report.transport === "connect" ? "over Persi Connect" : "over Tailscale";
+  const via = report.transport === "connect" ? "over Persi" : "over Tailscale";
   const gib = (value: unknown) =>
     typeof value === "number" ? `${(value / 1024 ** 3).toFixed(1)} GiB` : "unknown";
   return `${label} ${report.ok === true ? "has room" : "is short of disk"} for ${String(report.version)}: ${gib(report.freeBytes)} free, ${gib(report.needBytes)} needed on ${String(report.volume ?? "its volume")}, reached ${via}.`;
@@ -731,7 +731,7 @@ const roomCommand = Command.make("room", {
     Flag.withDefault("none"),
   ),
   connectOnly: Flag.Boolean("connect-only").pipe(
-    Flag.withDescription("Use only the Persi Connect address for this operation."),
+    Flag.withDescription("Use only the Persi address for this operation."),
     Flag.withDefault(false),
   ),
   json: Flag.Boolean("json").pipe(
@@ -864,7 +864,7 @@ export function describeFleetSkill(outcome: Record<string, unknown>): string {
   const label = String(outcome.label ?? outcome.machine);
   if (typeof outcome.error === "string")
     return `${label}: ${String(outcome.reason)}: ${outcome.error}`;
-  const via = outcome.transport === "connect" ? "over Persi Connect" : "over Tailscale";
+  const via = outcome.transport === "connect" ? "over Persi" : "over Tailscale";
   const pinned =
     typeof outcome.pinnedVersion === "string"
       ? `, pinned at ${outcome.pinnedVersion}`
@@ -912,7 +912,7 @@ const skillsCommand = Command.make("skills", {
   ),
 }).pipe(
   Command.withDescription(
-    "On the primary machine: install one skill version on another machine, or all of them, over Persi Connect or Tailscale, and read the version back from its lock.",
+    "On the primary machine: install one skill version on another machine, or all of them, over Persi or Tailscale, and read the version back from its lock.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
@@ -967,7 +967,7 @@ const skillsCommand = Command.make("skills", {
 
 export const fleetCommand = Command.make("fleet").pipe(
   Command.withDescription(
-    "Add your other machines over Tailscale or Persi Connect so coordinators here can start work on them.",
+    "Add your other machines over Tailscale or Persi so coordinators here can start work on them.",
   ),
   Command.withSubcommands([
     inviteCommand,

@@ -148,9 +148,9 @@ async function api(
   options: {
     /** The fleet line for m1 has no management token. */
     readonly noManagementToken?: boolean;
-    /** This machine's Persi Connect origin, as a linked machine stores it. */
+    /** This machine's Persi origin, as a linked machine stores it. */
     readonly connectOrigin?: string;
-    /** What made the session; a sign-in through Persi Connect is `cloud-connect`. */
+    /** What made the session; a sign-in through Persi is `cloud-connect`. */
     readonly subject?: string;
     /** The device the session's client says it is. */
     readonly deviceType?: string;
@@ -1048,7 +1048,7 @@ describe("a machine of this Connect account handing over its line", () => {
     try {
       const refused = await owner.workers("account-join", join);
       expect(refused.status).toBe(403);
-      expect(await refused.text()).toContain("Persi Connect account");
+      expect(await refused.text()).toContain("Persi account");
       expect((await coordinator.workers("account-join", join, bearer)).status).toBe(403);
       expect((await reader.workers("account-join", join, bearer)).status).toBe(403);
       expect((await reader.workers("account-join", join, {})).status).toBe(401);

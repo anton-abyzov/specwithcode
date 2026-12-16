@@ -32,7 +32,7 @@ never switches, logs out or replaces `gh`'s accounts there.
 
 With no login yet, **Use this Mac's GitHub sign-in** copies this machine's token (a saved one
 first, then `gh auth token`) to that machine over Tailscale only; a machine reached only
-through Persi Connect cannot receive one. A short confirmation names the account, its
+through Persi cannot receive one. A short confirmation names the account, its
 scopes and expiry. The copy is stored only in that machine's secret store as its saved token,
 so it wins over `GH_TOKEN` and `gh` there. Agents, terminals and git that Persi starts
 on that machine get it as `GH_TOKEN` and `GITHUB_TOKEN` and as a per-process git credential

@@ -10,7 +10,7 @@ Persi is built on [SpecWeave](https://spec-weave.com). The open-source CLI and n
 
 What people read says Persi: window titles, menus, the About panel, notifications, settings, CLI
 help and messages, the text agents receive, the docs, the mobile apps, the store listings, the
-website and the Chrome extension ("Persi Browser"). Persi is presented as a new product: nothing a
+website and the Chrome extension. Use Persi for the account and extension. Use “Persi remote access” for the switch that makes a machine reachable. Persi is presented as a new product: nothing a
 person reads names the earlier brand or says "formerly" (owner's ruling, December 10, 2026). The
 brand audit fails on a new visible mention (`scripts/brand/persi-rename.mjs` holds the keep rules).
 

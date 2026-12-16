@@ -4,7 +4,7 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import { BROWSER_SIGN_IN_RPC_METHODS, browserSignInRpcs } from "./browserSignIn.ts";
 
 /**
- * The Persi Browser extension: one install per Chrome profile, paired
+ * The Persi browser extension: one install per Chrome profile, paired
  * with the Persi service on the same machine over a loopback
  * WebSocket. Agents of every provider reach the paired profiles through the
  * `chrome_*` tools on `studio-code`. Each machine reports only its own Chrome.
@@ -25,7 +25,7 @@ export const BROWSER_EXTENSION_STORE_URL = `https://chromewebstore.google.com/de
 
 /** Where agents' Chrome tools send people when no profile answers. */
 export const BROWSER_EXTENSION_NOT_CONNECTED_MESSAGE =
-  "The Persi Browser extension is not connected on this machine.";
+  "The Persi browser extension is not connected on this machine.";
 
 export const BrowserExtensionLease = Schema.Struct({
   threadId: Schema.String,

@@ -66,7 +66,7 @@ object AddDeviceCopy {
     fun fallbackFooter(signedIn: Boolean): String = if (signedIn) {
         "Cannot use Connect? Pair over your own network with the code from Settings > Machines on the computer."
     } else {
-        "Sign in to Persi Connect in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
+        "Sign in to Persi in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
     }
 }
 
@@ -107,7 +107,7 @@ fun AddDeviceScreen(signedIn: Boolean, account: String?, onBack: () -> Unit, onP
             if (signedIn) {
                 Column(verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s2)) {
                     GroupedCard(title = AddDeviceCopy.label(kind)) {
-                        AddDeviceCopy.steps(kind, account ?: "your Persi Connect account").forEachIndexed { index, step ->
+                        AddDeviceCopy.steps(kind, account ?: "your Persi account").forEachIndexed { index, step ->
                             if (index > 0) RowDivider()
                             DetailRow("${index + 1}. $step", tag = "addDevice.step.$index")
                         }

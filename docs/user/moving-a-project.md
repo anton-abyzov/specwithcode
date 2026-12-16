@@ -98,7 +98,7 @@ update**; **Compare all files…** works with it meanwhile.
 2. Open the machine menu in the message box and choose **Add to another
    machine…**, then pick the other machine (the **destination**).
    The list holds the machines this app is connected to. A machine on your
-   Persi Connect account joins it on its own once it allows this one
+   Persi account joins it on its own once it allows this one
    (on that machine: Settings > Machines > **Let another of your machines run
    work here**), with **Connect automatically** on. Tailscale is not needed.
    If that connection fails, the machine is shown under the list with the
@@ -356,7 +356,7 @@ branch when their main repository is also copied. A link that points outside
 the project folder is shown in the preview.
 
 The destination pulls the files from the source's private Tailscale address
-first, and falls back to its Persi Connect address, so either route is
+first, and falls back to its Persi address, so either route is
 enough. It uses the Connect address only after it answers as the source
 machine. The source
 only answers requests that carry a grant for this one copy, and the grant ends

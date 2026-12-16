@@ -121,7 +121,7 @@ export function machineReachWords(
 
 /**
  * Why a down machine is out of reach, when the app knows more than the reach
- * state says: this window has no Persi Connect sign-in and its only way
+ * state says: this window has no Persi sign-in and its only way
  * there needs one (`needs-sign-in`), or this machine's server still reaches it
  * though this window cannot (`reachable-from-machine`).
  */
@@ -134,8 +134,7 @@ const HOST_DOWN_NOTE_WORDS: Record<HostDownNote, Partial<MachineReachWords>> = {
     short: "Needs sign-in",
     next: null,
     hint: null,
-    action:
-      "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.",
+    action: "This window reaches it through Persi and is signed out. Sign in to reach it again.",
   },
   "reachable-from-machine": {
     headline: "Can't reach {machine} from this window",
@@ -204,16 +203,16 @@ export function identityMismatchedEnvironmentIds(
 
 /**
  * A machine's status line once its connection stopped because this window has
- * no Persi Connect sign-in. Retrying cannot fix it; signing in does.
+ * no Persi sign-in. Retrying cannot fix it; signing in does.
  */
 export const NEEDS_SIGN_IN_STATUS: MachineStatus = {
-  text: "Needs sign-in. Sign in to Persi Connect to reach it from this window",
+  text: "Needs sign-in. Sign in to Persi to reach it from this window",
   short: "Needs sign-in",
   reason: null,
   retryable: false,
 };
 
-/** Whether a connection stopped for want of a Persi Connect sign-in. */
+/** Whether a connection stopped for want of a Persi sign-in. */
 export function needsConnectSignIn(
   connection: Pick<EnvironmentConnectionPresentation, "phase"> &
     Partial<Pick<EnvironmentConnectionPresentation, "connectSignInRequired">>,
@@ -493,7 +492,7 @@ export function savedMachineStatus(
         ? {
             text: "Needs sign-in",
             tone: "error",
-            reason: "Sign in to Persi Connect to reach it from this window.",
+            reason: "Sign in to Persi to reach it from this window.",
             retryable: false,
           }
         : { text: "Connection failed", tone: "error", reason, retryable: true };

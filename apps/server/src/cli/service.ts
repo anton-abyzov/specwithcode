@@ -252,12 +252,12 @@ export const offerServiceDuringOnboarding = Effect.gen(function* () {
         ? "The installed Persi service needs an update or repair. Update it now?"
         : platform === "darwin"
           ? "Run Persi in the background whenever you log in to this Mac? " +
-            "It stays reachable through Persi Connect while you are logged in."
+            "It stays reachable through Persi while you are logged in."
           : platform === "win32"
             ? "Run Persi in the background whenever you sign in to Windows? " +
-              "It stays reachable through Persi Connect while you are signed in."
+              "It stays reachable through Persi while you are signed in."
             : "Run Persi in the background whenever this machine boots? " +
-              "It stays reachable through Persi Connect even after you log out.",
+              "It stays reachable through Persi even after you log out.",
       initial: true,
     }),
   );

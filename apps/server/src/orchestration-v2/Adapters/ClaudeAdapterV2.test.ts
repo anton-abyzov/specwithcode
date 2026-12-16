@@ -583,7 +583,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isTrue(Object.hasOwn(optedOut.extraArgs ?? {}, "no-chrome"));
   });
 
-  it("starts without Claude in Chrome while Persi Browser is paired and preferred", () => {
+  it("starts without Claude in Chrome while the Persi extension is paired and preferred", () => {
     const base = {
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "chrome-thread",
@@ -3290,7 +3290,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       hidden: false,
     },
     { name: "paired, no studio MCP", paired: true, prefer: true, browser: null, hidden: false },
-  ] as const)("hides Claude in Chrome only when Persi Browser is paired ($name)", (c) =>
+  ] as const)("hides Claude in Chrome only when the Persi extension is paired ($name)", (c) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

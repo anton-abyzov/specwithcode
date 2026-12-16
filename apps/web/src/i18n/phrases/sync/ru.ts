@@ -310,9 +310,9 @@ export const syncRu: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "Не удалось сравнить: репозиторий не удалось прочитать",
   "Over your local network": "По локальной сети",
-  "Over Persi Connect": "Через Persi Connect",
-  "Partly over your local network, the rest over Persi Connect":
-    "Частично по локальной сети, остальное через Persi Connect",
+  "Over Persi": "Через Persi",
+  "Partly over your local network, the rest over Persi":
+    "Частично по локальной сети, остальное через Persi",
   "{machine}: fetching…": "{machine}: получение…",
   "{machine}: still fetching after {seconds} s…":
     "{machine}: всё ещё получает, прошло {seconds} с…",

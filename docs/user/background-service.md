@@ -63,8 +63,8 @@ No console window opens. If the service stops, Task Scheduler starts it again
 within a minute. The task is named `SpecWithCode Service - <your user name>`, and
 its definition is kept in `%USERPROFILE%\AppData\Local\SpecWithCode`.
 
-Persi Connect can offer service installation during setup, but the two are managed
-separately. Signing out of Persi Connect does not stop or uninstall the service.
+Persi can offer service installation during setup, but the two are managed
+separately. Signing out of Persi does not stop or uninstall the service.
 
 ## Troubleshooting
 
@@ -103,5 +103,5 @@ Downloads, it may need Full Disk Access for the `specweave-studio` executable li
 `ProgramArguments` in
 `~/Library/LaunchAgents/com.specweave.studio.service.plist`.
 
-For failures after signing in to Persi Connect, see
+For failures after signing in to Persi, see
 [connection troubleshooting](./remote-access.md#specwithcode-connect-troubleshooting).

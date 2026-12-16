@@ -1,8 +1,8 @@
-# Persi Browser: Privacy Policy
+# Persi: Privacy Policy
 
 Effective date: November 3, 2026
 
-This policy covers the Persi Browser extension for Google Chrome ("the extension"), published by Anton Abyzov. It explains what the extension handles, where that data goes, and what it never does.
+This policy covers the Persi extension for Google Chrome ("the extension"), published by Anton Abyzov. It explains what the extension handles, where that data goes, and what it never does.
 
 ## Summary
 

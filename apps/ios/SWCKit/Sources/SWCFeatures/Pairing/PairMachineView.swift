@@ -23,7 +23,7 @@ struct PairMachineView: View {
 
   private var instructions: String {
     let steps = model.connect == nil
-      ? "open Persi, go to Settings > Machines and choose Pair a phone. If it offers Persi Connect first, choose Use a private QR code instead. Then scan the code or copy the link."
+      ? "open Persi, go to Settings > Machines and choose Pair a phone. If it offers Persi first, choose Use a private QR code instead. Then scan the code or copy the link."
       : "open Persi, go to Settings > Machines and choose Pair a phone, then Use a private QR code instead. Then scan the code or copy the link."
     let place: String
     if let id = expectedMachineId, let machine = model.machine(id) {
@@ -32,7 +32,7 @@ struct PairMachineView: View {
       place = "On your computer, \(steps)"
     }
     guard model.connect != nil else { return place }
-    return "This is the fallback for a computer you can't reach with Persi Connect. Your phone must reach it on the same network or over Tailscale. \(place)"
+    return "This is the fallback for a computer you can't reach with Persi. Your phone must reach it on the same network or over Tailscale. \(place)"
   }
 
   var body: some View {

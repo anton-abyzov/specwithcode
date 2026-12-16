@@ -1525,7 +1525,7 @@ export function accessChangeFailureMessage(
 ): string {
   const fallback = "The chat keeps its current access. Try again.";
   const blocked = remote?.personOnlyMachine;
-  const routeHint = () => `Choose access over Persi Connect or in ${blocked}'s own app.`;
+  const routeHint = () => `Choose access over Persi or in ${blocked}'s own app.`;
   if (blocked && remote?.mode === "full-access") return routeHint();
   if (!(error instanceof Error) || !("_tag" in error)) return fallback;
   if (error._tag === "EnvironmentAuthorizationError") return error.message.trim() || fallback;

@@ -251,7 +251,7 @@ describe("incoming worker setup view", () => {
         onGranted={vi.fn()}
       />,
     );
-  /** This app manages access here and holds only a Persi Connect sign-in on m1. */
+  /** This app manages access here and holds only a Persi sign-in on m1. */
   const connectSignInThere = (environmentId: EnvironmentId, scope: string) =>
     environmentId === here || scope === AuthOrchestrationOperateScope;
   it("enables Allow through the shared Connect account when m1 takes its line that way", () => {
@@ -403,12 +403,12 @@ describe("incoming worker setup view", () => {
     );
     await act(async () => renderer!.unmount());
   });
-  it("names the Persi Connect switch when this machine has no Connect address to hand over", async () => {
+  it("names the Persi remote access switch when this machine has no Connect address to hand over", async () => {
     vi.mocked(useEnvironmentScope).mockImplementation(connectSignInThere as never);
     vi.mocked(requestConfirmDialog).mockResolvedValue(true);
     // What the join line's maker reports when this machine is not linked to Connect.
     vi.mocked(joinAccountMachineForWorkers).mockRejectedValue(
-      Object.assign(new Error("This machine is not linked to Persi Connect."), {
+      Object.assign(new Error("This machine is not linked to Persi."), {
         reason: "connect_not_linked",
       }),
     );
@@ -430,7 +430,7 @@ describe("incoming worker setup view", () => {
     await act(async () => renderer!.root.findByType("button").props.onClick());
     expect(onGranted).not.toHaveBeenCalled();
     expect(renderer!.root.findByProps({ role: "alert" }).props.children).toBe(
-      "Persi Connect is off on m4, so m1 has no address to reach it. On m4, turn on the Persi Connect switch in Settings > Machines, then choose Allow again.",
+      "Persi remote access is off on m4, so m1 has no address to reach it. On m4, turn on the Persi remote access switch in Settings > Machines, then choose Allow again.",
     );
     await act(async () => renderer!.unmount());
   });

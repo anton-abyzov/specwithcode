@@ -51,7 +51,7 @@ describe("accountJoinFailureMessage", () => {
 
   it("keeps the words of a current build that refuses a Connect sign-in", async () => {
     const message =
-      "Only the desktop app signed in to this machine's own SpecWithCode Connect account can add a machine this way. Sign in to Persi Connect with the same account on both machines, then choose Allow again.";
+      "Only the desktop app signed in to this machine's own Persi account can add a machine this way. Sign in to Persi with the same account on both machines, then choose Allow again.";
     const cause = await failureOf(new EnvironmentHttpForbiddenError({ message }));
     expect(accountJoinFailureMessage(cause, "M4", true)).toBe(message);
   });

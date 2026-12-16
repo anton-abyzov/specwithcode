@@ -81,7 +81,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
     return [
       "No running Persi server found.",
       ...this.checkedStatePaths.map((statePath) => `  checked ${statePath}`),
-      "Start one with `specweave-studio serve`, or connect this machine with Persi Connect: `specweave-studio connect`.",
+      "Start one with `specweave-studio serve`, or connect this machine with Persi: `specweave-studio connect`.",
     ].join("\n");
   }
 }

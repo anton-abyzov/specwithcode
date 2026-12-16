@@ -225,7 +225,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       never sent a review thread. */
   handoffReviewLock: Schema.optionalKey(Schema.Boolean),
   /** Knows the local-network path of a folder copy (1390 T-17): the code, never the
-      setting. Older servers omit it and their copies run on Persi Connect. */
+      setting. Older servers omit it and their copies run on Persi. */
   folderCopyLan: Schema.optionalKey(Schema.Boolean),
   /** Answers `usage.machineReport`: recorded usage per subscription account (1357).
       Older servers omit it and are read through their usage summary instead. */
@@ -266,7 +266,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       coordinator asks the owner to add it there by hand. */
   fleetSelfAllowWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server adds a machine and allows its workers for a sign-in through this
-      account's Persi Connect at `/api/studio/fleet/workers/account-join`.
+      account's Persi at `/api/studio/fleet/workers/account-join`.
       Absent on older servers: the other machine's owner uses a join line. */
   fleetAccountJoinWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server reports its disk room for a release at `/api/studio/fleet/disk-room`.

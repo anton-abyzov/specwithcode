@@ -179,7 +179,7 @@ const withPeers = <A, E>(
     );
   });
 
-describe("handoff peers over Persi Connect", () => {
+describe("handoff peers over Persi", () => {
   it.effect("posts to the Connect address with a fresh proof when the tailnet is down", () =>
     withPeers(
       {

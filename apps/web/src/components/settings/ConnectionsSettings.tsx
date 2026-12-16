@@ -349,12 +349,12 @@ const PAIRING_SCOPE_OPTIONS: ReadonlyArray<{
   {
     scope: AuthRelayReadScope,
     title: "View Connect",
-    description: "See whether Persi Connect reaches this machine.",
+    description: "See whether Persi reaches this machine.",
   },
   {
     scope: AuthRelayWriteScope,
     title: "Manage Connect",
-    description: "Turn Persi Connect on or off for this machine.",
+    description: "Turn Persi on or off for this machine.",
   },
 ];
 
@@ -804,7 +804,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
           ) : shareablePairingUrl === null ? (
             <p className="text-2xs text-muted-foreground">
               {tx(
-                "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.",
+                "No address another machine can open yet. Turn on Persi remote access, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.",
               )}
             </p>
           ) : null}
@@ -1874,9 +1874,7 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyTitle>{tx("No saved connections")}</EmptyTitle>
         <EmptyDescription>
           {cloudEnabled
-            ? tx(
-                "Click “Add connection” to pair another machine, or connect one from Persi Connect.",
-              )
+            ? tx("Click “Add connection” to pair another machine, or connect one from Persi.")
             : tx("Click “Add connection” to pair another machine.")}
         </EmptyDescription>
       </EmptyHeader>
@@ -2931,9 +2929,7 @@ export function ConnectionsSettings({
       {relayRouteOffer !== null ? (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
           <p className="text-xs text-muted-foreground">
-            {tx(
-              "This machine is on your Persi Connect account. This app can open it through Connect too.",
-            )}
+            {tx("This machine is on your Persi account. This app can open it through Connect too.")}
           </p>
           <Button
             size="xs"
@@ -2941,7 +2937,7 @@ export function ConnectionsSettings({
             disabled={isAddingSavedBackend}
             onClick={() => void addRelayRoute()}
           >
-            {tx("Add Persi Connect")}
+            {tx("Add Persi")}
           </Button>
         </div>
       ) : null}
@@ -3580,7 +3576,7 @@ export function ConnectionsSettings({
             }
           />
         ) : desktopServerExposureState?.localServiceAttached ? (
-          "Limited to this machine by the Persi service. Other devices, like your phone, can use Persi Connect or Tailscale HTTPS."
+          "Limited to this machine by the Persi service. Other devices, like your phone, can use Persi or Tailscale HTTPS."
         ) : desktopServerExposureState ? (
           "Limited to this machine. Turning this on serves the app over unencrypted HTTP."
         ) : (
@@ -3593,7 +3589,7 @@ export function ConnectionsSettings({
         ) : isLocalBackendNetworkAccessible ? (
           <span className="block text-warning-foreground">
             {tx(
-              "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.",
+              "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi or Tailscale HTTPS.",
             )}
           </span>
         ) : null
@@ -3792,10 +3788,10 @@ export function ConnectionsSettings({
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
                     ? tx(
-                        "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.",
+                        "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.",
                       )
                     : tx(
-                        "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.",
+                        "Devices connected over your local network will disconnect. Existing tunnels, such as Persi or Tailscale HTTPS, keep working. Persi will restart.",
                       )}
                 </AlertDialogDescription>
               </AlertDialogHeader>

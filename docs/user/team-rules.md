@@ -50,7 +50,7 @@ variable names that look like credentials are an error.
 | `ai.models`         | Allowed model names; `*` matches any text                                   |
 | `ai.pin`            | Environment, launch arguments and binary path for a provider                |
 | `reach.phones`      | `false` refuses phone pairing and phones already paired                     |
-| `reach.connect`     | `false` refuses Persi Connect and stops a running tunnel                    |
+| `reach.connect`     | `false` refuses Persi and stops a running tunnel                            |
 | `reach.machines`    | `any`, `same-rules` or `none`: which machines this one works with           |
 | `reach.webhooks`    | `false` refuses webhooks and webhook routines                               |
 | `tools.*`           | `false` turns off `chrome`, `computerUse`, `google`, `telegram` or `slack`  |
