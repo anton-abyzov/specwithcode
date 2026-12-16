@@ -38,7 +38,11 @@ BUMP_SUBJECT = re.compile(r'Prepare (?:Persi|SpecWithCode) %s release' % SEMVER.
 GOOGLE_KEYS = ('STUDIO_GOOGLE_OAUTH_CLIENT_ID', 'STUDIO_GOOGLE_OAUTH_CLIENT_SECRET')
 # One repository, developed and released in public, as release.sh: RELEASE_PRIVATE_REPO and
 # RELEASE_PUBLIC_REPO set apart bring back the mirror's name mapping in the public notes.
-PUBLIC_REPO = os.environ.get('RELEASE_PUBLIC_REPO') or 'anton-abyzov/specwithcode'
+# A workflow run uses the name it runs under, before and after the rename to anton-abyzov/persi.
+PRODUCT_REPOS = ('anton-abyzov/persi', 'anton-abyzov/specwithcode')
+PRODUCT_REPO = (os.environ.get('GITHUB_REPOSITORY')
+                if os.environ.get('GITHUB_REPOSITORY') in PRODUCT_REPOS else PRODUCT_REPOS[1])
+PUBLIC_REPO = os.environ.get('RELEASE_PUBLIC_REPO') or PRODUCT_REPO
 PRIVATE_REPO = os.environ.get('RELEASE_PRIVATE_REPO') or PUBLIC_REPO
 # The shapes scripts/public-mirror/publish.mjs refuses (BUILT_IN_DENY), written generally so
 # this file can itself be mirrored: home folders, private LAN addresses, Mac host names and
@@ -281,7 +285,7 @@ VERIFY_NOTES = [
     '- macOS: signed with an Apple Developer ID and notarized (`spctl -a -vv /Applications/Persi.app`).',
     '- Windows: signed by EasyChamp, Inc. with Azure Trusted Signing (`Get-AuthenticodeSignature .\\Persi-<version>-x64.exe`).',
     '- Linux: each AppImage and .deb has a GPG signature (`.asc`) by `specwithcode-release-key.asc`.',
-    '- Every file: SHA-256 in `SHA256SUMS` (macOS, CLI) and `SHA256SUMS-windows-linux` (signed, `.asc`), and a build provenance attestation (`gh attestation verify <file> --repo anton-abyzov/specwithcode`).',
+    '- Every file: SHA-256 in `SHA256SUMS` (macOS, CLI) and `SHA256SUMS-windows-linux` (signed, `.asc`), and a build provenance attestation (`gh attestation verify <file> --owner anton-abyzov`).',
     '',
     'Steps: https://github.com/anton-abyzov/specwithcode/blob/main/docs/user/install.md#verify-a-download',
 ]

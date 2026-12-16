@@ -67,7 +67,7 @@ jobs:
     name: Build npm package
     # The package names this repository as its source, and npm checks that against the run.
     if: >-
-      github.repository == 'anton-abyzov/specwithcode' &&
+      contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository) &&
       (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease)
     runs-on: ubuntu-24.04
     # An hour of waiting for the release, then a few minutes of work.
@@ -184,7 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           node "$TOOLS/npm-package.mjs" --archive "$RUNNER_TEMP/release-assets/$ARCHIVE" \
-            --sha256 "$SHA256" --output-dir "$RUNNER_TEMP/npm"
+            --sha256 "$SHA256" --repository "$GITHUB_REPOSITORY" --output-dir "$RUNNER_TEMP/npm"
 
       - name: Check the tarball
         id: tarball

@@ -20,6 +20,7 @@ from unittest import mock
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+os.environ.pop('GITHUB_REPOSITORY', None)  # The tests expect the default repository, not a CI run's own.
 import release_tools  # noqa: E402
 
 GIT = ['git', '-c', 'user.name=Release Test', '-c', 'user.email=release-test@example.invalid',

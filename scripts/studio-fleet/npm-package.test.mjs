@@ -109,11 +109,21 @@ test("a runtime archive becomes one npm tarball with both commands and no links 
       () => build({ archive, sha256: "0".repeat(64), outputDir: join(root, "bad") }),
       /SHA-256/,
     );
-    const result = build({ archive, sha256, outputDir: join(root, "out") });
+    const result = build({
+      archive,
+      sha256,
+      outputDir: join(root, "out"),
+      repository: "anton-abyzov/persi",
+    });
     assert.equal(result.version, "1.2.3");
     const pkg = JSON.parse(readFileSync(join(result.packageDir, "package.json"), "utf8"));
     assert.equal(pkg.name, "specwithcode");
     assert.equal(pkg.license, "MIT");
+    assert.equal(pkg.repository.url, "git+https://github.com/anton-abyzov/persi.git");
+    assert.throws(
+      () => build({ archive, sha256, outputDir: join(root, "bad-repo"), repository: "persi" }),
+      /owner\/name/,
+    );
     assert.equal(readFileSync(join(result.packageDir, "LICENSE"), "utf8"), "MIT\n");
     assert.deepEqual(pkg.bin, { specwithcode: "bin.mjs", "specweave-studio": "bin.mjs" });
     assert.equal(pkg.dependencies, undefined);
