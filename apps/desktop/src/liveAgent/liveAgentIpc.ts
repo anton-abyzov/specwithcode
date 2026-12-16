@@ -307,7 +307,7 @@ export const make = Effect.gen(function* () {
         if (
           !fresh.ok ||
           owner.isDestroyed() ||
-          !["missing", "denied"].includes(fresh.value.permissions[name])
+          !["missing", "denied", "relaunch"].includes(fresh.value.permissions[name])
         )
           return fresh;
       }

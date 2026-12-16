@@ -531,14 +531,24 @@ export function HandsSteps({
           )}
         </div>
         {state === "relaunch" && canDrag && (
-          <Button
-            variant="link"
-            size="sm"
-            disabled={busy}
-            onClick={() => void run(() => allow(name, true))}
-          >
-            {tx("Show in Finder")}
-          </Button>
+          <div className="flex flex-wrap gap-1">
+            <Button
+              variant="link"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(() => allow(name))}
+            >
+              {tx("Open System Settings")}
+            </Button>
+            <Button
+              variant="link"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run(() => allow(name, true))}
+            >
+              {tx("Show in Finder")}
+            </Button>
+          </div>
         )}
         {pane && (
           <div className="mt-3 border-t pt-3 text-xs text-muted-foreground">

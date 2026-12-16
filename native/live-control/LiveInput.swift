@@ -292,6 +292,19 @@ enum AgentLayout: String {
     }
   }
 
+  /// AX can report a new frame a beat before WindowServer. Only a missing
+  /// match may settle. A different ID, focus change or Stop ends the wait.
+  static func sameWindow(_ expected: UInt32, live: () -> Bool, lookup: () -> UInt32?,
+                         pause: () -> Void = { usleep(8_000) }) -> Bool {
+    for attempt in 0...12 {
+      guard live() else { return false }
+      if let id = lookup() { return id == expected && live() }
+      if attempt == 12 { break }
+      pause()
+    }
+    return false
+  }
+
   static func matches(_ actual: CGRect, _ target: CGRect) -> Bool {
     abs(actual.minX - target.minX) <= 2 && abs(actual.minY - target.minY) <= 2 &&
       abs(actual.maxX - target.maxX) <= 2 && abs(actual.maxY - target.maxY) <= 2
@@ -819,14 +832,25 @@ final class LiveInput {
     guard !simulate else { return ("done", "would_arrange") }
     // Recheck target identity and Stop before each write. A stop after a
     // partial resize is uncertain, never an invitation to post a rollback.
-    func current(_ target: WindowTarget) -> CGRect? {
+    func inControl() -> Bool {
+      live(token) && !IsSecureEventInputEnabled() &&
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid
+    }
+    func current(_ target: WindowTarget, settling: Bool = false) -> CGRect? {
+      guard inControl() else { return nil }
       let ax = AgentAX(budget: 0.22)
       let pid = target.app.processIdentifier
-      guard !target.app.isTerminated, let frame = ax.frame(target.window),
-            LiveElements.windowID(pid: pid, frame: frame) == target.id,
+      guard !target.app.isTerminated, AgentAX.pid(target.window) == pid else { return nil }
+      var frame: CGRect?
+      let lookup = { () -> UInt32? in
+        frame = ax.frame(target.window)
+        return frame.flatMap { LiveElements.windowID(pid: pid, frame: $0) }
+      }
+      let matches = settling ? AgentLayout.sameWindow(target.id, live: inControl, lookup: lookup)
+                             : lookup() == target.id
+      guard matches, ax.bool(target.window, kAXMinimizedAttribute) == false,
             ax.bool(target.window, "AXFullScreen") == false, ax.bool(target.window, kAXModalAttribute) == false,
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid,
-            !IsSecureEventInputEnabled(), live(token) else { return nil }
+            inControl() else { return nil }
       return frame
     }
     for target in targets {
@@ -839,7 +863,10 @@ final class LiveInput {
       else { return ("unknown_effect", nil) }
       let resize = { AXUIElementSetAttributeValue(target.window, kAXSizeAttribute as CFString, dimensions) }
       let move = { AXUIElementSetAttributeValue(target.window, kAXPositionAttribute as CFString, position) }
-      let result = dispatchAX(token, target.window, { _ in current(target) != nil }, [resize, move, resize])
+      let result = dispatchAX(token, target.window, { index in
+        guard let frame = current(target, settling: index > 0) else { return false }
+        return index > 0 || AgentLayout.matches(frame, target.frame)
+      }, [resize, move, resize])
       guard result.0 == "done" else { return result }
     }
     let deadline = now + 0.32

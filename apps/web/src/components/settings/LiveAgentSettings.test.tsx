@@ -683,6 +683,30 @@ describe("LiveAgentSettings", () => {
     expect(panes).toHaveLength(2);
   });
 
+  it("keeps the System Settings path when the helper still needs a relaunch", async () => {
+    const base = fakeBridge(configured);
+    const bridge = { ...base, permissionAction: vi.fn(async () => base.permissions()) };
+    const report = (await bridge.permissions()).value;
+    bridge.permissions.mockResolvedValue({
+      ok: true,
+      value: {
+        ...report,
+        ready: false,
+        permissions: { ...report.permissions, screen: "relaunch" },
+      },
+    });
+    setBridge(bridge);
+    await render();
+    const row = hosts((node) => node.type === "li").find((node) =>
+      node.findAllByType("span").some((span) => span.children.includes("Screen Recording")),
+    )!;
+    const button = row
+      .findAllByType("button")
+      .find((node) => node.children.includes("Open System Settings"))!;
+    await act(async () => button.props.onClick());
+    expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
+  });
+
   it("review 2 M-05: names Jev, not OpenAI, when the Jev check is not set up", async () => {
     const bridge = fakeBridge({ ...configured, decider: "jev" });
     bridge.status.mockImplementation(async () => ({

@@ -417,6 +417,7 @@ function loopRig(
     turns?: TurnScript[];
     grants?: (clock: { now: number }) => LoopGrants;
     server?: (base: LoopServer) => LoopServer;
+    installedApp?: (name: string) => Promise<boolean>;
   } = {},
 ) {
   const clock = { now: 1_000 };
@@ -458,6 +459,7 @@ function loopRig(
         },
       },
       server,
+      ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       grants: options.grants?.(clock) ?? { grant, check: async () => true },
       speak: false,
       confirmSeconds: 8,
@@ -649,6 +651,33 @@ describe("the turn loop", () => {
     expect(r.sent.filter((s) => s.op === "act")).toMatchObject([
       { command: { verb: "pressElement", n: 1 } },
     ]);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+
+  it("only treats a switch as an app request after local resolution", async () => {
+    const installedApp = async (name: string) => name === "Notes";
+    const r = loopRig("act", { installedApp });
+    r.typed("Bring up Notes");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((s) => s.op === "act")).toMatchObject({
+      command: { verb: "open", name: "Notes" },
+    });
+    expect(r.server.turn).not.toHaveBeenCalled();
+    for (const mode of ["guide", "act"] as const) {
+      const other = loopRig(mode, { installedApp, turns: [stream('done "OK"\n')] });
+      other.typed("Switch to dark mode");
+      await vi.waitFor(() => expect(other.turnRequests).toHaveLength(1));
+      expect(other.count("act")).toBe(0);
+    }
+  });
+  it("explains a stale window without replaying the layout", async () => {
+    const r = loopRig("act", { answers: { act: () => ({ outcome: "stale_target", t: 30 }) } });
+    r.typed("Snap left");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((s) => s.op === "say")).toMatchObject({
+      text: expect.stringContaining("window changed"),
+    });
+    expect(r.count("act")).toBe(1);
     expect(r.server.turn).not.toHaveBeenCalled();
   });
 

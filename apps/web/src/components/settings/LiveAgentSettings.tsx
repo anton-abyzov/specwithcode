@@ -1557,7 +1557,7 @@ function PermissionsRow(props: {
                       ? ` · ${tx("Not needed for this mode")}`
                       : ""}
                 </span>
-                {props.canAct && !met && state !== "relaunch" ? (
+                {props.canAct && !met ? (
                   <span className="flex flex-wrap gap-1.5">
                     {/* Voice grants are available on request without blocking a typed session. */}
                     {state === "missing" && (needed || voice) ? (

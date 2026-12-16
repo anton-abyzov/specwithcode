@@ -271,15 +271,19 @@ describe("instant commands", () => {
       ["type Hello there", ['type "Hello there"']],
       ['type "a   b"', ['type "a   b"']],
       ['type "buy milk, then call Anna"', ['type "buy milk, then call Anna"']],
-      ["Switch to Chrome", ['open "Google Chrome"']],
-      ["Bring up Notes", ['open "Notes"']],
-      ["Put this on the left", ['arrange ["left"]']],
+      ["Put this window on the left", ['arrange ["left"]']],
       ["Snap right", ['arrange ["right"]']],
       ["Maximize this window", ['arrange ["fill"]']],
       ["Split Chrome and Notes 50/50", ['arrange ["pair","Google Chrome","Notes"]']],
       ["open Google Chrome", ['open "Google Chrome"']],
     ] as const)
       expect(matchInstant(text, ctx)?.lines, text).toEqual(lines);
+    expect(
+      matchInstant("Switch to Chrome", { ...ctx, installedApp: "Google Chrome" })?.lines,
+    ).toEqual(['open "Google Chrome"']);
+    expect(matchInstant("Bring up Notes", { ...ctx, installedApp: "Notes" })?.lines).toEqual([
+      'open "Notes"',
+    ]);
     const last = { dy: 360, atMs: 90_000 };
     expect(matchInstant("a bit more", { ...ctx, lastScroll: last })?.lines).toEqual([
       "scroll 100 200 0 180",
@@ -305,6 +309,12 @@ describe("instant commands", () => {
       "Split Chrome and Google Chrome fifty fifty",
       "Put Safari and Mail and Notes side by side",
       "Put it on the right?",
+      "Put this on the left",
+      "Move it to the left",
+      "Maximize this",
+      "Switch to dark mode",
+      "Bring up the Layers panel",
+      "Switch to Notes?",
       "Snap left then send",
     ])
       expect(matchInstant(text, ctx), text).toBeNull();

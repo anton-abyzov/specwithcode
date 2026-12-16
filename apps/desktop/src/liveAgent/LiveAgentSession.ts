@@ -718,6 +718,28 @@ export class LiveAgentSessions {
             return pipe.notify(body);
           },
         },
+        // Ambiguous "switch to" requests must resolve locally before taking
+        // the instant path. The helper still resolves and checks the bundle.
+        installedApp: async (name) => {
+          if (!name || name.includes("/") || name.includes("\0")) return false;
+          const folders = [
+            "/Applications",
+            "/Applications/Utilities",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+          ];
+          const bundle = name.replace(/\.app$/i, "") + ".app";
+          return (
+            await Promise.all(
+              folders.map((folder) =>
+                NodeFSP.stat(NodePath.join(folder, bundle, "Contents", "Info.plist")).then(
+                  (file) => file.isFile(),
+                  () => false,
+                ),
+              ),
+            )
+          ).some(Boolean);
+        },
         server: this.#deps.server,
         grants: live.grants,
         speak: config.speak,

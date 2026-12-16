@@ -47,6 +47,7 @@ import {
   matchInstant,
   matchNamedControl,
   scrollRepeat,
+  switchTarget,
   type InstantMatch,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
 import { typingBudgetMs } from "@specweave-studio/shared/liveAgent/limits";
@@ -175,6 +176,7 @@ export interface TimingRow extends ClockRow {
 }
 
 export interface LoopDeps {
+  readonly installedApp?: (name: string) => Promise<boolean>;
   readonly helper: LoopHelper;
   readonly server: LoopServer;
   readonly grants: LoopGrants;
@@ -569,7 +571,7 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
 function finalRefusalText(reason: string): string {
   switch (reason) {
     case "layout_windows":
-      return "Use one resizable window per app on this display. Bring one of them to the front and try again.";
+      return "Keep one resizable window per app fully on this display. Bring one of them to the front and try again.";
     case "credential_field":
     case "credential_paste":
       return "That is a password or card field, so I stopped. Type it yourself.";
@@ -1017,7 +1019,11 @@ export class LiveAgentLoop {
     if (!task.speculative) {
       first = await this.#observe(task, gen);
       if (!first || this.#stale(gen)) return;
+      const candidate = switchTarget(task.text);
+      const installed = candidate && (await this.#deps.installedApp?.(candidate));
+      if (this.#stale(gen) || task.finished) return;
       const match = matchInstant(task.text, {
+        ...(installed && candidate ? { installedApp: candidate } : {}),
         pointer: first.cursor,
         frame: first.frame,
         ...(this.#lastScroll && first.window && sameViewOf(this.#lastScroll.view, first)
@@ -1253,8 +1259,18 @@ export class LiveAgentLoop {
     }
     if (this.#stale(gen) || task.finished) return;
     if (this.#mode === "dry-run") return this.#preview(task, turn, gen);
-    if (turn.halted)
+    if (turn.halted) {
+      if (!turn.said) {
+        const text = match.layout
+          ? task.steps.includes("refused")
+            ? "I can’t arrange those windows. Choose two permitted apps or a single resizable window."
+            : "The window changed. Bring it to the front and try again."
+          : "I couldn’t complete that step. Check the active window and try again.";
+        await this.#say(text, gen).catch(() => null);
+        if (this.#stale(gen) || task.finished) return;
+      }
       return this.#finish(task, task.steps.includes("unknown") ? "unverified" : "failed");
+    }
     // Nothing visible changed (the end of a page, a pointer already there): not proven done.
     this.#finish(task, this.#verdict(task));
   }

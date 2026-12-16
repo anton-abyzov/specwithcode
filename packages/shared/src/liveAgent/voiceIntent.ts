@@ -176,7 +176,7 @@ const instantByDefault = (text: string): boolean =>
   lessonCommand(text) !== null ||
   namedControl(text) !== null ||
   // "Put Safari and Notes" may still become a local split. Wait for the complete phrase.
-  /^(?:please\s+)?(?:put|move|tile|snap|split|arrange|maximize|fill|switch to|bring up)\s/i.test(
+  /^(?:please\s+)?(?:(?:put|tile|snap|split|arrange|switch to|bring up)\s|move (?:the window|this|it)\b|maximize (?:this|the)\b|fill the screen\b)/i.test(
     text.trim(),
   ) ||
   // A prior scroll is only needed at dispatch. Defer every possible repeat until the final.

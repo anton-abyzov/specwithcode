@@ -338,6 +338,18 @@ struct AgentTests {
   static func maps() {
     // A 1x primary display, a Retina laptop display and a secondary display above and to the left.
     let area = AgentLayout.quartz(CGRect(x: -1001, y: 36, width: 1001, height: 800), primaryHeight: 980)
+    var sequence: [UInt32?] = [nil, nil, 41]
+    expect(AgentLayout.sameWindow(41, live: { true }, lookup: { sequence.removeFirst() }, pause: {}),
+           "a delayed WindowServer update does not abort the next step")
+    sequence = [42, 41]
+    expect(!AgentLayout.sameWindow(41, live: { true }, lookup: { sequence.removeFirst() }, pause: {}),
+           "a replaced window cannot match on a later poll")
+    var live = true
+    var checks = 0
+    expect(!AgentLayout.sameWindow(41, live: { live }, lookup: { checks += 1; return nil },
+                                   pause: { live = false }) && checks == 1, "Stop interrupts layout settling")
+    expect(!AgentLayout.sameWindow(41, live: { true }, lookup: { nil }, pause: {}),
+           "a disappearing window times out")
     let halves = AgentLayout.pair.frames(area)
     expect(area.minY == 144 && halves[0].width == 500 && halves[1].width == 501 &&
            halves[0].maxX == halves[1].minX && halves[0].union(halves[1]) == area,

@@ -29,6 +29,8 @@ export const INSTANT_MAX_TYPE_WORDS = 6;
 export interface InstantContext {
   /** The pointer in frame pixels, or null when it is not over the captured display. */
   readonly pointer: { readonly x: number; readonly y: number } | null;
+  /** A switch/bring-up target verified by the local app lookup. */
+  readonly installedApp?: string;
   readonly frame: FrameSize;
   readonly lastScroll?: { readonly dy: number; readonly atMs: number };
   readonly nowMs: number;
@@ -155,6 +157,18 @@ function appName(slot: string): string | null {
   )
     return null;
   return name.toLowerCase() === "chrome" ? "Google Chrome" : name;
+}
+
+/** "Switch to dark mode" is only an app command if that app is installed. */
+export function switchTarget(text: string): string | null {
+  if (text.length > 300 || /[\r\n?]/.test(text)) return null;
+  const match = /^(?:switch to|bring up) (.+)$/i.exec(
+    withoutCourtesy(text)
+      .replace(/\s+/g, " ")
+      .replace(/[.!]+$/, "")
+      .trim(),
+  );
+  return match ? appName(match[1]!) : null;
 }
 
 /** No model sees a possible direct command before the final transcript. Never use a
@@ -312,11 +326,11 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     /^(?:(?:put|move|snap|tile) (?:this(?: window)?|the window|it) (?:on|to) (?:the )?|(?:tile|snap) )(left|right)(?: half)?$/.exec(
       lower,
     );
-  if (half && !text.includes("?"))
+  if (half && !text.includes("?") && /\b(?:window|half|snap|tile)\b/.test(lower))
     return arrange({ verb: "arrange", layout: half[1] === "left" ? "left" : "right", apps: [] });
   if (
     !text.includes("?") &&
-    /^(?:maximize (?:this|this window|the window)|fill the screen)$/.test(lower)
+    /^(?:maximize (?:this window|the window)|fill the screen)$/.test(lower)
   )
     return arrange({ verb: "arrange", layout: "fill", apps: [] });
   const scroll =
@@ -361,7 +375,9 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     return { lines: [`click ${p.x} ${p.y}`] };
   }
 
-  const open = /^(?:open|switch to|bring up) (.+)$/i.exec(s);
+  const target = switchTarget(text);
+  if (target && target === ctx.installedApp) return { lines: [`open ${quoteText(target)}`] };
+  const open = /^open (.+)$/i.exec(s);
   const name = open && !text.includes("?") ? appName(open[1]!) : null;
   if (name) return { lines: [`open ${quoteText(name)}`] };
 

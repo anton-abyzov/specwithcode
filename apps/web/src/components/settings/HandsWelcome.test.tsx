@@ -451,4 +451,6 @@ it("offers an explicit restart instead of asking for an applied grant again", as
   await click("Quit and reopen");
   expect(restart).toHaveBeenCalledOnce();
   expect(bridge.permissionAction).not.toHaveBeenCalled();
+  await click("Open System Settings");
+  expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
 });
