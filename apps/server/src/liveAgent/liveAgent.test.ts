@@ -82,6 +82,7 @@ function fakeProvider() {
   const calls: Upstream[] = [];
   let next: (call: Upstream) => void = () => undefined;
   let answer: "stream" | "hang" = "stream";
+  let status = 200;
   let waiting: ((call: Upstream) => void)[] = [];
   const send: typeof fetch = async (input, init) => {
     let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -103,7 +104,7 @@ function fakeProvider() {
       return new Promise<Response>((_, reject) =>
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
       );
-    return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+    return new Response(body, { status, headers: { "content-type": "text/event-stream" } });
   };
   return {
     send,
@@ -115,6 +116,8 @@ function fakeProvider() {
     },
     onCall: (handler: (call: Upstream) => void) => (next = handler),
     hang: () => (answer = "hang"),
+    /** The HTTP status of every later answer. */
+    status: (code: number) => (status = code),
   };
 }
 
@@ -358,6 +361,20 @@ it.effect(
         req.close();
       });
       expect((yield* list(1)).body).toEqual({ error: "internal" });
+      // A key OpenAI rejects comes back as one fixed word, never with the provider's text.
+      for (const code of [401, 403]) {
+        h.provider.status(code);
+        h.provider.onCall((req) => {
+          req.push(JSON.stringify({ error: { message: `Incorrect API key provided: ${CANARY}` } }));
+          req.close();
+        });
+        const rejected = yield* list(1);
+        expect(rejected.body, String(code)).toEqual({ error: "key_rejected" });
+        expect(JSON.stringify(rejected.body)).not.toContain(CANARY);
+      }
+      h.provider.status(500);
+      expect((yield* list(1)).body).toEqual({ error: "internal" });
+      h.provider.status(200);
       const changed = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
         provider: "openai-compatible",
         baseUrl: "https://example.org/v1",
@@ -365,7 +382,7 @@ it.effect(
       });
       expect(changed.status).toBe(200);
       expect((yield* list(2)).status).toBe(409);
-      expect(h.provider.calls).toHaveLength(2);
+      expect(h.provider.calls).toHaveLength(5);
     }).pipe(Effect.provide(h.socket));
   },
 );
@@ -1000,6 +1017,42 @@ const JEV_READY = {
   decider: "jev",
   consent: { recipients: ["OpenAI", "OpenRouter"], version: LIVE_AGENT_CONSENT_VERSION },
 } as const;
+
+it.effect("asks the planner's risk check for the preset's reasoning effort", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    for (const [model, effort] of [
+      ["gpt-6.1-terra", "none"],
+      ["gpt-6.3-astra", "low"],
+    ] as const) {
+      const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...READY, model });
+      expect(saved.status, model).toBe(200);
+      const session = (yield* json("POST", LIVE_AGENT_ROUTES.session, {
+        action: "start",
+        mode: "act",
+      })).body.session as string;
+      h.provider.onCall((upstream) => {
+        upstream.push(delta('{"score": 0.1}'));
+        upstream.push(completed(10, 5));
+        upstream.close();
+      });
+      const before = h.provider.calls.length;
+      yield* json("POST", LIVE_AGENT_ROUTES.decide, {
+        session,
+        command: "press #3",
+        target: { role: "AXButton", name: "Archive" },
+        app: "Safari",
+        task: "tidy up",
+      });
+      expect(h.provider.calls).toHaveLength(before + 1);
+      expect(JSON.parse(h.provider.calls.at(-1)!.body), model).toMatchObject({
+        model,
+        reasoning: { effort },
+      });
+    }
+  }).pipe(Effect.provide(h.socket));
+});
 
 const decideBody = (session: string) => ({
   session,

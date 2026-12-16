@@ -282,6 +282,21 @@ describe("LiveAgentSettings", () => {
     },
   );
 
+  it("says plainly when OpenAI rejects the saved key, never as if it worked", async () => {
+    const bridge = fakeBridge(configured);
+    const visionModels = vi.fn(async () => ({
+      ok: false as const,
+      error: "key_rejected" as never,
+    }));
+    setBridge({ ...bridge, visionModels });
+    await render();
+    await click("Check availability");
+    expect(text()).toContain("OpenAI did not accept this API key");
+    expect(text()).not.toContain("Couldn’t check availability");
+    expect(text()).not.toContain("Showing presets listed for this key");
+    expect(bridge.saveConfig).not.toHaveBeenCalled();
+  });
+
   it("distinguishes a team hold from a key with no matching models", async () => {
     const bridge = fakeBridge({ ...configured, decider: "openai-decisions" });
     const visionModels = vi.fn(async () => ({ ok: false as const, error: "rules_hold" as const }));

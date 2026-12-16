@@ -457,6 +457,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => null),
       );
       if (!ids) return "internal" as const;
+      if (ids === "key_rejected") return ids;
       if ((yield* store.read).version !== version || (yield* updateHold.isHeld))
         return "busy" as const;
       const permitted = yield* allowed;
@@ -818,7 +819,8 @@ const make = Effect.gen(function* () {
   });
 });
 
-const effortFor = (model: string) => {
+/** The reasoning effort a preset is asked for: the planner's turn and its risk check alike. */
+export const effortFor = (model: string) => {
   const effort = visionModelEffort(model);
   return effort === null ? {} : { reasoningEffort: effort };
 };

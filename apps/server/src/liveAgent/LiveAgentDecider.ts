@@ -179,6 +179,9 @@ const make = Effect.gen(function* () {
           system: PLANNER_SYSTEM,
           context,
           maxOutputTokens: DECIDE_OUTPUT_TOKENS,
+          // The same low effort as the planner's turn: default reasoning would spend the cap and
+          // the time limit on hidden tokens and leave no score.
+          ...(config.provider === "openai" ? LiveAgentModels.effortFor(config.model) : {}),
           signal,
         })) {
           if (event.type === "text") {

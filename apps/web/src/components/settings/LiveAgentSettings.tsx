@@ -33,6 +33,7 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { Switch } from "../ui/switch";
 import {
   type HandsBridge,
+  keyRejected,
   liveAgentErrorText,
   readLiveAgentBridge,
   useVoicePractice,
@@ -95,7 +96,7 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "off",
     label: "Built-in rules only",
-    hint: "No second look. It still asks before it sends, pays, deletes, signs in or types a password.",
+    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
   },
 ];
 
@@ -204,7 +205,14 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const [customModel, setCustomModel] = useState(false);
   const [listed, setListed] = useState<readonly string[] | null>(null);
   const [discovery, setDiscovery] = useState<
-    "idle" | "checking" | "failed" | "changed" | "busy" | "not_configured" | "rules_hold"
+    | "idle"
+    | "checking"
+    | "failed"
+    | "changed"
+    | "busy"
+    | "not_configured"
+    | "rules_hold"
+    | "key_rejected"
   >("idle");
   const voicePractice = useVoicePractice(bridge);
   const practiceOpen = useRef(false);
@@ -468,6 +476,9 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           setDiscovery(result.error);
           if (!read.ok) setError(errorText(read.error));
         }
+      } else if (keyRejected(result.error)) {
+        // Never show presets as if this key worked; the key field below takes another one.
+        setDiscovery("key_rejected");
       } else if (result.error === "rules_hold") {
         setDiscovery("rules_hold");
         await refreshStatus();
@@ -487,6 +498,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       case "rules_hold":
       case "busy":
       case "not_configured":
+      case "key_rejected":
         return errorText(discovery);
       case "failed":
         return tx("Couldn’t check availability. Showing all presets.");

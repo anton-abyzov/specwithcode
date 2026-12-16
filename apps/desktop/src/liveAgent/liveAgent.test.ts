@@ -553,6 +553,28 @@ describe("the turn loop", () => {
     },
   );
 
+  it("passes a rejected OpenAI key through as its own word", async () => {
+    const answer = (status: number, body: unknown) =>
+      new LiveAgentServer({
+        place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+        token: async () => "test-token",
+        fetch: async () =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          }),
+      }).visionModels(1);
+    expect(await answer(409, { error: "key_rejected" })).toEqual({
+      ok: false,
+      error: "key_rejected",
+    });
+    // Anything outside the fixed words still reads as unavailable.
+    expect(await answer(409, { error: "Incorrect API key provided" })).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+  });
+
   it("runs an instant command with no model call, asking only this Mac's service about the grant", async () => {
     // Every real act asks the local service about the grant first (H5); nothing else is fetched.
     const fetch = vi.fn(
@@ -1782,6 +1804,39 @@ describe("review round 1 fixes in the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
   });
 
+  it("counts a high score on a named browser control, but a silent check adds no pill", async () => {
+    const run = (score: number | null) =>
+      rig("act", {
+        grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+        server: (base) => ({
+          ...base,
+          decide: vi.fn(async (request) =>
+            score === null ? null : { command: request.command, score },
+          ),
+        }),
+        answers: {
+          observe: () =>
+            frameBody({
+              elements: [{ n: 4, role: "AXButton", name: "Supprimer", x: 0, y: 0, w: 9, h: 9 }],
+            }),
+          confirm: () => ({ answer: "cancel" }),
+        },
+        turns: [stream("press #4\n"), stream("done\n")],
+      });
+    const risky = run(1);
+    risky.typed("tidy up this list");
+    await vi.waitFor(() => expect(risky.rows).toHaveLength(1));
+    expect(risky.sent.find((body) => body.op === "confirm")).toMatchObject({
+      action: { verb: "pressElement", n: 4 },
+    });
+    expect(risky.count("act")).toBe(0);
+    const silent = run(null);
+    silent.typed("tidy up this list");
+    await vi.waitFor(() => expect(silent.rows).toHaveLength(1));
+    expect(silent.count("confirm")).toBe(0);
+    expect(silent.count("act")).toBe(1);
+  });
+
   it("never asks approval for typed text too long to show whole (finding 24)", async () => {
     const long = "word ".repeat(60).trim();
     const r = rig("act", {
@@ -1894,8 +1949,9 @@ describe("review round 1 fixes in the turn loop", () => {
     expect(r.count("act")).toBe(0);
   });
 
-  it("never lets a score, or a missing one, stop a routine step", async () => {
-    for (const score of [0.9, null]) {
+  it("never lets a low score, or a missing one, stop a routine step", async () => {
+    // A high score does count here: see "counts a high score on a named browser control".
+    for (const score of [0.3, null]) {
       const r = rig("act", {
         grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
         server: (base) => ({
@@ -3264,6 +3320,50 @@ describe("the owner's first real test, replayed offline", () => {
     expect(r.rows[0]?.outcome).toBe("stopped");
   });
 
+  it("never yields again after a takeover during the first look, nor on its retry", async () => {
+    const yields: (string | undefined)[] = [];
+    const look = Promise.withResolvers<void>();
+    const r = loopRig("act", {
+      answers: {
+        observe: async (body) => {
+          yields.push(body.op === "observe" ? body.yield : undefined);
+          if (yields.length === 1) await look.promise;
+          return { withheld: "persi_front" };
+        },
+      },
+    });
+    r.typed("Make the text bigger that you produce");
+    await vi.waitFor(() => expect(yields).toHaveLength(1));
+    // He clicks Persi while the first look is on its way, then stops moving.
+    r.loop.handle({ event: "takeover" });
+    look.resolve();
+    await flush();
+    r.loop.handle({ event: "idle" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(yields[0]).toBe("persi");
+    expect(yields.length).toBeGreaterThan(1);
+    expect(yields.slice(1).every((value) => value === undefined)).toBe(true);
+    expect(said(r)).toContain(PERSI_CHOSEN_TEXT);
+    expect(r.server.turn).not.toHaveBeenCalled();
+
+    // An empty first capture gets a second look, which never yields a second time.
+    const again: (string | undefined)[] = [];
+    const empty = loopRig("act", {
+      answers: {
+        observe: (body) => {
+          again.push(body.op === "observe" ? body.yield : undefined);
+          return again.length === 1 ? { withheld: "no_frame" } : frameBody();
+        },
+      },
+      turns: [stream("done\n")],
+    });
+    empty.typed("summarise this page");
+    await vi.waitFor(() => expect(again).toHaveLength(1));
+    empty.advance(NO_FRAME_RETRY_MS);
+    await vi.waitFor(() => expect(empty.rows).toHaveLength(1));
+    expect(again.slice(0, 2)).toEqual(["persi", undefined]);
+  });
+
   it("gives a named control to the planner right after the helper brought its app forward", async () => {
     const helper = persiInFront();
     const r = loopRig("act", {
@@ -3274,6 +3374,100 @@ describe("the owner's first real test, replayed offline", () => {
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.turnRequests).toHaveLength(1);
     expect(r.count("act")).toBe(0);
+  });
+
+  it("does nine everyday requests past Persi with no pill, refusal or app switch", async () => {
+    const chrome = { name: "Google Chrome", bundleId: "com.google.Chrome", pid: 9 };
+    const notes = { name: "Notes", bundleId: "com.apple.Notes", pid: 11 };
+    const textEdit = { name: "TextEdit", bundleId: "com.apple.TextEdit", pid: 12 };
+    const slack = { name: "Slack", bundleId: "com.tinyspeck.slackmacgap", pid: 13 };
+    const search = { n: 1, role: "AXButton", name: "Search", x: 600, y: 600, w: 80, h: 30 };
+    const page = { n: 1, role: "AXTextArea", name: "", x: 100, y: 100, w: 800, h: 600 };
+    const cases: {
+      text: string;
+      app: typeof chrome;
+      turns?: TurnScript[];
+      elements?: object[];
+      focused?: object | null;
+      installed?: boolean;
+    }[] = [
+      {
+        text: "make the text bigger that you produce",
+        app: chrome,
+        turns: [stream("press cmd+=\n"), stream("done\n")],
+      },
+      { text: "open a Google Chrome tab and open LinkedIn", app: chrome, installed: false },
+      { text: "open Slack", app: slack, installed: true },
+      { text: "close this tab", app: chrome, turns: [stream("press cmd+w\n"), stream("done\n")] },
+      { text: "quit Notes", app: notes, turns: [stream("press cmd+q\n"), stream("done\n")] },
+      {
+        text: "put Chrome on the left and Notes on the right",
+        app: chrome,
+      },
+      { text: "scroll down", app: chrome },
+      {
+        text: "click Search",
+        app: chrome,
+        elements: [search],
+        turns: [stream("press #1\n"), stream("done\n")],
+      },
+      {
+        text: "type hello in the document",
+        app: textEdit,
+        elements: [page],
+        focused: textFocus("", "AXTextArea"),
+        turns: [stream('type #1 "hello"\n'), stream("done\n")],
+      },
+      {
+        // The same request in a web document, whose text area has no name.
+        text: "type hello in the document",
+        app: chrome,
+        elements: [page],
+        focused: textFocus("", "AXTextArea"),
+        turns: [stream('type #1 "hello"\n'), stream("done\n")],
+      },
+    ];
+    // A missing risk check (null) and one that never answers in time behave alike here.
+    for (const decide of [async () => null, async () => 0.2]) {
+      const tally = { confirms: 0, refusals: 0, switches: 0, acts: 0 };
+      for (const item of cases) {
+        let front: "persi" | "app" = "persi";
+        const r = loopRig("act", {
+          answers: {
+            observe: (body) => {
+              const asked = body.op === "observe" ? body.yield : undefined;
+              if (front === "persi" && asked === undefined) return { withheld: "persi_front" };
+              const yielded = front === "persi";
+              front = "app";
+              return frameBody({
+                app: item.app,
+                ...(item.elements ? { elements: item.elements as never } : {}),
+                ...(item.focused ? { focused: item.focused as never } : {}),
+                ...(yielded ? { yieldedFrom: "Persi" } : {}),
+              });
+            },
+          },
+          turns: item.turns ?? [],
+          installedApp: async () => item.installed ?? false,
+          server: (base) => ({ ...base, decide: vi.fn(decide) }),
+        });
+        r.typed(item.text);
+        await vi.waitFor(() => expect(r.rows, item.text).toHaveLength(1));
+        const acts = r.sent.filter((body) => body.op === "act");
+        tally.acts += acts.length > 0 ? 1 : 0;
+        tally.confirms += r.count("confirm");
+        tally.refusals += r.rows[0]?.outcome === "refused" ? 1 : 0;
+        tally.switches += said(r).some((text) => /switch|go to (?:the|your) app/i.test(text))
+          ? 1
+          : 0;
+        expect(r.count("confirm"), item.text).toBe(0);
+        expect(r.rows[0]?.outcome, item.text).not.toMatch(/refused|asked|stopped/);
+        expect(acts.length, item.text).toBeGreaterThan(0);
+        if (item.text.startsWith("type"))
+          expect(acts[0], item.text).toMatchObject({ command: { text: "hello" } });
+      }
+      expect(tally).toEqual({ confirms: 0, refusals: 0, switches: 0, acts: cases.length });
+    }
   });
 });
 

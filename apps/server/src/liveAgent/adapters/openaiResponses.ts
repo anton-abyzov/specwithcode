@@ -113,11 +113,12 @@ export async function* responsesEvents(datas: AsyncIterable<string>): AsyncGener
 }
 
 /** Explicit metadata request only. Never send a frame, user text, or a compatible endpoint key. */
+/** The model ids the key may use; `key_rejected` when OpenAI refuses the key; null otherwise. */
 export async function openaiModelIds(
   key: Redacted.Redacted<string>,
   send: typeof fetch,
   signal: AbortSignal,
-) {
+): Promise<Set<string> | "key_rejected" | null> {
   const response = await send("https://api.openai.com/v1/models", {
     method: "GET",
     headers: { Authorization: `Bearer ${Redacted.value(key)}`, Accept: "application/json" },
@@ -127,7 +128,8 @@ export async function openaiModelIds(
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    return null;
+    // The provider's own words never pass: a rejected key is one fixed word.
+    return response.status === 401 || response.status === 403 ? ("key_rejected" as const) : null;
   }
   const data = await readBoundedJson(response, 512 * 1024);
   if (!data || typeof data !== "object" || !("data" in data) || !Array.isArray(data.data))

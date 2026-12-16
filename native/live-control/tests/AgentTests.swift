@@ -668,7 +668,44 @@ struct AgentTests {
     expect(machine.paused && !machine.quiet(at: 30), "forgiving never lifts a pause")
   }
 
+  /// Review neon-39 finding 1: a waiter's callback may flush, wait again or stop; every waiter
+  /// answers exactly once and a waiter added from a callback is kept.
+  @available(macOS 14, *)
+  static func captureReentry() {
+    let capture = LiveCapture()
+    var flushed = 0
+    capture.latest(for: 1, wait: 0) { frame in
+      flushed += 1
+      expect(frame == nil, "an expired frame wait gets nothing")
+      if flushed == 1 { capture.flush() }
+    }
+    expect(flushed == 1, "a frame wait whose callback flushes answers once")
+    var outer = 0
+    var inner = 0
+    capture.latest(for: 1, wait: 0) { _ in
+      outer += 1
+      capture.latest(for: 1, wait: 60) { _ in inner += 1 }
+    }
+    expect(outer == 1 && inner == 0, "the added wait is still waiting")
+    var change = 0
+    capture.waitChange(after: 0, timeout: 0) { _, _ in
+      change += 1
+      if change == 1 { capture.flush() }
+    }
+    expect(change == 1, "a change wait whose callback flushes answers once")
+    // With no frame a change wait is answered at once, so only the added frame wait is left.
+    var stopping = 0
+    capture.latest(for: 1, wait: 0) { _ in
+      stopping += 1
+      capture.stop()
+    }
+    expect(stopping == 1 && inner == 1, "a stop from a callback answers every other waiter once")
+    capture.flush()
+    expect(outer == 1 && inner == 1 && stopping == 1 && flushed == 1 && change == 1, "nothing answers twice")
+  }
+
   static func capture() {
+    if #available(macOS 14, *) { captureReentry() }
     // Finding 9: Stop between window listing and its callback starts nothing.
     var gate = CaptureGate()
     let first = gate.begin()
@@ -702,6 +739,21 @@ struct AgentTests {
                                                   bundleID: { _ in "com.apple.Notes" })
       && !AgentExclusions.insideProtectedBundle("/usr/bin/tool", bundleID: { _ in "com.1password.1password" }),
       "an ordinary bundle or a process outside any app is not")
+    // Review neon-39 finding 7: a helper inside a protected bundle, with its own bundle id and the
+    // main app not running, is protected wherever a protected app is.
+    let reader: (URL) -> String? = { $0.lastPathComponent == "1Password.app" ? "com.1password.1password" : nil }
+    let helperPath = "/Applications/1Password.app/Contents/Library/LoginItems/Quick.app"
+    let withHelper = AgentExclusions.make(apps: safe + [(43, "com.example.quick-access", helperPath)],
+                                          own: [1, 2], root: "/Applications/Persi.app", bundleID: reader)
+    expect(withHelper.pids.contains(43) && withHelper.deniedRoots.contains("/Applications/1Password.app"),
+           "a protected bundle's helper is excluded by pid and its outer bundle is a denied root")
+    expect(!LiveCapture.stillValid(included: [40, 43], under: withHelper),
+           "a filter that included a pid now used by a protected helper is no longer valid")
+    expect(AgentExclusions.isProtected(bundle: "com.example.quick-access", url: URL(fileURLWithPath: helperPath),
+                                       bundleID: reader)
+      && !AgentExclusions.isProtected(bundle: "com.apple.Notes",
+                                      url: URL(fileURLWithPath: "/System/Applications/Notes.app"), bundleID: reader),
+      "the shared protected test reads the outer bundle")
     let host = AgentExclusions.make(apps: [(42, "x.helper", "/Applications/Persi.app/Contents/Helpers/H.app")],
                                     own: [1], root: "/Applications/Persi.app")
     expect(host.pids.contains(42), "the host family is excluded")
@@ -925,8 +977,23 @@ struct AgentTests {
            "else the front window of an ordinary app")
     expect(AgentYieldRules.target(recent: [4], windowOrder: [3], candidates: apps, finder: 9) == 3,
            "a recent app needs a window on screen")
+    var withQuick = apps
+    withQuick[6] = C(bundle: "com.example.quick-access", host: false, regular: true, protected: true)
+    expect(AgentYieldRules.target(recent: [6, 4], windowOrder: [6, 4], candidates: withQuick, finder: 9) == 4,
+           "a regular helper inside a protected bundle is never brought forward")
     expect(AgentYieldRules.target(recent: [1, 2], windowOrder: [1, 2, 5], candidates: apps, finder: 9) == 9
       && AgentYieldRules.target(recent: [], windowOrder: [], candidates: apps, finder: nil) == nil, "else Finder")
+    // Review neon-39 finding 6: Stop, a cancel or a takeover during the wait ends it at once; the
+    // Launch Services reopen at 300 ms never runs after that.
+    expect(AgentYieldRules.step(alive: true, inFront: false, now: 10.3, until: 11.5, terminated: false, reopened: false)
+      == .reopen && AgentYieldRules.step(alive: true, inFront: true, now: 10.1, until: 11.5, terminated: false,
+                                         reopened: false) == .finish(true),
+      "a live yield reopens at 300 ms and finishes once the app is in front")
+    expect(AgentYieldRules.step(alive: false, inFront: false, now: 10.3, until: 11.5, terminated: false,
+                                reopened: false) == .finish(false)
+      && AgentYieldRules.step(alive: false, inFront: true, now: 10.1, until: 11.5, terminated: false,
+                              reopened: false) == .finish(false),
+      "a yield that is no longer pending activates nothing and never reports success")
     var recent = AgentRecentApps()
     for pid: pid_t in [3, 4, 3, 7] { recent.activated(pid) }
     expect(recent.pids == [7, 3, 4], "newest first, each once")

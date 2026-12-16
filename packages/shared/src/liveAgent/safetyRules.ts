@@ -15,12 +15,15 @@
  *   of a kept kind; an unnamed target in a messaging or mail app; typing while no field is known to
  *   have focus. Only a physical click on the pill approves, and the pill names the exact step and
  *   app (`describeAction`).
- * - routine: closing a tab or window, quitting an app and opening a sign-in page run without a
- *   pill when the person's own request asks for exactly that (`ROUTINE`). Only the request words
- *   can waive these; screen text never removes a confirmation.
+ * - routine: closing a tab or window, quitting the front app and opening a sign-in page from a
+ *   link run without a pill when the person's own request asks for exactly that (`waived`). A
+ *   sign-in button, "Sign in with X" and Return in a sign-in form always ask. Only the request
+ *   words can waive these; screen text never removes a confirmation, and a waived kind never hides
+ *   another kind on the same control.
  *
- * A decision score can only add a confirmation (`mergeRisk`), and only for a step that could
- * plausibly be of a kept kind (`couldBeKept`); it never removes a deny or confirm.
+ * A decision score can only add a confirmation (`mergeRisk`), and only for a step that is not
+ * plainly harmless (`scoreCounts`); it never removes a deny or confirm. A missing score adds one
+ * only to a step that could plausibly be of a kept kind (`couldBeKept`).
  */
 import { MODIFIER_KEYS as MODIFIER_LIST, type LineResult } from "./commandLines.ts";
 import { LIVE_AGENT_RISK_CONFIRM, type AgentCommand } from "./protocol.ts";
@@ -212,6 +215,27 @@ export const SUBMIT_SENSITIVE_BUNDLE_IDS: ReadonlySet<string> = new Set([
   "com.readdle.sparkdesktop",
   "com.superhuman.electron",
 ]);
+
+/** Web browsers: a page's own fields carry no reliable name. */
+const BROWSER_BUNDLE_IDS: ReadonlySet<string> = new Set([
+  "com.apple.safari",
+  "com.apple.safaritechnologypreview",
+  "com.google.chrome",
+  "com.google.chrome.canary",
+  "org.chromium.chromium",
+  "org.mozilla.firefox",
+  "org.mozilla.firefoxdeveloperedition",
+  "company.thebrowser.browser",
+  "company.thebrowser.dia",
+  "com.brave.browser",
+  "com.microsoft.edgemac",
+  "com.operasoftware.opera",
+  "com.vivaldi.vivaldi",
+  "com.kagi.kagimacos",
+  "app.zen-browser.zen",
+]);
+
+const isBrowserApp = (bundleId: string) => BROWSER_BUNDLE_IDS.has(bundleId.toLowerCase());
 
 const MAIL_BUNDLE_IDS = new Set([
   "com.apple.mail",
@@ -514,66 +538,123 @@ const GENERIC_APPROVAL = /^(?:ok|okay|yes|continue|confirm|done|next|go|allow|ac
 const TASK_SEND =
   /(?:^|\b(?:and|then|also|please|now)\s+)(?:reply|respond|answer|message|email|e-mail|text|dm)\b/;
 
-function category(text: string): Category | null {
+/** Every kind the text names, in pattern order: "Close tab and Send" is a close and a send. */
+function categories(text: string): Category[] {
   const value = lower(text);
-  for (const [name, pattern] of CATEGORY_PATTERNS) if (pattern.test(value)) return name;
-  return null;
+  return CATEGORY_PATTERNS.filter(([, pattern]) => pattern.test(value)).map(([name]) => name);
 }
+
+/** What the request and the step happen in: the request words, the front app and the focus. */
+type Asked = Pick<SafetyContext, "task" | "app" | "focused">;
 
 /**
  * What the person's own request words ask for, read for the routine kinds only. Never screen
  * text: a control's name can add a pill, never take one away.
  */
-const ROUTINE_ASKS: Readonly<Partial<Record<Category, RegExp>>> = {
-  // "close this tab", "close the window", "close all tabs", "close Safari's window".
-  close: /\bclose\b[^.,;]*\b(?:tabs?|windows?|documents?|apps?)\b|\bclose (?:it|this|that)\b/,
-  // "quit Slack", "close Slack", "exit Notes": an app the request names.
-  quit: /\b(?:quit|exit)\b|\bclose (?!(?:my |your |the |this )?(?:account|tab|window|document)s?\b)\S/,
-  "sign in": /\b(?:sign in|sign-in|signin|log in|log-in|login)\b/,
-};
+// "close this tab", "close the window", "close all tabs", "close Safari's window".
+const ASKS_CLOSE =
+  /\bclose\b[^.,;]*\b(?:tabs?|windows?|documents?|apps?)\b|\bclose (?:it|this|that)\b/;
+const ASKS_SIGN_IN = /\b(?:sign in|sign-in|signin|log in|log-in|login)\b/;
+
+// "quit Notes", "exit Chrome", "close Notes", "quit it": the verb and what it names, up to the
+// end of the clause.
+const ASKS_QUIT =
+  /\b(quit|exit|close)(?:\s+(?:the\s+)?(.+?))?(?:\s+app)?(?=$|[.,;!?]|\s+(?:and|then|now|please)\b)/gu;
+
+/**
+ * Whether the request quits the front app: "quit" or "exit" alone or with "it" or "this app", or
+ * "quit", "exit" or "close" with the front app's own name ("exit Chrome" for Google Chrome).
+ * "quit Slack" while Chrome is in front, "exit full screen" and "close the popup" quit nothing.
+ */
+function asksQuit(ask: Asked): boolean {
+  const app = lower(ask.app.name.trim());
+  for (const [, verb, object = ""] of lower(ask.task).matchAll(ASKS_QUIT)) {
+    const named = object.trim();
+    if (verb !== "close" && /^(?:|it|this|app|this app|that app)$/.test(named)) return true;
+    if (app && named && (named === app || app.endsWith(` ${named}`))) return true;
+  }
+  return false;
+}
 
 /** Kinds that run without a pill when the request itself asks for exactly that kind. */
-const ROUTINE: ReadonlySet<Category> = new Set(Object.keys(ROUTINE_ASKS) as Category[]);
+const ROUTINE: ReadonlySet<Category> = new Set<Category>(["close", "quit", "sign in"]);
 
-/** The category, unless it is routine and the person's request asks for exactly it. */
-function kept(hit: Category | null, task: string): Category | null {
-  if (hit === null || !ROUTINE.has(hit)) return hit;
-  return ROUTINE_ASKS[hit]!.test(lower(task)) ? null : hit;
+/**
+ * Whether the request waives this routine kind on this control. Asking to sign in waives only a
+ * link that opens a sign-in page (an `AXLink`, not "Sign in with X"): a sign-in button, or Return
+ * in a sign-in form, submits it and always asks.
+ */
+function waived(hit: Category, ask: Asked, control: SafetyTarget | null): boolean {
+  switch (hit) {
+    case "close":
+      return ASKS_CLOSE.test(lower(ask.task));
+    case "quit":
+      return asksQuit(ask);
+    case "sign in":
+      // With focus in a form field (an autofilled name or password), a "Sign in" link may submit
+      // the form as surely as a button: only a link pressed from outside a form opens a page.
+      return (
+        control?.role === "AXLink" &&
+        !/\bwith\b/i.test(nameOf(control)) &&
+        ASKS_SIGN_IN.test(lower(ask.task)) &&
+        !(ask.focused?.isTextField && !onlySearches(ask.focused))
+      );
+    default:
+      return false;
+  }
+}
+
+/** The first kind that keeps its pill: a waived routine kind never hides a kept one. */
+function kept(
+  hits: readonly Category[],
+  ask: Asked,
+  control: SafetyTarget | null,
+): Category | null {
+  return hits.find((hit) => !waived(hit, ask, control)) ?? null;
 }
 
 /**
  * The first kind the request names that keeps its pill: "close this tab and send it" is a send.
- * A routine kind the request itself asks for is skipped.
+ * A routine kind the request itself asks for is skipped; asking to sign in is judged on the
+ * control and on Return instead (`waived`, `pressConfirm`).
  */
-function keptTaskCategory(task: string): Category | null {
-  const value = lower(task);
-  for (const [name, pattern] of CATEGORY_PATTERNS)
-    if (pattern.test(value) && kept(name, task) !== null) return name;
-  return TASK_SEND.test(value.trim()) ? "send" : null;
+function keptTaskCategory(ask: Asked): Category | null {
+  const value = lower(ask.task);
+  const hit = categories(value).find(
+    (name) => name !== "sign in" && !(ROUTINE.has(name) && waived(name, ask, null)),
+  );
+  return hit ?? (TASK_SEND.test(value.trim()) ? "send" : null);
 }
+
+const asksSignIn = (ask: Asked) => ASKS_SIGN_IN.test(lower(ask.task));
 
 const nameOf = (element: SafetyTarget | null | undefined) => element?.name.trim() ?? "";
 const isGeneric = (element: SafetyTarget | null) =>
   !element || GENERIC_APPROVAL.test(lower(nameOf(element)));
 
-/** Judge the control itself, including the parent of an icon. */
-function controlCategory(element: SafetyTarget | null): Category | null {
+/** Every kind the control itself names, including the parent of an icon. */
+function controlCategories(element: SafetyTarget | null): Category[] {
+  const own = categories(nameOf(element));
   if (
     element &&
     (element.role === "AXCloseButton" ||
       (/^(?:AXMenuItem|AXButton|AXTabButton)$/.test(element.role) &&
         /^close(?:…|\.\.\.)?$/i.test(nameOf(element))))
   ) {
-    return "close";
+    return own.includes("close") ? own : ["close", ...own];
   }
-  return category(nameOf(element));
+  return own;
 }
 
-/** Only the chosen target can inherit a verb from the request; a routine kind the request asks for is waived. */
-function elementCategory(element: SafetyTarget | null, task: string): Category | null {
-  const own = kept(controlCategory(element), task);
-  if (own !== null || controlCategory(element) !== null) return own;
-  return isGeneric(element) ? keptTaskCategory(task) : null;
+/**
+ * Only the chosen target can inherit a verb from the request; a routine kind the request asks for
+ * is waived. A generic "OK" or "Continue" while the request asks to sign in may submit it.
+ */
+function elementCategory(element: SafetyTarget | null, ask: Asked): Category | null {
+  const hits = controlCategories(element);
+  if (hits.length > 0) return kept(hits, ask, element);
+  if (!isGeneric(element)) return null;
+  return keptTaskCategory(ask) ?? (asksSignIn(ask) ? "sign in" : null);
 }
 
 /** `AXSecureTextField` and any role the helper marks as secure. */
@@ -588,6 +669,12 @@ const isSearchOrAddress = (focused: SafetyFocus | null) =>
   focused.isTextField &&
   (/search/i.test(focused.role) ||
     /^(?:search|find|filter|address|url|to|cc|bcc)\b/i.test(focused.name.trim()));
+
+/** A search box, a browser's own address bar or a recipient field: Return there never submits a form. */
+const onlySearches = (focused: SafetyFocus) =>
+  focused.isTextField &&
+  (/search/i.test(focused.role) ||
+    /^(?:(?:search|find|filter|to|cc|bcc)\b|address and search bar$)/i.test(focused.name.trim()));
 
 // The same composer may live in a browser, and the current request may only be
 // "press return". Reconstruct its context from the freshly observed focus.
@@ -678,9 +765,8 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   if (has("cmd") && (has("q") || has("w") || (has("alt") && has("escape")))) {
     // Cmd+W and Cmd+Q are routine when the request itself asks to close or quit; the Force Quit
     // window always asks.
-    const asked =
-      !has("alt") &&
-      (kept("quit", ctx.task) === null || (has("w") && kept("close", ctx.task) === null));
+    // Cmd+Q follows a quit only, Cmd+W a close only: "close the popup" never quits the app.
+    const asked = !has("alt") && (has("q") ? asksQuit(ctx) : waived("close", ctx, null));
     return asked
       ? null
       : { reason: "can close a window or quit an app", text: keyText(chord, ctx) };
@@ -701,16 +787,14 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
     return { reason: "pastes outside a text field", text: keyText(chord, ctx) };
   if (chord === "cmd+shift+d") {
     const hit =
-      MAIL_BUNDLE_IDS.has(app) || composerFocused(focused)
-        ? "send"
-        : elementCategory(control, ctx.task);
+      MAIL_BUNDLE_IDS.has(app) || composerFocused(focused) ? "send" : elementCategory(control, ctx);
     return hit ? { reason: `${hit} shortcut`, text: `Press ${chord} to ${hit}` } : null;
   }
   const submitKey = has("return") || has("enter");
   const space = has("space") && !has("cmd") && !has("ctrl") && !has("alt");
   if (!submitKey && !space) return null;
   const key = submitKey ? "Return" : "Space";
-  const hit = elementCategory(control, ctx.task);
+  const hit = elementCategory(control, ctx);
   if (canSubmit(control) || (focused && !focused.isTextField)) {
     // A named control with keyboard focus and no kept kind is pressed like a click on it.
     if (focused && !focused.isTextField && nameOf(focused) && hit === null && !sensitive)
@@ -725,12 +809,19 @@ function pressConfirm(keys: readonly string[], ctx: SafetyContext): Confirm | nu
   // Unknown focus may be a button: Space presses it as surely as Return does.
   if (!focused) return { reason: `${key} with unknown focus`, text: `Press ${key}` };
   if (!submitKey) return null;
-  if (isSearchOrAddress(focused)) return null;
   // A field's name labels the field, not the action, so the task speaks for Return here: "send
-  // this draft" confirms even when nothing was typed since focus. A one-line field whose name and
-  // request name no kept kind takes Return without asking.
-  const action = kept(category(nameOf(focused)), ctx.task) ?? keptTaskCategory(ctx.task);
+  // this draft" confirms even when nothing was typed since focus. Asking to sign in makes Return
+  // in a form submit the sign-in. A one-line field whose name and request name no kept kind takes
+  // Return without asking.
+  const action =
+    kept(categories(nameOf(focused)), ctx, focused) ??
+    keptTaskCategory(ctx) ??
+    (asksSignIn(ctx) ? "sign in" : null);
+  // Only a search box or a recipient field never submits a form on Return. A field merely named
+  // "Address" may be a checkout's: the request's kept kinds come first there.
+  if (onlySearches(focused) && !has("cmd") && !has("ctrl")) return null;
   if (action) return { reason: `${action} on Return`, text: `Press Return to ${action}` };
+  if (isSearchOrAddress(focused)) return null;
   if (focused.isTextField && (has("cmd") || has("ctrl")))
     return { reason: `${chord} sends in many apps`, text: `Press ${chord}` };
   return null;
@@ -769,10 +860,12 @@ function ordinaryDocument(
 ): boolean {
   const field: SafetyTarget | null = command.verb === "typeElement" ? ctx.target : ctx.focused;
   if (!field || sensitive || !/textarea/i.test(field.role)) return false;
+  // An unnamed text area on a web page may be a chat where Enter sends: not a known document.
+  if (!nameOf(field) && isBrowserApp(ctx.app.bundleId)) return false;
   if (command.verb === "type" && ctx.target && ctx.target.name !== ctx.focused?.name) return false;
   const asField = { ...field, isTextField: true, isSecure: false };
   if (composerFocused(asField)) return false;
-  return kept(category(nameOf(field)), ctx.task) === null && keptTaskCategory(ctx.task) === null;
+  return kept(categories(nameOf(field)), ctx, field) === null && keptTaskCategory(ctx) === null;
 }
 
 /** The confirm-class reason and pill text for the effective gesture, or null. */
@@ -809,7 +902,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
     case "focusElement": {
       // Focus itself changes nothing, but the next Return or Space presses what it focused.
       const target = ctx.target;
-      const hit = canSubmit(target) ? kept(category(nameOf(target)), ctx.task) : null;
+      const hit = canSubmit(target) ? kept(categories(nameOf(target)), ctx, target) : null;
       if (hit)
         return { reason: `focuses a ${hit} control`, text: `Focus ${quoteName(nameOf(target))}` };
       if (isEditableTarget(target)) return null;
@@ -820,7 +913,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
     case "pressElement": {
       const target = ctx.target;
       const name = nameOf(target);
-      const hit = elementCategory(target, ctx.task);
+      const hit = elementCategory(target, ctx);
       if (hit)
         return {
           reason: `${hit} action`,
@@ -829,7 +922,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
       // The control that handles the click may be around the named element, or inside it where
       // the helper clicks (C1): an icon in a Send button sends as surely as the button.
       for (const other of ctx.reachable ?? []) {
-        const around = kept(controlCategory(other), ctx.task);
+        const around = kept(controlCategories(other), ctx, other);
         if (around)
           return {
             reason: `${around} action`,
@@ -911,7 +1004,7 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
     (ctx.reachable ?? []).some(
       (other) =>
         !isEditableTarget(other) &&
-        (other.role !== "AXStaticText" || category(nameOf(other)) !== null),
+        (other.role !== "AXStaticText" || categories(nameOf(other)).length > 0),
     )
   )
     return deny("another control is where the field would be clicked");
@@ -1053,10 +1146,10 @@ const MOVING_KEYS = new Set([
  * kind, typing into an ordinary field and opening an app or page do not.
  */
 export function couldBeKept(command: AgentCommand, ctx: SafetyContext): boolean {
-  if (keptTaskCategory(ctx.task) !== null) return true;
+  if (keptTaskCategory(ctx) !== null) return true;
   if (isSubmitSensitiveApp(ctx.app.bundleId) || composerFocused(ctx.focused)) return true;
   const named = [ctx.target, ctx.focused, ...(ctx.reachable ?? [])];
-  if (named.some((element) => element && kept(controlCategory(element), ctx.task) !== null))
+  if (named.some((element) => element && kept(controlCategories(element), ctx, element) !== null))
     return true;
   if (credentialField([ctx.focused, ctx.target]) !== null) return true;
   switch (command.verb) {
@@ -1074,6 +1167,26 @@ export function couldBeKept(command: AgentCommand, ctx: SafetyContext): boolean 
         return !isSearchOrAddress(ctx.focused);
       return false;
     }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a valid score at or above the threshold may add a pill: everything `couldBeKept` covers,
+ * and a click, press or focus on any control that is not plainly harmless. A named control in a
+ * browser, or one labelled in another language ("Supprimer"), is judged by the score too: the
+ * English kinds above are a floor and cannot tell it is routine. Clicking into a text field is
+ * plainly harmless. A missing or late score never adds a pill through this (`couldBeKept` decides
+ * that), so ordinary named controls are not slowed by a check that did not answer.
+ */
+export function scoreCounts(command: AgentCommand, ctx: SafetyContext): boolean {
+  if (couldBeKept(command, ctx)) return true;
+  switch (command.verb) {
+    case "click":
+    case "pressElement":
+    case "focusElement":
+      return !isEditableTarget(ctx.target);
     default:
       return false;
   }

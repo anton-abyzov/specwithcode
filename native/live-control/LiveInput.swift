@@ -758,7 +758,9 @@ final class LiveInput {
       guard let url = Self.resolveApp(name), let bundle = Bundle(url: url)?.bundleIdentifier else {
         return ("refused", "app_not_found")
       }
-      if AgentPolicy.isDenied(bundle) || AgentPolicy.isTerminal(bundle) { return ("refused", "denied_app") }
+      if AgentExclusions.isProtected(bundle: bundle, url: url) || AgentPolicy.isTerminal(bundle) {
+        return ("refused", "denied_app")
+      }
       if simulate { return ("done", "would_open_app") }
       guard claim(token) else { return stopped(token) }
       let done = DispatchSemaphore(value: 0)
@@ -784,7 +786,9 @@ final class LiveInput {
       guard NSWorkspace.shared.urlsForApplications(toOpen: page).contains(where: {
         $0.standardizedFileURL == browser.standardizedFileURL
       }) else { return ("refused", "not_browser") }
-      if AgentPolicy.isDenied(bundle) || AgentPolicy.isTerminal(bundle) { return ("refused", "denied_app") }
+      if AgentExclusions.isProtected(bundle: bundle, url: browser) || AgentPolicy.isTerminal(bundle) {
+        return ("refused", "denied_app")
+      }
       if simulate { return ("done", "would_open_url") }
       guard claim(token) else { return stopped(token) }
       let done = DispatchSemaphore(value: 0)
@@ -845,7 +849,7 @@ final class LiveInput {
     for (app, goal) in zip(apps, layout.frames(area)) {
       let pid = app.processIdentifier
       guard let bundle = app.bundleIdentifier, !bundle.isEmpty, !host(pid),
-            !AgentPolicy.isDenied(bundle), !AgentPolicy.isTerminal(bundle),
+            !AgentExclusions.isProtected(app), !AgentPolicy.isTerminal(bundle),
             !AgentExclusions.isHost(pid: pid, bundle: bundle, url: app.bundleURL)
       else { return ("refused", "denied_app") }
       let ax = AgentAX(budget: 0.35)

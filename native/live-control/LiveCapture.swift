@@ -114,15 +114,34 @@ struct AgentExclusions: Equatable {
     return make(apps: apps, own: [getpid(), getppid()], root: host?.standardizedFileURL.path)
   }
 
-  static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?)
-    -> AgentExclusions {
-    let denied = Set(apps.compactMap { app in AgentPolicy.isDenied(app.bundle) ? app.path : nil })
+  static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?,
+                   bundleID: (URL) -> String? = defaultBundleID) -> AgentExclusions {
+    // A helper inside a protected bundle (a login item with its own id) is protected even while
+    // the main app is not running; its outer bundle is a denied root too.
+    let denied = Set(apps.compactMap { app -> String? in
+      if AgentPolicy.isDenied(app.bundle) { return app.path }
+      guard insideProtectedBundle(app.path, bundleID: bundleID) else { return nil }
+      return hostAppURL(executable: app.path)?.standardizedFileURL.path
+    })
     var pids = own
     for app in apps where inside(app.path, root) || AgentPolicy.isDenied(app.bundle)
       || denied.contains(where: { inside(app.path, $0) }) {
       pids.insert(app.pid)
     }
     return AgentExclusions(pids: pids, hostRoot: root, deniedRoots: denied)
+  }
+
+  static let defaultBundleID: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier }
+
+  /// The one protected-app test for a running process: its own bundle id is denied or it lives
+  /// inside a protected app's bundle.
+  static func isProtected(bundle: String?, url: URL?, bundleID: (URL) -> String? = defaultBundleID) -> Bool {
+    AgentPolicy.isDenied(bundle ?? "") || insideProtectedBundle(url?.standardizedFileURL.path, bundleID: bundleID)
+  }
+
+  static func isProtected(_ app: NSRunningApplication) -> Bool {
+    isProtected(bundle: app.bundleIdentifier,
+                url: location(bundle: app.bundleURL, executable: app.executableURL?.path))
   }
 
   /// Where a process lives: its bundle, or for a process without one its executable.
@@ -144,7 +163,7 @@ struct AgentExclusions: Equatable {
   /// Whether the outermost app bundle around `path` is protected, read from the bundle itself, so
   /// a helper of a protected app that started a moment ago is excluded before the running list
   /// shows the app.
-  static func insideProtectedBundle(_ path: String?, bundleID: (URL) -> String? = { Bundle(url: $0)?.bundleIdentifier })
+  static func insideProtectedBundle(_ path: String?, bundleID: (URL) -> String? = defaultBundleID)
     -> Bool {
     guard let path, let outer = hostAppURL(executable: path) else { return false }
     return bundleID(outer).map(AgentPolicy.isDenied) ?? false
@@ -665,6 +684,23 @@ enum AgentYieldRules {
     let bundle: String
     let host: Bool
     let regular: Bool
+    /// Inside a protected app's bundle, whatever its own bundle id.
+    var protected = false
+  }
+
+  enum Step: Equatable {
+    case finish(Bool)
+    case reopen
+    case wait
+  }
+
+  /// One 50 ms check while bringing an app forward for 1.5 s (`until`). A request that is no
+  /// longer live (Stop, a cancel, a takeover) finishes at once and activates nothing.
+  static func step(alive: Bool, inFront: Bool, now: Double, until: Double, terminated: Bool, reopened: Bool) -> Step {
+    guard alive else { return .finish(false) }
+    if inFront { return .finish(true) }
+    guard now < until, !terminated else { return .finish(false) }
+    return !reopened && now >= until - 1.2 ? .reopen : .wait
   }
 
   static func yields(reason: String, scope: AgentYield?) -> Bool {
@@ -682,7 +718,7 @@ enum AgentYieldRules {
     let onScreen = Set(windowOrder)
     let eligible = { (pid: pid_t) -> Bool in
       guard let c = candidates[pid], onScreen.contains(pid) else { return false }
-      return !c.host && c.regular && !AgentPolicy.isDenied(c.bundle)
+      return !c.host && c.regular && !c.protected && !AgentPolicy.isDenied(c.bundle)
     }
     return recent.first(where: eligible) ?? windowOrder.first(where: eligible) ?? finder
   }
@@ -707,7 +743,7 @@ enum AgentYieldRules {
       let bundle = app.bundleIdentifier ?? ""
       result[app.processIdentifier] = Candidate(
         bundle: bundle, host: AgentExclusions.isHost(pid: app.processIdentifier, bundle: bundle, url: app.bundleURL),
-        regular: app.activationPolicy == .regular && !bundle.isEmpty)
+        regular: app.activationPolicy == .regular && !bundle.isEmpty, protected: AgentExclusions.isProtected(app))
     }
     return result
   }
@@ -1178,34 +1214,42 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
   }
 
+  /// Answers every waiter that is due. The waiter lists are reassigned before any callback runs,
+  /// so a callback may flush, wait again or stop: a nested call sees only the waiters still
+  /// waiting and every waiter answers exactly once.
   private func deliver() {
     lock.lock()
     let frame = store.newest
     let snapshot = store
     lock.unlock()
     let time = now
+    var answers: [() -> Void] = []
     frameWaiters = frameWaiters.filter { waiter in
       #if PERSI_FIXTURE_DIAGNOSTICS
       if frame?.map.displayID == waiter.display { reportSamples("available") }
       else if time >= waiter.deadline { reportSamples("deadline") }
       #endif
-      if let frame, frame.map.displayID == waiter.display { waiter.done(frame); return false }
-      if time >= waiter.deadline { waiter.done(nil); return false }
+      if let frame, frame.map.displayID == waiter.display { answers.append { waiter.done(frame) }; return false }
+      if time >= waiter.deadline { answers.append { waiter.done(nil) }; return false }
       return true
     }
+    let stamp = helperTime
     changeWaiters = changeWaiters.filter { waiter in
       // During a pointed lesson hover and unrelated repainting must not use
       // up the learner's wait. Compare from the click or key, never before it.
       let action = waiter.actionTime?()
       let change = snapshot.change(after: max(waiter.after, action ?? waiter.after), epoch: waiter.epoch)
+      let answer = { (value: FrameStore.Change) in answers.append { waiter.done(value, stamp) } }
       if waiter.actionTime != nil && action == nil && change != .lost {
-        if time >= waiter.deadline { waiter.done(.pending, helperTime); return false }
+        if time >= waiter.deadline { answer(.pending); return false }
         return true
       }
-      if change != .pending { waiter.done(change, helperTime); return false }
-      if time >= waiter.deadline { waiter.done(.pending, helperTime); return false }
+      if change != .pending { answer(change); return false }
+      if time >= waiter.deadline { answer(.pending); return false }
       return true
     }
+    answers.forEach { $0() }
+    // After the callbacks: one of them may have added or settled waiters.
     if frameWaiters.isEmpty && changeWaiters.isEmpty {
       timer?.invalidate()
       timer = nil

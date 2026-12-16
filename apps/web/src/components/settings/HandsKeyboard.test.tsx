@@ -20,10 +20,11 @@ function mount(shortcut = "Control+Alt+H") {
   const suppress = vi.fn(async (_on: boolean) => {});
   Object.assign(win, { desktopBridge: { setSnapShotShortcutSuppressed: suppress } });
   vi.stubGlobal("window", win);
-  vi.stubGlobal(
-    "document",
-    Object.assign(new EventTarget(), { hasFocus: () => true, visibilityState: "visible" }),
-  );
+  const doc = Object.assign(new EventTarget(), {
+    hasFocus: () => true,
+    visibilityState: "visible" as DocumentVisibilityState,
+  });
+  vi.stubGlobal("document", doc);
   act(() => {
     tree = create(<HandsKeyboard shortcut={shortcut} />);
   });
@@ -39,7 +40,7 @@ function mount(shortcut = "Control+Alt+H") {
     tree!.root.findAll((n) => n.props["data-code"] === code && typeof n.type === "string")[0]!
       .props["data-target"] === true;
   const text = () => JSON.stringify(tree!.toJSON());
-  return { win, suppress, key, lit, marked, text };
+  return { win, doc, suppress, key, lit, marked, text };
 }
 
 it("names each part of a chord by its physical keys, either side", () => {
@@ -94,4 +95,21 @@ it("lets keys go on blur and on Command up, and gives the app's shortcuts back w
   act(() => tree!.unmount());
   tree = undefined;
   expect(suppress).toHaveBeenLastCalledWith(false);
+});
+
+it("gives the app's shortcuts back when the page hides, and takes them again when it shows", () => {
+  const { doc, suppress } = mount();
+  expect(suppress).toHaveBeenLastCalledWith(true);
+  act(() => {
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+  });
+  // A hidden page gets no blur on every platform; the shortcuts must not stay let go.
+  expect(suppress).toHaveBeenLastCalledWith(false);
+  act(() => {
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(suppress).toHaveBeenLastCalledWith(true);
+  expect(suppress).toHaveBeenCalledTimes(3);
 });

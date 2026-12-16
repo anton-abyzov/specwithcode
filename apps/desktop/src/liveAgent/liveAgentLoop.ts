@@ -91,6 +91,7 @@ import {
   assessCommand,
   couldBeKept,
   mergeRisk,
+  scoreCounts,
   needsRiskScore,
   reachableElements,
   type Assessment,
@@ -238,6 +239,11 @@ interface Task {
   /** Held lines wait on this until the final promotes the plan, or their generation ends. */
   promoted: PromiseWithResolvers<void>;
   cancelDeadline: () => void;
+  /**
+   * A look may bring the app behind Persi forward at most once per request, and never after the
+   * person took over or went back to Persi: their choice of window stands from then on.
+   */
+  yieldSpent: boolean;
 }
 
 interface Turn {
@@ -923,6 +929,8 @@ export class LiveAgentLoop {
       task.steps.push("unknown");
       task.inputClosed = true;
     }
+    // The person is in charge now: no later look of this request pulls them out of Persi.
+    task.yieldSpent = true;
     this.#paused = true;
     this.#invalidate(true);
     this.#state("paused");
@@ -994,6 +1002,7 @@ export class LiveAgentLoop {
       finished: false,
       promoted: Promise.withResolvers<void>(),
       cancelDeadline: () => undefined,
+      yieldSpent: false,
     };
     if (!task.text) return;
     this.#task = task;
@@ -1143,12 +1152,17 @@ export class LiveAgentLoop {
     gen: number,
     yieldTo?: LiveAgentObserveYield,
   ): Promise<ObserveFrame | null> {
-    let reply = await this.#look(task, gen, true, yieldTo);
+    // One yield per request, and none after a takeover: the second look never pulls the person
+    // out of Persi again.
+    let offered = task.yieldSpent ? undefined : yieldTo;
+    if (offered) task.yieldSpent = true;
+    let reply = await this.#look(task, gen, true, offered);
     if (reply !== "lost" && reply && "withheld" in reply && reply.withheld === "no_frame") {
       // A busy Mac sometimes has no picture for one look; the grant is still the gate.
       await new Promise<void>((resolve) => this.#deps.after(NO_FRAME_RETRY_MS, resolve));
       if (this.#stale(gen) || task.finished) return null;
-      reply = await this.#look(task, gen, true, yieldTo);
+      offered = undefined;
+      reply = await this.#look(task, gen, true);
     }
     if (this.#stale(gen) || task.finished) return null;
     if (reply === "lost") return null;
@@ -1163,7 +1177,7 @@ export class LiveAgentLoop {
         this.#finish(task, "asked");
         return null;
       }
-      if (reply.withheld === "persi_front" && yieldTo === undefined) {
+      if (reply.withheld === "persi_front" && offered === undefined) {
         // The person went to Persi during the request: never pull the app back and act there.
         await this.#say(PERSI_CHOSEN_TEXT).catch(() => undefined);
         this.#finish(task, "stopped");
@@ -2291,9 +2305,11 @@ export class LiveAgentLoop {
       speculative: task.speculative,
     };
     let assessment: Assessment = assessCommand(command, context);
-    // A score may only add a pill to a step that could be a send, payment, deletion or another
-    // kept kind; a routine step is never stopped by a score alone, nor by a missing one.
+    // A high score adds a pill to any step that is not plainly harmless, named or not. A missing
+    // score adds one only to a step that could be a send, payment, deletion or another kept kind,
+    // so an ordinary named control is never stopped by a check that did not answer.
     const plausible = couldBeKept(command, context);
+    const counts = scoreCounts(command, context);
     // Only a model turn is scored: an instant command never calls a model (H4, AC-16).
     if (keyed && turn.planned && assessment.verdict === "allow")
       decision = this.#decide(task, turn, line, turn.focus ?? context.target);
@@ -2309,7 +2325,7 @@ export class LiveAgentLoop {
               reason: "risk check unavailable",
               confirmText: actionPrompt(command, context),
             }
-          : mergeRisk(assessment, score, actionPrompt(command, context), plausible);
+          : mergeRisk(assessment, score, actionPrompt(command, context), counts);
     }
     if (assessment.verdict === "deny" || assessment.verdict === "hold") {
       this.#history(

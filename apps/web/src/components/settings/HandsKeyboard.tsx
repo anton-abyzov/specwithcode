@@ -2,6 +2,7 @@ import { CheckCircle2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { holdAppShortcuts } from "./appShortcutHold";
 
 /** One part of a shortcut: its name on screen and the physical keys (`event.code`) that press it. */
 export interface ShortcutPart {
@@ -112,31 +113,37 @@ const DRAWN = new Set([
 ]);
 
 /**
- * While this page has focus, the app's global shortcuts are let go so the whole chord reaches the
- * page instead of starting a session; they come back on blur and when the page closes. The
- * desktop's shortcut recorder uses the same switch.
+ * While this page has focus and shows, the app's global shortcuts are let go so the whole chord
+ * reaches the page instead of starting a session; they come back when the page hides, loses
+ * focus, unmounts or its window closes. The shortcut recorder uses the same hold.
  */
 function useShortcutPractice() {
   useEffect(() => {
-    const suppress = window.desktopBridge?.setSnapShotShortcutSuppressed;
-    if (typeof suppress !== "function") return;
-    let held = false;
-    const set = (next: boolean) => {
-      if (held === next) return;
-      held = next;
-      void suppress(next).catch(() => undefined);
+    let release: (() => Promise<void>) | null = null;
+    const hold = () => {
+      if (!release && document.visibilityState !== "hidden") release = holdAppShortcuts();
     };
-    const onFocus = () => set(true);
-    const onBlur = () => set(false);
-    if (document.hasFocus()) set(true);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("pagehide", onBlur);
+    const letGo = () => {
+      void release?.();
+      release = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") letGo();
+      else if (document.hasFocus()) hold();
+    };
+    if (document.hasFocus()) hold();
+    window.addEventListener("focus", hold);
+    window.addEventListener("blur", letGo);
+    window.addEventListener("pagehide", letGo);
+    window.addEventListener("beforeunload", letGo);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("pagehide", onBlur);
-      set(false);
+      window.removeEventListener("focus", hold);
+      window.removeEventListener("blur", letGo);
+      window.removeEventListener("pagehide", letGo);
+      window.removeEventListener("beforeunload", letGo);
+      document.removeEventListener("visibilitychange", onVisibility);
+      letGo();
     };
   }, []);
 }

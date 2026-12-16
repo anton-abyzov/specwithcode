@@ -66,6 +66,7 @@ const STATUS: Record<LiveAgentRouteError, number> = {
   budget: 402,
   busy: 429,
   codex_unavailable: 409,
+  key_rejected: 409,
   internal: 500,
 };
 

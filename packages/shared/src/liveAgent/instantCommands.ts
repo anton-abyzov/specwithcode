@@ -502,6 +502,19 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
     if (!left || !right || left.toLowerCase() === right.toLowerCase()) return null;
     return arrange({ verb: "arrange", layout: "pair", apps: [left, right] });
   }
+  // "put Chrome on the left and Notes on the right": the same pair, each app on its named side.
+  const sides =
+    /^(?:put|move|place|snap|tile) (.+?) (?:on|to) (?:the )?(left|right)(?: side| half)? and (.+?) (?:on|to) (?:the )?(left|right)(?: side| half)?$/i.exec(
+      s,
+    );
+  if (sides && !text.includes("?") && sides[2]!.toLowerCase() !== sides[4]!.toLowerCase()) {
+    const first = appName(sides[1]!),
+      second = appName(sides[3]!);
+    if (!first || !second || first.toLowerCase() === second.toLowerCase()) return null;
+    const apps: [string, string] =
+      sides[2]!.toLowerCase() === "left" ? [first, second] : [second, first];
+    return arrange({ verb: "arrange", layout: "pair", apps });
+  }
   const half =
     /^(?:(?:put|move|snap|tile) (?:this(?: window)?|the window|it) (?:on|to) (?:the )?|(?:tile|snap) )(left|right)(?: half)?$/.exec(
       lower,

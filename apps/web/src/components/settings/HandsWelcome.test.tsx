@@ -64,8 +64,13 @@ async function mount(
   answer: Partial<LiveAgentStatus> = {},
 ) {
   const events = new EventTarget();
+  const suppress = vi.fn(async (_on: boolean) => {});
+  Object.assign(events, { desktopBridge: { setSnapShotShortcutSuppressed: suppress } });
   vi.stubGlobal("window", events);
-  vi.stubGlobal("document", { hasFocus: () => false });
+  vi.stubGlobal(
+    "document",
+    Object.assign(new EventTarget(), { hasFocus: () => false, visibilityState: "visible" }),
+  );
   let config: LiveAgentConfig = { ...LIVE_AGENT_DEFAULT_CONFIG, ...initial };
   const report: LiveAgentPermissionReport = {
     hasRehearsal: true,
@@ -147,7 +152,18 @@ async function mount(
     await click("More options");
     await click("Voice options");
   };
-  return { bridge, close, events, click, report, buttons, pick, toReview, openVoiceOptions };
+  return {
+    bridge,
+    close,
+    events,
+    suppress,
+    click,
+    report,
+    buttons,
+    pick,
+    toReview,
+    openVoiceOptions,
+  };
 }
 
 it("retries a busy permission read in place without opening the mic or starting a session", async () => {
@@ -484,6 +500,77 @@ it("stops offering refused shortcuts and records one in place, never in Settings
   expect(bridge.permissions).not.toHaveBeenCalled();
   await act(async () => buttons("Choose my own")[0]!.props.onClick());
   expect(text()).toContain("Press your shortcut");
+});
+
+it("lets the app's shortcuts go while recording, and Escape cancels only the recording", async () => {
+  const { bridge, events, suppress, click, buttons } = await mount();
+  bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });
+  await click("Turn on Ask Persi");
+  expect(suppress).not.toHaveBeenCalled();
+  await act(async () => buttons("Choose my own")[0]!.props.onClick());
+  // Another of the app's chords is recorded, never started.
+  expect(suppress).toHaveBeenLastCalledWith(true);
+  const press = (code: string) => {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), { code });
+    const stop = vi.spyOn(event, "stopPropagation");
+    act(() => {
+      events.dispatchEvent(event);
+    });
+    return { prevented: event.defaultPrevented, stopped: stop.mock.calls.length > 0 };
+  };
+  const escape = press("Escape");
+  // The setup window never sees this Escape, so it stays open.
+  expect(escape).toEqual({ prevented: true, stopped: true });
+  expect(text()).not.toContain("Press your shortcut");
+  expect(text()).toContain("Choose my own");
+  expect(suppress).toHaveBeenLastCalledWith(false);
+  await act(async () => buttons("Choose my own")[0]!.props.onClick());
+  expect(suppress).toHaveBeenLastCalledWith(true);
+  const saves = bridge.saveConfig.mock.calls.length;
+  press("ControlLeft");
+  await act(async () => {
+    press("KeyY");
+  });
+  // The shortcuts come back before the new one is saved, so the save can take it.
+  expect(suppress).toHaveBeenLastCalledWith(false);
+  expect(suppress.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+    bridge.saveConfig.mock.invocationCallOrder.at(-1)!,
+  );
+  expect(bridge.saveConfig.mock.calls.length).toBe(saves + 1);
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ enabled: true, shortcut: "Control+Y" });
+});
+
+it("drops a key's model list on Replace key or another provider, and asks again for a rejected key", async () => {
+  const { bridge, click, pick } = await mount({ enabled: true, hasKey: true });
+  await click("Continue");
+  await click("Continue");
+  expect(text()).toContain("Choose a model");
+  const disabled = (label: string) =>
+    tree.root.findAllByProps({ role: "radio" }).find((el) => textOf(el).includes(label))!.props
+      .disabled === true;
+  bridge.visionModels.mockResolvedValueOnce(ok([]));
+  await click("Continue");
+  expect(disabled(first.label)).toBe(true);
+  // A new key gets its own list: none of the old one's limits stay.
+  await click("Replace key");
+  expect(disabled(first.label)).toBe(false);
+  expect(text()).toContain("Paste your OpenAI API key");
+  const field = tree.root.findByProps({ placeholder: "Paste your OpenAI API key" });
+  await act(async () => field.props.onChange({ target: { value: "sk-other" } }));
+  bridge.visionModels.mockResolvedValueOnce(ok([]));
+  await click("Continue");
+  expect(disabled(first.label)).toBe(true);
+  await pick("Your own server");
+  expect(disabled(first.label)).toBe(false);
+  await pick(first.label);
+  bridge.visionModels.mockResolvedValueOnce({ ok: false, error: "key_rejected" as never });
+  await click("Continue");
+  expect(text()).toContain("OpenAI did not accept this API key");
+  // Never says the key works, and takes another one right here.
+  expect(text()).not.toContain("Your OpenAI key is saved");
+  expect(text()).not.toContain("Something went wrong");
+  expect(disabled(first.label)).toBe(false);
+  expect(tree.root.findAllByProps({ placeholder: "Paste your OpenAI API key" })).toHaveLength(1);
 });
 
 it("sets up a compatible server in place with the same validation as the settings page", async () => {

@@ -154,7 +154,7 @@ for (const theme of ["light", "dark"]) {
       "and your request to OpenAI",
       "only the text is sent",
       "Billed to your OpenAI API account",
-      "signs in or types a password",
+      "types a password or submits a sign-in",
       "Agree and start",
     ]);
     await button("More options").click();

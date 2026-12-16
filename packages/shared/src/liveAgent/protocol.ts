@@ -1350,6 +1350,8 @@ export const LIVE_AGENT_ROUTE_ERRORS = [
   "busy",
   /** The plan planner was chosen, but the installed Codex CLI is not shown safe yet. */
   "codex_unavailable",
+  /** OpenAI refused the saved key (401 or 403) when its models were listed. */
+  "key_rejected",
   "internal",
 ] as const;
 export type LiveAgentRouteError = (typeof LIVE_AGENT_ROUTE_ERRORS)[number];

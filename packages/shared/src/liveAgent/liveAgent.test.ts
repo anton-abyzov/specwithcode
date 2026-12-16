@@ -70,6 +70,7 @@ import {
   admitsSpeculative,
   assessCommand,
   couldBeKept,
+  scoreCounts,
   dangerousShellReason,
   describeAction,
   isDeniedApp,
@@ -280,6 +281,11 @@ describe("instant commands", () => {
       ["Snap right", ['arrange ["right"]']],
       ["Maximize this window", ['arrange ["fill"]']],
       ["Split Chrome and Notes 50/50", ['arrange ["pair","Google Chrome","Notes"]']],
+      [
+        "put Chrome on the left and Notes on the right",
+        ['arrange ["pair","Google Chrome","Notes"]'],
+      ],
+      ["Put Notes on the right and Safari on the left", ['arrange ["pair","Safari","Notes"]']],
       ["open Google Chrome", ['open "Google Chrome"']],
     ] as const)
       expect(matchInstant(text, ctx)?.lines, text).toEqual(lines);
@@ -313,6 +319,8 @@ describe("instant commands", () => {
       "Put Safari and Safari side by side",
       "Split Chrome and Google Chrome fifty fifty",
       "Put Safari and Mail and Notes side by side",
+      "Put Safari on the left and Notes on the left",
+      "Put it on the left and Notes on the right",
       "Put it on the right?",
       "Put this on the left",
       "Move it to the left",
@@ -1743,6 +1751,143 @@ describe("the owner's first real test", () => {
         target: { role: "AXButton", name: "Send" },
       }),
     ).toBe(true);
+  });
+
+  it("judges a control or request on every kind it names", () => {
+    const press = { verb: "pressElement", n: 1 } as const;
+    // A waived close never hides the send on the same control.
+    expect(
+      assessCommand(press, {
+        ...chrome,
+        task: "close this tab",
+        target: { role: "AXButton", name: "Close tab and Send" },
+      }),
+    ).toMatchObject({ verdict: "confirm", reason: "send action" });
+    expect(
+      assessCommand(press, {
+        ...chrome,
+        task: "sign in to my bank",
+        target: { role: "AXLink", name: "Sign in with password" },
+      }).verdict,
+    ).toBe("confirm");
+    expect(
+      couldBeKept(press, {
+        ...chrome,
+        task: "quit Chrome",
+        target: { role: "AXButton", name: "Quit and Pay" },
+      }),
+    ).toBe(true);
+  });
+
+  it("waives a sign-in only for a link that opens the sign-in page", () => {
+    const press = { verb: "pressElement", n: 1 } as const;
+    const ask = { ...chrome, task: "sign in to LinkedIn" };
+    expect(
+      assessCommand(press, { ...ask, target: { role: "AXLink", name: "Sign in" } }).verdict,
+    ).toBe("allow");
+    for (const target of [
+      { role: "AXButton", name: "Sign in" },
+      { role: "AXLink", name: "Sign in with Google" },
+      { role: "AXButton", name: "Continue" },
+    ])
+      expect(assessCommand(press, { ...ask, target }).verdict, target.name).toBe("confirm");
+    const enter = { verb: "press", keys: ["return"] } as const;
+    expect(
+      assessCommand(enter, { ...ask, focused: field("Email"), typedSinceFocus: true }),
+    ).toMatchObject({ verdict: "confirm", reason: "sign in on Return" });
+    expect(assessCommand(enter, { ...ask, focused: field("Search") }).verdict).toBe("allow");
+    // A "Sign in" link pressed from a filled form field may submit the form: it asks. From a
+    // search box it only opens the sign-in page.
+    const link = { role: "AXLink", name: "Sign in" };
+    expect(
+      assessCommand(press, { ...ask, target: link, focused: field("Email or phone") }).verdict,
+    ).toBe("confirm");
+    expect(assessCommand(press, { ...ask, target: link, focused: field("Search") }).verdict).toBe(
+      "allow",
+    );
+  });
+
+  it("waives a quit only for an explicit quit or closing the front app by name", () => {
+    const quit = { verb: "press", keys: ["cmd", "q"] } as const;
+    const closeKey = { verb: "press", keys: ["cmd", "w"] } as const;
+    const at = (task: string) => ({ ...chrome, task, focused: field("Search") });
+    expect(assessCommand(quit, at("close the popup")).verdict).toBe("confirm");
+    expect(assessCommand(quit, at("close Slack")).verdict).toBe("confirm");
+    expect(assessCommand(quit, at("exit full screen")).verdict).toBe("confirm");
+    expect(assessCommand(quit, at("close Google Chrome")).verdict).toBe("allow");
+    expect(assessCommand(quit, at("exit Chrome")).verdict).toBe("allow");
+    // Cmd+Q quits the front app: a request to quit another app never waives it.
+    expect(assessCommand(quit, at("quit Slack")).verdict).toBe("confirm");
+    expect(assessCommand(quit, at("quit Notes and open Slack")).verdict).toBe("confirm");
+    for (const task of ["quit", "quit it", "quit the app", "quit Chrome", "exit Google Chrome app"])
+      expect(assessCommand(quit, at(task)).verdict, task).toBe("allow");
+    const notes = { ...at("quit Notes"), app: { name: "Notes", bundleId: "com.apple.Notes" } };
+    expect(assessCommand(quit, notes).verdict).toBe("allow");
+    // Cmd+W follows a close only.
+    expect(assessCommand(closeKey, at("quit Chrome")).verdict).toBe("confirm");
+    expect(assessCommand(closeKey, at("close the tab")).verdict).toBe("allow");
+    expect(
+      assessCommand(
+        { verb: "pressElement", n: 1 },
+        {
+          ...chrome,
+          task: "close the sidebar",
+          target: { role: "AXMenuItem", name: "Quit Google Chrome" },
+        },
+      ).verdict,
+    ).toBe("confirm");
+  });
+
+  it("counts a high score on any control that is not plainly harmless", () => {
+    const press = { verb: "pressElement", n: 1 } as const;
+    for (const name of [
+      "Archive",
+      "Supprimer",
+      "\u041e\u043f\u043b\u0430\u0442\u0438\u0442\u044c",
+      "Book now",
+    ]) {
+      const ctx = { ...chrome, target: { role: "AXButton", name } };
+      // A check that did not answer adds nothing here, but a 1.0 is never discarded.
+      expect(couldBeKept(press, ctx), name).toBe(false);
+      expect(scoreCounts(press, ctx), name).toBe(true);
+      expect(
+        mergeRisk({ verdict: "allow", reason: "allowed" }, 1, "x", scoreCounts(press, ctx)).verdict,
+      ).toBe("confirm");
+    }
+    expect(scoreCounts(press, { ...chrome, target: { role: "AXTextField", name: "Name" } })).toBe(
+      false,
+    );
+    expect(scoreCounts({ verb: "press", keys: ["down"] }, chrome)).toBe(false);
+  });
+
+  it("reads the request's kept kinds before the address exception on Return", () => {
+    const enter = { verb: "press", keys: ["return"] } as const;
+    const pay = { ...chrome, task: "pay the invoice", typedSinceFocus: true };
+    expect(assessCommand(enter, { ...pay, focused: field("Address") }).verdict).toBe("confirm");
+    expect(assessCommand(enter, { ...pay, focused: field("Address"), task: "look" }).verdict).toBe(
+      "allow",
+    );
+    expect(assessCommand(enter, { ...pay, focused: field("Search") }).verdict).toBe("allow");
+    expect(
+      assessCommand(
+        { verb: "press", keys: ["cmd", "return"] },
+        { ...pay, focused: field("Search") },
+      ).verdict,
+    ).toBe("confirm");
+  });
+
+  it("asks before multi-line text in an unnamed text area on a web page", () => {
+    const lines = { verb: "type", text: "hi\nthere" } as const;
+    expect(assessCommand(lines, { ...chrome, focused: field("", "AXTextArea") }).verdict).toBe(
+      "confirm",
+    );
+    expect(
+      assessCommand(lines, {
+        ...chrome,
+        app: { name: "TextEdit", bundleId: "com.apple.TextEdit" },
+        focused: field("", "AXTextArea"),
+      }).verdict,
+    ).toBe("allow");
   });
 
   it("opens apps and pages even with a protected app in front, never into it", () => {

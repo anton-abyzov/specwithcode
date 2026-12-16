@@ -331,8 +331,10 @@ The safety check scores each click, typing and key press. Unless it is
 name and your request to the company named for it: the model's company,
 OpenAI for OpenAI Decisions, or TypeSafe or OpenRouter for Jev. OpenAI
 Decisions beside your own server needs its own OpenAI key, which setup and
-settings ask for. Every check counts toward the spend cap. If the check is on but gives no
-answer, the pill asks you instead. Instant commands such as "scroll down" call
+settings ask for. Every check counts toward the spend cap. A high score adds a pill to any
+click or key press that is not plainly harmless. If the check is on but gives no answer, the pill
+asks you instead for a step that could send, pay or delete, or whose target has no name; an
+ordinary named button runs as the built-in rules allow. Instant commands such as "scroll down" call
 no model and send nothing off this Mac. Before each step they ask this Mac's
 Persi service that the session is still allowed.
 
@@ -358,7 +360,13 @@ A pill asks before sending, deleting, paying,
 closing a window or tab, quitting an app,
 signing in, a password or card number, text with more than one line,
 Return or Space on a control that can submit, Delete outside a text field,
-and a click on an unnamed target in mail, messages or payments. Only a click
+and a click on an unnamed target in mail, messages or payments. When your own
+request asks for it, closing a tab or window, quitting the app in front
+("quit Slack" or "close Slack" with Slack in front) and opening a sign-in page
+from a link run without a pill. Pressing a sign-in button or a sign-in link
+from a filled form field, "Sign in with" another account, or Return in a
+sign-in form always asks, and a control that also sends, pays or deletes asks
+whatever the request says. Only a click
 on the pill's button approves it. Speech, a model and the Return key cannot.
 The pill names the step, its target, the app and the exact text to type. For
 a click it names the button and the count, such as "Right-click twice"; for a

@@ -42,10 +42,12 @@ import accessArt from "../../assets/hands-access.webp";
 import { JevConnection } from "./DecisionModelSettings";
 import { HandsScene, type Light, type Listening } from "./HandsScene";
 import { macShortcut } from "./HandsArtwork";
+import { holdAppShortcuts } from "./appShortcutHold";
 import { HandsKeyboard } from "./HandsKeyboard";
 import { statusReasonText } from "./LiveAgentSettings";
 import {
   readLiveAgentBridge,
+  keyRejected,
   liveAgentErrorText,
   type HandsBridge,
   useVoicePractice,
@@ -139,7 +141,7 @@ function deciderLine(decider: LiveAgentDecider, config: LiveAgentConfig, tx: Tx)
       });
     case "off":
       return tx(
-        "No second look. It still asks before it sends, pays, deletes, signs in or types a password.",
+        "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
       );
   }
 }
@@ -392,6 +394,8 @@ export function HandsSteps({
   function pick(next: string) {
     setChoice(next);
     setError("");
+    // Another provider: the OpenAI key's model list does not apply.
+    if (next === CUSTOM || next === PLAN) setListed(null);
   }
   function go(next: Page) {
     setVoiceOpen(false);
@@ -403,6 +407,8 @@ export function HandsSteps({
     setReplaceKey(false);
     setView("summary");
     setPendingPane(null);
+    // A model list belongs to the key it was read with; every visit reads it again.
+    if (next === "model") setListed(null);
     if (next === "model" && config) {
       // The saved choice comes back selected; a first visit starts on the recommended model.
       const saved = savedPreset(config);
@@ -431,6 +437,8 @@ export function HandsSteps({
     setPage(next);
   }
   async function read(patch?: LiveAgentConfigPatch) {
+    // A new key or provider makes the last model list stale.
+    if (patch?.apiKey !== undefined || patch?.provider !== undefined) setListed(null);
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
@@ -702,6 +710,12 @@ export function HandsSteps({
           setListed(null);
           if (await read()) setError(tx("Setup changed. Check your choice again."));
           return;
+        }
+        if (keyRejected(result.error)) {
+          // The saved key does not work: ask for another one right here.
+          setListed(null);
+          setKey("");
+          setReplaceKey(true);
         }
         fail(result.error);
         return;
@@ -1176,7 +1190,15 @@ export function HandsSteps({
           {preset?.value === choice
             ? tx("Your OpenAI key and this model are saved.")
             : tx("Your OpenAI key is saved.")}
-          <Button size="xs" variant="ghost" disabled={busy} onClick={() => setReplaceKey(true)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setListed(null);
+              setReplaceKey(true);
+            }}
+          >
             {tx("Replace key")}
           </Button>
         </p>
@@ -1478,7 +1500,9 @@ export function HandsSteps({
             label={tx("It asks first")}
             detail={
               <span className="text-foreground">
-                {tx("Before it sends, pays, deletes, signs in or types a password.")}
+                {tx(
+                  "Before it sends, pays, deletes, types a password or submits a sign-in. Opening a sign-in page does not ask.",
+                )}
               </span>
             }
           />
@@ -1815,11 +1839,18 @@ function ShortcutRecorder({
   }, [onRecord]);
   useEffect(() => {
     if (!recording) return;
+    // The app's own shortcuts are let go while recording, so pressing one records it instead
+    // of starting that feature. They come back before the new shortcut is saved.
+    const release = holdAppShortcuts();
     const held = new Set<string>();
     const onDown = (event: KeyboardEvent) => {
-      if (event.code === "Escape") return;
       event.preventDefault();
       event.stopPropagation();
+      // Escape cancels the recording only; the setup window stays open.
+      if (event.code === "Escape") {
+        setRecording(false);
+        return;
+      }
       if (MODIFIER_NAMES[event.code]) {
         held.add(event.code);
         return;
@@ -1827,17 +1858,25 @@ function ShortcutRecorder({
       const shortcut = acceleratorFromKeys([...held], event.code);
       if (!shortcut) return;
       setRecording(false);
-      record.current(shortcut);
+      void release().then(() => record.current(shortcut));
     };
     const onUp = (event: KeyboardEvent) => held.delete(event.code);
     const stop = () => setRecording(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") stop();
+    };
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);
     window.addEventListener("blur", stop);
+    window.addEventListener("pagehide", stop);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", stop);
+      window.removeEventListener("pagehide", stop);
+      document.removeEventListener("visibilitychange", onVisibility);
+      void release();
     };
   }, [recording]);
   return (

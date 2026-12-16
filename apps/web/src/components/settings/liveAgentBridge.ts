@@ -97,6 +97,11 @@ export function readLiveAgentBridge(): HandsBridge | null {
     : null;
 }
 
+/** The server read the model list with the saved key and OpenAI refused that key. */
+export function keyRejected(error: string): boolean {
+  return error === "key_rejected";
+}
+
 /** Every bridge, route and start refusal as one plain sentence. Unknown codes get a generic one. */
 export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>): string {
   const name = LIVE_AGENT_NAME;
@@ -151,6 +156,8 @@ export function liveAgentErrorText(error: string, tx: ReturnType<typeof useTx>):
       return tx(
         "Your ChatGPT plan is not available as the model in this version. Choose an OpenAI key or a compatible server.",
       );
+    case "key_rejected":
+      return tx("OpenAI did not accept this API key. Paste another key to continue.");
     case "shortcut_taken":
       return tx(
         "That shortcut is already used by another feature or app. Choose another; the old one still works.",

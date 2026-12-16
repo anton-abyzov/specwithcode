@@ -2584,7 +2584,8 @@ final class AgentController {
     return AgentRules.withheld(stopped: phase == .stopped || AgentStopLatch.shared.tripped,
                                screen: !checkScreen || permissions.snapshot()[.screen] == .granted,
                                secureInput: IsSecureEventInputEnabled(), unlocked: unlocked,
-                               hostFront: host ?? false, deniedFront: AgentPolicy.isDenied(bundle))
+                               hostFront: host ?? false,
+                               deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
   }
 
   private func observe(_ id: Int, elements: Bool, yield scope: AgentYield? = nil) {
@@ -2604,8 +2605,8 @@ final class AgentController {
     if let reason = withheldReason() {
       guard AgentYieldRules.yields(reason: reason, scope: scope) else {
         // A frame cached before the withheld moment never goes out later.
-        capture.flush()
         reply(id, "observe", ["withheld": reason])
+        capture.flush()
         return
       }
       // Persi (or with "any" a protected app) is in front: bring the app the person used last
@@ -2613,11 +2614,13 @@ final class AgentController {
       pending[id] = Pending(op: "observe") { [weak self] in self?.fail(id, "observe", "stopped") }
       capture.flush()
       let from = yieldName(front)
-      yieldFront { [weak self] ok in
+      yieldFront(alive: { [weak self] in self.map { $0.phase == .running && $0.pending[id] != nil } ?? false }) {
+        [weak self] ok in
         guard let self, self.phase == .running, self.pending[id] != nil else { return }
         if !ok || self.withheldReason() != nil {
-          self.capture.flush()
+          // Answer first: the flush may settle waiters that call back into this request.
           self.reply(id, "observe", ["withheld": self.withheldReason() ?? reason])
+          self.capture.flush()
           return
         }
         self.look(id, elements: elements, yieldedFrom: from, deadline: AgentObserveRetry.deadline(started: started, now: self.now))
@@ -2637,7 +2640,8 @@ final class AgentController {
   }
 
   /// Brings the most recently used ordinary app forward and waits up to 1.5 s for it to be in front.
-  private func yieldFront(_ completion: @escaping (Bool) -> Void) {
+  /// `alive` false (Stop, a cancel, a takeover) ends it at once, so nothing is activated late.
+  private func yieldFront(alive: @escaping () -> Bool, _ completion: @escaping (Bool) -> Void) {
     guard let target = AgentYieldRules.target(recent: recentApps.pids, windowOrder: AgentYieldRules.windowOrder(),
                                               candidates: AgentYieldRules.candidates(),
                                               finder: NSRunningApplication.runningApplications(
@@ -2652,15 +2656,20 @@ final class AgentController {
     let until = now + 1.5
     var reopened = false
     func check() {
-      if NSWorkspace.shared.frontmostApplication?.processIdentifier == target { return completion(true) }
-      guard now < until, !app.isTerminated else { return completion(false) }
-      // A background helper may not be allowed to activate another app: ask Launch Services,
-      // which brings a running app forward the way the Dock does.
-      if !reopened, now >= until - 1.2, let url = app.bundleURL {
+      switch AgentYieldRules.step(alive: alive(), inFront: NSWorkspace.shared.frontmostApplication?.processIdentifier
+                                    == target, now: now, until: until, terminated: app.isTerminated,
+                                  reopened: reopened) {
+      case .finish(let ok): return completion(ok)
+      case .reopen:
+        // A background helper may not be allowed to activate another app: ask Launch Services,
+        // which brings a running app forward the way the Dock does.
         reopened = true
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
+        if let url = app.bundleURL {
+          let configuration = NSWorkspace.OpenConfiguration()
+          configuration.activates = true
+          NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
+        }
+      case .wait: break
       }
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { check() }
     }
@@ -2682,8 +2691,8 @@ final class AgentController {
                     baseline: UInt64? = nil, acts known: Int? = nil) {
     guard phase == .running, pending[id] != nil else { return }
     if let reason = withheldReason() {
-      capture.flush()
       reply(id, "observe", ["withheld": reason])
+      capture.flush()
       return
     }
     guard let display = observeDisplay() else {
@@ -2728,8 +2737,8 @@ final class AgentController {
                         yieldedFrom: String?, retry: @escaping (String) -> Void) {
     guard pending[id] != nil else { return }
     if let reason = withheldReason() {
-      capture.flush()
       reply(id, "observe", ["withheld": reason])
+      capture.flush()
       return
     }
     // A process the filter opted in that is excluded now may be in this frame: never encode it.
@@ -2754,8 +2763,8 @@ final class AgentController {
         guard let self, self.pending[id] != nil else { return }
         // Secure input, a lock or a protected app may have started during the read and encode.
         if let reason = self.withheldReason() {
-          self.capture.flush()
           self.reply(id, "observe", ["withheld": reason])
+          self.capture.flush()
           return
         }
         guard self.capture.filterStillValid(), self.capture.currentFrame(frame),
@@ -2867,7 +2876,7 @@ final class AgentController {
     if AgentExclusions.isHost(pid: front.processIdentifier, bundle: bundle, url: front.bundleURL) {
       return refuse("persi_front")
     }
-    if AgentPolicy.isDenied(bundle) { return refuse("denied_app") }
+    if AgentExclusions.isProtected(front) { return refuse("denied_app") }
     if let outcome = AgentRules.approvedFront(approved: held != nil, frontPid: front.processIdentifier,
                                               observedPid: observation.pid) {
       reply(id, "act", ["outcome": outcome, "t": t()])

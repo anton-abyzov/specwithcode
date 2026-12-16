@@ -20,6 +20,7 @@ import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
+import { suppressionOwnerOf } from "../../snapShot/shortcutSuppression.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
@@ -180,8 +181,11 @@ export const setSnapShotShortcutSuppressed = DesktopIpc.makeIpcMethod({
   payload: Schema.Boolean,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.snapShot.setShortcutSuppressed")(function* (suppressed, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopSnapShot.DesktopSnapShot).setShortcutSuppressed(suppressed);
+    const window = yield* ensureTrustedSnapShotSender(event);
+    yield* (yield* DesktopSnapShot.DesktopSnapShot).setShortcutSuppressed(
+      suppressed,
+      suppressionOwnerOf(window),
+    );
   }),
 });
 
