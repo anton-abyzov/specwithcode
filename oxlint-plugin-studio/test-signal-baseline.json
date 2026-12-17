@@ -12,11 +12,6 @@
   "apps/desktop/src/ipc/methods/serviceUpdates.test.ts": {
     "no-real-time-wait-in-tests": 1
   },
-  "apps/desktop/src/screenShare/screenCaptureKeys.logic.test.ts": {
-    "no-real-time-wait-in-tests": 8,
-    "no-wall-clock-in-tests": 12,
-    "no-polling-loop-in-tests": 10
-  },
   "apps/desktop/src/screenShare/screenShareSecurity.session.test.ts": {
     "no-real-time-wait-in-tests": 9
   },
