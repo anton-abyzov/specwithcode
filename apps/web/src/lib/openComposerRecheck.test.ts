@@ -45,6 +45,16 @@ describe("createOpenComposerRecheck", () => {
       page.goIdle();
     }
     expect(page.runs()).toBe(20);
+    // Focus can also land just after the visibility check ran: still one check.
+    for (let back = 0; back < 20; back += 1) {
+      page.trigger();
+      page.goIdle();
+      page.advance(20);
+      page.trigger();
+      page.advance(30_000);
+      page.goIdle();
+    }
+    expect(page.runs()).toBe(40);
   });
 
   it("waits for the page to go idle and joins triggers meanwhile", () => {

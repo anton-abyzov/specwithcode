@@ -6,6 +6,11 @@
 export const OPEN_COMPOSER_RECHECK_MS = 2_000;
 /** The longest the check waits for the page to go idle after the window comes back. */
 export const OPEN_COMPOSER_RECHECK_IDLE_TIMEOUT_MS = 500;
+/**
+ * A trigger this soon after a check is the same window return: `focus` lands
+ * a few milliseconds after `visibilitychange`, sometimes after its check ran.
+ */
+export const OPEN_COMPOSER_RECHECK_BURST_MS = 100;
 
 function whenPageIdle(run: () => void): void {
   if (typeof requestIdleCallback === "function") {
@@ -52,6 +57,7 @@ export function createOpenComposerRecheck(options: {
     if (waiting) return;
     const at = now();
     if (lastRunAt !== null && at >= lastRunAt && at - lastRunAt < minIntervalMs) {
+      if (at - lastRunAt < OPEN_COMPOSER_RECHECK_BURST_MS) return;
       waiting = true;
       schedule(runWhenIdle, lastRunAt + minIntervalMs - at);
       return;
