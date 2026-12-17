@@ -35,7 +35,7 @@ const itemEvent = (input: {
   id: EventId.make(`event:guarded:item:${input.n}`),
   type: "turn-item.updated" as const,
   threadId,
-  runId: input.runId,
+  ...(input.runId === null ? {} : { runId: input.runId }),
   nodeId,
   driver,
   occurredAt: at(input.n),
