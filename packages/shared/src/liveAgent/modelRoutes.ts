@@ -12,6 +12,7 @@
  */
 import {
   isAllowedBaseUrl,
+  isVisionCheck,
   type LiveAgentConfig,
   type LiveAgentPrices,
   type LiveAgentVisionCheck,
@@ -109,8 +110,10 @@ export function liveAgentRoute(
       };
 }
 
-// ---------------------------------------------------------------------------------------------
-// The checks
+/** Ollama can forward these models to its cloud even through the local API. */
+export function isOllamaCloudModel(model: string): boolean {
+  return /(?:^|[:-])cloud(?:$|[:@-])/i.test(model);
+}
 
 export const LIVE_AGENT_ROUTE_CHECKS = ["connection", "vision"] as const;
 export type LiveAgentRouteCheckKind = (typeof LIVE_AGENT_ROUTE_CHECKS)[number];
@@ -234,16 +237,6 @@ function parseRouteModel(value: unknown): LiveAgentRouteModel | null {
   return value as unknown as LiveAgentRouteModel;
 }
 
-export function parseVisionCheck(value: unknown): LiveAgentVisionCheck | null {
-  if (!isRecord(value) || !onlyKeys(value, ["baseUrl", "model", "ok", "atMs"])) return null;
-  const { baseUrl, model, ok, atMs } = value;
-  if (typeof baseUrl !== "string" || !isAllowedBaseUrl(baseUrl)) return null;
-  if (typeof model !== "string" || model === "" || !MODEL.test(model)) return null;
-  if (typeof ok !== "boolean") return null;
-  if (typeof atMs !== "number" || !Number.isSafeInteger(atMs) || atMs < 0) return null;
-  return value as unknown as LiveAgentVisionCheck;
-}
-
 export function parseRouteCheckResult(value: unknown): LiveAgentRouteCheckResult | null {
   if (!isRecord(value)) return null;
   if (value.check === "connection") {
@@ -258,7 +251,7 @@ export function parseRouteCheckResult(value: unknown): LiveAgentRouteCheckResult
     if (!onlyKeys(value, ["check", "code", "ms", "saved"])) return null;
     if (!(LIVE_AGENT_VISION_CODES as readonly unknown[]).includes(value.code)) return null;
     if (typeof value.ms !== "number" || !Number.isFinite(value.ms) || value.ms < 0) return null;
-    if (value.saved !== undefined && parseVisionCheck(value.saved) === null) return null;
+    if (value.saved !== undefined && !isVisionCheck(value.saved)) return null;
     return value as unknown as LiveAgentVisionResult;
   }
   return null;

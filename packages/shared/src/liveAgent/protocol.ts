@@ -2651,7 +2651,7 @@ const consent = (value: unknown): value is LiveAgentConsent | null =>
     (value.recipients as unknown[]).length > 0 &&
     int(value.version, 1, MAX_ID));
 
-const visionCheck = (value: unknown): value is LiveAgentVisionCheck =>
+export const isVisionCheck = (value: unknown): value is LiveAgentVisionCheck =>
   isRecord(value) &&
   keys(value, ["baseUrl", "model", "ok", "atMs"]) &&
   typeof value.baseUrl === "string" &&
@@ -2707,7 +2707,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     )
   )
     return null;
-  if (value.visionCheck !== undefined && !visionCheck(value.visionCheck)) return null;
+  if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
   if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
   if (value.modeChanged !== undefined && !bool(value.modeChanged)) return null;
