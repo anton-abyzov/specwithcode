@@ -2892,15 +2892,14 @@ final class AgentController {
       self.lastRequest = self.now
       self.checkPermissions()
       guard self.phase == .running, !self.listeningEnabled else { return }
-      // Only the activating panel click may be cleared. A newer input always wins.
-      self.takeover.finishDictation()
       self.voiceRequested = true
       if LiveAgentSpeech.available {
-        self.enableVoice(self.turn.status.warning ? .once : .continuous)
+        // Only the activating panel click may be cleared. A newer input always wins.
+        self.takeover.finishDictation()
+        self.enableVoice(self.turn.clickMode)
       } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech] != .granted {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
-        self.voiceRequested = false
         self.endVoice(.failure(LiveAgentSpeech.unavailableReason, access: self.lastPermissions))
       }
     }
@@ -3476,7 +3475,7 @@ final class AgentController {
     case .finishVoiceSetup:
       lastRequest = now
       permissions.hideChecklist()
-      enableVoice(turn.status.warning ? .once : .continuous)
+      enableVoice(turn.clickMode)
     }
   }
 
@@ -3510,7 +3509,13 @@ final class AgentController {
   }
 
   private func typing() {
-    guard phase == .running, turn.mode == .once else { return }
+    guard phase == .running else { return }
+    if voiceRequested && !listeningEnabled && permissions.checklistVisible && turn.clickMode == .once {
+      // A typed draft also wins over a retry that is waiting for a permission grant.
+      voiceRequested = false
+      permissions.hideChecklist()
+    }
+    guard turn.mode == .once else { return }
     turn.typed()
     endVoice()
   }

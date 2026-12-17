@@ -12,6 +12,14 @@ extension AgentTests {
       expect(!turn.begin(.once, at: 0, access: blocked), "denied input stays off")
       expect(turn.status == (permission == .speech ? .speech : .microphone), "name the missing grant")
     }
+    expect(turn.clickMode == .once, "a retry after a deferred grant must not pin the mic")
+    let reconnect = CompanionLine.make(.init(voiceNotice: "Reconnecting microphone…", mic: .paused))
+    expect(reconnect.title == "Mic paused" && reconnect.detail == "Reconnecting microphone…",
+           "retain the route recovery message with the actual input state")
+    let warning = MicStatus.failure(MicRoute.bluetooth.failure, access: access)
+    expect(warning.detail == MicRoute.bluetooth.failure && warning.warning, "keep the device-specific fix")
+    let hint = CompanionLine.make(.init(voiceNotice: "Try speaking or type.", mic: .listening))
+    expect(hint.title == "Listening" && hint.detail == "Try speaking or type.", "keep the early silence hint")
     expect(turn.begin(.once, at: 0, access: access) && !turn.status.live, "wait for audio")
     turn.engine(true, at: 1)
     expect(!turn.begin(.once, at: 6, access: access), "repeated press never extends the turn")

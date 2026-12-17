@@ -8,6 +8,7 @@ struct ListenTurn {
   private(set) var started: Double = 0
   private(set) var firstSound: Double?
   private(set) var deadline: Double?
+  var clickMode: Mode { status.warning ? .once : .continuous }
 
   @discardableResult
   mutating func begin(_ requested: Mode, at now: Double, access: AgentPermissionMap) -> Bool {

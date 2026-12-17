@@ -353,6 +353,9 @@ struct CompanionLine: Equatable {
       return line
     }
     if input.micSilent && mic.live { return CompanionLine(title: "No audio", detail: micSilent, tone: .warn) }
+    if let notice = input.voiceNotice, [.listening, .continuous, .paused].contains(mic) {
+      return CompanionLine(title: mic.title, detail: notice)
+    }
     return CompanionLine(title: mic.title, detail: mic == .words && !input.transcript.isEmpty
       ? input.transcript : mic.detail, tone: mic.warning ? .warn : .calm)
   }
@@ -2080,6 +2083,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     // A little air between the title and the line under it, so neither reads as one block.
     let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
     let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent
+      || (voiceNotice != nil && (practicing || micStatus.live || micStatus == .paused))
       || (!practicing && (micStatus.warning || state == .error)))
     let twoLines = guidance && line.detail.contains("\n")
     detail.maximumNumberOfLines = twoLines ? 2 : 1
@@ -2292,7 +2296,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     finishing = nil
     muted = false
     transcript = ""
-    voiceNotice = "Voice off"
+    voiceNotice = practicing ? "Voice off" : nil
     render()
   }
 
@@ -2959,7 +2963,7 @@ extension LiveCompanion {
       state = .idle
       speechAvailable = false
       listening = false
-      voiceNotice = MicRoute.bluetooth.failure
+      micStatus = .diagnostic(MicRoute.bluetooth.failure)
     case .listeningQuiet, .listening, .listeningLoud:
       state = .listening
       transcript = look == .listeningLoud ? "Open Chrome and find the latest release notes for the Search button on the guides page"
