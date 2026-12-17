@@ -1347,7 +1347,8 @@ final class LiveInput {
       guard let url = found.url, let bundle = Bundle(url: url)?.bundleIdentifier else {
         return ("refused", found.reason ?? "app_not_found")
       }
-      if AgentExclusions.isProtected(bundle: bundle, url: url) || AgentPolicy.isTerminal(bundle) {
+      if AgentExclusions.isProtected(bundle: bundle, url: url) || AgentPolicy.isTerminal(bundle)
+        || AgentExclusions.isHostApp(bundle: bundle, url: url) {
         return ("refused", "denied_app")
       }
       if simulate { return ("done", "would_open_app") }
@@ -1375,7 +1376,8 @@ final class LiveInput {
       guard NSWorkspace.shared.urlsForApplications(toOpen: page).contains(where: {
         $0.standardizedFileURL == browser.standardizedFileURL
       }) else { return ("refused", "not_browser") }
-      if AgentExclusions.isProtected(bundle: bundle, url: browser) || AgentPolicy.isTerminal(bundle) {
+      if AgentExclusions.isProtected(bundle: bundle, url: browser) || AgentPolicy.isTerminal(bundle)
+        || AgentExclusions.isHostApp(bundle: bundle, url: browser) {
         return ("refused", "denied_app")
       }
       if simulate { return ("done", "would_open_url") }
@@ -1657,7 +1659,9 @@ final class LiveInput {
           Bundle(url: appURL)?.bundleIdentifier?.lowercased() == bundle.lowercased() else {
       return ("refused", "app_not_found")
     }
-    if AgentExclusions.isProtected(bundle: bundle, url: appURL) { return ("refused", "denied_app") }
+    if AgentExclusions.isProtected(bundle: bundle, url: appURL) || AgentExclusions.isHostApp(bundle: bundle, url: appURL) {
+      return ("refused", "denied_app")
+    }
     let folder = URL(fileURLWithPath: resolved.path, isDirectory: true)
     guard app == nil || Self.opensFolders(appURL, folder: folder) else { return ("refused", "not_folder_app") }
     if simulate { return ("done", "would_open_folder") }

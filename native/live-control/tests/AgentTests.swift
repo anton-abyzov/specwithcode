@@ -338,6 +338,14 @@ struct AgentTests {
     expect(AgentExclusions.inside("/Users/example/Persi.app/Contents/MacOS/x", "/Users/example/Persi.app"),
            "inside the host")
     expect(!AgentExclusions.inside("/Users/example/Persi.app2/x", "/Users/example/Persi.app"), "not a prefix match")
+    // open, visit and openFolder: a development Electron host is refused by location before it runs.
+    let devHost = URL(fileURLWithPath: "/tmp/example/node_modules/electron/dist/Electron.app")
+    expect(AgentExclusions.isHostApp(bundle: "com.github.Electron", url: devHost, host: devHost),
+           "the development Electron host is the host")
+    expect(!AgentExclusions.isHostApp(bundle: "com.github.Electron",
+                                      url: URL(fileURLWithPath: "/Applications/Other.app"), host: devHost),
+           "another Electron app is not the host")
+    expect(AgentExclusions.isHostApp(bundle: "com.specweave.studio", url: nil, host: nil), "a Persi bundle is the host")
   }
 
   // MARK: Apps and folders

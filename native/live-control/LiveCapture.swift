@@ -170,8 +170,14 @@ struct AgentExclusions: Equatable {
   }
 
   static func isHost(pid: pid_t, bundle: String, url: URL?) -> Bool {
-    pid == getpid() || pid == getppid() || AgentPolicy.isPersi(bundle)
-      || inside(url?.standardizedFileURL.path, host?.standardizedFileURL.path)
+    pid == getpid() || pid == getppid() || isHostApp(bundle: bundle, url: url)
+  }
+
+  /// The host app by bundle id or location alone, for an app not running yet (`open`, `visit`,
+  /// `openFolder`): a Persi bundle, or anything inside the parent's app bundle, as a development
+  /// Electron is.
+  static func isHostApp(bundle: String, url: URL?, host: URL? = AgentExclusions.host) -> Bool {
+    AgentPolicy.isPersi(bundle) || inside(url?.standardizedFileURL.path, host?.standardizedFileURL.path)
   }
 }
 
