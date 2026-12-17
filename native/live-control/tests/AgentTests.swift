@@ -2523,6 +2523,91 @@ struct AgentTests {
            "a holder panel with keyboard focus refuses all")
     expect(!SecureInputHold.off.blocksKeys && !SecureInputHold.off.blocks(20), "off blocks nothing")
 
+    // Every branch is reached once, and decide is exactly decideBranch's answer.
+    typealias Inputs = (enabled: Bool, holder: pid_t?, front: pid_t?, app: SecureInputHold.App?, focus: SecureInputHold.Focus)
+    let cases: [(Inputs, SecureInputHold.Branch, SecureInputHold)] = [
+      ((false, 20, 10, app, plain), .disabled, .off),
+      ((true, nil, 10, app, plain), .holderUnknown, .blocking),
+      ((true, 0, 10, app, plain), .holderUnknown, .blocking),
+      ((true, 20, nil, app, plain), .frontUnknown, .blocking),
+      ((true, 20, 0, app, plain), .frontUnknown, .blocking),
+      ((true, 10, 10, app, plain), .holderIsFront, .blocking),
+      ((true, 20, 10, nil, plain), .holderGone, .blocking),
+      ((true, 20, 10, .init(regular: false, name: "x", partOfFront: false), plain), .holderNotRegular, .blocking),
+      ((true, 20, 10, .init(regular: true, name: "x", partOfFront: true), plain), .holderPartOfFront, .blocking),
+      ((true, 20, 10, app, .unknown), .focusUnknown, .blocking),
+      ((true, 20, 10, app, .element(pid: 10, secure: true)), .focusSecure, .blocking),
+      ((true, 20, 10, app, .element(pid: 20, secure: true)), .focusSecure, .blocking),
+      ((true, 20, 10, app, .element(pid: 20, secure: false)), .focusInHolder, .blocking),
+      ((true, 20, 10, app, plain), .background, background),
+      ((true, 20, 10, app, .none), .background, background),
+    ]
+    for (input, branch, hold) in cases {
+      let got = SecureInputHold.decideBranch(enabled: input.enabled, holder: input.holder, front: input.front,
+                                             app: input.app, focus: input.focus)
+      expect(got.0 == hold && got.1 == branch, "decideBranch gives \(branch.rawValue)")
+      expect(SecureInputHold.decide(enabled: input.enabled, holder: input.holder, front: input.front, app: input.app,
+                                    focus: input.focus) == got.0, "decide equals decideBranch for \(branch.rawValue)")
+    }
+    expect(Set(cases.map { $0.1 }) == Set(SecureInputHold.Branch.allCases), "every branch is reached")
+
+    // The walk's words and the focus pid's class.
+    expect(SecureInputHold.walkWord(role: .failed, roleWhy: "-25204", subrole: .absent, subroleWhy: "-25212")
+      == "role_err=-25204", "a failed role read")
+    expect(SecureInputHold.walkWord(role: .absent, roleWhy: "-25212", subrole: .absent, subroleWhy: "-25212")
+      == "role_err=-25212", "an absent role")
+    expect(SecureInputHold.walkWord(role: .failed, roleWhy: "deadline", subrole: .failed, subroleWhy: "deadline")
+      == "deadline", "the deadline")
+    expect(SecureInputHold.walkWord(role: .value("AXGroup"), roleWhy: "0", subrole: .failed, subroleWhy: "-25205")
+      == "subrole_err=-25205", "a failed subrole read")
+    expect(SecureInputHold.walkWord(role: .value("AXTextField"), roleWhy: "0", subrole: .value("AXSecureTextField"),
+                                    subroleWhy: "0") == "secure", "a secure field names no role")
+    expect(SecureInputHold.pidClass(10, front: 10, holder: 20) == "front"
+      && SecureInputHold.pidClass(20, front: 10, holder: 20) == "holder"
+      && SecureInputHold.pidClass(30, front: 10, holder: 20) == "other"
+      && SecureInputHold.pidClass(nil, front: 10, holder: 20) == "none", "focus pid classes")
+
+    // The secure_hold line: pids, bundle ids, codes and fixed words only.
+    var trace = SecureInputHold.FocusTrace(src: "system")
+    trace.sysErr = -25204
+    trace.sysMs = 0.04
+    trace.walk = "-"
+    var log = SecureInputHold.DecisionLog(
+      hold: .blocking, branch: .focusUnknown, holderPid: 677, holderClass: "regular", holderBundle: "com.apple.finder",
+      frontPid: 900, frontBundle: "com.google.chrome.for.testing", trace: trace, ms: 43)
+    expect(log.line == "secure_hold decision=blocking branch=focus_unknown holder_pid=677 holder_class=regular "
+      + "holder_bundle=com.apple.finder front_pid=900 front_bundle=com.google.chrome.for.testing focus_src=system "
+      + "sys_err=-25204 sys_ms=0.0 app_err=- walk=- walk_len=0 holder_onscreen=- other_panels=- ms=43",
+      "the secure_hold line: \(log.line)")
+    let offLine = SecureInputHold.DecisionLog(hold: .off, branch: .disabled).line
+    expect(offLine == "secure_hold decision=off branch=disabled holder_pid=- holder_class=unknown holder_bundle=- "
+      + "front_pid=- front_bundle=- focus_src=none sys_err=- sys_ms=- app_err=- walk=- walk_len=- holder_onscreen=- "
+      + "other_panels=- ms=0", "the off line: \(offLine)")
+    log.holderBundle = "My Passwords"
+    log.frontBundle = "Bank — Sign in: password reset"
+    log.trace?.walk = "role_err=-25204 AXSecureTextField"
+    for leak in ["My", "Passwords", "Bank", "Sign", "password", "AXSecure"] {
+      expect(!log.line.contains(leak), "the line never carries a name, title or role: \(log.line)")
+    }
+    expect(log.line.contains("holder_bundle=- ") && log.line.contains("front_bundle=- ") && log.line.contains("walk=- "),
+           "names and titles become -")
+    log.trace?.walk = "parent_err=-25202"
+    expect(log.line.contains("walk=parent_err=-25202 walk_len=0"), "a walk code is kept")
+
+    // Change-only, at most one line a second; a dropped change is written once the second passes.
+    let first = log.key
+    var changed = log
+    changed.branch = .background
+    changed.hold = background
+    expect(SecureInputHold.DecisionLog.shouldWrite(first, last: nil, lastAt: nil, now: 5), "the first line")
+    expect(!SecureInputHold.DecisionLog.shouldWrite(first, last: first, lastAt: 1, now: 50), "an unchanged tuple")
+    expect(!SecureInputHold.DecisionLog.shouldWrite(changed.key, last: first, lastAt: 5, now: 5.5), "within a second")
+    expect(SecureInputHold.DecisionLog.shouldWrite(changed.key, last: first, lastAt: 5, now: 6), "after a second")
+    var slower = log
+    slower.ms = 99
+    slower.trace?.sysMs = 80
+    expect(slower.key == log.key, "timings alone do not change the tuple")
+
     // The window that takes a pointer event: the holder's at any layer, until another layer 0 window.
     func row(_ pid: pid_t, layer: Int, _ rect: CGRect) -> [String: Any] {
       [kCGWindowOwnerPID as String: NSNumber(value: pid), kCGWindowLayer as String: NSNumber(value: layer),
