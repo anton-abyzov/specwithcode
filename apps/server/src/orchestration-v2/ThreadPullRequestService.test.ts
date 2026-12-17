@@ -561,16 +561,51 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
 
   it.effect("backs off folders git finds no repository in", () =>
     Effect.gen(function* () {
-      // 164 branch groups, 25 of them in deleted worktrees left on disk.
-      const threads = Array.from({ length: 164 }, (_, index) => branchThread(index));
+      // 164 branch groups, 25 of them in deleted worktrees left on disk. All
+      // visited recently, so each would be looked up on every minute pass.
+      const visitedAt = DateTime.subtract(NOW, { minutes: 1 });
+      const threads = Array.from({ length: 164 }, (_, index) =>
+        branchThread(index, { lastVisitedAt: visitedAt }),
+      );
       const notRepositories = new Set(threads.slice(0, 25).map((thread) => thread.worktreePath!));
       const missing = (cwd: string) => notRepositories.has(cwd);
-      const lookups = yield* countLookups({ threads, notRepositories, rounds: 30 });
+      const lookups = yield* countLookups({ threads, notRepositories, rounds: 30, startAt: NOW });
       // Before: each of the 25 failed on the backfill and on all 30 minute sweeps (775).
       // Now: at minutes 0, 1, 3, 7 and 15, then not again before minute 31.
       expect(total(lookups, missing)).toBe(25 * 5);
       // Healthy folders are still looked up on every pass.
       expect(total(lookups, (cwd) => !missing(cwd))).toBe(139 * 31);
+    }),
+  );
+
+  it.effect("looks up idle branches in turn and recent ones every minute", () =>
+    Effect.gen(function* () {
+      const recentAt = DateTime.subtract(NOW, { minutes: 10 });
+      const idleAt = DateTime.subtract(NOW, { days: 3 });
+      // 164 branch groups: 20 with recent work or a recent visit, 144 idle for days.
+      const threads = Array.from({ length: 164 }, (_, index) =>
+        index < 20
+          ? branchThread(index, {
+              createdAt: idleAt,
+              updatedAt: idleAt,
+              ...(index % 2 === 0
+                ? { latestRunCompletedAt: recentAt }
+                : { lastVisitedAt: recentAt }),
+            })
+          : branchThread(index, { createdAt: idleAt, updatedAt: idleAt }),
+      );
+      const recent = new Set(threads.slice(0, 20).map((thread) => thread.worktreePath!));
+      const lookups = yield* countLookups({
+        threads,
+        notRepositories: new Set(),
+        rounds: 6,
+        startAt: NOW,
+      });
+      // Before: all 164 on the backfill and on each of the 6 minute sweeps (1,148).
+      expect(total(lookups, (cwd) => recent.has(cwd))).toBe(20 * 7);
+      // Each idle branch once on the backfill and once in 6 sweeps, a sixth per sweep.
+      for (const thread of threads.slice(20)) expect(lookups.get(thread.worktreePath!)).toBe(2);
+      expect(total(lookups)).toBe(20 * 7 + 144 * 2);
     }),
   );
 });

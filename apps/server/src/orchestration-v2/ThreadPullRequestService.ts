@@ -15,6 +15,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -122,6 +123,29 @@ export function isNotARepositoryCause(cause: Cause.Cause<unknown>): boolean {
   );
 }
 
+/**
+ * A thread's own events (a finished run, a checkpoint, a branch change) look
+ * its branch up at once, so the minute pass only catches what happens outside
+ * the app: a pull request opened or replaced on the host. Branches with work
+ * or a visit in this window keep the minute pass; the rest are looked up in
+ * turn, a sixth per pass, so each still gets one lookup every 6 minutes and
+ * the passes stay even instead of bursting.
+ */
+export const PULL_REQUEST_DISCOVERY_RECENT_MS = 2 * 60 * 60_000;
+export const IDLE_PULL_REQUEST_DISCOVERY_SLICES = 6;
+
+const recentlyActive = (thread: OrchestrationV2ThreadShell, nowMs: number) =>
+  thread.activeRunId !== null ||
+  [
+    thread.latestRunCompletedAt,
+    thread.latestRunStartedAt,
+    thread.latestUserMessageAt,
+    thread.lastVisitedAt,
+  ].some(
+    (at) =>
+      at != null && nowMs - DateTime.toEpochMillis(at) < PULL_REQUEST_DISCOVERY_RECENT_MS,
+  );
+
 /** A periodic pass left this lookup for later; see MISSING_REPOSITORY_BASE_RETRY_MS. */
 const SKIPPED_LOOKUP = Symbol("SkippedLookup");
 
@@ -141,6 +165,11 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const updateHold = yield* ServiceUpdateHold.optional;
   const pendingBackfill = new Map<ThreadId, number>();
+  // Each idle branch group's turn among the minute passes, handed out in order
+  // of first sight so the turns stay even.
+  const idleSlots = new Map<string, number>();
+  let nextIdleSlot = 0;
+  let periodicPass = 0;
   // Folders whose last lookup failed because git found no repository there.
   const missingRepositories = new Map<
     string,
@@ -211,6 +240,7 @@ export const make = Effect.gen(function* () {
       projectStore.listShells(),
     ]);
     const projects = new Map(projectShells.map((project) => [project.id, project]));
+    const nowMs = yield* Clock.currentTimeMillis;
     if (request.backfill) {
       for (const thread of threadSnapshot.threads) {
         if (
@@ -239,9 +269,30 @@ export const make = Effect.gen(function* () {
           pendingBackfill.has(thread.id)) &&
         (thread.branch !== null || thread.branchPullRequest != null),
     );
-    const groups = Map.groupBy(threads, (thread) =>
+    const allGroups = Map.groupBy(threads, (thread) =>
       JSON.stringify([thread.projectId, thread.worktreePath, thread.branch]),
     );
+    // Only the minute pass takes turns: a thread's own request and the
+    // backfill look up everything they read.
+    const groups =
+      request.threadId === null && !request.backfill
+        ? yield* Effect.sync(() => {
+            const pass = periodicPass++ % IDLE_PULL_REQUEST_DISCOVERY_SLICES;
+            for (const key of idleSlots.keys()) if (!allGroups.has(key)) idleSlots.delete(key);
+            return new Map(
+              [...allGroups].filter(([key, group]) => {
+                if (group.some((thread) => pendingBackfill.has(thread.id))) return true;
+                if (group.some((thread) => recentlyActive(thread, nowMs))) return true;
+                let slot = idleSlots.get(key);
+                if (slot === undefined) {
+                  slot = nextIdleSlot++ % IDLE_PULL_REQUEST_DISCOVERY_SLICES;
+                  idleSlots.set(key, slot);
+                }
+                return slot === pass;
+              }),
+            );
+          })
+        : allGroups;
 
     yield* Effect.forEach(
       groups.values(),
