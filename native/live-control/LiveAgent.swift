@@ -47,7 +47,7 @@ enum AgentWire {
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
-                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet", "recordable", "listen"]
+                             "handoff", "apps", "folders", "openContext", "facts", "waitTarget", "micWatch", "quiet", "recordable", "listen"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -1002,7 +1002,7 @@ struct AgentRequest {
     case cancel(generation: Int)
     case apps(since: Int?)
     case folders(query: String, limit: Int)
-    case facts
+    case facts(openBundle: String?, frontOnly: Bool)
     case hitTest(obs: String, x: Int, y: Int)
     /// Show the overlay windows to screen recordings and sharing (`true`) or hide them (`false`).
     case recordable(on: Bool)
@@ -1107,7 +1107,9 @@ struct AgentRequest {
     case .folders(let query, let limit):
       result["query"] = query
       result["limit"] = limit
-    case .facts: break
+    case .facts(let bundle, let frontOnly):
+      if let bundle { result["openBundle"] = bundle }
+      if frontOnly { result["frontOnly"] = true }
     case .hitTest(let obs, let x, let y):
       result["obs"] = obs
       result["x"] = x
@@ -1246,8 +1248,14 @@ struct AgentRequest {
             let limit = J.int(v["limit"], 1, AgentWire.maxFolderResults) else { return nil }
       return make(.folders(query: query, limit: limit))
     case "facts":
-      guard J.keys(v, ["id", "op"]) else { return nil }
-      return make(.facts)
+      guard J.keys(v, ["id", "op"], ["openBundle", "frontOnly"]) else { return nil }
+      if v["openBundle"] != nil {
+        guard v["frontOnly"] == nil, let bundle = J.label(v["openBundle"], 255),
+              bundle.range(of: #"^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$"#, options: .regularExpression) != nil else { return nil }
+        return make(.facts(openBundle: bundle, frontOnly: false))
+      }
+      guard v["frontOnly"] == nil || J.bool(v["frontOnly"]) == true else { return nil }
+      return make(.facts(openBundle: nil, frontOnly: v["frontOnly"] != nil))
     case "recordable", "listen":
       guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
       return make(v["op"] as? String == "listen" ? .listen(on: on) : .recordable(on: on))
@@ -3224,8 +3232,9 @@ final class AgentController {
                                      "complete": found.complete])
         }
       }
-    case .facts:
-      facts(id)
+    case .facts(let bundle, let frontOnly):
+      if bundle != nil || frontOnly { appIdentity(id, opening: bundle) }
+      else { facts(id) }
     case .fly(let obs, let x, let y, let label):
       guard let observation = current(id, "fly", obs) else { return }
       guard x < observation.map.frameWidth, y < observation.map.frameHeight else {
@@ -3398,7 +3407,7 @@ final class AgentController {
     }
   }
 
-  private func current(_ id: Int, _ op: String, _ obs: String) -> AgentObservation? {
+  private func current(_ id: Int, _ op: String, _ obs: String, for command: AgentCommand? = nil) -> AgentObservation? {
     guard let observation = observations[obs] else {
       fail(id, op, "unknown_observation")
       return nil
@@ -3407,12 +3416,50 @@ final class AgentController {
       fail(id, op, "stale_observation")
       return nil
     }
-    // A facts look has no frame: nothing is planned or pointed on it. It only names focus.
-    guard !observation.frameless else {
+    // Plain facts and proof reads never authorize an effect. No launch look can point or type.
+    guard observation.permitsEffect(command) else {
       fail(id, op, "unknown_observation")
       return nil
     }
+    if observation.openBundle != nil { observations[obs] = nil }
     return observation
+  }
+
+  /// An explicit, local app launch needs no read of the front window. In particular, never
+  /// switch away from Persi to capture another app, and never read AX, title or cursor here.
+  private func appIdentity(_ id: Int, opening bundle: String?) {
+    let front = NSWorkspace.shared.frontmostApplication
+    let reason = withheldReason(front: front)
+    if let reason, !(reason == "persi_front" && bundle != nil) {
+      reply(id, "facts", ["withheld": reason])
+      return
+    }
+    guard let front, let map = NSScreen.main.flatMap(AgentDisplays.map(screen:)) else {
+      reply(id, "facts", ["withheld": "no_display"])
+      return
+    }
+    let pid = front.processIdentifier
+    let identifier = front.bundleIdentifier ?? ""
+    let started = helperTime
+    observationCount += 1
+    let obs = "o\(observationCount)"
+    if let bundle {
+      guard mode == .act, !takeover.paused else { fail(id, "facts", "busy"); return }
+      approval = nil
+      forgetLaunch()
+      var look = AgentObservation(id: obs, map: map, t: started, pid: pid, bundleID: identifier,
+                                  window: nil, elements: [], focused: nil, created: now,
+                                  inputs: takeover.inputs.all, acts: actsPosted)
+      look.frameless = true
+      look.openBundle = bundle
+      remember(look)
+    }
+    // The desktop only needs an identity for proof. The native guard keeps the real preflight
+    // identity and count locally, including when the companion has keyboard focus.
+    let app: AgentJSONObject = ["name": "", "bundleId": bundle == nil ? AgentText.line(identifier, max: 255) : "",
+                                "pid": bundle == nil ? Int(pid) : 0]
+    reply(id, "facts", ["obs": obs, "t": started, "app": app, "cursor": NSNull(),
+                         "window": NSNull(), "focused": NSNull()])
   }
 
   /// Fix 8: front app, window, focus and pointer read now, with no frame, no JPEG and no element
@@ -3515,7 +3562,7 @@ final class AgentController {
     lastPermissions = map
     var capabilities = ["capture", "elements", "ink", "input"]
     if LiveAgentSpeech.available { capabilities.append("speech") }
-    capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "facts", "waitTarget"]
+    capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "facts", "waitTarget"]
     if LiveAgentSpeech.available { capabilities += ["micWatch", "quiet"] }
     capabilities += ["recordable", "listen"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
@@ -3773,8 +3820,8 @@ final class AgentController {
   // MARK: Observe and act
 
   /// `checkScreen` false skips the permission read, for the per-frame check on every capture.
-  private func withheldReason(checkScreen: Bool = true) -> String? {
-    let front = NSWorkspace.shared.frontmostApplication
+  private func withheldReason(checkScreen: Bool = true,
+                              front: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) -> String? {
     let bundle = front?.bundleIdentifier ?? ""
     let host = front.map { AgentExclusions.isHost(pid: $0.processIdentifier, bundle: bundle, url: $0.bundleURL) }
     let screensaver = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.ScreenSaver.Engine")
@@ -4038,6 +4085,10 @@ final class AgentController {
     }
   }
 
+  private func forgetLaunch() {
+    observations = observations.filter { $0.value.openBundle == nil }
+  }
+
   private func remember(_ observation: AgentObservation) {
     observations[observation.id] = observation
     observationOrder.append(observation.id)
@@ -4051,7 +4102,15 @@ final class AgentController {
       fail(id, "act", "guide_mode")
       return
     }
-    guard let observation = current(id, "act", obs) else { return }
+    guard let observation = current(id, "act", obs, for: command) else { return }
+    if observation.openBundle != nil {
+      guard !admission.simulate, focusObs == nil, approval == nil, observation.acts == actsPosted,
+            now - observation.created <= 2 else { fail(id, "act", "stale_observation"); return }
+      if let reason = withheldReason(), reason != "persi_front" {
+        reply(id, "act", ["outcome": "refused", "reason": reason, "t": helperTime])
+        return
+      }
+    }
     if let n = command.element, observation.element(n) == nil {
       fail(id, "act", "bad_request")
       return
@@ -4112,10 +4171,14 @@ final class AgentController {
     }
     guard let front = NSWorkspace.shared.frontmostApplication else { return refuse("no_front_app") }
     let bundle = front.bundleIdentifier ?? ""
-    if AgentExclusions.isHost(pid: front.processIdentifier, bundle: bundle, url: front.bundleURL) {
-      return refuse("persi_front")
+    if observation.openBundle != nil && (front.processIdentifier != observation.pid || bundle != observation.bundleID) {
+      reply(id, "act", ["outcome": "stale_target", "t": t()])
+      return
     }
-    if AgentExclusions.isProtected(front) { return refuse("denied_app") }
+    if AgentExclusions.isHost(pid: front.processIdentifier, bundle: bundle, url: front.bundleURL) {
+      // Only a bound external app launch is independent of the window in front.
+      if observation.openBundle == nil { return refuse("persi_front") }
+    } else if AgentExclusions.isProtected(front) { return refuse("denied_app") }
     if let outcome = AgentRules.approvedFront(approved: held != nil, frontPid: front.processIdentifier,
                                               observedPid: observation.pid) {
       reply(id, "act", ["outcome": outcome, "t": t()])
@@ -4140,7 +4203,8 @@ final class AgentController {
     // the desktop judged: a newer look's focus, the observed focus, or the element this helper
     // focused since.
     let focus: AgentExpectedFocus?
-    switch AgentRules.focusSource(obs: obs, focusObs: focusObs, focusLook: focusObs.flatMap { observations[$0] }
+    let focusLook = focusObs.flatMap { observations[$0] }.flatMap { $0.openBundle == nil ? $0 : nil }
+    switch AgentRules.focusSource(obs: obs, focusObs: focusObs, focusLook: focusLook
                                     .map { (pid: $0.pid, created: $0.created, acts: $0.acts,
                                             stale: $0.stale(display: AgentDisplays.map(for: $0.map.displayID), now: now)) },
                                   observed: (pid: observation.pid, created: observation.created), actsPosted: actsPosted,
@@ -4149,7 +4213,7 @@ final class AgentController {
       reply(id, "act", ["outcome": "stale_target", "t": t()])
       return
     case .look:
-      focus = focusObs.flatMap { observations[$0] }.flatMap { AgentExpectedFocus.observed(in: $0) }
+      focus = focusLook.flatMap { AgentExpectedFocus.observed(in: $0) }
     case .tracked:
       focus = expectedFocus?.focus
     case .unnamed:
@@ -4273,6 +4337,7 @@ final class AgentController {
 
   private func cancel(_ id: Int) {
     approval = nil
+    forgetLaunch()
     // Stop the queue first, so an act read as not yet posting cannot post after the answer.
     input.cancelAll()
     // Practice is exclusive. Cancel it even if the caller used a lower request ID.
@@ -4509,6 +4574,7 @@ final class AgentController {
   /// A new request from the person: input may follow an uncertain effect again.
   private func newRequest() {
     requestEpoch += 1
+    forgetLaunch()
     expectedFocus = nil
     if input.inFlight == 0 {
       uncertain = false

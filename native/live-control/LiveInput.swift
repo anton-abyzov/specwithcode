@@ -1404,6 +1404,10 @@ final class LiveInput {
         || AgentExclusions.isHostApp(bundle: bundle, url: url) {
         return ("refused", "denied_app")
       }
+      if let requested = observation.openBundle {
+        guard bundle == requested else { return ("refused", "app_not_found") }
+        guard SecureInputHold.now() == .off else { return ("refused", "secure_input") }
+      }
       if simulate { return ("done", "would_open_app") }
       guard claim(token) else { return stopped(token) }
       let done = DispatchSemaphore(value: 0)

@@ -373,7 +373,8 @@ export const make = Effect.gen(function* () {
       return result;
     });
     yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
-      if (input === undefined) return start();
+      if (settings.saving()) return { ok: false, error: "unavailable" };
+      if (input === undefined) return sessions.startForPanel();
       if (
         typeof input !== "object" ||
         !input ||
@@ -384,9 +385,7 @@ export const make = Effect.gen(function* () {
         Object.keys(input).length !== 1
       )
         return { ok: false, error: "bad_request" };
-      const result = await start();
-      if (result.ok) void sessions.listen(input.listen);
-      return result;
+      return sessions.startForPanel(input.listen);
     });
 
     // The shortcut needs the app ready and this Mac's service up; try a few times.

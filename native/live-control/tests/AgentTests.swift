@@ -1005,6 +1005,15 @@ struct AgentTests {
            "the outer corner maps inside the last pixel")
     var observation = AgentObservation(id: "o1", map: retina, t: 1, pid: 1, bundleID: "a", window: nil, elements: [],
                                        focused: nil, created: 0)
+    var launch = observation
+    launch.frameless = true
+    expect(!launch.permitsEffect(.open("com.apple.iCal")), "ordinary facts grant no launch")
+    launch.openBundle = "com.apple.iCal"
+    expect(launch.permitsEffect(.open("com.apple.iCal")), "an app context authorizes its exact bundle")
+    expect(!launch.permitsEffect(nil) && !launch.permitsEffect(.open("com.apple.Notes"))
+           && !launch.permitsEffect(.type("text")) && !launch.permitsEffect(.press(["cmd", "t"]))
+           && !launch.permitsEffect(.click(x: 20, y: 40, button: .left, count: 1))
+           && !launch.permitsEffect(.wait(1)), "a launch context binds no other effect or pointer")
     expect(!observation.stale(display: retina, now: 100), "fresh observation")
     expect(observation.stale(display: flat, now: 1), "a changed display is stale")
     expect(observation.stale(display: retina, now: 121), "an old observation is stale")

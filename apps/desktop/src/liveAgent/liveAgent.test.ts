@@ -81,6 +81,7 @@ const {
   RELEASE_FAILED,
   SETTINGS_CHANGED,
   START_NO_PERMISSION,
+  CHECKLIST_MAX_MS,
 } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
@@ -4019,6 +4020,24 @@ describe("the owner's first real test, replayed offline", () => {
     expect(inNotes.rows[0]?.kind).not.toBe("instant");
   });
 
+  it.each(["internal", "no_permission", "stopped", "cancelled"] as const)(
+    "explains an observation error unless the person stopped it (%s)",
+    async (error) => {
+      const r = loopRig("act", { answers: { observe: () => ({ error }) } });
+      r.typed("summarise this page");
+      await flush();
+      const stopped = error === "stopped" || error === "cancelled";
+      expect(said(r)).toEqual(
+        stopped
+          ? []
+          : [error === "no_permission" ? WITHHELD_TEXT.no_permission : WITHHELD_TEXT.no_frame],
+      );
+      expect(r.rows[0]?.outcome).toBe(stopped ? "stopped" : "failed");
+      expect(r.server.turn).not.toHaveBeenCalled();
+      r.loop.close();
+    },
+  );
+
   it("gives an empty capture one more look, and never blames a permission", async () => {
     let looks = 0;
     const r = loopRig("act", {
@@ -4932,7 +4951,7 @@ function helperWire(
   afterStart?: HelperEvent,
   permissions: LiveAgentPermissions = granted,
   helper: {
-    readonly startError?: "no_permission";
+    readonly startError?: "no_permission" | "internal" | "stopped";
     readonly released?: boolean;
     /** What the cancel reply names as still down when `released` is false. */
     readonly held?: readonly string[];
@@ -5133,6 +5152,84 @@ describe("a session on this Mac", () => {
     }
     await liveControlGate.withAgent(() => blocked("computer_action_on"));
   });
+
+  it.each(["ready", "stop", "internal", "stopped", "changed"] as const)(
+    "does not show a first-turn coach before a real panel (%s)",
+    async (result) => {
+      const cancelStart = result === "stop";
+      if (result === "internal" || result === "stopped") {
+        wire = helperWire(cancel.promise, undefined, granted, { startError: result });
+        child.stdio[3] = wire.socket;
+      }
+      const pending = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+      server.startSession.mockReturnValueOnce(pending.promise);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const answered = vi.fn();
+      const started = sessions.startForPanel(true).then((outcome) => {
+        answered();
+        return outcome;
+      });
+      await flush();
+      expect(answered).not.toHaveBeenCalled();
+      expect(wire.ops()).toEqual(["hello"]);
+      if (cancelStart) sessions.stop();
+      pending.resolve({
+        ok: true,
+        value: { ...grant, configVersion: result === "changed" ? 2 : 1 },
+      });
+      expect(await started).toEqual(
+        result === "ready"
+          ? { ok: true, value: { state: "started" } }
+          : { ok: false, error: "unavailable" },
+      );
+      await flush();
+      expect(wire.ops().includes("listen")).toBe(result === "ready");
+      expect(notify).toHaveBeenCalledTimes(result === "internal" || result === "changed" ? 1 : 0);
+      if (result !== "ready") expect(server.endSession).toHaveBeenCalledWith(grant.session);
+      sessions.stop();
+      cancel.resolve();
+    },
+  );
+
+  it.each(["refusal", "expired", "timeout"] as const)(
+    "explains a permission check %s only once",
+    async (result) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const missing = { ...granted, screen: "missing" as const };
+      wire = helperWire(
+        cancel.promise,
+        undefined,
+        missing,
+        result === "timeout"
+          ? {}
+          : {
+              permissionsAfter: result === "expired" ? missing : "unsupported",
+            },
+      );
+      child.stdio[3] = wire.socket;
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const started = sessions.startForPanel();
+      await flush();
+      await vi.advanceTimersByTimeAsync(CHECKLIST_MAX_MS);
+      expect(await started).toMatchObject({ ok: false });
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify.mock.calls[0]?.[0]).toMatch(
+        result === "timeout" ? /didn't respond/ : /permission/i,
+      );
+      expect(wire.ops()).not.toContain("start");
+      cancel.resolve();
+    },
+  );
 
   it("forgets a queued turn if Stop wins the grant race", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -6151,6 +6248,234 @@ describe("opening by name and the progress rule (t80)", () => {
     return { ...r, acts, says };
   }
   type AgentCommandOf = Extract<HelperRequestBody, { op: "act" }>["command"];
+
+  const quickOpen = [...ALL, "openContext"] as const;
+  const calendar = {
+    bundleId: "com.apple.iCal",
+    names: ["Calendar"],
+    running: false,
+    place: "system",
+  };
+  const calendarApps = () => ({
+    generation: 1,
+    apps: [
+      calendar,
+      { bundleId: "com.parallels.winapp.calendar", names: ["Calendar"], running: true },
+    ],
+  });
+
+  it.each(["typed", "spoken"])(
+    "proves a %s Calendar launch without a capture or change wait",
+    async (input) => {
+      for (const fast of [false, true]) {
+        const r = openRig({
+          capabilities: fast ? quickOpen : ALL,
+          answers: { apps: calendarApps },
+        });
+        if (input === "typed") r.typed("Open Calendar");
+        else r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "Open Calendar" });
+        await flush();
+        expect(r.acts()).toEqual([{ verb: "open", name: calendar.bundleId }]);
+        expect(r.rows[0]?.outcome).toBe("done");
+        expect(r.server.turn).not.toHaveBeenCalled();
+        expect(r.rows[0]?.source).toBe(input === "typed" ? "typed" : "voice");
+        expect(r.rows[0]?.hadAppIndex).toBe(false);
+        expect(r.rows[0]?.dispatchMs).toMatchObject({
+          indexStart: 0,
+          indexReady: 0,
+          actSent: 0,
+          actReply: 0,
+          verified: 0,
+        });
+        expect(r.rows[0]?.dispatchMs?.modelStart).toBeUndefined();
+        expect(r.rows[0]?.dispatchMs?.observeStart).toBe(fast ? undefined : 0);
+        expect(JSON.stringify(r.rows)).not.toMatch(/Calendar|iCal|Parallels/i);
+        expect(r.count("observe")).toBe(fast ? 0 : 2);
+        expect(r.count("waitChange")).toBe(fast ? 0 : 1);
+        if (fast)
+          expect(r.sent.filter((body) => body.op === "facts")).toEqual([
+            { op: "facts", openBundle: calendar.bundleId },
+            { op: "facts", frontOnly: true },
+          ]);
+        r.loop.close();
+      }
+    },
+  );
+
+  it.each(["wrong-pid", "wrong-app", "stale", "missing", "different-launch"] as const)(
+    "does not count a %s identity as launch proof or open twice",
+    async (kind) => {
+      const r = openRig({
+        capabilities: quickOpen,
+        answers: {
+          apps: calendarApps,
+          act: () => ({
+            outcome: "done",
+            t: 20,
+            ...(kind === "missing"
+              ? {}
+              : {
+                  opened: {
+                    pid: 99,
+                    bundleId: kind === "different-launch" ? "org.Other" : calendar.bundleId,
+                  },
+                }),
+          }),
+          facts: () => ({
+            obs: "o1",
+            t: kind === "stale" ? 20 : 30,
+            app: {
+              name: "Calendar",
+              bundleId:
+                kind === "wrong-app" || kind === "different-launch"
+                  ? "org.Other"
+                  : calendar.bundleId,
+              pid: kind === "wrong-pid" ? 5 : 99,
+            },
+            cursor: null,
+            window: null,
+            focused: null,
+          }),
+        },
+      });
+      r.typed("Open Calendar");
+      await flush();
+      r.advance(7000);
+      await flush();
+      expect(r.acts()).toHaveLength(1);
+      expect(r.rows[0]?.outcome).toBe("unverified");
+      expect(r.count("observe")).toBe(0);
+      r.loop.close();
+    },
+  );
+
+  it.each([
+    "revoked",
+    "stop",
+    "takeover",
+    "secure_input",
+    "locked",
+    "denied_app",
+    "no_permission",
+  ] as const)("blocks local dispatch on %s even after finding the app", async (cause) => {
+    const look = Promise.withResolvers<object>();
+    let valid = true;
+    const r = openRig({
+      capabilities: quickOpen,
+      grants: () => ({ grant, check: async () => valid }),
+      answers: { apps: calendarApps, facts: () => look.promise },
+    });
+    r.typed("Open Calendar");
+    await flush();
+    expect(r.count("facts")).toBe(1);
+    if (cause === "stop") r.loop.close();
+    if (cause === "takeover") r.loop.handle({ event: "takeover" });
+    if (cause === "revoked") valid = false;
+    look.resolve(
+      ["stop", "takeover", "revoked"].includes(cause)
+        ? {
+            obs: "o1",
+            t: 10,
+            app: { name: "", bundleId: "", pid: 0 },
+            cursor: null,
+            window: null,
+            focused: null,
+          }
+        : { withheld: cause },
+    );
+    await flush();
+    expect(r.acts()).toEqual([]);
+    expect(r.server.turn).not.toHaveBeenCalled();
+    expect(r.count("observe")).toBe(0);
+    r.loop.close();
+  });
+
+  it("counts the wait for the index, then verifies a cold open after Persi loses focus", async () => {
+    const apps = Promise.withResolvers<object>();
+    let reads = 0;
+    const r = openRig({
+      capabilities: quickOpen,
+      answers: {
+        apps: () => apps.promise,
+        facts: (body) => {
+          if (body.op === "facts" && body.frontOnly && reads++ === 0)
+            return { withheld: "persi_front" };
+          return {
+            obs: "o1",
+            t: 30,
+            app: { pid: 99, bundleId: calendar.bundleId, name: "" },
+            window: null,
+            cursor: null,
+            focused: null,
+          };
+        },
+      },
+    });
+    r.typed("Open Calendar");
+    await flush();
+    r.advance(140);
+    apps.resolve(calendarApps());
+    await flush();
+    expect(r.acts()).toHaveLength(1);
+    expect(r.rows).toHaveLength(0);
+    r.advance(OPEN_PEEK_MS);
+    await flush();
+    expect(r.rows[0]?.dispatchMs).toMatchObject({
+      indexReady: 140,
+      actSent: 140,
+      verified: 140 + OPEN_PEEK_MS,
+    });
+    expect(r.rows[0]?.outcome).toBe("done");
+    expect(r.acts()).toHaveLength(1);
+    r.typed("Open Calendar");
+    await flush();
+    expect(r.rows[1]?.hadAppIndex).toBe(true);
+    r.loop.close();
+  });
+
+  it("answers a tie or refusal before capture and never uses the launch shortcut for generic names", async () => {
+    for (const app of ["TestApp", "Terminal"]) {
+      const r = openRig({
+        capabilities: quickOpen,
+        answers: {
+          apps: () => ({
+            generation: 1,
+            apps: [
+              ...INDEX,
+              ...["first", "second"].map((id) => ({
+                bundleId: "org." + id,
+                names: ["TestApp"],
+                running: false,
+              })),
+            ],
+          }),
+        },
+      });
+      r.typed("Open " + app);
+      await flush();
+      expect(r.says()).toHaveLength(1);
+      expect(r.count("observe") + r.count("facts") + r.count("act")).toBe(0);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      r.loop.close();
+    }
+    const generic = openRig({ capabilities: quickOpen });
+    generic.typed("Open the browser");
+    await flush();
+    expect(generic.ops()[0]).toBe("observe");
+    generic.loop.close();
+  });
+
+  it("does not let a cancelled lookup reach launch preparation", async () => {
+    const apps = Promise.withResolvers<object>();
+    const r = openRig({ capabilities: quickOpen, answers: { apps: () => apps.promise } });
+    r.typed("Open Calendar");
+    await flush();
+    r.loop.handle({ event: "takeover" });
+    apps.resolve(calendarApps());
+    await flush();
+    expect(r.count("facts") + r.count("act")).toBe(0);
+    r.loop.close();
+  });
 
   it("overlaps app lookup with the granted look and never acts on a withheld look", async () => {
     const look = Promise.withResolvers<object>();
