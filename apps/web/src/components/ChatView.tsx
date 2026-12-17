@@ -8614,21 +8614,27 @@ function useChatViewActions(
     if (!activeThread?.id || terminalUiState.terminalOpen || inViewerOverlay) return;
     return startSwitchComposerFocus({
       focus: focusComposer,
-      // The composer's own editor (keyboard switch while typing) still moves its caret to the end.
+      // This view's own editor (keyboard switch while typing) still moves its caret to the end.
       canTakeFocus: () => {
         const active = document.activeElement;
         return (
           shouldRefocusComposerOnWindowFocus(active) ||
           (active instanceof HTMLElement &&
             active.isContentEditable &&
-            active.closest('[data-chat-composer-overlay="true"]') !== null)
+            composerOverlayElement?.contains(active) === true)
         );
       },
       requestFrame: (callback) => window.requestAnimationFrame(callback),
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
       pointerTarget: document,
     });
-  }, [activeThread?.id, focusComposer, inViewerOverlay, terminalUiState.terminalOpen]);
+  }, [
+    activeThread?.id,
+    composerOverlayElement,
+    focusComposer,
+    inViewerOverlay,
+    terminalUiState.terminalOpen,
+  ]);
 
   // Tabbing back into the app lands focus wherever it last was, often the right panel or the
   // body. Put it in the composer unless something that takes typing already holds it. The
