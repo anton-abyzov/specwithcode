@@ -50,4 +50,20 @@ describe("evictWhileHidden", () => {
     expect(evict).toHaveBeenCalledTimes(2);
     stop();
   });
+
+  it("counts from registration when the window is already hidden", () => {
+    vi.useFakeTimers();
+    const { doc } = hiddenDocument();
+    doc.visibilityState = "hidden";
+    const evict = vi.fn();
+    const stop = evictWhileHidden({
+      evict,
+      document: doc,
+      underPressure: () => true,
+      now: () => Date.now(),
+    });
+    vi.advanceTimersByTime(HIDDEN_PRESSURE_CHECK_MS);
+    expect(evict).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });

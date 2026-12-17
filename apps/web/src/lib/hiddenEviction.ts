@@ -48,6 +48,9 @@ export function evictWhileHidden(input: {
     timer = setTimeout(check, HIDDEN_PRESSURE_CHECK_MS);
   };
   doc.addEventListener("visibilitychange", onVisibilityChange);
+  // Registered while already hidden (a covered window loading this lazily):
+  // no change event comes until the window shows, so start counting now.
+  onVisibilityChange();
   return () => {
     clear();
     doc.removeEventListener("visibilitychange", onVisibilityChange);
