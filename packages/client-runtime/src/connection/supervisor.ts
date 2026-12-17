@@ -1224,12 +1224,19 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       readonly ignoreFocus: boolean;
       readonly loopback: boolean;
       readonly connectedRecently: boolean;
+      /** Publishes the wall-clock time of the next attempt when focus brings it forward. */
+      readonly retryAtChanged: (retryAt: number) => Effect.Effect<void>;
     },
   ) {
-    const failedAt = yield* Clock.currentTimeMillis;
+    // Monotonic milliseconds, so a wall-clock correction during the wait
+    // cannot stretch or shorten it.
+    const monotonicMillis = Clock.monotonicTimeNanos.pipe(
+      Effect.map((nanos) => Number(nanos / 1_000_000n)),
+    );
+    const failedAt = yield* monotonicMillis;
     let deadline = failedAt + delayMs;
     for (;;) {
-      const remaining = Math.max(0, deadline - (yield* Clock.currentTimeMillis));
+      const remaining = Math.max(0, deadline - (yield* monotonicMillis));
       // @effect-diagnostics-next-line raceFirstWithSleepToTimeout:off - the sleep is the retry delay, not a timeout around the signal
       const next = yield* Effect.raceFirst(
         Effect.sleep(remaining).pipe(Effect.as(undefined)),
@@ -1244,11 +1251,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             if (options.loopback) return true;
             if (options.connectedRecently) {
               const stagger = Math.round((yield* Random.next) * FOCUS_RETRY_STAGGER_MS);
-              const earliest = Math.max(
-                failedAt + FOCUS_RETRY_FLOOR_MS,
-                yield* Clock.currentTimeMillis,
-              );
-              deadline = Math.min(deadline, earliest + stagger);
+              const now = yield* monotonicMillis;
+              const earliest = Math.max(failedAt + FOCUS_RETRY_FLOOR_MS, now);
+              if (earliest + stagger < deadline) {
+                deadline = earliest + stagger;
+                yield* options.retryAtChanged((yield* Clock.currentTimeMillis) + deadline - now);
+              }
             }
             break;
           }
@@ -1419,7 +1427,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       }));
       const failedIntent = yield* Ref.get(intent);
       const failedAt = yield* Clock.currentTimeMillis;
-      yield* setState({
+      const backoffState = {
         desired: failedIntent.desired,
         network: failedIntent.network,
         phase: "backoff",
@@ -1428,12 +1436,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         generation,
         lastFailure: error,
         retryAt: failedAt + delayMs,
-      });
+      } as const;
+      yield* setState(backoffState);
       const applicationActivated = yield* waitForRetrySignal(delayMs, {
         ignoreFocus: retryAfterFloorMs(error) > 0,
         loopback: yield* prefersLoopback,
         connectedRecently:
           lastConnectedAt !== null && failedAt - lastConnectedAt < RECENT_CONNECTION_WINDOW_MS,
+        retryAtChanged: (retryAt) => setState({ ...backoffState, retryAt }),
       });
       if (applicationActivated) {
         resetRetryLadder();

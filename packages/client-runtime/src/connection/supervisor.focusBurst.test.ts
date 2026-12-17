@@ -1,5 +1,6 @@
 import { EnvironmentId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -286,6 +287,46 @@ describe("EnvironmentSupervisor focus bursts", () => {
       // Random is pinned at its maximum here, so each waits the full spread.
       expect(yield* fleet.totalAttempts).toBe(before);
       yield* TestClock.adjust(EnvironmentSupervisor.FOCUS_RETRY_STAGGER_MS);
+      yield* settle();
+      expect(yield* fleet.totalAttempts).toBe(before + FAILING_MACHINES);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("shows the attempt focus brought forward as the next retry time", () =>
+    Effect.gen(function* () {
+      const fleet = yield* makeFleet({ lastConnectedAgoMs: 60_000 });
+      for (let step = 0; step < 5; step += 1) {
+        yield* TestClock.adjust(FOCUS_SPACING_MS);
+        yield* settle();
+      }
+      yield* fleet.wake("retry-hint");
+      yield* settle();
+      const now = yield* Clock.currentTimeMillis;
+      for (const supervisor of fleet.supervisors) {
+        expect((yield* SubscriptionRef.get(supervisor.state)).retryAt).toBe(
+          now + EnvironmentSupervisor.FOCUS_RETRY_STAGGER_MS,
+        );
+      }
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("keeps the retry wait when the wall clock steps back during it", () =>
+    Effect.gen(function* () {
+      const fleet = yield* makeFleet({});
+      for (let step = 0; step < 4; step += 1) {
+        yield* TestClock.adjust(FOCUS_SPACING_MS);
+        yield* settle();
+      }
+      const now = yield* Clock.currentTimeMillis;
+      const remaining = (yield* SubscriptionRef.get(fleet.supervisors[0]!.state)).retryAt! - now;
+      expect(remaining).toBeGreaterThan(0);
+      const before = yield* fleet.totalAttempts;
+      // A clock correction, then a focus these machines ignore, which ends
+      // the sleep so the wait is measured again.
+      yield* TestClock.setTime(now - 60_000);
+      yield* fleet.wake("retry-hint");
+      yield* settle();
+      yield* TestClock.adjust(remaining);
       yield* settle();
       expect(yield* fleet.totalAttempts).toBe(before + FAILING_MACHINES);
     }).pipe(Effect.provide(TestClock.layer())),
