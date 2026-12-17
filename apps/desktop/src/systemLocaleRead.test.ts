@@ -24,5 +24,10 @@ describe("systemLocaleRead", () => {
     target.dispatchEvent(new Event("focus"));
     expect(shared.get()).toBeNull();
     expect(reads).toBe(3);
+    // A missed read is asked again, without waiting for focus.
+    locale = "fr-FR";
+    expect(shared.get()).toBe("fr-FR");
+    expect(shared.get()).toBe("fr-FR");
+    expect(reads).toBe(4);
   });
 });
