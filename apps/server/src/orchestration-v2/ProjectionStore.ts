@@ -3478,7 +3478,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               : yield* sql<WindowPayloadRow>`
                 WITH eligible AS NOT MATERIALIZED (
                   SELECT item.payload_json, item.ordinal, item.turn_item_id,
-                    item.run_id, item.node_id, item.type
+                    item.run_id, item.node_id, item.type, item.rowid AS row_id
                   FROM orchestration_v2_projection_turn_items AS item
                   LEFT JOIN orchestration_v2_projection_runs AS run
                     ON run.run_id = item.run_id
@@ -3544,9 +3544,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       )
                     )
                 ), turn_anchors AS (
+                  -- The walk goes newest first over (thread_id, ordinal) until
+                  -- it finds enough anchors, which is often the whole thread.
+                  -- The rowid list lets it skip every other item on the index
+                  -- entry alone instead of reading that item's table row.
                   SELECT ordinal, payload_json
                   FROM eligible
-                  WHERE type = 'user_message'
+                  WHERE row_id IN (
+                    SELECT rowid FROM orchestration_v2_projection_turn_items INDEXED BY project_context_compaction_lookup
+                    WHERE thread_id = ${threadId} AND type = 'user_message'
+                  )
+                    AND type = 'user_message'
                     AND json_extract(payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
                     AND ${window.userTurnLimit ?? null} IS NOT NULL
                   ORDER BY ordinal DESC
