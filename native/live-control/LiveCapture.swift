@@ -745,6 +745,10 @@ struct AgentObservation {
   var focusOnOtherDisplay = false
   /// A `facts` look (fix 8): no frame, so no effect is planned or pointed on it.
   var frameless = false
+  /// The app's windows listed in front of `window` in this look's image, from the same window
+  /// list the capture checked. They were on screen when a gesture was planned on this look, so
+  /// its window check never counts them as a change (t95 run 2, B1).
+  var ahead: Set<UInt32> = []
 
   func permitsOnDisplay(_ command: AgentCommand) -> Bool {
     guard focusOnOtherDisplay else { return true }

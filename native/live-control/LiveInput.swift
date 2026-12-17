@@ -1394,7 +1394,8 @@ final class LiveInput {
       let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
       let before = keyEffect()
       let pressed = press(stroke, token, before: still)
-      return pressed == .ok ? confirmed(effect: before) : outcome(pressed, token, changed: "focus_changed")
+      guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
+      return confirmed(effect: { self.keyChange(since: before) })
     case .arrange(let layout, let names):
       return arrange(layout, names, observation, token, simulate)
     case .window(let action):
@@ -1567,21 +1568,25 @@ final class LiveInput {
     guard windows, let window = observation.window else { return nil }
     guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]] else { return "window_list" }
-    return frontWindowChange(rows, pid: observation.pid, window: window)
+    return frontWindowChange(rows, pid: observation.pid, window: window, ahead: observation.ahead)
   }
 
   /// Why `window` is not the app's front normal window in these rows (front to back), or nil.
   /// Only a layer 0 window that can be seen and holds a pointer counts: alpha above 0 and at least
   /// 64 x 64 points, as `windowOrder` reads them. Chrome keeps small and transparent layer 0
   /// windows above its browser window; counting them stopped every drag and draw after its 12th
-  /// event (t95 run 2, B1). The reason names the row that came first: id, alpha and size only.
-  /// Pure.
-  static func frontWindowChange(_ rows: [[String: Any]], pid: pid_t, window: UInt32) -> String? {
+  /// event (t95 run 2, B1). `ahead`: windows already in front in the look's image (the run's looks
+  /// listed Chrome window 3179 in front of 3157 at every look; its size was not logged), so they
+  /// are no change whatever their size. The reason names the row that came first: id, alpha and
+  /// size only. Pure.
+  static func frontWindowChange(_ rows: [[String: Any]], pid: pid_t, window: UInt32,
+                                ahead: Set<UInt32> = []) -> String? {
     for row in rows {
       guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
             (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else { continue }
       let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value
       if id == window { return nil }
+      if let id, ahead.contains(id) { continue }
       let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
       let rect = (row[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
       guard alpha > 0, let rect, rect.width >= 64, rect.height >= 64 else { continue }
@@ -2264,9 +2269,9 @@ final class LiveInput {
   }
 
   /// The takeover tap saw the last tagged event pass, so the system delivered the sequence.
-  /// A key or typed text also counts as delivered when the tap missed it but the front app now
-  /// shows its effect (`before`, read just before the first event posted); then no `ackT` is set.
-  private func confirmed(effect before: (effect: AgentKeyEffect, focus: AXUIElement?)? = nil) -> (String, String?) {
+  /// A key or typed text also counts as delivered when the tap missed it but `effect` names what
+  /// the front app now shows of it; then no `ackT` is set.
+  private func confirmed(effect: (() -> String?)? = nil) -> (String, String?) {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.4
     while ProcessInfo.processInfo.systemUptime < deadline {
       if acknowledged() >= last {
@@ -2275,13 +2280,18 @@ final class LiveInput {
       }
       usleep(4000)
     }
-    guard let before else { return ("unknown_effect", nil) }
-    let after = keyEffect()
-    let sameFocus = before.focus.flatMap { was in after.focus.map { CFEqual(was, $0) } }
-    let change = AgentKeyEffect.change(before.effect, after.effect, sameFocus: sameFocus)
+    guard let effect else { return ("unknown_effect", nil) }
+    let change = effect()
     // t95 run 2: no posted key reached the listen tap. Codes and counters only, never text.
     fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) effect=\(change ?? "none")\n", stderr)
     return change == nil ? ("unknown_effect", nil) : ("done", nil)
+  }
+
+  /// What changed in the front app since `before` (read just before the key's first event).
+  private func keyChange(since before: (effect: AgentKeyEffect, focus: AXUIElement?)) -> String? {
+    let after = keyEffect()
+    let sameFocus = before.focus.flatMap { was in after.focus.map { CFEqual(was, $0) } }
+    return AgentKeyEffect.change(before.effect, after.effect, sameFocus: sameFocus)
   }
 
   /// The front app's window, focus and focused field, as `AgentKeyEffect` compares them. A read
@@ -2448,9 +2458,13 @@ final class LiveInput {
     var sent = false
     var typedUnits = 0
     let baseline = fieldLength(focused)
-    // What the field and window show before any text posts: a run the tap missed still counts
-    // once the field shows it (`confirmed(effect:)`).
-    let shown = keyEffect()
+    // A run or Return the tap missed counts only once the same field shows every unit typed so
+    // far, measured from `baseline`. A window, focus or caret change, or growth an earlier run
+    // made, never confirms a later run.
+    let shown = { [self] () -> String? in
+      AgentRules.mayContinueTyping(acked: true, sameFocus: stillFocused(focused, pid: pid, role: role, name: name),
+                                   before: baseline, now: fieldLength(focused), typed: typedUnits) ? "length" : nil
+    }
     let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
     // A control key can submit a form. Require proof that the preceding text landed.
     let plainText = !text.contains("\n") && !text.contains("\r") && !text.contains("\t")

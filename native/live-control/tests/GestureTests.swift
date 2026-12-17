@@ -359,6 +359,16 @@ extension AgentTests {
            "a visible window of the app in front of the observed one is a change")
     expect(LiveInput.frontWindowChange([bubble, other], pid: 7, window: 3157) == "window_gone",
            "the observed window off screen is a change")
+    // The run's looks listed window 3179 in front of 3157 every time; its size was not logged.
+    let listed = row(3179, CGRect(x: 180, y: 90, width: 400, height: 300))
+    expect(LiveInput.frontWindowChange([listed, row(3157, browser)], pid: 7, window: 3157, ahead: [3179]) == nil,
+           "a window already in front in the look's image is no change, whatever its size")
+    expect(LiveInput.frontWindowChange([row(95, CGRect(x: 300, y: 200, width: 500, height: 400)), listed,
+                                        row(3157, browser)], pid: 7, window: 3157, ahead: [3179])
+             == "window_covered id=95 alpha=1.0 w=500 h=400",
+           "a visible window that was not in the look still stops the gesture")
+    expect(LiveInput.frontWindowChange([listed], pid: 7, window: 3157, ahead: [3179]) == "window_gone",
+           "the observed window off screen is a change even behind a window of the look")
 
     // The drop changed under the pointer before the up: back to the start, still, let go there.
     let dropped = Recorder()

@@ -3843,6 +3843,9 @@ final class AgentController {
                                            acts: acts, windowFrame: snapshot.windowFrame, workArea: workArea,
                                            focusOnOtherDisplay: snapshot.focusOnOtherDisplay)
         observation.windowTitle = snapshot.window?.title ?? ""
+        if let ids = frame.view?.windows, let id = snapshot.window?.id, let at = ids.firstIndex(of: id) {
+          observation.ahead = Set(ids[..<at])
+        }
         self.remember(observation)
         if AgentRules.renewFocus(elements: elements, observedActs: acts, posted: self.actsPosted) {
           self.expectedFocus = (obs, AgentExpectedFocus.observed(in: observation))
