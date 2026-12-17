@@ -2238,7 +2238,7 @@ function useChatViewState(props: ChatViewProps) {
       error: serverThreadHistory.error,
       windowTurnStartKey: serverThreadHistory.windowTurnStartKey,
       onLoadEarlier: () => {
-        void loadEarlierThreadHistory({
+        return loadEarlierThreadHistory({
           environmentId: routeThreadDetailTarget.environmentId,
           input: { threadId: routeThreadDetailTarget.threadId },
         });

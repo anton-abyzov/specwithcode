@@ -498,6 +498,44 @@ describe("MessagesTimeline", () => {
     expect(warm).not.toContain('data-timeline-loading="true"');
   });
 
+  it.each([
+    ["outside", null, 1],
+    ["outside", "History unavailable", 0],
+    ["entry-1", null, 0],
+  ] as const)("bounds history recovery for row %s with error %s", async (rowId, error, count) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const props = buildProps();
+    const routeThreadKey = "environment-local:recover-" + rowId + error;
+    rememberTimelinePosition(routeThreadKey, { atEnd: false, rowId, offsetWithinRow: 24 });
+    props.listRef.current = {
+      getScrollableNode: () => null,
+      scrollToEnd: vi.fn().mockResolvedValue(undefined),
+      scrollToIndex: vi.fn().mockResolvedValue(undefined),
+    } as unknown as LegendListRef;
+    const onLoadEarlier = vi.fn().mockResolvedValue(undefined);
+    const view = (loading: boolean) => (
+      <MessagesTimeline
+        {...props}
+        routeThreadKey={routeThreadKey}
+        timelineEntries={[buildUserTimelineEntry("Loaded turn")]}
+        historyControls={{ hasMoreHistory: true, loading, error, onLoadEarlier }}
+      />
+    );
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(() => {
+        renderer = create(view(false));
+      });
+      await act(() => renderer?.update(view(true)));
+      await act(() => renderer?.update(view(false)));
+      expect(onLoadEarlier).toHaveBeenCalledTimes(count);
+    } finally {
+      await act(() => renderer?.unmount());
+    }
+  });
+
   it("requests only one older page for a filtered window and leaves retries to the reader", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("requestAnimationFrame", () => 0);

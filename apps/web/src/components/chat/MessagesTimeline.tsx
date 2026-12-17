@@ -689,7 +689,7 @@ export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly onLoadEarlier: () => void;
+  readonly onLoadEarlier: () => void | Promise<unknown>;
   /**
    * Set when the thread opened inside one long turn: the prompt row with this
    * key leads the list and the earlier steps load below it.
@@ -1238,8 +1238,13 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined,
     [restoreRowIndex, restoringThreadPosition],
   );
+  const restorePage = useRef<{ key: string; request: Promise<unknown> } | null>(null);
   useLayoutEffect(() => {
-    if (!restoringThreadPosition || waitingForPage || !hasRows) return;
+    if (!restoringThreadPosition) {
+      restorePage.current = null;
+      return;
+    }
+    if (waitingForPage || !hasRows) return;
     const list = listRef.current;
     if (!list) return;
     if (citationRequest !== null) {
@@ -1280,6 +1285,31 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     if (index >= 0) onManualNavigation();
     if (cancelPositionRestoreRef) cancelPositionRestoreRef.current = cancelRestoration;
     const restore = async () => {
+      // A reload starts with just the newest window. Give a saved row one
+      // earlier page before falling back to the tail. Never walk the whole
+      // transcript, retry an error, or override a reader who has moved on.
+      if (position?.atEnd === false && index < 0) {
+        const history = historyControlsRef.current;
+        if (
+          restorePage.current?.key !== listIdentityKey &&
+          history?.hasMoreHistory &&
+          !history.loading &&
+          history.error === null
+        ) {
+          restorePage.current = {
+            key: listIdentityKey,
+            request: Promise.resolve(history.onLoadEarlier()),
+          };
+        }
+        if (restorePage.current?.key === listIdentityKey) {
+          await restorePage.current.request.catch(() => undefined);
+          if (cancelled) return;
+          // Let the projection commit. If the row appears the layout effect
+          // restarts at its index and cancels this fallback.
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          if (cancelled) return;
+        }
+      }
       // An offset from a different history window has no meaning in this one.
       if (position?.atEnd !== false || index < 0) {
         await list.scrollToEnd({ animated: false });
@@ -1380,6 +1410,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     listRef,
     onManualNavigation,
     rememberedPosition,
+    historyControlsRef,
     restoreRowIndex,
     waitingForPage,
     onIsAtEndChange,
