@@ -163,8 +163,9 @@ try {
       param($wanted)
       ($releases | Where-Object {
           -not $_.draft -and $_.tag_name -match $tagPattern -and
-          # From 1.1.0 a build is a prerelease with a plain version until every platform's files
-          # are attached and it is promoted to Latest; stable skips it until then
+          # From 1.1.0 a build is a prerelease with a plain version until its macOS files are
+          # complete and it is promoted to Latest, maybe before its Windows files are attached;
+          # stable skips it until then, and the zip test above waits for the Windows files
           # (docs/studio/release-train.md).
           ($channel -ne "stable" -or -not $_.prerelease) -and
           (@($_.assets | ForEach-Object { $_.name }) -contains "studio-$($_.tag_name.Substring(1))-win32-$wanted.zip")

@@ -110,8 +110,25 @@ type FeedBase = Omit<GitHubFeed, "token"> & {
   readonly token: string | null | undefined;
 };
 
+// platformFeed.ts points a check at one release's downloads when GitHub's Latest release lacks
+// this platform's manifest. The swap updater lists the releases itself and picks the newest with
+// latest-mac.yml, so only the repository matters.
+const RELEASE_DOWNLOAD_URL =
+  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/[^/]+\/?$/;
+
 function readFeed(options: ElectronUpdaterFeedUrl): FeedBase {
   const record = options as unknown as Record<string, unknown>;
+  const download =
+    record.provider === "generic" && typeof record.url === "string"
+      ? RELEASE_DOWNLOAD_URL.exec(record.url)
+      : null;
+  if (download?.[1] !== undefined && download[2] !== undefined) {
+    return {
+      owner: decodeURIComponent(download[1]),
+      repo: decodeURIComponent(download[2]),
+      token: null,
+    };
+  }
   if (
     record.provider !== "github" ||
     typeof record.owner !== "string" ||

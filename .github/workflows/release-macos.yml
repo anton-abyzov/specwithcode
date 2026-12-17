@@ -388,6 +388,18 @@ jobs:
             -f version="$VERSION" -f dry_run=false
           echo "Started the Windows and Linux build for $VERSION"
 
+      # Each platform is released on its own (docs/studio/release-train.md): the macOS files are
+      # signed, notarized, checked and published now, so Release train can make the build Latest
+      # with Windows and Linux pending, without waiting for their attach or the hourly run. Never a
+      # reason to fail the release: the train also runs hourly and after the attach.
+      - name: Ask for the promotion to Latest
+        if: contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh workflow run release-train.yml -R "$GITHUB_REPOSITORY" --ref main
+
   # Provenance for the published macOS files, while the repository is public.
   attest_macos:
     needs: [plan, release]

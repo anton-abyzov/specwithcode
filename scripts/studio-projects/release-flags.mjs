@@ -7,13 +7,13 @@
 // becomes Latest. Signed builds that update through electron-updater
 // (`releaseType: release`) never see pre-releases at all.
 //
-// From 1.1.0 on every build is published as a pre-release that never takes
-// Latest (docs/studio/release-train.md): the Windows and Linux apps are attached
-// 20 to 60 minutes after the macOS release, and a Mac-only Latest would break
-// the website's releases/latest/download links for them. release-train.yml
-// (scripts/release/release_train.py) promotes that same release to Latest as
-// soon as it is complete. There is one channel; no flag here publishes a 1.1+
-// build as Latest. 1.0.x is the frozen first line and keeps the flags it had.
+// From 1.1.0 on every build is published as a pre-release that does not take
+// Latest by itself (docs/studio/release-train.md). release-train.yml
+// (scripts/release/release_train.py) promotes that same release to Latest once
+// its macOS files are complete, with Windows and Linux pending until they are
+// attached; each platform's updater and the website's download route keep the
+// newest build that has their files. There is one channel; no flag here
+// publishes a 1.1+ build as Latest. 1.0.x is the frozen first line and keeps the flags it had.
 //
 // Usage: gh release create "v$V" ... $(node scripts/studio-projects/release-flags.mjs "$V")
 // Use it for both the private repo and the public specwithcode repo.
