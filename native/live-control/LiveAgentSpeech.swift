@@ -66,16 +66,15 @@ struct SpeechEndpoint {
     self = SpeechEndpoint()
   }
 
-  func calibrating(at time: Double) -> Bool {
-    !speaking && time - (startedAt ?? time) < Self.calibration
-  }
-
-  private mutating func measureStartup(_ db: Float) {
+  private mutating func measureStartup(_ raw: Float) {
+    // Digital silence measures -140 dBFS. Keep it on the same scale as
+    // the initial peak so the first quiet slice cannot count as a fall.
+    let db = raw.isFinite ? max(raw, -100) : -100
     startupPeak = max(startupPeak, db)
     startupFall = max(startupFall, startupPeak - db)
   }
 
-  mutating func feed(_ raw: Float, at t: Double, slices: [Float] = []) -> Event? {
+  mutating func feed(_ raw: Float, at t: Double, slices: () -> [Float] = { [] }) -> Event? {
     let level = raw.isFinite ? max(raw, -100) : -100
     let start = startedAt ?? t
     startedAt = start
@@ -83,7 +82,7 @@ struct SpeechEndpoint {
     // The first sound can be the request itself. Learning it as room noise
     // raises the threshold above the rest of a short command. Let loud input
     // pass the normal sustained-speech test, even during calibration.
-    if calibrating(at: t) && level <= threshold {
+    if !speaking && t - start < Self.calibration && level <= threshold {
       if level > -90 { floor += (level - floor) * 0.3 }
       above = nil
       return nil
@@ -99,8 +98,13 @@ struct SpeechEndpoint {
         // A mic warming up can rise from silence to room noise. Wait for
         // a dip after a peak, not just a rise. Preroll keeps the first word.
         if above == nil { startupPeak = -100; startupFall = 0 }
-        if slices.isEmpty { measureStartup(level) }
-        else { for db in slices { measureStartup(db) } }
+        // A sound that began during calibration may still need the next
+        // buffer's syllable, even when the quiet calibration window is over.
+        if startupFall <= Self.steadySpread {
+          let levels = slices()
+          if levels.isEmpty { measureStartup(level) }
+          else { for db in levels { measureStartup(db) } }
+        }
         if startupFall <= Self.steadySpread {
           above = first
           if t - first >= Self.calibration {
@@ -814,8 +818,7 @@ final class LiveAgentSpeech {
         self.onLevel?(level)
       }
     }
-    let slices = endpoint.calibrating(at: t) && level > endpoint.threshold ? Self.onsetSlices(buffer) : []
-    let event = endpoint.feed(level, at: t, slices: slices)
+    let event = endpoint.feed(level, at: t) { Self.onsetSlices(buffer) }
     switch event {
     case .start(let onset):
       speechBegan = onset

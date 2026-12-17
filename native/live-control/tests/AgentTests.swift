@@ -1924,10 +1924,47 @@ struct AgentTests {
           pcm.floatChannelData![0][i] = changing ? (i < Int(frames) / 2 ? 0.1 : 0.02) : sqrt(0.0052)
         }
         for i in 0..<5 {
-          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10, slices: LiveAgentSpeech.onsetSlices(pcm))
+          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10) { LiveAgentSpeech.onsetSlices(pcm) }
         }
         expect(startup.speaking == changing, "recognize the changing sound inside a long audio buffer")
       }
+      // The first rise is at 200 ms. The first dip can be in the next
+      // callback or in the very last buffer before the noise decision.
+      for dip in [3, 5] {
+        startup.reset()
+        var scans: [Int] = []
+        var events: [SpeechEndpoint.Event] = []
+        for tick in 0...6 {
+          for i in 0..<Int(frames) {
+            let early = i < Int(frames) / 2
+            let value: Float
+            switch tick {
+            case 0, 1: value = 0
+            case 2: value = early ? 0 : 0.1
+            case dip: value = early ? 0.1 : 0.02
+            default: value = sqrt(0.0052)
+            }
+            pcm.floatChannelData![0][i] = value
+          }
+          let event = startup.feed(LiveAgentSpeech.level(pcm), at: Double(tick) / 10) {
+            scans.append(tick)
+            return LiveAgentSpeech.onsetSlices(pcm)
+          }
+          if let event { events.append(event) }
+        }
+        expect(events == [.start(at: 0.2)] && startup.floor < -50, "keep a delayed first syllable across calibration")
+        expect(scans == Array(2...dip), "scan only pending startup buffers, once each")
+      }
+    }
+    for pop in [false, true] {
+      var noise = SpeechEndpoint()
+      _ = noise.feed(-80, at: 0)
+      if pop { _ = noise.feed(-15, at: 0.05) }
+      _ = noise.feed(-80, at: 0.1)
+      for tick in 2...6 {
+        _ = noise.feed(-42, at: Double(tick) / 10) { tick == 2 ? [-140, -42] : [-42, -42] }
+      }
+      expect(!noise.speaking && noise.floor == -42, "a previous pop cannot turn steady room noise into speech")
     }
     var endpoint = SpeechEndpoint()
     var t = 0.0
