@@ -131,8 +131,10 @@ The settings in [Turn it on](#turn-it-on) govern agent computer use.
 ## Persi Jarvis on Mac
 
 Persi Jarvis listens while you talk or reads what you type, looks at your
-screen and does what you ask: it clicks, types and presses keys for you.
-Ask it to show, find or point at something and it points instead. It runs in
+screen and acts on it: it opens and switches apps, sizes windows and points at
+things, and it can click, type and press keys. [Limits](#limits) says what
+testing showed so far. Ask it to show, find or point at something and it
+points instead. It runs in
 the Persi app on a Mac with macOS 14 or later, and it is off until you turn
 it on.
 
@@ -142,11 +144,11 @@ On your Mac, click the Persi Jarvis speech bubble to the right of your account a
 bottom of the sidebar or choose **File → Persi Jarvis…**. When setup is incomplete,
 a welcome window opens. After setup the same button opens your session.
 
-Click **Try the mic** over the lake. Allow Microphone and Speech Recognition
-if asked. Say **“Make it sunset”**, **“Make it night”** or **“Make it daytime”**.
-The meter follows your voice. Pause to finish or click the square to cancel.
-Each click listens for one phrase, up to 18 seconds. The picture changes
-only when the phrase matches. You can also pick a time of day without a mic.
+Click the mic on the welcome page and say **“Can you hear me?”**. Allow
+Microphone and Speech Recognition if asked. The meter follows your voice.
+Pause to finish or click the square to cancel. Any words will do: the page
+says that Persi Jarvis can hear you, never what you said. You can skip this
+and type instead.
 
 This practice runs on this Mac. It needs no model, screen access or account.
 It cannot control your apps. Audio and words stay on this Mac.
@@ -239,10 +241,11 @@ model, access, voice and the summary. Nothing opens Settings.
    is ready and the model row shows the reset time. A
    safety check on another company gets each step and your request. Your
    voice is turned into text on this Mac; only the text is sent. It asks
-   before it sends, pays, deletes, signs in or types a password. **Change** next to the model or the safety
-   check opens that choice in place. By measurement, OpenAI Decisions is the
-   fastest and safest check at about 0.2 s per checked step, while Same model
-   on a fast model adds about 1.4 s and stops no more than the built-in rules.
+   before steps that send, pay or delete, and before it types into a password
+   or card field. **Change** next to the model or the safety check opens that
+   choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
+   checked step and OpenAI Decisions about 0.2 s, while Same model on a fast
+   model adds about 1.4 s and stops no more than the built-in rules.
    The safety checks are:
    - **OpenAI Decisions** (GPT-6 Luna) takes a quick second look before each
      click. It is the default when your model runs on your OpenAI key and your
@@ -250,9 +253,13 @@ model, access, voice and the summary. Nothing opens Settings.
      your own server or your ChatGPT plan, the default stays **Same model**;
      choosing OpenAI Decisions there asks for an OpenAI key for these checks
      only, and says why. A check you chose yourself is kept.
-   - **Jev** is a very fast, low-cost check. Choose OpenRouter or TypeSafe and
-     paste its key in place, in the summary or under **Change**. The window
-     shows **Saved** once a key is kept.
+   - **Jev** runs on OpenRouter. Paste its OpenRouter key in place, in the
+     summary or under **Change**. The window shows **Saved** once a key is
+     kept. In testing it took about 0.1 s per checked step and stopped 32 of 33
+     risky test steps, with a few more needless confirmations than OpenAI
+     Decisions. With your ChatGPT plan or your own server, no OpenAI key for
+     checks and a Jev key saved, setup and settings suggest Jev. They never
+     switch to it for you.
    - **Same model** lets your model check its own steps.
    - **Built-in rules only** skips the second look. The built-in rules always
      apply.
@@ -281,11 +288,11 @@ With a session running, switch to an app other than Persi. Try one request at a 
 
 Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. It opens folders only, never files, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
 
-Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Hands cannot drive its own app.
+Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
 
 ### Advanced options
 
-Open **Settings → Models → Tracks** on this Mac to change an existing setup.
+Open **Settings → Models → Persi Jarvis** on this Mac to change an existing setup.
 
 1. Turn on **Use Persi Jarvis**.
 2. Choose **Where the model runs**. The model sees the screen and decides each step:
@@ -361,8 +368,8 @@ Changing provider settings ends a running session. Start it again to continue.
 
 ### How it acts
 
-There is no mode to choose. Persi Jarvis follows a request after you finish
-speaking or submit a typed one. Simple commands like “click Search” or
+Persi Jarvis follows a request after you finish speaking or submit a typed
+one. Simple commands like “click Search” or
 “scroll down” can run locally. If two controls match, point to one and say
 “click here”. Say “a bit more” within 15 seconds to continue scrolling in the
 same window. Sensitive steps still need your approval.
@@ -602,6 +609,12 @@ states under **Permissions**.
   views this Mac, while this Mac shows another machine's screen, or while
   Live Control, a project call or an agent's computer action runs. While it
   runs, agent computer tools, remote control and new viewers wait.
+- What testing showed so far, on December 16 and 17, 2026: opening apps by
+  name, switching apps, making a window bigger, putting it back, and pointing
+  at or highlighting a control worked. Clicks, typing, scrolling, find on
+  page, making a window smaller, switching browser tabs and requests of two
+  steps were not yet reliable. Drawing was tried only on a test canvas.
+  Passing a request to the Persi assistant was not tested end to end.
 - A model can be wrong. Check the result before you rely on it.
 
 ## Turn it on

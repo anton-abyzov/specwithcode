@@ -20,7 +20,7 @@
 </td>
 <td valign="middle">
 <b>New on Mac: Persi Jarvis. Talk to your Mac. Jarvis does it.</b><br/>
-Say what you want, or type it. Persi Jarvis opens apps, switches between them, resizes windows and points at what you ask about. Move the mouse and it waits for you. Steps that send, pay or delete wait for your click on the pill. Screen pictures go only to the AI provider you chose. macOS 14 or later, spoken requests in English, off until you turn it on.<br/>
+Say what you want, or type it. Persi Jarvis opens apps, switches between them, makes a window bigger and puts it back, and points at what you ask about. Move the mouse and it waits for you. Steps that send, pay or delete wait for your click on the pill. Screen pictures go only to the AI provider you chose. macOS 14 or later, spoken requests in English, off until you turn it on.<br/>
 <a href="docs/user/computer-use.md">See how Persi Jarvis works</a>
 </td>
 </tr>
@@ -65,7 +65,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <td colspan="2">
 <h3>Persi Jarvis: talk to your Mac</h3>
 <p>Press the talk shortcut (Control+Option+H) and say what you want, or type it. Persi Jarvis looks at the screen, opens and switches apps, makes a window bigger and puts it back, and points at the control you ask about with a label. Opening and switching apps runs on the Mac with no model call.</p>
-<p>You stay in control: move the mouse, click or type and it pauses; press Esc twice or say "stop" to end it. It never types in a terminal and never acts in Persi itself. Your voice is recognized on the Mac. Each request sends a picture of the display under the pointer, your words as text and the names of the controls on screen to the AI provider you chose: your ChatGPT plan through Codex, an OpenAI API key, or your own OpenAI-compatible server.</p>
+<p>You stay in control: move the mouse, click or type and it pauses; press Esc twice or say "stop" to end it. It never types in a terminal and never acts in Persi itself. Your voice is recognized on the Mac. Each request sends a picture of the display under the pointer, your words as text and the names of the controls on screen to the model you chose: your ChatGPT plan through the Codex app, an OpenAI API key, or your own OpenAI-compatible server. As an optional safety check, Jev on OpenRouter gets each click, typing or key press step and your request. Clicks, typing and scrolling are not yet reliable in testing, so check the result.</p>
 <p><a href="docs/user/computer-use.md">Docs</a></p>
 </td>
 </tr>
@@ -171,10 +171,6 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 ### Find a control on your Mac
 
 Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
-
-### Talk to Persi while it sees your screen
-
-On a Mac with macOS 14 or later, turn on **Ask Persi** in **Settings → Models** and start it from **File → Ask Persi…**. Allow device control and screen recording, then type a request or select the microphone to set up voice. Act follows ordinary commands automatically and asks before consequential steps. Guide points and highlights. Use your own OpenAI key or a compatible server and set a spending cap. [What is sent, to whom and when](docs/user/computer-use.md#ask-persi-on-mac).
 
 ### The command line
 
