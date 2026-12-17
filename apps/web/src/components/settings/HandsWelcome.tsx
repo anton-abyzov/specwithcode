@@ -28,7 +28,7 @@ import {
   MonitorIcon,
   MousePointer2Icon,
 } from "lucide-react";
-import { AccessCount, AccessRow, Tick, accessSummary } from "./AskPersiAccess";
+import { AccessCount, AccessRow, Tick, type AccessGroup } from "./AskPersiAccess";
 import {
   KeyConnectSteps,
   PlanConnectSteps,
@@ -36,6 +36,9 @@ import {
   usePlanWatch,
 } from "./AskPersiConnect";
 import { InfoTip } from "./AskPersiInfoTip";
+import { ReadinessNote } from "./AskPersiReadinessNote";
+import { canStart, mergeVoiceGrants, setupReadiness, type AccessCheck } from "./askPersiReadiness";
+import { setupSummary } from "./askPersiSummary";
 import { LIVE_AGENT_STARTED, nothingConnected, planWalk } from "./liveAgentGuide";
 import {
   PlanChoicePanel,
@@ -141,31 +144,6 @@ const usd = { format: (n: number) => (Number.isInteger(n) ? wholeDollars : dolla
 export function friendlyModel(id: string): string {
   if (id === OPENAI_DECISIONS_MODEL) return "GPT-6 Luna";
   return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
-}
-
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-function serverHost(baseUrl: string): { host: string; local: boolean } {
-  try {
-    const { hostname } = new URL(baseUrl);
-    return { host: hostname, local: LOOPBACK.has(hostname) };
-  } catch {
-    return { host: "", local: false };
-  }
-}
-
-/** The recipient name the server gives the model's company, as `recipientsOf` writes it. */
-function plannerRecipient(config: LiveAgentConfig): string {
-  if (config.provider !== "openai-compatible") return "OpenAI";
-  const { host, local } = serverHost(config.baseUrl);
-  return local ? "Local server" : host.slice(0, 100) || "Compatible server";
-}
-
-function list(names: readonly string[], tx: Tx): string {
-  if (names.length <= 1) return names[0] ?? "";
-  return tx("{first} and {last}", {
-    first: names.slice(0, -1).join(", "),
-    last: names.at(-1)!,
-  });
 }
 
 /** What each safety check does, in one line. */
@@ -398,7 +376,11 @@ export function HandsSteps({
 }) {
   const tx = useTx();
   const [setup, setSetup] = useState<Setup | null>(null);
-  const [report, setReport] = useState<LiveAgentPermissionReport | null>(null);
+  const [lastReport, setLastReport] = useState<LiveAgentPermissionReport | null>(null);
+  // How the newest read of macOS went. A failed read never turns a held report into "missing".
+  const [accessCheck, setAccessCheck] = useState<AccessCheck>("idle");
+  // A recheck asked for while another task held the lock; it runs when that task ends.
+  const recheckQueued = useRef(false);
   const [page, setPage] = useState<Page>("welcome");
   const pageMotion = usePageMotion(page);
   // A page change removes the button that had focus. Put focus on the window at once: left on
@@ -502,7 +484,9 @@ export function HandsSteps({
   const planOffersChoice =
     !!bridge.planChoose && !!planShown && planShown.models.length > 0 && planChoosable(plan.check);
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
-  const access = accessSummary(report);
+  const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
+  const { access } = readiness;
+  const report = access.read ? lastReport : null;
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => report?.permissions[name] !== "granted",
   );
@@ -528,6 +512,18 @@ export function HandsSteps({
       lock.current = false;
       if (active.current) setBusy(false);
     }
+    if (recheckQueued.current && active.current) recheckSoon();
+  }
+  /** Reads macOS again now, or as soon as the task or practice in progress has ended. */
+  function recheckSoon() {
+    if (lock.current || practiceTask.current) {
+      recheckQueued.current = true;
+      return;
+    }
+    recheckQueued.current = false;
+    void run(async () => {
+      await refresh();
+    });
   }
   function savedPreset(saved: LiveAgentConfig | undefined) {
     return saved?.provider === "openai"
@@ -613,15 +609,22 @@ export function HandsSteps({
     setConflicts([]);
     return next;
   }
-  async function refresh() {
-    const result = await bridge.permissions();
+  function recordReport(value: LiveAgentPermissionReport) {
+    setLastReport(value);
+    setAccessCheck("idle");
+  }
+  async function refresh(showError = page === "sample" || page === "welcome" || page === "voice") {
+    setAccessCheck("checking");
+    const result = await bridge
+      .permissions()
+      .catch(() => ({ ok: false as const, error: "unavailable" }));
     if (!active.current) return;
     if (result.ok) {
-      setReport(result.value);
+      recordReport(result.value);
       return result.value;
     }
-    setReport(null);
-    fail(result.error);
+    setAccessCheck("failed");
+    if (showError) fail(result.error);
   }
   useLayoutEffect(() => {
     active.current = true;
@@ -634,12 +637,17 @@ export function HandsSteps({
     };
   }, [bridge]);
   useEffect(() => {
-    if (page !== "access" && page !== "voice" && page !== "sample" && !showVoiceAccess) return;
+    if (
+      page !== "access" &&
+      page !== "voice" &&
+      page !== "sample" &&
+      page !== "review" &&
+      !showVoiceAccess
+    )
+      return;
     if (voiceOpen) return;
-    const check = () =>
-      void run(async () => {
-        await refresh();
-      });
+    // A focus event during a probe or practice must wait for the helper to be free.
+    const check = () => recheckSoon();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
   }, [bridge, page, voiceOpen, showVoiceAccess]);
@@ -690,14 +698,19 @@ export function HandsSteps({
    * one frame. `orReview` goes on to the summary when everything needed is already allowed.
    */
   async function openAccess(orReview = false) {
-    const current = await refresh();
+    const current = await refresh(false);
     if (!active.current) return;
     if (!current) return setPage("access");
     go(orReview && current.ready ? "review" : "access");
   }
+  /** The last page, with macOS read again: it never judges access from an earlier page's reading. */
+  async function openReview() {
+    go("review");
+    await refresh(false);
+  }
   /** The voice sample under More options, with a fresh reading of Microphone and Speech. */
   async function openSample() {
-    const current = await refresh();
+    const current = await refresh(true);
     if (!active.current) return;
     if (!current) return setPage("sample");
     go("sample");
@@ -719,7 +732,7 @@ export function HandsSteps({
     if (!active.current) return;
     if (!result.ok) return fail(result.error);
     if (action === "openPane" || reveal) setPendingPane(name);
-    setReport(result.value);
+    recordReport(result.value);
     if (action === "openPane" && document.hasFocus()) await refresh();
   }
   async function leavePractice(then?: () => void) {
@@ -743,6 +756,7 @@ export function HandsSteps({
       if (active.current) setBusy(false);
     }
     if (active.current) then?.();
+    if (active.current && recheckQueued.current) recheckSoon();
   }
   /** Leaves an inner page for the one that opened it. False on a main page. */
   function back(): boolean {
@@ -750,6 +764,7 @@ export function HandsSteps({
       // Escape does not blur the field, so a typed limit is saved here too.
       if (view === "more") saveCap();
       setView("summary");
+      recheckSoon();
       return true;
     }
     if (showPlanOptions) {
@@ -759,6 +774,7 @@ export function HandsSteps({
     }
     if (page === "model" && changing) {
       go("review");
+      recheckSoon();
       return true;
     }
     // While macOS or a check still holds the sample page, closing must stay possible.
@@ -766,6 +782,7 @@ export function HandsSteps({
       void leavePractice(() => {
         go("review");
         setView("more");
+        recheckSoon();
       });
       return true;
     }
@@ -815,7 +832,7 @@ export function HandsSteps({
           setPhase(null);
           return;
         }
-        setReport(fresh.value);
+        recordReport(fresh.value);
         if (
           fresh.value.permissions.microphone !== "granted" ||
           fresh.value.permissions.speech !== "granted"
@@ -856,7 +873,7 @@ export function HandsSteps({
           const latest = await bridge.permissions();
           if (!current()) return;
           if (latest.ok) {
-            setReport(latest.value);
+            recordReport(latest.value);
             if (
               latest.value.permissions.microphone !== "granted" ||
               latest.value.permissions.speech !== "granted"
@@ -875,12 +892,12 @@ export function HandsSteps({
       }
       if (!heard && !failed) setPhase("missed");
       // A practice report is only for this exercise. Never use it to authorize a live session.
+      setLastReport((current) => mergeVoiceGrants(current, result.value));
       if (
         result.value.permissions.microphone !== "granted" ||
         result.value.permissions.speech !== "granted"
       ) {
         setPhase(null);
-        setReport(result.value);
         setShowVoiceAccess(true);
       }
     }
@@ -896,6 +913,7 @@ export function HandsSteps({
         if (active.current) {
           setPlaying(false);
           setPracticing(false);
+          if (recheckQueued.current) recheckSoon();
         }
       });
   }
@@ -908,7 +926,7 @@ export function HandsSteps({
         next.status.reason ?? "",
       )
     ) {
-      if (changing) return go("review");
+      if (changing) return openReview();
       await openAccess();
     } else if (next.status.reason)
       setError(statusReasonText(next.status.reason, next.config.decider, tx));
@@ -1029,7 +1047,10 @@ export function HandsSteps({
     await afterSave(next);
   }
   async function launch() {
-    if (!setup || !ready || !report?.ready || !status?.recipients.length) return;
+    if (!setup || !status || !canStart(readiness)) return;
+    // A start reads macOS itself: a permission turned off since the last look stops here, named.
+    const fresh = await refresh();
+    if (!active.current || !fresh?.ready) return;
     const current = await bridge.getConfig();
     if (!active.current) return;
     if (!current.ok) return fail(current.error);
@@ -1167,7 +1188,7 @@ export function HandsSteps({
     );
   }
   /** Act, See, Hear and, when needed, the stop keys: one row each, allowed rows stay listed. */
-  const accessRow = (group: ReturnType<typeof accessSummary>["groups"][number]) => (
+  const accessRow = (group: AccessGroup) => (
     <AccessRow
       key={group.spec.id}
       group={group}
@@ -1261,11 +1282,13 @@ export function HandsSteps({
       : undefined;
   const titles = {
     welcome: title,
-    access: access.all
-      ? tx("All set on this Mac")
-      : access.ready
-        ? tx("Act and See are allowed")
-        : tx("Allow access on this Mac"),
+    access: !access.read
+      ? tx("Check access on this Mac")
+      : access.all
+        ? tx("All set on this Mac")
+        : access.ready
+          ? tx("Act and See are allowed")
+          : tx("Allow access on this Mac"),
     sample: title,
     voice: tx("Talk to {name}", { name: LIVE_AGENT_NAME }),
     model: showPlanOptions ? tx("Model and speed") : tx("Choose a model"),
@@ -1274,30 +1297,38 @@ export function HandsSteps({
         ? tx("Choose a safety check")
         : view === "more"
           ? tx("More options")
-          : planWaiting
-            ? planResetAt
-              ? tx("Ready after {time}", { time: planResetAt })
-              : tx("Ready when your plan resets")
-            : tx("Ready when you are"),
+          : !canStart(readiness)
+            ? tx("Review your setup")
+            : planWaiting
+              ? planResetAt
+                ? tx("Ready after {time}", { time: planResetAt })
+                : tx("Ready when your plan resets")
+              : tx("Ready when you are"),
   };
   const copy = {
     welcome: hint,
-    access: !access.read
-      ? tx("macOS decides what {name} may do. Checking what is allowed now.", {
-          name: LIVE_AGENT_NAME,
-        })
-      : access.all
-        ? tx("{name} can act, see and hear. You can change this in System Settings at any time.", {
-            name: LIVE_AGENT_NAME,
-          })
-        : access.ready
-          ? tx("Hear is optional. Allow it now, or type your requests and allow it later.")
-          : tx(
-              "Allow each one for {host} in System Settings. This page updates when you come back.",
-              {
-                host,
-              },
-            ),
+    access:
+      accessCheck === "failed"
+        ? tx("Couldn’t check access. Try again when this Mac is available.")
+        : !access.read
+          ? tx("macOS decides what {name} may do. Checking what is allowed now.", {
+              name: LIVE_AGENT_NAME,
+            })
+          : access.all
+            ? tx(
+                "{name} can act, see and hear. You can change this in System Settings at any time.",
+                {
+                  name: LIVE_AGENT_NAME,
+                },
+              )
+            : access.ready
+              ? tx("Hear is optional. Allow it now, or type your requests and allow it later.")
+              : tx(
+                  "Allow each one for {host} in System Settings. This page updates when you come back.",
+                  {
+                    host,
+                  },
+                ),
     sample: hint,
     voice: tx(
       "Press your shortcut in any app, then say what you want. You can always type instead.",
@@ -1319,7 +1350,7 @@ export function HandsSteps({
         : view === "more"
           ? tx("Optional. Nothing here is needed to start.")
           : tx(
-              "Press {keys} in any app, then say or type what you want. Move the pointer to pause. Press Esc twice to stop.",
+              "After setup, press {keys} in any app. Move the pointer to pause. Press Esc twice to stop.",
               { keys: shortcutKeys },
             ),
   };
@@ -1627,18 +1658,34 @@ export function HandsSteps({
 
   // Last page ---------------------------------------------------------------------------------
   const recipients = status?.recipients ?? [];
-  const planner = config ? plannerRecipient(config) : "";
-  const checkers = recipients.filter((name) => name !== planner);
-  // The company Jev runs on, by its own name: never the model's company or server.
-  const jevRecipient = checkers.find((name) => name === "OpenRouter" || name === "TypeSafe");
+  // The server uses a hostname for a compatible model and a product name for Jev.
+  const jevRecipient = recipients.find((name) => name === "OpenRouter" || name === "TypeSafe");
   const jevSuggested = !!config && suggestsJev(config, jevSettings);
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
   // Jev chosen without a provider or key: it is finished right in the summary.
   const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
-  const local = config?.provider === "openai-compatible" && serverHost(config.baseUrl).local;
-  const free = local && config?.prices?.inputPerM === 0 && config.prices.outputPerM === 0;
+  // Every row below the model's name is written from the saved choices, never from fixed text.
+  const summary = config
+    ? setupSummary(
+        {
+          config,
+          model:
+            config.provider === "codex-plan" && planShown
+              ? planSummary(
+                  planShown.models.find((entry) => entry.id === config.model),
+                  friendlyModel(config.model),
+                  planShown.tier,
+                  tx,
+                )
+              : friendlyModel(config.model),
+          jev: jevRecipient ?? null,
+          cap: usd.format(config.capUsd),
+        },
+        tx,
+      )
+    : null;
   const checkKeyField = (
     <form
       className="grid gap-1.5"
@@ -1714,35 +1761,14 @@ export function HandsSteps({
       {needsCheckKey && checkKeyField}
     </div>
   );
-  const deciderDetail = config ? (
-    config.decider === "openai-decisions" ? (
-      sharedKey ? (
-        tx("A quick second look before each click. Uses the same OpenAI key.")
-      ) : config.hasDecisionsKey ? (
-        tx("A quick second look before each click. Uses its own OpenAI key.")
-      ) : (
-        // The reason Start is off until the key below is saved.
-        <span role="alert">
-          {config.provider === "codex-plan"
-            ? tx(
-                "Your ChatGPT plan covers planning only, so this check needs its own OpenAI key. It is used only for these checks.",
-              )
-            : tx(
-                "Your model doesn’t run on OpenAI, so this check needs its own OpenAI key. It is used only for these checks.",
-              )}
-        </span>
-      )
-    ) : needsJev ? (
-      <span role="alert">
-        {tx("Choose where Jev runs and add its key, or pick another safety check.")}
-      </span>
-    ) : config.decider === "jev" && jevRecipient ? (
-      tx("A very fast, low-cost check through {provider}.", { provider: jevRecipient })
-    ) : (
-      deciderLine(config.decider, config, tx)
-    )
+  const deciderDetail = needsCheckKey ? (
+    <span role="alert">{summary?.safety}</span>
+  ) : needsJev ? (
+    <span role="alert">
+      {tx("Choose where Jev runs and add its key, or pick another safety check.")}
+    </span>
   ) : (
-    ""
+    summary?.safety
   );
   const moreOptions = config && (
     <div className="grid gap-5">
@@ -1803,7 +1829,7 @@ export function HandsSteps({
       </div>
     </div>
   );
-  const reviewPage = config && status && (
+  const reviewPage = config && status && summary && (
     <div className="mt-4 w-full text-left">
       {view === "check" ? (
         deciderEditor
@@ -1824,24 +1850,13 @@ export function HandsSteps({
               )
             }
             detail={
-              config.provider === "codex-plan"
-                ? planWaiting
-                  ? planResetAt
-                    ? tx(
-                        "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached. Steps are refused until {time}.",
-                        { time: planResetAt },
-                      )
-                    : tx(
-                        "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached. Steps are refused until it resets.",
-                      )
-                  : tx("Runs {model} through Codex, signed in with ChatGPT.", {
-                      model: friendlyModel(config.model),
-                    })
-                : config.provider === "openai-compatible"
-                  ? local
-                    ? tx("Runs on your server on this Mac.")
-                    : tx("Runs on {host}.", { host: serverHost(config.baseUrl).host })
-                  : tx("Sees your screen and decides each step.")
+              planWaiting
+                ? summary.model +
+                  " " +
+                  (planResetAt
+                    ? tx("Steps are refused until {time}.", { time: planResetAt })
+                    : tx("Steps are refused until your plan resets."))
+                : summary.model
             }
             action={
               <Button
@@ -1862,9 +1877,11 @@ export function HandsSteps({
               <>
                 {tx("Safety check")}
                 <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
-                  {tx(
-                    "Before each click, typing or key press, a second look checks that the step matches what you asked. A risky step always asks you first.",
-                  )}
+                  {config.decider === "off"
+                    ? tx("Built-in rules still ask before risky steps.")
+                    : tx(
+                        "A second look checks that each step matches your request. Risky steps still need your approval.",
+                      )}
                 </InfoTip>
               </>
             }
@@ -1884,7 +1901,9 @@ export function HandsSteps({
             {needsJev && jevConnection(false)}
             {jevSuggested && (
               <div className="grid justify-items-start gap-1.5">
-                <p className="text-sm text-muted-foreground">{tx(JEV_SUGGESTED)}</p>
+                <p className="text-sm text-muted-foreground">
+                  {tx("Jev on OpenRouter stopped 32 of 33 risky test steps.")}
+                </p>
                 <Button
                   size="sm"
                   variant="outline"
@@ -1901,59 +1920,41 @@ export function HandsSteps({
             )}
           </SummaryRow>
           <SummaryRow
-            label={tx("What leaves this Mac")}
+            label={
+              <>
+                {tx("What leaves this Mac")}
+                <InfoTip label={tx("About {topic}", { topic: tx("What leaves this Mac") })}>
+                  {tx(
+                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer and earlier steps.",
+                  ) +
+                    (config.decider !== "off"
+                      ? " " + tx("Checks get the request, action, target and app as text only.")
+                      : "") +
+                    (summary.local ? " " + tx("A local server may forward data.") : "")}
+                </InfoTip>
+              </>
+            }
             detail={
-              <span className="text-foreground">
+              <span className="text-foreground" data-summary="leaves">
                 {recipients.length === 0
                   ? tx("Nothing is sent until setup is finished.")
-                  : (local && recipients.includes(planner)
-                      ? tx(
-                          "Screen pictures, the front app, the names and places of on-screen controls, what you said or typed, the pointer and earlier steps stay on your server.",
-                        )
-                      : tx(
-                          "Each step sends {names} a screen picture, the front app, the names and places of on-screen controls, what you said or typed, the pointer and earlier steps.",
-                          { names: recipients.includes(planner) ? planner : list(recipients, tx) },
-                        )) +
-                    (recipients.includes(planner) && checkers.length
-                      ? " " +
-                        tx("{names} gets each step and your request to check it.", {
-                          names: list(checkers, tx),
-                        })
-                      : "") +
-                    " " +
-                    tx("Your voice is turned into text on this Mac; only the text is sent.")}
+                  : summary.leaves}
               </span>
             }
           />
           <SummaryRow
             label={tx("Cost")}
             detail={
-              <span className="text-foreground">
-                {(config.provider === "codex-plan"
-                  ? tx(
-                      "Uses your ChatGPT plan allowance, shared by ChatGPT and Codex, never bought credits. OpenAI’s terms and your plan’s data settings apply.",
-                    )
-                  : config.provider === "openai"
-                    ? tx("Billed to your OpenAI API account.")
-                    : free
-                      ? tx("Free. Your server runs on this Mac.")
-                      : tx("Billed by {host} at your prices.", {
-                          host: serverHost(config.baseUrl).host,
-                        })) +
-                  (config.decider === "openai-decisions" && config.provider !== "openai"
-                    ? " " + tx("Safety checks bill your OpenAI account.")
-                    : config.decider === "jev"
-                      ? " " +
-                        (jevRecipient
-                          ? tx("Jev checks bill your {provider} key.", { provider: jevRecipient })
-                          : tx("Jev checks bill the key you add for Jev."))
-                      : "") +
-                  (free || config.provider === "codex-plan"
-                    ? ""
-                    : " " +
-                      tx("Stops at {cap} each time you call it.", {
-                        cap: usd.format(config.capUsd),
-                      }))}
+              <span className="text-foreground" data-summary="cost">
+                {summary.cost}
+              </span>
+            }
+          />
+          <SummaryRow
+            label={tx("Voice")}
+            detail={
+              <span className="text-foreground" data-summary="voice">
+                {summary.voice}
               </span>
             }
           />
@@ -1961,9 +1962,7 @@ export function HandsSteps({
             label={tx("It asks first")}
             detail={
               <span className="text-foreground">
-                {tx(
-                  "Before it sends, pays, deletes, types a password or submits a sign-in. Opening a sign-in page does not ask.",
-                )}
+                {tx("Before it sends, pays, deletes, types a password or submits a sign-in.")}
               </span>
             }
           />
@@ -1985,26 +1984,22 @@ export function HandsSteps({
           {statusReasonText(status.reason, config.decider, tx)}
         </p>
       )}
-      {ready && !editing && !report?.ready && (
-        // Start stays off until access is back; say so and offer the way there.
-        <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-warning-foreground">
-            {tx("{name} needs access on this Mac before it can start.", { name: LIVE_AGENT_NAME })}
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const current = await refresh();
-                if (current && !current.ready) go("access");
-              })
-            }
-          >
-            {tx("Allow access")}
-          </Button>
-        </div>
+      {ready && !editing && (
+        // One reason Start is off, from the same reading the access step shows. Nothing when
+        // everything is allowed: agreeing is the button's job, not a warning.
+        <ReadinessNote
+          readiness={readiness}
+          host={host}
+          busy={busy}
+          canRelaunch={!!window.desktopBridge?.relaunchForComputerUse}
+          onCheck={recheckSoon}
+          onOpen={(name) => void run(() => allow(name))}
+          onRelaunch={() =>
+            void run(async () => {
+              await window.desktopBridge?.relaunchForComputerUse?.();
+            })
+          }
+        />
       )}
     </div>
   );
@@ -2110,7 +2105,7 @@ export function HandsSteps({
     if (config && speakDraft !== config.speak) {
       if (!(await read({ speak: speakDraft }))) return;
     }
-    if (active.current) go("review");
+    if (active.current) await openReview();
   }
 
   // Each grant makes the voice ring pulse once.
@@ -2332,10 +2327,7 @@ export function HandsSteps({
               {tx("Done")}
             </Button>
           ) : (
-            <Button
-              disabled={busy || !ready || !report?.ready || !status?.recipients.length}
-              onClick={() => void run(launch)}
-            >
+            <Button disabled={busy || !canStart(readiness)} onClick={() => void run(launch)}>
               {consent ? tx("Start {name}", { name: LIVE_AGENT_NAME }) : tx("Agree and start")}
             </Button>
           ))}
