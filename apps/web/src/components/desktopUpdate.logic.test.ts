@@ -328,7 +328,7 @@ describe("getDesktopUpdateCheckNotice", () => {
     expect(
       getDesktopUpdateCheckNotice({
         ...baseState,
-        status: "error",
+        status: "available",
         errorContext: "download",
         availableVersion: "1.3.0",
         message: "The download was interrupted.",

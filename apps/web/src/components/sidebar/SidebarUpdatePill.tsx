@@ -115,27 +115,17 @@ export function SidebarUpdatePill() {
 }
 
 /** The toast a check press opens at once, so the press never looks ignored while the feed answers. */
-function showManualUpdateCheckStarted(): string {
-  return toastManager.add(
-    stackedThreadToast({
+function showManualUpdateCheckStarted(onClose: () => void): string {
+  return toastManager.add({
+    ...stackedThreadToast({
       type: "loading",
       title: "Checking for updates",
       description: "The result appears here in a moment.",
       timeout: 0,
       data: { hideCopyButton: true },
     }),
-  );
-}
-
-function showManualUpdateCheckResult(state: DesktopUpdateState): void {
-  const notice = getDesktopUpdateCheckNotice(state);
-  if (notice)
-    toastManager.add(
-      stackedThreadToast({
-        ...notice,
-        ...(state.status === "downloading" ? { timeout: 4000 } : {}),
-      }),
-    );
+    onClose,
+  });
 }
 
 function SidebarUpdateControl() {
@@ -145,6 +135,23 @@ function SidebarUpdateControl() {
   const busyNoticeToastId = useRef<string | null>(null);
   // The "Checking for updates" toast of the press in flight; every outcome closes it.
   const checkStartedToastId = useRef<string | null>(null);
+  const showManualUpdateCheckResult = useCallback((result: DesktopUpdateState) => {
+    const notice = getDesktopUpdateCheckNotice(result);
+    if (!notice) return;
+    const id = toastManager.add(
+      stackedThreadToast({
+        ...notice,
+        ...(result.status === "downloading" ? { timeout: 4000 } : {}),
+      }),
+    );
+    if (result.status === "downloading") busyNoticeToastId.current = id;
+  }, []);
+  const openCheckStartedToast = useCallback(() => {
+    const id = showManualUpdateCheckStarted(() => {
+      if (checkStartedToastId.current === id) checkStartedToastId.current = null;
+    });
+    checkStartedToastId.current = id;
+  }, []);
   const closeCheckStartedToast = useCallback(() => {
     if (checkStartedToastId.current === null) return;
     toastManager.close(checkStartedToastId.current);
@@ -169,7 +176,9 @@ function SidebarUpdateControl() {
       pendingManualCheck &&
       state &&
       state.status !== "checking" &&
-      (pendingManualCheck.checkedAt === null ||
+      (state.status === "disabled" ||
+        state.status === "idle" ||
+        pendingManualCheck.checkedAt === null ||
         (state.checkedAt !== null &&
           Date.parse(state.checkedAt) >= Date.parse(pendingManualCheck.checkedAt)))
     ) {
@@ -177,7 +186,7 @@ function SidebarUpdateControl() {
       showManualUpdateCheckResult(state);
       setPendingManualCheck(null);
     }
-  }, [closeCheckStartedToast, pendingManualCheck, state]);
+  }, [closeCheckStartedToast, pendingManualCheck, showManualUpdateCheckResult, state]);
 
   useEffect(() => {
     if (prefersReducedMotion) {
@@ -241,6 +250,10 @@ function SidebarUpdateControl() {
     const bridge = window.desktopBridge;
     if (!bridge) return;
     if (checkStartedToastId.current !== null) return;
+    if (pendingManualCheck || pendingAction === "check") {
+      openCheckStartedToast();
+      return;
+    }
     if (!state || isInteractionDisabled) {
       // Say why nothing starts; one notice at a time however often it is pressed.
       const notice = getDesktopUpdateBusyNotice(state, pendingAction);
@@ -312,7 +325,7 @@ function SidebarUpdateControl() {
       setCheckAnimationKey((key) => key + 1);
     }
     // Before the bridge call: the feed takes about a second, a found release far longer.
-    checkStartedToastId.current = showManualUpdateCheckStarted();
+    openCheckStartedToast();
     try {
       const result = await bridge.checkForUpdate();
       if (result.checked) {
@@ -346,6 +359,9 @@ function SidebarUpdateControl() {
     }
   }, [
     action,
+    pendingManualCheck,
+    openCheckStartedToast,
+    showManualUpdateCheckResult,
     closeCheckStartedToast,
     isInteractionDisabled,
     pendingAction,

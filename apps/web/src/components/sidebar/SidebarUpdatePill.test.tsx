@@ -104,6 +104,7 @@ describe("manual sidebar update checks", () => {
   };
   let renderer: ReactTestRenderer | null = null;
   const checking = {
+    onClose: expect.any(Function),
     type: "loading",
     title: "Checking for updates",
     description: "The result appears here in a moment.",
@@ -208,6 +209,30 @@ describe("manual sidebar update checks", () => {
       description:
         "If the download doesn’t start automatically, click the update button again to download it.",
     });
+  });
+
+  it("restores a dismissed checking notice without starting another check", async () => {
+    bridge.checkForUpdate.mockReturnValue(new Promise(() => undefined));
+    render();
+    await click();
+    state.addToast.mock.calls[0]![0].onClose();
+    await click();
+    expect(bridge.checkForUpdate).toHaveBeenCalledOnce();
+    expect(state.addToast.mock.calls).toEqual([[checking], [checking]]);
+  });
+
+  it("closes a pending check when updates become disabled with no timestamp", async () => {
+    bridge.checkForUpdate.mockResolvedValue({
+      checked: true,
+      state: { ...current, status: "checking", checkedAt: "2026-10-13T19:25:00.000Z" },
+    });
+    render();
+    await click();
+    update({ ...current, status: "disabled", checkedAt: null });
+    expect(state.closeToast).toHaveBeenCalledWith("checking-1");
+    expect(state.addToast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Automatic updates are off" }),
+    );
   });
 
   it("closes the checking toast when the button goes away", async () => {
@@ -408,7 +433,7 @@ describe("manual sidebar update checks", () => {
   it("reports an automatic download failure as a download failure, not a failed check", async () => {
     const failedDownload: DesktopUpdateState = {
       ...current,
-      status: "error",
+      status: "available",
       errorContext: "download",
       availableVersion: "1.0.11",
       message: "The download was interrupted.",

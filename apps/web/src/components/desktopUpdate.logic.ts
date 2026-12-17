@@ -71,6 +71,12 @@ export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState):
 }
 
 export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
+  if (state.errorContext === "download" && state.availableVersion) {
+    return `Download failed for ${state.availableVersion}. Click to retry.`;
+  }
+  if (state.errorContext === "install" && state.downloadedVersion) {
+    return `Install failed for ${state.downloadedVersion}. Click to retry.`;
+  }
   if (state.status === "available") {
     return `Update ${state.availableVersion ?? "available"} ready to download`;
   }
@@ -81,12 +87,6 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} downloaded. Click to restart and install.`;
   }
   if (state.status === "error") {
-    if (state.errorContext === "download" && state.availableVersion) {
-      return `Download failed for ${state.availableVersion}. Click to retry.`;
-    }
-    if (state.errorContext === "install" && state.downloadedVersion) {
-      return `Install failed for ${state.downloadedVersion}. Click to retry.`;
-    }
     if (state.downloadedVersion) {
       return `Update ${state.downloadedVersion} downloaded. Click to restart and install.`;
     }
@@ -163,6 +163,21 @@ export interface DesktopUpdateCheckNotice {
 export function getDesktopUpdateCheckNotice(
   state: DesktopUpdateState,
 ): DesktopUpdateCheckNotice | null {
+  const reason = state.message?.trim();
+  if (state.errorContext === "download") {
+    return {
+      type: "error",
+      title: `Could not download update${state.availableVersion ? ` ${state.availableVersion}` : ""}`,
+      description: `${reason ? `${reason} ` : ""}Press the update button to retry.`,
+    };
+  }
+  if (state.errorContext === "install") {
+    return {
+      type: "error",
+      title: `Could not install update${state.downloadedVersion ? ` ${state.downloadedVersion}` : ""}`,
+      description: `${reason ? `${reason} ` : ""}Press the update button to retry.`,
+    };
+  }
   const found = state.availableVersion;
   switch (state.status) {
     case "checking":
@@ -197,21 +212,6 @@ export function getDesktopUpdateCheckNotice(
         description: state.message ?? "This build does not update itself.",
       };
     case "error": {
-      const reason = state.message?.trim();
-      if (state.errorContext === "download") {
-        return {
-          type: "error",
-          title: `Could not download update${state.availableVersion ? ` ${state.availableVersion}` : ""}`,
-          description: `${reason ? `${reason} ` : ""}Press the update button to retry.`,
-        };
-      }
-      if (state.errorContext === "install") {
-        return {
-          type: "error",
-          title: `Could not install update${state.downloadedVersion ? ` ${state.downloadedVersion}` : ""}`,
-          description: `${reason ? `${reason} ` : ""}Press the update button to retry.`,
-        };
-      }
       return {
         type: "error",
         title: "Could not check for updates",
