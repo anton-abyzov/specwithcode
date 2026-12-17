@@ -29,7 +29,7 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unkno
 /** The saved speed tier, in its own small file next to the Persi Jarvis settings. */
 export const LIVE_AGENT_PLAN_CHOICE_FILE = "live-agent-plan-choice.json";
 
-/** The saved tier; a missing or damaged file reads as the default, never as Faster. */
+/** The saved tier; a missing or damaged file reads as the default, never as a faster tier. */
 export const readPlanTier = (fs: FileSystem.FileSystem, path: Path.Path, stateDir: string) =>
   Effect.gen(function* () {
     const text = yield* fs
@@ -74,6 +74,7 @@ export function planModelsOf(models: readonly CodexPlanModel[]): LiveAgentPlanMo
         result: test.result,
         note: test.note,
         faster: model.priority,
+        ultrafast: model.ultrafast,
       };
     })
     .sort(

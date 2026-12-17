@@ -668,7 +668,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       if (disabled === usable)
         failures.push(`plan ${state} ${pass} ${width}: Continue is ${disabled ? "off" : "on"}`);
     }
-    // The plan's model and speed: Terra first and recommended, the cost of Faster said plainly.
+    // The plan's model and speed: Terra first and recommended, the cost of Faster and Ultrafast
+    // said plainly.
     await open("fresh", "&plan=ready");
     await button("Turn on Persi Jarvis").click();
     await dialog.getByText("Choose a model").waitFor();
@@ -683,7 +684,9 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Speed",
       "Standard",
       "Faster",
-      "Each step also readies the next one",
+      "Ultrafast",
+      "Uses your plan fastest",
+      "On any speed, each step also readies the next one",
       "each step uses more of your plan",
       "agree again",
       "Not tested with Persi Jarvis yet.",
@@ -693,6 +696,20 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       failures.push(`plan choice ${pass} ${width}: Terra is not first and recommended`);
     if ((await choice.getByRole("radio", { name: /Luna/ }).count()) !== 0)
       failures.push(`plan choice ${pass} ${width}: a left-out model is offered`);
+    // Only a model that lists Ultrafast is marked with it (the fixture's GPT-6.2 Sol).
+    const sol = choice.getByRole("radio", { name: /^GPT-6.2 Sol/ });
+    if (!/Ultrafast/.test(await sol.innerText()))
+      failures.push(`plan choice ${pass} ${width}: GPT-6.2 Sol is not marked Ultrafast`);
+    if (/Ultrafast/.test(await choice.getByRole("radio", { name: /^GPT-6.1 Terra/ }).innerText()))
+      failures.push(`plan choice ${pass} ${width}: GPT-6.1 Terra is marked Ultrafast`);
+    await sol.click();
+    await choice.getByRole("radio", { name: /^Ultrafast/ }).click();
+    await shot("35b-plan-choice-sol-ultrafast", ["Fastest answers"], ["has no Ultrafast tier"]);
+    // Ultrafast on a model that lists only Faster: the note names the speed its steps run at.
+    await choice.getByRole("radio", { name: /^GPT-6.1 Terra/ }).click();
+    await shot("35c-plan-choice-ultrafast-fallback", [
+      "GPT-6.1 Terra has no Ultrafast tier on your plan, so its steps run at Faster.",
+    ]);
     await choice.getByRole("radio", { name: /^GPT-6.3 Astra/ }).click();
     await choice.getByRole("radio", { name: /^Faster/ }).click();
     await shot("36-plan-choice-astra-faster", [
@@ -729,7 +746,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await dialog.getByText("Ready when you are").waitFor();
     await shot(
       "32-review-plan",
-      ["Your ChatGPT plan", "Codex limits", "OpenAI’s terms", "Same model"],
+      ["Your ChatGPT plan", "ChatGPT plan allowance", "OpenAI’s terms", "Same model"],
       ["Stops at"],
     );
     // A plan saved at its limit: the summary says when steps can run, not "ready".

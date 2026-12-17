@@ -1,15 +1,16 @@
 name: Release train
 run-name: "Release train${{ inputs.version && format(' · {0}', inputs.version) || '' }}"
 
-# Promotion to Latest (docs/studio/release-train.md). There is one channel. Release macOS publishes
-# every 1.1+ build as a GitHub prerelease, never Latest, because the Windows and Linux apps are
-# attached 20 to 60 minutes later and a Mac-only Latest would break the website's
-# releases/latest/download links for them. This promotes the newest build that has every platform's
-# update manifest and is not held: the same release, flipped to Latest. Then it publishes that
-# version to npm. There is no soak and no daily limit.
+# Promotion to Latest (docs/studio/release-train.md). There is one channel, and each platform is
+# released on its own (decision of December 17, 2026). Release macOS publishes every 1.1+ build as a
+# GitHub prerelease; this makes the newest build with complete macOS files Latest, with Windows and
+# Linux pending until their files are attached and check out (installed Windows and Linux apps and
+# the website's download buttons keep the newest build that has their files). Each run also marks
+# pending platforms available once they check out, then publishes the version to npm. There is no
+# soak and no daily limit.
 #
-#   workflow_dispatch  Release Windows and Linux starts this as the last step of its attach job,
-#                      so a build becomes Latest as soon as it is complete
+#   workflow_dispatch  Release macOS starts this once the macOS files are published, and Release
+#                      Windows and Linux starts it again after its attach
 #   schedule           every hour, in case that dispatch was missed; nothing to promote ends green
 #   version            promote this build; it still needs its manifests and no hold
 #   dry_run            print the decision only

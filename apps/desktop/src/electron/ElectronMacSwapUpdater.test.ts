@@ -174,6 +174,43 @@ describe.skipIf(process.platform !== "darwin")("makeMacSwapUpdater", () => {
     ).toBe(true);
   });
 
+  it("reads the repository back from a one-release feed and still picks by latest-mac.yml", async () => {
+    const dir = FS.mkdtempSync(Path.join(OS.tmpdir(), "studio-swap-updater-"));
+    scratch.push(dir);
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL) => {
+      calls.push(String(input));
+      return Response.json([]);
+    }) as typeof fetch;
+    const updater = makeMacSwapUpdater({
+      app: {
+        getPath: () => dir,
+        getVersion: () => "0.2.8",
+        quit: () => undefined,
+        on: () => undefined as never,
+      },
+      fetch: fetchImpl,
+      resolveToken: async () => null,
+      arch: "arm64",
+      execPath: Path.join(dir, "bin", "electron"),
+      pid: 999_999,
+    });
+    await Effect.runPromise(
+      updater.setFeedURL({
+        provider: "generic",
+        url: "https://github.com/o/first/releases/download/v0.2.7",
+        useMultipleRangeRequest: false,
+      } as never),
+    );
+    await Effect.runPromise(updater.checkForUpdates);
+    expect(calls[0]).toContain("/repos/o/first/releases?");
+    await expect(
+      Effect.runPromise(
+        updater.setFeedURL({ provider: "generic", url: "https://example.com/feed" } as never),
+      ),
+    ).rejects.toThrow();
+  });
+
   it("keeps the staged release an update run is installing, and only that release", async () => {
     for (const [retained, complete] of [
       ["0.2.9", true],

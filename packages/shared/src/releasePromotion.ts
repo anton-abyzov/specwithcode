@@ -5,8 +5,10 @@ import { compareSemverVersions, parseSemver } from "./semver.ts";
  *
  * From 1.1.0 every build is published as a plain `vX.Y.Z` release flagged
  * `prerelease`, and the release train turns the same release into Latest once
- * the Windows and Linux files are attached. A machine takes such a build
- * early only with "Include pre-releases" on (the per-machine server setting
+ * its macOS files are complete, with Windows and Linux pending until theirs
+ * are attached. A build the train has not promoted yet, or holds or passes
+ * over, stays a pre-release. A machine takes such a build early only with
+ * "Include pre-releases" on (the per-machine server setting
  * `includePrereleases`). The desktop feeds, `specweave-studio update` and the
  * mobile lookup all decide here; `scripts/studio-fleet/update_agent_recovery.py`
  * mirrors it for the service agent.

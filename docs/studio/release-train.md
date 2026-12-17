@@ -26,31 +26,57 @@ needed.
 Nothing ever installs an older build. A machine that ran Insiders can hold a build newer than
 Latest; it stays on that build and updates again when Latest passes it.
 
+## Each platform on its own
+
+Decision, December 17, 2026: a build reaches each platform as soon as that platform's files are
+attached and checked. macOS does not wait for Windows or Linux. A platform still building, or one
+whose attach failed, is **pending** for that build: the release notes say so, and that platform's
+installs and download buttons keep the newest build that has its files.
+
+| Platform      | Reads                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| macOS app     | GitHub's Latest release (`latest-mac.yml`); from 1.3.1 the newest stable release that has it |
+| Windows app   | The newest stable release with `latest.yml` (`apps/desktop/src/updates/platformFeed.ts`)     |
+| Linux app     | The newest stable release with `latest-linux.yml` or `latest-linux-arm64.yml` (same file)    |
+| Website       | `persi.dev/download/<file>`: the newest published release that has that file                 |
+| `install.ps1` | The newest stable release with the Windows zip                                               |
+| `install.sh`  | Latest; the Linux CLI archives come with the macOS build, so Latest always has them          |
+
+Signing, notarization, app verification and checksum checks still gate each platform. Independence
+never skips one.
+
 ## How a build becomes Latest
 
 1. Release macOS publishes the build as a GitHub **prerelease** that is not Latest
-   (`scripts/studio-projects/release-flags.mjs`). The Windows and Linux apps are attached 20 to 60
-   minutes later, and a Mac-only Latest would make the website's
-   `releases/latest/download/SpecWithCode-x64.exe` links answer 404. A machine passes a
-   prerelease by unless it turned on [Include pre-releases](#include-pre-releases), so most
-   machines do not see the build yet.
-2. Release Windows and Linux attaches its files. Its last step starts
-   [`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml).
-3. Release train promotes the newest build that
+   (`scripts/studio-projects/release-flags.mjs`), after signing, notarization and the built-app
+   check. Its last steps start Release Windows and Linux and then Release train. A machine passes
+   a prerelease by unless it turned on [Include pre-releases](#include-pre-releases), so most
+   machines see the build only once the train promotes it, usually minutes later.
+2. Release train promotes the newest build that
    - is above the current Latest release and at or above 1.1.0,
-   - carries all four update manifests (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`,
-     `latest-linux-arm64.yml`), each fully uploaded,
-   - has a Windows and Linux attach that checks out: every asset uploaded, each digest matching
+   - carries `latest-mac.yml`, fully uploaded,
+   - has either no Windows and Linux files yet (`release-state` exits 3: they are pending) or a
+     Windows and Linux attach that checks out: every asset uploaded, each digest matching
      `SHA256SUMS-windows-linux`, the feeds naming this version (`release-state` in
-     `scripts/release-windows-linux.ts`). An attach whose verification failed, or a `replace=true`
-     repair still uploading, fails this check. That build is passed over with a warning naming
-     the repair, and the next newest build that checks out is promoted instead, and
+     `scripts/release-windows-linux.ts`). An attach whose verification failed, a half-finished
+     upload, or a `replace=true` repair still uploading, fails this check. That build is passed
+     over with a warning naming the repair, and the next newest build that checks out is promoted
+     instead, and
    - is not held. Just before the edit the files are checked again, the release is read once more,
      and it must still be unheld and hold the very assets that check saw (same ids and digests).
      A GitHub read error fails the run instead of passing the build over; the next run tries again.
 
-   It promotes the same release: no rebuild, not a prerelease, Latest. The notes list the builds it
-   includes when it passes over some. Then it asks `release-npm.yml` for the oldest promoted build
+   It promotes the same release: no rebuild, not a prerelease, Latest. The notes start with
+   `Available on macOS; Windows and Linux are pending.` (with a `<!-- release-train: pending: ... -->`
+   marker) or `Available on macOS, Windows and Linux`, and list the builds it includes when it
+   passes over some.
+
+3. Release Windows and Linux attaches its files to the release, Latest or not, and starts
+   [`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml). Every train
+   run looks at the 10 newest promoted builds with the pending marker. Once a build's Windows and
+   Linux files check out, it rewrites that line to `Available on macOS, Windows and Linux (Windows
+   and Linux since <date>).` A failed attach stays pending and every run names the repair.
+4. Each train run then asks `release-npm.yml` for the oldest promoted build
    npm does not have yet (`release_train.py npm-next`), unless a Release npm run is under way. Every
    run does this, so a failed dispatch or publish is retried within the hour, and two promotions
    during one npm run are both published, oldest first. A version whose real (not dry-run) Release
@@ -68,6 +94,17 @@ missed dispatch costs an hour at most. A run with nothing to promote ends green.
 Decision, December 17, 2026. There is still one channel and one stream of builds. A machine can
 opt in to take a build before the train promotes it. A pre-release is the same release, earlier,
 not a second track, so this is a switch and not a channel selector.
+
+**What it gains.** Since each platform is released on its own (December 17, 2026), a build is a
+pre-release only while the train has not yet confirmed its macOS files and promoted it. Release
+macOS starts the train as soon as those files are published, and the train also runs every hour
+at minute 37 in case that start was missed, so the window is usually a few minutes and at most
+about an hour. The setting mostly gains that time, and only for updaters whose files come with the
+macOS build: the Mac app, the macOS service agent and `specweave-studio update` outside Windows.
+The Windows and Linux apps get their files 20 to 60 minutes after publish, when the build is
+normally Latest already, so for them the setting rarely changes anything. A build stays a
+pre-release longer only when the train holds it (this setting never takes a held build either),
+passes it over because its Windows and Linux attach failed its checks, or cannot run.
 
 **Where it lives.** The switch is "Include pre-releases" on each machine's card in
 `Settings > Machines > Updates`. It is off by default. It is stored per machine in that machine's
@@ -95,23 +132,24 @@ version wins, so a promoted release above a stranded pre-release is still the on
 updater looks for its own files, and only some of them check GitHub's upload `state` (an asset
 still uploading, `state` not `uploaded`, counts as absent where it is checked):
 
-| Updater                     | Looks for                                                                                  | Upload state checked                                                    | A new build is eligible                 |
-| --------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------- |
-| Desktop app, unsigned macOS | `latest-mac.yml`, then the zip it names for this Mac                                       | Both, on a pre-release; an empty manifest counts as absent too          | When it is published                    |
-| Desktop app, signed macOS   | `latest-mac.yml`                                                                           | The manifest, on a pre-release; an empty one counts as absent too       | When it is published                    |
-| Desktop app on Windows      | `latest.yml`                                                                               | The manifest, on a pre-release; an empty one counts as absent too       | 20 to 60 minutes later, with the attach |
-| Desktop app on Linux        | `latest-linux.yml` or `latest-linux-arm64.yml`                                             | The manifest, on a pre-release; an empty one counts as absent too       | 20 to 60 minutes later, with the attach |
-| Service agent on macOS      | `studio-update.json`, `SHA256SUMS` and the runtime and helper archives the plan names      | None; the archives are verified against `SHA256SUMS` before any install | When it is published                    |
-| `specweave-studio update`   | this platform's archive in the asset list and, for a pre-release, the checksum file for it | The archive always; the checksum file on a pre-release                  | When both are uploaded                  |
+| Updater                     | Looks for                                                                                  | Upload state checked                                                    | A new build is eligible                  |
+| --------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------- |
+| Desktop app, unsigned macOS | `latest-mac.yml`, then the zip it names for this Mac                                       | Both, on a pre-release; an empty manifest counts as absent too          | When it is published                     |
+| Desktop app, signed macOS   | `latest-mac.yml`                                                                           | The manifest, on a pre-release; an empty one counts as absent too       | When it is published                     |
+| Desktop app on Windows      | `latest.yml`                                                                               | The manifest, on a pre-release; an empty one counts as absent too       | With the attach, usually after promotion |
+| Desktop app on Linux        | `latest-linux.yml` or `latest-linux-arm64.yml`                                             | The manifest, on a pre-release; an empty one counts as absent too       | With the attach, usually after promotion |
+| Service agent on macOS      | `studio-update.json`, `SHA256SUMS` and the runtime and helper archives the plan names      | None; the archives are verified against `SHA256SUMS` before any install | When it is published                     |
+| `specweave-studio update`   | this platform's archive in the asset list and, for a pre-release, the checksum file for it | The archive always; the checksum file on a pre-release                  | When both are uploaded                   |
 
 The checksum file `specweave-studio update` waits for is `SHA256SUMS-windows-linux` for the
 Windows zips and `SHA256SUMS` for every other archive. On Windows, Linux and a signed Mac the app
 does not check the installer file itself before the download: a file still uploading fails the
 sha512 check and the next check retries.
 
-A build whose Windows and Linux attach failed for good is taken by opted-in Macs only; Windows
-and Linux never see it, and a higher promoted release replaces it for everyone. A Windows or Linux
-app that finds a newer pre-release without its manifest uses the newest release that has one, or
+A build that the train promoted with Windows and Linux pending is Latest, not a pre-release:
+every Mac takes it, and Windows and Linux keep their previous build until their files attach,
+setting or not. A build passed over for a failed attach stays a pre-release: opted-in Macs can
+take it, and a higher promoted release replaces it for everyone. A Windows or Linux app that finds a newer pre-release without its manifest uses the newest release that has one, or
 reports up to date, with no error. Electron-updater's own GitHub lookup reads only Latest, so for
 a pre-release the app points it at a feed pinned to that release's download folder; the sha512
 check is the same as for any build. A `replace=true` repair under a pinned feed fails the sha512
@@ -202,7 +240,8 @@ python3 -B scripts/release/release_train.py status --repo anton-abyzov/persi
 Every updater skips a held build too, including on machines that include pre-releases, which can
 take a build as soon as it is published. Hold a bad build promptly.
 
-`hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the
+`hold` works only before promotion, which now comes minutes after Release macOS publishes the
+build: hold early, or hold the next build instead. The attach job and the
 train both read the notes again right before they write them, so a hold written meanwhile is kept.
 GitHub has no compare-and-set on a release, so a hold that lands in the second between that read and
 the write can still be lost: check `status` after holding. For the same reason, hold a build
@@ -217,7 +256,7 @@ higher version. Request one.
   the version and cuts one build at a time on the release Mac. Nobody coordinates builds.
 - **Latest:** only the Release train workflow. No machine or session edits a release to Latest by
   hand. `release-flags.mjs` publishes every 1.1+ build as a prerelease, and only
-  `release_train.py` turns a complete one into Latest.
+  `release_train.py` turns one with complete macOS files into Latest.
 
 ## Versions
 
@@ -226,7 +265,8 @@ higher version. Request one.
 - **Numbers.** One series: 1.1.0, 1.1.1, 1.1.2 and so on, one per build. Latest can skip a number
   when a build was held or a newer one was complete first. The minor goes up for a release worth
   announcing, by dispatching Release macOS with that version once (1.2.0).
-- **Website.** The download page shows GitHub's Latest release.
+- **Website.** The download page shows GitHub's Latest release; each button goes through
+  `persi.dev/download/<file>` to the newest release that has that file.
 - **npm.** `specwithcode` on npm follows Latest: Release train asks `release-npm.yml` for each
   promoted version. `release-npm.yml` leaves a prerelease alone and skips a version already on npm.
 - **Installers.** `install.sh` reads the Latest release and `install.ps1` skips prereleases, so a

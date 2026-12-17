@@ -24,15 +24,16 @@ import {
 import type { ElectronUpdaterFeedUrl } from "../electron/ElectronUpdater.ts";
 
 /**
- * Windows and Linux apps are attached to a release after release.sh has published it (it dispatches
- * release-windows-linux.yml, which also runs a daily catch-up), so GitHub's Latest release often
- * has no latest.yml or latest-linux.yml yet. electron-updater's github provider reads only the
- * Latest release, so every check then fails ("Cannot find latest-linux.yml") and the app stays
- * where it is until a release that has its feed is Latest again. This finds the newest release that
- * does carry this platform's manifest and points the updater at that release instead.
+ * Each platform is released on its own (docs/studio/release-train.md): a build becomes GitHub's
+ * Latest release once its macOS files are complete, and the Windows and Linux apps are attached
+ * 20 to 60 minutes later, or never when that attach fails. electron-updater's github provider reads
+ * only the Latest release, so a check there would fail ("Cannot find latest-linux.yml") while this
+ * platform is pending. This finds the newest stable release that does carry this platform's
+ * manifest and points the updater at that release instead. The same holds on macOS, for a Latest
+ * release that lacks latest-mac.yml.
  */
 
-/** electron-builder's manifest for a channel on Windows or Linux; null on macOS. */
+/** electron-builder's manifest for a channel on this platform; null on an unknown one. */
 export function platformManifestName(
   platform: string,
   arch: string,
@@ -42,6 +43,7 @@ export function platformManifestName(
   if (platform === "win32") return `${base}.yml`;
   if (platform === "linux")
     return arch === "arm64" ? `${base}-linux-arm64.yml` : `${base}-linux.yml`;
+  if (platform === "darwin") return macUpdateManifestName(base);
   return null;
 }
 
@@ -218,18 +220,18 @@ export async function resolveUpdateFeed(input: {
   const latestPromotedVersion = releases === null ? null : listedLatestPromotedVersion(releases);
   const keepGitHub = { ...github, prereleaseVersions, latestPromotedVersion };
   if (releases === null) return keepGitHub;
-  // electron-builder's `latest` manifests. A build stays a prerelease until every platform's
-  // files are attached (docs/studio/release-train.md); only "Include pre-releases" takes one.
-  // electron-updater's github provider reads only Latest, so a pre-release is reached through a
-  // generic feed pinned to its tag. On a signed Mac that is the only change the setting makes.
+  // electron-builder's `latest` manifests on a release that is not a prerelease. A build stays a
+  // prerelease until its macOS files are complete (docs/studio/release-train.md); only "Include
+  // pre-releases" takes one earlier. electron-updater's github provider reads only Latest, so a
+  // pre-release is reached through a generic feed pinned to its tag. The unsigned Mac's swap
+  // updater lists the releases itself and reads only the repository back from a generic feed, so
+  // nothing is pinned for it.
   const includePrereleases = input.includePrereleases === true;
-  const squirrelMac = input.platform === "darwin" && input.usesSquirrelMac === true;
-  const manifestName =
-    platformManifestName(input.platform, input.arch, "latest") ??
-    (squirrelMac && includePrereleases ? MAC_UPDATE_MANIFEST : null);
+  const swapsOnMac = input.platform === "darwin" && input.usesSquirrelMac !== true;
+  const manifestName = platformManifestName(input.platform, input.arch, "latest");
   if (manifestName === null) return keepGitHub;
   const pinned =
-    includePrereleases && input.currentVersion !== undefined
+    includePrereleases && !swapsOnMac && input.currentVersion !== undefined
       ? selectPrereleaseFeed(releases, manifestName, input.currentVersion)
       : null;
   if (pinned !== null) {
@@ -240,7 +242,6 @@ export async function resolveUpdateFeed(input: {
       latestPromotedVersion,
     };
   }
-  if (input.platform === "darwin") return keepGitHub;
   const selected = selectFeedRelease(releases, manifestName);
   if (selected === null) return keepGitHub;
   return {

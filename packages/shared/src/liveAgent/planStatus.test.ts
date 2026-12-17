@@ -5,6 +5,7 @@ import {
   LIVE_AGENT_PLAN_DEFAULT_MODEL,
   LIVE_AGENT_PLAN_DEFAULT_TIER,
   LIVE_AGENT_PLAN_TIER_TEXT,
+  LIVE_AGENT_PLAN_WARM_SENTENCE,
   parsePlanChoice,
   parsePlanStatus,
   parsePlanTurnHeader,
@@ -13,6 +14,7 @@ import {
   planFastestModel,
   planModelLeftOut,
   planModelTest,
+  planTierRuns,
 } from "./planStatus.ts";
 import { clearlyFastest } from "./protocol.ts";
 
@@ -34,6 +36,7 @@ const STATUS = {
       result: "recommended",
       note: "Right on every test screen, and the fastest.",
       faster: true,
+      ultrafast: false,
     },
   ],
 };
@@ -41,7 +44,18 @@ const STATUS = {
 describe("plan status contract", () => {
   it("carries the tier and the offered models, and refuses a left-out model", () => {
     expect(parsePlanStatus(STATUS)).toEqual(STATUS);
-    expect(parsePlanStatus({ ...STATUS, tier: "ultrafast" })).toBeNull();
+    const ultra = {
+      ...STATUS,
+      tier: "ultrafast",
+      models: [{ ...STATUS.models[0]!, id: "gpt-6.2-sol", ultrafast: true }],
+    };
+    expect(parsePlanStatus(ultra)).toEqual(ultra);
+    expect(parsePlanStatus({ ...STATUS, tier: "fastest" })).toBeNull();
+    const { ultrafast: _ultrafast, ...noUltrafast } = STATUS.models[0]!;
+    expect(parsePlanStatus({ ...STATUS, models: [noUltrafast] })).toBeNull();
+    expect(
+      parsePlanStatus({ ...STATUS, models: [{ ...STATUS.models[0]!, ultrafast: "yes" }] }),
+    ).toBeNull();
     const { tier: _tier, ...noTier } = STATUS;
     expect(parsePlanStatus(noTier)).toBeNull();
     const luna = { ...STATUS.models[0]!, id: "gpt-6-luna", result: "untested" };
@@ -52,8 +66,11 @@ describe("plan status contract", () => {
   it("Faster says it uses more of the plan, and Standard is the default", () => {
     expect(LIVE_AGENT_PLAN_DEFAULT_TIER).toBe("standard");
     expect(LIVE_AGENT_PLAN_TIER_TEXT.faster.sentence).toMatch(/more of your plan/);
+    expect(LIVE_AGENT_PLAN_TIER_TEXT.ultrafast.label).toBe("Ultrafast");
+    expect(LIVE_AGENT_PLAN_TIER_TEXT.ultrafast.sentence).toMatch(/Uses your plan fastest/);
+    expect(LIVE_AGENT_PLAN_TIER_TEXT.ultrafast.sentence).toMatch(/Only some models/);
     // Each step also warms the next thread: the copy says it uses the plan for that too.
-    expect(LIVE_AGENT_PLAN_TIER_TEXT.standard.sentence).toMatch(/one more turn of your plan/);
+    expect(LIVE_AGENT_PLAN_WARM_SENTENCE).toMatch(/one more turn of your plan/);
   });
 
   it("marks Terra recommended, leaves Luna out and labels others as not tested", () => {
@@ -73,6 +90,8 @@ describe("plan status contract", () => {
     expect(parsePlanChoice({})).toBeNull();
     expect(parsePlanChoice({ model: "gpt-6-luna" })).toBeNull();
     expect(parsePlanChoice({ tier: "faster", other: 1 })).toBeNull();
+    expect(parsePlanChoice({ tier: "ultrafast" })).toEqual({ tier: "ultrafast" });
+    expect(parsePlanChoice({ tier: "priority" })).toBeNull();
     expect(parsePlanWarmRequest({ session: "hands-0123456789" })).toEqual({
       session: "hands-0123456789",
     });
@@ -81,8 +100,24 @@ describe("plan status contract", () => {
     expect(parsePlanWarm({ warm: "hot" })).toBeNull();
     const turn = { model: LIVE_AGENT_PLAN_DEFAULT_MODEL, effort: "low", tier: "faster" } as const;
     expect(parsePlanTurnHeader(encodePlanTurnHeader(turn))).toEqual(turn);
+    const ultraTurn = { model: "gpt-6.2-sol", effort: "low", tier: "ultrafast" } as const;
+    expect(parsePlanTurnHeader(encodePlanTurnHeader(ultraTurn))).toEqual(ultraTurn);
     expect(parsePlanTurnHeader(null)).toBeNull();
     expect(parsePlanTurnHeader('{"model":"m","effort":null}')).toBeNull();
+  });
+});
+
+describe("the tier steps run at", () => {
+  it("steps Ultrafast down to Faster, then Standard, and never steps up", () => {
+    const both = { faster: true, ultrafast: true };
+    const fastOnly = { faster: true, ultrafast: false };
+    const none = { faster: false, ultrafast: false };
+    expect(planTierRuns("ultrafast", both)).toBe("ultrafast");
+    expect(planTierRuns("ultrafast", fastOnly)).toBe("faster");
+    expect(planTierRuns("ultrafast", none)).toBe("standard");
+    expect(planTierRuns("faster", both)).toBe("faster");
+    expect(planTierRuns("faster", none)).toBe("standard");
+    expect(planTierRuns("standard", both)).toBe("standard");
   });
 });
 

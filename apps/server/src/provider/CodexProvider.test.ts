@@ -22,6 +22,7 @@ import {
   checkCodexProviderStatus,
   withAccountBilling,
   type CodexAppServerProviderSnapshot,
+  codexPlanLabel,
   codexProbeFailureMessage,
   withCodexAppServerClient,
 } from "./CodexProvider.ts";
@@ -915,4 +916,13 @@ describe("Codex app-server probe environment", () => {
       });
     }),
   );
+});
+
+describe("codexPlanLabel", () => {
+  it("names Pro 500 by its price and leaves an unknown slug unlabelled", () => {
+    expect(codexPlanLabel("promax")).toBe("ChatGPT Pro 500 Subscription");
+    expect(codexPlanLabel("pro")).toBe("ChatGPT Pro 20x Subscription");
+    expect(codexPlanLabel("prolite")).toBe("ChatGPT Pro 5x Subscription");
+    expect(codexPlanLabel("pro_new_tier")).toBeUndefined();
+  });
 });

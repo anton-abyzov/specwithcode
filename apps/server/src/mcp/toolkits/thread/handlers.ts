@@ -25,7 +25,9 @@ import * as ProjectService from "../../../project/ProjectService.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import type { ProjectionRecordField } from "../../../orchestration-v2/ProjectionStore.ts";
 
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { namedOptionsRefusal } from "../../requestedOptions.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   assertTargetWithinLimits,
@@ -413,6 +415,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         yield* workGrantOf(yield* readCaller()),
         input.modelSelection.instanceId,
       );
+      // A speed or option named here is checked as delegate_task checks it,
+      // so an unlisted Ultrafast is refused instead of saved (1907 AC-04).
+      const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+      if (Option.isSome(registry)) {
+        const providers = yield* registry.value.getProviders;
+        const provider = providers.find(
+          ({ instanceId }) => instanceId === input.modelSelection.instanceId,
+        );
+        const refusal =
+          provider === undefined
+            ? undefined
+            : namedOptionsRefusal({
+                driver: provider.driver,
+                instanceId: provider.instanceId,
+                model: input.modelSelection.model,
+                options: input.modelSelection.options,
+                descriptors: provider.models.find(({ slug }) => slug === input.modelSelection.model)
+                  ?.capabilities?.optionDescriptors,
+              });
+        if (refusal !== undefined)
+          return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
+      }
       // The thread stays one thread: the message queues on the new model, so this
       // turn ends as it was going to and the next runs there with the context.
       if (input.continueWith !== undefined) {

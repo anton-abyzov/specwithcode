@@ -28,12 +28,18 @@ export const LIVE_AGENT_PLAN_TURN_HEADER = "x-persi-plan-turn";
 export const LIVE_AGENT_PLAN_DEFAULT_MODEL = "gpt-6.1-terra";
 
 /**
- * `standard` uses the plan at its normal rate; `faster` asks for the model's priority tier. On
- * either, each screen step also warms the next thread with one short turn, so the copy says so.
+ * `standard` uses the plan at its normal rate; `faster` asks for the model's priority tier;
+ * `ultrafast` asks for the model's ultrafast tier, stepping down to priority, then the normal
+ * rate, on a model without it. On any tier, each screen step also warms the next thread with one
+ * short turn, so the copy says so once (`LIVE_AGENT_PLAN_WARM_SENTENCE`).
  */
-export const LIVE_AGENT_PLAN_TIERS = ["standard", "faster"] as const;
+export const LIVE_AGENT_PLAN_TIERS = ["standard", "faster", "ultrafast"] as const;
 export type LiveAgentPlanTier = (typeof LIVE_AGENT_PLAN_TIERS)[number];
 export const LIVE_AGENT_PLAN_DEFAULT_TIER: LiveAgentPlanTier = "standard";
+
+/** Shown once under the speeds: the warm-up turn each step costs, whatever the tier. */
+export const LIVE_AGENT_PLAN_WARM_SENTENCE =
+  "On any speed, each step also readies the next one, about one more turn of your plan.";
 
 /** The setting's label and its one honest sentence. */
 export const LIVE_AGENT_PLAN_TIER_TEXT: Record<
@@ -42,13 +48,15 @@ export const LIVE_AGENT_PLAN_TIER_TEXT: Record<
 > = {
   standard: {
     label: "Standard",
-    sentence:
-      "Uses your plan at its normal rate. Each step also readies the next one, about one more turn of your plan.",
+    sentence: "Uses your plan at its normal rate.",
   },
   faster: {
     label: "Faster",
-    sentence:
-      "Answers sooner, but each step uses more of your plan. Each step also readies the next one, about one more turn of your plan.",
+    sentence: "Answers sooner, but each step uses more of your plan.",
+  },
+  ultrafast: {
+    label: "Ultrafast",
+    sentence: "Fastest answers. Uses your plan fastest. Only some models offer it.",
   },
 };
 
@@ -91,6 +99,24 @@ export interface LiveAgentPlanModel {
   readonly note: string;
   /** Whether it offers a faster tier on this plan. Without one, Faster runs at Standard. */
   readonly faster: boolean;
+  /**
+   * Whether it offers the ultrafast tier on this plan. Without it, Ultrafast runs at Faster, or
+   * at Standard when the model has no faster tier either.
+   */
+  readonly ultrafast: boolean;
+}
+
+/**
+ * The tier steps on a model run at for a chosen tier: Ultrafast steps down to Faster, then
+ * Standard, and Faster to Standard, when the model lacks it. The server's turn header says the same.
+ */
+export function planTierRuns(
+  chosen: LiveAgentPlanTier,
+  model: Pick<LiveAgentPlanModel, "faster" | "ultrafast">,
+): LiveAgentPlanTier {
+  if (chosen === "ultrafast" && model.ultrafast) return "ultrafast";
+  if (chosen !== "standard" && model.faster) return "faster";
+  return "standard";
 }
 
 /**
@@ -139,7 +165,10 @@ export interface LiveAgentPlanTurn {
   readonly model: string;
   /** The reasoning effort named to Codex; null when the model takes none. */
   readonly effort: string | null;
-  /** The tier the turn runs on: `standard` when Faster was chosen but the model has none. */
+  /**
+   * The tier the turn actually runs on, which can be lower than the chosen one: Ultrafast steps
+   * down to Faster, then Standard, when the model lacks it.
+   */
   readonly tier: LiveAgentPlanTier;
 }
 
@@ -188,7 +217,7 @@ export interface LiveAgentPlanStatus {
   /** When the reached limit resets, in epoch milliseconds. Only for `limit_reached`, when known. */
   readonly resetsAtMs: number | null;
   readonly checkedAtMs: number;
-  /** The saved speed tier. */
+  /** The saved speed tier: the one chosen, not always the one a turn runs on. */
   readonly tier: LiveAgentPlanTier;
   /**
    * The image models the plan offers now, recommended first, models that failed testing left
@@ -214,7 +243,7 @@ const TEXT: Record<
 > = {
   ready: {
     sentence: `Codex is signed in with ChatGPT, and ${LIVE_AGENT_NAME} can plan on your plan.`,
-    next: "Nothing to do. Each step uses your plan's Codex limits, never bought credits.",
+    next: "Nothing to do. Each step uses your ChatGPT plan allowance, shared by ChatGPT and Codex, never bought credits.",
     action: "none",
   },
   codex_missing: {
@@ -243,7 +272,7 @@ const TEXT: Record<
     action: "choose_model",
   },
   limit_reached: {
-    sentence: "Your ChatGPT plan's Codex limit is reached.",
+    sentence: "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached.",
     next: "Steps are refused until it resets, so no bought credits are used. Press Recheck then.",
     action: "wait",
   },
@@ -318,7 +347,7 @@ export function parsePlanStatus(value: unknown): LiveAgentPlanStatus | null {
 
 const MAX_MODELS = 40;
 const RESULTS = new Set<unknown>(["recommended", "tested", "untested"]);
-const MODEL_FIELDS = ["id", "label", "result", "note", "faster"];
+const MODEL_FIELDS = ["id", "label", "result", "note", "faster", "ultrafast"];
 
 function planModel(value: unknown): boolean {
   if (!isRecord(value)) return false;
@@ -334,7 +363,8 @@ function planModel(value: unknown): boolean {
     RESULTS.has(value.result) &&
     typeof value.note === "string" &&
     SHORT.test(value.note) &&
-    typeof value.faster === "boolean"
+    typeof value.faster === "boolean" &&
+    typeof value.ultrafast === "boolean"
   );
 }
 

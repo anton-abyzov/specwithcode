@@ -1,5 +1,5 @@
 import type { ModelSelection, ServerProvider } from "@specweave-studio/contracts";
-import { codexSpeedDescriptor } from "@specweave-studio/shared/codexSpeed";
+import { codexSpeedDescriptor, fittedCodexSpeed } from "@specweave-studio/shared/codexSpeed";
 import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
@@ -34,9 +34,8 @@ export function TrackCodexSpeed({
   const descriptors = model?.capabilities?.optionDescriptors;
   const speed = codexSpeedDescriptor(descriptors);
   const saved = getModelSelectionStringOptionValue(selection, "serviceTier");
-  const value = speed?.options.some(({ id }) => id === saved)
-    ? saved
-    : getProviderOptionCurrentValue(speed);
+  // What a launch from this row runs at: a saved Ultrafast shows Fast where only Fast is listed.
+  const value = fittedCodexSpeed(saved, speed) ?? getProviderOptionCurrentValue(speed);
   if (!speed || typeof value !== "string") {
     // No speed choice: the same compact Standard chip on every row, the reason in its tooltip (1807).
     const unavailable = model?.capabilities?.unavailableSpeed;

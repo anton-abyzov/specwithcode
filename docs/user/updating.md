@@ -70,9 +70,10 @@ before continuing an important older thread.
 
 ## Get pre-releases early
 
-Each new Persi version is published first as a pre-release. Once its files for every platform
-are in place, usually within an hour, it becomes the regular release that everyone gets. By
-default your machines wait for that.
+Each new Persi version is published first as a pre-release. Once its Mac files are checked,
+usually within a few minutes, it becomes the regular release that everyone gets. Windows and Linux
+get it when their own files are added, usually 20 to 60 minutes after that. By default your
+machines wait for the regular release.
 
 To get new versions as soon as they are published, turn on **Include pre-releases** on a
 machine's card in **Settings → Machines → Updates**. Search Settings for "pre-release" or "beta"
@@ -84,9 +85,11 @@ switch locked until you update it.
 What to expect with it on:
 
 - Pre-releases arrive earlier and may be unstable or incomplete on some platforms.
-- A Mac can get a new version right away. Windows and Linux get it once their files are attached,
-  usually 20 to 60 minutes later, and never get a version whose files failed to attach. The next
-  regular release replaces it.
+- A Mac, and `specweave-studio update` on a Mac or Linux, can get a new version right away,
+  usually only a few minutes before it becomes the regular release. Windows and Linux apps
+  rarely gain anything: their files arrive after the version is already the regular release.
+- A version held back because of a problem is never installed, with the switch on or off. The
+  next regular release replaces any pre-release.
 - The card says when the machine runs a pre-release, and when the update it found is one.
 - On a Linux or Windows service, nothing updates by itself. The setting changes what
   `specweave-studio update` and **Update server** from another machine will install.

@@ -574,7 +574,11 @@ describe("the turn loop", () => {
   });
 
   it.each([
-    ["limit_reached", 1_797_910_401_000, /limit is reached until December 2[12] at .+ OpenAI key/],
+    [
+      "limit_reached",
+      1_797_910_401_000,
+      /allowance, shared by ChatGPT and Codex, is reached until December 2[12] at .+ OpenAI key/,
+    ],
     ["ready", null, /OpenAI is limiting steps on your ChatGPT plan/],
   ] as const)(
     "names the true reason when a plan turn is refused, never a lost answer or a paid key (t103, %s)",

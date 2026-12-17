@@ -39,11 +39,12 @@ const answering = (status: number, body: unknown) => {
 };
 
 describe("platformManifestName", () => {
-  it("names electron-builder's Windows and Linux manifests and nothing on macOS", () => {
+  it("names electron-builder's manifest on each platform", () => {
     expect(platformManifestName("linux", "x64", "latest")).toBe("latest-linux.yml");
     expect(platformManifestName("linux", "arm64", "latest")).toBe("latest-linux-arm64.yml");
     expect(platformManifestName("win32", "x64", "latest")).toBe("latest.yml");
-    expect(platformManifestName("darwin", "arm64", "latest")).toBeNull();
+    expect(platformManifestName("darwin", "arm64", "latest")).toBe("latest-mac.yml");
+    expect(platformManifestName("freebsd", "x64", "latest")).toBeNull();
   });
 });
 
@@ -216,6 +217,59 @@ describe("resolveUpdateFeed", () => {
       prereleaseVersions: ["1.2.6"],
       latestPromotedVersion: "1.2.4",
     });
+  });
+
+  it("keeps a Mac on the newest release with latest-mac.yml when Latest has none", async () => {
+    const { fetchImpl } = answering(200, [
+      apiRelease("v1.3.1", ["latest.yml", "latest-linux.yml"]),
+      apiRelease("v1.3.0", ["latest-mac.yml", "latest.yml"]),
+    ]);
+    const result = await resolveUpdateFeed({
+      ...base,
+      platform: "darwin",
+      arch: "arm64",
+      token: null,
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+    });
+    expect(result).toEqual({
+      feed: {
+        provider: "generic",
+        url: "https://github.com/example-owner/example-app/releases/download/v1.3.0",
+        useMultipleRangeRequest: false,
+      },
+      fallbackTag: "v1.3.0",
+      prereleaseVersions: [],
+      latestPromotedVersion: "1.3.1",
+    });
+  });
+
+  it("lets Windows and Linux keep their last build while Latest has macOS only", async () => {
+    const releases = [
+      apiRelease("v1.3.0", ["latest-mac.yml"]),
+      apiRelease("v1.2.4", [
+        "latest-mac.yml",
+        "latest.yml",
+        "latest-linux.yml",
+        "latest-linux-arm64.yml",
+      ]),
+    ];
+    for (const [platform, arch] of [
+      ["win32", "x64"],
+      ["linux", "x64"],
+      ["linux", "arm64"],
+    ] as const) {
+      const { fetchImpl } = answering(200, releases);
+      const result = await resolveUpdateFeed({
+        ...base,
+        platform,
+        arch,
+        token: null,
+        fetchImpl,
+        cache: createReleaseFeedCache(),
+      });
+      expect(result.fallbackTag).toBe("v1.2.4");
+    }
   });
 });
 

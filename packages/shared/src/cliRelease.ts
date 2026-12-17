@@ -289,8 +289,8 @@ export function newestCliReleaseVersion(
     const version = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(release.tag_name)?.[1];
     if (version === undefined) continue;
     if (cliReleaseChannelOf(version) !== channel) continue;
-    // From 1.1.0 every build is a prerelease until its Windows and Linux files are attached and
-    // it is promoted to Latest (docs/studio/release-train.md); stable takes only promoted ones
+    // From 1.1.0 every build is a prerelease until the release train has its macOS files and
+    // promotes it to Latest (docs/studio/release-train.md); stable takes only promoted ones
     // unless this machine includes pre-releases, and never a held one.
     if (
       channel === "stable" &&

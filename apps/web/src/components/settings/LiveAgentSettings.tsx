@@ -80,7 +80,7 @@ const PROVIDERS: ReadonlyArray<{
   {
     value: "codex-plan",
     label: "Your ChatGPT plan (signed-in Codex app)",
-    hint: "No API key. Uses your ChatGPT plan’s Codex limits. OpenAI’s terms and your plan’s data settings apply.",
+    hint: "No API key. Uses your ChatGPT plan allowance, shared by ChatGPT and Codex. OpenAI’s terms and your plan’s data settings apply.",
   },
 ];
 

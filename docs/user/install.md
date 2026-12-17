@@ -50,16 +50,15 @@ unless you pass `--greedy`. Remove it with `brew uninstall --cask specwithcode`.
 
 ### Windows
 
-Download [SpecWithCode-x64.exe](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-x64.exe)
-(or [SpecWithCode-arm64.exe](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.exe)
+Download [Persi-x64.exe](https://persi.dev/download/Persi-x64.exe)
+(or [Persi-arm64.exe](https://persi.dev/download/Persi-arm64.exe)
 for Windows on Arm), the latest release, and run it. Older releases have only the versioned
 `SpecWithCode-<version>-x64.exe` on the [releases page](https://github.com/anton-abyzov/persi/releases). It
 installs for your user only, so it needs no administrator, into
 `%LOCALAPPDATA%\Programs\studio`, and adds Start menu and desktop shortcuts. It runs on
 64-bit Windows 10 and 11. For a silent install, run it with `/S`.
-Until the 1.1 release train, a new release gets its Windows and Linux files about twenty minutes after
-the Mac ones; if a link answers 404 in that window, take the file from the previous release on the
-[releases page](https://github.com/anton-abyzov/persi/releases).
+Each platform is released on its own: a new release gets its Windows and Linux files 20 to 60
+minutes after the Mac ones. Until then these links serve the newest release that has them.
 
 Releases are signed by **EasyChamp, Inc.** with Azure Trusted Signing: the installer's
 **Properties** > **Digital Signatures** tab names the publisher, and later updates must carry the
@@ -71,13 +70,13 @@ Download one of these from the latest release (x64 or arm64, glibc 2.35 or newer
 always fetches the newest one; the [releases page](https://github.com/anton-abyzov/persi/releases)
 also has them under their versioned names (`Persi-<version>-amd64.deb`; `SpecWithCode-<version>-amd64.deb` before the rename).
 
-- [Persi-amd64.deb](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-amd64.deb)
-  (or [SpecWithCode-arm64.deb](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.deb))
-  for Debian and Ubuntu: `sudo apt install ./SpecWithCode-amd64.deb`. The app goes to
+- [Persi-amd64.deb](https://persi.dev/download/Persi-amd64.deb)
+  (or [Persi-arm64.deb](https://persi.dev/download/Persi-arm64.deb))
+  for Debian and Ubuntu: `sudo apt install ./Persi-amd64.deb`. The app goes to
   `/opt/SpecWithCode` with a menu entry; the package is named `studio`, so remove it with
   `sudo apt remove studio`.
-- [Persi-x86_64.AppImage](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-x86_64.AppImage)
-  (or [SpecWithCode-arm64.AppImage](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.AppImage))
+- [Persi-x86_64.AppImage](https://persi.dev/download/Persi-x86_64.AppImage)
+  (or [Persi-arm64.AppImage](https://persi.dev/download/Persi-arm64.AppImage))
   for other distributions: `chmod +x` it and run it. AppImages need FUSE 2 (`libfuse2`, or
   `libfuse2t64` on Ubuntu 24.04).
 
@@ -143,7 +142,7 @@ terminal and source control work as on macOS. These do not:
   on Linux ([Running in the background](./background-service.md)). The tray keeps it running when
   you close the window.
 - Windows installs the command line with its own PowerShell one-liner:
-  `irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex`.
+  `irm https://persi.dev/download/install.ps1 | iex`.
   It installs the CLI only, not the service; see [Command line](#command-line).
 
 To use this computer as a worker for a main machine you already have, see
@@ -176,7 +175,7 @@ new GitHub issue with the error filled in; nothing is sent unless you submit it.
 On Windows, install the command line in PowerShell:
 
 ```powershell
-irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex
+irm https://persi.dev/download/install.ps1 | iex
 ```
 
 It reads the newest stable release, checks the archive against `SHA256SUMS-windows-linux` and puts

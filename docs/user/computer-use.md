@@ -174,7 +174,8 @@ model, access, voice and the summary. Nothing opens Settings.
    model goes straight to the summary, or to access when macOS took some away.
 2. Choose a model.
    - **Your ChatGPT plan** needs no API key. It plans through Codex, signed in
-     with ChatGPT, and uses your plan's Codex limits, never bought credits.
+     with ChatGPT, and uses your ChatGPT plan allowance, shared by ChatGPT
+     and Codex, never bought credits.
      While the limit is reached, steps are refused until it resets, and the
      summary says when. The page checks the
      plan at once and says what is true now and what to do next: install Codex
@@ -195,8 +196,14 @@ model, access, voice and the summary. Nothing opens Settings.
      to agree again to who receives your screen. **Standard** uses your plan
      at its normal rate, and each step also readies the next one, about one
      more turn of your plan. **Faster** answers sooner, but each step uses
-     more of your plan. A model without a faster tier runs at Standard, and
-     the page says so. Both are saved with **Continue**.
+     more of your plan. **Ultrafast** answers fastest and uses your plan
+     fastest. Only some models offer it, and the list marks them. In
+     December 2026 that was GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra and
+     GPT-6 Astra; GPT-6.1 Terra and GPT-6.3 Astra offer Faster only. A
+     model without Ultrafast runs at Faster, and one without a faster tier
+     runs at Standard. The page says which speed the steps run at. No
+     speed ever buys credits: a step is refused once the plan allowance is
+     used up. Both are saved with **Continue**.
    - **GPT-6.1 Terra** is recommended: fast and best for most tasks. **GPT-6.3
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
@@ -303,7 +310,7 @@ Open **Settings → Models → Persi Jarvis** on this Mac to change an existing 
      local or cloud metadata address is refused before the key or screen is
      sent.
    - **Your ChatGPT plan (signed-in Codex app)**: no API key; it uses your
-     plan's Codex limits. Choosing it shows the same plan status as setup,
+     ChatGPT plan allowance, shared by ChatGPT and Codex. Choosing it shows the same plan status as setup,
      with **Check again**, and the same model and speed choice, saved at
      once. A model change ends any session and asks you to agree again. On a Persi build that cannot check the plan, it is
      listed only when it is already the saved choice.
