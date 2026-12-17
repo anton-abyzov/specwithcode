@@ -274,8 +274,8 @@ export const ACTIVITY_REPORT_SEND_TIMEOUT_MS = 10_000;
 /**
  * Sends the activity reports. `renewal` is the lease tick: it always sends,
  * so a skipped repeat can never stretch the gap between accepted reports past
- * the tick. Each machine's send is bounded on its own, and `renewals` ticks on
- * a fixed 25 s cadence that a slow send does not push back.
+ * the tick. Each machine's send is bounded on its own, and `renewals` ticks
+ * every 25 s whatever the sends are doing.
  */
 export function makeActivityReports<E>(options: {
   /** The reports to send now, one per machine. */
@@ -314,8 +314,10 @@ export function makeActivityReports<E>(options: {
         { concurrency: "unbounded", discard: true },
       );
     }).pipe(Effect.withSpan("web.backgroundActivity.report"));
-  const renewals = report(true).pipe(
-    Effect.repeat(Schedule.fixed(`${REPORT_INTERVAL_MS} millis`)),
+  // Each tick starts its report and moves on: no send, however slow, pushes
+  // the next tick back, and the timeout keeps ticks from piling up.
+  const renewals = Effect.forkChild(report(true)).pipe(
+    Effect.repeat(Schedule.spaced(`${REPORT_INTERVAL_MS} millis`)),
   );
   return { report, renewals };
 }
