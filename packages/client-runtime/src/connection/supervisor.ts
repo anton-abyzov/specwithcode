@@ -349,6 +349,31 @@ function nextReach(
   }
 }
 
+function sameOption<A>(left: Option.Option<A>, right: Option.Option<A>): boolean {
+  if (Option.isNone(left)) return Option.isNone(right);
+  return Option.isSome(right) && left.value === right.value;
+}
+
+/** Field by field; failures compare by identity, as each attempt makes a new one. */
+function sameConnectionState(
+  left: SupervisorConnectionState,
+  right: SupervisorConnectionState,
+): boolean {
+  return (
+    left.desired === right.desired &&
+    left.network === right.network &&
+    left.phase === right.phase &&
+    left.stage === right.stage &&
+    left.attempt === right.attempt &&
+    left.generation === right.generation &&
+    left.lastFailure === right.lastFailure &&
+    left.retryAt === right.retryAt &&
+    (left.lastConnectedAt ?? null) === (right.lastConnectedAt ?? null) &&
+    (left.lostAt ?? null) === (right.lostAt ?? null) &&
+    (left.lossFailure ?? null) === (right.lossFailure ?? null)
+  );
+}
+
 function failureFromExit<A>(
   target: ConnectionTarget,
   exit: Exit.Exit<A, TracedAttemptFailure>,
@@ -600,8 +625,19 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       ),
     );
 
+  // Every publish on these refs reaches the shell, every open thread and the
+  // connection atoms, so a value that did not change is not published again
+  // (1902: a failed attempt published 5 times, 3 of them unchanged). Only the
+  // supervisor's own fiber writes them, so reading first cannot race.
+  const setOption = <A>(ref: SubscriptionRef.SubscriptionRef<Option.Option<A>>, next: Option.Option<A>) =>
+    SubscriptionRef.get(ref).pipe(
+      Effect.flatMap((current) =>
+        sameOption(current, next) ? Effect.void : SubscriptionRef.set(ref, next),
+      ),
+    );
+
   const clearLease = Effect.all(
-    [SubscriptionRef.set(session, Option.none()), SubscriptionRef.set(prepared, Option.none())],
+    [setOption(session, Option.none()), setOption(prepared, Option.none())],
     { discard: true },
   );
 
@@ -611,7 +647,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     const now = yield* Clock.currentTimeMillis;
     const current = yield* Ref.updateAndGet(reach, (previous) => nextReach(previous, next, now));
     if (next.phase === "connected") yield* rememberLastConnected(now);
-    yield* SubscriptionRef.set(state, { ...next, ...current });
+    const published = { ...next, ...current };
+    if (sameConnectionState(yield* SubscriptionRef.get(state), published)) return;
+    yield* SubscriptionRef.set(state, published);
   });
 
   const signal = Effect.fn("EnvironmentSupervisor.signal")(function* (next: SupervisorSignal) {
@@ -635,7 +673,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) {
     if ("prepared" in progress) {
       preparedLabels.add(progress.prepared.label);
-      yield* SubscriptionRef.set(prepared, Option.some(progress.prepared));
+      yield* setOption(prepared, Option.some(progress.prepared));
     }
     yield* setState(
       connectingState(yield* Ref.get(intent), generation, attempt, lastFailure, progress.stage),
@@ -960,7 +998,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   ) {
     const switchingTo = yield* Ref.get(preferredRouteId);
     const attemptLoopback = yield* prefersLoopback;
-    yield* SubscriptionRef.set(prepared, Option.none());
+    yield* setOption(prepared, Option.none());
     const establishment = yield* Effect.raceAllFirst([
       exitUnlessInterrupted(
         establishTracedConnection(attempt, generation, lastFailure, pendingRetry),
@@ -1079,8 +1117,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
     const stableAfterMs = loopback ? LOOPBACK_BACKOFF_RESET_AFTER_MS : BACKOFF_RESET_AFTER_MS;
     const connectedAt = yield* Clock.currentTimeMillis;
-    yield* SubscriptionRef.set(prepared, Option.some(active.lease.prepared));
-    yield* SubscriptionRef.set(session, Option.some(active.lease.session));
+    yield* setOption(prepared, Option.some(active.lease.prepared));
+    yield* setOption(session, Option.some(active.lease.session));
     // Connected with a fresh credential: requests held back by an earlier refusal may try again.
     clearEnvironmentRequestCooldown(active.lease.prepared.environmentId);
     if (options?.learnRoutes !== undefined) {

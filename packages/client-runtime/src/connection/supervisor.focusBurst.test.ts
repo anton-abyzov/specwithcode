@@ -223,6 +223,9 @@ describe("EnvironmentSupervisor focus bursts", () => {
       expect(focused.publishes).toBe(idle.publishes);
       // 2, 4, 8 ... 256 s, then the five-minute cap: 8 retries each in 10 minutes.
       expect(idle.attempts).toBe(FAILING_MACHINES * 8);
+      // A failed attempt publishes twice (connecting, then backoff); unchanged
+      // prepared and session values are not published again (was 5 per attempt).
+      expect(idle.publishes).toBe(idle.attempts * 2);
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
