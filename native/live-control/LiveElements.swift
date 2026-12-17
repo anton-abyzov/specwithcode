@@ -526,6 +526,22 @@ enum LiveElements {
     return nil
   }
 
+  /// Role and visible label (title, else description) of the hit and every ancestor to its
+  /// window, nearest first. `hitChain` names pressable elements only, so a plain group named
+  /// "Sign here" or an editor's "Terminal 1, zsh" area is read here. A value is never read. Nil
+  /// when the walk cannot finish: callers refuse then.
+  static func pathLabels(_ hit: AXUIElement, _ ax: AgentAX) -> [AgentPathLabel]? {
+    guard let path = chain(from: hit, ax) else { return nil }
+    var labels: [AgentPathLabel] = []
+    for element in path {
+      guard !ax.expired, let role = ax.string(element, kAXRoleAttribute) else { return nil }
+      let title = ax.string(element, kAXTitleAttribute) ?? ""
+      let label = title.isEmpty ? (ax.string(element, kAXDescriptionAttribute) ?? "") : title
+      labels.append(AgentPathLabel(role: role, name: AgentText.line(label, max: AgentWire.maxElementName)))
+    }
+    return ax.expired ? nil : labels
+  }
+
   /// The facts the pointer rules need about one element of a chain. A missing role or an
   /// unreadable subrole is secure; no name is read here (see `hitChain`).
   static func hitFacts(_ element: AXUIElement, target: AXUIElement?, _ ax: AgentAX)
@@ -617,6 +633,12 @@ enum LiveElements {
     guard let path = chain(from: hit, ax) else { return true }
     return path.contains { open(ax, $0) == nil }
   }
+}
+
+/// One element on the path from a pointer hit to its window: its role and visible label.
+struct AgentPathLabel: Equatable {
+  let role: String
+  let name: String
 }
 
 /// One element on the path from a pointer hit to its window, as the pointer rules read it.

@@ -1830,6 +1830,63 @@ enum AgentRules {
   /// A signature or initials: a legal act, so drawing there is the person's.
   static func signature(_ names: [String]) -> Bool { matches(signaturePattern, names) }
 
+  /// A pointer act into a terminal app: a click of any button can paste (middle click, the
+  /// context menu's Paste) or press a text UI's control, so clicks, element presses and focus,
+  /// scrolls and gestures are refused there like typing. In an editor with an integrated
+  /// terminal, an element act aimed at that terminal is refused the same way; pointer acts there
+  /// are checked along the hit's path on the input queue.
+  static func terminalRefusal(_ command: AgentCommand, bundle: String, element: AgentPathLabel?) -> String? {
+    switch command {
+    case .click, .scroll, .pressElement, .focusElement, .typeElement, .drag, .draw:
+      if AgentPolicy.isTerminal(bundle) { return "terminal" }
+    default: return nil
+    }
+    switch command {
+    case .pressElement, .focusElement, .typeElement:
+      if AgentPolicy.isTerminalHost(bundle), let element,
+         AgentPolicy.isTerminalElement(role: element.role, name: element.name) { return "terminal" }
+    case .draw:
+      if AgentPolicy.isTerminalHost(bundle) { return "terminal" }
+    default: break
+    }
+    return nil
+  }
+
+  /// File managers, as FILE_MANAGER_BUNDLE_IDS in safetyRules.ts: a drag there moves files.
+  static let fileManagers: Set<String> = [
+    "com.apple.finder", "com.cocoatech.pathfinder", "com.binarynights.forklift", "com.binarynights.forklift-site",
+  ]
+
+  /// Why a draw may not run in the front app, or nil. A stroke is a press, a drag and a release:
+  /// in a terminal it is a chain of clicks and a paste, and in a file manager it moves files with
+  /// no pill (a draw never has one). `drawDeny` in safetyRules.ts refuses terminals the same way.
+  static func drawAppRefusal(bundle: String) -> String? {
+    if AgentPolicy.isTerminal(bundle) || AgentPolicy.isTerminalHost(bundle) { return "terminal" }
+    if fileManagers.contains(bundle.lowercased()) { return "draw_moves_files" }
+    return nil
+  }
+
+  /// An editor's integrated terminal on the path from a hit to its window. In an editor that has
+  /// one, a path that cannot be read counts as a terminal, as `dragDeny` treats an unknown drop.
+  static func terminalPath(host: Bool, _ path: [AgentPathLabel]?) -> Bool {
+    guard host else { return false }
+    guard let path else { return true }
+    return path.contains { AgentPolicy.isTerminalElement(role: $0.role, name: $0.name) }
+  }
+
+  /// The checks of the whole path under a gesture's point or a drop, nearest first: nothing
+  /// unreadable, no secure field, no human check, no signature and no integrated terminal.
+  /// `chain` names pressable elements; `labels` names every element, pressable or not.
+  static func gesturePathRefusal(_ chain: [AgentHitFacts]?, labels: [AgentPathLabel]?, terminalHost: Bool) -> String? {
+    guard let chain, let labels else { return "unknown_target" }
+    if chain.contains(where: \.secure) { return "secure_field" }
+    let names = chain.map(\.name) + labels.map(\.name)
+    if humanCheck(names) { return "human_check" }
+    if signature(names) { return "signature_field" }
+    if terminalPath(host: terminalHost, labels) { return "terminal" }
+    return nil
+  }
+
   /// A stroke may not start on a control, a field or a pressable element, nor inside one: a link's
   /// text or a clickable div sits in a pressable ancestor, so the whole path to the window counts.
   static func drawOnControl(_ roles: [String], pressable: [Bool] = []) -> Bool {
@@ -3835,10 +3892,10 @@ final class AgentController {
       }
     default: break
     }
-    // An editor's integrated terminal: `type #N` aimed at it is refused like a terminal app.
-    if case .typeElement(let n, _) = command, AgentPolicy.isTerminalHost(bundle),
-       let element = observation.element(n), AgentPolicy.isTerminalElement(role: element.role, name: element.name) {
-      return refuse("terminal")
+    if let reason = AgentRules.terminalRefusal(command, bundle: bundle,
+                                               element: command.element.flatMap { observation.element($0) }
+                                                 .map { AgentPathLabel(role: $0.role, name: $0.name) }) {
+      return refuse(reason)
     }
     // Keys and text go where focus is now; the input queue reads it again and binds it to what
     // the desktop judged: a newer look's focus, the observed focus, or the element this helper

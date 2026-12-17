@@ -415,8 +415,10 @@ struct AgentGestureRun {
     var steady: () -> Bool = { true }
     /// Why the button may not go down at this stroke's start (frame pixels), or nil.
     var beforeDown: (_ stroke: Int, _ x: Double, _ y: Double) -> String? = { _, _, _ in nil }
-    /// A drag's drop changed since the down: nil to drop, else the reason it backs out with.
-    var beforeUp: () -> String? = { nil }
+    /// Read before every up at its point (frame pixels): a drag's drop, or the end of a draw's
+    /// stroke. Nil lets go there; a reason backs out to the stroke's start and lets go there,
+    /// so nothing is dropped where the check failed.
+    var beforeUp: (_ stroke: Int, _ x: Double, _ y: Double) -> String? = { _, _, _ in nil }
     /// Frame pixels to global points.
     var point: (_ x: Double, _ y: Double) -> CGPoint = { CGPoint(x: $0, y: $1) }
     /// Builds one mouse event at a global point; nil is an error that lets go.
@@ -546,6 +548,7 @@ struct AgentGestureRun {
     var down = false
     var stroke = 0
     var anyDown = false
+    var strokeStart: (x: Double, y: Double)?
     var began = hooks.now()
     for (index, event) in plan.events.enumerated() {
       guard wait(until: began + event.t / 1000), hooks.live() else { return down ? abort() : ("stopped", nil) }
@@ -574,16 +577,18 @@ struct AgentGestureRun {
           }
         }
         guard send(press, .down, down: entry, ups: ups) else { return ledger.holding.isEmpty ? ("stopped", nil) : abort() }
+        strokeStart = (event.x, event.y)
         down = true
         anyDown = true
       case .drag:
         guard let moved = mouse(Self.dragType(button), event.x, event.y) else { return abort() }
         guard send(moved, .drag, follow: drag ? nil : entry) else { return abort() }
       case .up:
-        if drag, let reason = hooks.beforeUp() {
-          // The drop changed under the pointer: go back to the start, wait, let go there.
-          let first = plan.events.first { $0.kind == .down }
-          if let first, let back = mouse(Self.dragType(button), first.x, first.y), send(back, .drag) {
+        if let reason = hooks.beforeUp(stroke, event.x, event.y) {
+          // The drop or the stroke's end changed under the pointer: go back to where this
+          // stroke went down, wait, let go there. A draw's stored up follows the pen back.
+          if let first = strokeStart, let back = mouse(Self.dragType(button), first.x, first.y),
+             send(back, .drag, follow: drag ? nil : entry) {
             hooks.sleep(Double(AgentWire.dragEndMs) / 1000)
             if let up = mouse(LiveInput.upType(button), first.x, first.y) {
               _ = send(up, .up, up: entry, ifHeld: true)
@@ -1124,6 +1129,16 @@ final class LiveInput {
     var isScroll = false
     if case .click = command { isClick = true }
     if case .scroll = command { isScroll = true }
+    // A terminal app, or an editor's integrated terminal along the hit's path: a click pastes or
+    // presses, a scroll can reach a text UI. Read from the app under the pixel, not the front one.
+    if isClick || isScroll {
+      let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+      if AgentPolicy.isTerminal(bundle) { return ("refused", "terminal") }
+      if AgentRules.terminalPath(host: AgentPolicy.isTerminalHost(bundle), AgentPolicy.isTerminalHost(bundle)
+        ? LiveElements.pathLabels(hit, AgentAX(budget: 0.3)) : []) {
+        return ("refused", "terminal")
+      }
+    }
     // The element the desktop judged at this pixel, picked the way it picks it.
     let under = AgentRules.elementAt(observation.elements.map(\.pixels), x: x, y: y).map { observation.elements[$0] }
     if let under {
@@ -1176,6 +1191,10 @@ final class LiveInput {
       if host(reading.pid) { return ("refused", "persi_target") }
       guard LiveElements.matches(reading, role: element.role, name: element.name, frame: element.frame,
                                  pid: element.pid) else { return ("stale_target", nil) }
+      // An editor's integrated terminal: the element or any ancestor to its window.
+      if AgentRules.terminalPath(host: terminalHost, terminalHost ? LiveElements.pathLabels(element.element, AgentAX(budget: 0.3)) : []) {
+        return ("refused", "terminal")
+      }
       // The middle of the part on the observed display, the point the desktop flew to.
       guard let centre = AgentRules.pressPoint(frame: reading.frame,
                                                display: CGRect(origin: observation.map.origin,
@@ -1422,8 +1441,9 @@ final class LiveInput {
     return (roles, path)
   }
 
-  /// The checks of one gesture's point: the observed app and window, no helper, no secure field,
-  /// no human check. A draw's stroke never starts on a control or a field (`draw_on_control`).
+  /// The checks of one gesture's point: the observed app and window, no helper, and along the
+  /// whole path no secure field, human check, signature or integrated terminal. A draw's stroke
+  /// never starts or ends on a control or a field (`draw_on_control`).
   private func gestureHit(_ point: CGPoint, draw: Bool, _ observation: AgentObservation)
     -> (refusal: String?, control: AXUIElement?) {
     let ax = AgentAX(budget: 0.35)
@@ -1432,18 +1452,22 @@ final class LiveInput {
     let elsewhere = draw ? "draw_off_window" : "stale_target"
     guard pid == observation.pid else { return (elsewhere, nil) }
     guard let window = observation.window, LiveElements.windowID(of: hit, ax) == window else { return (elsewhere, nil) }
-    guard let chain = LiveElements.hitChain(hit, target: nil, AgentAX(budget: 0.4)),
-          let walk = Self.roles(hit, AgentAX(budget: 0.3)) else { return ("unknown_target", nil) }
-    if chain.contains(where: \.secure) { return ("secure_field", nil) }
-    if AgentRules.humanCheck(chain.map(\.name)) { return ("human_check", nil) }
-    if AgentRules.signature(chain.map(\.name)) { return ("signature_field", nil) }
-    if draw, AgentRules.drawOnControl(walk.roles, pressable: chain.map(\.pressable)) { return ("draw_on_control", nil) }
+    guard let walk = Self.roles(hit, AgentAX(budget: 0.3)) else { return ("unknown_target", nil) }
+    let chain = LiveElements.hitChain(hit, target: nil, AgentAX(budget: 0.4))
+    let terminalHost = AgentPolicy.isTerminalHost(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "")
+    if let reason = AgentRules.gesturePathRefusal(chain, labels: LiveElements.pathLabels(hit, AgentAX(budget: 0.3)),
+                                                  terminalHost: terminalHost) {
+      return (reason, nil)
+    }
+    if draw, AgentRules.drawOnControl(walk.roles, pressable: (chain ?? []).map(\.pressable)) { return ("draw_on_control", nil) }
     // The control the drag starts or ends on, for `use_click`.
     let control = zip(walk.roles, walk.path).first(where: { AgentRules.pressesOnUp(role: $0.0) })?.1
     return (nil, control)
   }
 
-  /// A drop outside the observed window: what the desktop's hitTest saw must still be there.
+  /// A drop outside the observed window, or one the desktop tagged with what its hitTest saw:
+  /// that must still be there, and the whole path under it passes the same checks as a drop
+  /// inside the window (human check, signature, secure field, integrated terminal).
   private func dropRefusal(_ point: CGPoint, expect: AgentDropExpect?, _ observation: AgentObservation) -> String? {
     let ax = AgentAX(budget: 0.35)
     guard let hit = Self.hitReading(at: point, ax) else { return "drop_target_changed" }
@@ -1454,6 +1478,11 @@ final class LiveInput {
     if let app = NSRunningApplication(processIdentifier: hit.pid), AgentExclusions.isProtected(app) { return "denied_app" }
     if hit.secure { return "secure_field" }
     if AgentRules.signature([hit.name]) { return "signature_field" }
+    let chain = LiveElements.hitChain(hit.element, target: nil, AgentAX(budget: 0.4))
+    if let reason = AgentRules.gesturePathRefusal(chain, labels: LiveElements.pathLabels(hit.element, AgentAX(budget: 0.3)),
+                                                  terminalHost: AgentPolicy.isTerminalHost(hit.bundleId)) {
+      return reason
+    }
     let inWindow = hit.pid == observation.pid && hit.window != nil && hit.window == observation.window
     if let expect {
       return AgentRules.dropMatches(expect, bundleId: hit.bundleId, role: hit.role, name: hit.name)
@@ -1529,10 +1558,13 @@ final class LiveInput {
         return ("refused", reason)
       }
     } else if case .draw(let d) = command {
-      // Every stroke start, read now; they are read again just before each down.
+      if let reason = AgentRules.drawAppRefusal(bundle: front.bundleIdentifier ?? "") { return ("refused", reason) }
+      // Every stroke's start and end, read now: the start again just before each down, the end
+      // just before each up. A stroke that ends on a control, a field or a drop target is a drop.
       for stroke in d.strokes {
-        guard let first = stroke.first else { continue }
-        if let reason = gestureHit(global(first), draw: true, observation).refusal { return Self.refusal(reason) }
+        for point in [stroke.first, stroke.last].compactMap({ $0 }) {
+          if let reason = gestureHit(global(point), draw: true, observation).refusal { return Self.refusal(reason) }
+        }
       }
     }
     if simulate { return ("done", drag == nil ? "would_draw" : "would_drag") }
@@ -1554,11 +1586,17 @@ final class LiveInput {
     if let drag {
       let endPoint = global(drag.end)
       let inside = frame.contains(endPoint) && drag.expect == nil
-      hooks.beforeUp = { [self] in
+      hooks.beforeUp = { [self] _, _, _ in
         if inside {
           return gestureHit(endPoint, draw: false, observation).refusal == nil ? nil : AgentGestureRun.dropChanged
         }
         return dropRefusal(endPoint, expect: drag.expect, observation) == nil ? nil : AgentGestureRun.dropChanged
+      }
+    } else {
+      // Each stroke's end, read again at the moment of its up, as a drag's drop is.
+      hooks.beforeUp = { [self] _, x, y in
+        let point = map.quartz(CGPoint(x: x + 0.5, y: y + 0.5))
+        return gestureHit(point, draw: true, observation).refusal == nil ? nil : AgentGestureRun.dropChanged
       }
     }
     hooks.tag = { [self] event in

@@ -118,6 +118,15 @@ extension AgentTests {
     for (name, mirror) in numbers { expect(tsNumber(limits, name) == mirror, "\(name) mirror") }
     expect(tsRegex(rules, "HUMAN_CHECK") == AgentRules.humanCheckPattern, "HUMAN_CHECK mirrors safetyRules.ts")
     expect(tsRegex(rules, "SIGNATURE") == AgentRules.signaturePattern, "SIGNATURE mirrors safetyRules.ts")
+    if let start = rules.range(of: "const FILE_MANAGER_BUNDLE_IDS"),
+       let end = rules.range(of: "]);", range: start.upperBound..<rules.endIndex) {
+      let body = String(rules[start.upperBound..<end.lowerBound])
+      let quoted = try! NSRegularExpression(pattern: "\"([^\"]+)\"")
+      let ids = quoted.matches(in: body, range: NSRange(body.startIndex..., in: body)).compactMap {
+        Range($0.range(at: 1), in: body).map { String(body[$0]).lowercased() }
+      }
+      expect(Set(ids) == AgentRules.fileManagers, "FILE_MANAGER_BUNDLE_IDS mirrors safetyRules.ts")
+    } else { expect(false, "safetyRules.ts has FILE_MANAGER_BUNDLE_IDS") }
   }
 
   // MARK: Plans
@@ -334,7 +343,7 @@ extension AgentTests {
     // The drop changed under the pointer before the up: back to the start, still, let go there.
     let dropped = Recorder()
     let dropLedger = dropped.ledger()
-    let drop = run(true, plan, dropLedger, configure: { hooks in hooks.beforeUp = { AgentGestureRun.dropChanged } })
+    let drop = run(true, plan, dropLedger, configure: { hooks in hooks.beforeUp = { _, _, _ in AgentGestureRun.dropChanged } })
     expect(drop.result == ("unknown_effect", "drop_target_changed") && dropped.ups == [start]
       && dropLedger.holding.isEmpty, "a changed drop backs out to the start")
 
@@ -400,6 +409,24 @@ extension AgentTests {
     expect(longest <= AgentGestureRun.sleepSlice + 1e-9, "no sleep is longer than one slice")
     expect(downAt.flatMap { down in stoppedAt.map { $0 - down < 0.5 + AgentGestureRun.sleepSlice + 1e-6 } } == true,
            "the hold reacts to the stop within one slice")
+
+    // A draw's stroke end is read at its up as a drag's drop is: a failed check backs out to that
+    // stroke's start and lets go there, never at the end it refused. The first stroke landed.
+    let ended = Recorder()
+    let endLedger = ended.ledger()
+    var upChecks: [(Int, Double, Double)] = []
+    let endRun = run(false, drawing, endLedger, configure: { hooks in
+      hooks.beforeUp = { stroke, x, y in
+        upChecks.append((stroke, x, y))
+        return stroke == 1 ? AgentGestureRun.dropChanged : nil
+      }
+    })
+    expect(endRun.result == ("unknown_effect", "drop_target_changed") && endLedger.holding.isEmpty,
+           "a draw whose stroke end changed is uncertain and holds nothing")
+    expect(ended.ups == [CGPoint(x: 500, y: 100), CGPoint(x: 100, y: 300)],
+           "the first stroke ends at its end, the refused one lets go at its own start")
+    expect(upChecks.map(\.0) == [0, 1] && upChecks.first.map { $0.1 == 500 && $0.2 == 100 } == true,
+           "each stroke's end is read at its up")
 
     // A whole drawing presses and lets go once per stroke.
     let whole = Recorder()
@@ -591,6 +618,48 @@ extension AgentTests {
                             ("AXIncrementor", false), ("AXGroup", false), ("AXTabGroup", false), ("AXCell", false)] {
       expect(AgentRules.pressesOnUp(role: role) == presses, "a mouse up presses \(role): \(presses)")
     }
+    // Draws never run in a terminal, an editor with an integrated terminal or a file manager.
+    expect(AgentRules.drawAppRefusal(bundle: "com.apple.Terminal") == "terminal", "no draw in a terminal")
+    expect(AgentRules.drawAppRefusal(bundle: "com.microsoft.VSCode") == "terminal", "no draw in an editor with a terminal")
+    expect(AgentRules.drawAppRefusal(bundle: "com.apple.finder") == "draw_moves_files", "no draw in Finder")
+    expect(AgentRules.drawAppRefusal(bundle: "com.apple.Preview") == nil, "a draw in Preview")
+    // The whole path under a drop or a gesture point, named or not.
+    let plain = AgentHitFacts(roleControl: false, pressable: false, secure: false, isTarget: false)
+    let canvas = [AgentPathLabel(role: "AXGroup", name: ""), AgentPathLabel(role: "AXWindow", name: "Contract")]
+    expect(AgentRules.gesturePathRefusal([plain, plain], labels: canvas, terminalHost: false) == nil, "a plain canvas")
+    expect(AgentRules.gesturePathRefusal([plain, plain],
+                                         labels: [AgentPathLabel(role: "AXGroup", name: ""), AgentPathLabel(role: "AXGroup", name: "Sign here")],
+                                         terminalHost: false) == "signature_field",
+           "an unnamed child inside a Sign here group is a signature")
+    expect(AgentRules.gesturePathRefusal([plain, plain],
+                                         labels: [AgentPathLabel(role: "AXImage", name: ""), AgentPathLabel(role: "AXGroup", name: "Slide to verify")],
+                                         terminalHost: false) == "human_check", "a slider inside a human check")
+    expect(AgentRules.gesturePathRefusal(nil, labels: canvas, terminalHost: false) == "unknown_target"
+      && AgentRules.gesturePathRefusal([plain], labels: nil, terminalHost: false) == "unknown_target",
+           "a path that cannot be read is refused")
+    let terminalArea = [AgentPathLabel(role: "AXTextArea", name: "Terminal 1, zsh"), AgentPathLabel(role: "AXWindow", name: "")]
+    expect(AgentRules.gesturePathRefusal([plain, plain], labels: terminalArea, terminalHost: true) == "terminal",
+           "a drop into an editor's integrated terminal")
+    expect(AgentRules.gesturePathRefusal([plain, plain], labels: terminalArea, terminalHost: false) == nil,
+           "a terminal name outside a terminal host is only a name")
+    expect(AgentRules.terminalPath(host: true, nil) && !AgentRules.terminalPath(host: false, nil),
+           "an unreadable path in an editor with a terminal counts as the terminal")
+    // Pointer acts into a terminal app: every click button, element presses and focus, scrolls.
+    let click = { (button: AgentButton) in AgentCommand.click(x: 1, y: 1, button: button, count: 1) }
+    for command in [click(.left), click(.middle), click(.right), .scroll(x: 1, y: 1, dx: 0, dy: 100),
+                    .pressElement(2), .focusElement(2)] {
+      expect(AgentRules.terminalRefusal(command, bundle: "com.googlecode.iterm2", element: nil) == "terminal",
+             "\(command.verb) is refused in a terminal")
+      expect(AgentRules.terminalRefusal(command, bundle: "com.apple.TextEdit", element: nil) == nil,
+             "\(command.verb) runs in TextEdit")
+    }
+    let integrated = AgentPathLabel(role: "AXTextArea", name: "Terminal 1, zsh")
+    expect(AgentRules.terminalRefusal(.pressElement(2), bundle: "com.microsoft.VSCode", element: integrated) == "terminal"
+      && AgentRules.terminalRefusal(.focusElement(2), bundle: "com.microsoft.VSCode", element: integrated) == "terminal",
+           "an element act aimed at an integrated terminal")
+    expect(AgentRules.terminalRefusal(.pressElement(2), bundle: "com.microsoft.VSCode",
+                                      element: AgentPathLabel(role: "AXButton", name: "Run")) == nil,
+           "an editor's own button")
     expect(AgentRules.dropMatches(AgentDropExpect(bundleId: "com.apple.finder", role: "AXImage", name: "Archive"),
                                   bundleId: "com.apple.Finder", role: "AXImage", name: "Archive"), "the same drop")
     expect(!AgentRules.dropMatches(AgentDropExpect(bundleId: "com.apple.finder", role: "AXImage", name: "Archive"),
