@@ -3250,6 +3250,9 @@ struct AgentTests {
         && reads == 1, "a live act on a tap that hears keys is confirmed by what changed")
       expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: true, effect: { nil }) == .unconfirmed,
              "nothing changed")
+      expect(LiveInput.keyTapDeaf(since: 4, keysNow: 4) && !LiveInput.keyTapDeaf(since: 4, keysNow: 5)
+        && !LiveInput.keyTapDeaf(since: nil, keysNow: 0),
+             "after a key the tap never heard, keys, text and gestures wait until it hears one")
       // H2: the front app is read for a key's effect only when it is the one the key went to.
       expect(LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: false,
                                          protected: false), "the key's own app")

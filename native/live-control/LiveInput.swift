@@ -895,6 +895,8 @@ final class LiveInput {
   private var touched = false
   /// Round 2, C4: set after an act whose effect is uncertain; nothing posts until a new request.
   private var latched = false
+  /// The tap's keyboard count when a key it never heard was found (`MissedKey.tapBlind`).
+  private var keyTapBlindAt: UInt64?
   private var running = 0
   private var times = AgentInputTimes()
 
@@ -1216,6 +1218,12 @@ final class LiveInput {
                    token: Int, focus: AgentExpectedFocus?, pinned: AgentExpectedFocus?, terminalHost: Bool,
                    approved: Bool) -> (String, String?) {
     guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
+    // A tap that missed this helper's keys and heard none since cannot hear double Esc: keys,
+    // text and gestures wait until it hears one, as under secure input (review neon-45, C1).
+    if !simulate, AgentRules.refusedUnderHeldInput(command),
+       Self.keyTapDeaf(since: locked({ keyTapBlindAt }), keysNow: keyEvents().all) {
+      return ("refused", "key_tap_blind")
+    }
     let ax = AgentAX(budget: 0.6)
     switch command {
     case .pressElement(let n), .focusElement(let n), .typeElement(let n, _):
@@ -2301,6 +2309,9 @@ final class LiveInput {
     case unconfirmed
   }
 
+  /// Whether the tap is still deaf to keys: it missed one at `since` and has heard none since.
+  static func keyTapDeaf(since: UInt64?, keysNow: UInt64) -> Bool { since.map { keysNow == $0 } ?? false }
+
   /// `effect` runs only for a live act, with no input from the person, on a tap that heard keys.
   static func missedKey(live: Bool, ownerInput: Bool, tapHeardKeys: Bool, effect: () -> String?) -> MissedKey {
     guard live else { return .stopped }
@@ -2340,7 +2351,9 @@ final class LiveInput {
     switch missed {
     case .stopped: return stopped(key.token)
     case .ownerInput: return ("unknown_effect", "user_input")
-    case .tapBlind: return ("unknown_effect", "key_tap_blind")
+    case .tapBlind:
+      locked { keyTapBlindAt = heard.all }
+      return ("unknown_effect", "key_tap_blind")
     case .effect: return ("done", nil)
     case .unconfirmed: return ("unknown_effect", nil)
     }
