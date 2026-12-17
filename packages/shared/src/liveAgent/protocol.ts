@@ -2996,14 +2996,15 @@ export function parseProjectsResponse(
 /** Risk only. The score is bound to this exact canonical command and target. */
 export interface LiveAgentDecideRequest {
   readonly session: string;
-  /** The canonical line of a click, type or press command (`click 10 20`, `press #3`). */
+  /** The canonical line of a click, type, press, drag or draw (`click 10 20`, `press #3`). */
   readonly command: string;
   readonly target: { readonly role: string; readonly name: string } | null;
   readonly app: string;
   readonly task: string;
 }
 
-const SCORED_LINE = /^(?:click|double|type|press) /;
+/** Every verb `needsRiskScore` sends: a line the check refuses could never be scored. */
+const SCORED_LINE = /^(?:click|double|type|press|drag|draw) /;
 
 export function parseDecideRequest(value: unknown): LiveAgentDecideRequest | null {
   if (!isRecord(value) || !keys(value, ["session", "command", "target", "app", "task"]))

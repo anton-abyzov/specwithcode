@@ -2077,7 +2077,7 @@ describe("review round 1 fixes in the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "stopped" });
   });
 
-  it("counts a high score on a named browser control, but a silent check adds no pill", async () => {
+  it("counts a high score on a named browser control, and a silent check asks too (AC-16)", async () => {
     const run = (score: number | null) =>
       rig("act", {
         grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
@@ -2103,11 +2103,12 @@ describe("review round 1 fixes in the turn loop", () => {
       action: { verb: "pressElement", n: 4 },
     });
     expect(risky.count("act")).toBe(0);
+    // A check that did not answer grants nothing: the named control the score counts for asks.
     const silent = run(null);
     silent.typed("tidy up this list");
     await vi.waitFor(() => expect(silent.rows).toHaveLength(1));
-    expect(silent.count("confirm")).toBe(0);
-    expect(silent.count("act")).toBe(1);
+    expect(silent.count("confirm")).toBe(1);
+    expect(silent.count("act")).toBe(0);
   });
 
   it("never asks approval for typed text too long to show whole (finding 24)", async () => {
@@ -2223,31 +2224,40 @@ describe("review round 1 fixes in the turn loop", () => {
     expect(r.count("act")).toBe(0);
   });
 
-  it("never lets a low score, or a missing one, stop a routine step", async () => {
-    // A high score does count here: see "counts a high score on a named browser control".
-    for (const score of [0.3, null]) {
-      const r = rig("act", {
-        grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
-        server: (base) => ({
-          ...base,
-          decide: vi.fn(async (request) =>
-            score === null ? null : { command: request.command, score },
-          ),
-        }),
-        answers: {
-          observe: () =>
-            frameBody({
-              elements: [{ n: 4, role: "AXButton", name: "Archive", x: 0, y: 0, w: 9, h: 9 }],
-            }),
-        },
-        turns: [stream("press #4\n"), stream("done\n")],
-      });
-      r.typed("tidy my inbox");
-      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-      // A named control of no kept kind, in a browser, for a request that names none.
-      expect(r.count("confirm")).toBe(0);
-      expect(r.count("act")).toBe(1);
-    }
+  it("reads a key pressed after typed text as typing, so a split shell command is refused", async () => {
+    const r = rig("act", {
+      answers: { observe: () => frameBody({ focused: textFocus("Command") }) },
+      turns: [stream('type "rm -rf"\npress space\npress /\n'), stream("done\n")],
+    });
+    r.typed("clean up the build folder in this web console");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    const acts = r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
+    expect(acts).toEqual(["type", "press"]);
+    expect(r.turnRequests[1]?.feedback).toContain("typed text");
+  });
+
+  it("never lets a low score stop a routine step", async () => {
+    // A high score, or a missing one, does count here: see "counts a high score on a named
+    // browser control".
+    const r = rig("act", {
+      grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+      server: (base) => ({
+        ...base,
+        decide: vi.fn(async (request) => ({ command: request.command, score: 0.3 })),
+      }),
+      answers: {
+        observe: () =>
+          frameBody({
+            elements: [{ n: 4, role: "AXButton", name: "Archive", x: 0, y: 0, w: 9, h: 9 }],
+          }),
+      },
+      turns: [stream("press #4\n"), stream("done\n")],
+    });
+    r.typed("tidy my inbox");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // A named control of no kept kind, in a browser, for a request that names none.
+    expect(r.count("confirm")).toBe(0);
+    expect(r.count("act")).toBe(1);
   });
 
   it("seeds a hand-off with the person's request, never the planner's text (finding 20)", async () => {

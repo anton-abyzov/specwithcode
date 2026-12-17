@@ -137,10 +137,10 @@ import {
   describeAction,
   admitsSpeculative,
   assessCommand,
-  couldBeKept,
   mergeRisk,
   scoreCounts,
   needsRiskScore,
+  typedAfterPress,
   reachableElements,
   type Assessment,
   type SafetyContext,
@@ -4061,10 +4061,9 @@ export class LiveAgentLoop {
       const unwaived = assessCommand(command, { ...context, task: "" });
       if (unwaived.verdict !== "allow") assessment = unwaived;
     }
-    // A high score adds a pill to any step that is not plainly harmless, named or not. A missing
-    // score adds one only to a step that could be a send, payment, deletion or another kept kind,
-    // so an ordinary named control is never stopped by a check that did not answer.
-    const plausible = couldBeKept(command, context);
+    // A high score adds a pill to any step that is not plainly harmless, named or not, and a
+    // missing score adds one to the same steps: an enabled check that did not answer grants
+    // nothing (AC-16).
     const counts = scoreCounts(command, context);
     // Only a model turn is scored: an instant command never calls a model (H4, AC-16).
     if (keyed && turn.planned && assessment.verdict === "allow")
@@ -4089,9 +4088,10 @@ export class LiveAgentLoop {
       const score = await decision;
       if (this.#stale(gen) || turn.halted) return;
       // An enabled check that gave no valid answer grants nothing: a local click decides
-      // instead of the step running unchecked (finding 23).
+      // instead of the step running unchecked (finding 23). A slow, failed or malformed answer
+      // on a step the score counts for, a named "Supprimer" or text into a field, asks too.
       assessment =
-        score === null && plausible
+        score === null && counts
           ? {
               verdict: "confirm",
               reason: "risk check unavailable",
@@ -4176,6 +4176,8 @@ export class LiveAgentLoop {
       if (command.verb === "type" || command.verb === "typeElement") {
         task.typedSinceFocus = true;
         task.typedSoFar = (task.typedSoFar + command.text).slice(-4_000);
+      } else if (command.verb === "press") {
+        task.typedSoFar = typedAfterPress(task.typedSoFar, command.keys).slice(-4_000);
       }
       return;
     }
@@ -4473,6 +4475,9 @@ export class LiveAgentLoop {
         if (command.verb === "type" || command.verb === "typeElement") {
           task.typedSinceFocus = true;
           task.typedSoFar = (task.typedSoFar + command.text).slice(-4_000);
+        } else if (command.verb === "press") {
+          // A key at a time is typing too: the shell rules see `type "rm -rf "`, `press /` whole.
+          task.typedSoFar = typedAfterPress(task.typedSoFar, command.keys).slice(-4_000);
         } else if (
           command.verb === "click" ||
           command.verb === "pressElement" ||

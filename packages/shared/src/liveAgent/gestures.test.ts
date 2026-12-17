@@ -461,6 +461,39 @@ describe("the gate for gestures", () => {
     ).toBe("deny: never draws in a messaging app");
   });
 
+  it("gives a drawing a drag's gate: each stroke presses, carries and drops", () => {
+    // No frame, no drawing: the box cannot be proved inside the front window.
+    const { windowFrame: _frame, ...noFrame } = canvas;
+    expect(verdict(draw, noFrame)).toBe("deny: draws only inside the front window");
+    expect(
+      verdict(draw, {
+        ...canvas,
+        focused: { role: "AXSecureTextField", name: "Password", isTextField: true, isSecure: true },
+      }),
+    ).toBe("deny: never acts on a secure field");
+    // A stroke from a file to the sidebar's Trash moves the file.
+    expect(
+      verdict(draw, {
+        ...finder,
+        windowFrame: { x: 0, y: 0, w: 1280, h: 800 },
+        area: [{ role: "AXRow", name: "Trash" }],
+      }),
+    ).toBe("deny: never draws in a file manager");
+    expect(verdict(draw, { ...canvas, area: [{ role: "AXTab", name: "Inbox" }] })).toBe(
+      "deny: never drops onto the address bar or tabs",
+    );
+    for (const [name, why] of [
+      ["Trash", "confirm: delete action"],
+      ["Drop files to upload", "confirm: send action"],
+      ["Slide to pay", "confirm: pay slider"],
+      ["Delete", "confirm: delete action"],
+    ] as const)
+      expect(verdict(draw, { ...canvas, area: [{ role: "AXGroup", name }] }), name).toBe(why);
+    expect(verdict(draw, { ...canvas, target: { role: "AXButton", name: "Send" } })).toBe(
+      "confirm: send action",
+    );
+  });
+
   it("refuses a drag on a signature pad and a 4 px zigzag draw", () => {
     const signDrag = command("drag 100 100 300 100 via 160 120 220 80");
     expect(

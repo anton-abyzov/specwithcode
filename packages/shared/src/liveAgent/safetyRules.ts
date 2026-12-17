@@ -366,7 +366,7 @@ export function isMutating(command: AgentCommand): boolean {
   return MUTATING.has(command.verb);
 }
 
-/** Click, type and press commands get a decision score when a decider is on (AC-16). */
+/** Click, type, press, drag and draw commands get a decision score when a decider is on (AC-16). */
 export function needsRiskScore(command: AgentCommand): boolean {
   return (
     command.verb === "click" ||
@@ -374,7 +374,8 @@ export function needsRiskScore(command: AgentCommand): boolean {
     command.verb === "type" ||
     command.verb === "typeElement" ||
     command.verb === "press" ||
-    command.verb === "drag"
+    command.verb === "drag" ||
+    command.verb === "draw"
   );
 }
 
@@ -870,6 +871,59 @@ const producesText = (keys: readonly string[]) =>
     !keys.includes("ctrl") &&
     keys.some((key) => key === "space" || [...key].length === 1));
 
+/** What Shift makes of a US key: `shift+\` is a pipe as surely as typing `|`. */
+const SHIFTED: Readonly<Record<string, string>> = {
+  "`": "~",
+  "1": "!",
+  "2": "@",
+  "3": "#",
+  "4": "$",
+  "5": "%",
+  "6": "^",
+  "7": "&",
+  "8": "*",
+  "9": "(",
+  "0": ")",
+  "-": "_",
+  "=": "+",
+  "[": "{",
+  "]": "}",
+  "\\": "|",
+  ";": ":",
+  "'": '"',
+  ",": "<",
+  ".": ">",
+  "/": "?",
+};
+
+/**
+ * The field's text after one key press, from what was typed before it: a printable key or Space
+ * adds its character, Backspace takes the last one (Option+Backspace the last word). A key at a
+ * time is typing too, so the shell rules read this the same way they read typed text. Chords with
+ * Cmd or Ctrl type nothing here.
+ */
+export function typedAfterPress(soFar: string, keys: readonly string[]): string {
+  if (keys.includes("cmd") || keys.includes("ctrl")) return soFar;
+  const main = keys.find((key) => !MODIFIER_KEYS.has(key));
+  if (main === undefined) return soFar;
+  if (main === "backspace" || main === "delete") {
+    // Fn+Delete deletes forward: the text before the caret stays.
+    if (keys.includes("fn")) return soFar;
+    if (keys.includes("alt")) return soFar.replace(/\S*\s*$/u, "");
+    return [...soFar].slice(0, -1).join("");
+  }
+  const shift = keys.includes("shift");
+  const char =
+    main === "space"
+      ? " "
+      : [...main].length === 1
+        ? shift
+          ? (SHIFTED[main] ?? main.toUpperCase())
+          : main
+        : null;
+  return char === null ? soFar : soFar + char;
+}
+
 /** "Press <chord>", with the control the keys land on when it is known (M3). */
 function keyText(chord: string, ctx: SafetyContext): string {
   const name = nameOf(ctx.focused ?? ctx.target);
@@ -1022,6 +1076,8 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
       return pressConfirm(command.keys, ctx);
     case "drag":
       return dragConfirm(command, ctx);
+    case "draw":
+      return drawConfirm(command, ctx);
     case "focusElement": {
       // Focus itself changes nothing, but the next Return or Space presses what it focused.
       const target = ctx.target;
@@ -1254,7 +1310,11 @@ function dragConfirm(
   return null;
 }
 
-/** The deny reason of a draw, or null. Drawing never needs a pill, so this is its whole gate. */
+/**
+ * The deny reason of a draw, or null. Each stroke is a mouse down, a drag and a mouse up, so a
+ * drawing can carry what it starts on to where it ends: it gets a drag's refusals, judged on every
+ * element its box meets, and nothing is drawn when the front window's frame is unknown.
+ */
 function drawDeny(
   command: Extract<AgentCommand, { verb: "draw" }>,
   ctx: SafetyContext,
@@ -1262,18 +1322,57 @@ function drawDeny(
   if (isTerminalApp(ctx.app.bundleId) || TERMINAL_HOST_BUNDLE_IDS.has(lower(ctx.app.bundleId)))
     return "never draws in a terminal";
   if (isSubmitSensitiveApp(ctx.app.bundleId)) return "never draws in a messaging app";
-  if ((ctx.area ?? []).some(secureRole)) return "never acts on a secure field";
+  // A stroke in a file manager drags files: a drawing is never how files move.
+  if (FILE_MANAGER_BUNDLE_IDS.has(lower(ctx.app.bundleId))) return "never draws in a file manager";
+  const area = ctx.area ?? [];
+  if (ctx.focused?.isSecure || area.some(secureRole)) return "never acts on a secure field";
   if (signatureField(ctx)) return "signature_field";
+  if (
+    isBrowserApp(ctx.app.bundleId) &&
+    area.some((element) => isNavigationDrop({ app: ctx.app, target: element, inWindow: true }))
+  )
+    return "never drops onto the address bar or tabs";
   const frame = ctx.windowFrame;
-  if (frame) {
-    const box = strokesBox(command.strokes);
-    if (
-      box.x < frame.x ||
-      box.y < frame.y ||
-      box.x + box.w > frame.x + frame.w ||
-      box.y + box.h > frame.y + frame.h
-    )
-      return "draws only inside the front window";
+  if (!frame) return "draws only inside the front window";
+  const box = strokesBox(command.strokes);
+  if (
+    box.x < frame.x ||
+    box.y < frame.y ||
+    box.x + box.w > frame.x + frame.w ||
+    box.y + box.h > frame.y + frame.h
+  )
+    return "draws only inside the front window";
+  return null;
+}
+
+/**
+ * The confirm class of a draw: its first point judged as a click, as a drag's start is, then every
+ * element its box meets judged as a drop. A stroke can end on a Trash, an upload area, a slider or
+ * a kept control as surely as a drag can.
+ */
+function drawConfirm(
+  command: Extract<AgentCommand, { verb: "draw" }>,
+  ctx: SafetyContext,
+): Confirm | null {
+  const what = describeAction(command, ctx);
+  for (const element of [ctx.target, ...(ctx.area ?? [])]) {
+    const word = sliderWord(element);
+    if (word !== null) return { reason: `${word} slider`, text: what };
+  }
+  const first = command.strokes[0]?.[0];
+  if (first) {
+    const start = confirmClass(
+      { verb: "click", x: first.x, y: first.y, button: "left", count: 1 },
+      ctx,
+    );
+    if (start) return start;
+  }
+  for (const element of ctx.area ?? []) {
+    const name = nameOf(element);
+    if (TRASH.test(name)) return { reason: "delete action", text: what };
+    if (ATTACH_FIELD.test(name)) return { reason: "send action", text: what };
+    const kind = kept(controlCategories(element), ctx, element);
+    if (kind) return { reason: `${kind} action`, text: what };
   }
   return null;
 }
@@ -1388,6 +1487,13 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
     const shell =
       dangerousShellReason(command.text) ??
       (ctx.typedSoFar ? dangerousShellReason(ctx.typedSoFar + command.text) : null);
+    if (shell) return deny(`typed text ${shell}`);
+  }
+  if (command.verb === "press") {
+    // `type "rm -rf "` then `press /`: the key finishes the command as surely as typing it would.
+    const before = ctx.typedSoFar ?? "";
+    const after = typedAfterPress(before, command.keys);
+    const shell = after !== before ? dangerousShellReason(after) : null;
     if (shell) return deny(`typed text ${shell}`);
   }
   if (ctx.speculative) return { verdict: "hold", reason: "waiting for the end of speech" };
@@ -1538,7 +1644,15 @@ const MOVING_KEYS = new Set([
 export function couldBeKept(command: AgentCommand, ctx: SafetyContext): boolean {
   if (keptTaskCategory(ctx) !== null) return true;
   if (isSubmitSensitiveApp(ctx.app.bundleId) || composerFocused(ctx.focused)) return true;
-  const named = [ctx.target, ctx.focused, ...(ctx.reachable ?? [])];
+  // A drag or a drawing can also end on what its drop or its box meets.
+  const named = [
+    ctx.target,
+    ctx.focused,
+    ...(ctx.reachable ?? []),
+    ...(command.verb === "drag" || command.verb === "draw"
+      ? [ctx.drop?.target ?? null, ...(ctx.drop?.reachable ?? []), ...(ctx.area ?? [])]
+      : []),
+  ];
   if (named.some((element) => element && kept(controlCategories(element), ctx, element) !== null))
     return true;
   if (credentialField([ctx.focused, ctx.target]) !== null) return true;
@@ -1566,12 +1680,13 @@ export function couldBeKept(command: AgentCommand, ctx: SafetyContext): boolean 
 }
 
 /**
- * Whether a valid score at or above the threshold may add a pill: everything `couldBeKept` covers,
- * and a click, press or focus on any control that is not plainly harmless. A named control in a
- * browser, or one labelled in another language ("Supprimer"), is judged by the score too: the
- * English kinds above are a floor and cannot tell it is routine. Clicking into a text field is
- * plainly harmless. A missing or late score never adds a pill through this (`couldBeKept` decides
- * that), so ordinary named controls are not slowed by a check that did not answer.
+ * Whether the score may add a pill: everything `couldBeKept` covers, a click, press, focus or drag
+ * on any control that is not plainly harmless, a drawing, and any text, typed or a key at a time. A
+ * named control in a browser, or one labelled in another language ("Supprimer"), is judged by the
+ * score too, and so is text going into a field labelled "IBAN" or "Recovery phrase": the English
+ * kinds above are a floor and cannot tell it is routine. Clicking into a text field is plainly
+ * harmless. An enabled check that did not answer validly grants nothing on any step this covers:
+ * the step asks instead (AC-16).
  */
 export function scoreCounts(command: AgentCommand, ctx: SafetyContext): boolean {
   if (couldBeKept(command, ctx)) return true;
@@ -1581,6 +1696,12 @@ export function scoreCounts(command: AgentCommand, ctx: SafetyContext): boolean 
     case "focusElement":
     case "drag":
       return !isEditableTarget(ctx.target);
+    case "draw":
+    case "type":
+    case "typeElement":
+      return true;
+    case "press":
+      return typedAfterPress("", command.keys) !== "";
     default:
       return false;
   }
@@ -1588,9 +1709,9 @@ export function scoreCounts(command: AgentCommand, ctx: SafetyContext): boolean 
 
 /**
  * Adds the decision model's judgment. A finite score from 0 to 1 at or above the check's threshold
- * (`riskConfirmFor`, 0.6 unless given) turns allow into confirm, but only for a step that could
- * plausibly be of a kept kind (`couldBeKept`): a score alone never asks about a routine step.
- * Nothing is ever downgraded, and a missing, late or malformed score changes nothing.
+ * (`riskConfirmFor`, 0.6 unless given) turns allow into confirm, but only for a step the score
+ * counts for (`plausible`, from `scoreCounts`). Nothing is ever downgraded. A missing, late or
+ * malformed score changes nothing here: the caller asks instead for a step the score counts for.
  * `confirmText` is the exact action (`describeAction`); the pill never shows a bare "Confirm".
  */
 export function mergeRisk(
