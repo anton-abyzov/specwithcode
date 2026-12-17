@@ -561,6 +561,48 @@ describe("the turn loop", () => {
     r.loop.close();
   });
 
+  it.each([
+    ["limit_reached", 1_797_910_401_000, /limit is reached until December 2[12] at .+ OpenAI key/],
+    ["ready", null, /OpenAI is limiting steps on your ChatGPT plan/],
+  ] as const)(
+    "names the true reason when a plan turn is refused, never a lost answer or a paid key (t103, %s)",
+    async (state, resetsAtMs, said) => {
+      const planStatus = vi.fn(async () => ({
+        ok: true,
+        value: {
+          state,
+          sentence: "s",
+          next: "n",
+          action: state === "ready" ? "none" : "wait",
+          model: "gpt-6.1-terra",
+          effort: "low",
+          version: "0.177.3",
+          resetsAtMs,
+          checkedAtMs: 1,
+          tier: "standard",
+          models: [],
+        },
+      }));
+      const r = loopRig("act", {
+        grants: () => ({ grant: { ...grant, provider: "codex-plan" }, check: async () => true }),
+        server: (base) => ({ ...base, planStatus }),
+        turns: [
+          async () => ({ ok: true, end: { reason: "error", code: "provider_rate_limited" } }),
+        ],
+      });
+      r.typed("show me what matters here");
+      r.advance(400);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      const spoken = r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+      expect(spoken.at(-1)).toMatch(said);
+      expect(spoken.join(" ")).not.toMatch(/lost the model's answer/);
+      // Only the plan check was read again; no other planner was asked.
+      expect(planStatus).toHaveBeenCalledWith(false);
+      expect(r.turnRequests).toHaveLength(1);
+      r.loop.close();
+    },
+  );
+
   it.each([true, false])(
     "waits for release before observing for a replacement command (released %s)",
     async (released) => {

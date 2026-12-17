@@ -431,10 +431,14 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
         tone: "wait",
         label: tx("Limit reached"),
         sentence: tx("Your plan’s Codex limit is reached for now."),
+        // t103: the plan cannot run now, so the next step names the routes that can.
         next: at
-          ? tx("Steps are refused until it resets at {time}. Check again after that.", { time: at })
+          ? tx(
+              "Steps are refused until it resets at {time}. Use an OpenAI key or your own server until then.",
+              { time: at },
+            )
           : tx(
-              "Steps are refused until it resets, so no bought credits are used. Check again then.",
+              "Steps are refused until it resets, so no bought credits are used. Use an OpenAI key or your own server until then.",
             ),
       };
     }

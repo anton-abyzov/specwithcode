@@ -93,7 +93,6 @@ import {
   LIVE_AGENT_MAX_SCROLL_PX,
   typingBudgetMs,
 } from "@specweave-studio/shared/liveAgent/limits";
-import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_MAX_HANDOFF_TEXT,
   LIVE_AGENT_MAX_HISTORY,
@@ -190,6 +189,13 @@ import {
   type PendingChoice,
   type PlaceChoice,
 } from "./liveAgentOpen.ts";
+import {
+  PLAN_CHECKED_CODES,
+  PLAN_STATUS_WAIT_MS,
+  planFailureText,
+  planStatusOf,
+  turnFailureText,
+} from "./turnFailureText.ts";
 
 /** Where a hand-off goes; the panel names it next to the editable message. */
 export const HANDOFF_DESTINATION = "Persi assistant";
@@ -304,6 +310,11 @@ export interface LoopServer {
    * It carries the session id only, never a screen or words. Absent on older services.
    */
   planWarm?(session: string): Promise<unknown>;
+  /**
+   * The ChatGPT plan check, read (not rerun) after a plan turn fails, so the ending names the true
+   * reason: a reached limit and its reset, a sign-out, a missing Codex. Absent on older services.
+   */
+  planStatus?(recheck: boolean): Promise<unknown>;
   /** Persi's projects on this Mac, on a live grant; names and paths stay on this Mac. */
   projects?(
     session: string,
@@ -1331,6 +1342,30 @@ export class LiveAgentLoop {
         // The session owns both: a checklist change or the end of the session.
         return;
     }
+  }
+
+  /**
+   * t103: the ending for a turn that gave no answer, with its true reason. On the plan the plan
+   * check names it (a reached limit until its reset, a sign-out); it never switches the planner.
+   */
+  async #failureText(result: TurnResult): Promise<string> {
+    const code = result.ok ? result.end.code : undefined;
+    const onPlan = this.#deps.grants.grant?.provider === "codex-plan";
+    const ask = this.#deps.server.planStatus;
+    if (onPlan && ask && code !== undefined && PLAN_CHECKED_CODES.has(code)) {
+      let cancel = () => {};
+      const answer = await Promise.race([
+        ask.call(this.#deps.server, false).catch(() => null),
+        new Promise<null>((resolve) => {
+          cancel = this.#deps.after(PLAN_STATUS_WAIT_MS, () => resolve(null));
+        }),
+      ]);
+      cancel();
+      const status = planStatusOf(answer);
+      const said = status === null ? null : planFailureText(status);
+      if (said !== null) return said;
+    }
+    return turnFailureText(code, onPlan);
   }
 
   /** New speech on the ChatGPT plan: a thread warms while the person talks, once per utterance. */
@@ -2594,7 +2629,7 @@ export class LiveAgentLoop {
       await this.#say(
         outcome === "budget"
           ? "The spending cap for this session is reached."
-          : `${LIVE_AGENT_NAME} lost the model's answer. Try again.`,
+          : await this.#failureText(result),
       ).catch(() => undefined);
       this.#finish(task, outcome);
       return "end";

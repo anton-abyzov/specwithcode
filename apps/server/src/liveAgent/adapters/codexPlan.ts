@@ -43,6 +43,12 @@
  * handshake and session open, before a step or warm-up while it is reached or unknown, and from
  * every update the app-server sends.
  *
+ * t103: a turn Codex refuses with its usage limit holds even when the next read still shows room
+ * (the read said 99% while every turn was refused). The hold lasts until the window the read
+ * named resets, a read shows a later window or a reached limit, or `REFUSAL_HOLD_MS` passes when
+ * no reset time is known. Without it each step re-read 99%, sent the screen again, was refused
+ * again, and the setup went back to `ready`.
+ *
  * Every thread and turn names its model, the service tier (`default`, or `priority` when Faster is
  * chosen and the model offers it) and, when the model lists reasoning efforts, the lowest one, so
  * the person's own Codex defaults (another model, a higher effort, a tier) never apply to a screen
@@ -218,10 +224,16 @@ export const MAX_UNUSED_WARMUPS = 2;
 export const MAX_WARM_FAILURES = 2;
 /** A session not used for this long drops its threads, like an idle grant. */
 export const LANE_IDLE_MS = 10 * 60_000;
+/** How long a refused turn holds the limit as reached when no reset time is known. */
+export const REFUSAL_HOLD_MS = 15 * 60_000;
 /** Closed sessions remembered, so a late open for one of them is refused. */
 const MAX_ENDED_SESSIONS = 64;
 
-/** A plan limit as the app-server reports it. Only the reached flag and reset time are kept. */
+/**
+ * A plan limit as the app-server reports it. Only the reached flag and reset time are kept. The
+ * reset time is the window's even when the limit is not reached, so a refused turn knows how long
+ * to hold; the setup shows it only for a reached limit.
+ */
 export interface CodexPlanLimit {
   readonly reached: boolean;
   readonly resetsAtMs: number | null;
@@ -321,6 +333,12 @@ export class CodexPlanClient {
   private version: string | null = null;
   /** The last limit the app-server reported, by a read or an update. Null: not known. */
   private limit: CodexPlanLimit | null = null;
+  /**
+   * A turn Codex refused with its usage limit: the window reset the last read named (null until
+   * one is known) and when the refusal came. It outlives a process, since the plan is the same.
+   */
+  private refusal: { windowResetMs: number | null; readonly atMs: number } | null = null;
+  private readonly now: () => number;
   /** Steps inside `run`, from entry to exit, so a recheck never restarts under one. */
   private active = 0;
   private servers: Rec = {};
@@ -337,9 +355,11 @@ export class CodexPlanClient {
     warmupOutputTokens: 0,
   };
 
-  constructor(open: CodexOpen, cwd: string) {
+  // @effect-diagnostics-next-line globalDate:off - a plain class; tests pass their own clock.
+  constructor(open: CodexOpen, cwd: string, now: () => number = () => Date.now()) {
     this.open = open;
     this.cwd = cwd;
+    this.now = now;
   }
 
   close(): void {
@@ -678,8 +698,9 @@ export class CodexPlanClient {
         models,
       };
     }
-    // A failed read leaves the limit unknown; an old reached flag is not kept.
-    if (!(await this.readLimit(signal))) this.limit = null;
+    // A failed read leaves the limit unknown; an old reached flag is not kept, but a turn Codex
+    // refused still holds.
+    if (!(await this.readLimit(signal))) this.limit = this.held(null);
     return {
       state: this.limit?.reached === true ? "limit_reached" : "ready",
       version: this.version,
@@ -695,10 +716,9 @@ export class CodexPlanClient {
   private failureCode(error: unknown): LiveAgentTurnError {
     const info = rec(error)?.codexErrorInfo;
     if (info === "usageLimitExceeded") {
-      this.limit = {
-        reached: true,
-        resetsAtMs: this.limit?.reached ? this.limit.resetsAtMs : null,
-      };
+      const windowResetMs = this.limit?.resetsAtMs ?? null;
+      this.refusal = { windowResetMs, atMs: this.now() };
+      this.limit = { reached: true, resetsAtMs: windowResetMs };
       return "provider_rate_limited";
     }
     if (info === "rateLimitExceeded" || info === "serverOverloaded") return "provider_rate_limited";
@@ -710,8 +730,34 @@ export class CodexPlanClient {
   private async readLimit(signal: AbortSignal): Promise<boolean> {
     const read = await this.request("account/rateLimits/read", null, signal).catch(() => null);
     if (read === null) return false;
-    this.limit = limitOf(read);
+    this.limit = this.held(limitOf(read));
     return true;
+  }
+
+  /**
+   * A limit read or update, with a turn refusal still in force laid over it. Null in: no new
+   * reading. The refusal ends at the reset of the window it came in, when a reading shows a later
+   * window or a reached limit, or after `REFUSAL_HOLD_MS` with no reset time known.
+   */
+  private held(limit: CodexPlanLimit | null): CodexPlanLimit | null {
+    const refusal = this.refusal;
+    if (refusal === null) return limit;
+    if (limit?.reached === true) {
+      this.refusal = null;
+      return limit;
+    }
+    const window = limit?.resetsAtMs ?? null;
+    if (refusal.windowResetMs === null && window !== null) refusal.windowResetMs = window;
+    const now = this.now();
+    const over =
+      refusal.windowResetMs === null
+        ? now - refusal.atMs >= REFUSAL_HOLD_MS
+        : now >= refusal.windowResetMs || (window !== null && window > refusal.windowResetMs);
+    if (over) {
+      this.refusal = null;
+      return limit;
+    }
+    return { reached: true, resetsAtMs: refusal.windowResetMs };
   }
 
   /**
@@ -719,6 +765,8 @@ export class CodexPlanClient {
    * A reached or unknown limit is read again first; a reached one that cannot be read refuses.
    */
   private async admitLimit(signal: AbortSignal): Promise<void> {
+    // A new process starts with no limit known; a turn refusal still holds over it.
+    if (this.limit === null) this.limit = this.held(null);
     if (this.limit === null || this.limit.reached) {
       const wasReached = this.limit?.reached === true;
       if (!(await this.readLimit(signal)) && wasReached)
@@ -832,7 +880,8 @@ export class CodexPlanClient {
     const params = rec(message.params);
     if (typeof message.method !== "string" || params === null) return;
     if (message.method === "account/rateLimits/updated") {
-      this.limit = limitOf(params) ?? this.limit;
+      const update = limitOf(params);
+      if (update !== null) this.limit = this.held(update);
       return;
     }
     const thread = params.threadId;
@@ -1405,12 +1454,12 @@ export function limitOf(value: Rec): CodexPlanLimit | null {
     snapshot.ordinaryUsageAllowed === false ||
     snapshot.spendControlReached === true ||
     value.ordinaryUsageAllowed === false;
-  if (!reached) return { reached: false, resetsAtMs: null };
-  // The later reset of the full windows; with none full, the later of any window.
+  // The later reset of the full windows; with none full, the later of any window. A limit not
+  // reached keeps it too: a turn refused in that window holds until it resets.
   const resets = (full.length > 0 ? full : windows)
     .map((window) => window.resetsAt)
     .filter((at): at is number => typeof at === "number" && Number.isSafeInteger(at) && at > 0);
-  return { reached: true, resetsAtMs: resets.length > 0 ? Math.max(...resets) * 1000 : null };
+  return { reached, resetsAtMs: resets.length > 0 ? Math.max(...resets) * 1000 : null };
 }
 
 /** The version in an `initialize` user agent, or null. */

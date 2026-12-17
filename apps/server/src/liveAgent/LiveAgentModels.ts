@@ -947,8 +947,16 @@ const make = Effect.gen(function* () {
         if (Option.isNone(capacity)) return { ok: false, code: "provider_unavailable" };
         const admitted = yield* capacity.value
           .assertNativeStart(ProviderInstanceId.make("codex"), null, undefined, config.model)
-          .pipe(Effect.isSuccess);
-        if (!admitted) return { ok: false, code: "provider_rate_limited" };
+          .pipe(Effect.result);
+        if (admitted._tag === "Failure") {
+          // t103: only a usage-limit refusal is a limit; a busy or unverified profile is not, so
+          // the person is not told to wait for a reset that would not help.
+          const limited = admitted.failure.usageLimit !== undefined;
+          yield* Effect.logInfo("live-agent plan capacity refused").pipe(
+            Effect.annotateLogs({ stage: "plan", limited }),
+          );
+          return { ok: false, code: limited ? "provider_rate_limited" : "provider_unavailable" };
+        }
         const client = yield* codexClient;
         if (client === null) return { ok: false, code: "provider_unavailable" };
         return { ok: true, adapter: (call) => client.run(call, plan), prices: null };

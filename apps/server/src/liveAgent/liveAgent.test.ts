@@ -2966,6 +2966,60 @@ it("a step that runs into the plan limit ends rate limited and is remembered as 
   expect(client.lastLimit()?.reached).toBe(true);
 });
 
+it("a turn Codex refuses at 99% holds the limit until that window resets (t103)", async () => {
+  // The read says 99% while Codex refuses every turn: the next step must not send the screen
+  // again, and the setup must not go back to ready.
+  const resetsAt = 1_800_000_000;
+  let read = { rateLimits: { primary: { usedPercent: 99, resetsAt } } };
+  const clock = { now: (resetsAt - 3_600) * 1000 };
+  const stub = stubAppServer(
+    (turn, thread) => [
+      {
+        method: "error",
+        params: {
+          threadId: thread,
+          turnId: turn,
+          error: { message: "limit", codexErrorInfo: "usageLimitExceeded" },
+        },
+      },
+    ],
+    "chatgpt",
+    { "model/list": PLAN_MODELS },
+  );
+  const open: CodexOpen = (handlers) => {
+    const inner = stub.open(handlers);
+    return {
+      ...inner,
+      write: (text) => {
+        const rpc = JSON.parse(text) as Rpc;
+        if (rpc.method === "account/rateLimits/read")
+          return handlers.line(JSON.stringify({ id: rpc.id, result: read }));
+        inner.write(text);
+      },
+    };
+  };
+  const client = new CodexPlanClient(open, "/Users/example/plan", () => clock.now);
+  const call = { ...planCall(), model: LIVE_AGENT_PLAN_DEFAULT_MODEL };
+  const turns = () => stub.seen.filter((rpc) => rpc.method === "turn/start").length;
+  await collect(client.run(call));
+  expect(turns()).toBe(1);
+  const again = await collect(client.run(call));
+  expect(again.at(-1)).toEqual({ type: "end", reason: "error", code: "provider_rate_limited" });
+  expect(turns()).toBe(1);
+  const checked = await client.check(
+    LIVE_AGENT_PLAN_DEFAULT_MODEL,
+    true,
+    AbortSignal.timeout(5_000),
+  );
+  expect(checked.state).toBe("limit_reached");
+  expect(client.lastLimit()).toEqual({ reached: true, resetsAtMs: resetsAt * 1000 });
+  // A new window lifts the hold: the next step runs.
+  read = { rateLimits: { primary: { usedPercent: 2, resetsAt: resetsAt + 604_800 } } };
+  clock.now = (resetsAt + 60) * 1000;
+  await collect(client.run(call));
+  expect(turns()).toBe(2);
+});
+
 it("a spent plan refuses the step before a thread starts, even with bought credits left", async () => {
   const spent = {
     rateLimits: {
@@ -3043,6 +3097,13 @@ it.effect(
   "the plan never falls back to a paid key: a refused sign-in or a used plan sends nothing",
   () => {
     const cases = [
+      // t103: a plan already spent is refused before a thread starts, with no key used either.
+      {
+        replies: {
+          "account/rateLimits/read": { rateLimits: { primary: { usedPercent: 100 } } },
+        },
+        code: "provider_rate_limited",
+      },
       { replies: { "account/read": { account: { type: "apiKey" } } }, code: "provider_auth" },
       { replies: { "account/read": { account: null } }, code: "provider_auth" },
       {
