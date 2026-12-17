@@ -94,6 +94,7 @@ struct AgentTests {
       ledgerAndLatch()
       takeover()
       speech()
+      listenTurn()
       capture()
       recordings()
       secureNames()

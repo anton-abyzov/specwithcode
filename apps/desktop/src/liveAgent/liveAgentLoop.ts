@@ -352,6 +352,14 @@ export interface LoopGrants {
  * change times (M4). Action rows report their own proof, independent of later failures.
  */
 export interface TimingRow extends ClockRow {
+  /** Milliseconds from opening a single turn. Request may precede final for speculation. */
+  readonly voiceMs?: {
+    start: 0;
+    firstSound?: number;
+    lastSound?: number;
+    final: number;
+    request: number;
+  };
   readonly scope: "request" | "act";
   /** For an `act` row: which act of the request, from 1. */
   readonly act?: number;
@@ -489,6 +497,7 @@ interface Task {
   }[];
   typedSinceFocus: boolean;
   typedSoFar: string;
+  voiceMs: TimingRow["voiceMs"];
   /** When the speech ended, by the helper's report, or when a typed request came; null if unknown. */
   audioEndAt: number | null;
   /** An effect was uncertain: no more input runs for this request, only looking and speaking. */
@@ -1246,6 +1255,7 @@ export class LiveAgentLoop {
   #lastDecide: Promise<unknown> = Promise.resolve();
   /** When the speech of the final being handled ended, if the helper said; read by its request. */
   #finalAudioEnd: number | null = null;
+  #voiceMs: TimingRow["voiceMs"];
   /** The final being handled ended at the utterance cap, mid-speech. */
   #finalCapped = false;
   /** What an utterance's plans already used, so a revised plan never starts its budget again. */
@@ -1381,16 +1391,32 @@ export class LiveAgentLoop {
         }
         return;
       }
-      case "final":
+      case "final": {
         this.#finalAudioEnd = event.audioEndMsAgo === undefined ? null : now - event.audioEndMsAgo;
+        const elapsed = event.turnStartMsAgo;
+        if (elapsed !== undefined) {
+          this.#voiceMs = {
+            start: 0,
+            ...(event.firstSoundMsAgo === undefined
+              ? {}
+              : { firstSound: elapsed - event.firstSoundMsAgo }),
+            ...(event.audioEndMsAgo === undefined
+              ? {}
+              : { lastSound: elapsed - event.audioEndMsAgo }),
+            final: elapsed,
+            request: elapsed,
+          };
+        }
         this.#finalCapped = event.end === "cap";
         try {
           this.#voiceActions(this.#voice.onFinal(event.utterance, event.revision, event.text, now));
         } finally {
           this.#finalAudioEnd = null;
+          this.#voiceMs = undefined;
           this.#finalCapped = false;
         }
         return;
+      }
       case "typed": {
         // A typed request closes any open utterance first; it has no utterance of its own.
         this.#voiceActions(this.#voice.retire());
@@ -1545,6 +1571,14 @@ export class LiveAgentLoop {
           } else if (task?.speculative && this.#boundTo(task, action.utterance, action.revision)) {
             task.speculative = false;
             task.finalAt = this.#deps.now();
+            if (this.#voiceMs)
+              task.voiceMs = {
+                ...this.#voiceMs,
+                request: Math.max(
+                  0,
+                  Math.round(this.#voiceMs.final + task.startedAt - task.finalAt),
+                ),
+              };
             task.audioEndAt = this.#finalAudioEnd;
             if (task.audioEndAt !== null) task.clocks?.markAt("audioEnd", task.audioEndAt);
             task.clocks?.mark("final");
@@ -1841,6 +1875,7 @@ export class LiveAgentLoop {
       acts: [],
       typedSinceFocus: false,
       typedSoFar: "",
+      voiceMs: this.#voiceMs,
       audioEndAt: bound === null ? audioEndAt : null,
       inputClosed: false,
       staleRetried: false,
@@ -2353,6 +2388,7 @@ export class LiveAgentLoop {
     this.#deps.record({
       ...task.clocks!.row(),
       scope: "request",
+      ...(task.voiceMs ? { voiceMs: task.voiceMs } : {}),
       verbs: [...task.verbs],
       turns: task.turns,
       ...(noAction ? { noAction } : {}),

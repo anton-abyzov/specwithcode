@@ -47,7 +47,7 @@ enum AgentWire {
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
-                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet", "recordable"]
+                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet", "recordable", "listen"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -59,7 +59,7 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -1006,6 +1006,7 @@ struct AgentRequest {
     case hitTest(obs: String, x: Int, y: Int)
     /// Show the overlay windows to screen recordings and sharing (`true`) or hide them (`false`).
     case recordable(on: Bool)
+    case listen(on: Bool)
   }
 
   let id: Int
@@ -1031,6 +1032,7 @@ struct AgentRequest {
     case .facts: return "facts"
     case .hitTest: return "hitTest"
     case .recordable: return "recordable"
+    case .listen: return "listen"
     }
   }
 
@@ -1110,7 +1112,7 @@ struct AgentRequest {
       result["obs"] = obs
       result["x"] = x
       result["y"] = y
-    case .recordable(let on): result["on"] = on
+    case .recordable(let on), .listen(let on): result["on"] = on
     }
     return result
   }
@@ -1246,9 +1248,9 @@ struct AgentRequest {
     case "facts":
       guard J.keys(v, ["id", "op"]) else { return nil }
       return make(.facts)
-    case "recordable":
+    case "recordable", "listen":
       guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
-      return make(.recordable(on: on))
+      return make(v["op"] as? String == "listen" ? .listen(on: on) : .recordable(on: on))
     case "hitTest":
       guard J.keys(v, ["id", "op", "obs", "x", "y"]), let obs = obsID(v["obs"]), let x = coord(v["x"]),
             let y = coord(v["y"]) else { return nil }
@@ -1394,6 +1396,7 @@ enum AgentMessages {
       return answer == "send" ? J.prose(v["text"], AgentWire.maxHandoffText) != nil
         : J.text(v["text"], AgentWire.maxHandoffText, allowEmpty: true) != nil
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
+    case "listen": return J.keys(v, ["id", "op", "listening"]) && J.bool(v["listening"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
@@ -1506,8 +1509,10 @@ enum AgentMessages {
       return J.keys(v, ["event", "utterance"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
     case "partial", "final":
       // Only a final says how long ago speech ended, on the helper's monotonic clock, and why.
-      let optional = v["event"] as? String == "final" ? ["audioEndMsAgo", "end"] : []
+      let optional = v["event"] as? String == "final" ? ["audioEndMsAgo", "end", "turnStartMsAgo", "firstSoundMsAgo"] : []
       return J.keys(v, ["event", "utterance", "revision", "text"], optional)
+        && J.optional(v["turnStartMsAgo"], { J.int($0, 0, 120_000) != nil })
+        && J.optional(v["firstSoundMsAgo"], { J.int($0, 0, 120_000) != nil })
         && (v["audioEndMsAgo"] == nil || J.int(v["audioEndMsAgo"], 0, 60_000) != nil)
         && J.optional(v["end"], { J.oneOf(AgentWire.utteranceEnds, $0) != nil })
         && J.int(v["utterance"], 1, AgentWire.maxID) != nil
@@ -2804,6 +2809,7 @@ final class AgentController {
   private let input = LiveInput()
   private let takeover = LiveTakeover()
   private let speech = LiveAgentSpeech()
+  private var turn = ListenTurn()
   private var voiceRequested = false
   private var listeningEnabled = false
   private let companion = LiveCompanion()
@@ -2833,10 +2839,19 @@ final class AgentController {
       self?.speechEvent("final", utterance, revision, text, spokeUntil: until)
     }
     speech.onListening = { [weak self] listening in
-      self?.companion.setListening(listening)
-      if !listening { self?.companion.setMicSilent(false) }
+      guard let self else { return }
+      self.turn.engine(listening, at: self.now)
+      self.companion.showMic(self.turn)
+      self.companion.setListening(listening)
+      if !listening { self.companion.setMicSilent(false) }
     }
-    speech.onSpeechStart = { [weak self] in self?.warmCapture() }
+    speech.onSpeechStart = { [weak self] in
+      guard let self, self.phase == .running, self.listeningEnabled else { return }
+      self.lastRequest = self.now
+      self.turn.heard(at: self.lastRequest)
+      self.companion.showMic(self.turn)
+      self.warmCapture()
+    }
     speech.onQuiet = { [weak self] utterance, revision in
       guard let self, self.phase == .running, self.listeningEnabled else { return }
       self.emit(["event": "quiet", "utterance": utterance, "revision": revision])
@@ -2851,12 +2866,7 @@ final class AgentController {
     speech.onLevel = { [weak self] db in self?.companion.setInputLevel(db) }
     speech.onFailure = { [weak self] reason in
       guard let self, self.phase == .running else { return }
-      self.listeningEnabled = false
-      self.voiceRequested = false
-      self.speech.stop()
-      self.companion.voiceDisabled()
-      self.companion.voiceUnavailable(reason)
-      self.emit(["event": "mute", "on": true])
+      self.endVoice(.failure(reason, access: self.permissions.snapshot()))
     }
     companion.onStop = { [weak self] in self?.stop("stop_button") }
     companion.onPanelKey = { [weak self] key in self?.takeover.setPanelKey(key) }
@@ -2868,7 +2878,8 @@ final class AgentController {
       }
       self?.takeover.excludePanel(quartz(panel), badge: quartz(badge))
     }
-    companion.onMute = { [weak self] on in self?.mute(on) }
+    companion.onMute = { [weak self] _ in self?.endVoice() }
+    companion.onTyping = { [weak self] in self?.typing() }
     companion.onFinishDictation = { [weak self] number in
       guard let self, self.phase == .running, self.listeningEnabled else { return }
       self.takeover.finishDictation()
@@ -2885,12 +2896,12 @@ final class AgentController {
       self.takeover.finishDictation()
       self.voiceRequested = true
       if LiveAgentSpeech.available {
-        self.enableVoice()
+        self.enableVoice(self.turn.status.warning ? .once : .continuous)
       } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech] != .granted {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
         self.voiceRequested = false
-        self.companion.voiceUnavailable(LiveAgentSpeech.unavailableReason)
+        self.endVoice(.failure(LiveAgentSpeech.unavailableReason, access: self.lastPermissions))
       }
     }
     companion.onTyped = { [weak self] text, hasReply in self?.typed(text, hasReply: hasReply) }
@@ -3065,6 +3076,22 @@ final class AgentController {
     // Whatever state the desktop sent last, the person now moves to the pill to answer it.
     if AgentRules.answeredByPerson(request.op) { takeover.setWorking(false) }
     switch request.body {
+    case .listen(let on):
+      // Opening the typing bar must never request a permission or activate another app.
+      checkPermissions()
+      guard phase == .running else { fail(id, "listen", "stopped"); return }
+      companion.openInput()
+      if !on || !listeningEnabled {
+        if let missing = MicStatus.missing(lastPermissions) {
+          endVoice(missing)
+        } else if on {
+          voiceRequested = true
+          enableVoice(.once)
+        } else {
+          endVoice()
+        }
+      }
+      reply(id, "listen", ["listening": turn.status.live])
     case .observe(let elements, let scope): observe(id, elements: elements, yield: scope)
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
@@ -3403,7 +3430,7 @@ final class AgentController {
     if LiveAgentSpeech.available { capabilities.append("speech") }
     capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "facts", "waitTarget"]
     if LiveAgentSpeech.available { capabilities += ["micWatch", "quiet"] }
-    capabilities.append("recordable")
+    capabilities += ["recordable", "listen"]
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     capabilities += AgentWire.gestureCapabilities
@@ -3421,6 +3448,10 @@ final class AgentController {
     if let practice { practice.tick(); return }
     capture.expireIfIdle(busy: input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }))
     if permissions.checklistVisible || phase == .running { checkPermissions() }
+    if phase == .running, let deadline = turn.deadline, now >= deadline {
+      turn.expire(at: now)
+      endVoice(turn.status)
+    }
     let handoffOpen = pending.values.contains { $0.op == "handoff" }
     let idleLimit = AgentRules.idleLimit(handoffOpen: handoffOpen, voiceSetup: permissions.checklistVisible)
     if phase == .running && now - lastRequest > idleLimit {
@@ -3441,30 +3472,47 @@ final class AgentController {
     case .keep: break
     case .stopSession: stop("permission_revoked")
     case .disableVoice:
-      voiceRequested = false
-      listeningEnabled = false
-      speech.stop()
-      companion.voiceDisabled()
-      // Retire speculative work immediately. Queued recognition callbacks cannot act.
-      emit(["event": "mute", "on": true])
+      endVoice(MicStatus.missing(map) ?? .failed)
     case .finishVoiceSetup:
       lastRequest = now
       permissions.hideChecklist()
-      if LiveAgentSpeech.available { enableVoice() } else {
-        voiceRequested = false
-        companion.voiceUnavailable(LiveAgentSpeech.unavailableReason)
-      }
+      enableVoice(.continuous)
     }
   }
 
-  private func enableVoice() {
-    guard phase == .running, voiceRequested, !listeningEnabled, LiveAgentSpeech.available else { return }
+  private func enableVoice(_ mode: ListenTurn.Mode) {
+    guard phase == .running, voiceRequested, !listeningEnabled else { return }
+    guard turn.begin(mode, at: now, access: lastPermissions) else { endVoice(turn.status); return }
+    guard LiveAgentSpeech.available else {
+      endVoice(.failure(LiveAgentSpeech.unavailableReason, access: lastPermissions))
+      return
+    }
+    companion.showMic(turn)
     listeningEnabled = true
     lastRequest = now
     companion.voiceEnabled()
     speech.setMuted(false)
     emit(["event": "mute", "on": false])
     speech.start()
+  }
+
+  private func endVoice(_ reason: MicStatus = .off) {
+    let active = listeningEnabled
+    voiceRequested = false
+    listeningEnabled = false
+    turn.end(reason)
+    if active {
+      speech.stop()
+      companion.voiceDisabled()
+      emit(["event": "mute", "on": true])
+    }
+    companion.showMic(turn)
+  }
+
+  private func typing() {
+    guard phase == .running, turn.mode == .once else { return }
+    turn.typed()
+    endVoice()
   }
 
   private func permissionsRequest(_ id: Int, action: String, name: AgentPermission?, sample: Data?, inline: String?) {
@@ -4186,6 +4234,7 @@ final class AgentController {
     input.afterCurrent { _ = AgentInputLedger.shared.releaseAll() }
     DispatchQueue.global(qos: .userInteractive).async { _ = AgentInputLedger.shared.releaseAll() }
     phase = .stopped
+    turn.end()
     voiceRequested = false
     listeningEnabled = false
     abortPending(before: Int.max)
@@ -4271,6 +4320,12 @@ final class AgentController {
     guard phase == .running, listeningEnabled else { return }
     guard LiveAgentSpeech.authorized else { checkPermissions(); return }
     let words = AgentText.line(text, max: AgentWire.maxText)
+    let stamp = now
+    if kind == "partial", !words.isEmpty {
+      lastRequest = stamp
+      turn.heard(at: stamp, words: true)
+      companion.showMic(turn)
+    }
     // An empty transcript retires any speculation for this utterance without
     // authorizing a new desktop request. Never adjust the UI on a partial.
     let (clean, change) = companion.routeSpeech(words, utterance: utterance, final: kind == "final")
@@ -4282,14 +4337,26 @@ final class AgentController {
     }
     var event: AgentJSONObject = ["event": kind, "utterance": utterance, "revision": revision, "text": clean]
     if kind == "final", !clean.isEmpty,
-       let ago = AgentRules.audioEndMsAgo(spokeUntil: spokeUntil, now: ProcessInfo.processInfo.systemUptime) {
+       let ago = AgentRules.audioEndMsAgo(spokeUntil: spokeUntil, now: stamp) {
       event["audioEndMsAgo"] = ago
     }
     if kind == "final" {
       if let end = utteranceEnds.removeValue(forKey: utterance), !clean.isEmpty { event["end"] = end }
       utteranceEnds = utteranceEnds.filter { $0.key > utterance }
     }
+    if kind == "final", turn.mode == .once, !clean.isEmpty {
+      event["turnStartMsAgo"] = Int(min(120_000, max(0, (stamp - turn.started) * 1000)).rounded())
+      if let first = turn.firstSound {
+        event["firstSoundMsAgo"] = Int(min(120_000, max(0, (stamp - first) * 1000)).rounded())
+      }
+    }
+    // The desktop must see the final (including cancellation) before mute retires speculation.
     emit(event)
+    if kind == "final" {
+      let once = turn.mode == .once
+      turn.final(empty: words.isEmpty)
+      if once { endVoice(turn.status) } else { companion.showMic(turn) }
+    }
   }
 
   /// Speech started: warm the screen stream now, so the look after the final finds a fresh frame
@@ -4334,6 +4401,7 @@ final class AgentController {
     guard phase == .running else { return }
     let text = AgentText.typed(raw, max: AgentWire.maxText)
     guard !text.isEmpty else { return }
+    typing()
     lastRequest = now
     if let change = ReplyAdjustment.parse(text, hasReply: hasReply) {
       companion.adjustReply(change)
@@ -4354,14 +4422,6 @@ final class AgentController {
       input.clearUncertain()
     }
     approval = nil
-  }
-
-  private func mute(_ on: Bool) {
-    guard phase == .running else { return }
-    if !on { takeover.finishDictation() }
-    companion.setMuted(on)
-    emit(["event": "mute", "on": on])
-    speech.setMuted(on)
   }
 
   private func choose(_ chosen: AgentMode) {

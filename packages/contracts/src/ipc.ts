@@ -1301,7 +1301,7 @@ export interface DesktopLiveAgentBridge {
     },
   ) => Promise<DesktopLiveAgentResult>;
   readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
-  readonly start: () => Promise<DesktopLiveAgentResult>;
+  readonly start: (options?: { readonly listen: boolean }) => Promise<DesktopLiveAgentResult>;
 }
 
 export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsBridge {

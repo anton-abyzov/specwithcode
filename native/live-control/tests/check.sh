@@ -15,7 +15,7 @@ panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/Li
 agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveCaptureStreams.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
   "$src/LiveWindow.swift"
   "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
-  "$src/LiveAgentSpeech.swift" "$src/LiveJarvisMark.swift")
+  "$src/LiveAgentSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift")
 agent_host="$(uname -m)-apple-macos14.0"
 
 # The production binary for this Mac, built and never opened.
@@ -84,7 +84,7 @@ case "${1:-all}" in
   agent)
     shipped "$out.helper"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
-      "$src/tests/AgentTests.swift" "$src/tests/GestureTests.swift" -o "$out"
+      "$src/tests/AgentTests.swift" "$src/tests/ListenTurnTests.swift" "$src/tests/GestureTests.swift" -o "$out"
     "$out" packages/shared/src/liveAgent
     ;;
   apps)
@@ -132,7 +132,7 @@ case "${1:-all}" in
     helper "$out.helper" -D PERSI_FIXTURE_DIAGNOSTICS
     "${compiler[@]}" -target "$agent_host" -D PERSI_LIVE_FIXTURE "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
-      "$src/tests/AgentTests.swift" "$src/tests/GestureTests.swift" -o "$out"
+      "$src/tests/AgentTests.swift" "$src/tests/ListenTurnTests.swift" "$src/tests/GestureTests.swift" -o "$out"
     # Only the live fixture needs a LaunchServices identity. Two copies of
     # the same disposable app let us test a split without moving any user app.
     fixtureRoot=$(mktemp -d "${TMPDIR:-/tmp}/persi-windows.XXXXXX")
@@ -185,7 +185,7 @@ case "${1:-all}" in
     # sizes 100% and 175%. No window is ordered and nothing listens, speaks or posts input.
     "${compiler[@]}" -target "$agent_host" -parse-as-library -D COMPANION_RENDER "${panel[@]}" "${agent[@]}" \
       "$src/tests/CompanionRender.swift" -o "$out"
-    "$out" "${2:?Provide an absolute output directory}"
+    "$out" "${2:?Provide an absolute output directory}" "${@:3}"
     ;;
   all)
     # The release toolchain can be older than this Mac's; refuse what it rejects first.

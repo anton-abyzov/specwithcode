@@ -542,6 +542,7 @@ export const LIVE_AGENT_CAPABILITIES = [
    * Without it the desktop never sends the op, and the overlays stay hidden from recordings.
    */
   "recordable",
+  "listen",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -834,7 +835,9 @@ export type HelperRequest =
    * hides them again, as before this op existed. The helper's own looks never contain its
    * overlays either way: its capture opts in other processes only.
    */
-  | Req<"recordable", { readonly on: boolean }>;
+  | Req<"recordable", { readonly on: boolean }>
+  /** Open the input bar. Only an explicit true requests a single microphone turn. */
+  | Req<"listen", { readonly on: boolean }>;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -859,6 +862,7 @@ export const LIVE_AGENT_HELPER_OPS = [
   "folders",
   "facts",
   "recordable",
+  "listen",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -935,6 +939,7 @@ export type HelperReply =
     >
   | Req<"permissions", { readonly permissions: LiveAgentPermissions }>
   | Req<"start", { readonly started: boolean }>
+  | Req<"listen", { readonly listening: boolean }>
   | ObserveFrame
   | Req<"observe", { readonly withheld: WithheldReason }>
   | Req<
@@ -1040,6 +1045,9 @@ export type HelperEvent =
        * clock. Optional; without it the desktop records no end-of-speech time.
        */
       readonly audioEndMsAgo?: number;
+      /** One-shot final only. Offsets from the same monotonic clock as audioEndMsAgo. */
+      readonly turnStartMsAgo?: number;
+      readonly firstSoundMsAgo?: number;
       /**
        * Final only, optional: what ended the utterance. `noise`: a steady level well under the
        * speech peak after speech (fix 6). `cap`: the utterance length cap.
@@ -1668,6 +1676,7 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "facts":
         return keys(v, ["id", "op"]);
+      case "listen":
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "act":
@@ -1916,6 +1925,8 @@ function readReply(v: Rec): HelperReply | null {
         );
       case "permissions":
         return keys(v, ["id", "op", "permissions"]) && readPermissions(v.permissions) !== null;
+      case "listen":
+        return keys(v, ["id", "op", "listening"]) && bool(v.listening);
       case "start":
         return keys(v, ["id", "op", "started"]) && bool(v.started);
       case "observe":
@@ -2039,8 +2050,12 @@ function readEvent(v: Rec): HelperEvent | null {
           keys(
             v,
             ["event", "utterance", "revision", "text"],
-            v.event === "final" ? ["audioEndMsAgo", "end"] : [],
+            v.event === "final"
+              ? ["audioEndMsAgo", "end", "turnStartMsAgo", "firstSoundMsAgo"]
+              : [],
           ) &&
+          optional(v.turnStartMsAgo, (x) => int(x, 0, 120_000)) &&
+          optional(v.firstSoundMsAgo, (x) => int(x, 0, 120_000)) &&
           optional(v.audioEndMsAgo, (x) => int(x, 0, 60_000)) &&
           optional(v.end, (x) => oneOf(LIVE_AGENT_UTTERANCE_ENDS, x)) &&
           int(v.utterance, 1, MAX_ID) &&
@@ -3399,7 +3414,9 @@ export interface LiveAgentBridge {
   saveConfig(patch: LiveAgentConfigPatch): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
   status(): Promise<LiveAgentBridgeResult<LiveAgentStatus>>;
   permissions(): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;
-  start(): Promise<
+  start(options?: {
+    readonly listen: boolean;
+  }): Promise<
     LiveAgentBridgeResult<LiveAgentStartResult, LiveAgentStartRefusal | LiveAgentBridgeError>
   >;
 }

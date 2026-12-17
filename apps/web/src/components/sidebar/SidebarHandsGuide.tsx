@@ -50,7 +50,7 @@ export function FirstCallHint({
             {tx("Talk to your Mac")}
           </p>
           <p className="text-sm text-muted-foreground">
-            {tx("Click, then say what you want. {name} does it on your screen.", {
+            {tx("Type in the bar or speak when it says Listening. {name} acts on your screen.", {
               name: LIVE_AGENT_NAME,
             })}
           </p>
@@ -127,7 +127,7 @@ export function FirstCallCoach({
             </Button>
           </div>
           <p aria-live="polite" className="rounded-md bg-muted/60 px-3 py-2 text-sm">
-            {tx("Say: {words}", { words: current.say })}
+            {tx("Say or type {words}", { words: current.say })}
           </p>
           <p className="text-sm text-muted-foreground">
             {tx("To stop at once, press Esc twice. Move the pointer to pause.")}

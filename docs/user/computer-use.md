@@ -281,8 +281,11 @@ model, access, voice and the summary. Nothing opens Settings.
    named System Settings link. If macOS needs a restart of the app, choose
    **Quit and reopen**. Agreement to share data is a separate step.
 
-6. Choose **Agree and start**. Switch to the app where you want help. Move the
-   pointer to pause or press Esc twice to stop.
+6. Choose **Agree and start listening**. When the bar says **Listening**, say or type
+   one request. The microphone turns off when the Mac recognizes it, when you start
+   typing or after eight seconds without speech. Without voice access, choose
+   **Agree and start with typing**. Press **Return** to send a typed request.
+   Move the pointer to pause. **Stop** or **Esc** twice ends the action and session.
 
 ### Try a window command
 
@@ -356,8 +359,9 @@ running session to the front. If Live Control, a project call or a computer
 action is using the screen, wait for it to finish and press the shortcut again.
 
 The **Persi mark** floats above the current action and the Stop button.
-Click the **microphone** beside Stop and wait for **Listening** before
-speaking. For audio replies, turn on **Speak replies** under **More options**
+Press the shortcut for one request. To keep listening, click the **microphone**
+beside Stop. **Mic stays on** means you can speak again without the shortcut.
+Click it again to turn the mic off and keep typing. **Stop** ends the action and session. For audio replies, turn on **Speak replies** under **More options**
 before starting. Click the mark to type and press **Return**. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.

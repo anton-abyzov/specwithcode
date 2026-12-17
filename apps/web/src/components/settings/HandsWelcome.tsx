@@ -19,6 +19,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import {
+  AlertCircleIcon,
   AudioLinesIcon,
   CheckCircle2Icon,
   ChevronRightIcon,
@@ -114,7 +115,7 @@ const descriptions = {
     "Pause when you take over and stop on double Esc.",
     KeyboardIcon,
   ],
-  microphone: ["Microphone", "Listen when you click the mic.", MicIcon],
+  microphone: ["Microphone", "Listen once after setup or when you press your shortcut.", MicIcon],
   speech: ["Speech Recognition", "Turn speech into words on this Mac.", AudioLinesIcon],
 } as const;
 
@@ -375,6 +376,7 @@ export function HandsSteps({
   flight?: FlightOrigin | null;
 }) {
   const tx = useTx();
+  const startHint = useId();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [lastReport, setLastReport] = useState<LiveAgentPermissionReport | null>(null);
   // How the newest read of macOS went. A failed read never turns a held report into "missing".
@@ -1093,7 +1095,13 @@ export function HandsSteps({
       }
     }
     if (!active.current) return;
-    const result = await bridge.start();
+    // A new grant must never upgrade the typing button the person actually pressed.
+    const result = await bridge.start({
+      listen:
+        hearAllowed &&
+        fresh.permissions.microphone === "granted" &&
+        fresh.permissions.speech === "granted",
+    });
     if (!active.current) return;
     if (result.ok) {
       // The launcher shows the first-call steps, once, now that a session runs.
@@ -1359,7 +1367,7 @@ export function HandsSteps({
                 ),
     sample: hint,
     voice: tx(
-      "Press your shortcut in any app, then say what you want. You can always type instead.",
+      "After setup, press your shortcut to speak or type. With voice access, Persi Jarvis listens for one request.",
     ),
     model: showPlanOptions
       ? tx(
@@ -1378,7 +1386,7 @@ export function HandsSteps({
         : view === "more"
           ? tx("Optional. Nothing here is needed to start.")
           : tx(
-              "After setup, press {keys} in any app. Move the pointer to pause. Press Esc twice to stop.",
+              "After setup, press {keys} to speak or type. Move the pointer to pause. Click Stop or press Esc twice to end the action and close Persi Jarvis.",
               { keys: shortcutKeys },
             ),
   };
@@ -2271,7 +2279,8 @@ export function HandsSteps({
           {page === "model" && modelPage}
           {page === "review" && reviewPage}
           {visibleError && (
-            <p role="alert" className="text-sm text-error-foreground">
+            <p role="alert" className="flex items-start gap-2 text-sm text-error-foreground">
+              <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
               {visibleError}
             </p>
           )}
@@ -2366,10 +2375,29 @@ export function HandsSteps({
               {tx("Done")}
             </Button>
           ) : (
-            <Button disabled={busy || !canStart(readiness)} onClick={() => void run(launch)}>
-              {consent ? tx("Start {name}", { name: LIVE_AGENT_NAME }) : tx("Agree and start")}
+            <Button
+              disabled={busy || !canStart(readiness)}
+              aria-describedby={startHint}
+              onClick={() => void run(launch)}
+            >
+              {hearAllowed
+                ? consent
+                  ? tx("Start listening")
+                  : tx("Agree and start listening")
+                : consent
+                  ? tx("Start with typing")
+                  : tx("Agree and start with typing")}
             </Button>
           ))}
+        {page === "review" && !editing && (
+          <p id={startHint} className="w-full text-right text-xs text-muted-foreground">
+            {hearAllowed
+              ? tx(
+                  "Say or type one request in the bar at the top of your screen. Then the mic turns off.",
+                )
+              : tx("The mic stays off. Type your request in the bar at the top of your screen.")}
+          </p>
+        )}
       </div>
     </div>
   );

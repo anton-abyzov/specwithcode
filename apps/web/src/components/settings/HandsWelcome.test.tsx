@@ -381,12 +381,33 @@ it("preselects the recommended model, saves only a listed one with its price and
   expect(text()).toContain("Uses the same OpenAI key");
   expect(text()).not.toContain("Manage OpenAI key");
   expect(bridge.start).not.toHaveBeenCalled();
-  await click("Agree and start");
+  await click("Agree and start listening");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
     consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
+  expect(bridge.start).toHaveBeenCalledWith({ listen: true });
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("keeps a typing choice even when microphone access becomes available on click", async () => {
+  const { bridge, click, report, toReview } = await mount(chosen);
+  bridge.permissions.mockResolvedValueOnce(
+    ok({ ...report, permissions: { ...report.permissions, microphone: "denied" } }),
+  );
+  await toReview();
+  await click("Agree and start with typing");
+  expect(bridge.start).toHaveBeenCalledWith({ listen: false });
+});
+
+it("does not arm the mic if speech access changed since review", async () => {
+  const { bridge, click, report, toReview } = await mount(chosen);
+  await toReview();
+  bridge.permissions.mockResolvedValueOnce(
+    ok({ ...report, permissions: { ...report.permissions, speech: "denied" } }),
+  );
+  await click("Agree and start listening");
+  expect(bridge.start).toHaveBeenCalledWith({ listen: false });
 });
 
 it("asks for the OpenAI key in place only when none is saved, and saves it with the model", async () => {
@@ -423,7 +444,7 @@ it("will not approve a different model saved during review", async () => {
   const { bridge, click, toReview } = await mount(chosen);
   await toReview();
   bridge.getConfig.mockResolvedValueOnce(ok({ ...LIVE_AGENT_DEFAULT_CONFIG, version: 12 }));
-  await click("Agree and start");
+  await click("Agree and start listening");
   expect(bridge.start).not.toHaveBeenCalled();
   expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
@@ -567,7 +588,7 @@ it("explains a decision model refusal after consent without starting a session",
   bridge.status.mockResolvedValueOnce(
     ok<LiveAgentStatus>({ ...status.value, ready: false, reason: "no_decision_key" }),
   );
-  await click("Agree and start");
+  await click("Agree and start listening");
   expect(text()).toContain("check setup");
   expect(bridge.start).not.toHaveBeenCalled();
 });
@@ -968,8 +989,9 @@ it("names the safety check in plain words, changes it in place and blocks a miss
   expect(text()).toContain("Jev is set up in the Persi app");
   await click("Done");
   expect(
-    tree.root.findAllByType("button").find((el) => el.children.includes("Agree and start"))?.props
-      .disabled,
+    tree.root
+      .findAllByType("button")
+      .find((el) => el.children.includes("Agree and start listening"))?.props.disabled,
   ).toBe(true);
   expect(bridge.start).not.toHaveBeenCalled();
 });
@@ -1031,8 +1053,9 @@ it("names revoked access after voice options and opens only the affected pane", 
   await click("Done");
   expect(text()).toContain("Screen Recording");
   expect(
-    tree.root.findAllByType("button").find((el) => el.children.includes("Agree and start"))?.props
-      .disabled,
+    tree.root
+      .findAllByType("button")
+      .find((el) => el.children.includes("Agree and start listening"))?.props.disabled,
   ).toBe(true);
   await click("Open System Settings");
   expect(bridge.permissionAction).toHaveBeenCalledExactlyOnceWith("screen", "openPane");
@@ -1051,7 +1074,9 @@ it("rechecks on review entry after a failed voice read, then queues focus while 
   const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
   bridge.permissions.mockReturnValueOnce(delayed.promise);
   await click("Continue");
-  const start = () => buttons("Agree and start")[0]!.props.disabled;
+  const start = () =>
+    (buttons("Agree and start listening")[0] ?? buttons("Agree and start with typing")[0])!.props
+      .disabled;
   expect(start()).toBe(true);
   expect(text()).toContain("Checking access");
   expect(text()).not.toContain("Allow access");
@@ -1080,7 +1105,7 @@ it("refuses consent and start if access is revoked after the last check, then re
       permissions: { ...report.permissions, screen: "denied" },
     }),
   );
-  await click("Agree and start");
+  await click("Agree and start listening");
   expect(text()).toContain("Screen Recording");
   expect(bridge.start).not.toHaveBeenCalled();
   expect(bridge.saveConfig).not.toHaveBeenCalled();
@@ -1088,7 +1113,7 @@ it("refuses consent and start if access is revoked after the last check, then re
     events.dispatchEvent(new Event("focus"));
   });
   expect(text()).not.toContain("Screen Recording");
-  await click("Agree and start");
+  await click("Agree and start listening");
   expect(bridge.start).toHaveBeenCalledOnce();
 });
 

@@ -211,7 +211,7 @@ export const make = Effect.gen(function* () {
     });
   };
   const opened = () => {
-    if ("listen" in sessions && typeof sessions.listen === "function") void sessions.listen();
+    void sessions.listen();
   };
   const { open, press, test, lost } = makeLiveAgentActivation({ start, tested, opened, refused });
   const shortcut = makeLiveAgentShortcut(
@@ -370,7 +370,20 @@ export const make = Effect.gen(function* () {
       }
       return result;
     });
-    yield* method(LIVE_AGENT_START_CHANNEL, start);
+    yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
+      if (input === undefined) return start();
+      if (
+        typeof input !== "object" ||
+        !input ||
+        !("listen" in input) ||
+        typeof input.listen !== "boolean" ||
+        Object.keys(input).length !== 1
+      )
+        return { ok: false, error: "bad_request" };
+      const result = await start();
+      if (result.ok) void sessions.listen(input.listen);
+      return result;
+    });
 
     // The shortcut needs the app ready and this Mac's service up; try a few times.
     let tries = 0;
