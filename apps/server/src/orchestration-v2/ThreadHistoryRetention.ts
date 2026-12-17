@@ -71,6 +71,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { HTML_RENDER_TOOL_NAME, HTML_VISUAL_TOOL_NAME } from "@specweave-studio/shared/htmlRender";
 
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 
 export interface ThreadHistoryRetentionPolicy {
   /** Purge a deleted thread this many days after its deletion; null never. */
@@ -230,6 +231,9 @@ export const runThreadHistoryRetention = (
 ): Effect.Effect<ThreadHistoryRetentionResult, SqlError, SqlClient.SqlClient> =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    // A purge deletes projection rows with no event; the server's shell
+    // sweeps must not keep showing them (absent outside the server).
+    const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
     const dryRun = options.dryRun === true;
     const batchSize = Math.max(1, options.batchSize ?? RETENTION_BATCH_SIZE);
     const maxThreads = options.maxThreads ?? Number.POSITIVE_INFINITY;
@@ -922,6 +926,9 @@ export const runThreadHistoryRetention = (
         for (const table of PURGED_THREAD_TABLES) {
           if (interrupted) break;
           yield* deleteRows(table, candidate.thread_id);
+        }
+        if (Option.isSome(projections)) {
+          yield* projections.value.invalidateShellSnapshots ?? Effect.void;
         }
       }
       if (interrupted) break;

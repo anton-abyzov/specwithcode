@@ -488,6 +488,13 @@ export interface ProjectionStoreV2Shape {
    */
   readonly writeCount?: Effect.Effect<number>;
   /**
+   * Counts a projection write made without `apply` and without an event (a
+   * retention purge), once it has committed: the next sweep reads every
+   * thread instead of reusing or refreshing its snapshot. Test doubles may
+   * leave it out.
+   */
+  readonly invalidateShellSnapshots?: Effect.Effect<void>;
+  /**
    * How the sweep snapshots of this process were read: in full, or brought
    * up to date from the previous one. Test doubles may leave it out.
    */
@@ -7910,6 +7917,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           : readShellSnapshot({ location: "archive" }, projects);
       },
       writeCount: shellSnapshots.writeCount,
+      invalidateShellSnapshots: shellSnapshots.invalidate,
       shellSnapshotReadCounts: Effect.map(shellSnapshots.readCounts, (counts) => ({
         ...counts,
         drifted: shellRefreshDrifted,

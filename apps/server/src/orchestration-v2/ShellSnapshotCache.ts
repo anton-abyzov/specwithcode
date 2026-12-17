@@ -25,8 +25,10 @@ export const SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS = 30_000;
 export const UNCHANGED_SHELL_SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
 
 /**
- * A sweep snapshot older than this is replaced by a full read instead of
- * being brought up to date from the writes made since it was read.
+ * A sweep snapshot whose last full read is older than this is replaced by a
+ * full read instead of being brought up to date again, however recently it
+ * was last refreshed: a refresh trusts the event log, and this bounds how
+ * long a write the log does not show can hide.
  */
 export const REFRESH_BASE_MAX_AGE_MS = 10 * 60_000;
 
@@ -66,6 +68,8 @@ export interface ShellSnapshotReadCounts {
 interface Entry {
   readonly generation: number;
   readonly readAtMs: number;
+  /** When the full read this snapshot was refreshed from (or itself) started. */
+  readonly fullReadAtMs: number;
   readonly snapshot: OrchestrationV2ThreadShellSnapshot;
 }
 
@@ -149,17 +153,23 @@ export const make = <E>(
 
     // A refresh that fails or cannot vouch for its result falls back to a
     // full read, so it never returns less than the full read would.
+    // Says whether it read in full, so the entry knows its full read's age.
     const refreshOrRead = (
       options: ShellSnapshotReadOptions,
       base: Entry | undefined,
       startedGeneration: number,
       startedAtMs: number,
-    ) =>
-      refresh === undefined ||
-      base === undefined ||
-      startedAtMs - base.readAtMs < 0 ||
-      startedAtMs - base.readAtMs >= REFRESH_BASE_MAX_AGE_MS
-        ? fullRead(options)
+    ): Effect.Effect<
+      { readonly snapshot: OrchestrationV2ThreadShellSnapshot; readonly full: boolean },
+      E
+    > => {
+      const readFully = Effect.map(fullRead(options), (snapshot) => ({ snapshot, full: true }));
+      return refresh === undefined ||
+        base === undefined ||
+        startedAtMs - base.readAtMs < 0 ||
+        startedAtMs - base.fullReadAtMs < 0 ||
+        startedAtMs - base.fullReadAtMs >= REFRESH_BASE_MAX_AGE_MS
+        ? readFully
         : refresh({
             options,
             previous: base.snapshot,
@@ -167,11 +177,12 @@ export const make = <E>(
           }).pipe(
             Effect.orElseSucceed(() => null),
             Effect.flatMap((snapshot) => {
-              if (snapshot === null) return fullRead(options);
+              if (snapshot === null) return readFully;
               refreshedReads += 1;
-              return Effect.succeed(snapshot);
+              return Effect.succeed({ snapshot, full: false });
             }),
           );
+    };
 
     const readAndStore = (
       key: string,
@@ -181,10 +192,20 @@ export const make = <E>(
     ) =>
       Effect.gen(function* () {
         const startedAtMs = yield* Clock.currentTimeMillis;
-        const snapshot = yield* refreshOrRead(options, base, startedGeneration, startedAtMs);
+        const { snapshot, full } = yield* refreshOrRead(
+          options,
+          base,
+          startedGeneration,
+          startedAtMs,
+        );
         const previous = entries.get(key);
         if (previous === undefined || previous.readAtMs <= startedAtMs) {
-          entries.set(key, { generation: startedGeneration, readAtMs: startedAtMs, snapshot });
+          entries.set(key, {
+            generation: startedGeneration,
+            readAtMs: startedAtMs,
+            fullReadAtMs: full || base === undefined ? startedAtMs : base.fullReadAtMs,
+            snapshot,
+          });
         }
         return snapshot;
       });

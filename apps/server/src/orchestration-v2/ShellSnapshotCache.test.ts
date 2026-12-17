@@ -204,3 +204,26 @@ it.effect("a waiting sweep reads for itself when the running read is interrupted
     assert.equal(reads, 2);
   }),
 );
+
+it.effect("reads in full at least once per base age while refreshes keep succeeding", () =>
+  Effect.gen(function* () {
+    const { calls, read } = countingRead();
+    let refreshes = 0;
+    const cache = yield* ShellSnapshotCache.make(read, ({ previous }) =>
+      Effect.sync(() => {
+        refreshes += 1;
+        return snapshotOf(previous.snapshotSequence);
+      }),
+    );
+    yield* cache.get({ maxAgeMs });
+    // A write and a sweep every 31 seconds: a busy server, refreshed each time.
+    const sweeps = Math.ceil(ShellSnapshotCache.REFRESH_BASE_MAX_AGE_MS / 31_000) + 1;
+    for (let sweep = 0; sweep < sweeps; sweep += 1) {
+      yield* cache.invalidate;
+      yield* TestClock.adjust("31 seconds");
+      yield* cache.get({ maxAgeMs });
+    }
+    assert.isAbove(refreshes, 0);
+    assert.equal(calls.length, 2);
+  }),
+);
