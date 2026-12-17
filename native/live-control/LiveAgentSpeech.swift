@@ -564,6 +564,11 @@ final class LiveAgentSpeech {
   /// failed, rather than ordinary no-speech/noise or cancellation. Pure.
   static func recognizerUnavailable(domain: String, code: Int, available: Bool) -> Bool {
     if !available { return true }
+    // kLSRErrorDomain (SFSpeechRecognitionTask.h): 102 = assets missing, 201 = Siri/Dictation disabled,
+    // 300 = recognizer init failed; 301 = cancelled.
+    if domain == "kLSRErrorDomain" {
+      return code == 102 || code == 201 || code == 300
+    }
     // kAFAssistantErrorDomain: 1110 = no speech detected, 203 = retry/empty, 216/301 = cancelled.
     if domain == "kAFAssistantErrorDomain" {
       if code == 1110 || code == 203 || code == 216 || code == 301 { return false }
