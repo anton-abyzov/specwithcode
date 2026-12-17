@@ -8,13 +8,45 @@ import * as Schema from "effect/Schema";
 
 const sameThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
 
+// Shell deltas arrive several times a second per streaming thread, over lists of
+// thousands. One index scan finds the row, a copy replaces it, and a list that
+// does not hold the id keeps its identity so subscribers comparing by
+// reference skip the update.
+function indexOfId<T extends { readonly id: unknown }>(items: ReadonlyArray<T>, id: unknown) {
+  for (let index = 0; index < items.length; index += 1) {
+    if (items[index]!.id === id) return index;
+  }
+  return -1;
+}
+
+function upsertAt<T>(items: ReadonlyArray<T>, index: number, item: T): ReadonlyArray<T> {
+  if (index === -1) return [...items, item];
+  const next = items.slice();
+  next[index] = item;
+  return next;
+}
+
 function upsertById<T extends { readonly id: unknown }>(
   items: ReadonlyArray<T>,
   item: T,
 ): ReadonlyArray<T> {
-  const index = items.findIndex((candidate) => candidate.id === item.id);
-  if (index === -1) return [...items, item];
-  return items.map((candidate, candidateIndex) => (candidateIndex === index ? item : candidate));
+  return upsertAt(items, indexOfId(items, item.id), item);
+}
+
+function withoutIds<T extends { readonly id: unknown }>(
+  items: ReadonlyArray<T>,
+  ids: ReadonlySet<unknown>,
+): ReadonlyArray<T> {
+  return items.some((item) => ids.has(item.id))
+    ? items.filter((item) => !ids.has(item.id))
+    : items;
+}
+
+function withoutId<T extends { readonly id: unknown }>(
+  items: ReadonlyArray<T>,
+  id: unknown,
+): ReadonlyArray<T> {
+  return indexOfId(items, id) === -1 ? items : items.filter((item) => item.id !== id);
 }
 
 function retainRepositoryIdentity(
@@ -127,7 +159,7 @@ export function applyShellStreamEvent(
     case "project.removed":
       return {
         ...snapshot,
-        projects: snapshot.projects.filter((project) => project.id !== event.projectId),
+        projects: withoutId(snapshot.projects, event.projectId),
         snapshotSequence: event.sequence,
       };
     case "thread.updated": {
@@ -137,35 +169,33 @@ export function applyShellStreamEvent(
           : null;
       // An unchanged shell keeps its object and the list, so subscribers that
       // compare by reference skip the update. Only the cursor moves.
-      if (ancestors === null) {
-        const existing =
-          event.location === "active"
-            ? snapshot.threads.find((thread) => thread.id === event.thread.id)
-            : undefined;
-        if (existing !== undefined && sameThreadShell(existing, event.thread)) {
-          return { ...snapshot, snapshotSequence: event.sequence };
-        }
-      }
       if (event.location === "active") {
         let nextThreads = snapshot.threads;
-        const restoredIds = ancestors === null ? null : new Set<string>([event.thread.id]);
-        if (ancestors !== null) {
-          for (const ancestor of ancestors) {
-            restoredIds!.add(ancestor.id);
-            const existingAncestor = nextThreads.find((thread) => thread.id === ancestor.id);
-            if (existingAncestor === undefined || !sameThreadShell(existingAncestor, ancestor)) {
-              nextThreads = upsertById(nextThreads, ancestor);
-            }
+        if (ancestors === null) {
+          const index = indexOfId(nextThreads, event.thread.id);
+          if (index !== -1 && sameThreadShell(nextThreads[index]!, event.thread)) {
+            return { ...snapshot, snapshotSequence: event.sequence };
+          }
+          return {
+            ...snapshot,
+            threads: upsertAt(nextThreads, index, event.thread),
+            archivedThreads: withoutId(snapshot.archivedThreads, event.thread.id),
+            snapshotSequence: event.sequence,
+          };
+        }
+        const restoredIds = new Set<string>([event.thread.id]);
+        for (const ancestor of ancestors) {
+          restoredIds.add(ancestor.id);
+          const index = indexOfId(nextThreads, ancestor.id);
+          if (index === -1 || !sameThreadShell(nextThreads[index]!, ancestor)) {
+            nextThreads = upsertAt(nextThreads, index, ancestor);
           }
         }
-        const existingTarget = nextThreads.find((thread) => thread.id === event.thread.id);
-        if (existingTarget === undefined || !sameThreadShell(existingTarget, event.thread)) {
-          nextThreads = upsertById(nextThreads, event.thread);
+        const targetIndex = indexOfId(nextThreads, event.thread.id);
+        if (targetIndex === -1 || !sameThreadShell(nextThreads[targetIndex]!, event.thread)) {
+          nextThreads = upsertAt(nextThreads, targetIndex, event.thread);
         }
-        const archivedThreads =
-          restoredIds === null
-            ? snapshot.archivedThreads.filter((thread) => thread.id !== event.thread.id)
-            : snapshot.archivedThreads.filter((thread) => !restoredIds.has(thread.id));
+        const archivedThreads = withoutIds(snapshot.archivedThreads, restoredIds);
         return {
           ...snapshot,
           threads: nextThreads,
@@ -173,23 +203,21 @@ export function applyShellStreamEvent(
           snapshotSequence: event.sequence,
         };
       }
-      const withoutThread = (threads: OrchestrationV2ShellSnapshot["threads"]) =>
-        threads.filter((thread) => thread.id !== event.thread.id);
       return {
         ...snapshot,
-        threads: withoutThread(snapshot.threads),
+        threads: withoutId(snapshot.threads, event.thread.id),
         // The archive has its own bounded query/subscription. Older servers may
         // still send archive-located deltas here; remove them from the normal
         // shell instead of growing its persisted cache again.
-        archivedThreads: withoutThread(snapshot.archivedThreads),
+        archivedThreads: withoutId(snapshot.archivedThreads, event.thread.id),
         snapshotSequence: event.sequence,
       };
     }
     case "thread.removed":
       return {
         ...snapshot,
-        threads: snapshot.threads.filter((thread) => thread.id !== event.threadId),
-        archivedThreads: snapshot.archivedThreads.filter((thread) => thread.id !== event.threadId),
+        threads: withoutId(snapshot.threads, event.threadId),
+        archivedThreads: withoutId(snapshot.archivedThreads, event.threadId),
         snapshotSequence: event.sequence,
       };
     default:

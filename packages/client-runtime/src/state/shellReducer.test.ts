@@ -39,6 +39,9 @@ describe("applyShellStreamEvent", () => {
     expect(next.threads[0]).toBe(threads[0]);
     expect(next.threads[1]).toBe(updated);
     expect(next.threads[2]).toBe(threads[2]);
+    // An archive that does not hold the thread keeps its identity, so its
+    // subscribers skip the streamed update.
+    expect(next.archivedThreads).toBe(v2ShellSnapshot.archivedThreads);
   });
 
   it("keeps the thread list and object when an update changes nothing", () => {
