@@ -675,6 +675,18 @@ let scenarios: [Scenario] = [
     try check(h.outcome(a) == .stopped && !a.sessionOpen && h.owner.waitIdle(until: .distantPast).isEmpty,
               "the stream outlived the drain")
   }),
+  ("an exit replaces the sooner grace of a cancel", { h in
+    let a = h.started()
+    h.end(a)
+    h.clock.advance(0.013)
+    h.owner.close(wait: CaptureExit.budget)
+    h.clock.advance(1.1 - 0.013)
+    try check(a.stopCalls == 0, "the cancel's grace stop went out mid-start during the exit")
+    a.answerStart(nil)
+    try check(a.stopCalls == 1 && a.stopsDuringStart == 0, "the started stream was not stopped after its start")
+    a.answerStop(nil)
+    try check(h.outcome(a) == .stopped && !a.sessionOpen, "the stream outlived the drain")
+  }),
   ("exit during a start that never answers", { h in
     let a = h.started()
     h.owner.close(wait: CaptureExit.budget)
@@ -1023,6 +1035,7 @@ func wiring(_ dir: String) throws {
   let cancel = try body(agent, "private func cancel(_ id: Int) {")
   try check(cancel.contains("cancelStart(before: id)"), "a cancel leaves a start in flight running")
   let cancelStart = try body(agent, "private func cancelStart(before id: Int) {")
+  try check(!cancelStart.contains("takeover.stop()"), "a cancelled start disables the tap and can end the helper as tap_lost")
   try check(cancelStart.contains("capture.invalidate()") && !cancelStart.contains("capture.stop()")
             && cancelStart.contains("fail(start, \"start\", \"cancelled\")"),
             "a cancelled start does not end its capture, stops capture for good, or is not answered cancelled")

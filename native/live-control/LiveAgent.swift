@@ -3460,8 +3460,12 @@ final class AgentController {
       case .refuse(let reason):
         self.phase = .ready
         self.startingID = nil
-        self.takeover.stop()
-        if reason == "no_permission" { self.checkPermissions() }
+        // Stopping already: the stop ends the tap itself. Disabling the tap here can come back as
+        // a lost tap, a second stop event with the wrong reason (t102, inferred from the pilot).
+        if reason == "no_permission" {
+          self.takeover.stop()
+          self.checkPermissions()
+        }
         self.fail(id, "start", reason)
         return
       }
@@ -4004,7 +4008,8 @@ final class AgentController {
     guard phase == .starting, let start = startingID, start < id else { return }
     startingID = nil
     phase = .ready
-    takeover.stop()
+    // The takeover tap stays on: disabling it can come back as a lost tap, which trips the stop
+    // latch and ends the helper (inferred from the pilot). The next start reuses it.
     capture.invalidate()
     fail(start, "start", "cancelled")
   }
