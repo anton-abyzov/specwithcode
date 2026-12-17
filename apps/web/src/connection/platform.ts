@@ -201,11 +201,16 @@ export const systemResumes = Stream.callback<"application-active-probe">((queue)
 export const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
     [
-      Stream.callback<"application-active" | "desktop-window-active" | "retry-hint">((queue) =>
+      Stream.callback<
+        "application-active" | "desktop-window-active" | "retry-hint" | "retry-requested"
+      >((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
             const desktop = typeof window !== "undefined" && window.desktopBridge !== undefined;
             const gate = createApplicationActiveGate({ desktop });
+            // Its own interval, so a focus a moment before a click on
+            // "Try again" cannot swallow the click.
+            const requestGate = createApplicationActiveGate({ desktop });
             const listener = () => {
               if (document.visibilityState !== "visible") gate.hidden();
               else if (gate.shown()) {
@@ -213,8 +218,9 @@ export const layerWakeups = Wakeups.layer({
               } else if (gate.hinted()) Queue.offerUnsafe(queue, "retry-hint");
             };
             // Moving between windows, or back to a window that stayed visible,
-            // fires no visibility change. Focus only cuts short a pending retry
-            // to a machine that may be back.
+            // fires no visibility change. Focus only brings forward a pending
+            // retry to this machine or one connected recently; a machine that
+            // keeps failing keeps its backoff (supervisor.ts).
             const focus = () => {
               if (document.visibilityState === "visible" && gate.hinted()) {
                 Queue.offerUnsafe(queue, "retry-hint");
@@ -222,10 +228,11 @@ export const layerWakeups = Wakeups.layer({
             };
             document.addEventListener("visibilitychange", listener);
             window.addEventListener("focus", focus);
-            // A page showing a machine offline asks for a retry while the window stays put.
+            // A page showing a machine offline asks for a retry while the window
+            // stays put. Unlike focus, it does run a pending retry now.
             const stopRequests = onConnectionRetryRequest(() => {
-              if (document.visibilityState === "visible" && gate.hinted()) {
-                Queue.offerUnsafe(queue, "retry-hint");
+              if (document.visibilityState === "visible" && requestGate.hinted()) {
+                Queue.offerUnsafe(queue, "retry-requested");
               }
             });
             return { listener, focus, stopRequests };
