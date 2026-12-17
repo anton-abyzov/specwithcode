@@ -1266,6 +1266,40 @@ describe("the turn loop", () => {
     expect(r.turnRequests[1]?.feedback).toContain("mouse or keyboard");
   });
 
+  it.each([true, false])(
+    "waits for the release before resuming after a takeover (released %s)",
+    async (released) => {
+      const pending = Promise.withResolvers<object>();
+      const drain = Promise.withResolvers<object>();
+      const r = loopRig("act", {
+        answers: { act: () => pending.promise, cancel: () => drain.promise },
+        turns: [stream("click 10 20\n"), stream("done\n")],
+      });
+      r.typed("show me the first result");
+      await vi.waitFor(() => expect(r.count("act")).toBe(1));
+      r.loop.handle({ event: "takeover" });
+      await flush();
+      expect(r.count("cancel")).toBe(1);
+      const looks = r.count("observe");
+      r.loop.handle({ event: "idle" });
+      await flush();
+      // Nothing looks or plans while the helper may still hold the click.
+      expect(r.count("observe")).toBe(looks);
+      expect(r.turnRequests).toHaveLength(1);
+      drain.resolve({ stopped: true, released });
+      pending.resolve({ outcome: "cancelled", t: 17 });
+      if (released) {
+        await vi.waitFor(() => expect(r.count("observe")).toBeGreaterThan(looks));
+      } else {
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.rows[0]?.outcome).toBe("unverified");
+        expect(r.count("observe")).toBe(looks);
+        expect(r.turnRequests).toHaveLength(1);
+      }
+      r.loop.close();
+    },
+  );
+
   it("never retries an unknown effect and reports it to the next turn", async () => {
     const r = loopRig("act", {
       answers: { act: () => ({ outcome: "unknown_effect", t: 20 }) },

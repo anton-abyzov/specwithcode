@@ -1644,15 +1644,23 @@ export class LiveAgentLoop {
     if (!task || task.finished) return;
     // An instant command never calls a model: the person took over, so its effect is unknown.
     if (task.clocks?.kind === "instant") return this.#finish(task, "unverified");
+    void this.#resumeReleased(task, this.#generation);
+  }
+
+  /** The resumed request, once the helper confirmed the takeover's cancel let go of input. */
+  async #resumeReleased(task: Task, gen: number): Promise<void> {
+    // As for a replacement request: no look and no plan while a key or button may be held.
+    if (this.#release) {
+      const released = await this.#release;
+      if (this.#stale(gen) || task.finished || this.#paused) return;
+      if (!released) return this.#finish(task, "unverified");
+    }
     // Taken over while the first look was on its way: the request is matched against the instant
     // grammar again before any model hears it (H-12).
-    if (task.clocks === null) {
-      void this.#begin(task, this.#generation);
-      return;
-    }
+    if (task.clocks === null) return this.#begin(task, gen);
     task.feedback =
       "The person used the mouse or keyboard. Look at the screen again before acting.";
-    void this.#run(task, this.#generation, null);
+    return this.#run(task, gen, null);
   }
 
   // ---------------------------------------------------------------------------------------------
