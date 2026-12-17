@@ -1169,6 +1169,12 @@ jobs:
       # Private first, then the public release the installs read. On each, the feeds go last, so
       # latest.yml and latest-linux.yml never name a file that is not there yet. --clobber only
       # with replace, and only for names plan-upload accepted.
+      # One file at a time, each tried up to five times: uploads.github.com drops a body now and
+      # then (1.2.5: HTTP 500 on an .asc; 1.2.6: HTTP 408 on the arm64 .deb), and one dropped file
+      # used to fail the whole attach and leave the build a prerelease. A failed try can leave an
+      # unfinished asset of that name; only this run made it (plan-upload refuses existing names
+      # without replace), so it is deleted before the next try. A finished asset of the right size
+      # counts as uploaded.
       - name: Upload to both releases
         if: needs.plan.outputs.dry_run != 'true' && steps.releases.outputs.already != 'true'
         shell: bash
@@ -1178,6 +1184,34 @@ jobs:
           set -euo pipefail
           clobber=()
           if [ "$REPLACE" = true ]; then clobber=(--clobber); fi
+          upload() {  # upload REPO FILE...: each file in order, with retries
+            local repo="$1" file name size attempt found
+            shift
+            for file in "$@"; do
+              name="$(basename "$file")"
+              size="$(stat -c %s "$file")"
+              for attempt in 1 2 3 4 5; do
+                if gh release upload "v$VERSION" -R "$repo" ${clobber[@]+"${clobber[@]}"} "$file"; then
+                  break
+                fi
+                found="$(gh api "repos/$repo/releases/tags/v$VERSION" \
+                  --jq "[.assets[] | select(.name == \"$name\")][0] // empty | \"\(.id) \(.state) \(.size)\"" || true)"
+                if [ "$found" != "" ] && [ "${found#* }" = "uploaded $size" ]; then
+                  echo "::notice::$name finished uploading to $repo despite the error."
+                  break
+                fi
+                if [ "$attempt" = 5 ]; then
+                  echo "::error::$name did not upload to $repo after 5 tries."
+                  return 1
+                fi
+                if [ -n "$found" ]; then
+                  gh api -X DELETE "repos/$repo/releases/assets/${found%% *}" || true
+                fi
+                echo "::warning::Upload of $name to $repo failed (try $attempt of 5); trying again."
+                sleep $((attempt * 20))
+              done
+            done
+          }
           for label in $RELEASE_LABELS; do
             repo="$( [ "$label" = public ] && echo "$FEED_REPOSITORY" || echo "$GITHUB_REPOSITORY" )"
             files=() feeds=()
@@ -1187,8 +1221,8 @@ jobs:
                 *) files+=("$ASSETS/$name") ;;
               esac
             done < "$RUNNER_TEMP/upload-$label.txt"
-            gh release upload "v$VERSION" -R "$repo" ${clobber[@]+"${clobber[@]}"} "${files[@]}"
-            gh release upload "v$VERSION" -R "$repo" ${clobber[@]+"${clobber[@]}"} "${feeds[@]}"
+            upload "$repo" "${files[@]}"
+            upload "$repo" "${feeds[@]}"
           done
 
       - name: Verify both releases
