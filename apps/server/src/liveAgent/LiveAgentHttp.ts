@@ -23,6 +23,7 @@ import {
   parseHandoffRequest,
   parseSessionRequest,
   parseTurnRequest,
+  isDisplayOnlyPatch,
   isFolderPath,
   type LiveAgentMode,
   type LiveAgentProject,
@@ -298,8 +299,9 @@ export const routeLayer = HttpRouter.use((router) =>
             if (saved.failure.reason === "persist") yield* models.revokeAll;
             return refuse("bad_request");
           }
-          // Any saved change bumps the version; grants pinned to the old one are over.
-          yield* models.revokeAll;
+          // Any other saved change bumps the version; grants pinned to the old one are over. A
+          // display-only change keeps the version and every grant.
+          if (!isDisplayOnlyPatch(patch)) yield* models.revokeAll;
           return json(saved.success);
         }),
       ),

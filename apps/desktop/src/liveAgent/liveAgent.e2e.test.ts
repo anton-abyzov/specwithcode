@@ -311,6 +311,7 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "folders":
       case "facts":
       case "hitTest":
+      case "recordable":
         return { id, op: request.op, error: "unsupported" };
     }
   };

@@ -102,6 +102,8 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
       return 300_000;
     case "say":
       return 60_000;
+    case "recordable":
+      return 2_000;
     case "cancel":
       // The helper answers after the input in flight ends; an Accessibility action may wait 1 s.
       return 3_000;

@@ -228,6 +228,17 @@ struct AgentExclusions: Equatable {
   }
 }
 
+/// Which processes a look's filter may opt in. Never this helper, so none of its overlay windows
+/// (the pill, labels, ink, the request text) is ever in a picture the model gets, whatever their
+/// sharing type (`OverlaySharing`). Never its parent, a protected app, or a process `open` refuses
+/// (excluded now or not placed). Pure.
+enum AgentCaptureRule {
+  static func admits(pid: pid_t, bundle: String?, own: pid_t = getpid(), parent: pid_t = getppid(),
+                     open: (pid_t) -> Bool) -> Bool {
+    pid != own && pid != parent && !AgentPolicy.isDenied(bundle ?? "") && open(pid)
+  }
+}
+
 /// One display as captured. `origin` and `size` are Quartz global points (top-left origin);
 /// frame pixels map to points with one scale per axis. Never upscaled.
 struct AgentDisplayMap: Equatable {
@@ -1250,7 +1261,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     // Opt in known processes only, each checked now: a process that starts later, a protected
     // app among them, is never composited into a sample of this filter.
     let included = content.applications.filter { app in
-      !AgentPolicy.isDenied(app.bundleIdentifier) && Self.open(pid: app.processID, wanted: wanted)
+      AgentCaptureRule.admits(pid: app.processID, bundle: app.bundleIdentifier) {
+        Self.open(pid: $0, wanted: wanted)
+      }
     }
     guard !included.isEmpty else { settle(generation, false); return }
     let filter = SCContentFilter(display: screen, including: included, exceptingWindows: [])

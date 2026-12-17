@@ -264,6 +264,9 @@ describe("searchSettings", () => {
       "ask persi",
       "voice screen agent",
       "spend cap",
+      "record",
+      "screen recording",
+      "demo",
     ]) {
       expect(
         searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),

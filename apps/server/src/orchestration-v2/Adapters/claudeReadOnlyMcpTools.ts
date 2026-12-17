@@ -46,4 +46,6 @@ export const CLAUDE_READ_ONLY_STUDIO_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   // SpecWeave reads (1483): task list and task next, read-only commands in the own worktree.
   "mcp__studio-code__specweave_next_task",
   "mcp__studio-code__specweave_task_status",
+  // The owner's style guide and sanitized examples, never mail or messages (1903).
+  "mcp__studio-code__studio_writing_style_read",
 ];

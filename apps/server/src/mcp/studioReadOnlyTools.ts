@@ -5,7 +5,8 @@ import { CLAUDE_READ_ONLY_STUDIO_MCP_ALLOWED_TOOLS } from "../orchestration-v2/A
  * may run them without asking in any mode: the read-only toolkit tools Claude
  * already allows, plus Google's and Slack's setup status and the status of this
  * thread's own delegated tasks. Gmail, Drive, Calendar and Slack content, and
- * other threads' transcripts, stay behind approval.
+ * other threads' transcripts, stay behind approval; the writing style read
+ * returns a guide and sanitized examples, not mail or messages.
  */
 // Read-only, but they return what other threads said: excerpts, snippets or queued text.
 export const THREAD_CONTENT_TOOLS: ReadonlySet<string> = new Set([

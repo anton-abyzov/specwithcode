@@ -400,6 +400,15 @@
   align-items: center;
   gap: 6px;
 }
+/* A card's owning project shrinks before its title does. */
+.sws-artifact-foot .sws-artifact-project {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sws-artifact-open .sws-artifact-thumb {
   transition:
     border-color 120ms ease,

@@ -965,24 +965,67 @@ it.effect("a sign-in cannot start while remove is still running", () => {
   );
 });
 
-it.effect("a new Client ID drops the send copies of the workspace it signed out", () => {
-  const harness = makeHarness();
+/** Records each purge as `send:<team>` or `style:<source>:<team or every>`. */
+const purgeRecorder = () => {
   const purged: string[] = [];
   const approvals = {
-    purgeWorkspace: (teamId: string) => Effect.sync(() => void purged.push(teamId)),
+    purgeWorkspace: (teamId: string) => Effect.sync(() => void purged.push(`send:${teamId}`)),
   } as unknown as SlackSendApproval.SlackSendApproval["Service"];
+  const writingStyle = {
+    purgeSource: (source: string, teamId?: string) =>
+      Effect.sync(() => void purged.push(`style:${source}:${teamId ?? "every"}`)),
+  } as unknown as Parameters<typeof SlackAccountService.signOutForgettingCopies>[2];
+  return { purged, approvals, writingStyle };
+};
+
+it.effect("Disconnect and Remove drop the workspace's send copies and writing style", () => {
+  const harness = makeHarness();
+  const { purged, approvals, writingStyle } = purgeRecorder();
+  const signOut = (
+    slack: SlackAccountService.SlackAccountService["Service"],
+    action: "disconnect" | "remove",
+  ) =>
+    SlackAccountService.signOutForgettingCopies(
+      slack,
+      approvals,
+      writingStyle,
+      slack[action],
+      action === "remove" ? "all" : "workspace",
+    );
   return withSlack(harness, (slack) =>
     Effect.gen(function* () {
       yield* connect(slack);
-      yield* SlackAccountService.configureClientForgettingCopies(slack, approvals, {
+      yield* signOut(slack, "disconnect");
+      assert.deepStrictEqual(purged, ["send:T0001", "style:slack:T0001"]);
+      // Nothing is signed in any more: Remove has no send copies to drop, but a chat
+      // register learned before still goes, since no workspace is left for it.
+      yield* signOut(slack, "remove");
+      assert.deepStrictEqual(purged.slice(2), ["style:slack:every"]);
+      yield* connect(slack);
+      yield* signOut(slack, "remove");
+      assert.deepStrictEqual(purged.slice(3), ["send:T0001", "style:slack:every"]);
+    }),
+  );
+});
+
+it.effect("a new Client ID drops the send copies and the Slack writing style it signed out", () => {
+  const harness = makeHarness();
+  const { purged, approvals, writingStyle } = purgeRecorder();
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      yield* SlackAccountService.configureClientForgettingCopies(slack, approvals, writingStyle, {
         clientId: CLIENT_ID,
       });
       assert.deepStrictEqual(purged, []);
-      const next = yield* SlackAccountService.configureClientForgettingCopies(slack, approvals, {
-        clientId: "1111111111.2222222222",
-      });
+      const next = yield* SlackAccountService.configureClientForgettingCopies(
+        slack,
+        approvals,
+        writingStyle,
+        { clientId: "1111111111.2222222222" },
+      );
       assert.strictEqual(next.connectionState, "signed-out");
-      assert.deepStrictEqual(purged, ["T0001"]);
+      assert.deepStrictEqual(purged, ["send:T0001", "style:slack:every"]);
     }),
   );
 });

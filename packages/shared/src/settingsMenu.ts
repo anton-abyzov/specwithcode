@@ -29,6 +29,7 @@ export const SETTINGS_MENU = [
     tabs: [
       { path: "/settings/percy", label: "Persi" },
       { path: "/settings/google", label: "Google account" },
+      { path: "/settings/writing-style", label: "Writing style" },
       { path: "/settings/messaging", label: "Messaging" },
     ],
   },

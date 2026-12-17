@@ -45,6 +45,8 @@ export const SETTINGS_SINGLE_MACHINE_PATHS: ReadonlySet<string> = new Set([
   "/settings/model-usage",
   "/settings/skills",
   "/settings/google",
+  // The writing style is learned and kept on one machine (1903).
+  "/settings/writing-style",
   // Updates, restarts, Terminal commands, background work and disk cleanup
   // suit each machine differently (a laptop, an always-on desktop), so they
   // are set one machine at a time and never show machines that disagree (1685).
@@ -60,6 +62,7 @@ const SETTINGS_SET_UP_PATHS: ReadonlySet<string> = new Set(["/settings/skills"])
 /** Pages with no project to pick: "Set up on <machine>". */
 const SETTINGS_SET_UP_MACHINE_PATHS: ReadonlySet<string> = new Set([
   "/settings/google",
+  "/settings/writing-style",
   "/settings/updates",
   "/settings/storage",
   ...INTEGRATIONS_MACHINE_TAB_PATHS,

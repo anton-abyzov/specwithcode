@@ -36,10 +36,12 @@ import { designFile, useProjectDesignActions } from "./useProjectDesignActions";
 const VIEW_STORAGE_KEY = "studio:project-artifacts-view:v1";
 const ViewSchema = Schema.Literals(["list", "grid"]);
 
-/** The project header's way in, where the Designs button was. */
+/**
+ * The project header's way in while the Overview tab bar is hidden; with the bar
+ * showing, its Artifacts tab is the one way in and the one count.
+ */
 export function ProjectArtifactsButton(props: {
   readonly count: number;
-  readonly pressed: boolean;
   readonly onClick: () => void;
 }): ReactNode {
   return (
@@ -47,7 +49,6 @@ export function ProjectArtifactsButton(props: {
       <button
         type="button"
         className="project-control sws-top-button sws-artifacts-button"
-        aria-pressed={props.pressed}
         aria-label={`Artifacts, ${props.count}`}
         onClick={props.onClick}
       >
@@ -86,6 +87,10 @@ export function ArtifactsPane(props: {
   const [query, setQuery] = useState("");
   const [type, setType] = useState<ArtifactTypeFilter>("all");
   const [recent, setRecent] = useState(false);
+  // Other projects' files, in place of this project's; off again once none are left.
+  const [others, setOthers] = useState(false);
+  const otherCount = props.artifacts.others.length;
+  if (others && otherCount === 0) setOthers(false);
   const [view, setView] = useLocalStorage<"list" | "grid", "list" | "grid">(
     VIEW_STORAGE_KEY,
     "list",
@@ -173,7 +178,7 @@ export function ArtifactsPane(props: {
         <ProjectArtifactsLibrary
           environmentId={props.environmentId}
           workspaceRoot={workspaceRoot}
-          artifacts={props.artifacts.artifacts}
+          artifacts={others ? props.artifacts.others : props.artifacts.artifacts}
           loaded={props.artifacts.loaded}
           query={query}
           onQueryChange={setQuery}
@@ -182,6 +187,7 @@ export function ArtifactsPane(props: {
           onTypeChange={setType}
           recent={recent}
           onRecentChange={setRecent}
+          otherProjects={{ count: otherCount, on: others, onChange: setOthers }}
           view={view}
           onViewChange={setView}
           onPin={props.artifacts.setPinned}

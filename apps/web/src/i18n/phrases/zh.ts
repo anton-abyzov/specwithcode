@@ -18,6 +18,7 @@ import { skillInstallScopeZh } from "./skillInstallScope/zh";
 import { accountConnectorsZh } from "./accountConnectors/zh";
 import { mcpSignInZh } from "./mcpSignIn/zh";
 import { slackZh } from "./slack/zh";
+import { writingStyleZh } from "./writingStyle/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
@@ -39,6 +40,7 @@ export const zh: PhraseCatalog = {
   ...accountConnectorsZh,
   ...mcpSignInZh,
   ...slackZh,
+  ...writingStyleZh,
   ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
@@ -5836,10 +5838,10 @@ export const zh: PhraseCatalog = {
     "发布前，打开已完成的卡片，查看测试结果和审查意见。",
   Artifacts: "制品",
   "Create an artifact": "创建制品",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "制品包括报告、电子表格、文档和白板等项目产出。请代理创建，或在制品面板中选择「新建」。",
   "Open it from Artifacts": "从制品面板打开",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "在项目的制品面板中选择文件，也可以从代理在线程中分享的卡片打开。",
   "Edit where supported": "在支持的编辑器中修改",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

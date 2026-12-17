@@ -167,6 +167,7 @@ import * as ModGitSummary from "./mods/ModGitSummary.ts";
 import { readSharedSpecweaveProgress } from "./mods/SpecweaveProgress.ts";
 import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
+import * as WritingStyleService from "./writingStyle/WritingStyleService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -1723,6 +1724,7 @@ const layerWsRpc = (
       const studioMods = yield* StudioMods.StudioMods;
       const telegramChannel = yield* TelegramChannel.TelegramChannel;
       const googleAccount = yield* GoogleAccountService.GoogleAccountService;
+      const writingStyle = yield* WritingStyleService.WritingStyleService;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
@@ -3155,8 +3157,15 @@ const layerWsRpc = (
         [WS_METHODS.googleAccountCompleteSignIn]: (input) => googleAccount.completeSignIn(input),
         [WS_METHODS.googleAccountSetProjectAccess]: (input) =>
           googleAccount.setProjectAccess(input),
-        [WS_METHODS.googleAccountDisconnect]: (input) => googleAccount.disconnect(input),
-        [WS_METHODS.googleAccountRemove]: (_input) => googleAccount.remove,
+        // Removing an account deletes the writing style learned from it (1903).
+        [WS_METHODS.googleAccountDisconnect]: (input) =>
+          WritingStyleService.purgingGmailAfter(
+            writingStyle,
+            input.forget === true ? input : null,
+            googleAccount.disconnect(input),
+          ),
+        [WS_METHODS.googleAccountRemove]: (_input) =>
+          WritingStyleService.purgingGmailAfter(writingStyle, {}, googleAccount.remove),
         [WS_METHODS.googleAccountSetLabel]: (input) => googleAccount.setLabel(input),
         [WS_METHODS.googleAccountDrivePicker]: (input) => googleAccount.drivePicker(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

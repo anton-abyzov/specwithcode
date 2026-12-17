@@ -69,7 +69,7 @@ const SPEC_BYTES = 262_144;
  * per comparison, which costs tens of milliseconds over a large board.
  */
 export const compareNumbered = new Intl.Collator(undefined, { numeric: true }).compare;
-const INCREMENT_FOLDER = /^\d{4,}[A-Z]?-[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+export const INCREMENT_FOLDER = /^\d{4,}[A-Z]?-[a-z0-9]+(?:-[a-z0-9]+)*$/i;
 const LEDGER_BYTES = 1_048_576;
 const SMALL_BYTES = 524_288;
 const CLOSED_TASK_STATES = new Set(["done", "skipped"]);

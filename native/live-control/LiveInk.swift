@@ -552,7 +552,8 @@ enum InkRender {
 
 /// The `stay` marks (t83, 5.3): their own click-through panel per display, apart from the marks
 /// that fade. At most 32 at once, the oldest going first; each lasts 5 minutes at most, and all
-/// clear on `clear`, Esc, Stop and the end of the session. Never captured (`sharingType` none).
+/// clear on `clear`, Esc, Stop and the end of the session. Never in the helper's own looks; in
+/// screen recordings only when the person allows it (`OverlaySharing`).
 struct StageMarks {
   struct Mark: Equatable {
     let id: Int
@@ -611,7 +612,7 @@ final class LiveStageInk {
     panel.isReleasedWhenClosed = false
     panel.animationBehavior = .none
     panel.level = .statusBar
-    panel.sharingType = .none
+    OverlaySharing.register(panel)
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
     panel.contentView = view
     panel.setAccessibilityElement(false)
@@ -674,7 +675,7 @@ final class LiveInk {
     panel.isReleasedWhenClosed = false
     panel.animationBehavior = .none
     panel.level = .statusBar
-    panel.sharingType = .none
+    OverlaySharing.register(panel)
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
     panel.contentView = view
     panel.setAccessibilityElement(false)

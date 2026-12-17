@@ -18,6 +18,7 @@ import { skillInstallScopeKo } from "./skillInstallScope/ko";
 import { accountConnectorsKo } from "./accountConnectors/ko";
 import { mcpSignInKo } from "./mcpSignIn/ko";
 import { slackKo } from "./slack/ko";
+import { writingStyleKo } from "./writingStyle/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
@@ -39,6 +40,7 @@ export const ko: PhraseCatalog = {
   ...accountConnectorsKo,
   ...mcpSignInKo,
   ...slackKo,
+  ...writingStyleKo,
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,
@@ -6022,10 +6024,10 @@ export const ko: PhraseCatalog = {
     "출시 전에 완료된 카드를 열어 테스트 결과와 리뷰에서 나온 지적 사항을 읽으세요.",
   Artifacts: "아티팩트",
   "Create an artifact": "아티팩트 만들기",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "아티팩트는 보고서, 스프레드시트, 문서, 화이트보드 같은 프로젝트 결과물입니다. 에이전트에게 요청하거나 아티팩트에서 새로 만들기를 선택하세요.",
   "Open it from Artifacts": "아티팩트에서 열기",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "프로젝트 아티팩트에서 파일을 선택하거나 에이전트가 스레드에 공유한 카드에서 여세요.",
   "Edit where supported": "지원하는 편집기에서 수정하기",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

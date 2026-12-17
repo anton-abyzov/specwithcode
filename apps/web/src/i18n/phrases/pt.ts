@@ -18,6 +18,7 @@ import { skillInstallScopePt } from "./skillInstallScope/pt";
 import { accountConnectorsPt } from "./accountConnectors/pt";
 import { mcpSignInPt } from "./mcpSignIn/pt";
 import { slackPt } from "./slack/pt";
+import { writingStylePt } from "./writingStyle/pt";
 import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
@@ -39,6 +40,7 @@ export const pt: PhraseCatalog = {
   ...accountConnectorsPt,
   ...mcpSignInPt,
   ...slackPt,
+  ...writingStylePt,
   ...deviceStepsPt,
   ...previewUnreachablePt,
   ...guidedAddPt,
@@ -6084,10 +6086,10 @@ export const pt: PhraseCatalog = {
     "Antes de publicar, abra o cartão concluído e leia os resultados dos testes e as observações da revisão.",
   Artifacts: "Artefatos",
   "Create an artifact": "Crie um artefato",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Artefatos são entregas do projeto, como relatórios, planilhas, documentos e quadros brancos. Peça a um agente ou use Novo em Artefatos.",
   "Open it from Artifacts": "Abra em Artefatos",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Selecione o arquivo em Artefatos do projeto ou abra-o no cartão compartilhado pelo agente na conversa.",
   "Edit where supported": "Edite quando houver suporte",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":
