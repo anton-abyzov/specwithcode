@@ -2568,9 +2568,19 @@ struct VoiceCheckHearing {
   @available(macOS 14, *)
   static func failure(_ reason: String) -> String {
     switch reason {
-    case LiveAgentSpeech.noAccess: return "noPermission"
-    case LiveAgentSpeech.noRecognizer: return "noRecognizer"
-    case LiveAgentSpeech.noInput, LiveAgentSpeech.noStart: return "noMicrophone"
+    case LiveAgentSpeech.noAccess,
+         "Allow microphone access or type.",
+         "Allow Speech Recognition or type.",
+         "Voice is unavailable in this build. Type instead.":
+      return "noPermission"
+    case LiveAgentSpeech.noRecognizer,
+         "Speech is unavailable for this language. Type instead.",
+         "Set up on-device Dictation in Keyboard or type.",
+         "Speech is unavailable. Try again or type.":
+      return "noRecognizer"
+    case LiveAgentSpeech.noInput, LiveAgentSpeech.noStart,
+         MicRoute.bluetooth.failure, MicRoute.internalMic.failure, MicRoute.other.failure:
+      return "noMicrophone"
     default: return "unavailable"
     }
   }

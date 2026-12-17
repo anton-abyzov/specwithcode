@@ -1916,9 +1916,16 @@ struct AgentTests {
     hearing.soundStarted()
     expect(hearing.timedOut == "missed", "sound with no words ends as missed")
     expect(VoiceCheckHearing.failure(LiveAgentSpeech.noAccess) == "noPermission"
+      && VoiceCheckHearing.failure("Allow microphone access or type.") == "noPermission"
+      && VoiceCheckHearing.failure("Allow Speech Recognition or type.") == "noPermission"
       && VoiceCheckHearing.failure(LiveAgentSpeech.noRecognizer) == "noRecognizer"
+      && VoiceCheckHearing.failure("Set up on-device Dictation in Keyboard or type.") == "noRecognizer"
+      && VoiceCheckHearing.failure("Speech is unavailable. Try again or type.") == "noRecognizer"
       && VoiceCheckHearing.failure(LiveAgentSpeech.noInput) == "noMicrophone"
       && VoiceCheckHearing.failure(LiveAgentSpeech.noStart) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.bluetooth.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.internalMic.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.other.failure) == "noMicrophone"
       && VoiceCheckHearing.failure("anything else") == "unavailable", "each failure has its own signal")
     expect(LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: false)
       && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 102, available: true)
