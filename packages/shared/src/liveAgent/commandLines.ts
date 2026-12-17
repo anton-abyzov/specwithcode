@@ -1620,7 +1620,8 @@ export function allowedInMode(result: LineResult, mode: LiveAgentMode): ModeAdmi
       return { admit: true, simulated: mode === "dry-run" };
     case "handwrite":
     case "place":
-      // Both become input commands: Guide never runs them, dry run only reports them.
+    case "openFolder":
+      // All become input commands: Guide never runs them, dry run only reports them.
       if (mode === "guide") return { admit: false, reason: "guide mode never acts" };
       return { admit: true, simulated: mode === "dry-run" };
     default:

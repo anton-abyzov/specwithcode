@@ -1807,7 +1807,11 @@ export class LiveAgentLoop {
       // types and clicks nothing there. Any other request looks past Persi only. Fix 10: with the
       // app index, an open is matched before any element walk; the look it acts on is kept.
       const placeAnswer = answer !== null && choice !== null && "place" in choice;
-      const launch = (answer !== null && !placeAnswer) || open !== null || onlyLaunches(task.text);
+      // Guide never opens anything, so it never looks past a protected app either.
+      const launch =
+        (answer !== null && !placeAnswer) ||
+        open !== null ||
+        (this.#mode !== "guide" && onlyLaunches(task.text));
       const light = indexed && launch;
       first = await this.#observe(task, gen, launch ? "any" : "persi", !light);
       if (!first || this.#stale(gen)) return;
