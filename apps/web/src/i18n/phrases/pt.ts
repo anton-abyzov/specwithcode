@@ -5147,8 +5147,11 @@ export const pt: PhraseCatalog = {
     "Uma thread pode pedir a um modelo mais forte que revise sua abordagem e depois continuar trabalhando. Cada consulta gasta uso do modelo consultor.",
   advisor: "consultor",
   "Advisor model": "Modelo consultor",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "O consultor do próprio Claude pode ser o mesmo modelo da thread. Um resumo sempre vai para outro modelo, o próximo da ordem.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "O resumo normalmente vai para outro modelo. O consultor integrado do Claude pode usar o modelo da thread.",
+  "Fallback for long quota waits": "Alternativa para esperas longas pela renovação da cota",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Se faltarem mais de 30 minutos para renovar a cota do consultor, envie o resumo a um modelo de outra família na mesma trilha da thread. Se nenhum estiver disponível, tente o modelo da thread.",
   "advisor model": "modelo consultor",
   "Use the default advisor order": "Usar a ordem padrão de consultores",
   "The Complex track": "A trilha Complex",

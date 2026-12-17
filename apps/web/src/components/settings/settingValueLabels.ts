@@ -46,6 +46,7 @@ const VALUE_LABELS: Readonly<Record<string, string>> = {
 const ADVISOR_FIELDS = [
   "enabled",
   "model",
+  "longWaitFallback",
   "claudeBuiltIn",
   "builtInContextLimit",
   "maxConsultsPerRun",
@@ -65,6 +66,8 @@ function advisorFieldLabel(field: (typeof ADVISOR_FIELDS)[number], value: unknow
         : typeof value === "object" && "model" in value && typeof value.model === "string"
           ? `Advisor ${value.model}`
           : null;
+    case "longWaitFallback":
+      return typeof value === "boolean" ? `Long wait fallback ${value ? "on" : "off"}` : null;
     case "claudeBuiltIn":
       return typeof value === "boolean" ? `Claude's own advisor ${value ? "on" : "off"}` : null;
     case "builtInContextLimit":

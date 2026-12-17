@@ -5167,8 +5167,11 @@ export const es: PhraseCatalog = {
     "Un hilo puede pedir a un modelo más potente que revise su enfoque y luego seguir trabajando. Cada consulta gasta uso del modelo asesor.",
   advisor: "asesor",
   "Advisor model": "Modelo asesor",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "El asesor propio de Claude puede ser el mismo modelo del hilo. Un resumen siempre va a otro modelo, el siguiente del orden.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "El resumen suele enviarse a otro modelo. El asesor integrado de Claude puede usar el modelo del hilo.",
+  "Fallback for long quota waits": "Alternativa si la cuota tarda en renovarse",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Si faltan más de 30 minutos para que se renueve la cuota del asesor, envía el resumen a un modelo de otra familia en la misma pista del hilo. Si no hay ninguno disponible, prueba con el modelo del hilo.",
   "advisor model": "modelo asesor",
   "Use the default advisor order": "Usar el orden de asesores predeterminado",
   "The Complex track": "La pista Complex",

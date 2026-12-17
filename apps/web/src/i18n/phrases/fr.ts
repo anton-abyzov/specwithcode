@@ -5186,8 +5186,11 @@ export const fr: PhraseCatalog = {
     "Un fil peut demander à un modèle plus puissant de relire son approche, puis continuer son travail. Chaque consultation consomme l'usage du modèle conseiller.",
   advisor: "conseiller",
   "Advisor model": "Modèle conseiller",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Le conseiller propre à Claude peut être le modèle du fil lui-même. Un résumé va toujours à un autre modèle, le suivant dans l'ordre.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "Le résumé est généralement envoyé à un autre modèle. Le conseiller intégré de Claude peut utiliser le modèle du fil.",
+  "Fallback for long quota waits": "Solution de repli si le quota tarde à se renouveler",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Si le quota du conseiller se renouvelle dans plus de 30 minutes, envoyer le résumé à un modèle d’une autre famille sur la même piste que le fil. Si aucun n’est disponible, essayer le modèle du fil.",
   "advisor model": "modèle conseiller",
   "Use the default advisor order": "Utiliser l'ordre des conseillers par défaut",
   "The Complex track": "La piste Complex",

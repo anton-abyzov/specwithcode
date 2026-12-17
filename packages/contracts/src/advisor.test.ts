@@ -27,6 +27,7 @@ describe("AdvisorSettings", () => {
       enabled: false,
       model: null,
       claudeBuiltIn: true,
+      longWaitFallback: true,
       builtInContextLimit: 200_000,
       maxConsultsPerRun: 3,
       briefTokenBudget: 24_000,

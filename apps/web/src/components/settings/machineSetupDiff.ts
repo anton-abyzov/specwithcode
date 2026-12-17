@@ -37,6 +37,7 @@ export type SetupFieldKey =
   | "review.autoOnFeatureComplete"
   | "advisor.enabled"
   | "advisor.model"
+  | "advisor.longWaitFallback"
   | "advisor.claudeBuiltIn"
   | "advisor.builtInContextLimit"
   | "advisor.maxConsultsPerRun"
@@ -353,6 +354,7 @@ export function diffSetupValues(
     for (const name of [
       "enabled",
       "model",
+      "longWaitFallback",
       "claudeBuiltIn",
       "builtInContextLimit",
       "maxConsultsPerRun",

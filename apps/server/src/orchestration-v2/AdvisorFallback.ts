@@ -33,24 +33,25 @@ export const ProviderFallbackEnv = Context.Reference<Readonly<Record<string, str
 
 // Advisor children can be archived before the active-thread sweep sees them.
 // Keep their refusals separately: the sweep replaces its own snapshot each time.
-export const AdvisorLimits = Context.Reference<Map<string, { until: number; account?: string }>>(
-  "persi/AdvisorLimits",
-  { defaultValue: () => new Map() },
-);
+export const AdvisorLimits = Context.Reference<
+  Map<string, { until: number; account?: string; reset?: number }>
+>("persi/AdvisorLimits", { defaultValue: () => new Map() });
 
 export const advisorHolds = (now: number) =>
   Effect.gen(function* () {
     const heldSelections = new Set(yield* heldLimitSources(now));
     const limits = yield* AdvisorLimits;
+    const confirmedResets = new Map<string, number>();
     const limitedInstanceIds = yield* heldInstances(now);
-    for (const [key, { until, account }] of limits) {
+    for (const [key, { until, account, reset }] of limits) {
+      if (reset !== undefined && reset > now) confirmedResets.set(key, reset);
       if (until <= now) limits.delete(key);
       else if (account !== undefined) limitedInstanceIds.add(account);
       else heldSelections.add(key);
     }
     for (const id of simulatedUsageLimitInstances(yield* ProviderFallbackEnv))
       limitedInstanceIds.add(id);
-    return { heldSelections, limitedInstanceIds };
+    return { heldSelections, limitedInstanceIds, confirmedResets };
   });
 
 export const makeAdvisorFallback = Effect.gen(function* () {
@@ -86,6 +87,7 @@ export const makeAdvisorFallback = Effect.gen(function* () {
             ? reset
             : DateTime.toEpochMillis(run.completedAt ?? now) + LIMIT_SOURCE_BACKOFF_MS;
         limits.set(key, {
+          ...(reset > nowMs ? { reset } : {}),
           until: Math.max(until, limits.get(key)?.until ?? 0),
           ...(grokAccounts.has(run.providerInstanceId) ? { account: run.providerInstanceId } : {}),
         });
@@ -138,6 +140,8 @@ export const makeAdvisorFallback = Effect.gen(function* () {
         const { advisor } = resolveAdvisor({
           providers,
           model: rule.advisor.model,
+          origin: parent,
+          longWaitFallback: rule.advisor.longWaitFallback,
           lanes: rule.modelLanes,
           sourceOrder: rule.defaultModelProviders,
           excludedModels: rule.providerLimitExcludedModels,

@@ -753,6 +753,8 @@ export interface FallbackOrderEntry {
  * limited instances are skipped, so one order serves Claude to Codex and back.
  */
 export function describeFallbackOrder(input: {
+  /** A separate advisor session can use the current selection if it passes all checks. */
+  readonly includeCurrent?: boolean;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly currentInstanceId: ProviderInstanceId;
   /** The thread's model: picks which tier the tiers chain starts with. */
@@ -801,6 +803,7 @@ export function describeFallbackOrder(input: {
     // entry on the limited provider's own account with another model (Opus
     // for a Fable-limited Claude thread) is a continuation, not a repeat.
     if (
+      !input.includeCurrent &&
       selection.instanceId === input.currentInstanceId &&
       (input.currentModel === undefined ||
         isSameModel({ slug: selection.model }, describeModel(provider, input.currentModel)))

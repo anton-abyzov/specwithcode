@@ -551,3 +551,97 @@ describe("advisorGuidance", () => {
     ).toBeNull();
   });
 });
+
+describe("long advisor quota waits", () => {
+  const thread = sel("codex", "gpt-6-astra");
+  const model = sel("claudeAgent", "claude-fable-5-2");
+  const other = sel("muse", "muse-wonder-1.0");
+  const key = fallbackSelectionKey(model);
+  const origin = { routing: { lane: "routine" as const } };
+  const input = {
+    ...base,
+    thread,
+    model,
+    origin,
+    lanes: { complex: [model], routine: [sel("codex", "gpt-6.1-sol"), other, thread] },
+    heldSelections: new Set([key]),
+    confirmedResets: new Map([[key, now + 1_800_001]]),
+  };
+
+  it("uses Daily before the working selection on a refusal or a full window", () => {
+    expect(resolveAdvisor(input).advisor).toMatchObject(other);
+    expect(
+      resolveAdvisor({
+        ...input,
+        heldSelections: new Set(),
+        confirmedResets: new Map(),
+        providers: [provider("claudeAgent", "claudeAgent", [model.model], 100), codex, muse],
+      }).advisor,
+    ).toMatchObject(other);
+    expect(resolveAdvisor({ ...input, excludedModels: [other] }).advisor).toEqual(thread);
+    expect(resolveAdvisor({ ...input, excludedModels: [other, thread] }).advisor).toBeNull();
+    expect(
+      resolveAdvisor({
+        ...input,
+        limitedInstanceIds: new Set([other.instanceId, thread.instanceId]),
+      }).advisor,
+    ).toBeNull();
+  });
+
+  it("never spends on a paid fallback or crosses tracks when the lane is unknown", () => {
+    const paid = { ...codex, auth: { ...codex.auth, type: "apiKey" } };
+    const api = provider("gemini", "gemini", ["gemini-4-carbon"], 5);
+    expect(
+      resolveAdvisor({
+        ...input,
+        providers: [claude, paid, api],
+        lanes: { complex: [model], routine: [sel("gemini", "gemini-4-carbon")] },
+      }).advisor,
+    ).toBeNull();
+    expect(
+      resolveAdvisor({
+        ...input,
+        origin: {},
+        lanes: { complex: [model, thread], routine: [thread, other] },
+      }).advisor,
+    ).toEqual(thread);
+  });
+
+  it("retains the normal order when the track and working selection are unavailable", () => {
+    const result = resolveAdvisor({
+      ...input,
+      lanes: { complex: [model, other], routine: [thread] },
+      excludedModels: [thread],
+    });
+    expect(result.advisor).toMatchObject(other);
+    expect(result.skipped[0]).toEqual({ selection: model, reason: "limited" });
+  });
+
+  it("does not use cached quota for a disqualified source", () => {
+    const request = { ...input, lanes: { complex: [model, other], routine: [thread] } };
+    for (const changes of [
+      { excludedModels: [model] },
+      { providers: [codex, muse] },
+      { providers: [{ ...claude, enabled: false }, codex, muse] },
+      { providers: [{ ...claude, auth: { status: "unauthenticated" as const } }, codex, muse] },
+      { providers: [{ ...claude, auth: { ...claude.auth, type: "apiKey" } }, codex, muse] },
+    ])
+      expect(resolveAdvisor({ ...request, ...changes }).advisor).toMatchObject(other);
+  });
+
+  it("keeps the chosen model on a healthy second account before falling back", () => {
+    const backup = provider("claude_2", "claudeAgent", [model.model], 10);
+    expect(resolveAdvisor({ ...input, providers: [...providers, backup] }).advisor).toMatchObject(
+      sel("claude_2", model.model),
+    );
+  });
+
+  it("keeps normal routing for unknown or short resets, opt-out and Review", () => {
+    for (const confirmedResets of [new Map(), new Map([[key, now + 1_800_000]])])
+      expect(resolveAdvisor({ ...input, confirmedResets }).advisor).toBeNull();
+    expect(resolveAdvisor({ ...input, longWaitFallback: false }).advisor).toBeNull();
+    expect(
+      resolveAdvisor({ ...input, origin: { routing: { taskClass: "review" } } }).advisor,
+    ).toBeNull();
+  });
+});

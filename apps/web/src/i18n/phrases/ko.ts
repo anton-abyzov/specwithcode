@@ -5088,8 +5088,11 @@ export const ko: PhraseCatalog = {
     "스레드는 더 강한 모델에 접근 방식을 검토해 달라고 요청한 뒤 계속 작업할 수 있습니다. 상담할 때마다 어드바이저 모델의 사용량이 소모됩니다.",
   advisor: "어드바이저",
   "Advisor model": "어드바이저 모델",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Claude 자체 어드바이저는 스레드와 같은 모델일 수 있습니다. 요약은 항상 다른 모델, 즉 순서상 다음 모델로 보내집니다.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "요약은 일반적으로 다른 모델에 전송됩니다. Claude 내장 어드바이저는 스레드와 같은 모델을 사용할 수 있습니다.",
+  "Fallback for long quota waits": "사용량 한도 초기화까지 오래 걸릴 때 모델 전환",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "어드바이저의 사용량 한도가 초기화되기까지 30분 넘게 남았다면 이 스레드와 같은 트랙에서 다른 계열의 모델로 요약을 보냅니다. 사용할 수 있는 모델이 없으면 스레드의 모델로 시도합니다.",
   "advisor model": "어드바이저 모델",
   "Use the default advisor order": "기본 어드바이저 순서 사용",
   "The Complex track": "Complex 트랙",

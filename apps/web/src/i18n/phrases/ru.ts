@@ -5139,8 +5139,11 @@ export const ru: PhraseCatalog = {
     "Тред может попросить более сильную модель проверить свой подход и продолжить работу. Каждая консультация расходует лимит модели-советника.",
   advisor: "советник",
   "Advisor model": "Модель-советник",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Собственный советник Claude может быть той же моделью, что и тред. Сводка всегда уходит другой модели, следующей в порядке.",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "Обычно сводку получает другая модель. Встроенный советник Claude может использовать модель треда.",
+  "Fallback for long quota waits": "Замена модели при долгом ожидании квоты",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "Если квота советника обновится больше чем через 30 минут, отправить сводку модели из другого семейства на том же треке. Если такой модели нет, попробовать модель треда.",
   "advisor model": "модель-советник",
   "Use the default advisor order": "Использовать порядок советников по умолчанию",
   "The Complex track": "Трек Complex",
