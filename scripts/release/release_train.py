@@ -49,11 +49,12 @@ MANIFESTS = ('latest-mac.yml', 'latest.yml', 'latest-linux.yml', 'latest-linux-a
 MAC_MANIFEST = 'latest-mac.yml'
 # The platforms that may be pending on a promoted build, with the manifests each needs.
 LATER_PLATFORMS = (('Windows', ('latest.yml',)), ('Linux', ('latest-linux.yml', 'latest-linux-arm64.yml')))
-PENDING_RE = re.compile(r'^<!-- release-train: pending: (.*) -->\n', re.MULTILINE)
+# Notes edited in GitHub's web form come back with CRLF line ends.
+PENDING_RE = re.compile(r'^<!-- release-train: pending: (.*?) -->\r?\n', re.MULTILINE)
 AVAILABLE_RE = re.compile(r'^Available on macOS; [^\n]*? pending\. ', re.MULTILINE)
 # release-state found no Windows or Linux files on the release: they are pending, not broken.
 ATTACH_PENDING = 'pending'
-HOLD_RE = re.compile(r'^<!-- release-train: hold: (.*) -->\n(?:\*\*Held(?: from stable)?:\*\*.*\n)?', re.MULTILINE)
+HOLD_RE = re.compile(r'^<!-- release-train: hold: (.*?) -->\r?\n(?:\*\*Held(?: from stable)?:\*\*.*\r?\n)?', re.MULTILINE)
 NOTES_LIMIT = 120_000  # GitHub refuses release bodies over 125,000 characters.
 
 
@@ -347,6 +348,9 @@ def refresh_pending(repo, releases, now, dry_run, run=gh, verify_attach=attach_p
     for version, listed in builds(releases)[:REFRESH_DEPTH]:
         if listed.get('prerelease') or not PENDING_RE.search(listed.get('body') or ''):
             continue
+        # As in promote: read the release, check the files, read it again, and require the very assets
+        # the check saw, so a repair that replaced or removed a file meanwhile leaves it pending.
+        before = read_release(repo, version, run=run)
         problems = verify_attach(repo, version)
         if problems == ATTACH_PENDING:
             continue
@@ -356,7 +360,8 @@ def refresh_pending(repo, releases, now, dry_run, run=gh, verify_attach=attach_p
                   f'dry_run=false and replace=true.')
             continue
         release = read_release(repo, version, run=run)
-        if missing_manifests(release):
+        if (release.get('prerelease') or release.get('draft') or missing_manifests(release)
+                or asset_ids(before) != asset_ids(release)):
             continue
         notes = completed_notes(release.get('body') or '', now)
         if notes is None:

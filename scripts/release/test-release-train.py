@@ -356,6 +356,26 @@ class Commands(unittest.TestCase):
                                                 verify_attach=lambda repo, version, a=answer: a), 0)
         self.assertFalse(bodies)
 
+    def test_notes_saved_with_crlf_line_ends_are_still_refreshed(self):
+        bodies = self.capture_bodies()
+        crlf = self.promoted_pending()
+        crlf['body'] = crlf['body'].replace('\n', '\r\n')
+        run, calls = self.fake([crlf])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertEqual(len(bodies), 1)
+        self.assertNotIn('pending', bodies[0][1])
+        held = {'body': '<!-- release-train: hold: breaks login -->\r\n**Held:** breaks login\r\nnotes'}
+        self.assertEqual(release_train.held(held), 'breaks login')
+
+    def test_a_file_replaced_while_the_refresh_checks_keeps_it_pending(self):
+        bodies = self.capture_bodies()
+        first = self.promoted_pending()
+        replaced = self.promoted_pending()
+        replaced['assets'][1] = dict(replaced['assets'][1], id=99)
+        run, calls = self.fake([first], fresh={'1.1.2': [first, replaced]})
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertFalse(bodies)
+
     def test_release_state_exit_3_means_pending(self):
         real = release_train.subprocess.run
         release_train.subprocess.run = lambda *a, **k: type('Done', (), {'returncode': 3, 'stdout': 'no files', 'stderr': ''})()

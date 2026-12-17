@@ -1,7 +1,7 @@
 # Installs the Persi CLI from a GitHub Release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
-#   irm https://github.com/anton-abyzov/persi/releases/latest/download/install.ps1 | iex
+#   irm https://persi.dev/download/install.ps1 | iex
 #
 # Environment:
 #   STUDIO_CHANNEL           release train to follow: stable, nightly, or preview

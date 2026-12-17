@@ -352,6 +352,7 @@ jobs:
       contents: read
     steps:
       - name: Start the Windows and Linux build
+        id: windows_linux
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -371,6 +372,7 @@ jobs:
             echo "v$VERSION is not published; nothing to build for Windows and Linux"
             exit 0
           fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
           # Match this version's own run by title (release-windows-linux.yml's run-name), not by
           # time: release runs overlap, and a build dispatched for another version while this one
           # ran made 1.0.265 skip its own. With RELEASE_WINDOWS_LINUX_ON_PUBLISH on, the release
@@ -393,7 +395,7 @@ jobs:
       # with Windows and Linux pending, without waiting for their attach or the hourly run. Never a
       # reason to fail the release: the train also runs hourly and after the attach.
       - name: Ask for the promotion to Latest
-        if: contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
+        if: steps.windows_linux.outputs.published == 'true' && contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

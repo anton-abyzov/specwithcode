@@ -221,7 +221,9 @@ export function makeMacSwapUpdater(
     // The product's own release repository is public: no token, so a revoked `gh` login that
     // `gh auth token` still prints cannot fail the check with 401.
     if (isProductReleaseRepository(base)) return { ...base, token: null };
-    const token = base.token ?? (await resolveToken());
+    // null means the feed was built to send no token (platformFeed.ts reads the list anonymously);
+    // only a feed that never said asks the `gh` login.
+    const token = base.token === undefined ? await resolveToken() : base.token;
     return { ...base, token: token ?? null };
   };
 
