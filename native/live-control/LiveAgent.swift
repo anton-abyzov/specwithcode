@@ -3476,7 +3476,7 @@ final class AgentController {
     case .finishVoiceSetup:
       lastRequest = now
       permissions.hideChecklist()
-      enableVoice(.continuous)
+      enableVoice(turn.status.warning ? .once : .continuous)
     }
   }
 
@@ -4355,7 +4355,7 @@ final class AgentController {
     if kind == "final" {
       let once = turn.mode == .once
       turn.final(empty: words.isEmpty)
-      if once { endVoice(turn.status) } else { companion.showMic(turn) }
+      if once && turn.mode == nil { endVoice(turn.status) } else { companion.showMic(turn) }
     }
   }
 

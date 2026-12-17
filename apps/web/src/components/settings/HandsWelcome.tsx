@@ -1367,7 +1367,7 @@ export function HandsSteps({
                 ),
     sample: hint,
     voice: tx(
-      "After setup, press your shortcut to speak or type. With voice access, Persi Jarvis listens for one request.",
+      "After setup, press your shortcut to open the bar. Type there or, with voice access, say one request.",
     ),
     model: showPlanOptions
       ? tx(
@@ -1386,7 +1386,7 @@ export function HandsSteps({
         : view === "more"
           ? tx("Optional. Nothing here is needed to start.")
           : tx(
-              "After setup, press {keys} to speak or type. Move the pointer to pause. Click Stop or press Esc twice to end the action and close Persi Jarvis.",
+              "After setup, press {keys} to open the bar. Move the pointer to pause. Click Stop or press Esc twice to end the action and close Persi Jarvis.",
               { keys: shortcutKeys },
             ),
   };

@@ -361,8 +361,11 @@ action is using the screen, wait for it to finish and press the shortcut again.
 The **Persi mark** floats above the current action and the Stop button.
 Press the shortcut for one request. To keep listening, click the **microphone**
 beside Stop. **Mic stays on** means you can speak again without the shortcut.
-Click it again to turn the mic off and keep typing. **Stop** ends the action and session. For audio replies, turn on **Speak replies** under **More options**
-before starting. Click the mark to type and press **Return**. Dictation leaves
+Click it again to turn the mic off and keep typing. After a timeout or error,
+the same button retries one request. **Stop** ends the action and session.
+For audio replies, turn on **Speak replies** under **More options** before
+starting. If the field is hidden, click the mark to type. Press **Return** to
+send. Dictation leaves
 your typed draft intact. The pill shows who receives your screen. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.

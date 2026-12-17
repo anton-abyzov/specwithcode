@@ -572,8 +572,9 @@ describe("Ask Persi end to end on this Mac", () => {
     expect(rows[0]).toMatchObject({
       kind: "act",
       outcome: "done",
-      voiceMs: { start: 0, firstSound: 330, lastSound: 1520, final: 2030, request: 2030 },
+      voiceMs: { start: 0, firstSound: 330, lastSound: 1520, final: 2030 },
     });
+    expect(rows[0]?.voiceMs?.request).toBeGreaterThanOrEqual(2030);
     expect(helper.ops().filter((op) => op === "act" || op === "confirm")).toEqual([]);
     await stop();
   }

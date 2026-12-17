@@ -1283,7 +1283,7 @@ function VoiceIntroduction(props: {
       </p>
       {props.enabled ? (
         <p className="mt-4 border-t border-border/50 pt-3 text-sm">
-          {tx("After setup, press {shortcut} to speak or type one request.", {
+          {tx("After setup, press {shortcut} to type or, with voice access, say one request.", {
             shortcut: props.shortcut.replace("Alt", "Option"),
           })}{" "}
           <span className="font-medium">{tx("Try “{sample}”", { sample })}</span>

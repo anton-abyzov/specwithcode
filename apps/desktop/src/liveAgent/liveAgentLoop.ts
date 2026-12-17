@@ -1255,7 +1255,7 @@ export class LiveAgentLoop {
   #lastDecide: Promise<unknown> = Promise.resolve();
   /** When the speech of the final being handled ended, if the helper said; read by its request. */
   #finalAudioEnd: number | null = null;
-  #voiceMs: TimingRow["voiceMs"];
+  #voiceMs: ((requestAt: number) => TimingRow["voiceMs"]) | undefined;
   /** The final being handled ended at the utterance cap, mid-speech. */
   #finalCapped = false;
   /** What an utterance's plans already used, so a revised plan never starts its budget again. */
@@ -1395,17 +1395,18 @@ export class LiveAgentLoop {
         this.#finalAudioEnd = event.audioEndMsAgo === undefined ? null : now - event.audioEndMsAgo;
         const elapsed = event.turnStartMsAgo;
         if (elapsed !== undefined) {
-          this.#voiceMs = {
+          // Anchor the native offsets to final receipt on this process's monotonic clock.
+          this.#voiceMs = (requestAt) => ({
             start: 0,
             ...(event.firstSoundMsAgo === undefined
               ? {}
-              : { firstSound: elapsed - event.firstSoundMsAgo }),
+              : { firstSound: Math.max(0, elapsed - event.firstSoundMsAgo) }),
             ...(event.audioEndMsAgo === undefined
               ? {}
-              : { lastSound: elapsed - event.audioEndMsAgo }),
+              : { lastSound: Math.max(0, elapsed - event.audioEndMsAgo) }),
             final: elapsed,
-            request: elapsed,
-          };
+            request: Math.max(0, Math.min(120_000, Math.round(elapsed + requestAt - now))),
+          });
         }
         this.#finalCapped = event.end === "cap";
         try {
@@ -1571,14 +1572,7 @@ export class LiveAgentLoop {
           } else if (task?.speculative && this.#boundTo(task, action.utterance, action.revision)) {
             task.speculative = false;
             task.finalAt = this.#deps.now();
-            if (this.#voiceMs)
-              task.voiceMs = {
-                ...this.#voiceMs,
-                request: Math.max(
-                  0,
-                  Math.round(this.#voiceMs.final + task.startedAt - task.finalAt),
-                ),
-              };
+            task.voiceMs = this.#voiceMs?.(task.startedAt);
             task.audioEndAt = this.#finalAudioEnd;
             if (task.audioEndAt !== null) task.clocks?.markAt("audioEnd", task.audioEndAt);
             task.clocks?.mark("final");
@@ -1875,7 +1869,7 @@ export class LiveAgentLoop {
       acts: [],
       typedSinceFocus: false,
       typedSoFar: "",
-      voiceMs: this.#voiceMs,
+      voiceMs: this.#voiceMs?.(now),
       audioEndAt: bound === null ? audioEndAt : null,
       inputClosed: false,
       staleRetried: false,

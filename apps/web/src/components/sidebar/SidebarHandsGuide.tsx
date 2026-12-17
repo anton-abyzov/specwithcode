@@ -127,7 +127,7 @@ export function FirstCallCoach({
             </Button>
           </div>
           <p aria-live="polite" className="rounded-md bg-muted/60 px-3 py-2 text-sm">
-            {tx("Say or type {words}", { words: current.say })}
+            {tx("Type {words} or say it when the bar says Listening.", { words: current.say })}
           </p>
           <p className="text-sm text-muted-foreground">
             {tx("To stop at once, press Esc twice. Move the pointer to pause.")}

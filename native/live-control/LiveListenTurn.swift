@@ -46,6 +46,9 @@ struct ListenTurn {
   mutating func final(empty: Bool) {
     guard let mode else { return }
     if mode == .once {
+      // Stopping an engine retires its unfinished utterance with an empty final.
+      // After a route change or a spoken reply it belongs to the previous engine.
+      if empty && firstSound == nil { return }
       end(empty ? .recognition : .off)
     } else if status.live {
       firstSound = nil
