@@ -444,6 +444,8 @@ export const make = Effect.gen(function* () {
       releaseNotes: [],
       omittedReleaseCount: 0,
       downloadPercent: null,
+      // An error about the dropped build has nothing left to retry.
+      ...(status === "up-to-date" ? { message: null, errorContext: null, canRetry: false } : {}),
     };
   };
 
@@ -1901,8 +1903,7 @@ export const make = Effect.gen(function* () {
             // forgets this version.
             yield* updateState((current) =>
               current.status !== "checking" &&
-              (current.status === "downloading" ||
-                current.availableVersion === info.version ||
+              (current.availableVersion === info.version ||
                 current.downloadedVersion === info.version)
                 ? {
                     ...current,

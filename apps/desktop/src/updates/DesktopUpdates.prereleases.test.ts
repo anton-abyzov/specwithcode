@@ -549,6 +549,43 @@ describe("DesktopUpdates with Include pre-releases", () => {
     );
   });
 
+  it.effect("a download dropped late leaves another release's download alone", () => {
+    const { harness, feed, setIncludePrereleases, settle } = machine();
+    return run(
+      harness,
+      Effect.gen(function* () {
+        yield* setIncludePrereleases(true);
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        feed.prereleaseVersions = ["1.2.6"];
+        feed.offers = "1.2.6";
+        feed.downloadHangs = true;
+        yield* (yield* DesktopAppSettings.DesktopAppSettings).setUpdatePreferences({
+          checkAutomatically: false,
+        });
+        yield* Effect.forkChild(updates.check("manual"));
+        yield* settle;
+        yield* TestClock.adjust(Duration.minutes(30));
+        yield* settle;
+
+        // A promoted release above it is found and starts downloading.
+        feed.offers = "1.2.7";
+        yield* Effect.forkChild(updates.check("manual"));
+        yield* settle;
+        const downloading = yield* updates.getState;
+        assert.equal(downloading.availableVersion, "1.2.7");
+
+        yield* setIncludePrereleases(false);
+        harness.emit("update-downloaded", { version: "1.2.6" });
+        yield* settle;
+
+        const state = yield* updates.getState;
+        assert.equal(state.availableVersion, "1.2.7");
+        assert.equal(state.status, downloading.status);
+      }),
+    );
+  });
+
   it.effect("a download dropped late leaves a newer check's state alone", () => {
     const { harness, feed, setIncludePrereleases, settle } = machine();
     return run(
