@@ -239,10 +239,12 @@ export class DesktopUpdates extends Context.Service<
     /**
      * Where to read "Include pre-releases" when the app is attached to a
      * service on this computer: that service's settings file, null for none.
+     * Undefined while it is not known yet (startup still looking for the
+     * service): then no pre-release is taken and none is dropped.
      * Without it the app's own server settings are read.
      */
     readonly registerServerSettingsPath: (
-      path: Effect.Effect<string | null>,
+      path: Effect.Effect<string | null | undefined>,
     ) => Effect.Effect<void>;
     /** Reads the local service again and applies the swap gate. */
     readonly refreshActivation: Effect.Effect<void>;
@@ -395,7 +397,10 @@ export const make = Effect.gen(function* () {
   // keeps the last list).
   let includePrereleases = false;
   let prereleaseSettingRead = false;
-  let attachedSettingsPath: Effect.Effect<string | null> = Effect.succeed(null);
+  // False while the settings file that holds the setting is not known (attachedSettingsPath
+  // answered undefined): a guess must neither take nor drop a pre-release.
+  let settingSourceKnown = false;
+  let attachedSettingsPath: Effect.Effect<string | null | undefined> = Effect.succeed(null);
   let listedPrereleases: ReadonlyArray<string> | null = null;
   // The newest promoted version that list names (null: none). Read with it, kept with it.
   let listedLatestPromoted: string | null = null;
@@ -411,9 +416,36 @@ export const make = Effect.gen(function* () {
   let updaterDownload: string | null = null;
   const isDroppedPrerelease = (version: string | null) =>
     version !== null &&
+    settingSourceKnown &&
     !includePrereleases &&
     !stagedPrereleases.has(version) &&
     (droppedPrereleases.has(version) || (listedPrereleases?.includes(version) ?? false));
+
+  // A state that names a dropped pre-release would show an update that install refuses: the
+  // state forgets it, so what it offers and what installs always agree.
+  const withoutDroppedPrereleases = (state: DesktopUpdateState): DesktopUpdateState => {
+    const keepsAvailable = !isDroppedPrerelease(state.availableVersion);
+    const keepsDownload = !isDroppedPrerelease(state.downloadedVersion);
+    if (keepsAvailable && keepsDownload) return state;
+    const availableVersion = keepsAvailable ? state.availableVersion : null;
+    const downloadedVersion = keepsDownload ? state.downloadedVersion : null;
+    const status =
+      (state.status === "downloaded" && downloadedVersion === null) ||
+      (state.status === "available" && availableVersion === null)
+        ? availableVersion === null
+          ? "up-to-date"
+          : "available"
+        : state.status;
+    return {
+      ...state,
+      status,
+      availableVersion,
+      downloadedVersion,
+      releaseNotes: [],
+      omittedReleaseCount: 0,
+      downloadPercent: null,
+    };
+  };
 
   // Every state carries the setting and which of its versions are pre-releases, whichever path
   // (a reducer, a fresh base state, a restored snapshot) built it. A kept staged pre-release says
@@ -566,9 +598,22 @@ export const make = Effect.gen(function* () {
   // next check. Selection never goes through electron-updater's allowPrerelease: with the channel
   // fixed to `latest` its github provider would then find no release at all.
   const readPrereleaseSetting = Effect.gen(function* () {
+    const settingsPath = yield* attachedSettingsPath;
+    if (settingsPath === undefined) {
+      // Startup has not yet found the service whose settings these are, and the app's own file
+      // may say the opposite: promoted releases only, and nothing dropped, until it is known.
+      if (settingSourceKnown || !prereleaseSettingRead) {
+        yield* logUpdaterInfo("include pre-releases: waiting for the local service");
+      }
+      settingSourceKnown = false;
+      includePrereleases = false;
+      yield* electronUpdater.setIncludePrereleases(false);
+      return;
+    }
+    settingSourceKnown = true;
     const value = yield* readIncludePrereleasesAt(
       fileSystem,
-      (yield* attachedSettingsPath) ?? environment.serverSettingsPath,
+      settingsPath ?? environment.serverSettingsPath,
     );
     const changed = !prereleaseSettingRead || value !== includePrereleases;
     // Turned back on: a pre-release dropped earlier may be taken again.
@@ -651,7 +696,7 @@ export const make = Effect.gen(function* () {
     for (const version of droppedPrereleases) {
       if (!listed.includes(version)) droppedPrereleases.delete(version);
     }
-    if (includePrereleases) return;
+    if (includePrereleases || !settingSourceKnown) return;
     for (const version of stagedPrereleases) {
       if (!(yield* electronUpdater.installsOnAnyQuit(version))) stagedPrereleases.delete(version);
     }
@@ -662,9 +707,15 @@ export const make = Effect.gen(function* () {
       if (yield* electronUpdater.installsOnAnyQuit(version)) stagedPrereleases.add(version);
       else dropped.add(version);
     }
-    // A download an earlier launch left in electron-updater's cache.
-    const removed = yield* removeAppDownloadOf(fileSystem, join, yield* updaterCache, listed);
-    if (removed !== null) dropped.add(removed);
+    // A download an earlier launch left in electron-updater's cache. A staged one stays: MacUpdater
+    // keeps its pending copy too, and Squirrel.Mac installs it on quit whatever the cache holds.
+    const removed = yield* removeAppDownloadOf(
+      fileSystem,
+      join,
+      yield* updaterCache,
+      listed.filter((version) => !stagedPrereleases.has(version)),
+    );
+    if (removed !== null && !stagedPrereleases.has(removed)) dropped.add(removed);
     yield* noteStagedPrerelease;
     if (dropped.size === 0) return;
     for (const version of dropped) {
@@ -715,7 +766,11 @@ export const make = Effect.gen(function* () {
       yield* readPrereleaseSetting;
       yield* setState(reduceDesktopUpdateStateOnCheckStart(state, checkedAt));
       yield* logUpdaterInfo("checking for updates", { reason });
-      const listed = yield* refreshGitHubFeed(false);
+      // An unread list (offline, rate limited) keeps the last one that answered, and the setting
+      // read above still applies to it: a pre-release that list named is dropped now rather than
+      // left showing as downloaded while install refuses it. One promoted meanwhile comes back at
+      // the next check that reads the list.
+      const listed = (yield* refreshGitHubFeed(false)) ?? listedPrereleases;
       if (listed !== null) yield* dropUnwantedPrereleases(listed);
 
       const handleCheckForUpdatesFailure = Effect.fn(
@@ -750,7 +805,7 @@ export const make = Effect.gen(function* () {
                 updaterFailureDetail(error.cause),
               );
               const listedAnonymously = yield* refreshGitHubFeed(true);
-              if (listedAnonymously !== null) listedPrereleases = listedAnonymously;
+              if (listedAnonymously !== null) yield* dropUnwantedPrereleases(listedAnonymously);
               return yield* electronUpdater.checkForUpdates.pipe(
                 Effect.as(true),
                 Effect.catchTags({
@@ -766,7 +821,16 @@ export const make = Effect.gen(function* () {
     return yield* actionReservation === "held"
       ? check
       : check.pipe(
-          Effect.onInterrupt(() => setState(state)),
+          // The state from before the check, less a pre-release the check dropped meanwhile. The
+          // setting was already read, so the drop runs here too if the interrupt came first: a
+          // dropped version is then gone from disk as well, and a staged one is kept with its note.
+          Effect.onInterrupt(() =>
+            Effect.suspend(() =>
+              listedPrereleases === null ? Effect.void : dropUnwantedPrereleases(listedPrereleases),
+            ).pipe(
+              Effect.andThen(Effect.suspend(() => setState(withoutDroppedPrereleases(state)))),
+            ),
+          ),
           // Any other failure must not leave the state on "checking", which
           // would hide a downloaded update until the next launch.
           Effect.onError((cause) =>
@@ -1832,18 +1896,28 @@ export const make = Effect.gen(function* () {
           if (isDroppedPrerelease(info.version) && !(yield* isInstallActive)) {
             droppedPrereleases.add(info.version);
             yield* electronUpdater.discardDownload(info.version);
-            yield* updateState((current) => ({
-              ...current,
-              status: "up-to-date",
-              availableVersion: null,
-              downloadedVersion: null,
-              releaseNotes: [],
-              omittedReleaseCount: 0,
-              downloadPercent: null,
-              message: null,
-              errorContext: null,
-              canRetry: false,
-            }));
+            // This handler runs on its own after the setting read above. A state that no longer
+            // follows this download (a newer check, another release) keeps its status and only
+            // forgets this version.
+            yield* updateState((current) =>
+              current.status !== "checking" &&
+              (current.status === "downloading" ||
+                current.availableVersion === info.version ||
+                current.downloadedVersion === info.version)
+                ? {
+                    ...current,
+                    status: "up-to-date",
+                    availableVersion: null,
+                    downloadedVersion: null,
+                    releaseNotes: [],
+                    omittedReleaseCount: 0,
+                    downloadPercent: null,
+                    message: null,
+                    errorContext: null,
+                    canRetry: false,
+                  }
+                : withoutDroppedPrereleases(current),
+            );
             yield* activation.applyActivation;
             yield* logUpdaterInfo("dropped an app pre-release: include pre-releases is off", {
               versions: info.version,

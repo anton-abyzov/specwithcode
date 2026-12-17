@@ -3,7 +3,11 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { attachedServerSettingsPath, readIncludePrereleasesAt } from "./prereleaseSetting.ts";
+import {
+  attachedServerSettingsPath,
+  readIncludePrereleasesAt,
+  updaterSettingsPath,
+} from "./prereleaseSetting.ts";
 
 describe("readIncludePrereleasesAt", () => {
   it.effect("is on only for a literal true in the machine's server settings", () =>
@@ -46,6 +50,44 @@ describe("attachedServerSettingsPath", () => {
         join,
       ),
       "/var/lib/persi/state/settings.json",
+    );
+  });
+});
+
+describe("updaterSettingsPath", () => {
+  const service = { baseDir: "/home/a/.specwithcode/m4" };
+
+  it("is not known while startup still looks for the local service", () => {
+    assert.isUndefined(
+      updaterSettingsPath(
+        { attached: null, ownsBundledService: false, localEnvironmentEnabled: true },
+        join,
+      ),
+    );
+  });
+
+  it("is the attached service's file once attached", () => {
+    assert.equal(
+      updaterSettingsPath(
+        { attached: service, ownsBundledService: false, localEnvironmentEnabled: true },
+        join,
+      ),
+      "/home/a/.specwithcode/m4/userdata/settings.json",
+    );
+  });
+
+  it("is the app's own file once it started its own server, or runs without one", () => {
+    assert.isNull(
+      updaterSettingsPath(
+        { attached: null, ownsBundledService: true, localEnvironmentEnabled: true },
+        join,
+      ),
+    );
+    assert.isNull(
+      updaterSettingsPath(
+        { attached: null, ownsBundledService: false, localEnvironmentEnabled: false },
+        join,
+      ),
     );
   });
 });

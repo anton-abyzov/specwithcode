@@ -52,6 +52,7 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
+import { updaterSettingsPath } from "../updates/prereleaseSetting.ts";
 import * as MacBundleName from "../updates/macBundleName.ts";
 import { repairLaunchAgentsAfterRename } from "../updates/macRenameLaunchAgents.ts";
 import { repairDockTilesAfterRename } from "../updates/macRenameDockTiles.ts";
@@ -812,6 +813,24 @@ const startup = Effect.gen(function* () {
   }
   yield* appIdentity.configure;
   yield* applicationMenu.configure;
+  // "Include pre-releases" is the attached service's setting when there is one: the windows show
+  // and change that service's settings, not the app's own. Registered before configure, whose
+  // first check may run before bootstrap has found the service; until then nothing is taken or
+  // dropped on the app's own file.
+  const settingsLocalService = yield* DesktopLocalService.DesktopLocalService;
+  yield* updates.registerServerSettingsPath(
+    Effect.gen(function* () {
+      const attached = yield* settingsLocalService.attached;
+      return updaterSettingsPath(
+        {
+          attached: Option.getOrNull(attached),
+          ownsBundledService: yield* settingsLocalService.ownsBundledService,
+          localEnvironmentEnabled: (yield* desktopSettings.get).localEnvironmentEnabled,
+        },
+        environment.path.join,
+      );
+    }),
+  );
   yield* updates.configure;
   // A Mac that slept through the hourly poll checks again on wake, unlock or
   // when a Studio window comes forward, so a downloaded update is usually

@@ -20,6 +20,26 @@ export function attachedServerSettingsPath(
 }
 
 /**
+ * The settings file the app's updater reads "Include pre-releases" from: the
+ * attached service's, the app's own (null) once the app started its own server
+ * or runs without a local environment, and undefined while startup is still
+ * looking for a service. That search can take minutes, and the app's own file
+ * may say the opposite of the service's.
+ */
+export function updaterSettingsPath(
+  input: {
+    readonly attached: { readonly baseDir: string; readonly stateDir?: string | undefined } | null;
+    readonly ownsBundledService: boolean;
+    readonly localEnvironmentEnabled: boolean;
+  },
+  joinPath: (...segments: string[]) => string,
+): string | null | undefined {
+  if (input.attached !== null) return attachedServerSettingsPath(input.attached, joinPath);
+  if (input.ownsBundledService || !input.localEnvironmentEnabled) return null;
+  return undefined;
+}
+
+/**
  * This machine's "Include pre-releases" setting, read from its server settings
  * (`includePrereleases` in userdata/settings.json). That file is the one
  * store a window on another machine can change, and the service agent reads

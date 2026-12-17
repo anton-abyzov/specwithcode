@@ -18,6 +18,7 @@ import {
   localBuildCommit,
   newerRelease,
   offerableRelease,
+  outdatedServerTargetVersion,
   resolveServerConfigVersionMismatch,
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
@@ -104,6 +105,26 @@ describe("versionSkew", () => {
     // Promoted, or not listed by the feed: offered as before.
     expect(offerableRelease("0.0.39", off)).toBe("0.0.39");
     expect(offerableRelease(null, on)).toBeNull();
+  });
+
+  it("asks a host too old to connect for a promoted release while this app runs a pre-release", () => {
+    const off = {
+      prereleaseVersions: ["0.0.40"],
+      targetIncludesPrereleases: false,
+      latestPromotedVersion: "0.0.39",
+    };
+    expect(outdatedServerTargetVersion("0.0.40", "0.0.30", off)).toBe("0.0.39");
+    // Opted in, or this app's version is promoted: this app's own version, as before.
+    expect(
+      outdatedServerTargetVersion("0.0.40", "0.0.30", { ...off, targetIncludesPrereleases: true }),
+    ).toBe("0.0.40");
+    expect(outdatedServerTargetVersion("0.0.39", "0.0.30", off)).toBe("0.0.39");
+    // No promoted release above the host's own, or none known: no version is offered.
+    expect(outdatedServerTargetVersion("0.0.40", "0.0.39", off)).toBeNull();
+    expect(outdatedServerTargetVersion("0.0.40", undefined, off)).toBeNull();
+    expect(
+      outdatedServerTargetVersion("0.0.40", "0.0.30", { ...off, latestPromotedVersion: null }),
+    ).toBeNull();
   });
 
   it("does not hand a machine that has pre-releases off the one this app's feed found", () => {

@@ -216,6 +216,26 @@ export function offerableRelease(
 }
 
 /**
+ * The release a machine too old to connect is asked to install: this app's own
+ * version, unless the feed lists it as a pre-release the target has not opted
+ * into. Then the newest promoted release, when one is known and above the
+ * target's version; else null, and no version is offered.
+ */
+export function outdatedServerTargetVersion(
+  appVersion: string,
+  targetVersion: string | null | undefined,
+  rule: ReleaseOfferRule,
+): string | null {
+  const own = offerableRelease(appVersion, rule);
+  if (own !== null) return own;
+  const promoted = normalizeVersion(rule.latestPromotedVersion);
+  const target = normalizeVersion(targetVersion);
+  if (promoted === null || target === null) return null;
+  if (!parseSemver(promoted) || !parseSemver(target)) return null;
+  return compareSemverVersions(promoted, target) > 0 ? promoted : null;
+}
+
+/**
  * `candidate` when it is a plain release newer than this app's own version;
  * null otherwise (unknown, a prerelease, or not newer).
  */

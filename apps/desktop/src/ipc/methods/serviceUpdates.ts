@@ -25,7 +25,6 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import { LocalServiceProbeError } from "../../updates/appActivationGate.ts";
 import * as DesktopUpdates from "../../updates/DesktopUpdates.ts";
-import { attachedServerSettingsPath } from "../../updates/prereleaseSetting.ts";
 import { installAppRelease, makeRunFollowUp } from "../../updates/runFollowUp.ts";
 import {
   type AgentStartFailure,
@@ -395,16 +394,6 @@ export const installServiceUpdates = Effect.fn("desktop.ipc.installServiceUpdate
       });
       return { state, runningVersion };
     }),
-  );
-
-  // "Include pre-releases" is the attached service's setting when there is one:
-  // the windows show and change that service's settings, not the app's own.
-  yield* updates.registerServerSettingsPath(
-    localService.attached.pipe(
-      Effect.map((attached) =>
-        attachedServerSettingsPath(Option.getOrNull(attached), environment.path.join),
-      ),
-    ),
   );
 
   // The app half of a run: installed by main once the service is verified,
