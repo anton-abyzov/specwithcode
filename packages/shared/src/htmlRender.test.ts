@@ -698,12 +698,14 @@ describe("stage pages", () => {
     // An end tag inside a script's text is its end only with the script's name.
     expect(isHtmlRenderStagePage(`<script>a("</scripts>")</script >${marker}`)).toBe(true);
     // Many long attribute names cost no more than reading them.
-    const namesStarted = performance.now();
     const longNames = Array.from(
       { length: 1_500 },
       (_, index) => `a${String(index).padStart(16_403, "0")}`,
     ).join(" ");
-    expect(isHtmlRenderStagePage(`<link ${longNames}>${marker}`)).toBe(true);
+    const longNamesPage = `<link ${longNames}>${marker}`;
+    // Timed from here: building the 24 MB page is not the reader's cost.
+    const namesStarted = performance.now();
+    expect(isHtmlRenderStagePage(longNamesPage)).toBe(true);
     expect(performance.now() - namesStarted).toBeLessThan(1_000);
     // HTML folds ASCII letters only: the Kelvin sign in `linK` makes an unknown tag.
     expect(isHtmlRenderStagePage(`<head><lin\u212a>${marker}`)).toBe(false);
