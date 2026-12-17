@@ -1759,6 +1759,12 @@ struct AgentTests {
     expect(AgentTyping.plan(String(repeating: "a", count: 20)) == [.run(String(repeating: "a", count: 16)), .run("aaaa")],
            "runs of 16 units")
     expect(AgentTyping.plan("hi\nthere") == [.run("hi"), .returnKey, .run("there")], "a line break is its own key")
+    // A Tab is never planned as Return (key code 36), and a bare CR breaks the line like LF.
+    expect(AgentTyping.plan("user\tname") == [.run("user"), .tabKey, .run("name")], "a Tab is its own segment, not Return")
+    expect(AgentTyping.plan("foo\rbar") == [.run("foo"), .returnKey, .run("bar")], "a bare CR is a line break")
+    expect(AgentTyping.plan("a\r\nb") == [.run("a"), .returnKey, .run("b")], "CR LF is one line break")
+    expect(AgentRules.nextFocus(.type("foo\rbar"), outcome: "done") == .unknown, "a bare CR may move focus")
+    expect(AgentRules.typedText("col1\tcol2", events: true) == "focus_key_in_text", "a Tab in typed events is refused")
     expect(AgentTyping.budgetMs(AgentTyping.plan("hello")) == 508 + 400, "one run: its events and the tail")
     expect(AgentTyping.budgetMs(AgentTyping.plan("hi\nthere")) == 508 + 1680 + 968 + 400, "as typingBudgetMs counts it")
     // The reviewer's input: 200 graphemes of "a" with eight combining accents, 9 units each.

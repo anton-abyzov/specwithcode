@@ -2163,7 +2163,7 @@ enum AgentRules {
       // Open Location and other shortcuts, bind the next input to a new look.
       if caretChords.contains(keys.joined(separator: "+")) { return .keep }
       return keys.contains(where: focusKeys.contains) ? .unknown : .keep
-    case .type(let text): return outcome == "done" && !text.contains(where: { $0 == "\n" || $0 == "\r\n" || $0 == "\t" })
+    case .type(let text): return outcome == "done" && !text.contains(where: { AgentTyping.isLineBreak($0) || $0 == "\t" })
       ? .keep : .unknown
     default: return .keep
     }

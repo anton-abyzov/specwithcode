@@ -14,6 +14,9 @@ enum AgentTyping {
   enum Segment: Equatable {
     case run(String)
     case returnKey
+    /// A Tab. Costed like a line break, as `typingBudgetMs` counts it, and never posted as Return:
+    /// typed text with a Tab is refused before the plan runs (`AgentRules.typedText`).
+    case tabKey
   }
 
   /// LIVE_AGENT_TYPING_RUN_UNITS.
@@ -31,15 +34,20 @@ enum AgentTyping {
   static let deadlineReason = "typing_deadline"
   static let tooLongReason = "text_too_long"
 
-  /// The runs and line breaks `type` posts, in order. A line break or Tab ends the run before it.
+  /// A line break: LF, CR LF or a bare CR. Each is a Return and moves focus like one.
+  static func isLineBreak(_ character: Character) -> Bool {
+    character == "\n" || character == "\r\n" || character == "\r"
+  }
+
+  /// The runs, line breaks and Tabs `type` posts, in order. Each ends the run before it.
   static func plan(_ text: String) -> [Segment] {
     var segments: [Segment] = []
     var run = ""
     for character in text {
-      if character == "\n" || character == "\r\n" || character == "\t" {
+      if isLineBreak(character) || character == "\t" {
         if !run.isEmpty { segments.append(.run(run)) }
         run = ""
-        segments.append(.returnKey)
+        segments.append(character == "\t" ? .tabKey : .returnKey)
         continue
       }
       if !run.isEmpty, run.utf16.count + String(character).utf16.count > runUnits {
@@ -59,7 +67,7 @@ enum AgentTyping {
     for segment in plan {
       switch segment {
       case .run: total += sent ? runMs : firstRunMs
-      case .returnKey: total += breakMs
+      case .returnKey, .tabKey: total += breakMs
       }
       sent = true
     }
@@ -2242,6 +2250,9 @@ final class LiveInput {
         sent = true
         typedUnits += 1
         guard confirmed().0 == "done", stillFocused(focused, pid: pid, role: role, name: name) else { return ("unknown_effect", "focus_changed") }
+      case .tabKey:
+        // A Tab moves focus to a field nobody judged; `typedText` refuses it before this loop.
+        return sent ? ("unknown_effect", "focus_key_in_text") : ("refused", "focus_key_in_text")
       }
     }
     return confirmed()
