@@ -21,6 +21,7 @@ import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as SettingsWritingStyleRouteImport } from './routes/settings.writing-style'
 import { Route as SettingsUpdatesRouteImport } from './routes/settings.updates'
 import { Route as SettingsThreadsRouteImport } from './routes/settings.threads'
 import { Route as SettingsStorageRouteImport } from './routes/settings.storage'
@@ -126,6 +127,11 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ChatRoute,
+} as any)
+const SettingsWritingStyleRoute = SettingsWritingStyleRouteImport.update({
+  id: '/writing-style',
+  path: '/writing-style',
+  getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
   id: '/updates',
@@ -414,6 +420,7 @@ export interface FileRoutesByFullPath {
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/threads': typeof SettingsThreadsRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/settings/writing-style': typeof SettingsWritingStyleRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/design/systems/$systemKey': typeof DesignSystemsSystemKeyRoute
@@ -471,6 +478,7 @@ export interface FileRoutesByTo {
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/threads': typeof SettingsThreadsRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/settings/writing-style': typeof SettingsWritingStyleRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -532,6 +540,7 @@ export interface FileRoutesById {
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/threads': typeof SettingsThreadsRoute
   '/settings/updates': typeof SettingsUpdatesRoute
+  '/settings/writing-style': typeof SettingsWritingStyleRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -594,6 +603,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/settings/threads'
     | '/settings/updates'
+    | '/settings/writing-style'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/design/systems/$systemKey'
@@ -651,6 +661,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/settings/threads'
     | '/settings/updates'
+    | '/settings/writing-style'
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -711,6 +722,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/settings/threads'
     | '/settings/updates'
+    | '/settings/writing-style'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
@@ -825,6 +837,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
+    }
+    '/settings/writing-style': {
+      id: '/settings/writing-style'
+      path: '/writing-style'
+      fullPath: '/settings/writing-style'
+      preLoaderRoute: typeof SettingsWritingStyleRouteImport
+      parentRoute: typeof SettingsRoute
     }
     '/settings/updates': {
       id: '/settings/updates'
@@ -1234,6 +1253,7 @@ interface SettingsRouteChildren {
   SettingsStorageRoute: typeof SettingsStorageRoute
   SettingsThreadsRoute: typeof SettingsThreadsRoute
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
+  SettingsWritingStyleRoute: typeof SettingsWritingStyleRoute
 }
 
 const SettingsRouteChildren: SettingsRouteChildren = {
@@ -1269,6 +1289,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsStorageRoute: SettingsStorageRoute,
   SettingsThreadsRoute: SettingsThreadsRoute,
   SettingsUpdatesRoute: SettingsUpdatesRoute,
+  SettingsWritingStyleRoute: SettingsWritingStyleRoute,
 }
 
 const SettingsRouteWithChildren = SettingsRoute._addFileChildren(

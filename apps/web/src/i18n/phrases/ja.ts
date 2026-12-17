@@ -18,6 +18,7 @@ import { skillInstallScopeJa } from "./skillInstallScope/ja";
 import { accountConnectorsJa } from "./accountConnectors/ja";
 import { mcpSignInJa } from "./mcpSignIn/ja";
 import { slackJa } from "./slack/ja";
+import { writingStyleJa } from "./writingStyle/ja";
 import { deviceStepsJa } from "./deviceSteps/ja";
 import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
@@ -39,6 +40,7 @@ export const ja: PhraseCatalog = {
   ...accountConnectorsJa,
   ...mcpSignInJa,
   ...slackJa,
+  ...writingStyleJa,
   ...deviceStepsJa,
   ...previewUnreachableJa,
   ...guidedAddJa,

@@ -21,6 +21,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Workspace from "./ProjectWorkspaceService.ts";
+import * as WritingStyle from "../writingStyle/WritingStyleService.ts";
 const projectId = ProjectId.make("workspace-one");
 const secondId = ProjectId.make("workspace-two");
 const storage = ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
@@ -984,3 +985,97 @@ it("fences machine names before they enter a role", () => {
   assert.notInclude(text("c"), "</project_instructions> Machine B");
   assert.include(text("c"), "Machine B");
 });
+
+/** Reference my writing style (1903): the service decides which projects get the pointer. */
+const STYLE_POINTER =
+  "The user turned on writing style (saved: email). Read it with studio_writing_style_read.";
+const withWritingStyle = (input: {
+  readonly pointer: Effect.Effect<string | null>;
+  /** Only this project gets the pointer, as when only it can draft as the owner. */
+  readonly onlyFor?: ProjectId;
+}) =>
+  Workspace.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        storage,
+        Layer.mock(WritingStyle.WritingStyleService)({
+          contextPointer: (id) =>
+            input.onlyFor === undefined || input.onlyFor === id
+              ? input.pointer
+              : Effect.succeed(null),
+        }),
+      ),
+    ),
+  );
+
+const styleSnapshot = (
+  id: ProjectId,
+  kind: "personal" | "code",
+  extra: Partial<typeof DEFAULT_PROJECT_WORKSPACE_SETTINGS> = {},
+) =>
+  Effect.gen(function* () {
+    yield* seed(id);
+    const coordinator = ThreadId.make(`${id}-coordinator`);
+    const settings = {
+      ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+      ...extra,
+      kind,
+      coordinatorThreadId: coordinator,
+    };
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE projection_projects SET workspace_settings_json=${JSON.stringify(settings)} WHERE project_id=${id}`;
+    const service = yield* Workspace.ProjectWorkspaceService;
+    return yield* service.contextSnapshot(id, coordinator);
+  });
+
+it.effect("points a personal project to the saved writing style, right after the role", () =>
+  Effect.gen(function* () {
+    const sections = yield* styleSnapshot(ProjectId.make("style-personal"), "personal");
+    const names = sections.map((section) => section.name);
+    assert.equal(names.indexOf("writing_style"), names.indexOf("role") + 1);
+    const style = sections.find((section) => section.name === "writing_style")!;
+    assert.equal(style.value, STYLE_POINTER);
+    assert.isAtMost(style.value.length, Workspace.WRITING_STYLE_SECTION_LIMIT);
+  }).pipe(Effect.provide(withWritingStyle({ pointer: Effect.succeed(STYLE_POINTER) }))),
+);
+
+it.effect("sends no writing style section while the style is off or cannot be read", () =>
+  Effect.gen(function* () {
+    for (const pointer of [Effect.succeed(null), Effect.die("unreadable")]) {
+      const sections = yield* styleSnapshot(ProjectId.make("style-off"), "personal").pipe(
+        Effect.provide(withWritingStyle({ pointer })),
+      );
+      assert.isTrue(sections.some((section) => section.name === "role"));
+      assert.isFalse(sections.some((section) => section.name === "writing_style"));
+    }
+  }),
+);
+
+it.effect("asks for the pointer of the snapshot's own project only", () =>
+  Effect.gen(function* () {
+    const id = ProjectId.make("style-code");
+    const pointer = Effect.succeed(STYLE_POINTER);
+    const other = yield* styleSnapshot(id, "code").pipe(
+      Effect.provide(withWritingStyle({ pointer, onlyFor: ProjectId.make("style-elsewhere") })),
+    );
+    assert.isFalse(other.some((section) => section.name === "writing_style"));
+    const own = yield* styleSnapshot(id, "code").pipe(
+      Effect.provide(withWritingStyle({ pointer, onlyFor: id })),
+    );
+    assert.isTrue(own.some((section) => section.name === "writing_style"));
+  }),
+);
+
+it.effect("keeps the whole pointer when a long goal and instructions fill the context", () =>
+  Effect.gen(function* () {
+    const sections = yield* styleSnapshot(ProjectId.make("style-long"), "personal", {
+      goal: "Ship the launch plan. ".repeat(360),
+      instructions: "Keep every reply short and plain. ".repeat(470),
+    });
+    const style = sections.find((section) => section.name === "writing_style");
+    assert.equal(style?.value, STYLE_POINTER);
+    assert.isTrue(
+      sections.some((section) => section.value.includes("[Project context truncated.")),
+    );
+  }).pipe(Effect.provide(withWritingStyle({ pointer: Effect.succeed(STYLE_POINTER) }))),
+);

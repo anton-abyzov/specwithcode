@@ -18,6 +18,7 @@ import { skillInstallScopeEs } from "./skillInstallScope/es";
 import { accountConnectorsEs } from "./accountConnectors/es";
 import { mcpSignInEs } from "./mcpSignIn/es";
 import { slackEs } from "./slack/es";
+import { writingStyleEs } from "./writingStyle/es";
 import { deviceStepsEs } from "./deviceSteps/es";
 import { previewUnreachableEs } from "./previewUnreachable/es";
 import { guidedAddEs } from "./guidedAdd/es";
@@ -39,6 +40,7 @@ export const es: PhraseCatalog = {
   ...accountConnectorsEs,
   ...mcpSignInEs,
   ...slackEs,
+  ...writingStyleEs,
   ...deviceStepsEs,
   ...previewUnreachableEs,
   ...guidedAddEs,

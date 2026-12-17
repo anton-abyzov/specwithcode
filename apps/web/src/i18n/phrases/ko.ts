@@ -18,6 +18,7 @@ import { skillInstallScopeKo } from "./skillInstallScope/ko";
 import { accountConnectorsKo } from "./accountConnectors/ko";
 import { mcpSignInKo } from "./mcpSignIn/ko";
 import { slackKo } from "./slack/ko";
+import { writingStyleKo } from "./writingStyle/ko";
 import { deviceStepsKo } from "./deviceSteps/ko";
 import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
@@ -39,6 +40,7 @@ export const ko: PhraseCatalog = {
   ...accountConnectorsKo,
   ...mcpSignInKo,
   ...slackKo,
+  ...writingStyleKo,
   ...deviceStepsKo,
   ...previewUnreachableKo,
   ...guidedAddKo,

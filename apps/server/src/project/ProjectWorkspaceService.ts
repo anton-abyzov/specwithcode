@@ -18,6 +18,7 @@ import {
   projectWorkerMachineOrder,
 } from "@specweave-studio/contracts";
 import {
+  boundProjectContext,
   contextDigest,
   projectContextSnapshot,
   type ProjectContextSnapshot,
@@ -54,6 +55,7 @@ import {
   type ProjectWorkspaceReadResult,
   type ThreadId,
 } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -102,6 +104,7 @@ import {
 } from "./scratchProject.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WritingStyle from "../writingStyle/WritingStyleService.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import { peekProjectRepositories, warmProjectRepositories } from "./ProjectRepositoryDiscovery.ts";
@@ -469,6 +472,8 @@ export function memoryIndexSection(
 }
 
 const isProjectWorkspaceError = Schema.is(ProjectWorkspaceError);
+/** The longest `writing_style` context section, in characters. */
+export const WRITING_STYLE_SECTION_LIMIT = 400;
 
 const make = Effect.gen(function* () {
   const admission = yield* ProjectAdmission.ProjectAdmission;
@@ -542,6 +547,24 @@ const make = Effect.gen(function* () {
       ? use(knowledge.value)
       : Effect.fail(new ProjectKnowledgeError({ projectId, code: "unavailable" }));
   const memoryHistory = yield* Effect.serviceOption(LinkedMemoryHistory.LinkedMemoryHistory);
+  // Reference my writing style (1903). Optional: a runtime without it sends no section.
+  const writingStyle = yield* Effect.serviceOption(WritingStyle.WritingStyleService);
+  /**
+   * The `writing_style` pointer, only while the style is on and saved and the
+   * project can draft as the owner (the service decides). Any failure means no
+   * section, never a failed snapshot.
+   */
+  const writingStyleSection = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      if (Option.isNone(writingStyle)) return null;
+      const pointer = yield* writingStyle.value.contextPointer(projectId);
+      return pointer === null ? null : boundProjectContext(pointer, WRITING_STYLE_SECTION_LIMIT);
+    }).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        () => Effect.succeed(null),
+      ),
+    );
   /** Memory files are knowledge too; a write is indexed before the next turn's context. */
   const knowledgeChanged = (projectId: ProjectId) =>
     Option.isSome(knowledge) ? knowledge.value.markDirty(projectId) : Effect.void;
@@ -1081,8 +1104,12 @@ const make = Effect.gen(function* () {
           folder !== null &&
           (yield* Effect.promise(() => isSpecweaveProject(folder))),
       }).split("\nGoal:\n")[0]!;
+      const styleLine = yield* writingStyleSection(projectId);
       const shared = projectContextSnapshot([
         ["role", role],
+        // Right after the role, so a long goal or instructions never truncate it. At most
+        // 400 characters: a pointer to the tool, never the guide itself.
+        ...(styleLine === null ? [] : [["writing_style", styleLine] as const]),
         ["goal", settings.goal],
         [
           "instructions",

@@ -22,6 +22,7 @@ import { LIMIT_HANDOFF_RPC_METHODS, limitHandoffRpcs } from "./limitHandoff.ts";
 import { USAGE_LIMIT_HISTORY_RPC_METHODS, usageLimitHistoryRpcs } from "./usageLimitHistory.ts";
 import { TEAM_USAGE_RPC_METHODS, teamUsageRpcs } from "./teamUsage.ts";
 import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
+import { WRITING_STYLE_RPC_METHODS, writingStyleRpcs } from "./writingStyle.ts";
 import { USAGE_MACHINE_REPORT_RPC_METHODS, usageMachineReportRpcs } from "./usageMachineReport.ts";
 import { USAGE_DELIVERED_RPC_METHODS, usageDeliveredRpcs } from "./usageDelivered.ts";
 import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageResetLedger.ts";
@@ -508,6 +509,7 @@ export const WS_METHODS = {
   ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
   ...SLACK_RPC_METHODS,
+  ...WRITING_STYLE_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
   ...USAGE_RESET_LEDGER_RPC_METHODS,
@@ -2726,6 +2728,11 @@ export const WsPersonalDataRpcGroup = RpcGroup.make(
   WsPersonalDataSetAccessRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** Reference my writing style (1903), owner-only; its own group for the same depth reason. */
+export const WsWritingStyleRpcGroup = RpcGroup.make(...writingStyleRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Old app versions in `runtime/versions`; its own group for the same depth reason. */
 export const WsAppVersionsRpcGroup = RpcGroup.make(WsServerCleanOldAppVersionsRpc).middleware(
   RpcScopeAuthorization,
@@ -2790,6 +2797,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsDesignRpcGroup)
   .merge(WsDesignSystemImportRpcGroup)
   .merge(WsPersonalDataRpcGroup)
+  .merge(WsWritingStyleRpcGroup)
   .merge(WsAppVersionsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
   .merge(WsCoordinatorMessagesRpcGroup)
