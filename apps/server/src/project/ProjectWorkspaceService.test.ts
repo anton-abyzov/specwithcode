@@ -1012,6 +1012,8 @@ const styleSnapshot = (
   id: ProjectId,
   kind: "personal" | "code",
   extra: Partial<typeof DEFAULT_PROJECT_WORKSPACE_SETTINGS> = {},
+  /** Another thread than the coordinator, such as a worker. */
+  thread?: ThreadId,
 ) =>
   Effect.gen(function* () {
     yield* seed(id);
@@ -1025,7 +1027,7 @@ const styleSnapshot = (
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE projection_projects SET workspace_settings_json=${JSON.stringify(settings)} WHERE project_id=${id}`;
     const service = yield* Workspace.ProjectWorkspaceService;
-    return yield* service.contextSnapshot(id, coordinator);
+    return yield* service.contextSnapshot(id, thread ?? coordinator);
   });
 
 it.effect("points a personal project to the saved writing style, right after the role", () =>
@@ -1078,4 +1080,26 @@ it.effect("keeps the whole pointer when a long goal and instructions fill the co
       sections.some((section) => section.value.includes("[Project context truncated.")),
     );
   }).pipe(Effect.provide(withWritingStyle({ pointer: Effect.succeed(STYLE_POINTER) }))),
+);
+
+it.effect("gives a worker of a bare code project the pointer only when the project can draft", () =>
+  Effect.gen(function* () {
+    // A code project with no goal, instructions, memory or extra folders: the bare path.
+    const id = ProjectId.make("style-bare");
+    const worker = ThreadId.make("style-bare-worker");
+    const pointer = Effect.succeed(STYLE_POINTER);
+    // Gmail drafts on for this project: the service returns its pointer.
+    const drafting = yield* styleSnapshot(id, "code", {}, worker).pipe(
+      Effect.provide(withWritingStyle({ pointer, onlyFor: id })),
+    );
+    assert.deepEqual(
+      drafting.map((section) => [section.name, section.value]),
+      [["writing_style", STYLE_POINTER]],
+    );
+    // No drafting access: the service returns no pointer, and the bare worker gets nothing.
+    const reading = yield* styleSnapshot(id, "code", {}, worker).pipe(
+      Effect.provide(withWritingStyle({ pointer, onlyFor: ProjectId.make("style-elsewhere") })),
+    );
+    assert.deepEqual(reading, []);
+  }),
 );

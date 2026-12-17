@@ -1057,6 +1057,8 @@ const make = Effect.gen(function* () {
               settings.logicalProject?.id ?? null,
               heldRepositories(discovery),
             );
+      // The writing style pointer reaches a project that can draft as the owner, bare or not.
+      const styleLine = yield* writingStyleSection(projectId);
       // A folder of separate clones is context of its own: its agents need the list.
       // So is a repository another project also uses (1721).
       if (
@@ -1072,11 +1074,13 @@ const make = Effect.gen(function* () {
         settings.coordinatorThreadId !== threadId &&
         discovery?.separateClones !== true
       ) {
-        // A worker in a bare project still learns which machine it runs on.
+        // A worker in a bare project still learns which machine it runs on, and
+        // where the owner's writing style is when the project can draft as them.
         const here = yield* ownLabel;
-        return here === undefined
-          ? []
-          : projectContextSnapshot([["role", workerMachineLine(here)]]);
+        return projectContextSnapshot([
+          ...(here === undefined ? [] : [["role", workerMachineLine(here)] as const]),
+          ...(styleLine === null ? [] : [["writing_style", styleLine] as const]),
+        ]);
       }
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const usesWorktrees = Option.isNone(serverSettings)
@@ -1104,7 +1108,6 @@ const make = Effect.gen(function* () {
           folder !== null &&
           (yield* Effect.promise(() => isSpecweaveProject(folder))),
       }).split("\nGoal:\n")[0]!;
-      const styleLine = yield* writingStyleSection(projectId);
       const shared = projectContextSnapshot([
         ["role", role],
         // Right after the role, so a long goal or instructions never truncate it. At most

@@ -269,7 +269,10 @@ const rulesOff = (tool: "google" | "slack"): TeamRulesState => {
 
 describe("WritingStyleService", () => {
   it.effect("learns both registers from the owner's own sent mail and Slack messages", () => {
-    const harness = makeHarness();
+    // Slack send on in the personal project, so it can draft as the owner and gets the pointer.
+    const harness = makeHarness({
+      slack: slackStatus({ projects: [{ projectId: PERSONAL, services: ["read", "send"] }] }),
+    });
     return harness.run((service) =>
       Effect.gen(function* () {
         const status = yield* service.learn;
@@ -316,6 +319,7 @@ describe("WritingStyleService", () => {
 
         const pointer = yield* service.contextPointer(PERSONAL);
         assert.isNotNull(pointer);
+        assert.include(pointer!, "(saved: chat and email)");
         assert.include(pointer!, "studio_writing_style_read");
         assert.isBelow(pointer!.length, 400);
         const read = yield* service.read({ projectId: PERSONAL, register: "chat" });
@@ -566,6 +570,8 @@ describe("WritingStyleService", () => {
                   read.registers.map((entry) => entry.register),
                 );
               assert.deepStrictEqual(yield* registersOf(PERSONAL), ["chat", "email"]);
+              // Read only, even in the personal project: it cannot draft, so no pointer.
+              assert.isNull(yield* service.contextPointer(PERSONAL));
               // Gmail read only: it may read the email style, but cannot draft, so no pointer.
               assert.deepStrictEqual(yield* registersOf(CODE), ["email"]);
               assert.isNull(yield* service.contextPointer(CODE));
@@ -598,6 +604,92 @@ describe("WritingStyleService", () => {
           ),
         ),
       );
+  });
+
+  it.effect("follows a personal project's own Gmail and Slack switches", () => {
+    const secrets = new Map<string, Uint8Array>();
+    const personalOnly = (
+      gmail: ReadonlyArray<"gmail" | "gmailDrafts">,
+      slack: ReadonlyArray<"read" | "send">,
+    ) =>
+      makeHarness({
+        secrets,
+        accounts: [
+          ownAccount({
+            services: ["gmail", "gmailDrafts"],
+            projects: gmail.length === 0 ? [] : [{ projectId: PERSONAL, services: [...gmail] }],
+          }),
+        ],
+        slack: slackStatus({
+          projects: slack.length === 0 ? [] : [{ projectId: PERSONAL, services: [...slack] }],
+        }),
+      }).run((service) =>
+        Effect.all([
+          Effect.map(service.read({ projectId: PERSONAL }), (read) =>
+            read.registers.map((entry) => entry.register),
+          ),
+          service.contextPointer(PERSONAL),
+        ]),
+      );
+    return Effect.gen(function* () {
+      yield* makeHarness({ secrets }).run((service) => service.learn);
+      // Gmail and Slack both off for the personal project: nothing at all.
+      assert.deepStrictEqual(yield* personalOnly([], []), [[], null]);
+      // Slack off: only the email style, and a pointer that names only it.
+      const [email, emailPointer] = yield* personalOnly(["gmail", "gmailDrafts"], []);
+      assert.deepStrictEqual(email, ["email"]);
+      assert.include(emailPointer!, "(saved: email)");
+      const [chat, chatPointer] = yield* personalOnly([], ["send"]);
+      assert.deepStrictEqual(chat, ["chat"]);
+      assert.include(chatPointer!, "(saved: chat)");
+    });
+  });
+
+  it.effect("removing a source drops its outcomes, and the secret once nothing is left", () => {
+    const alias = MAIL.slice(0, 4).map((message) => ({
+      ...message,
+      from: "Sam Rivera <sam@alias.example>",
+    }));
+    const harness = makeHarness({ mail: alias });
+    return harness.run((service) =>
+      Effect.gen(function* () {
+        const learned = yield* service.learn;
+        // Gmail was skipped with a note naming the account's address; Slack was learned.
+        assert.include(learned.outcomes[0]!.skipped!, ME);
+        assert.deepStrictEqual(
+          learned.registers.map((entry) => entry.register),
+          ["chat"],
+        );
+        yield* service.purgeSource("gmail", "primary");
+        const afterGmail = yield* service.status;
+        assert.deepStrictEqual(
+          afterGmail.outcomes.map((outcome) => outcome.source),
+          ["slack"],
+        );
+        assert.notInclude(savedText(harness.secrets), ME);
+        assert.notInclude(JSON.stringify(afterGmail), ME);
+        yield* service.purgeSource("slack", "T0001");
+        assert.isFalse(harness.secrets.has(SECRET));
+        assert.deepStrictEqual((yield* service.status).outcomes, []);
+      }),
+    );
+  });
+
+  it.effect("removing a source when nothing was learned removes the secret", () => {
+    const harness = makeHarness({
+      accounts: [ownAccount({ projects: [{ projectId: PERSONAL, services: ["gmail"] }] })],
+      mail: MAIL.slice(0, 1),
+      slackMatches: () => [],
+    });
+    return harness.run((service) =>
+      Effect.gen(function* () {
+        const learned = yield* service.learn;
+        assert.deepStrictEqual(learned.registers, []);
+        assert.isTrue(harness.secrets.has(SECRET));
+        yield* service.purgeSource("gmail");
+        assert.isFalse(harness.secrets.has(SECRET));
+      }),
+    );
   });
 
   it.effect("pages past a short Slack page that direct messages left short", () => {

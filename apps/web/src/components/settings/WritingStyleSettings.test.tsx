@@ -10,6 +10,7 @@ const runtime = vi.hoisted(() => ({
   slack: null as any,
   settings: { enabled: false, sources: { gmail: true, slack: true } },
   canWrite: true,
+  environmentId: "m4",
   asked: [] as string[],
   confirm: vi.fn(),
   updateSettings: vi.fn(),
@@ -30,7 +31,12 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("../../confirmDialog", () => ({ requestConfirmDialog: runtime.confirm }));
 vi.mock("../../state/entities", () => ({
   useServerConfigs: () =>
-    new Map([["m4", { environment: { capabilities: { googleAccount: true, slack: true } } }]]),
+    new Map(
+      ["m4", "m5"].map((id) => [
+        id,
+        { environment: { capabilities: { googleAccount: true, slack: true } } },
+      ]),
+    ),
 }));
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "m4" }));
 vi.mock("../../state/session", () => ({
@@ -65,7 +71,7 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (name: string) => runtime.commands[name],
 }));
 vi.mock("./SettingsScopeContext", () => ({
-  useOptionalSettingsScope: () => ({ environment: { environmentId: "m4" } }),
+  useOptionalSettingsScope: () => ({ environment: { environmentId: runtime.environmentId } }),
 }));
 vi.mock("./useScopedSettings", () => ({
   useScopedSettings: (select: (settings: any) => unknown) =>
@@ -149,6 +155,7 @@ beforeEach(() => {
   runtime.slack = { connectionState: "connected" };
   runtime.settings = { enabled: false, sources: { gmail: true, slack: true } };
   runtime.canWrite = true;
+  runtime.environmentId = "m4";
   runtime.asked = [];
   runtime.confirm.mockReset();
   runtime.updateSettings.mockReset();
@@ -325,6 +332,44 @@ describe("Writing style settings", () => {
         .querySelector('[aria-label="Reference my writing style"]')!
         .hasAttribute("data-disabled"),
     ).toBe(true);
+  });
+
+  it("never shows one machine's learned style or refusal after another machine is picked", async () => {
+    runtime.settings = { enabled: true, sources: { gmail: true, slack: true } };
+    // The read failed or has not answered yet, so only the learn's answer holds the profile.
+    runtime.status = null;
+    await render();
+    await act(async () => button("Learn now")!.click());
+    expect(byTestId("writing-style-profile")).not.toBeNull();
+    expect(byTestId("writing-style-outcomes")).not.toBeNull();
+
+    // A machine this sign-in does not own: only the owner-only line.
+    runtime.environmentId = "m5";
+    runtime.canWrite = false;
+    await render();
+    expect(byTestId("writing-style-owner-only")).not.toBeNull();
+    expect(byTestId("writing-style-profile")).toBeNull();
+    expect(byTestId("writing-style-outcomes")).toBeNull();
+    expect(byTestId("writing-style-learned-at")).toBeNull();
+
+    // An owned machine with nothing read yet: still none of the first machine's profile.
+    runtime.canWrite = true;
+    await render();
+    expect(byTestId("writing-style-profile")).toBeNull();
+    expect(byTestId("writing-style-outcomes")).toBeNull();
+
+    // A refusal on one machine is not shown on another.
+    runtime.commands.learn!.mockResolvedValue({
+      _tag: "Failure",
+      cause: Cause.fail(new Error("Persi could not save the writing style.")),
+    });
+    await act(async () => button("Learn now")!.click());
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    runtime.environmentId = "m4";
+    await render();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    // Back on the first machine, its own answer shows again.
+    expect(byTestId("writing-style-profile")).not.toBeNull();
   });
 
   it("reads a source with too few messages as skipped, in muted text", async () => {

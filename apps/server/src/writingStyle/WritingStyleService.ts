@@ -135,7 +135,7 @@ export class WritingStyleService extends Context.Service<
     /**
      * The `studio_writing_style_read` answer for a thread of `projectId`: no profile
      * data while the switch is off, and only the registers whose source that project
-     * can already read or send through (a personal project sees both).
+     * can already read or send through, a personal project included.
      */
     readonly read: (input: {
       readonly projectId: ProjectId;
@@ -143,9 +143,9 @@ export class WritingStyleService extends Context.Service<
     }) => Effect.Effect<WritingStyleReadResult>;
     /**
      * The `writing_style` project-context line for `projectId`: set only while the
-     * switch is on, a register is saved and the project can draft as the owner (a
-     * personal project, or Gmail drafts or Slack send on). It names the tool and
-     * the registers, never the guide itself.
+     * switch is on, a register the project can reach is saved and the project can
+     * draft as the owner (Gmail drafts or Slack send on for it, a personal project
+     * included). It names the tool and the reachable registers, never the guide.
      */
     readonly contextPointer: (projectId: ProjectId) => Effect.Effect<string | null>;
   }
@@ -578,15 +578,27 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  /** Keeps the registers `keep` allows; with none left the secret goes. */
-  const keepOnly = (keep: (entry: WritingStyleRegisterProfile) => boolean) =>
+  /**
+   * Keeps the registers `keep` allows and drops the outcomes of `source`, whose
+   * notes can name the account's address. With no register left the secret goes.
+   */
+  const keepOnly = (
+    keep: (entry: WritingStyleRegisterProfile) => boolean,
+    source: WritingStyleSource,
+  ) =>
     writes.withPermits(1)(
       Effect.gen(function* () {
         const profile = yield* load;
         if (profile === null) return;
         const registers = profile.registers.filter(keep);
-        if (registers.length === profile.registers.length) return;
-        yield* save(registers.length === 0 ? null : { ...profile, registers });
+        const outcomes = profile.outcomes.filter((outcome) => outcome.source !== source);
+        if (
+          registers.length === profile.registers.length &&
+          outcomes.length === profile.outcomes.length
+        ) {
+          return;
+        }
+        yield* save(registers.length === 0 ? null : { ...profile, registers, outcomes });
       }),
     );
 
@@ -599,7 +611,8 @@ const make = Effect.gen(function* () {
       if (input.register === undefined) {
         yield* writes.withPermits(1)(save(null));
       } else {
-        yield* keepOnly((entry) => entry.register !== input.register);
+        const register = input.register;
+        yield* keepOnly((entry) => entry.register !== register, SOURCE_OF[register]);
       }
       return yield* status;
     }).pipe(Effect.mapError(deleteFailed));
@@ -609,22 +622,19 @@ const make = Effect.gen(function* () {
     keepOnly(
       (entry) =>
         entry.source !== source || (sourceKey !== undefined && entry.sourceKey !== sourceKey),
+      // An outcome does not say which account it came from, so every one of the source goes.
+      source,
     ).pipe(Effect.ignore);
 
   /**
    * What a project may see of the style. Each register needs the account it was
    * learned from to be signed in still, and its source on for the project: Gmail
    * read or drafts for email, Slack read or send for chat. A personal project
-   * is the owner's own and sees both. `drafts` says whether it can draft as the owner.
+   * follows the same rule, so turning Gmail or Slack off there hides that
+   * register too. `drafts` says whether it can draft as the owner.
    */
   const projectReach = (projectId: ProjectId) =>
     Effect.gen(function* () {
-      const row = (yield* projects
-        .list({ projectIds: [projectId] })
-        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<ProjectStore.ProjectRow>))).find(
-        (candidate) => candidate.projectId === projectId,
-      );
-      const personal = row !== undefined && isPersonal(row);
       const accounts = ((yield* google.status).accounts ?? []).filter(
         (account) => account.connected,
       );
@@ -648,14 +658,9 @@ const make = Effect.gen(function* () {
       const sees = (entry: WritingStyleRegisterProfile) =>
         entry.source === "gmail"
           ? accounts.some((account) => account.id === entry.sourceKey) &&
-            (personal ||
-              gmailOn("gmail", entry.sourceKey) ||
-              gmailOn("gmailDrafts", entry.sourceKey))
-          : entry.sourceKey === teamId && (personal || slackOn("read") || slackOn("send"));
-      return {
-        sees,
-        drafts: personal || gmailOn("gmailDrafts", null) || slackOn("send"),
-      };
+            (gmailOn("gmail", entry.sourceKey) || gmailOn("gmailDrafts", entry.sourceKey))
+          : entry.sourceKey === teamId && (slackOn("read") || slackOn("send"));
+      return { sees, drafts: gmailOn("gmailDrafts", null) || slackOn("send") };
     });
 
   /**

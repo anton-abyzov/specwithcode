@@ -17,6 +17,10 @@ import {
   type WritingStyleRegister,
 } from "@specweave-studio/contracts";
 
+import { capOnSentence, scrubLinks, scrubPersonalData } from "./writingStyleSanitize.ts";
+
+export { capOnSentence, hasEmailOrLink } from "./writingStyleSanitize.ts";
+
 /** One cleaned message the owner wrote. */
 export interface WritingSample {
   /** The message id, used only to keep the choice of examples stable. */
@@ -45,9 +49,14 @@ const QUOTE_VERB =
 /** Gmail's verbless attribution, such as Russian "чт, 17 дек. 2026 г. в 10:00, Иван <ivan@x.ru>:". */
 const QUOTE_ADDRESS_END = /@[^\s<>@]+>\s*:\s*$/u;
 const QUOTE_LEAD = /^(On|Am|El|Le|Il|Op|Em|Dnia|W dniu)\s/u;
+/** A date or a time, as a wrapped attribution's first line holds: "чт, 17 дек. 2026 г. в 10:00, Иван". */
+const DATE_HINT = /\d{1,2}[:.]\d{2}(?!\d)|(?<!\d)(19|20)\d{2}(?!\d)/u;
 const ORIGINAL_MESSAGE =
   /^-{2,}\s*(Original Message|Ursprüngliche Nachricht|Mensaje original|Message d'origine|Messaggio originale|Oorspronkelijk bericht|Mensagem original|Oryginalna wiadomość|Исходное сообщение)\s*-{2,}\s*$/iu;
-const FORWARDED = /^(-{3,}\s*Forwarded message\s*-{3,}|Begin forwarded message:?)\s*$/iu;
+const FORWARDED =
+  /^(-{3,}\s*(Forwarded message|Weitergeleitete Nachricht|Message transféré|Mensaje reenviado|Messaggio inoltrato|Mensagem encaminhada|Doorgestuurd bericht|Wiadomość przekazana dalej|Пересылаемое сообщение|Пересланное сообщение)\s*-{3,}|(Begin forwarded message|Anfang der weitergeleiteten Nachricht|Début du message réexpédié|Inicio del mensaje reenviado|Inizio messaggio inoltrato|Início da mensagem reencaminhada|Begin doorgestuurd bericht|Начало переадресованного сообщения)\s*:?)\s*$/iu;
+/** Any banner between two runs of five or more dashes, in a language not listed. */
+const DASH_BANNER = /^-{5,}\s*[\p{L}][\p{L}\p{N} '’.,:-]{2,60}?\s*-{5,}\s*$/u;
 // Outlook's unprefixed header block, in the languages Outlook writes it in.
 const HEADER_FROM = /^\*?(From|Von|De|Da|Van|Od|От|差出人|发件人)\s*[:：]\*?\s*\S/u;
 const HEADER_REST =
@@ -63,51 +72,56 @@ const TRUNCATION_MARKER = /\n?\[Truncated by Persi at \d+ characters\.\]\s*$/u;
 
 const normalizeNewlines = (text: string) => text.replace(/\r\n?/gu, "\n");
 
-interface QuoteStart {
-  /** The first line of the quote header. */
-  readonly start: number;
-  /** The line after the header. */
-  readonly end: number;
-  /** An "On ... wrote:" line, after which the owner may answer inline. */
-  readonly attribution: boolean;
-}
-
 const isQuotedLine = (line: string) => /^\s*(>|&gt;)/u.test(line);
 const hasAngleAddress = (line: string) => /<[^\s<>]+@[^\s<>]+>/u.test(line);
 
-/** Where the quoted original starts, or null. */
-function quoteStart(lines: ReadonlyArray<string>): QuoteStart | null {
+/**
+ * The first line of an attribution header ending at `index`. A header can wrap
+ * over up to three lines ("On Mon, ... AM" / "Dana Smith via Group" /
+ * "<dana@x> wrote:"). The nearest line above that opens with "On"-style words
+ * starts it. With none, a line holding a date or a time starts it when the last
+ * line holds no date and looks like a wrapped tail: it holds an address, or
+ * the date line ends on a comma. Only the nearest such line counts, so the
+ * owner's own line above a header stays. A blank line ends the search.
+ */
+function attributionStart(lines: ReadonlyArray<string>, index: number): number {
+  const line = lines[index]!.trim();
+  const above: Array<string> = [];
+  for (let back = 1; back <= 2; back += 1) {
+    const previous = lines[index - back]?.trim() ?? "";
+    if (previous === "") break;
+    above.push(previous);
+  }
+  const lead = above.findIndex((previous) => QUOTE_LEAD.test(previous));
+  if (lead !== -1) return index - lead - 1;
+  if (QUOTE_LEAD.test(line) || DATE_HINT.test(line)) return index;
+  const dated = above.findIndex((previous) => DATE_HINT.test(previous));
+  if (dated === -1) return index;
+  const tail = /@|<|>/u.test(line) || /,$/u.test(above[dated]!);
+  return tail ? index - dated - 1 : index;
+}
+
+/** The line the quoted original, a forward or a header block starts on, or null. */
+function quoteStart(lines: ReadonlyArray<string>): number | null {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!.trim();
     if (line === "" || isQuotedLine(line)) continue;
-    if (ORIGINAL_MESSAGE.test(line) || FORWARDED.test(line)) {
-      return { start: index, end: lines.length, attribution: false };
+    if (ORIGINAL_MESSAGE.test(line) || FORWARDED.test(line) || DASH_BANNER.test(line)) {
+      return index;
     }
-    if ((QUOTE_VERB.test(line) || QUOTE_ADDRESS_END.test(line)) && line.length <= 300) {
-      // A wrapped header: "On Mon, ... AM" / "Dana Smith via Group" / "<dana@x> wrote:".
-      let start = index;
-      for (let back = 1; back <= 2; back += 1) {
-        const previous = lines[index - back]?.trim() ?? "";
-        if (previous === "") break;
-        if (QUOTE_LEAD.test(previous)) {
-          start = index - back;
-          break;
-        }
-      }
-      return { start, end: index + 1, attribution: true };
+    if (QUOTE_VERB.test(line) || QUOTE_ADDRESS_END.test(line)) {
+      return attributionStart(lines, index);
     }
     if (/^_{10,}$/u.test(line)) {
       const next = lines.slice(index + 1).find((candidate) => candidate.trim() !== "");
-      if (next !== undefined && HEADER_FROM.test(next.trim())) {
-        return { start: index, end: lines.length, attribution: false };
-      }
+      if (next !== undefined && HEADER_FROM.test(next.trim())) return index;
     }
     const following = lines.slice(index + 1, index + 6).map((candidate) => candidate.trim());
     if (
       HEADER_FROM.test(line) &&
       following.filter((candidate) => HEADER_REST.test(candidate)).length >= 2
     ) {
-      return { start: index, end: lines.length, attribution: false };
+      return index;
     }
     // A header block in a language not listed: three "Label: value" lines in a row,
     // one with an address in it, or four or more.
@@ -115,51 +129,26 @@ function quoteStart(lines: ReadonlyArray<string>): QuoteStart | null {
       let run = 1;
       while (run < 8 && HEADER_ANY.test(lines[index + run]?.trim() ?? "")) run += 1;
       const block = lines.slice(index, index + run);
-      if (run >= 4 || (run >= 3 && block.some(hasAngleAddress))) {
-        return { start: index, end: lines.length, attribution: false };
-      }
+      if (run >= 4 || (run >= 3 && block.some(hasAngleAddress))) return index;
     }
   }
   return null;
 }
 
 /**
- * Whether the owner answered inline under an "On ... wrote:" line: the quote is
- * `>`-prefixed, and the owner's own lines stand between quoted ones.
- */
-function answersInline(after: ReadonlyArray<string>): boolean {
-  const filled = after.filter((line) => line.trim() !== "");
-  if (filled.length === 0 || !isQuotedLine(filled[0]!)) return false;
-  let ownAfterQuote = false;
-  for (const line of filled) {
-    if (!isQuotedLine(line)) ownAfterQuote = true;
-    else if (ownAfterQuote) return true;
-  }
-  return false;
-}
-
-/**
- * The owner's own text of a sent mail: no quoted reply, forwarded block,
- * Outlook header block, signature after `-- `, device line, disclaimer or
- * Persi's truncation marker. Lines quoted with `>` are dropped, so the
- * owner's inline answers between them stay.
+ * The owner's own text of a sent mail. Everything from a quote header down is
+ * dropped: an "On ... wrote:" line, a line ending in "<address>:", an Outlook
+ * header block, an original-message or forwarded banner. That holds whether or
+ * not the lines below start with `>`, since a reply converted from HTML or
+ * wrapped by a mail client loses its `>` marks, so answers written inline
+ * below a quote header are not used. Lines quoted with `>` are dropped
+ * anywhere, and so are the signature after `-- `, a device line, a disclaimer
+ * and Persi's truncation marker.
  */
 export function cleanEmailBody(body: string): string {
-  let text = normalizeNewlines(body).replace(TRUNCATION_MARKER, "");
-  let rest = text.split("\n");
-  let lines: Array<string> = [];
-  for (;;) {
-    const quoted = quoteStart(rest);
-    if (quoted === null) {
-      lines.push(...rest);
-      break;
-    }
-    lines.push(...rest.slice(0, quoted.start));
-    const after = rest.slice(quoted.end);
-    // Inline answers: drop only the header here; the `>` lines go below.
-    if (!quoted.attribution || !answersInline(after)) break;
-    rest = after;
-  }
+  const all = normalizeNewlines(body).replace(TRUNCATION_MARKER, "").split("\n");
+  const quoted = quoteStart(all);
+  let lines = quoted === null ? all : all.slice(0, quoted);
   const cut = lines.findIndex((line) => {
     const trimmed = line.trim();
     return (
@@ -169,12 +158,12 @@ export function cleanEmailBody(body: string): string {
     );
   });
   if (cut !== -1) lines = lines.slice(0, cut);
-  text = lines
+  return lines
     .filter((line) => !isQuotedLine(line))
     .join("\n")
     .replace(/[ \t]+$/gmu, "")
-    .replace(/\n{3,}/gu, "\n\n");
-  return text.trim();
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
 }
 
 /** A Slack message as the owner typed it: entities decoded, quoted lines dropped. */
@@ -519,22 +508,28 @@ const isNameLine = (line: string) =>
 
 const isSignOffLine = (line: string) => parseSignOffLine(line) !== null;
 
-function parseSignOffLine(
-  line: string,
-): { readonly phrase: string; readonly punctuation: string; readonly named: boolean } | null {
+/** The sign-off phrase a line opens with, as written, or null. */
+function signOffPhrase(line: string): string | null {
   const trimmed = line.trim();
   const lower = trimmed.toLowerCase();
   const phrase = SIGN_OFFS.find(
     (candidate) => lower.startsWith(candidate) && BOUNDARY.test(trimmed.slice(candidate.length)),
   );
-  if (phrase === undefined) return null;
-  const rest = trimmed.slice(phrase.length);
+  return phrase === undefined ? null : trimmed.slice(0, phrase.length);
+}
+
+function parseSignOffLine(
+  line: string,
+): { readonly phrase: string; readonly punctuation: string; readonly named: boolean } | null {
+  const phrase = signOffPhrase(line);
+  if (phrase === null) return null;
+  const rest = line.trim().slice(phrase.length);
   const match = rest.match(/^\s*([,!.]{0,3})\s*(.*)$/u);
   if (match === null) return null;
   const tail = match[2] ?? "";
   if (tail !== "" && !isNameLine(tail)) return null;
   return {
-    phrase: trimmed.slice(0, phrase.length),
+    phrase,
     punctuation: match[1] ?? "",
     named: tail !== "",
   };
@@ -605,91 +600,10 @@ function signOffForm(signOff: SignOff | null): string {
 
 // --- Sanitizing ---------------------------------------------------------------
 
-const EMAIL = /[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
-const SLACK_LINK = /<(?:https?:\/\/|mailto:)[^>\n]+>/gu;
-/** Endings a bare host name (no scheme, no path) is read as a link with. */
-const BARE_HOST_TLDS = [
-  ...["com", "org", "net", "edu", "gov", "mil", "int", "info", "biz", "io", "dev", "ai", "co"],
-  ...["app", "me", "ly", "so", "sh", "gg", "xyz", "tech", "cloud", "page", "site", "online"],
-  ...["store", "shop", "blog", "news", "live", "team", "tools", "email", "studio", "agency"],
-  ...["ru", "su", "рф", "de", "fr", "es", "it", "nl", "be", "ch", "at", "uk", "us", "eu", "ca"],
-  ...["pl", "se", "no", "dk", "fi", "ie", "pt", "br", "mx", "ar", "au", "nz", "jp", "cn", "kr"],
-  ...["in", "il", "ua", "by", "kz", "tr", "gr", "cz", "sk", "hu", "ro", "bg", "rs", "hr", "lt"],
-  ...["lv", "ee", "is", "lu", "sg", "hk", "tw", "za", "ae", "vn", "th", "id", "my", "ph"],
-  ...["local", "internal", "corp", "lan", "intranet", "home", "localhost"],
-];
-const HOST = "[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*";
-const URL = new RegExp(
-  [
-    // A scheme or www.
-    `\\b(?:https?:\\/\\/|ftp:\\/\\/|mailto:|www\\.)[^\\s<>()"']+`,
-    // A host with a path, whatever its ending: docs.acme.ca/x, jira.corp.local/X-1, пример.рф/pay.
-    `(?<![\\p{L}\\p{N}.\\/-])${HOST}\\.(?:\\p{L}{2,}|xn--[a-z0-9-]+)\\/[^\\s<>()"']*`,
-    // A bare host with a known ending: acme.nl, portal.acme.internal.
-    `(?<![\\p{L}\\p{N}.\\/-])${HOST}\\.(?:${BARE_HOST_TLDS.join("|")}|xn--[a-z0-9-]+)(?=$|[\\s,.;:!?)'"])`,
-  ].join("|"),
-  "giu",
-);
-const PHONE_CANDIDATE = /\+?\(?\d[\d ().-]{5,}\d/gu;
-const AMOUNT = "\\d(?:[\\d,.]|[ \\u00A0](?=\\d))*";
-const MONEY = new RegExp(
-  `[$€£¥₽₹]\\s?${AMOUNT}(?:\\s?(?:k|m|bn|mm|K|M|B)(?![\\p{L}]))?|${AMOUNT}\\s?(?:USD|EUR|GBP|RUB|CHF|руб\\.?|рублей|долларов|евро|dollars|euros|bucks|₽|€|\\$)(?![\\p{L}])`,
-  "gu",
-);
-const NUMBER_RUN = /\d(?:[\d,.]*\d)?/gu;
-// Slack search shows a mention as "@Display Name": a capitalized word after it is the surname.
-const MENTION =
-  /(^|[^\p{L}\p{N}_\]@.])@[\p{L}\p{N}][\p{L}\p{N}._-]*(?:[ \u00A0]\p{Lu}[\p{Ll}'’-]+(?=$|[\s,.;:!?)]))?/gu;
-const SLACK_MENTION = /<[@!][A-Z0-9]+(\|[^>]*)?>/gu;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$|^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/u;
-
 /** Text past this never reaches an example; four times the example limit leaves room for placeholders. */
 const SANITIZE_INPUT_MAX_CHARS = WRITING_STYLE_EXAMPLE_MAX_CHARS * 4;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-
-/** Whether text holds an email address or a link; such text never goes into a guide. */
-export function hasEmailOrLink(text: string): boolean {
-  EMAIL.lastIndex = 0;
-  URL.lastIndex = 0;
-  const found = EMAIL.test(text) || URL.test(text);
-  EMAIL.lastIndex = 0;
-  URL.lastIndex = 0;
-  return found;
-}
-
-function replacePhones(text: string): string {
-  return text.replace(PHONE_CANDIDATE, (match) => {
-    const digits = match.replace(/\D/gu, "").length;
-    if (digits < 7 || digits > 15 || ISO_DATE.test(match.trim())) return match;
-    // A span of years, such as 2023-2024.
-    if (/^\d{4}\s*[-–]\s*\d{4}$/u.test(match.trim())) return match;
-    // A run without any separator is a plain number, handled below.
-    if (/^\d+$/u.test(match)) return match;
-    return "[phone]";
-  });
-}
-
-/** Cuts at most `max` characters on a sentence end, without splitting a surrogate pair. */
-export function capOnSentence(text: string, max: number): string {
-  if (text.length <= max) return text;
-  let end = max;
-  const code = text.charCodeAt(end);
-  if (code >= 0xdc00 && code <= 0xdfff) end -= 1;
-  const head = text.slice(0, end);
-  let best = -1;
-  for (const match of head.matchAll(/[.!?…](?=\s|$)|\n/gu)) {
-    const at = (match.index ?? 0) + match[0].length;
-    if (at <= end - 1) best = at;
-  }
-  if (best >= Math.floor(max / 3)) return head.slice(0, best).trim();
-  const space = head.lastIndexOf(" ");
-  // One character is left for the ellipsis; never leave half a surrogate pair before it.
-  let hard = end - 1;
-  const last = head.charCodeAt(hard - 1);
-  if (last >= 0xd800 && last <= 0xdbff) hard -= 1;
-  return `${(space > max / 3 ? head.slice(0, space) : head.slice(0, hard)).trim()}…`;
-}
 
 /**
  * An example as agents see it: email addresses, links, phone numbers,
@@ -705,24 +619,17 @@ export function sanitizeExample(text: string, options: TextOptions = {}): string
     const last = head.charCodeAt(head.length - 1);
     if (last >= 0xd800 && last <= 0xdbff) head = head.slice(0, -1);
   }
-  let out = head
-    .replace(SLACK_MENTION, "[name]")
-    .replace(SLACK_LINK, "[link]")
-    .replace(EMAIL, "[email]")
-    .replace(URL, (match) => `[link]${match.match(/[.,;:!?)\]'"]+$/u)?.[0] ?? ""}`);
-  out = replacePhones(out)
-    .replace(MONEY, "[number]")
-    .replace(NUMBER_RUN, (match) => (match.replace(/\D/gu, "").length >= 4 ? "[number]" : match))
-    .replace(MENTION, (_whole, before: string) => `${before}[name]`);
+  let out = scrubPersonalData(head);
   out = replaceOwnerNames(out, options.ownerNames ?? []);
   out = replaceGreetingName(out);
   return capOnSentence(out.trim(), WRITING_STYLE_EXAMPLE_MAX_CHARS);
 }
 
 /**
- * The owner's own name as `[me]`. A full name is replaced wherever it stands,
- * matching case. A one-word name ("Will", "Mark") is also an ordinary word, so
- * it is replaced only where it signs: alone on a line or after a sign-off.
+ * The owner's own name as `[me]`, in any case. A full name is replaced wherever
+ * it stands. A one-word name ("Will", "Mark") is also an ordinary word, so it
+ * is replaced only where it signs: alone on a line, after a dash or a tilde
+ * ("-Will", "— will", "~Will"), or after a sign-off on the same line.
  */
 function replaceOwnerNames(text: string, ownerNames: ReadonlyArray<string>): string {
   const names = [...new Set(ownerNames)]
@@ -732,29 +639,29 @@ function replaceOwnerNames(text: string, ownerNames: ReadonlyArray<string>): str
   let out = text;
   for (const name of names.filter((candidate) => /\s/u.test(candidate))) {
     out = out.replace(
-      new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(name)}(?=$|[^\\p{L}\\p{N}])`, "gu"),
+      new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(name)}(?=$|[^\\p{L}\\p{N}])`, "giu"),
       (_whole, before: string) => `${before}[me]`,
     );
   }
   const single = names.filter((candidate) => !/\s/u.test(candidate));
   if (single.length === 0) return out;
-  const pattern = new RegExp(`^(${single.map(escapeRegExp).join("|")})(?=$|[^\\p{L}\\p{N}])`, "u");
+  // The name and nothing after it but a full stop or an exclamation mark.
+  const signs = new RegExp(`^(?:${single.map(escapeRegExp).join("|")})(?=[.!]?\\s*$)`, "iu");
+  const lead = /^\s*(?:[-–—~]\s*)?/u;
   return out
     .split("\n")
     .map((line) => {
-      const lead = line.match(/^\s*(?:[-–—~]\s*)?/u)?.[0] ?? "";
-      const rest = line.slice(lead.length);
-      if (pattern.test(rest) && /^\p{L}+\.?\s*$/u.test(rest)) {
-        return `${lead}${rest.replace(pattern, "[me]")}`;
+      const before = line.match(lead)?.[0] ?? "";
+      if (signs.test(line.slice(before.length))) {
+        return `${before}${line.slice(before.length).replace(signs, "[me]")}`;
       }
-      const signOff = parseSignOffLine(line);
-      if (signOff === null || !signOff.named) return line;
-      const at = line.lastIndexOf(line.trim()) + signOff.phrase.length;
-      const tail = line.slice(at);
-      const name = tail.match(/^[\s,!.]*/u)?.[0] ?? "";
-      const named = tail.slice(name.length);
-      return pattern.test(named) && /^\p{L}+\.?\s*$/u.test(named)
-        ? `${line.slice(0, at)}${name}${named.replace(pattern, "[me]")}`
+      const phrase = signOffPhrase(line);
+      if (phrase === null) return line;
+      const at = line.length - line.trimStart().length + phrase.length;
+      const separator = line.slice(at).match(/^[\s,!.]*(?:[-–—~]\s*)?/u)?.[0] ?? "";
+      const named = line.slice(at + separator.length);
+      return separator !== "" && signs.test(named)
+        ? `${line.slice(0, at)}${separator}${named.replace(signs, "[me]")}`
         : line;
     })
     .join("\n");
@@ -796,6 +703,7 @@ export interface WritingStyleStats {
   readonly semicolonShare: number;
   readonly emojiPerMessage: number;
   readonly emojiShare: number;
+  /** Pictographs and standard shortcodes only; a custom shortcode is never named. */
   readonly topEmoji: ReadonlyArray<string>;
   /** Contractions out of the places one could stand; null when none could. */
   readonly contractionRate: number | null;
@@ -804,8 +712,27 @@ export interface WritingStyleStats {
   readonly scripts: { readonly latin: number; readonly cyrillic: number; readonly other: number };
 }
 
+/**
+ * An emoji: a pictograph, or a `:shortcode:` standing alone as a token (a space
+ * or the start before it; a space, punctuation or the end after it), so
+ * `arn:aws:s3`, `10:30:45` and `project:client:prod` hold none.
+ */
 const EMOJI =
-  /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|:[a-z][a-z0-9_+-]{1,29}:|:[+-]1:/gu;
+  /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|(?<=^|\s):[a-z0-9_+-]{1,32}:(?=$|[\s.,!?;)\]])/gmu;
+/**
+ * Shortcodes a guide may name: Slack's standard ones. Any other name can be a
+ * custom emoji named after a client or a project, so it counts only in the rates.
+ */
+const NAMED_SHORTCODES = new Set(
+  [
+    ...["+1", "-1", "thumbsup", "thumbsdown", "ok_hand", "pray", "clap", "raised_hands", "wave"],
+    ...["smile", "slightly_smiling_face", "grinning", "joy", "laughing", "sweat_smile", "wink"],
+    ...["thinking_face", "eyes", "sob", "cry", "confused", "upside_down_face", "sunglasses"],
+    ...["heart", "fire", "tada", "rocket", "100", "white_check_mark", "heavy_check_mark", "x"],
+    ...["warning", "point_up", "point_right", "muscle", "facepalm", "shrug", "coffee", "sparkles"],
+  ].map((name) => `:${name}:`),
+);
+const nameable = (emoji: string) => !emoji.startsWith(":") || NAMED_SHORTCODES.has(emoji);
 
 const CONTRACTION_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/\bdon['’]t\b/giu, /\bdo not\b/giu],
@@ -911,7 +838,9 @@ export function measure(
   );
   const emoji = new Map<string, number>();
   for (const text of texts) {
-    for (const found of text.match(EMOJI) ?? []) emoji.set(found, (emoji.get(found) ?? 0) + 1);
+    for (const found of text.match(EMOJI) ?? []) {
+      if (nameable(found)) emoji.set(found, (emoji.get(found) ?? 0) + 1);
+    }
   }
   let contracted = 0;
   let expanded = 0;
@@ -1043,7 +972,9 @@ export function renderGuide(stats: WritingStyleStats, register: WritingStyleRegi
   );
   lines.push(
     stats.emojiShare > 0
-      ? `Emoji: in ${rateWords(stats.emojiShare)}, most often ${stats.topEmoji.join(" ")}.`
+      ? `Emoji: in ${rateWords(stats.emojiShare)}${
+          stats.topEmoji.length > 0 ? `, most often ${stats.topEmoji.join(" ")}` : ""
+        }.`
       : "No emoji.",
   );
   if (stats.contractionRate !== null) {
@@ -1081,9 +1012,7 @@ export function renderGuide(stats: WritingStyleStats, register: WritingStyleRegi
   }
   lines.push(`Write each ${kind} plainer rather than stronger than these habits.`);
   // Belt and braces: nothing that looks like an address or a link ever leaves here.
-  const safe = lines.map((line) =>
-    line.replace(EMAIL, "[email]").replace(URL, "[link]").replace(/\s+/gu, " ").trim(),
-  );
+  const safe = lines.map((line) => scrubLinks(line).replace(/\s+/gu, " ").trim());
   while (safe.join("\n").length > WRITING_STYLE_GUIDE_MAX_CHARS && safe.length > 1) {
     safe.splice(safe.length - 2, 1);
   }

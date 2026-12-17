@@ -588,20 +588,39 @@ export function WritingStyleSettingsPanel() {
   const update = useAtomCommand(serverEnvironment.updateWritingStyle, { reportFailure: false });
   const remove = useAtomCommand(serverEnvironment.deleteWritingStyle, { reportFailure: false });
 
-  // The answer to the last change shows until the next read replaces it.
+  // The answer to the last change shows until the next read replaces it. It, the
+  // busy action and the last refusal belong to the machine they came from, so
+  // picking another machine never shows them; a sign-in that cannot write sees none.
   const [latest, setLatestState] = useState<{
+    readonly environmentId: EnvironmentId;
     readonly basis: WritingStyleStatus | null;
     readonly status: WritingStyleStatus;
   } | null>(null);
-  const [busy, setBusy] = useState<WritingStyleBusy>(null);
-  const [error, setError] = useState<WritingStyleViewError | null>(null);
+  const [busyState, setBusyState] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly busy: NonNullable<WritingStyleBusy>;
+  } | null>(null);
+  const [errorState, setErrorState] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly error: WritingStyleViewError;
+  } | null>(null);
   const { data: queried, refresh } = query;
-  const status =
-    (latest !== null && latest.basis === (queried ?? null) ? latest.status : null) ??
-    queried ??
-    null;
-  const setLatest = (next: WritingStyleStatus) =>
-    setLatestState({ basis: queried ?? null, status: next });
+  const owner = canWrite && environmentId !== null;
+  const busy =
+    busyState !== null && busyState.environmentId === environmentId ? busyState.busy : null;
+  const error =
+    owner && errorState !== null && errorState.environmentId === environmentId
+      ? errorState.error
+      : null;
+  const status = owner
+    ? ((latest !== null &&
+      latest.environmentId === environmentId &&
+      latest.basis === (queried ?? null)
+        ? latest.status
+        : null) ??
+      queried ??
+      null)
+    : null;
 
   const google = googleQuery.data;
   const slack = slackQuery.data;
@@ -614,30 +633,37 @@ export function WritingStyleSettingsPanel() {
   };
 
   const run = async (
+    at: EnvironmentId,
     doing: NonNullable<WritingStyleBusy>,
     action: () => Promise<AtomCommandResult<WritingStyleStatus, unknown>>,
   ) => {
     if (busy !== null) return;
-    setBusy(doing);
-    setError(null);
+    const mine = { environmentId: at, busy: doing };
+    const basis = queried ?? null;
+    setBusyState(mine);
+    setErrorState(null);
     try {
       const result = await action();
       if (result._tag === "Success") {
-        setLatest(result.value);
+        setLatestState({ environmentId: at, basis, status: result.value });
         return;
       }
       if (isAtomCommandInterrupted(result)) return;
       const failure = squashAtomCommandFailure(result);
-      setError({
-        message:
-          failure instanceof Error && failure.message.trim() !== ""
-            ? failure.message
-            : tx("The machine refused the change."),
-        kind: doing.kind,
-        register: doing.register,
+      setErrorState({
+        environmentId: at,
+        error: {
+          message:
+            failure instanceof Error && failure.message.trim() !== ""
+              ? failure.message
+              : tx("The machine refused the change."),
+          kind: doing.kind,
+          register: doing.register,
+        },
       });
     } finally {
-      setBusy(null);
+      // Another machine's action may have started since; its busy state stays.
+      setBusyState((current) => (current === mine ? null : current));
       refresh();
     }
   };
@@ -651,7 +677,7 @@ export function WritingStyleSettingsPanel() {
             register: tx(WRITING_STYLE_REGISTER_TITLES[register]),
           });
     if (!(await confirmWritingStyleDelete(message, tx("Delete")))) return;
-    await run({ kind: "delete", register: register ?? null }, () =>
+    await run(environmentId, { kind: "delete", register: register ?? null }, () =>
       remove({ environmentId, input: register === undefined ? {} : { register } }),
     );
   };
@@ -662,11 +688,11 @@ export function WritingStyleSettingsPanel() {
         status={status}
         enabled={settings.enabled}
         sources={settings.sources}
-        canWrite={canWrite && environmentId !== null}
+        canWrite={owner}
         connected={connected}
         busy={busy}
         error={error}
-        loadError={query.error}
+        loadError={owner ? query.error : null}
         onEnabledChange={(enabled) => updateSettings({ writingStyle: { enabled } })}
         onSourceChange={(source, on) =>
           updateSettings({
@@ -675,17 +701,19 @@ export function WritingStyleSettingsPanel() {
         }
         onLearn={() => {
           if (environmentId === null) return;
-          void run({ kind: "learn", register: null }, () => learn({ environmentId, input: {} }));
+          void run(environmentId, { kind: "learn", register: null }, () =>
+            learn({ environmentId, input: {} }),
+          );
         }}
         onSaveGuide={(register, guide) => {
           if (environmentId === null) return;
-          void run({ kind: "save", register }, () =>
+          void run(environmentId, { kind: "save", register }, () =>
             update({ environmentId, input: { register, guide } }),
           );
         }}
         onRemoveExample={(register, removeExampleId) => {
           if (environmentId === null) return;
-          void run({ kind: "remove", register }, () =>
+          void run(environmentId, { kind: "remove", register }, () =>
             update({ environmentId, input: { register, removeExampleId } }),
           );
         }}
