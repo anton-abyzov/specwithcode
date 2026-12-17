@@ -140,6 +140,7 @@ export const make = <E>(
   Effect.sync(() => {
     let generation = 0;
     let commits = 0;
+    let lastReset = 0;
     let fullReads = 0;
     let refreshedReads = 0;
     const entries = new Map<string, Entry>();
@@ -206,6 +207,8 @@ export const make = <E>(
           startedGeneration,
           startedAtMs,
         );
+        // A pre-purge read may finish after a new, post-purge read.
+        if (startedGeneration < lastReset) return snapshot;
         const previous = entries.get(key);
         if (previous === undefined || previous.readAtMs <= startedAtMs) {
           entries.set(key, {
@@ -329,5 +332,14 @@ export const make = <E>(
       refreshed: refreshedReads,
     }));
 
-    return { get, invalidate, committed, writeCount, readCounts };
+    // Purges have no event to replay. Detach outstanding reads as well as
+    // cached bases. Existing waiters still receive their original result.
+    const reset = Effect.sync(() => {
+      generation += 1;
+      lastReset = generation;
+      entries.clear();
+      flights.clear();
+    });
+
+    return { get, invalidate, reset, committed, writeCount, readCounts };
   });

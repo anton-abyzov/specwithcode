@@ -150,6 +150,37 @@ it.effect("always reads for a caller that names no age, and shares what it read"
   }),
 );
 
+it.effect("a purge retires cached and in-flight reads even at the same clock time", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let reads = 0;
+    const cache = yield* ShellSnapshotCache.make(
+      () =>
+        Effect.gen(function* () {
+          const sequence = ++reads;
+          if (sequence === 2) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+          }
+          return snapshotOf(sequence);
+        }),
+      ({ previous }) => Effect.succeed(previous),
+    );
+    const active = { location: "active", maxAgeMs } as const;
+    yield* cache.get({ maxAgeMs });
+    const pending = yield* Effect.forkChild(cache.get(active));
+    yield* Deferred.await(started);
+    yield* cache.reset;
+    const fresh = yield* cache.get(active);
+    yield* Deferred.succeed(release, undefined);
+    assert.equal((yield* Fiber.join(pending)).snapshotSequence, 2);
+    assert.equal(fresh.snapshotSequence, 3);
+    assert.strictEqual(yield* cache.get(active), fresh);
+    assert.equal((yield* cache.get({ maxAgeMs })).snapshotSequence, 4);
+  }),
+);
+
 it.effect("lets concurrent sweeps wait on the read already running", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();

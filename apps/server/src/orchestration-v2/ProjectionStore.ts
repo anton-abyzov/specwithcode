@@ -7968,7 +7968,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           : readShellSnapshot({ location: "archive" }, projects);
       },
       writeCount: shellSnapshots.writeCount,
-      invalidateShellSnapshots: shellSnapshots.invalidate,
+      invalidateShellSnapshots: shellSnapshots.reset,
       shellWritesCommitted: shellSnapshots.committed,
       shellSnapshotReadCounts: Effect.map(shellSnapshots.readCounts, (counts) => ({
         ...counts,
