@@ -32,6 +32,7 @@ const MAX_THREAD_ID_BYTES: usize = 256;
 pub enum MemoryMetric {
     Footprint,
     Resident,
+    Private,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -330,6 +331,7 @@ pub(crate) fn parse_procargs2(buffer: &[u8]) -> Option<(Vec<String>, Option<Stri
 pub(crate) struct ProcStat {
     pub comm: String,
     pub ppid: u32,
+    pub kernel_thread: bool,
     pub utime: u64,
     pub stime: u64,
     pub cutime: u64,
@@ -359,6 +361,7 @@ pub(crate) fn parse_proc_stat(line: &str) -> Option<ProcStat> {
     Some(ProcStat {
         comm,
         ppid: u32::try_from(field(4)?).ok()?,
+        kernel_thread: field(9)? & 0x0020_0000 != 0, // Linux PF_KTHREAD
         utime,
         stime,
         cutime: signed(16)?,
@@ -829,6 +832,7 @@ mod platform {
         ticks_per_second: u64,
         page_size: u64,
         boot_time_ms: u64,
+        effective_uid: u32,
     }
 
     impl Platform {
@@ -845,6 +849,8 @@ mod platform {
                 ticks_per_second: u64::try_from(ticks).ok().filter(|v| *v > 0).unwrap_or(100),
                 page_size: u64::try_from(page).ok().filter(|v| *v > 0).unwrap_or(4_096),
                 boot_time_ms: boot_secs.saturating_mul(1_000),
+                // SAFETY: geteuid only returns the caller’s effective uid.
+                effective_uid: unsafe { libc::geteuid() },
             }
         }
 
@@ -863,6 +869,12 @@ mod platform {
             let base = format!("/proc/{pid}");
             let stat = parse_proc_stat(&fs::read_to_string(format!("{base}/stat")).ok()?)?;
             let ms = |ticks: u64| clock_ticks_to_ms(ticks, self.ticks_per_second);
+            let uid = fs::read_to_string(format!("{base}/status"))
+                .ok()
+                .and_then(|status| parse_status_uid(&status));
+            // Public /proc stats include other users and kernel threads. Only describe our
+            // own user processes. The host residual accounts for the rest.
+            let own = uid == Some(self.effective_uid) && !stat.kernel_thread;
             let memory_bytes = fs::read_to_string(format!("{base}/statm"))
                 .ok()
                 .and_then(|statm| parse_statm_resident_pages(&statm))
@@ -871,11 +883,9 @@ mod platform {
                 pid,
                 ppid: stat.ppid,
                 start_time_ms: self.boot_time_ms.saturating_add(ms(stat.starttime)),
-                uid: fs::read_to_string(format!("{base}/status"))
-                    .ok()
-                    .and_then(|status| parse_status_uid(&status)),
+                uid,
                 comm: stat.comm,
-                readable: memory_bytes.is_some(),
+                readable: own && memory_bytes.is_some(),
                 cpu_time_ms: ms(stat.utime.saturating_add(stat.stime)),
                 child_cpu_time_ms: ms(stat.cutime.saturating_add(stat.cstime)),
                 memory_bytes: memory_bytes.unwrap_or(0),
@@ -883,6 +893,12 @@ mod platform {
         }
 
         pub fn describe(&mut self, row: &RawRow) -> (String, ProcessMeta) {
+            if !row.readable {
+                return (
+                    truncate_utf8(row.comm.clone(), MAX_NAME_BYTES),
+                    ProcessMeta::default(),
+                );
+            }
             let base = format!("/proc/{}", row.pid);
             let link = |name: &str| {
                 fs::read_link(format!("{base}/{name}"))
@@ -925,6 +941,9 @@ mod platform {
     use crate::truncate_utf8;
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
+    #[cfg(target_os = "windows")]
+    pub const MEMORY_METRIC: MemoryMetric = MemoryMetric::Private;
+    #[cfg(not(target_os = "windows"))]
     pub const MEMORY_METRIC: MemoryMetric = MemoryMetric::Resident;
 
     pub struct Platform {
@@ -961,7 +980,12 @@ mod platform {
                     readable: true,
                     cpu_time_ms: process.accumulated_cpu_time(),
                     child_cpu_time_ms: 0,
-                    memory_bytes: process.memory(),
+                    // sysinfo 0.39 maps virtual_memory to PrivateUsage on Windows.
+                    memory_bytes: if cfg!(target_os = "windows") {
+                        process.virtual_memory()
+                    } else {
+                        process.memory()
+                    },
                 })
                 .collect()
         }
@@ -1004,6 +1028,29 @@ mod tests {
             cpu_time_ms: 10,
             child_cpu_time_ms: 0,
             memory_bytes: 1_024,
+        }
+    }
+
+    #[test]
+    fn sample_includes_this_process_and_reports_the_platform_metric() {
+        let mut sampler = MachineSampler::new();
+        let sample = sampler.sample("platform");
+        let me = sample
+            .processes
+            .iter()
+            .find(|p| p.pid == std::process::id())
+            .unwrap();
+        assert!(me.readable && me.memory_bytes > 0);
+        #[cfg(target_os = "windows")]
+        assert_eq!(sample.memory_metric, MemoryMetric::Private);
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(sample.memory_metric, MemoryMetric::Resident);
+            for other in sample.processes.iter().filter(|p| p.uid != me.uid) {
+                assert!(!other.readable);
+                assert_eq!(other.memory_bytes, 0);
+                assert!(other.meta.as_ref().is_none_or(|m| m.command.is_none()));
+            }
         }
     }
 
@@ -1079,12 +1126,18 @@ mod tests {
             ProcStat {
                 comm: "Web Content (x) 1".to_owned(),
                 ppid: 4100,
+                kernel_thread: false,
                 utime: 350,
                 stime: 120,
                 cutime: 40,
                 cstime: 0,
                 starttime: 987_654,
             }
+        );
+        assert!(
+            parse_proc_stat(&line.replace("4194560", "2097152"))
+                .unwrap()
+                .kernel_thread
         );
         assert!(parse_proc_stat("12 (truncated) S 1").is_none());
     }

@@ -1,16 +1,14 @@
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { HostPowerSnapshot } from "@specweave-studio/contracts";
 import { RESOURCE_MONITOR_PROTOCOL_VERSION } from "@specweave-studio/contracts";
-import { afterAll, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -206,33 +204,33 @@ describe("commitCollectionControlUpdate", () => {
 // A stand-in sidecar: a node script that speaks the NDJSON protocol on stdio.
 // It answers machineSample with a machineSnapshot on `replyVersion`, so the
 // real client is exercised end to end over a child process.
-const fakeSidecarDir = NodeFS.mkdtempSync(
-  NodePath.join(NodeOS.tmpdir(), "native-telemetry-fake-sidecar-"),
-);
-afterAll(() => NodeFS.rmSync(fakeSidecarDir, { recursive: true, force: true }));
-
-function writeFakeSidecar(name: string, replyVersion: number): string {
-  const path = NodePath.join(fakeSidecarDir, name);
-  const hello = {
-    version: RESOURCE_MONITOR_PROTOCOL_VERSION,
-    type: "hello",
-    sidecarVersion: "0.0.0-test",
-    sidecarPid: 4242,
-    platform: "darwin",
-    arch: "arm64",
-    capabilities: {
-      cumulativeCpuTime: true,
-      currentCpuPercent: true,
-      residentMemory: true,
-      virtualMemory: true,
-      ioBytes: true,
-      processStartTime: true,
-      processTree: true,
-    },
-  };
-  NodeFS.writeFileSync(
-    path,
-    `#!${process.execPath}
+const clientWithSidecar = (replyVersion: number) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "native-telemetry-test-" });
+      const path = paths.join(dir, "sidecar");
+      const hello = {
+        version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+        type: "hello",
+        sidecarVersion: "0.0.0-test",
+        sidecarPid: 4242,
+        platform: "darwin",
+        arch: "arm64",
+        capabilities: {
+          cumulativeCpuTime: true,
+          currentCpuPercent: true,
+          residentMemory: true,
+          virtualMemory: true,
+          ioBytes: true,
+          processStartTime: true,
+          processTree: true,
+        },
+      };
+      yield* fs.writeFileString(
+        path,
+        `#!${process.execPath}
 const hello = ${JSON.stringify(hello)};
 const write = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
 write(hello);
@@ -257,21 +255,18 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   });
 });
 `,
-  );
-  NodeFS.chmodSync(path, 0o755);
-  return path;
-}
-
-const clientWithSidecar = (path: string) =>
-  nativeTelemetryClientLayer.pipe(
-    Layer.provide(
-      Layer.succeed(ResourceMonitorBinary.ResourceMonitorBinary, {
-        resolve: Effect.succeed(path),
-      }),
-    ),
-    Layer.provide(ServerConfig.layerTest(fakeSidecarDir, { prefix: "native-telemetry-test-" })),
-    Layer.provide(NodeServices.layer),
-  );
+      );
+      yield* fs.chmod(path, 0o755);
+      return nativeTelemetryClientLayer.pipe(
+        Layer.provide(
+          Layer.succeed(ResourceMonitorBinary.ResourceMonitorBinary, {
+            resolve: Effect.succeed(path),
+          }),
+        ),
+        Layer.provide(ServerConfig.layerTest(dir, { prefix: "native-telemetry-test-" })),
+      );
+    }),
+  ).pipe(Layer.provide(NodeServices.layer));
 
 const awaitHealthy = Effect.gen(function* () {
   const client = yield* NativeTelemetryClient;
@@ -310,7 +305,7 @@ describe("NativeTelemetryClient.machineSample", () => {
 
       const second = yield* client.machineSample;
       expect(second.requestId).not.toBe(snapshot.requestId);
-    }).pipe(Effect.scoped, Effect.provide(clientWithSidecar(writeFakeSidecar("sidecar-v4", 4)))),
+    }).pipe(Effect.scoped, Effect.provide(clientWithSidecar(4))),
   );
 
   // AC-01: a sidecar on another protocol fails the request with the version
@@ -325,9 +320,6 @@ describe("NativeTelemetryClient.machineSample", () => {
       expect(error.message).toBe(
         "Resource monitor protocol 3 is incompatible with expected protocol 4.",
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(clientWithSidecar(writeFakeSidecar("sidecar-v3-reply", 3))),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(clientWithSidecar(3))),
   );
 });
