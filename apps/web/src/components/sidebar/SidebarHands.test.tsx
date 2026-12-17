@@ -33,7 +33,7 @@ vi.mock("../ui/popover", () => ({
     open: boolean;
     children: unknown;
     onOpenChange: (open: boolean, details: { reason?: string }) => void;
-  }) => (open ? <section onOpenChange={onOpenChange}>{children as never}</section> : null),
+  }) => (open ? <section data-change={onOpenChange}>{children as never}</section> : null),
   PopoverPopup: ({ children, ...props }: Record<string, unknown>) => (
     <div data-first-call={props["data-first-call"] as string}>{children as never}</div>
   ),
@@ -177,7 +177,7 @@ it("closes the hint on a click elsewhere, and shows it on one launch only even w
         el.type === "section" &&
         el.findAll((c) => c.props["data-first-call"] === "hint").length > 0,
     );
-  act(() => popover().props.onOpenChange(false, { reason: "outside-press" }));
+  act(() => popover().props["data-change"](false, { reason: "outside-press" }));
   expect(guide("hint")).toHaveLength(0);
   // Left alone on the next launch it still never returns: it showed once.
   act(() => tree.unmount());
