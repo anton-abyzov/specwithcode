@@ -561,7 +561,7 @@ it.effect("reads replay from the last commit outside a write and its own rows in
       };
       const replayStats = (throughSequence: number) =>
         store.getAgentReplayStats({ threadId, afterSequence: 0, throughSequence, maxEvents: 10 });
-      const sequences = (events: Stream.Stream<{ readonly sequence: number }, unknown>) =>
+      const sequences = <E>(events: Stream.Stream<{ readonly sequence: number }, E>) =>
         Effect.map(Stream.runCollect(events), (chunk) => Array.from(chunk, (e) => e.sequence));
       const appended = yield* Deferred.make<number>();
       const release = yield* Deferred.make<void>();
