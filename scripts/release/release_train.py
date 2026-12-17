@@ -345,9 +345,12 @@ REFRESH_DEPTH = 10  # Promoted builds whose pending platforms are looked at on e
 def refresh_pending(repo, releases, now, dry_run, run=gh, verify_attach=attach_problems):
     """Marks the pending platforms of recently promoted builds available once their files check out.
     Only that line of the notes changes; the release stays as it is (Latest or not)."""
-    for version, listed in builds(releases)[:REFRESH_DEPTH]:
-        if listed.get('prerelease') or not PENDING_RE.search(listed.get('body') or ''):
-            continue
+    pending = [
+        (version, listed)
+        for version, listed in builds(releases)
+        if not listed.get('prerelease') and PENDING_RE.search(listed.get('body') or '')
+    ]
+    for version, listed in pending[:REFRESH_DEPTH]:
         # As in promote: read the release, check the files, read it again, and require the very assets
         # the check saw, so a repair that replaced or removed a file meanwhile leaves it pending.
         before = read_release(repo, version, run=run)

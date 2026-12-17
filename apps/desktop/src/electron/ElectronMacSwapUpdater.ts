@@ -300,13 +300,24 @@ export function makeMacSwapUpdater(
     events.emit("checking-for-update");
     const checkedFeedBase = feedBase;
     const feed = await feedFor(checkedFeedBase);
-    const releases = await fetchReleases(feed, fetchImpl);
+    const manifestName = macUpdateManifestName(channel);
+    const currentVersion = app.getVersion();
+    const releases = await fetchReleases(feed, fetchImpl, {
+      stopWhen: (list) =>
+        selectReleaseCandidates({
+          releases: list,
+          currentVersion,
+          allowPrerelease,
+          includePrereleases,
+          manifestName,
+        }).length > 0,
+    });
     const candidates = selectReleaseCandidates({
       releases,
-      currentVersion: app.getVersion(),
+      currentVersion,
       allowPrerelease,
       includePrereleases,
-      manifestName: macUpdateManifestName(channel),
+      manifestName,
     });
     // Only the manifests this check may still read stay cached.
     const listed = new Set(candidates.map((selected) => selected.manifestAsset.id));
