@@ -159,6 +159,48 @@ describe("ElectronUpdater", () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 
+  // "Include pre-releases" turned off after a pre-release downloaded: electron-updater must not
+  // install it on quit or at a restart.
+  it.effect("forgets the download of a dropped release and keeps any other", () =>
+    Effect.gen(function* () {
+      const { DownloadedUpdateHelper } = (yield* Effect.promise(
+        () => import("electron-updater/out/DownloadedUpdateHelper.js"),
+      )) as {
+        DownloadedUpdateHelper: new (cacheDir: string) => {
+          readonly file: string | null;
+          setDownloadedFile: (...args: ReadonlyArray<unknown>) => Promise<void>;
+        };
+      };
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-updater-" });
+      yield* fileSystem.makeDirectory(`${cacheDir}/pending`, { recursive: true });
+      const zipName = "Persi-1.2.6-x64.exe";
+      const zipPath = `${cacheDir}/pending/${zipName}`;
+      yield* fileSystem.writeFileString(zipPath, "the 1.2.6 installer");
+      const fileInfo = { url: new URL(`https://example.test/${zipName}`), info: { sha512: "x" } };
+      const helper = new DownloadedUpdateHelper(cacheDir);
+      yield* Effect.promise(() =>
+        helper.setDownloadedFile(zipPath, null, { version: "1.2.6" }, fileInfo, zipName, true),
+      );
+      const updater = { downloadedUpdateHelper: helper };
+
+      assert.isFalse(
+        yield* Effect.promise(() => ElectronUpdater.discardDownloadedFile(updater, "1.2.5")),
+      );
+      assert.equal(helper.file, zipPath);
+      assert.isTrue(
+        yield* Effect.promise(() => ElectronUpdater.discardDownloadedFile(updater, "1.2.6")),
+      );
+      assert.isNull(helper.file);
+      assert.isFalse(yield* fileSystem.exists(zipPath));
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ElectronUpdater.discardDownloadedFile({ downloadedUpdateHelper: null }, "1.2.6"),
+        ),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
   it.effect.each(["win32", "linux"] as const)("is always ready to install on %s", (platform) =>
     Effect.gen(function* () {
       const updater = yield* ElectronUpdater.ElectronUpdater;
@@ -192,6 +234,36 @@ describe("ElectronUpdater", () => {
       // Listeners are added once, not per download.
       assert.equal(nativeUpdaterMock.on.mock.calls.length, 1);
     }).pipe(Effect.provide(layerOn("darwin"))),
+  );
+
+  it.effect("knows which download Squirrel.Mac took for install on quit", () =>
+    Effect.gen(function* () {
+      const updater = yield* ElectronUpdater.ElectronUpdater;
+      yield* updater.downloadUpdate;
+      // Finished with install-on-quit off: MacUpdater keeps it from Squirrel.
+      autoUpdaterMock.autoInstallOnAppQuit = false;
+      emitOn(autoUpdaterMock, "update-downloaded", { version: "1.2.5" });
+      assert.isFalse(yield* updater.installsOnAnyQuit("1.2.5"));
+
+      // Finished with it on: handed over in the same tick, so a quit installs it even before
+      // Squirrel reports it staged, and turning the flag off later does not take it back.
+      autoUpdaterMock.autoInstallOnAppQuit = true;
+      emitOn(autoUpdaterMock, "update-downloaded", { version: "1.2.6" });
+      autoUpdaterMock.autoInstallOnAppQuit = false;
+      assert.isTrue(yield* updater.installsOnAnyQuit("1.2.6"));
+      emitOn(nativeUpdaterMock, "update-downloaded");
+      assert.isTrue(yield* updater.installsOnAnyQuit("1.2.6"));
+      assert.isFalse(yield* updater.installsOnAnyQuit("1.2.5"));
+    }).pipe(Effect.provide(layerOn("darwin"))),
+  );
+
+  it.effect("never reports a Squirrel staging off macOS", () =>
+    Effect.gen(function* () {
+      const updater = yield* ElectronUpdater.ElectronUpdater;
+      yield* updater.downloadUpdate;
+      emitOn(autoUpdaterMock, "update-downloaded", { version: "1.2.6" });
+      assert.isFalse(yield* updater.installsOnAnyQuit("1.2.6"));
+    }).pipe(Effect.provide(layerOn("linux"))),
   );
 
   it.effect("preserves quit-and-install flags and the execution-time channel", () =>

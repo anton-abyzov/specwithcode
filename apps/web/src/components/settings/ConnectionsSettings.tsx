@@ -185,6 +185,7 @@ import {
   type ServerPairingLinkRecord,
 } from "~/environments/primary";
 import { isDesktopLocalConnectionTarget, isThisMachineTarget } from "~/connection/desktopLocal";
+import { useDesktopUpdateState } from "~/state/desktopUpdate";
 import { useUiStateStore } from "~/uiStateStore";
 import {
   resolveServerConfigVersionMismatch,
@@ -1599,7 +1600,13 @@ function SavedBackendListRow({
       );
     },
   });
-  const versionMismatch = resolveServerConfigVersionMismatch(environment.serverConfig);
+  // A pre-release this app runs is not offered to a machine that has not opted in.
+  const prereleaseVersions = useDesktopUpdateState()?.prereleaseVersions ?? null;
+  const versionMismatch = resolveServerConfigVersionMismatch(
+    environment.serverConfig,
+    null,
+    prereleaseVersions,
+  );
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
@@ -1966,10 +1973,15 @@ export function ConnectionsSettings({
     [savedEnvironments],
   );
   const savedServerUpdateStates = useAtomValue(savedServerUpdateStatesAtom);
+  const prereleaseVersions = useDesktopUpdateState()?.prereleaseVersions ?? null;
   const savedServerUpdateTargets = useMemo(
     () =>
       savedServerUpdateStates.flatMap(({ environment, updateStatus }): ServerUpdateTarget[] => {
-        const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig);
+        const mismatch = resolveServerConfigVersionMismatch(
+          environment.serverConfig,
+          null,
+          prereleaseVersions,
+        );
         const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
         const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
         if (
@@ -1998,7 +2010,7 @@ export function ConnectionsSettings({
           },
         ];
       }),
-    [savedServerUpdateStates],
+    [prereleaseVersions, savedServerUpdateStates],
   );
   // Switched-off machines never receive threads, so they stay out of the
   // load balancing and GitHub sharing lists. The WSL backend has no row in
@@ -2107,7 +2119,11 @@ export function ConnectionsSettings({
   const primaryServerConfig = primaryEnvironment?.serverConfig ?? null;
   const [renamingPrimary, setRenamingPrimary] = useState(false);
   const primaryNickname = useMachineNickname(primaryEnvironmentId, primaryEnvironment?.label);
-  const primaryVersionMismatch = resolveServerConfigVersionMismatch(primaryServerConfig);
+  const primaryVersionMismatch = resolveServerConfigVersionMismatch(
+    primaryServerConfig,
+    null,
+    useDesktopUpdateState()?.prereleaseVersions ?? null,
+  );
   const primaryServerUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(primaryEnvironmentId),
   );

@@ -16,6 +16,7 @@ import { useRememberConnectChoice } from "../../cloud/useRememberConnectChoice";
 import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { useEnvironment } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import { suggestMachineNickname } from "@specweave-studio/shared/machineNicknames";
@@ -286,12 +287,13 @@ export function MachineSummary({
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const serverConfig = environment?.serverConfig ?? null;
+  const prereleaseVersions = useDesktopUpdateState()?.prereleaseVersions ?? null;
   const kind = serverConfig ? resolveEnvironmentMachineKind(serverConfig) : "desktop";
   const role = machineRoleLabel(machineRole({ rows, chosen }));
   const version = machineVersionLabel(
     machineVersionState({
       serverVersion: serverConfig?.environment.serverVersion ?? null,
-      mismatch: resolveServerConfigVersionMismatch(serverConfig),
+      mismatch: resolveServerConfigVersionMismatch(serverConfig, null, prereleaseVersions),
     }),
   );
   const facts = machineFacts({

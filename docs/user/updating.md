@@ -68,6 +68,33 @@ Updates from the previous orchestration system preserve conversation transcripts
 every kind of runtime history forward. Read [Threads from older Persi versions](./thread-migration.md)
 before continuing an important older thread.
 
+## Get pre-releases early
+
+Each new Persi version is published first as a pre-release. Once its files for every platform
+are in place, usually within an hour, it becomes the regular release that everyone gets. By
+default your machines wait for that.
+
+To get new versions as soon as they are published, turn on **Include pre-releases** on a
+machine's card in **Settings → Machines → Updates**. Search Settings for "pre-release" or "beta"
+to find it. Each machine keeps its own value, and you can set it for another machine you are
+connected to if you may change its settings. A machine on an older Persi version shows the switch
+locked until you update it.
+
+What to expect with it on:
+
+- Pre-releases arrive earlier and may be unstable or incomplete on some platforms.
+- A Mac can get a new version right away. Windows and Linux get it once their files are attached,
+  usually 20 to 60 minutes later, and never get a version whose files failed to attach. The next
+  regular release replaces it.
+- The card says when the machine runs a pre-release, and when the update it found is one.
+- On a Linux or Windows service, nothing updates by itself. The setting changes what
+  `specweave-studio update` and **Update server** from another machine will install.
+
+To go back, turn the switch off. Nothing installs an older version: a pre-release you already
+installed stays until a newer regular release comes out, and a pre-release the app downloaded but
+did not install is dropped. A machine with the switch off also refuses an **Update server** to a
+pre-release sent from another machine.
+
 ## When versions don't match
 
 A client and server must speak the same orchestration protocol. If they do not, the connection is

@@ -4137,6 +4137,12 @@ export const ru: PhraseCatalog = {
     "Не удалось подтвердить изменение на {machine}. Переключатель показывает то, что сообщает {machine}.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "На {machine} версия Persi без этой настройки. Сначала обновите {machine}.",
+  "Include pre-releases": "Включать предварительные выпуски",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "Устанавливает новые сборки Persi сразу после публикации, ещё до того как они станут выпуском Latest. Предварительные выпуски приходят раньше и на некоторых платформах могут быть нестабильными или неполными. Выключение никогда не устанавливает более старую сборку.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "Эта машина работает на {version}, предварительном выпуске. Она останется на нём, пока не выйдет более новый выпуск.",
+  "Update {version} is a pre-release.": "Обновление {version} является предварительным выпуском.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} может запускать только проект, копия которого на ней есть. Сначала откройте проект на этой машине, затем добавьте его на {name} здесь.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":

@@ -178,6 +178,25 @@ describe("environment release checks", () => {
     expect(await findEnvironmentUpdate("1.3.0", signal)).toBeNull();
   });
 
+  it("offers only a promoted release, never a pre-release or a held build", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () =>
+        Response.json([
+          { tag_name: "v1.2.7", prerelease: true, body: null },
+          {
+            tag_name: "v1.2.6",
+            prerelease: true,
+            body: "<!-- release-train: hold: attach failed -->",
+          },
+          { tag_name: "v1.2.5", prerelease: false, body: "Notes" },
+        ]),
+      ),
+    );
+    expect(await findEnvironmentUpdate("1.2.4", signal)).toBe("1.2.5");
+    expect(await findEnvironmentUpdate("1.2.5", signal)).toBeNull();
+  });
+
   it("walks release pages to find the host's channel", async () => {
     const fetchMock = vi
       .fn()

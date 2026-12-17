@@ -4140,6 +4140,12 @@ export const ja: PhraseCatalog = {
     "{machine} で変更を確認できませんでした。スイッチは {machine} が報告する状態を表示しています。",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine} の Persi にはこの設定がありません。先に {machine} を更新してください。",
+  "Include pre-releases": "プレリリースを含める",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "新しい Persi のビルドを、Latest リリースになる前の公開直後にインストールします。プレリリースは早く届きますが、一部のプラットフォームでは不安定または不完全な場合があります。オフにしても古いビルドがインストールされることはありません。",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "このマシンはプレリリースの {version} を実行しています。より新しいリリースが出るまでこのバージョンのままです。",
+  "Update {version} is a pre-release.": "アップデート {version} はプレリリースです。",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} が実行できるのは、コピーを持っているプロジェクトだけです。まずこのマシンでプロジェクトを開いてから、ここで {name} に追加してください。",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":

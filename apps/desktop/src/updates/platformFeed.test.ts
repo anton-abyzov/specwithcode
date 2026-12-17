@@ -106,6 +106,7 @@ describe("resolveUpdateFeed", () => {
         useMultipleRangeRequest: false,
       },
       fallbackTag: "v1.0.107",
+      prereleaseVersions: [],
     });
     // The list is read anonymously: the sign-in never goes to this request.
     const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
@@ -129,6 +130,7 @@ describe("resolveUpdateFeed", () => {
         token: "gho_secret",
       },
       fallbackTag: null,
+      prereleaseVersions: [],
     });
   });
 
@@ -144,6 +146,7 @@ describe("resolveUpdateFeed", () => {
     expect(stable).toEqual({
       feed: { provider: "github", owner: "example-owner", repo: "example-app" },
       fallbackTag: null,
+      prereleaseVersions: [],
     });
   });
 
@@ -182,10 +185,182 @@ describe("resolveUpdateFeed", () => {
     expect(result.fallbackTag).toBeNull();
   });
 
-  it("never asks on macOS, where the swap updater lists releases itself", async () => {
-    const { calls, fetchImpl } = answering(200, []);
-    await resolveUpdateFeed({ ...base, platform: "darwin", token: null, fetchImpl });
-    expect(calls).toHaveLength(0);
+  // The list is read on macOS too, anonymously and once, so the update state can tell which
+  // versions are pre-releases; the swap updater still picks the release itself.
+  it("hands the swap updater the github provider and the listed pre-releases on macOS", async () => {
+    const { calls, fetchImpl } = answering(200, [
+      apiRelease("v1.2.6", ["latest-mac.yml"], true),
+      apiRelease("v1.2.4", ["latest-mac.yml"]),
+    ]);
+    const result = await resolveUpdateFeed({
+      ...base,
+      platform: "darwin",
+      token: null,
+      includePrereleases: true,
+      currentVersion: "1.2.4",
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+    });
+    expect(calls).toHaveLength(1);
+    expect(result).toEqual({
+      feed: { provider: "github", owner: "example-owner", repo: "example-app" },
+      fallbackTag: null,
+      prereleaseVersions: ["1.2.6"],
+    });
+  });
+});
+
+describe("resolveUpdateFeed with Include pre-releases", () => {
+  const base = {
+    owner: "example-owner",
+    repo: "example-app",
+    platform: "win32",
+    arch: "x64",
+    isDebPackage: false,
+    token: null,
+    currentVersion: "1.2.4",
+  };
+  const pinnedTo = (tag: string) => ({
+    provider: "generic",
+    url: `https://github.com/example-owner/example-app/releases/download/${tag}`,
+    useMultipleRangeRequest: false,
+  });
+  const github = { provider: "github", owner: "example-owner", repo: "example-app" };
+  const resolve = (
+    releases: ReadonlyArray<unknown>,
+    options: { includePrereleases?: boolean; platform?: string; usesSquirrelMac?: boolean } = {},
+  ) =>
+    resolveUpdateFeed({
+      ...base,
+      ...options,
+      fetchImpl: answering(200, releases).fetchImpl,
+      cache: createReleaseFeedCache(),
+    });
+  // December 17, 2026: v1.2.6 was a pre-release with the macOS files only, Latest was v1.2.4.
+  const macOnly = [
+    apiRelease("v1.2.6", ["latest-mac.yml"], true),
+    apiRelease("v1.2.5", ["latest-mac.yml", "latest.yml"], true),
+    apiRelease("v1.2.4", ["latest-mac.yml", "latest.yml"]),
+  ];
+
+  it("keeps today's feed with the setting off and lists the pre-releases", async () => {
+    const result = await resolve(macOnly);
+    expect(result).toEqual({
+      feed: github,
+      fallbackTag: null,
+      prereleaseVersions: ["1.2.6", "1.2.5"],
+    });
+  });
+
+  it("pins the newest pre-release that carries this platform's manifest", async () => {
+    const result = await resolve(macOnly, { includePrereleases: true });
+    expect(result.feed).toEqual(pinnedTo("v1.2.5"));
+    expect(result.fallbackTag).toBe("v1.2.5");
+  });
+
+  it("pins the newest pre-release once its manifest is attached", async () => {
+    const attached = [
+      apiRelease("v1.2.6", ["latest-mac.yml", "latest.yml"], true),
+      ...macOnly.slice(1),
+    ];
+    expect((await resolve(attached, { includePrereleases: true })).feed).toEqual(
+      pinnedTo("v1.2.6"),
+    );
+  });
+
+  it("reports up to date through Latest when no pre-release has the manifest yet", async () => {
+    const result = await resolve(
+      [apiRelease("v1.2.6", ["latest-mac.yml"], true), apiRelease("v1.2.4", ["latest.yml"])],
+      { includePrereleases: true },
+    );
+    expect(result.feed).toEqual(github);
+  });
+
+  it("treats a manifest still uploading or empty as not attached", async () => {
+    const uploading = {
+      ...apiRelease("v1.2.6", [], true),
+      assets: [
+        { id: 1, name: "latest.yml", size: 400, state: "open" },
+        { id: 2, name: "latest-linux.yml", size: 0, state: "uploaded" },
+      ],
+    };
+    const windows = await resolve([uploading, apiRelease("v1.2.4", ["latest.yml"])], {
+      includePrereleases: true,
+    });
+    expect(windows.feed).toEqual(github);
+    const linux = await resolve([uploading, apiRelease("v1.2.4", ["latest-linux.yml"])], {
+      includePrereleases: true,
+      platform: "linux",
+    });
+    expect(linux.feed).toEqual(github);
+  });
+
+  it("never pins a pre-release stranded below Latest or the running version", async () => {
+    const stranded = [
+      apiRelease("v1.2.5", ["latest.yml"], true),
+      apiRelease("v1.2.6", ["latest.yml"]),
+    ];
+    expect((await resolve(stranded, { includePrereleases: true })).feed).toEqual(github);
+    const running = await resolveUpdateFeed({
+      ...base,
+      currentVersion: "1.2.6",
+      includePrereleases: true,
+      fetchImpl: answering(200, [
+        apiRelease("v1.2.6", ["latest.yml"], true),
+        apiRelease("v1.2.4", ["latest.yml"]),
+      ]).fetchImpl,
+      cache: createReleaseFeedCache(),
+    });
+    expect(running.feed).toEqual(github);
+  });
+
+  it("orders a release candidate below its release", async () => {
+    const rc = [
+      apiRelease("v1.3.0-rc.1", ["latest.yml"], true),
+      apiRelease("v1.2.4", ["latest.yml"]),
+    ];
+    expect((await resolve(rc)).feed).toEqual(github);
+    expect((await resolve(rc, { includePrereleases: true })).feed).toEqual(pinnedTo("v1.3.0-rc.1"));
+    const released = [apiRelease("v1.3.0", ["latest.yml"]), ...rc];
+    expect((await resolve(released, { includePrereleases: true })).feed).toEqual(github);
+  });
+
+  it("never takes a nightly, preview or held build through the setting", async () => {
+    const result = await resolve(
+      [
+        apiRelease("v1.2.7-nightly.20261217.1", ["latest.yml"], true),
+        apiRelease("v1.2.7-preview.1", ["latest.yml"], true),
+        {
+          ...apiRelease("v1.2.6", ["latest.yml"], true),
+          body: "<!-- release-train: hold: attach failed -->",
+        },
+        apiRelease("v1.2.4", ["latest.yml"]),
+      ],
+      { includePrereleases: true },
+    );
+    expect(result.feed).toEqual(github);
+  });
+
+  it("pins a signed Mac only with the setting on, through latest-mac.yml", async () => {
+    const mac = { platform: "darwin", usesSquirrelMac: true };
+    expect((await resolve(macOnly, mac)).feed).toEqual(github);
+    expect((await resolve(macOnly, { ...mac, includePrereleases: true })).feed).toEqual(
+      pinnedTo("v1.2.6"),
+    );
+    // The unsigned build's swap updater reads only GitHub feeds and picks the release itself.
+    expect((await resolve(macOnly, { platform: "darwin", includePrereleases: true })).feed).toEqual(
+      github,
+    );
+  });
+
+  it("keeps the github provider and an unknown list when the list cannot be read", async () => {
+    const result = await resolveUpdateFeed({
+      ...base,
+      includePrereleases: true,
+      fetchImpl: answering(503, {}).fetchImpl,
+      cache: createReleaseFeedCache(),
+    });
+    expect(result).toEqual({ feed: github, fallbackTag: null, prereleaseVersions: null });
   });
 });
 
@@ -275,6 +450,7 @@ describe("resolveUpdateFeed across the repository rename", () => {
     expect(result).toEqual({
       feed: { provider: "github", owner: "anton-abyzov", repo: "specwithcode" },
       fallbackTag: null,
+      prereleaseVersions: [],
     });
   });
 
@@ -360,7 +536,9 @@ describe("resolveUpdateFeed across the repository rename", () => {
       fetchImpl,
       ...caches(),
     });
-    expect(calls).toHaveLength(0);
+    // Only the release list itself, never a probe of another name.
+    expect(calls.every((url) => url.includes("/repos/anton-abyzov/persi/releases?"))).toBe(true);
+    expect(calls).toHaveLength(1);
     expect(result.feed).toMatchObject({ repo: "persi" });
   });
 

@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 
 import type { ElectronUpdaterFeedUrl } from "../electron/ElectronUpdater.ts";
+import { shouldUseMacSwapUpdater } from "../electron/ElectronMacSwapUpdater.ts";
 import { resolveUpdateFeed } from "./platformFeed.ts";
 import { isProductReleaseRepository } from "./releaseRepository.ts";
 import { updateTokenResolver } from "./updateToken.ts";
@@ -15,6 +16,11 @@ export interface UpdateFeedSourceShape {
   /** GitHub refused this token: do not hand it out again until it changes. */
   readonly rejectToken: (token: string) => void;
   readonly resolveFeed: typeof resolveUpdateFeed;
+  /**
+   * Whether the real electron-updater (Squirrel.Mac) runs on this Mac, as main.ts decides with
+   * shouldUseMacSwapUpdater. Only asked on macOS; absent means the swap updater.
+   */
+  readonly usesSquirrelMac?: (platform: string) => boolean;
 }
 
 export const UpdateFeedSource = Context.Reference<UpdateFeedSourceShape>(
@@ -24,6 +30,8 @@ export const UpdateFeedSource = Context.Reference<UpdateFeedSourceShape>(
       resolveToken: () => updateTokenResolver.resolve(),
       rejectToken: (token) => updateTokenResolver.reject(token),
       resolveFeed: resolveUpdateFeed,
+      usesSquirrelMac: (platform) =>
+        platform === "darwin" && !shouldUseMacSwapUpdater(platform as NodeJS.Platform),
     }),
   },
 );
@@ -42,23 +50,35 @@ export async function buildUpdateFeed(input: {
   readonly arch: string;
   readonly isDebPackage: boolean;
   readonly anonymous: boolean;
+  readonly includePrereleases?: boolean;
+  readonly currentVersion?: string;
 }): Promise<{
   readonly feed: ElectronUpdaterFeedUrl;
   readonly fallbackTag: string | null;
+  /** Null when the release list could not be read (or the source does not say). */
+  readonly prereleaseVersions: ReadonlyArray<string> | null;
   readonly sentToken: string | null;
 }> {
   const { source, owner, repo, platform, arch, isDebPackage } = input;
   const wantsToken =
     !input.anonymous && !isDebPackage && !isProductReleaseRepository({ owner, repo });
   const token = wantsToken ? await source.resolveToken() : null;
-  const { feed, fallbackTag } = await source.resolveFeed({
+  const { feed, fallbackTag, prereleaseVersions } = await source.resolveFeed({
     owner,
     repo,
     token,
     platform,
     arch,
     isDebPackage,
+    includePrereleases: input.includePrereleases === true,
+    ...(input.currentVersion === undefined ? {} : { currentVersion: input.currentVersion }),
+    usesSquirrelMac: platform === "darwin" && source.usesSquirrelMac?.(platform) === true,
   });
   const sent = (feed as unknown as Record<string, unknown>).token;
-  return { feed, fallbackTag, sentToken: typeof sent === "string" && sent !== "" ? sent : null };
+  return {
+    feed,
+    fallbackTag,
+    prereleaseVersions: prereleaseVersions ?? null,
+    sentToken: typeof sent === "string" && sent !== "" ? sent : null,
+  };
 }

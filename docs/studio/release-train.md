@@ -15,12 +15,13 @@ needed.
 
 ## One channel
 
-|               |                                                                   |
-| ------------- | ----------------------------------------------------------------- |
-| Who           | Everyone: the desktop app, the service agent, the website, npm    |
-| What          | GitHub's Latest release                                           |
-| Desktop app   | No setting. A saved Insiders choice (`nightly`) is read as Stable |
-| Service agent | `channel: stable`. A saved `channel: preview` is read as `stable` |
+|               |                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Who           | Everyone: the desktop app, the service agent, the website, npm                       |
+| What          | GitHub's Latest release                                                              |
+| Desktop app   | No channel setting. A saved Insiders choice (`nightly`) is read as Stable            |
+| Service agent | `channel: stable`. A saved `channel: preview` is read as `stable`                    |
+| Pre-releases  | Off by default. A machine can opt in ([Include pre-releases](#include-pre-releases)) |
 
 Nothing ever installs an older build. A machine that ran Insiders can hold a build newer than
 Latest; it stays on that build and updates again when Latest passes it.
@@ -30,8 +31,9 @@ Latest; it stays on that build and updates again when Latest passes it.
 1. Release macOS publishes the build as a GitHub **prerelease** that is not Latest
    (`scripts/studio-projects/release-flags.mjs`). The Windows and Linux apps are attached 20 to 60
    minutes later, and a Mac-only Latest would make the website's
-   `releases/latest/download/SpecWithCode-x64.exe` links answer 404. Every client passes a
-   prerelease by, so nobody sees the build yet.
+   `releases/latest/download/SpecWithCode-x64.exe` links answer 404. A machine passes a
+   prerelease by unless it turned on [Include pre-releases](#include-pre-releases), so most
+   machines do not see the build yet.
 2. Release Windows and Linux attaches its files. Its last step starts
    [`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml).
 3. Release train promotes the newest build that
@@ -60,6 +62,77 @@ Latest; it stays on that build and updates again when Latest passes it.
 
 There is no soak, no daily limit and no hotfix path. Release train also runs every hour, so a
 missed dispatch costs an hour at most. A run with nothing to promote ends green.
+
+## Include pre-releases
+
+Decision, December 17, 2026. There is still one channel and one stream of builds. A machine can
+opt in to take a build before the train promotes it. A pre-release is the same release, earlier,
+not a second track, so this is a switch and not a channel selector.
+
+**Where it lives.** The switch is "Include pre-releases" on each machine's card in
+`Settings > Machines > Updates`. It is off by default. It is stored per machine in that machine's
+server settings (`includePrereleases` in `settings.json`), not in the desktop preferences, so the
+app, the service agent and `specweave-studio update` on that machine read the same value. It is not
+a shared setting: a change reaches only the machine it names, needs `settings:write` there, and the
+agent preferences tool cannot change it. A machine that supports it advertises the capability
+`prereleaseUpdateSetting`; on an older one the switch shows off and disabled ("runs a Persi
+version without this setting"). Team rules have no key for it. A saved `nightly` choice in the
+desktop app or `channel: preview` in the agent never turns it on.
+
+**What an opted-in machine takes.** A release is eligible when it is not a draft, its version is
+above the running one, it is not [held](#holding-a-build), and the file that updater needs is
+attached and fully uploaded (an asset whose `state` is not `uploaded` counts as absent). In
+practice that is a plain `vX.Y.Z` flagged `prerelease: true`. The highest eligible version wins,
+so a promoted release above a stranded pre-release is still the one taken. Each updater needs its
+own file:
+
+| Updater                              | Needs                                          | A new build is eligible                 |
+| ------------------------------------ | ---------------------------------------------- | --------------------------------------- |
+| Desktop app on macOS (both updaters) | `latest-mac.yml` and the zip for this Mac      | When it is published                    |
+| Service agent on macOS               | the runtime archive in `SHA256SUMS`, its plan  | When it is published                    |
+| Desktop app on Windows               | `latest.yml`                                   | 20 to 60 minutes later, with the attach |
+| Desktop app on Linux                 | `latest-linux.yml` or `latest-linux-arm64.yml` | 20 to 60 minutes later, with the attach |
+| `specweave-studio update`            | this platform's archive in the release assets  | When that archive is attached           |
+
+A build whose Windows and Linux attach failed for good is taken by opted-in Macs only; Windows
+and Linux never see it, and a higher promoted release replaces it for everyone. A Windows or Linux
+app that finds a newer pre-release without its manifest uses the newest release that has one, or
+reports up to date, with no error. Electron-updater's own GitHub lookup reads only Latest, so for
+a pre-release the app points it at a feed pinned to that release's download folder; the sha512
+check is the same as for any build. A `replace=true` repair under a pinned feed fails the sha512
+check and the next check retries.
+
+**Off.** Only a promoted release is eligible: `prerelease: false` with a plain version, and every
+version below 1.1.0 as before. This holds in the desktop app, the service agent's own check and
+its remote status check, `specweave-studio update` and the mobile app's update lookup. Earlier, the
+last three read no `prerelease` flag and could offer or install an unpromoted build.
+
+**Never a downgrade.** Every updater requires a version above the installed one. A machine that
+runs a pre-release when the setting goes off stays on it until a higher promoted release exists.
+An app pre-release that was found or downloaded but not installed is dropped when the setting goes
+off: the next check clears it, removes the download and stops install on quit. A build that was
+promoted meanwhile is kept. The service agent already refuses a cached pre-release when off.
+
+**Other machines.** A machine with the setting off refuses a remote Update to a build GitHub still
+flags as a pre-release, with a reason that names the setting; when GitHub cannot be asked it
+proceeds as before. An opted-in app does not offer its pre-release to a machine with the setting
+off, or count that machine as behind because of it. Maintainer rollouts that name an exact version
+(`fleet update --version`, `fleet_rollout.py`, `linux_rollout.py`, `desktop_app_rollout.py`) are not
+gated: the release process installs unpromoted builds by version on purpose.
+
+**Linux and Windows services.** They have no update timer. The setting changes what
+`specweave-studio update` and a remote Update accept there; it starts nothing on its own.
+
+**Limits.**
+
+- Semver pre-release tags (`1.3.0-rc.1`, `1.3.0-beta.1`) are ordered correctly by the desktop
+  selectors (`1.3.0-rc.1` below `1.3.0`). The service agent, fleet and CLI accept plain versions
+  only. Nothing publishes such tags today. `-nightly` and `-preview` developer builds are never
+  taken through this setting.
+- An agent configured with a `STUDIO_UPDATE_FEED_URL` channel feed reads no GitHub release above
+  that feed's stable pointer, so the setting has no effect there. No machine uses one today.
+- The rule lives in `packages/shared/src/releasePromotion.ts`; the Python agent mirrors it and a
+  test feeds both the same table of cases.
 
 ## Cadence
 
@@ -103,6 +176,9 @@ python3 -B scripts/release/release_train.py unhold --repo anton-abyzov/persi --v
 python3 -B scripts/release/release_train.py status --repo anton-abyzov/persi
 ```
 
+Every updater skips a held build too, including on machines that include pre-releases, which can
+take a build as soon as it is published. Hold a bad build promptly.
+
 `hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the
 train both read the notes again right before they write them, so a hold written meanwhile is kept.
 GitHub has no compare-and-set on a release, so a hold that lands in the second between that read and
@@ -130,10 +206,11 @@ higher version. Request one.
 - **Website.** The download page shows GitHub's Latest release.
 - **npm.** `specwithcode` on npm follows Latest: Release train asks `release-npm.yml` for each
   promoted version. `release-npm.yml` leaves a prerelease alone and skips a version already on npm.
-- **Installers.** `install.sh` reads the Latest release; `install.ps1` and the CLI's own update
-  skip prereleases.
-- **Developer builds.** Suffixed `-nightly` and `-preview` builds are cut by hand and are not part
-  of this channel.
+- **Installers.** `install.sh` reads the Latest release and `install.ps1` skips prereleases, so a
+  first install is always a promoted build. `specweave-studio update` takes a promoted build only,
+  unless that machine includes pre-releases.
+- **Developer builds.** Suffixed `-nightly` and `-preview` builds are cut by hand, are not part
+  of this channel and are never taken through Include pre-releases.
 - **App Store.** The iOS app keeps its own version line and build numbers.
 
 ## Later

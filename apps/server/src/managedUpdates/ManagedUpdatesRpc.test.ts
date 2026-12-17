@@ -32,7 +32,8 @@ it.effect("keeps RPC metadata out of legacy update callbacks and preserves progr
     expect(yield* dispatch({ targetVersion: "1.0.18" }, { requestId: "transport-only" })).toEqual(
       result,
     );
-    expect(calls[0]).toEqual([{ targetVersion: "1.0.18" }]);
+    // A client's request honors this machine's Include pre-releases setting (fleet does not).
+    expect(calls[0]).toEqual([{ targetVersion: "1.0.18", honorPrereleaseSetting: true }]);
     const events = yield* handlers[WS_METHODS.serverUpdateServerWithProgress]({
       targetVersion: "1.0.18",
     }).pipe(Stream.runCollect);
@@ -40,6 +41,7 @@ it.effect("keeps RPC metadata out of legacy update callbacks and preserves progr
       { type: "progress", stage: "downloading" },
       { type: "complete", result },
     ]);
+    expect(calls[1]?.[0]).toEqual({ targetVersion: "1.0.18", honorPrereleaseSetting: true });
   }).pipe(
     Effect.provideService(ServerSelfUpdate.ServerSelfUpdate, {
       update: (...args) => {

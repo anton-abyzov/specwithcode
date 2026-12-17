@@ -1,3 +1,5 @@
+import { isPrereleaseBuild, mayTakeRelease, releaseVersionKind } from "./releasePromotion.ts";
+
 /**
  * Naming shared by the release workflow, the runtime installers, and
  * install scripts for the per-platform CLI archives attached to GitHub
@@ -214,31 +216,73 @@ export function cliReleaseAssetsHaveArchive(
   return chooseCliArchive(names, version, platformKey) !== undefined;
 }
 
+/** A release asset as GitHub lists it; `state` is "uploaded" once the file is whole. */
+export interface CliReleaseAsset {
+  readonly name: string;
+  readonly state?: string | undefined;
+}
+
+/**
+ * Whether a release can be installed on this platform from its asset list:
+ * this platform's archive is fully uploaded and, when `requireChecksums`, so
+ * is the checksum file that lists it (SHA256SUMS-windows-linux for the
+ * Windows zips, SHA256SUMS for the rest), which the installer verifies
+ * against. An asset still uploading counts as absent.
+ */
+function cliReleaseAssetsInstallable(
+  assets: ReadonlyArray<CliReleaseAsset>,
+  version: string,
+  platformKey: CliArchivePlatformKey,
+  requireChecksums: boolean,
+): boolean {
+  const uploaded = new Map(
+    assets
+      .filter((asset) => asset.state === undefined || asset.state === "uploaded")
+      .map((asset) => [asset.name, ""] as const),
+  );
+  const choice = chooseCliArchive(uploaded, version, platformKey);
+  if (choice === undefined) return false;
+  if (!requireChecksums) return true;
+  return uploaded.has(
+    choice.fileName.endsWith(".zip")
+      ? CLI_RELEASE_WINDOWS_LINUX_CHECKSUMS_FILE
+      : CLI_RELEASE_CHECKSUMS_FILE,
+  );
+}
+
+export interface NewestCliReleaseOptions {
+  /**
+   * This machine's "Include pre-releases" setting. Off, the stable channel
+   * takes only promoted releases; on, also an unheld build the release train
+   * has not promoted yet.
+   */
+  readonly includePrereleases?: boolean | undefined;
+}
+
 /**
  * Picks the newest version on a channel from the release index. Tags are
  * `v<version>`; the channel is decided by the same rule the runtime uses, so
  * a preview tag never satisfies a nightly lookup and vice versa. Drafts are
- * skipped because their assets are not downloadable. With a platform key, a
- * release whose asset list lacks that platform's archive is skipped too (as
- * scripts/install.ps1 does): the Windows zips are attached by a later
- * workflow, and some releases never got them. A release listed without its
- * assets is not judged.
+ * skipped because their assets are not downloadable. On the stable channel
+ * the shared promotion rule decides (releasePromotion.ts), and only plain
+ * `X.Y.Z` tags count, because the service and fleet accept nothing else. With
+ * a platform key, a release whose asset list lacks that platform's archive is
+ * skipped too (as scripts/install.ps1 does): the Windows zips are attached by
+ * a later workflow, and some releases never got them. An unpromoted build also
+ * needs that archive's checksum file. A release listed without its assets is
+ * not judged.
  */
-/** Plain versions from 1.1.0 on, where GitHub's prerelease flag marks a build that is not out yet. */
-function isOnReleaseTrain(version: string): boolean {
-  const [major = 0, minor = 0] = version.split(".").map(Number);
-  return major > 1 || (major === 1 && minor >= 1);
-}
-
 export function newestCliReleaseVersion(
   releases: ReadonlyArray<{
     readonly tag_name: string;
     readonly draft?: boolean | undefined;
     readonly prerelease?: boolean | undefined;
-    readonly assets?: ReadonlyArray<{ readonly name: string }> | undefined;
+    readonly body?: string | null | undefined;
+    readonly assets?: ReadonlyArray<CliReleaseAsset> | undefined;
   }>,
   channel: CliReleaseChannel,
   platformKey?: CliArchivePlatformKey,
+  options: NewestCliReleaseOptions = {},
 ): string | undefined {
   for (const release of releases) {
     if (release.draft) continue;
@@ -246,15 +290,28 @@ export function newestCliReleaseVersion(
     if (version === undefined) continue;
     if (cliReleaseChannelOf(version) !== channel) continue;
     // From 1.1.0 every build is a prerelease until its Windows and Linux files are attached and
-    // it is promoted to Latest (docs/studio/release-train.md); stable takes only promoted ones.
-    if (channel === "stable" && release.prerelease === true && isOnReleaseTrain(version)) continue;
+    // it is promoted to Latest (docs/studio/release-train.md); stable takes only promoted ones
+    // unless this machine includes pre-releases, and never a held one.
+    if (
+      channel === "stable" &&
+      (releaseVersionKind(version) !== "plain" ||
+        !mayTakeRelease(
+          { version, prerelease: release.prerelease, body: release.body },
+          { includePrereleases: options.includePrereleases === true },
+        ))
+    ) {
+      continue;
+    }
     if (
       platformKey !== undefined &&
       release.assets !== undefined &&
-      !cliReleaseAssetsHaveArchive(
-        release.assets.map((asset) => asset.name),
+      // An unpromoted build may still be attaching files: its archive can be listed before the
+      // checksum file the installer verifies it against, so it waits for both.
+      !cliReleaseAssetsInstallable(
+        release.assets,
         version,
         platformKey,
+        isPrereleaseBuild({ version, prerelease: release.prerelease, body: release.body }),
       )
     ) {
       continue;

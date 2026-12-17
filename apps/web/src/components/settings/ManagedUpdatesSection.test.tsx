@@ -37,6 +37,16 @@ vi.mock("./UpdatePausePolicyRow", () => ({
     />
   ),
 }));
+// Same for "Include pre-releases": UpdatePrereleaseRow.test.tsx covers its behaviour.
+vi.mock("./UpdatePrereleaseRow", () => ({
+  UpdatePrereleaseRow: (props: { environmentId: string; local: boolean; reachable: boolean }) => (
+    <span
+      data-prerelease-row={props.environmentId}
+      data-local={String(props.local)}
+      data-reachable={String(props.reachable)}
+    />
+  ),
+}));
 vi.mock("../ServerUpdateAction", () => ({ ServerUpdateProgress: () => null }));
 vi.mock("../ui/button", () => ({
   Button: ({ children, ...props }: ComponentProps<"button">) => (
@@ -359,6 +369,48 @@ it("mounts the pause setting on every machine's card, Linux and unreachable ones
       "data-local": String(local),
       "data-reachable": String(reachable),
     });
+    await act(async () => rendered!.unmount());
+    rendered = undefined;
+  }
+});
+it("mounts the pre-release setting after the pause setting on local and remote cards", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const cases = [
+    { data: status, reachable: true, local: true },
+    { data: { ...status, support: "unsupported" as const }, reachable: true, local: false },
+    { data: null, reachable: false, local: false },
+  ];
+  for (const { data, reachable, local } of cases) {
+    mock.query.data = data;
+    mock.query.error = null;
+    await act(async () => {
+      rendered = create(
+        <ManagedUpdatesSection
+          environmentId={status.environmentId}
+          label="Minisforum"
+          reachable={reachable}
+          local={local}
+        />,
+      );
+    });
+    const rows = rendered!.root.findAll((node) => node.props["data-prerelease-row"] !== undefined);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.props).toMatchObject({
+      "data-prerelease-row": "dest",
+      "data-local": String(local),
+      "data-reachable": String(reachable),
+    });
+    // Directly under the pause row, so the two per-machine switches read as one group.
+    const slots = rendered!.root.findAll(
+      (node) =>
+        typeof node.type === "string" &&
+        (node.props["data-pause-row"] !== undefined ||
+          node.props["data-prerelease-row"] !== undefined),
+    );
+    expect(slots.map((node) => (node.props["data-pause-row"] ? "pause" : "prerelease"))).toEqual([
+      "pause",
+      "prerelease",
+    ]);
     await act(async () => rendered!.unmount());
     rendered = undefined;
   }
