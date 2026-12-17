@@ -651,7 +651,14 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
   Layer.provide(StudioProjectFileLoader.layer),
 );
 
-const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer));
+// The descriptor's `machineResources` capability (1904) reads the settings and the resource
+// monitor through `Effect.serviceOption`, which adds no requirement: without these two provided
+// here the first build (under `layerAuth`) sees neither and the capability is never offered.
+// Both are the same layer values used elsewhere, so the build shares one instance of each.
+const layerServerEnvironment = ServerEnvironment.layer.pipe(
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(Layer.merge(layerServerSettings, layerNativeTelemetry)),
+);
 
 // The local CLI reaches this service with the credential it publishes, never
 // through the database (auth/LocalCliCredential.ts).
@@ -1877,7 +1884,10 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(
-          Layer.provide(ServerEnvironment.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
+          // The same layer value as the routes': a layer is built once per value, so a bare
+          // `ServerEnvironment.layer` here would be the instance everyone gets, without its
+          // settings and resource monitor (1904).
+          Layer.provide(Layer.merge(layerServerEnvironment, ServerSecretStore.layer)),
           Layer.provide(
             McpSessionRegistry.layerRetiredThreads.pipe(Layer.provide(layerPersistence)),
           ),

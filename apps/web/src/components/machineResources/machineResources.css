@@ -190,8 +190,9 @@
   border-bottom: 1px solid var(--border);
 }
 .mr-owner[data-hot] {
-  box-shadow: inset 3px 0 0 var(--warning);
-  padding-left: 8px;
+  background: color-mix(in oklab, var(--warning) 9%, transparent);
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
 }
 .mr-owner-name {
   min-width: 0;
@@ -413,8 +414,8 @@
 .mr-lb-owner:hover td {
   background: color-mix(in oklab, var(--muted) 50%, transparent);
 }
-.mr-lb-owner[data-flagged] td:first-child {
-  box-shadow: inset 3px 0 0 var(--warning);
+.mr-lb-owner[data-flagged] td {
+  background: color-mix(in oklab, var(--warning) 9%, transparent);
 }
 .mr-lb-owner td:first-child {
   min-width: 0;
@@ -538,6 +539,18 @@
   }
   .mr-lb-table .mr-lb-procs {
     display: none;
+  }
+  /* A long app name or command line must wrap, not push CPU and memory off a phone screen:
+     the owner column takes the room the number columns leave and wraps inside it. */
+  .mr-lb-table th:first-child,
+  .mr-lb-table td:first-child:not([colspan]) {
+    width: 100%;
+    max-width: 0;
+  }
+  .mr-lb-table td:first-child,
+  .mr-lb-label,
+  .mr-lb-sub {
+    overflow-wrap: anywhere;
   }
   .mr-lb-child td:first-child {
     padding-left: 18px;

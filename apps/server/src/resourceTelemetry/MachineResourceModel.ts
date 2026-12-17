@@ -34,6 +34,7 @@ import {
   attributeProcesses,
   type AttributionContext,
   type ProcessOwnerAssignment,
+  threadOwnerId,
 } from "./ProcessOwners.ts";
 
 /** An owner is hot above this share of the machine's cores... */
@@ -166,10 +167,14 @@ const byCpuThenMemory = (
   right: { readonly cpuCores: number; readonly memoryBytes: number },
 ) => right.cpuCores - left.cpuCores || right.memoryBytes - left.memoryBytes;
 
-/** Tabs per thread across every preview browser, and per shared browser owner. */
+/**
+ * Tabs per thread across every preview browser, exclusive or shared; the tabs of each shared
+ * browser owner; and the threads with a tab in a shared browser.
+ */
 function previewTabsByOwner(roots: ReadonlyArray<PreviewRoot>) {
   const byThread = new Map<string, Array<PreviewTabInfo>>();
   const byShared = new Map<string, ReadonlyArray<PreviewTabInfo>>();
+  const inSharedBrowser = new Set<string>();
   for (const root of roots) {
     const tabs = root.tabs.map((tab) => ({
       threadId: tab.threadId,
@@ -182,11 +187,12 @@ function previewTabsByOwner(roots: ReadonlyArray<PreviewRoot>) {
       list.push(tab);
       byThread.set(tab.threadId, list);
     }
-    if (root.owner._tag === "shared" && root.rootPid !== undefined) {
-      byShared.set(sharedPreviewOwnerId(root.rootPid), tabs);
+    if (root.owner._tag === "shared") {
+      for (const threadId of root.threadIds) inSharedBrowser.add(threadId);
+      if (root.rootPid !== undefined) byShared.set(sharedPreviewOwnerId(root.rootPid), tabs);
     }
   }
-  return { byThread, byShared };
+  return { byThread, byShared, inSharedBrowser };
 }
 
 /** Stable across samples, so an action's re-check finds the same owner. */
@@ -212,6 +218,21 @@ function previewFlags(
     flags.push("hidden-preview");
   }
   return flags;
+}
+
+/**
+ * A shared browser's flag: drawing above one core with no tab in view. Every process under a
+ * shared root is the browser's, so all its CPU counts. Paused tabs flag their thread's owner.
+ */
+function sharedPreviewFlags(
+  tabs: ReadonlyArray<PreviewTabInfo>,
+  cpuCores: number,
+): ReadonlyArray<MachineResourceOwnerFlag> {
+  return tabs.length > 0 &&
+    tabs.every((tab) => !tab.hasViewer) &&
+    cpuCores > HIDDEN_PREVIEW_MIN_CORES
+    ? ["hidden-preview"]
+    : [];
 }
 
 // ---------------------------------------------------------------------------
@@ -383,6 +404,42 @@ export function advanceMachineResources(
   const ownerTerminals = new Map<string, ReadonlyArray<string>>();
   const ownerList: Array<MachineResourceOwner> = [];
 
+  /** A thread's own owner, with Close and Pause for all its preview tabs, in any browser. */
+  const threadOwner = (
+    base: Pick<MachineResourceOwner, "id" | "cpuCores" | "memoryBytes" | "processCount"> & {
+      readonly detail?: string;
+    },
+    threadId: string,
+    previewCores: number,
+    terminalCount: number,
+  ): MachineResourceOwner => {
+    const info = context.threads.get(threadId);
+    const working = info?.working ?? false;
+    const threadTabs = tabs.byThread.get(threadId) ?? [];
+    ownerTabs.set(base.id, threadTabs);
+    const actions: Array<MachineResourceAction> = [];
+    if (info !== undefined) actions.push("open-thread");
+    if (working) actions.push("stop-thread");
+    actions.push(...previewActions(threadTabs));
+    if (terminalCount > 0) actions.push("close-terminal");
+    return {
+      ...base,
+      kind: "thread",
+      label: truncate(
+        info?.title && info.title.length > 0 ? info.title : shortThreadLabel(threadId),
+        MACHINE_RESOURCES_LABEL_MAX,
+      ),
+      threadId: threadId as ThreadId,
+      ...(info === undefined ? {} : { projectId: info.projectId as ProjectId }),
+      ...(info?.projectTitle === undefined
+        ? {}
+        : { projectTitle: truncate(info.projectTitle, MACHINE_RESOURCES_LABEL_MAX) }),
+      threadWorking: working,
+      flags: previewFlags(threadTabs, previewCores, working),
+      actions,
+    };
+  };
+
   for (const [ownerId, owner] of owners) {
     const assignment = owner.assignment;
     const cpuCores = cores(owner.cpuMs);
@@ -394,50 +451,31 @@ export function advanceMachineResources(
     };
     if (owner.terminalIds.size > 0) ownerTerminals.set(ownerId, [...owner.terminalIds]);
     if (assignment.kind === "thread" && assignment.sharedThreadIds !== undefined) {
+      // Close and Pause live on each thread's own owner; the shared browser has none.
       const sharedTabs = tabs.byShared.get(ownerId) ?? [];
-      ownerTabs.set(ownerId, sharedTabs);
       const titles = assignment.sharedThreadIds.map(
         (threadId) => context.threads.get(threadId)?.title || shortThreadLabel(threadId),
       );
+      const count = assignment.sharedThreadIds.length;
       ownerList.push({
         ...base,
         kind: "thread",
         label: truncate(assignment.label, MACHINE_RESOURCES_LABEL_MAX),
-        detail: truncate(`Tabs of ${titles.join(", ")}`, DETAIL_MAX),
+        detail: truncate(
+          `Shared by ${count} ${count === 1 ? "thread" : "threads"}: ${titles.join(", ")}`,
+          DETAIL_MAX,
+        ),
         shared: true,
         sharedThreadIds: assignment.sharedThreadIds as ReadonlyArray<ThreadId>,
-        flags: previewFlags(sharedTabs, cores(owner.previewCpuMs), false),
-        actions: previewActions(sharedTabs),
+        flags: sharedPreviewFlags(sharedTabs, cpuCores),
+        actions: [],
       });
       continue;
     }
     if (assignment.kind === "thread" && assignment.threadId !== undefined) {
-      const threadId = assignment.threadId;
-      const info = context.threads.get(threadId);
-      const working = info?.working ?? false;
-      const threadTabs = tabs.byThread.get(threadId) ?? [];
-      ownerTabs.set(ownerId, threadTabs);
-      const actions: Array<MachineResourceAction> = [];
-      if (info !== undefined) actions.push("open-thread");
-      if (working) actions.push("stop-thread");
-      actions.push(...previewActions(threadTabs));
-      if (owner.terminalIds.size > 0) actions.push("close-terminal");
-      ownerList.push({
-        ...base,
-        kind: "thread",
-        label: truncate(
-          info?.title && info.title.length > 0 ? info.title : shortThreadLabel(threadId),
-          MACHINE_RESOURCES_LABEL_MAX,
-        ),
-        threadId: threadId as ThreadId,
-        ...(info === undefined ? {} : { projectId: info.projectId as ProjectId }),
-        ...(info?.projectTitle === undefined
-          ? {}
-          : { projectTitle: truncate(info.projectTitle, MACHINE_RESOURCES_LABEL_MAX) }),
-        threadWorking: working,
-        flags: previewFlags(threadTabs, cores(owner.previewCpuMs), working),
-        actions,
-      });
+      ownerList.push(
+        threadOwner(base, assignment.threadId, cores(owner.previewCpuMs), owner.terminalIds.size),
+      );
       continue;
     }
     const kind: MachineResourceOwnerKind = assignment.kind;
@@ -449,6 +487,29 @@ export function advanceMachineResources(
       flags: [],
       actions: [],
     });
+  }
+
+  // A thread with preview tabs but no process of its own (its tabs run in a shared browser)
+  // still gets an owner, so its Close and Pause have a home.
+  for (const threadId of tabs.byThread.keys()) {
+    const ownerId = threadOwnerId(threadId);
+    if (owners.has(ownerId)) continue;
+    ownerList.push(
+      threadOwner(
+        {
+          id: ownerId,
+          cpuCores: 0,
+          memoryBytes: 0,
+          processCount: 0,
+          detail: tabs.inSharedBrowser.has(threadId)
+            ? "Preview tab in a shared browser"
+            : "Preview tab",
+        },
+        threadId,
+        0,
+        0,
+      ),
+    );
   }
 
   const systemOwner = owners.get(SYSTEM_OWNER_ID);
@@ -610,6 +671,30 @@ export function summaryFrame(reading: MachineResourcesReading): {
   return { summary };
 }
 
+/**
+ * Up to 200 processes for the frame: first every process an owner action names (a terminal's
+ * shell, a preview tab), then the busiest of the rest. An idle terminal's shell uses no CPU, so
+ * a cut by CPU alone drops it on a busy machine and the web loses that terminal's Close button.
+ */
+export function frameProcesses(
+  processes: ReadonlyArray<MachineResourceProcess>,
+): ReadonlyArray<MachineResourceProcess> {
+  if (processes.length <= MACHINE_RESOURCE_PROCESS_LIMIT) return processes;
+  const pinned = (process: MachineResourceProcess) =>
+    process.terminalId !== undefined || process.previewTabId !== undefined;
+  const keep = new Set<MachineResourceProcess>();
+  for (const process of processes) {
+    if (keep.size >= MACHINE_RESOURCE_PROCESS_LIMIT) break;
+    if (pinned(process)) keep.add(process);
+  }
+  for (const process of processes) {
+    if (keep.size >= MACHINE_RESOURCE_PROCESS_LIMIT) break;
+    keep.add(process);
+  }
+  // In the model's order, which is by CPU.
+  return processes.filter((process) => keep.has(process));
+}
+
 /** Every owner and up to 200 processes; the rest stay counted in their owner. */
 function snapshotFrame(reading: MachineResourcesReading): MachineResourcesFrame {
   const summary = summaryOf(reading);
@@ -618,10 +703,7 @@ function snapshotFrame(reading: MachineResourcesReading): MachineResourcesFrame 
       ...summary,
       topOwners: summary.topOwners,
       owners: reading.status === "ok" ? reading.model.owners : [],
-      processes:
-        reading.status === "ok"
-          ? reading.model.processes.slice(0, MACHINE_RESOURCE_PROCESS_LIMIT)
-          : [],
+      processes: reading.status === "ok" ? frameProcesses(reading.model.processes) : [],
     },
   };
 }

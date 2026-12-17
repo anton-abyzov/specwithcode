@@ -2,9 +2,10 @@
  * Owner-level actions from the machine resource leaderboard (increment 1904, AC-12, AC-15):
  * close a thread's preview tabs, pause or resume them, stop the thread's run, close one of its
  * terminals. Every action re-reads the latest sample and is refused unless the owner exists
- * now, is a thread (or a shared preview browser, for its preview actions), and still offers
- * that action. Each one goes through the service that already does it; nothing here signals a
- * process.
+ * now, is a thread and still offers that action. Preview actions sit on each thread's own
+ * owner, also when its tabs run in a browser shared with other threads; the shared browser's
+ * owner offers none. Each one goes through the service that already does it; nothing here
+ * signals a process.
  */
 import {
   CommandId,
@@ -71,19 +72,18 @@ export const make = Effect.gen(function* () {
       }
 
       const tabs: ReadonlyArray<PreviewTabInfo> = model.ownerTabs.get(owner.id) ?? [];
-      const sharedPreview = owner.shared === true && owner.threadId === undefined;
 
-      /** The thread and tab a preview action targets; a shared browser needs the tab. */
+      /** The thread's tabs: one of them when the input names it, else all of them. */
       const previewTarget = ():
         | { readonly threadId: string; readonly tabId?: string }
         | MachineResourceActionResult => {
+        if (owner.threadId === undefined) return refuse("That preview could not be found.");
         if (input.previewTabId !== undefined) {
           const tab = tabs.find((candidate) => candidate.tabId === input.previewTabId);
-          if (tab === undefined) return refuse("That preview tab is no longer open.");
+          if (tab === undefined || tab.threadId !== owner.threadId) {
+            return refuse("That preview tab is no longer open.");
+          }
           return { threadId: tab.threadId, tabId: tab.tabId };
-        }
-        if (sharedPreview || owner.threadId === undefined) {
-          return refuse("Choose which thread's preview tab to act on.");
         }
         return { threadId: owner.threadId };
       };

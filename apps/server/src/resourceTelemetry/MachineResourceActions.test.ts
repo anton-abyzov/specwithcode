@@ -59,7 +59,18 @@ const model: MachineResourcesModel = {
       kind: "thread",
       shared: true,
       sharedThreadIds: ["t-1" as ThreadId, "t-2" as ThreadId],
-      actions: ["close-preview", "pause-preview", "resume-preview"],
+      actions: [],
+    }),
+    // Its only tab runs in the shared browser, so it has no process of its own.
+    owner("thread:t-2", {
+      kind: "thread",
+      threadId: "t-2" as ThreadId,
+      projectId: "p-1" as ProjectId,
+      threadWorking: false,
+      cpuCores: 0,
+      memoryBytes: 0,
+      processCount: 0,
+      actions: ["open-thread", "close-preview", "resume-preview"],
     }),
     owner("persi", { kind: "persi" }),
     owner("app:Google Chrome", { kind: "app" }),
@@ -68,7 +79,14 @@ const model: MachineResourcesModel = {
   processes: [],
   hotOwnerId: undefined,
   ownerTabs: new Map([
-    ["thread:t-1", [{ threadId: "t-1", tabId: "tab-1", paused: false, hasViewer: false }]],
+    [
+      "thread:t-1",
+      [
+        { threadId: "t-1", tabId: "tab-1", paused: false, hasViewer: false },
+        { threadId: "t-1", tabId: "tab-a", paused: false, hasViewer: true },
+      ],
+    ],
+    ["thread:t-2", [{ threadId: "t-2", tabId: "tab-b", paused: true, hasViewer: false }]],
     [
       "preview-shared:400",
       [
@@ -166,10 +184,20 @@ describe("MachineResourceActions (AC-12, AC-15)", () => {
       expect(
         (yield* run({ ownerId: "thread:t-1", action: "close-preview", previewTabId: "tab-9" })).ok,
       ).toBe(false);
-      // A shared browser's preview action needs the tab, which names the thread.
-      expect((yield* run({ ownerId: "preview-shared:400", action: "close-preview" })).ok).toBe(
-        false,
-      );
+      // The shared browser offers no action; each thread's own owner does.
+      for (const previewTabId of [undefined, "tab-b"]) {
+        expect(
+          (yield* run({
+            ownerId: "preview-shared:400",
+            action: "close-preview",
+            ...(previewTabId === undefined ? {} : { previewTabId }),
+          })).ok,
+        ).toBe(false);
+      }
+      // A thread owner acts only on its own tabs.
+      expect(
+        (yield* run({ ownerId: "thread:t-1", action: "close-preview", previewTabId: "tab-b" })).ok,
+      ).toBe(false);
       expect(calls).toEqual([]);
     });
   });
@@ -180,17 +208,9 @@ describe("MachineResourceActions (AC-12, AC-15)", () => {
       const results = [
         yield* run({ ownerId: "thread:t-1", action: "close-preview" }),
         yield* run({ ownerId: "thread:t-1", action: "close-preview", previewTabId: "tab-1" }),
-        yield* run({
-          ownerId: "preview-shared:400",
-          action: "close-preview",
-          previewTabId: "tab-b",
-        }),
+        yield* run({ ownerId: "thread:t-2", action: "close-preview" }),
         yield* run({ ownerId: "thread:t-1", action: "pause-preview" }),
-        yield* run({
-          ownerId: "preview-shared:400",
-          action: "resume-preview",
-          previewTabId: "tab-b",
-        }),
+        yield* run({ ownerId: "thread:t-2", action: "resume-preview" }),
         yield* run({ ownerId: "thread:t-1", action: "stop-thread" }),
         yield* run({ ownerId: "thread:t-1", action: "close-terminal", terminalId: "term-1" }),
       ];
@@ -206,9 +226,10 @@ describe("MachineResourceActions (AC-12, AC-15)", () => {
       ]);
       expect(calls[0]![1]).toEqual({ threadId: "t-1" });
       expect(calls[1]![1]).toEqual({ threadId: "t-1", tabId: "tab-1" });
-      expect(calls[2]![1]).toEqual({ threadId: "t-2", tabId: "tab-b" });
+      // A tab-only thread in a shared browser: all of its tabs and none of t-1's.
+      expect(calls[2]![1]).toEqual({ threadId: "t-2" });
       expect(calls[3]![1]).toEqual({ threadId: "t-1" });
-      expect(calls[4]![1]).toEqual({ threadId: "t-2", tabId: "tab-b" });
+      expect(calls[4]![1]).toEqual({ threadId: "t-2" });
       expect(calls[5]![1]).toMatchObject({
         projectId: "p-1",
         threadId: "t-1",

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import type {
-  MachineProcessRow,
-  ResourceMonitorMachineSnapshotEvent,
+import {
+  MACHINE_RESOURCE_PROCESS_LIMIT,
+  type MachineResourceProcess,
+  type MachineProcessRow,
+  type ResourceMonitorMachineSnapshotEvent,
 } from "@specweave-studio/contracts";
 
 import {
   advanceMachineResources,
   emptyMachineResourcesState,
+  frameProcesses,
   MACHINE_RESOURCES_HOT_HOLD_MS,
   MACHINE_RESOURCES_SUMMARY_MAX_BYTES,
   type MachineResourcesContext,
@@ -261,6 +264,123 @@ describe("owners and the system residual (AC-06)", () => {
   });
 });
 
+describe("shared preview browser (AC-04, AC-15)", () => {
+  const BROWSER = 400;
+  const GPU = 401;
+  const tab = (threadId: string, tabId: string, fields: { paused?: boolean } = {}) => ({
+    threadId,
+    tabId,
+    title: "",
+    url: "",
+    paused: fields.paused ?? false,
+    lastUsedAt: 0,
+    hasViewer: false,
+  });
+  // t-1 has its agent process; t-2 has only a tab in the shared browser.
+  const ctx = context({
+    threads: new Map([
+      ["t-1", thread("t-1")],
+      ["t-2", thread("t-2")],
+    ]),
+    roots: [
+      ...context().roots,
+      {
+        key: "preview",
+        pid: BROWSER,
+        registeredAtMs: T0,
+        owner: {
+          kind: "shared-preview",
+          ownerId: "preview-shared:400",
+          threadIds: ["t-1", "t-2"],
+          role: "preview-browser",
+        },
+      },
+    ],
+    previewRoots: [
+      {
+        rootPid: BROWSER,
+        owner: { _tag: "shared", threadIds: ["t-1", "t-2"] },
+        threadIds: ["t-1", "t-2"],
+        shares: [],
+        tabs: [tab("t-1", "tab-a"), tab("t-2", "tab-b", { paused: true })],
+      },
+    ],
+  });
+  // The GPU child of the browser burns 2 cores over the interval; nobody views either tab.
+  const models = replay(
+    [
+      sample(T0, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 0),
+        row(BROWSER, SERVER, 0),
+        row(GPU, BROWSER, 0),
+      ]),
+      sample(T0 + INTERVAL, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 0),
+        row(BROWSER, SERVER, 0),
+        row(GPU, BROWSER, 2 * INTERVAL),
+      ]),
+    ],
+    ctx,
+  );
+  const model = models.at(-1)!;
+  const byId = (id: string) => model.owners.find((candidate) => candidate.id === id);
+
+  it("puts Close and Pause on each thread's own owner and none on the shared browser", () => {
+    expect(byId("thread:t-1")!.actions).toEqual(["open-thread", "close-preview", "pause-preview"]);
+    expect(byId("thread:t-2")!.actions).toEqual(["open-thread", "close-preview", "resume-preview"]);
+    const shared = byId("preview-shared:400")!;
+    expect(shared.actions).toEqual([]);
+    expect(shared.detail).toBe("Shared by 2 threads: Thread t-1, Thread t-2");
+    expect(shared.cpuCores).toBeCloseTo(2);
+    // No tab in view above one core flags the browser; the paused tab flags its thread.
+    expect(shared.flags).toEqual(["hidden-preview"]);
+    expect(byId("thread:t-2")!.flags).toEqual(["paused-preview"]);
+    expect(byId("thread:t-1")!.flags).toEqual([]);
+    expect(model.ownerTabs.get("thread:t-1")!.map((entry) => entry.tabId)).toEqual(["tab-a"]);
+    expect(model.ownerTabs.get("thread:t-2")!.map((entry) => entry.tabId)).toEqual(["tab-b"]);
+  });
+
+  it("gives a thread with only a tab a zero-CPU owner named from the thread index", () => {
+    expect(byId("thread:t-2")).toMatchObject({
+      kind: "thread",
+      threadId: "t-2",
+      label: "Thread t-2",
+      projectId: "project-1",
+      detail: "Preview tab in a shared browser",
+      cpuCores: 0,
+      memoryBytes: 0,
+      processCount: 0,
+      threadWorking: false,
+    });
+  });
+
+  it("keeps the shared browser unflagged when one of its tabs has a viewer", () => {
+    const viewed = context({
+      ...ctx,
+      previewRoots: [
+        {
+          ...ctx.previewRoots[0]!,
+          tabs: [{ ...tab("t-1", "tab-a"), hasViewer: true }, tab("t-2", "tab-b")],
+        },
+      ],
+    });
+    const [, last] = replay(
+      [
+        sample(T0, [row(SERVER, 1, 0), row(BROWSER, SERVER, 0), row(GPU, BROWSER, 0)]),
+        sample(T0 + INTERVAL, [
+          row(SERVER, 1, 0),
+          row(BROWSER, SERVER, 0),
+          row(GPU, BROWSER, 2 * INTERVAL),
+        ]),
+      ],
+      viewed,
+    );
+    expect(last!.owners.find((owner) => owner.id === "preview-shared:400")!.flags).toEqual([]);
+  });
+});
+
 describe("summary frame size (AC-13)", () => {
   it("stays under 4 KB with long titles and long thread ids, and keeps the hot owner", () => {
     const longId = (index: number) => `${"x".repeat(400)}-${index}`;
@@ -296,6 +416,37 @@ describe("summary frame size (AC-13)", () => {
     expect(frame.summary.hotOwnerId).toBe(`thread:${longId(7)}`);
     expect(frame.summary.topOwners.map((owner) => owner.id)).toContain(`thread:${longId(7)}`);
     for (const owner of frame.summary.topOwners) expect(owner.label.length).toBeLessThanOrEqual(80);
+  });
+});
+
+describe("processes in the full frame (AC-12)", () => {
+  it("keeps an idle terminal shell and a preview tab when busier processes fill the 200", () => {
+    const proc = (pid: number, cpuCores: number, extra: Partial<MachineResourceProcess> = {}) =>
+      ({
+        pid,
+        startTimeMs: 1,
+        ppid: 1,
+        ownerId: "app:x",
+        name: `p${pid}`,
+        role: "other",
+        cpuCores,
+        memoryBytes: 0,
+        ...extra,
+      }) satisfies MachineResourceProcess;
+    const busy = Array.from({ length: 300 }, (_, index) => proc(1_000 + index, 1 - index / 1_000));
+    const shell = proc(9, 0, { ownerId: "thread:t", role: "terminal", terminalId: "term-1" });
+    const tab = proc(10, 0, {
+      ownerId: "thread:t",
+      role: "preview-tab",
+      previewTabId: "tab-1" as never,
+    });
+    const kept = frameProcesses([...busy, shell, tab]);
+    expect(kept).toHaveLength(MACHINE_RESOURCE_PROCESS_LIMIT);
+    expect(kept.map((p) => p.pid)).toContain(9);
+    expect(kept.map((p) => p.pid)).toContain(10);
+    // The rest are the busiest, in the model's order.
+    expect(kept[0]!.pid).toBe(1_000);
+    expect(kept.at(-3)!.pid).toBe(1_000 + MACHINE_RESOURCE_PROCESS_LIMIT - 3);
   });
 });
 

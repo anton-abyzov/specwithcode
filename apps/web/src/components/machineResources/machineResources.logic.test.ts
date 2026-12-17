@@ -1,3 +1,4 @@
+import type { MachineResourceOwner, ThreadId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -11,8 +12,10 @@ import {
 import {
   formatCoresOf,
   formatMemory,
+  leaderboardRows,
   meterFromTotals,
   nextPopoverState,
+  ownerActionItems,
   ownerDetail,
   ownerKindBadge,
   ownerLabel,
@@ -176,5 +179,55 @@ describe("subscription gate (AC-08)", () => {
     expect(shouldSubscribeMachineResources({ ...base, supported: false })).toBe(false);
     expect(shouldSubscribeMachineResources({ ...base, canReadDiagnostics: false })).toBe(false);
     expect(shouldSubscribeMachineResources({ ...base, environmentId: null })).toBe(false);
+  });
+});
+
+describe("a thread whose only preview tab runs in a shared browser", () => {
+  const tabOnly: MachineResourceOwner = {
+    id: "thread:t-2",
+    kind: "thread",
+    label: "Docs site",
+    threadId: "t-2" as ThreadId,
+    threadWorking: false,
+    detail: "Preview tab in a shared browser",
+    cpuCores: 0,
+    memoryBytes: 0,
+    processCount: 0,
+    flags: ["paused-preview"],
+    actions: ["open-thread", "close-preview", "resume-preview"],
+  };
+  const sharedBrowser: MachineResourceOwner = {
+    id: "preview-shared:400",
+    kind: "thread",
+    label: "Shared preview browser",
+    shared: true,
+    sharedThreadIds: ["t-1" as ThreadId, "t-2" as ThreadId],
+    cpuCores: 2,
+    memoryBytes: 10,
+    processCount: 4,
+    flags: ["hidden-preview"],
+    actions: [],
+  };
+
+  it("lists the zero-process owner with its thread-wide preview buttons and no process rows", () => {
+    const rows = leaderboardRows({ owners: [sharedBrowser, tabOnly] }, "cpu", "all");
+    expect(rows.map((row) => row.owner.id)).toEqual(["preview-shared:400", "thread:t-2"]);
+    expect(rows[1]!.share).toBe(0);
+    const items = ownerActionItems(tabOnly, [], true);
+    expect(items.map((item) => item.key)).toEqual([
+      "close-preview",
+      "resume-preview",
+      "open-thread",
+    ]);
+    expect(items.every((item) => item.previewTabId === undefined)).toBe(true);
+    expect(ownerDetail(tabOnly)).toEqual({
+      text: "idle · 0 processes",
+      warnings: ["Preview paused"],
+    });
+    expect(ownerThreadToOpen(tabOnly)).toBe("t-2");
+  });
+
+  it("gives the shared browser no buttons", () => {
+    expect(ownerActionItems(sharedBrowser, [], true)).toEqual([]);
   });
 });

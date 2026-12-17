@@ -320,7 +320,7 @@ const PERSI_OWNER_LABEL = "Persi";
 const SYSTEM_OWNER_LABEL = "macOS and other users";
 const SHARED_PREVIEW_LABEL = "Shared preview browser";
 
-const threadOwnerId = (threadId: string) => `thread:${threadId}`;
+export const threadOwnerId = (threadId: string) => `thread:${threadId}`;
 
 /** The Codex app-server serves every Codex thread of a project from one process. */
 function isSharedProviderRow(row: AttributionRow): boolean {
