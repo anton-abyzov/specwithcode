@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
@@ -24,15 +25,36 @@ interface HarnessOptions {
   readonly preflight?: "ready" | "blocked";
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
+  /** This machine's settings.json; absent leaves no file, which is Stable only. */
+  readonly settings?: Record<string, unknown>;
+  /** GitHub's answer for the tag: a release, an HTTP status, or a network failure. */
+  readonly release?:
+    | { readonly prerelease: boolean; readonly body?: string | null }
+    | number
+    | "offline";
 }
 
 // The staged runtime is a release archive: the fake client serves SHA256SUMS
 // and the tarball, and the fake runner stands in for tar before it answers
 // the staged preflight.
 const archiveBytes = new TextEncoder().encode("not really a tarball");
-const releaseHttpClient = (order: string[]) =>
+const releaseHttpClient = (order: string[], release: HarnessOptions["release"]) =>
   HttpClient.make((request) =>
     Effect.gen(function* () {
+      if (request.url.startsWith("https://api.github.com/")) {
+        order.push(`lookup:${new URL(request.url).pathname}`);
+        if (release === "offline") {
+          return yield* new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: "network down" }),
+          });
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          typeof release === "number" || release === undefined
+            ? new Response("{}", { status: typeof release === "number" ? release : 404 })
+            : Response.json({ tag_name: "v1.1.0", draft: false, ...release }),
+        );
+      }
       if (request.url.endsWith("/SHA256SUMS")) {
         const digest = yield* Effect.promise(() => crypto.subtle.digest("SHA-256", archiveBytes));
         const hex = Array.from(new Uint8Array(digest), (byte) =>
@@ -111,6 +133,10 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   const config = yield* ServerConfig.ServerConfig.pipe(
     Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
+  if (options.settings !== undefined) {
+    yield* fs.makeDirectory(path.dirname(config.settingsPath), { recursive: true });
+    yield* fs.writeFileString(config.settingsPath, JSON.stringify(options.settings));
+  }
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
     Effect.provideService(ServiceLauncherClient.ServiceLauncherClient, launcher),
@@ -121,7 +147,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
         run: () => Effect.die("unexpected desktop app update run"),
       },
     ),
-    Effect.provideService(HttpClient.HttpClient, releaseHttpClient(order)),
+    Effect.provideService(HttpClient.HttpClient, releaseHttpClient(order, options.release)),
     Effect.provideService(HostProcessPlatform, "linux"),
     Effect.provideService(HostProcessArchitecture, "x64"),
     Effect.provide(ServerConfig.layer({ ...config, mode: options.mode ?? "web" })),
@@ -451,6 +477,71 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",
       );
+    }),
+  );
+
+  const tagLookup = "lookup:/repos/anton-abyzov/persi/releases/tags/v1.1.0";
+  const fromClient = { targetVersion: "1.1.0", honorPrereleaseSetting: true } as const;
+
+  it.effect("refuses a client's update to a pre-release before downloading it", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({ release: { prerelease: true } });
+      const error = yield* selfUpdate.update(fromClient).pipe(Effect.flip);
+      expect(error.reason).toBe(
+        "1.1.0 is a pre-release. Turn on Include pre-releases for this machine in Settings > Machines > Updates, or wait until it is released.",
+      );
+      expect(order).toEqual([tagLookup]);
+    }),
+  );
+
+  it.effect("refuses a held build the same way", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({
+        release: { prerelease: true, body: "<!-- release-train: hold: attach failed -->" },
+        settings: { includePrereleases: false },
+      });
+      expect((yield* selfUpdate.update(fromClient).pipe(Effect.flip)).reason).toMatch(
+        /is a pre-release/,
+      );
+      expect(order).toEqual([tagLookup]);
+    }),
+  );
+
+  it.effect("installs a pre-release for a client when Include pre-releases is on", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({
+        release: { prerelease: true },
+        settings: { includePrereleases: true },
+      });
+      expect((yield* selfUpdate.update(fromClient)).targetVersion).toBe("1.1.0");
+      expect(order).toEqual(["download", "extract", "preflight", "accept"]);
+    }),
+  );
+
+  it.effect("installs a promoted release for a client with the setting off", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({ release: { prerelease: false } });
+      expect((yield* selfUpdate.update(fromClient)).targetVersion).toBe("1.1.0");
+      expect(order).toEqual([tagLookup, "download", "extract", "preflight", "accept"]);
+    }),
+  );
+
+  it.effect("goes ahead as before when GitHub cannot be asked", () =>
+    Effect.gen(function* () {
+      for (const release of ["offline", 403, 404] as const) {
+        const { selfUpdate, order } = yield* makeHarness({ release });
+        expect((yield* selfUpdate.update(fromClient)).targetVersion).toBe("1.1.0");
+        expect(order).toEqual([tagLookup, "download", "extract", "preflight", "accept"]);
+      }
+    }),
+  );
+
+  it.effect("leaves a fleet rollout of an exact version ungated", () =>
+    Effect.gen(function* () {
+      // fleetUpdate.ts calls update without honorPrereleaseSetting.
+      const { selfUpdate, order } = yield* makeHarness({ release: { prerelease: true } });
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).targetVersion).toBe("1.1.0");
+      expect(order).toEqual(["download", "extract", "preflight", "accept"]);
     }),
   );
 });

@@ -185,8 +185,10 @@ import {
   type ServerPairingLinkRecord,
 } from "~/environments/primary";
 import { isDesktopLocalConnectionTarget, isThisMachineTarget } from "~/connection/desktopLocal";
+import { useDesktopUpdateState } from "~/state/desktopUpdate";
 import { useUiStateStore } from "~/uiStateStore";
 import {
+  outdatedServerTargetVersion,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
@@ -1599,7 +1601,14 @@ function SavedBackendListRow({
       );
     },
   });
-  const versionMismatch = resolveServerConfigVersionMismatch(environment.serverConfig);
+  // A pre-release this app runs is not offered to a machine that has not opted in.
+  const desktopUpdate = useDesktopUpdateState();
+  const prereleaseVersions = desktopUpdate?.prereleaseVersions ?? null;
+  const versionMismatch = resolveServerConfigVersionMismatch(
+    environment.serverConfig,
+    null,
+    prereleaseVersions,
+  );
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
@@ -1625,6 +1634,18 @@ function SavedBackendListRow({
   if (discoveredDescriptor !== undefined && discoveredDescriptor !== lastDescriptor) {
     setLastDescriptor(discoveredDescriptor);
   }
+  // A host too old to connect is offered this app's version, or the newest promoted release
+  // when this app runs a pre-release that host has not opted into (it sends no settings, so
+  // it counts as not opted in).
+  const outdatedTargetVersion = outdatedServerTargetVersion(
+    APP_VERSION,
+    lastDescriptor?.serverVersion,
+    {
+      prereleaseVersions: prereleaseVersions ?? [],
+      targetIncludesPrereleases: environment.serverConfig?.settings?.includePrereleases === true,
+      latestPromotedVersion: desktopUpdate?.latestPromotedVersion,
+    },
+  );
   // Held for the same reason as the descriptor, so Copy MCP URL survives a refresh.
   const discoveredRelayHttpBaseUrl =
     relayDiscovery.environments.get(environmentId)?.environment.endpoint.httpBaseUrl;
@@ -1762,12 +1783,13 @@ function SavedBackendListRow({
     >
       {unsupported &&
       environment.entry.serverUpdateRequired === true &&
-      serverUpdateState.status !== "running" ? (
+      serverUpdateState.status !== "running" &&
+      outdatedTargetVersion !== null ? (
         <OutdatedServerUpdateAction
           environmentId={environmentId}
           serverLabel={`${nickname} server`}
           fromVersion={lastDescriptor?.serverVersion}
-          targetVersion={APP_VERSION}
+          targetVersion={outdatedTargetVersion}
           label={serverUpdateState.status === "failed" ? tx("Retry update") : tx("Update")}
         />
       ) : null}
@@ -1966,10 +1988,15 @@ export function ConnectionsSettings({
     [savedEnvironments],
   );
   const savedServerUpdateStates = useAtomValue(savedServerUpdateStatesAtom);
+  const prereleaseVersions = useDesktopUpdateState()?.prereleaseVersions ?? null;
   const savedServerUpdateTargets = useMemo(
     () =>
       savedServerUpdateStates.flatMap(({ environment, updateStatus }): ServerUpdateTarget[] => {
-        const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig);
+        const mismatch = resolveServerConfigVersionMismatch(
+          environment.serverConfig,
+          null,
+          prereleaseVersions,
+        );
         const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
         const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
         if (
@@ -1998,7 +2025,7 @@ export function ConnectionsSettings({
           },
         ];
       }),
-    [savedServerUpdateStates],
+    [prereleaseVersions, savedServerUpdateStates],
   );
   // Switched-off machines never receive threads, so they stay out of the
   // load balancing and GitHub sharing lists. The WSL backend has no row in
@@ -2107,7 +2134,11 @@ export function ConnectionsSettings({
   const primaryServerConfig = primaryEnvironment?.serverConfig ?? null;
   const [renamingPrimary, setRenamingPrimary] = useState(false);
   const primaryNickname = useMachineNickname(primaryEnvironmentId, primaryEnvironment?.label);
-  const primaryVersionMismatch = resolveServerConfigVersionMismatch(primaryServerConfig);
+  const primaryVersionMismatch = resolveServerConfigVersionMismatch(
+    primaryServerConfig,
+    null,
+    useDesktopUpdateState()?.prereleaseVersions ?? null,
+  );
   const primaryServerUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(primaryEnvironmentId),
   );

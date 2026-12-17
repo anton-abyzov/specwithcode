@@ -638,6 +638,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "include-prereleases",
+    title: "Include pre-releases",
+    to: "/settings/updates",
+    searchTerms: [
+      "pre-release prerelease beta release candidate rc early builds unpromoted latest updates",
+    ],
+    desktopOnly: true,
+  },
+  {
     id: "about-version",
     title: "Version",
     to: "/settings/general",

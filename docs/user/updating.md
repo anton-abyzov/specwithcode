@@ -68,6 +68,40 @@ Updates from the previous orchestration system preserve conversation transcripts
 every kind of runtime history forward. Read [Threads from older Persi versions](./thread-migration.md)
 before continuing an important older thread.
 
+## Get pre-releases early
+
+Each new Persi version is published first as a pre-release. Once its Mac files are checked,
+usually within a few minutes, it becomes the regular release that everyone gets. Windows and Linux
+get it when their own files are added, usually 20 to 60 minutes after that. By default your
+machines wait for the regular release.
+
+To get new versions as soon as they are published, turn on **Include pre-releases** on a
+machine's card in **Settings → Machines → Updates**. Search Settings for "pre-release" or "beta"
+to find it. Each machine keeps its own value in its Persi settings, and the app follows the switch
+of the Persi service it is connected to on the same computer. You can set it for another machine
+you are connected to if you may change its settings. A machine on an older Persi version shows the
+switch locked until you update it.
+
+What to expect with it on:
+
+- Pre-releases arrive earlier and may be unstable or incomplete on some platforms.
+- A Mac, and `specweave-studio update` on a Mac or Linux, can get a new version right away,
+  usually only a few minutes before it becomes the regular release. Windows and Linux apps
+  rarely gain anything: their files arrive after the version is already the regular release.
+- A version held back because of a problem is never installed, with the switch on or off. The
+  next regular release replaces any pre-release.
+- The card says when the machine runs a pre-release, and when the update it found is one.
+- On a Linux or Windows service, nothing updates by itself. The setting changes what
+  `specweave-studio update` and **Update server** from another machine will install.
+
+To go back, turn the switch off. Nothing installs an older version: a pre-release you already
+installed stays until a newer regular release comes out, and a pre-release the app downloaded but
+did not install is dropped. One exception: on a Mac, a pre-release the app had already prepared
+to install when you quit cannot be taken back, so it still installs the next time you quit Persi.
+Its card says it is a pre-release, and your next update after it is the first regular release
+above it. A machine with the switch off also refuses an **Update server** to a pre-release sent
+from another machine.
+
 ## When versions don't match
 
 A client and server must speak the same orchestration protocol. If they do not, the connection is

@@ -22,6 +22,7 @@ import { machineActivity, overviewMachineState } from "../../studio/overviewMach
 import { hostReachOr, useHostDownNotes, useHostReachStates } from "../../studio/unreachableHosts";
 import { machineVersionState } from "../settings/machineNextStep.logic";
 import { newestPlainRelease, resolveServerConfigVersionMismatch } from "../../versionSkew";
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import {
   archivedMemberKeys,
   automatedMemberKeys,
@@ -481,6 +482,7 @@ export function StudioOverview() {
       reports.get(environment.environmentId)?.refreshing !== true,
   );
   const registry = useContext(RegistryContext);
+  const desktopUpdate = useDesktopUpdateState();
   const reachStates = useHostReachStates();
   const hostNotes = useHostDownNotes();
   const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, {
@@ -496,13 +498,24 @@ export function StudioOverview() {
     }
   };
   // A machine is behind when another one, or this app, already runs something newer.
-  const newestRelease = newestPlainRelease(
-    environments.map((environment) => environment.serverConfig?.environment.serverVersion),
+  const runningVersions = environments.map(
+    (environment) => environment.serverConfig?.environment.serverVersion,
+  );
+  // A machine that has not opted into pre-releases is not behind one another
+  // machine runs (only those this app's feed lists are known).
+  const prereleaseVersions = desktopUpdate?.prereleaseVersions ?? [];
+  const newestRelease = newestPlainRelease(runningVersions);
+  const newestPromotedRelease = newestPlainRelease(
+    runningVersions.filter((version) => !version || !prereleaseVersions.includes(version)),
   );
   const machines: MachineRowView[] = environments.map((environment) => {
     const environmentId = environment.environmentId;
     const config = environment.serverConfig ?? null;
-    const mismatch = resolveServerConfigVersionMismatch(config, newestRelease);
+    const mismatch = resolveServerConfigVersionMismatch(
+      config,
+      config?.settings?.includePrereleases === true ? newestRelease : newestPromotedRelease,
+      prereleaseVersions,
+    );
     const report = reports.get(environmentId);
     const stale = staleMachines.includes(environment);
     const reach = overviewMachineState({

@@ -3992,6 +3992,12 @@ export const zh: PhraseCatalog = {
     "无法确认 {machine} 上的更改。开关显示的是 {machine} 报告的状态。",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine} 上的 Persi 版本没有此设置。请先更新 {machine}。",
+  "Include pre-releases": "包含预发布版本",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "新的 Persi 版本一发布就安装，不必等它成为 Latest 版本。预发布版本来得更早，在某些平台上可能不稳定或不完整。关闭此项绝不会安装更旧的版本。",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "这台机器运行的是预发布版本 {version}。在有更新的版本发布之前，它会保持这个版本。",
+  "Update {version} is a pre-release.": "更新 {version} 是预发布版本。",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} 只能运行它有副本的项目。请先在这台电脑上打开一个项目，然后在这里把它添加到 {name}。",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":

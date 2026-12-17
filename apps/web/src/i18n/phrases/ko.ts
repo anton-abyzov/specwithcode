@@ -4103,6 +4103,12 @@ export const ko: PhraseCatalog = {
     "{machine}에서 변경을 확인하지 못했습니다. 스위치는 {machine}이 보고하는 상태를 보여 줍니다.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "{machine}의 Persi 버전에는 이 설정이 없습니다. 먼저 {machine}을(를) 업데이트하세요.",
+  "Include pre-releases": "사전 릴리스 포함",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "새 Persi 빌드가 Latest 릴리스가 되기 전, 게시되는 즉시 설치합니다. 사전 릴리스는 더 일찍 도착하지만 일부 플랫폼에서는 불안정하거나 불완전할 수 있습니다. 이 설정을 꺼도 이전 빌드는 설치되지 않습니다.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "이 컴퓨터는 사전 릴리스인 {version}을(를) 실행 중입니다. 더 새로운 릴리스가 나올 때까지 이 버전을 유지합니다.",
+  "Update {version} is a pre-release.": "업데이트 {version}은(는) 사전 릴리스입니다.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name}은(는) 사본이 있는 프로젝트만 실행할 수 있습니다. 먼저 이 컴퓨터에서 프로젝트를 연 다음 여기에서 {name}에 추가하세요.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":

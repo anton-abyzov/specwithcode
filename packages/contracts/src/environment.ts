@@ -436,6 +436,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       (`pauseWorkForUpdates`). Absent on older servers, which drop the key and
       still pause work after their wait, so clients show no value for them. */
   updatePauseSetting: Schema.optionalKey(Schema.Boolean),
+  /** Has the per-machine "Include pre-releases" setting (`includePrereleases`).
+      Absent on older servers, which drop the key and stay on promoted releases,
+      so clients show the switch off and disabled for them. */
+  prereleaseUpdateSetting: Schema.optionalKey(Schema.Boolean),
   /** `projects.coordinatorSend` takes `spoken`: a phone sends the words alone
       and the machine adds the short-reply instruction (1886). Absent on older
       servers, which drop the key, so phones keep the written note for them. */
