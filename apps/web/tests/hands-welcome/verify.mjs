@@ -127,7 +127,10 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         (el, start) =>
           [...el.querySelectorAll("button:disabled")].some((b) =>
             new RegExp(start).test(b.textContent.trim()),
-          ) && ![...el.querySelectorAll("[role=alert]")].some((a) => a.textContent.trim()),
+          ) &&
+          ![...el.querySelectorAll("[role=alert], [data-route] [role=status]")].some((a) =>
+            a.textContent.trim(),
+          ),
         START.source,
       );
       if (blocked) failures.push(`${where}: the way forward is disabled with no reason shown`);
@@ -582,15 +585,22 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await modelField.fill("qwen/qwen3-vl-8b-instruct");
     await modelField.press("Tab");
     await checkGate("connection alone");
-    await shot("54-openrouter-connected", ["$0.25", "$0.75"]);
+    await shot("54-openrouter-connected", ["$0.25", "$0.75", "Key accepted. Model found."]);
+    if (!(await dialog.locator("[data-route] [role=status]").isVisible()))
+      failures.push("A successful connection needs a status announcement");
     await checkVision.click();
     await checkGate("pass", true);
-    await shot("55-openrouter-checked", ["Reads pictures"]);
+    await shot("55-openrouter-checked", [
+      "Reads pictures",
+      "It read the number in the test picture.",
+    ]);
     await continueModel.click();
     await dialog.getByText("All set on this Mac").waitFor();
     await open("failedPicture");
     await button("Continue").click();
     await shot("55a-failed-saved", ["failed its last picture check"]);
+    if (!(await dialog.locator("[data-route] [role=alert]").isVisible()))
+      failures.push("A failed picture check needs an alert");
     await checkGate("failed saved model");
     await chooseRoute("Ollama", "&connection=listed");
     await checkConnection.click();
@@ -897,7 +907,10 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       ["Add an OpenAI key for safety checks"],
     );
     await changeModel();
-    await shot("23-model-saved-server", ["Server address", "Saved"]);
+    await shot("23-model-saved-server", [
+      "Server address",
+      "Model saved. No picture check recorded.",
+    ]);
     await open("local");
     await toReview();
     await shot("24-review-local-server", [

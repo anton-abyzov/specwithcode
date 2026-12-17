@@ -233,6 +233,7 @@ export function RoutePanel({
   const {
     route,
     request,
+    saved,
     savedKey,
     listed,
     connected,
@@ -363,7 +364,11 @@ export function RoutePanel({
       ? tx("Enter the address, then check the connection.")
       : tx("Paste a key to check the connection.")
     : !connection
-      ? tx("Check the connection to list models.")
+      ? saved && vision === "ok"
+        ? tx("This model read the last test picture. Check the connection again.")
+        : saved
+          ? tx("Model saved. No picture check recorded. Check the connection.")
+          : tx("Check the connection to list models.")
       : !connected
         ? tx("Connected. Choose a model from the list.")
         : vision === "ok"
@@ -543,7 +548,7 @@ export function RoutePanel({
         </span>
       </div>
       <p
-        role={patch ? "status" : "alert"}
+        role={error ? "alert" : "status"}
         className={cn(
           "flex items-start gap-2",
           error
