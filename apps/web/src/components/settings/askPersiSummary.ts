@@ -30,7 +30,9 @@ export function setupSummary({ config, model: label, jev, cap }: SummaryInput, t
             ? tx("Ollama on this Mac.")
             : route.local
               ? tx("Your server on this Mac.")
-              : tx("Your server at {host}.", { host: route.name });
+              : route.name
+                ? tx("Your server at {host}.", { host: route.name })
+                : tx("Choose a server.");
 
   const safety =
     decider === "openai-decisions"
@@ -85,11 +87,13 @@ export function setupSummary({ config, model: label, jev, cap }: SummaryInput, t
             ? priced
               ? tx("Local model at your entered prices.")
               : tx("No local model charge.")
-            : tx("Billed by {host}.", { host: route.name });
+            : route.name
+              ? tx("Billed by {host}.", { host: route.name })
+              : tx("Cost depends on your server.");
   const checkCost =
     decider === "openai-decisions" && (route.id !== "openai" || config.hasDecisionsKey)
       ? tx("OpenAI bills the check separately.")
-      : decider === "jev" && check !== route.recipient
+      : decider === "jev" && (!jev || check !== route.recipient)
         ? jev
           ? tx("{provider} bills Jev checks.", { provider: jev })
           : tx("Jev uses a separate key.")
@@ -97,7 +101,9 @@ export function setupSummary({ config, model: label, jev, cap }: SummaryInput, t
   const cost = [
     modelCost,
     checkCost,
-    metered || check ? tx("Limit {cap} per session.", { cap }) : "",
+    metered || decider === "jev" || decider === "openai-decisions"
+      ? tx("Limit {cap} per session.", { cap })
+      : "",
   ]
     .filter(Boolean)
     .join(" ");

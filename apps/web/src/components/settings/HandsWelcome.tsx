@@ -37,7 +37,7 @@ import {
 } from "./AskPersiConnect";
 import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
-import { canStart, mergeVoiceGrants, setupReadiness, type AccessCheck } from "./askPersiReadiness";
+import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
 import { setupSummary } from "./askPersiSummary";
 import { LIVE_AGENT_STARTED, nothingConnected, planWalk } from "./liveAgentGuide";
 import {
@@ -378,7 +378,8 @@ export function HandsSteps({
   const [setup, setSetup] = useState<Setup | null>(null);
   const [lastReport, setLastReport] = useState<LiveAgentPermissionReport | null>(null);
   // How the newest read of macOS went. A failed read never turns a held report into "missing".
-  const [accessCheck, setAccessCheck] = useState<AccessCheck>("idle");
+  const [probe, setProbe] = useState<"idle" | "checking" | { error: string }>("idle");
+  const accessCheck = typeof probe === "string" ? probe : "failed";
   // A recheck asked for while another task held the lock; it runs when that task ends.
   const recheckQueued = useRef(false);
   const [page, setPage] = useState<Page>("welcome");
@@ -496,14 +497,21 @@ export function HandsSteps({
   const ready = !!status && (status.ready || status.reason === "consent_required");
   const canReview =
     ready || status?.reason === "no_decision_key" || status?.reason === "no_decision_price";
+  // A queued read may finish on another page. Access and review have their own retry messages.
+  const visibleError =
+    error ||
+    (typeof probe !== "string" &&
+    (page === "sample" || page === "voice" || (page === "welcome" && showVoiceAccess))
+      ? liveAgentErrorText(probe.error, tx)
+      : "");
   const fail = (code: string) => setError(liveAgentErrorText(code, tx));
   // A single owner for probes and practice. A focus change while a mic or a
   // permission sheet is up must never launch a second helper.
-  async function run(task: () => Promise<void>) {
+  async function run(task: () => Promise<unknown>, options?: { keepError: boolean }) {
     if (lock.current || practiceTask.current) return;
     lock.current = true;
     setBusy(true);
-    setError("");
+    if (!options?.keepError) setError("");
     try {
       await task();
     } catch {
@@ -521,9 +529,7 @@ export function HandsSteps({
       return;
     }
     recheckQueued.current = false;
-    void run(async () => {
-      await refresh();
-    });
+    void run(refresh, { keepError: true });
   }
   function savedPreset(saved: LiveAgentConfig | undefined) {
     return saved?.provider === "openai"
@@ -611,10 +617,10 @@ export function HandsSteps({
   }
   function recordReport(value: LiveAgentPermissionReport) {
     setLastReport(value);
-    setAccessCheck("idle");
+    setProbe("idle");
   }
-  async function refresh(showError = page === "sample" || page === "welcome" || page === "voice") {
-    setAccessCheck("checking");
+  async function refresh() {
+    setProbe("checking");
     const result = await bridge
       .permissions()
       .catch(() => ({ ok: false as const, error: "unavailable" }));
@@ -623,8 +629,7 @@ export function HandsSteps({
       recordReport(result.value);
       return result.value;
     }
-    setAccessCheck("failed");
-    if (showError) fail(result.error);
+    setProbe({ error: result.error });
   }
   useLayoutEffect(() => {
     active.current = true;
@@ -698,7 +703,7 @@ export function HandsSteps({
    * one frame. `orReview` goes on to the summary when everything needed is already allowed.
    */
   async function openAccess(orReview = false) {
-    const current = await refresh(false);
+    const current = await refresh();
     if (!active.current) return;
     if (!current) return setPage("access");
     go(orReview && current.ready ? "review" : "access");
@@ -706,11 +711,11 @@ export function HandsSteps({
   /** The last page, with macOS read again: it never judges access from an earlier page's reading. */
   async function openReview() {
     go("review");
-    await refresh(false);
+    await refresh();
   }
   /** The voice sample under More options, with a fresh reading of Microphone and Speech. */
   async function openSample() {
-    const current = await refresh(true);
+    const current = await refresh();
     if (!active.current) return;
     if (!current) return setPage("sample");
     go("sample");
@@ -2231,9 +2236,9 @@ export function HandsSteps({
           )}
           {page === "model" && modelPage}
           {page === "review" && reviewPage}
-          {error && (
-            <p role="alert" className="text-sm text-destructive-foreground">
-              {error}
+          {visibleError && (
+            <p role="alert" className="text-sm text-error-foreground">
+              {visibleError}
             </p>
           )}
         </div>
