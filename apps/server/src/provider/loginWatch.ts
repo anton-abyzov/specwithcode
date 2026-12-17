@@ -234,6 +234,8 @@ export const anthropicProfileMark = (
 const WATCH_PARENT_LEVELS = 3;
 /** The pause before a watch that ended (its folder was removed) is set up again. */
 const WATCH_REARM_DELAY: Duration.Input = "1 second";
+/** Bounded retries when checking a newly appeared directory hits a non-missing stat error. */
+const WATCH_STAT_RETRY_ATTEMPTS = 3;
 /**
  * Bounded post-attach settle delays after `node:fs.watch` returns (50ms, then
  * +200ms = 250ms total). On Linux (`inotify`), the immediate post-attach tick
@@ -247,6 +249,19 @@ type DirectoryWatchError =
   | { readonly _tag: "Missing" }
   | { readonly _tag: "Stopped"; readonly cause: unknown };
 
+type OpenDirectoryWatch = (
+  directory: string,
+  options: { readonly persistent: boolean },
+  listener: (event: string, filename: string | Buffer | null) => void,
+) => NodeFS.FSWatcher;
+
+interface FolderWatchRuntime {
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly openWatch: OpenDirectoryWatch;
+  readonly rearmDelay: Duration.Input;
+}
+
 const errorCode = (error: unknown): string | undefined =>
   typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
     ? error.code
@@ -255,6 +270,16 @@ const errorCode = (error: unknown): string | undefined =>
 const isMissingDirectoryError = (error: unknown): boolean => {
   const code = errorCode(error);
   return code === "ENOENT" || code === "ENOTDIR";
+};
+
+const isMissingPlatformError = (error: unknown): boolean => {
+  if (isMissingDirectoryError(error)) return true;
+  if (typeof error !== "object" || error === null || !("reason" in error)) return false;
+  const reason = error.reason;
+  if (typeof reason !== "object" || reason === null) return false;
+  if ("_tag" in reason && reason._tag === "NotFound") return true;
+  if ("cause" in reason) return isMissingDirectoryError(reason.cause);
+  return false;
 };
 
 const isDirectoryDisappearedError = (error: unknown): boolean => {
@@ -266,10 +291,11 @@ const isDirectoryDisappearedError = (error: unknown): boolean => {
  * Watches an existing directory synchronously via `node:fs.watch` and offers
  * an immediate post-attach tick (plus bounded settle checks for async OS
  * backends like macOS FSEvents), closing the TOCTOU window where a child
- * folder or file is created while the watch is arming.
+ * folder or file is created while the watch is arming. Also detects directory
+ * removal or replacement on rename-only inode-bound backends (Linux inotify).
  */
 const watchExistingDirectory = (
-  path: Path.Path,
+  runtime: FolderWatchRuntime,
   directory: string,
   fileName: string | undefined,
   onReady: () => void,
@@ -285,8 +311,25 @@ const watchExistingDirectory = (
               error.code = "ENOTDIR";
               throw error;
             }
-            const handle = NodeFS.watch(directory, { persistent: false }, (_event, name) => {
-              if (fileName === undefined || !name || path.basename(String(name)) === fileName) {
+            const { dev, ino } = stat;
+            const directoryStillSame = () => {
+              try {
+                const current = NodeFS.statSync(directory);
+                return current.isDirectory() && current.dev === dev && current.ino === ino;
+              } catch {
+                return false;
+              }
+            };
+            const handle = runtime.openWatch(directory, { persistent: false }, (event, name) => {
+              if (event === "rename" && !directoryStillSame()) {
+                Queue.endUnsafe(queue);
+                return;
+              }
+              if (
+                fileName === undefined ||
+                !name ||
+                runtime.path.basename(String(name)) === fileName
+              ) {
                 Queue.offerUnsafe(queue, undefined);
               }
             });
@@ -322,6 +365,57 @@ const watchExistingDirectory = (
     }),
   );
 
+const checkDirectoryStatus = (
+  fs: FileSystem.FileSystem,
+  directory: string,
+): Effect.Effect<"ready" | "missing" | "retry"> =>
+  fs.stat(directory).pipe(
+    Effect.map((info): "ready" | "missing" => (info.type === "Directory" ? "ready" : "missing")),
+    Effect.catch((error) => {
+      if (isMissingPlatformError(error)) return Effect.succeed("missing" as const);
+      return Effect.logDebug("login watch directory stat failed", { directory, error }).pipe(
+        Effect.as("retry" as const),
+      );
+    }),
+  );
+
+/**
+ * Waits in its own scope for `directory` to appear under `parent`. Using
+ * `Stream.runHead` guarantees the ancestor watcher and its settle fiber close
+ * before descending to `directory`. Transient non-missing stat failures are
+ * logged and re-checked after a bounded delay.
+ */
+const waitForDirectory = (
+  runtime: FolderWatchRuntime,
+  parent: string,
+  directory: string,
+  parentLevels: number,
+  onReady: () => void,
+): Effect.Effect<boolean> =>
+  folderChanges(runtime, parent, runtime.path.basename(directory), parentLevels, onReady).pipe(
+    Stream.switchMap(() =>
+      Stream.fromEffect(checkDirectoryStatus(runtime.fs, directory)).pipe(
+        Stream.flatMap((status) => {
+          if (status === "ready") return Stream.succeed(true);
+          if (status === "missing") return Stream.empty;
+          return Stream.fromEffect(
+            Effect.gen(function* () {
+              for (let attempt = 0; attempt < WATCH_STAT_RETRY_ATTEMPTS; attempt += 1) {
+                yield* Effect.sleep(runtime.rearmDelay);
+                const next = yield* checkDirectoryStatus(runtime.fs, directory);
+                if (next === "ready") return true;
+                if (next === "missing") return false;
+              }
+              return false;
+            }),
+          ).pipe(Stream.filter(Boolean));
+        }),
+      ),
+    ),
+    Stream.runHead,
+    Effect.map(Option.isSome),
+  );
+
 /**
  * Changes in `directory` (to the entry named `fileName` only, when given). A
  * folder that does not exist yet is waited for from the nearest parent that
@@ -329,43 +423,41 @@ const watchExistingDirectory = (
  * the Anthropic profile folder. A watch that ends is set up again. Never fails.
  */
 const folderChanges = (
-  fs: FileSystem.FileSystem,
-  path: Path.Path,
+  runtime: FolderWatchRuntime,
   directory: string,
   fileName: string | undefined,
   levels: number,
   onReady: () => void,
   emitOnStop = false,
 ): Stream.Stream<void> =>
-  watchExistingDirectory(path, directory, fileName, onReady).pipe(
+  watchExistingDirectory(runtime, directory, fileName, onReady).pipe(
     // A watch that ends (its folder went away) is set up again; one that
     // fails (no watches left on this system) stays off, as before.
     Stream.concat(
-      Stream.fromEffect(Effect.sleep(WATCH_REARM_DELAY)).pipe(
+      Stream.fromEffect(Effect.sleep(runtime.rearmDelay)).pipe(
         Stream.flatMap(() =>
           Stream.concat(
             Stream.succeed(undefined),
-            folderChanges(fs, path, directory, fileName, levels, onReady),
+            folderChanges(runtime, directory, fileName, levels, onReady),
           ),
         ),
       ),
     ),
     Stream.catchTags({
       Missing: () => {
-        const parent = path.dirname(directory);
+        const parent = runtime.path.dirname(directory);
         if (levels <= 0 || parent === directory) {
           onReady();
           return Stream.empty;
         }
-        return folderChanges(fs, path, parent, path.basename(directory), levels - 1, onReady).pipe(
-          Stream.filterEffect(() =>
-            fs.stat(directory).pipe(
-              Effect.map((info) => info.type === "Directory"),
-              Effect.orElseSucceed(() => false),
+        return Stream.unwrap(
+          waitForDirectory(runtime, parent, directory, levels - 1, onReady).pipe(
+            Effect.map((appeared) =>
+              appeared
+                ? folderChanges(runtime, directory, fileName, levels, onReady, true)
+                : Stream.empty,
             ),
           ),
-          Stream.take(1),
-          Stream.flatMap(() => folderChanges(fs, path, directory, fileName, levels, onReady, true)),
         );
       },
       Stopped: ({ cause }) => {
@@ -389,10 +481,20 @@ export const watchMarkChanges = (input: {
   readonly readMark: Effect.Effect<string | undefined>;
   readonly onChange: Effect.Effect<void>;
   readonly debounce?: Duration.Input;
+  readonly openWatch?: OpenDirectoryWatch;
+  readonly rearmDelay?: Duration.Input;
 }): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | Scope.Scope> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const runtime: FolderWatchRuntime = {
+      fs,
+      path,
+      openWatch:
+        input.openWatch ??
+        ((directory, options, listener) => NodeFS.watch(directory, options, listener)),
+      rearmDelay: input.rearmDelay ?? WATCH_REARM_DELAY,
+    };
     let last = yield* input.readMark;
     const check = Effect.gen(function* () {
       const next = yield* input.readMark;
@@ -407,7 +509,7 @@ export const watchMarkChanges = (input: {
         const onReady = () => {
           Deferred.doneUnsafe(latch, Effect.void);
         };
-        return folderChanges(fs, path, directory, fileName, WATCH_PARENT_LEVELS, onReady).pipe(
+        return folderChanges(runtime, directory, fileName, WATCH_PARENT_LEVELS, onReady).pipe(
           Stream.ensuring(Effect.sync(onReady)),
         );
       }),
