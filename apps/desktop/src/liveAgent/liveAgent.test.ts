@@ -5349,6 +5349,32 @@ describe("a session on this Mac", () => {
     },
   );
 
+  it("starts again once a stopping session's helper exits, instead of gate_busy", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await flush();
+    const second = nextHelper();
+    sessions.stop();
+    let answer: unknown;
+    void sessions.start().then((value) => (answer = value));
+    await flush();
+    // The stopping helper still holds the gate: the start waits for it, never refuses.
+    expect(answer).toBeUndefined();
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await vi.waitFor(() => expect(answer).toEqual({ ok: true, value: { state: "started" } }));
+    sessions.stop();
+    await flush();
+    second.emit("close", 0);
+  });
+
   it("refuses to start while a device views this Mac", async () => {
     const viewer = liveControlGate.admitViewer()!;
     const sessions = new LiveAgentSessions({

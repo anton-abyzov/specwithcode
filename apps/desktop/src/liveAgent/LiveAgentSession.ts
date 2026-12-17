@@ -53,7 +53,12 @@ import {
   type MouseButton,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
-import { openAgentOverlay, type AgentOverlay } from "../window/LiveControl.ts";
+import {
+  AGENT_EXIT_DRAIN_MS,
+  AGENT_RELEASE_WAIT_MS,
+  openAgentOverlay,
+  type AgentOverlay,
+} from "../window/LiveControl.ts";
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
 import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
@@ -139,8 +144,11 @@ const MAX_EARLY_EVENTS = 32;
 /** How long the first-run checklist may stay open before the session gives up. */
 export const CHECKLIST_MAX_MS = 10 * 60_000;
 
-/** How long a start waits for a settings probe's helper to exit and give back the gate. */
-export const PROBE_EXIT_WAIT_MS = 3_000;
+/**
+ * How long a start waits for a stopping helper to exit and give back the gate: longer than the
+ * release wait plus the drain before SIGKILL, so a slow helper is never cut off just before.
+ */
+export const PROBE_EXIT_WAIT_MS = AGENT_RELEASE_WAIT_MS + AGENT_EXIT_DRAIN_MS + 800;
 
 const timer = (ms: number, run: () => void) => {
   const handle = setTimeout(run, ms);
@@ -251,9 +259,10 @@ export class LiveAgentSessions {
 
   async start(): Promise<StartResult> {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
-    // or a helper that is already shutting down (M-06).
+    // or a helper that is already shutting down, a stopped session's too (M-06): a start in
+    // its teardown waits for the gate instead of being told something else holds it.
     const current = this.#live;
-    if (current?.probe && (current.probe === "permissions" || current.halted)) {
+    if (current && (current.probe === "permissions" || current.halted)) {
       const stops = this.#stops;
       await this.#exited(current);
       if (this.#stops !== stops) return { ok: false, error: "unavailable" };
