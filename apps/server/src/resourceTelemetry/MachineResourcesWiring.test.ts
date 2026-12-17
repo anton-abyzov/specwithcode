@@ -48,6 +48,22 @@ describe("machine resource wiring in server.ts (1904)", () => {
     expect(browser).toBeGreaterThan(leaderboard);
   });
 
+  it("keeps process ownership on replacement ACP, Pi fork and dedicated OpenCode launches", () => {
+    const adapter = (name: string) => read(`../orchestration-v2/Adapters/${name}AdapterV2.ts`);
+    expect(adapter("Acp").match(/provideService\(\s*CurrentProviderProcessOwner,/g)).toHaveLength(
+      2,
+    );
+    expect(adapter("Pi")).toMatch(
+      /CurrentProviderProcessOwner,\s*\{\s*threadId: forkInput.targetThreadId/,
+    );
+    expect(adapter("OpenCode")).toMatch(
+      /connectToOpenCodeServer\([\s\S]*?CurrentProviderProcessOwner,\s*\{\s*threadId: input.threadId/,
+    );
+    expect(read("../provider/opencodeRuntime.ts")).toMatch(
+      /superviseProviderProcess\(\s*Number\(child.pid\),\s*yield\* CurrentProviderProcessOwner/,
+    );
+  });
+
   it("serves the real handlers on the WebSocket", () => {
     const ws = read("../ws.ts");
     expect(ws).toContain("Layer.merge(MachineResourcesRpc.layerRpcHandlers)");

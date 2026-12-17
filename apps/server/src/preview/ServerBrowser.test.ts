@@ -445,11 +445,11 @@ it.live("reads paused status without waking a tab and resumes only an authorized
       expect((yield* owners.pause({ threadId })).tabIds).toEqual([other.tabId]);
       const secondSession = contexts[1]!.sessions[0]!;
       const ambiguous = yield* broker
-        .invoke({ scope, operation: "evaluate", input: { expression: "1" } })
+        .invoke<void>({ scope, operation: "evaluate", input: { expression: "1" } })
         .pipe(Effect.flip);
       expect(ambiguous).toMatchObject({ reason: "tabRequired" });
       const foreign = yield* broker
-        .invoke({
+        .invoke<void>({
           scope: asSession("agent-b"),
           tabId,
           operation: "evaluate",

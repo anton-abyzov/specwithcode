@@ -48,6 +48,14 @@ export interface ProviderProcessOwner {
   readonly shared?: boolean;
 }
 
+/** Only the adapter starting a thread's runtime knows the owner. Probes, inventory
+ * reads and long-lived servers shared across unrelated sessions have no such owner.
+ * Keep this in the launch effect, out of child environments and provider settings. */
+export const CurrentProviderProcessOwner = Context.Reference<ProviderProcessOwner | undefined>(
+  "specweave-studio/process/CurrentProviderProcessOwner",
+  { defaultValue: () => undefined },
+);
+
 export type SuperviseProviderProcess = (
   pid: number | undefined,
   owner?: ProviderProcessOwner,
