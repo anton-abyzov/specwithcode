@@ -4237,7 +4237,15 @@ export class LiveAgentLoop {
     this.#state("working", undefined, simulated ? "Preview step" : activity);
     // After a pill the app and window are always read again (H-13), however fast the approval
     // came: a dialog or another window may now be where the step would land (round 5 L-02).
-    if (real && (confirmed || this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS)) {
+    // Opening an app, a folder or a page puts nothing into the front window: after an earlier
+    // step of the turn changed that window, it still runs, as it always did.
+    const launch =
+      command.verb === "open" || command.verb === "visit" || command.verb === "openFolder";
+    if (
+      real &&
+      (confirmed ||
+        ((!launch || !turn.acted) && this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
+    ) {
       // The model planned, or the pill waited, while nothing watched for the person. After a
       // pill the pointer moved to approve it, so only the app, window and focus are compared.
       const fresh = await this.#recheck(task, turn, gen, {

@@ -3316,6 +3316,29 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(acted).toBe(1);
   });
 
+  it("still opens a page after a step that changed the front window", async () => {
+    let acted = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            app: { name: "Safari", bundleId: "com.apple.Safari", pid: acted > 0 ? 8 : 7 },
+          }),
+        act: () => {
+          acted++;
+          r.clock.now += 1_000;
+          return { outcome: "done", t: 20 };
+        },
+      },
+      turns: [stream('press cmd+n\nvisit "https://example.com"\n'), stream("done\n")],
+    });
+    r.typed("set up a fresh browser window for the demo page");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // Opening a page puts nothing into the front window, so a new window is no reason to stop.
+    const acts = r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
+    expect(acts).toEqual(["press", "visit"]);
+  });
+
   it("speaks only locally generated proposals in Dry run", async () => {
     const r = loopRig("dry-run", {
       turns: [stream('say "I clicked Search."\npress #1\ndone "I clicked Search."\n')],
