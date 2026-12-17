@@ -5,7 +5,7 @@ description: Score GitHub Actions for this repository and improve it one measure
 
 # CI hill-climb
 
-The eval is deterministic: it grades GitHub's run records, not model output. Never call a paid model API for it. Full reference: `docs/operations/ci-eval.md`.
+The eval is deterministic: it grades GitHub's run records, not model output. Never call a paid model API for it. Full reference: `docs/operations/ci-eval.md`. This is the CI instance of the general loop published as `anton-abyzov/vskill/hillclimb` (`npx vskill install anton-abyzov/vskill/hillclimb`).
 
 ## Rules
 

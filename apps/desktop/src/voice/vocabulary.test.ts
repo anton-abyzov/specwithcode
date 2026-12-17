@@ -228,7 +228,9 @@ describe("transcript correction", () => {
     const phrase = "merge the release and check the service logs ".repeat(90);
     const started = performance.now();
     expect(correctTranscript(phrase, large)).toBe(phrase);
-    expect(performance.now() - started).toBeLessThan(100);
+    // Catastrophic-only: filtered takes about 2 ms; compiling all 2,000 terms into the
+    // pattern takes about 8 s on a fast machine.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("never rewrites a written form with another term", () => {

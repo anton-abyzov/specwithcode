@@ -101,7 +101,7 @@ committed.
 `studio/no-test-timeout-or-retry`, `studio/no-polling-loop-in-tests` and
 `studio/no-unreasoned-skip`. Files that broke a rule before the rule existed are listed with their
 count in `oxlint-plugin-studio/test-signal-baseline.json`. A count may only go down: a new hit in
-any file fails `vp lint` and the `Test-signal lint` step of PR Gate (packages). After removing
+any file fails `vp lint` and the `Test-signal lint` step of PR Gate (packages 1/3). After removing
 hits, lower the file with `node oxlint-plugin-studio/test-signal-baseline.mjs`. Renaming a
 listed file moves its entry to the new path in the same pull request.
 

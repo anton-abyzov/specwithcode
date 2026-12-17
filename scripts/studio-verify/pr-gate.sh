@@ -4,10 +4,11 @@
 #
 #   bash scripts/studio-verify/pr-gate.sh [--base origin/main] [--out DIR] [--jobs N]
 #                                          [--server-shards N] [--keep-going] [--only J]...
-#                                          [--skip J]... [--no-server]
-#   bash scripts/studio-verify/pr-gate.sh --list
+#                                          [--skip J]... [--no-server] [--group I/N]
+#   bash scripts/studio-verify/pr-gate.sh --list [--group I/N]
 #
-# Stage 1, at most --jobs at a time (default 3):
+# Stage 1, at most --jobs at a time (default 3), heaviest first by the weights in job_weight,
+# with contrast always first:
 #   - the theme contrast test (apps/web), first, because it fails in seconds
 #   - `node --run test` in every workspace package except apps/server and the root
 #     (`pnpm -r ls`), one process, log and exit code per package; the root's own `test`
@@ -35,6 +36,13 @@
 #            16 GB runner has beside two test suites). Repeatable; named in the output.
 # --no-server  run stage 1 alone and pass on it: checks.yml runs the server suite as shard jobs
 #            of its own beside this one (test-sharded.mjs --run, then --merge), not after it.
+# --group I/N  run group I of N (N at most 6) of the stage-1 jobs left after --skip. The groups
+#            are a fixed partition: jobs sorted by weight (then name) go one by one to the
+#            lightest group so far, so every job lands in exactly one group and the same list
+#            always splits the same way. The coverage guard still checks the full list, so a
+#            missing package fails every group. jobs-all.txt in --out holds the full list and
+#            jobs.txt this group's, for checks.yml's PR Gate to prove the groups add up.
+#            Cannot be combined with --only.
 #
 # Environment: PR_GATE_TIMEOUT (seconds per stage-1 job, default 1200), VITEST_MAX_WORKERS
 # (vitest workers per package suite, default 4). Ctrl-C or a TERM stops every job and shard.
@@ -51,6 +59,49 @@ die() {
 
 slug() {
   echo "$1" | sed 's#/#__#g'
+}
+
+# Seconds per stage-1 job, for start order and --group. Packages and contrast: the gate's
+# STAGE 1 table on a 4-core Linux runner at 2 jobs of 2 workers (December 17, 2026).
+# typecheck: that day's typecheck job. apps/web: about 20 minutes at 2 workers (checks.yml).
+# Update them when a suite's time moves a lot; a stale weight only unbalances the groups.
+job_weight() {
+  case "$1" in
+    pkg:apps/web) echo 1184 ;;
+    typecheck) echo 182 ;;
+    pkg:apps/desktop) echo 134 ;;
+    pkg:infra/relay) echo 88 ;;
+    pkg:apps/mobile) echo 79 ;;
+    pkg:packages/client-runtime) echo 78 ;;
+    pkg:packages/shared) echo 70 ;;
+    pkg:scripts) echo 67 ;;
+    pkg:oxlint-plugin-studio) echo 47 ;;
+    pkg:packages/contracts) echo 27 ;;
+    contrast) echo 10 ;;
+    pkg:packages/effect-acp) echo 9 ;;
+    pkg:packages/ssh) echo 8 ;;
+    pkg:packages/effect-codex-app-server) echo 4 ;;
+    pkg:apps/chrome-extension | pkg:apps/marketing | pkg:packages/tailscale) echo 1 ;;
+    # Unmeasured (a new package, or fleet): a middling guess rather than last or first.
+    *) echo 30 ;;
+  esac
+}
+
+# order_jobs LIST GROUP N: rewrites LIST heaviest first (contrast first, since it fails in
+# seconds), keeping only group GROUP of N (GROUP 0 keeps every job). Weight ties break on the
+# job name and group ties on the lower group, so the split depends only on the list.
+order_jobs() {
+  local list="$1" group="$2" n="$3" job
+  while IFS= read -r job; do
+    printf '%s\t%s\n' "$(job_weight "$job")" "$job"
+  done < "$list" | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2 |
+    awk -F '\t' -v g="$group" -v n="$n" '
+      { best = 1
+        for (k = 2; k <= n; k++) if (total[k] < total[best]) best = k
+        total[best] += $1
+        if (g == 0 || best == g) print $2 }' > "$list.ordered"
+  { grep -x contrast "$list.ordered" || true; grep -vx contrast "$list.ordered" || true; } > "$list"
+  rm -f "$list.ordered"
 }
 
 job_command() {
@@ -114,6 +165,8 @@ NO_SERVER=0
 LIST=0
 ONLY=""
 SKIP=""
+GROUP=0
+GROUPS_N=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) [ $# -ge 2 ] || die "--base needs a ref"; BASE="$2"; shift 2;;
@@ -125,6 +178,14 @@ while [ $# -gt 0 ]; do
     --list) LIST=1; shift;;
     --only) [ $# -ge 2 ] || die "--only needs a job"; ONLY="$ONLY ${2%/}"; shift 2;;
     --skip) [ $# -ge 2 ] || die "--skip needs a job"; SKIP="$SKIP ${2%/}"; shift 2;;
+    --group)
+      [ $# -ge 2 ] || die "--group needs I/N"
+      case "$2" in
+        [1-6]/[1-6]) GROUP="${2%/*}"; GROUPS_N="${2#*/}" ;;
+        *) die "--group must be I/N with N from 1 to 6" ;;
+      esac
+      [ "$GROUP" -le "$GROUPS_N" ] || die "--group $2: I must be at most N"
+      shift 2;;
     -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$SELF"; exit 0;;
     # pnpm run passes the `--` of `pnpm run <script> -- <options>` through.
     --) shift;;
@@ -133,6 +194,7 @@ while [ $# -gt 0 ]; do
 done
 case "$JOBS" in 1|2|3|4|5|6) ;; *) die "--jobs must be 1 to 6";; esac
 case "$SHARDS" in 1|2|3|4|5|6) ;; *) die "--server-shards must be 1 to 6";; esac
+[ "$GROUP" -eq 0 ] || [ -z "$ONLY" ] || die "--group and --only cannot be combined"
 [ -x "$ROOT/node_modules/vite-plus/bin/vp" ] || [ -f "$ROOT/node_modules/vite-plus/bin/vp" ] ||
   die "install dependencies first (pnpm install --frozen-lockfile)"
 BASE_SHA="$(git -C "$ROOT" rev-parse --verify --quiet "$BASE^{commit}")" || die "unknown base $BASE; fetch it first"
@@ -209,8 +271,14 @@ if [ -n "$ONLY" ]; then
   mv "$JOBLIST.only" "$JOBLIST"
 fi
 
+cp "$JOBLIST" "$OUT/jobs-all.txt"
+ALL_COUNT="$(wc -l < "$JOBLIST" | tr -d ' ')"
+order_jobs "$JOBLIST" "$GROUP" "$GROUPS_N"
+GROUP_NOTE=""
+[ "$GROUP" -eq 0 ] || GROUP_NOTE=" (group $GROUP/$GROUPS_N: $(wc -l < "$JOBLIST" | tr -d ' ') of $ALL_COUNT)"
+
 if [ "$LIST" -eq 1 ]; then
-  echo "Stage 1 jobs:"
+  echo "Stage 1 jobs$GROUP_NOTE:"
   sed 's/^pkg:/  package /; s/^\([a-z]*\)$/  \1/' "$JOBLIST"
   echo "Stage 2: apps/server, files changed since $(git -C "$ROOT" rev-parse --short "$MERGE_BASE") ($BASE), $SHARDS shards"
   [ -z "$NOTESTS" ] || echo "No test script:$NOTESTS"
@@ -223,14 +291,18 @@ if [ "$LIST" -eq 1 ]; then
 fi
 
 echo "PR gate: HEAD $(git -C "$ROOT" rev-parse --short HEAD) against $BASE (merge base $(git -C "$ROOT" rev-parse --short "$MERGE_BASE")); logs in $OUT"
-echo "Stage 1: $(wc -l < "$JOBLIST" | tr -d ' ') jobs, $JOBS at a time"
+echo "Stage 1: $(wc -l < "$JOBLIST" | tr -d ' ') jobs$GROUP_NOTE, $JOBS at a time"
 if [ "$(uname -s)" != Darwin ] && [ -z "$ONLY" ]; then
   echo "fleet: not run on $(uname -s); the fleet tests need macOS (checks.yml fleet job, release stage 1)"
 fi
 for job in $SKIP; do echo "$job: skipped (--skip); run it separately"; done
 began=$(date +%s)
 runner=0
-job_pool "$JOBLIST" "$JOBS" bash "$SELF" --run-one "$OUT" || runner=$?
+# GNU xargs runs its command once on empty input, which would fail an empty group; the
+# ungrouped run keeps its old behaviour.
+if [ -s "$JOBLIST" ] || [ "$GROUP" -eq 0 ]; then
+  job_pool "$JOBLIST" "$JOBS" bash "$SELF" --run-one "$OUT" || runner=$?
+fi
 
 stage1_failed=0
 printf '%-44s %-8s %6s\n' "STAGE 1" "RESULT" "SECS"

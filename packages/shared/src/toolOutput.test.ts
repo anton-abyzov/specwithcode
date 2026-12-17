@@ -93,7 +93,8 @@ describe("compactDynamicToolOutput", () => {
       levels === 0 ? filler : Array.from({ length: 32 }, () => nested(levels - 1));
     const started = performance.now();
     expect(compactDynamicToolOutput(nested(4), { failed: true })).toEqual({ isError: true });
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // Catastrophic-only: under 300 ms on a slow runner, so ten times that is the limit.
+    expect(performance.now() - started).toBeLessThan(3_000);
   });
 
   it("keeps no text from a failure that is not a studio-code one", () => {

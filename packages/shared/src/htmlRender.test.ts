@@ -525,11 +525,11 @@ describe("injectHtmlRenderBootstrap on unclosed tags", () => {
     "<head a",
     "<head '",
     '<html a="b" ',
-  ])("injects 200 KB of %j in under 50 ms", (tag) => {
-    const html = tag.repeat(Math.ceil(200_000 / tag.length));
-    const started = performance.now();
+  ])("injects 2 MB of %j without rescanning per tag", (tag) => {
+    // Linear work is milliseconds; a rescan per tag on 2 MB takes many minutes,
+    // far past the project test timeout, so no clock is read here.
+    const html = tag.repeat(Math.ceil(2_000_000 / tag.length));
     const out = injectHtmlRenderBootstrap(html);
-    expect(performance.now() - started).toBeLessThan(50);
     expect(out).toContain('id="studio-theme"');
   });
 });
@@ -684,12 +684,11 @@ describe("stage pages", () => {
     expect(
       isHtmlRenderStagePage(`<head><template><svg><use href="#i"/></svg></template>${marker}`),
     ).toBe(false);
-    // Trimming a long run of inner spaces stays linear.
-    const trimStarted = performance.now();
+    // Trimming a long run of inner spaces stays linear: a backtracking trim on a
+    // million spaces runs far past the project test timeout.
     expect(
-      isHtmlRenderStagePage(`<meta name="specwithcode-page" content="x${" ".repeat(200_000)}x">`),
+      isHtmlRenderStagePage(`<meta name="specwithcode-page" content="x${" ".repeat(1_000_000)}x">`),
     ).toBe(false);
-    expect(performance.now() - trimStarted).toBeLessThan(500);
     // A raw-text tag name inside a quoted attribute is part of the value.
     expect(isHtmlRenderStagePage(`<head data-note="<noframes>">${marker}`)).toBe(true);
     expect(isHtmlRenderStagePage(`<head data-note="</head>">${marker}`)).toBe(true);
@@ -698,15 +697,13 @@ describe("stage pages", () => {
     // An end tag inside a script's text is its end only with the script's name.
     expect(isHtmlRenderStagePage(`<script>a("</scripts>")</script >${marker}`)).toBe(true);
     // Many long attribute names cost no more than reading them.
-    const namesStarted = performance.now();
+    // This checks the answer only. Linear work on this 24 MB input takes about a second on a
+    // slow runner, and a clock limit here failed on busy runners without catching a slowdown.
     const longNames = Array.from(
       { length: 1_500 },
       (_, index) => `a${String(index).padStart(16_403, "0")}`,
     ).join(" ");
     expect(isHtmlRenderStagePage(`<link ${longNames}>${marker}`)).toBe(true);
-    // Linear work takes well under a second; quadratic work on this 24 MB input takes minutes.
-    // The wider limit keeps a busy shared runner from failing it.
-    expect(performance.now() - namesStarted).toBeLessThan(3_000);
     // HTML folds ASCII letters only: the Kelvin sign in `linK` makes an unknown tag.
     expect(isHtmlRenderStagePage(`<head><lin\u212a>${marker}`)).toBe(false);
     expect(isHtmlRenderStagePage(`<met\u212a name="specwithcode-page" content="stage">`)).toBe(
@@ -728,10 +725,9 @@ describe("stage pages", () => {
       false,
     );
     // Read once, front to back: a page of tags that never close is refused at once.
-    const started = performance.now();
+    // Rescanning per tag takes hours on these inputs, far past the project test timeout.
     expect(isHtmlRenderStagePage(`<template>${"<x ".repeat(200_000)}`)).toBe(false);
     expect(isHtmlRenderStagePage(`<template>${"<".repeat(200_000)}${marker}`)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(1_000);
     // Comments end where a browser ends them.
     expect(isHtmlRenderStagePage(`<!-->${marker}`)).toBe(true);
     expect(isHtmlRenderStagePage(`<!-- a --!>${marker}`)).toBe(true);
