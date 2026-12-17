@@ -526,8 +526,10 @@ describe("MessagesTimeline", () => {
     let renderer: ReactTestRenderer | undefined;
     try {
       await act(() => {
-        renderer = create(view(false));
+        renderer = create(view(true));
       });
+      expect(onLoadEarlier).not.toHaveBeenCalled();
+      await act(() => renderer?.update(view(false)));
       await act(() => renderer?.update(view(true)));
       await act(() => renderer?.update(view(false)));
       expect(onLoadEarlier).toHaveBeenCalledTimes(count);

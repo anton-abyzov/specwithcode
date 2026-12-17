@@ -1238,7 +1238,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined,
     [restoreRowIndex, restoringThreadPosition],
   );
-  const restorePage = useRef<{ key: string; request: Promise<unknown> } | null>(null);
+  const restorePage = useRef<{ key: string } | null>(null);
+  const [settledPage, setSettledPage] = useState<{ key: string } | null>(null);
+  const canLoadHistory = historyControls?.hasMoreHistory === true;
   useLayoutEffect(() => {
     if (!restoringThreadPosition) {
       restorePage.current = null;
@@ -1289,26 +1291,26 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       // earlier page before falling back to the tail. Never walk the whole
       // transcript, retry an error, or override a reader who has moved on.
       if (position?.atEnd === false && index < 0) {
+        if (historyGapLoading) return;
         const history = historyControlsRef.current;
         if (
           restorePage.current?.key !== listIdentityKey &&
-          history?.hasMoreHistory &&
-          !history.loading &&
-          history.error === null
+          canLoadHistory &&
+          history &&
+          historyGapError === null
         ) {
-          restorePage.current = {
-            key: listIdentityKey,
-            request: Promise.resolve(history.onLoadEarlier()),
+          const page = { key: listIdentityKey };
+          restorePage.current = page;
+          // Re-evaluate against committed rows, not a captured index after
+          // an arbitrary animation frame. A superseded request cannot settle
+          // the next thread, even when navigating away and back.
+          const settle = () => {
+            if (restorePage.current === page) setSettledPage(page);
           };
+          void Promise.resolve(history.onLoadEarlier()).then(settle, settle);
         }
-        if (restorePage.current?.key === listIdentityKey) {
-          await restorePage.current.request.catch(() => undefined);
-          if (cancelled) return;
-          // Let the projection commit. If the row appears the layout effect
-          // restarts at its index and cancels this fallback.
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-          if (cancelled) return;
-        }
+        if (restorePage.current?.key === listIdentityKey && restorePage.current !== settledPage)
+          return;
       }
       // An offset from a different history window has no meaning in this one.
       if (position?.atEnd !== false || index < 0) {
@@ -1411,6 +1413,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     onManualNavigation,
     rememberedPosition,
     historyControlsRef,
+    historyGapLoading,
+    historyGapError,
+    canLoadHistory,
+    settledPage,
     restoreRowIndex,
     waitingForPage,
     onIsAtEndChange,
@@ -2024,7 +2030,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
               initialScrollAtEnd={
                 citationRequest === null &&
                 (rememberedPosition?.atEnd !== false ||
-                  (restoringThreadPosition && restoreRowIndex < 0))
+                  (restoringThreadPosition && restoreRowIndex < 0 && !canLoadHistory))
               }
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={readyCitationRequest?.key ?? listIdentityKey}
