@@ -5,7 +5,7 @@ import type {
   DecisionModelSettings as DecisionModelValue,
   EnvironmentId,
 } from "@specweave-studio/contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
@@ -179,6 +179,120 @@ export function DecisionModelSettings(props: {
             </div>
           }
         />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Jev's provider and key, compact, for the first-run window. It writes the same settings as the
+ * section above, so the key lives in the same secret store and is never shown again.
+ */
+export function JevConnection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly disabled?: boolean;
+  /** False where the caller already says what to do, so "Choose where Jev runs." is not repeated. */
+  readonly hint?: boolean;
+  /** Called after a saved provider or key arrives, so the caller can read what changed. */
+  readonly onSaved?: () => void;
+}) {
+  const tx = useTx();
+  const saved = useEnvironmentSettings(props.environmentId, (settings) => settings.decisionModel);
+  const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
+  const [key, setKey] = useState("");
+  const hasKey = saved.apiKey.length > 0;
+  const provider = DECISION_PROVIDER_OPTIONS.find(
+    (option) => option.value === saved.provider && option.value !== "off",
+  );
+  const onSaved = useRef(props.onSaved);
+  useEffect(() => {
+    onSaved.current = props.onSaved;
+  }, [props.onSaved]);
+  const stamp = `${saved.provider}:${hasKey}`;
+  const first = useRef(stamp);
+  useEffect(() => {
+    if (first.current === stamp) return;
+    first.current = stamp;
+    onSaved.current?.();
+  }, [stamp]);
+  const apply = (input: Omit<Parameters<typeof decisionModelPatch>[0], "saved">) => {
+    updateSettings({ decisionModel: decisionModelPatch({ saved, ...input }) });
+    if (input.key !== undefined) setKey("");
+  };
+  return (
+    <div className="grid gap-3">
+      <div
+        role="radiogroup"
+        aria-label={tx("Jev provider")}
+        className="flex flex-wrap items-center gap-2"
+      >
+        <span className="mr-1 text-sm font-medium">{tx("Runs through")}</span>
+        {DECISION_PROVIDER_OPTIONS.filter((option) => option.value !== "off").map((option) => (
+          <Button
+            key={option.value}
+            role="radio"
+            size="sm"
+            variant={option.value === saved.provider ? "secondary" : "outline"}
+            aria-checked={option.value === saved.provider}
+            disabled={props.disabled}
+            onClick={() => {
+              if (option.value !== saved.provider) apply({ provider: option.value });
+            }}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+      {provider ? (
+        <form
+          className="grid gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (key.trim()) apply({ key });
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label={tx("{provider} API key", { provider: provider.label })}
+              type="password"
+              autoComplete="off"
+              placeholder={hasKey ? tx("Paste a new key to replace it") : tx("Paste your API key")}
+              value={key}
+              disabled={props.disabled}
+              onChange={(event) => setKey(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              disabled={props.disabled || key.trim().length === 0}
+            >
+              {tx("Save")}
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {hasKey ? (
+              <span role="status" className="font-medium text-success-foreground">
+                {tx("Saved. Jev uses your {provider} key.", { provider: provider.label })}
+              </span>
+            ) : (
+              renderRich(tx("Get a key at {a}."), {
+                a: (
+                  <a
+                    href={provider.keysUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline underline-offset-2"
+                  >
+                    {provider.label}
+                  </a>
+                ),
+              })
+            )}
+          </p>
+        </form>
+      ) : props.hint === false ? null : (
+        <p className="text-sm text-muted-foreground">{tx("Choose where Jev runs.")}</p>
       )}
     </div>
   );

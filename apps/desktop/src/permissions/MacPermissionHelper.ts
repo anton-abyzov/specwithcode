@@ -21,6 +21,11 @@ export interface MacPermissionDragItem {
   readonly name: string;
 }
 
+/** How long the card confirms a grant before setup returns. */
+const GRANTED_MS = 1_200;
+// The page has no script. Both states are drawn and this rule swaps them.
+const GRANTED_CSS = "#panel > :not(#done) { display: none } #done { display: flex }";
+
 const permissionGranted = (permission: MacPermission) => {
   if (permission === "screen-recording")
     return Electron.systemPreferences.getMediaAccessStatus("screen") === "granted";
@@ -62,8 +67,8 @@ export function helperHtml(permission: MacPermission, icon: string, itemName = "
   const title = MAC_PERMISSION_TITLES[permission];
   const name = escapeHtml(itemName);
   const body = MAC_PERMISSION_ACCEPTS_DRAG[permission]
-    ? `<header>↑ Drag ${name} into the list above</header>
-<button id="app" draggable="true" aria-label="Drag ${name} to System Settings, or click to reveal in Finder"><img src="${escapeHtml(icon)}" alt="" draggable="false">${name}</button>`
+    ? `<header><span aria-hidden="true">↑</span> Drag ${name} into the list above</header>
+<button id="app" draggable="true" aria-label="Drag ${name} to System Settings, or click to reveal in Finder"><img src="${escapeHtml(icon)}" alt="" draggable="false">${name}<small>Drag to allow</small></button>`
     : `<header>Turn on ${name} in the list above</header>
 <p id="hint">It appears there after macOS asks once. Turn its switch on, then come back.</p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -75,7 +80,15 @@ export function helperHtml(permission: MacPermission, icon: string, itemName = "
 html { background: transparent; }
 body { margin: 0; background: transparent; color: var(--text); font: 15px/22px -apple-system, BlinkMacSystemFont, sans-serif; user-select: none; }
 #panel { position: relative; margin: 2px; padding: 20px; height: 136px; border: 1px solid var(--line); border-radius: 24px; background: var(--base); }
-header { font-weight: 600; white-space: nowrap; }
+header { display:flex; align-items:center; gap:8px; font-weight: 600; white-space: nowrap; }
+header span { color: #8871f3; font-size: 24px; }
+small { margin-left:auto; font-weight:500; font-size:13px; opacity:.75; }
+@media(prefers-reduced-motion:no-preference) {
+  header span { animation: lift 1.5s ease-in-out 3; }
+  @keyframes lift { 50% { transform:translateY(-4px) } }
+  #app { transition: transform .16s; }
+  #app:hover { transform:translateY(-2px) }
+}
 button { font: inherit; color: inherit; }
 button:focus-visible { outline: 2px solid #007aff; outline-offset: 3px; }
 #close { position: absolute; right: 8px; top: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--base); font-size: 18px; cursor: pointer; opacity: 0; }
@@ -84,9 +97,16 @@ button:focus-visible { outline: 2px solid #007aff; outline-offset: 3px; }
 #app:active { cursor: grabbing; }
 img { width: 32px; height: 32px; pointer-events: none; }
 #hint { margin: 16px 0 0; font-size: 14px; opacity: .8; }
+#done { display: none; align-items: center; gap: 14px; height: 100%; font-size: 16px; font-weight: 600; }
+#done b { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; border-radius: 50%; background: #25a55f; color: #fff; font-size: 15px; }
+@media(prefers-reduced-motion:no-preference) {
+  #done b { animation: allowed .35s cubic-bezier(.2,1.5,.4,1); }
+  @keyframes allowed { from { transform: scale(0) } }
+}
 </style></head><body><main id="panel">
 <button id="close" aria-label="Close permission helper">×</button>
 ${body}
+<div id="done" role="status"><img src="${escapeHtml(icon)}" alt="">${name} is allowed<b aria-hidden="true">✓</b></div>
 </main></body></html>`;
 }
 
@@ -111,8 +131,15 @@ export class MacPermissionHelper {
   ) {
     this.close();
     const generation = this.generation;
-    if (await isGranted()) return;
-    if (generation !== this.generation) return;
+    const ready = await isGranted();
+    if (generation !== this.generation || owner?.isDestroyed()) return;
+    if (ready) {
+      if (owner && !dragItem) {
+        owner.show();
+        owner.focus();
+      }
+      return;
+    }
     const appBundle = macAppBundlePath(Electron.app.getPath("exe"));
     if (!appBundle) return;
     const bundle = dragItem?.path ?? appBundle;
@@ -160,11 +187,28 @@ export class MacPermissionHelper {
       }
     };
     let checking = false;
+    let granted: NodeJS.Timeout | undefined;
+    const confirmGrant = async () => {
+      granted ??= setTimeout(() => {
+        if (!window.isDestroyed()) finish();
+      }, GRANTED_MS);
+      // The timer alone brings setup back if the card cannot redraw.
+      await window.webContents.insertCSS(GRANTED_CSS).catch(() => undefined);
+    };
     const check = async () => {
-      if (checking || window.isDestroyed()) return;
+      if (
+        !trackingAvailable ||
+        checking ||
+        granted ||
+        window.isDestroyed() ||
+        generation !== this.generation
+      )
+        return;
+      if (foundSettings && !settingsWindow?.frontmost && !window.isFocused()) return;
       checking = true;
       try {
-        if ((await isGranted()) && !window.isDestroyed()) finish();
+        if ((await isGranted()) && generation === this.generation && !window.isDestroyed())
+          await confirmGrant();
       } catch {
         // An unavailable probe is not evidence of a grant; the wizard can retry.
       } finally {
@@ -177,6 +221,7 @@ export class MacPermissionHelper {
       if (action === "drag") {
         try {
           window.webContents.startDrag({ file: bundle, icon });
+          void check();
         } catch {
           Electron.shell.showItemInFolder(bundle);
         }
@@ -221,11 +266,17 @@ export class MacPermissionHelper {
     Electron.ipcMain.on(MAC_PERMISSION_HELPER_CHANNEL, onMessage);
     const timer = setInterval(check, 1_000);
     owner?.once("closed", onOwnerClosed);
+    const onReturn = () => {
+      if (!window.isDestroyed() && !window.isFocused()) window.close();
+    };
+    owner?.once("focus", onReturn);
     window.once("closed", () => {
       clearInterval(timer);
+      clearTimeout(granted);
       stopTracking();
       Electron.ipcMain.removeListener(MAC_PERMISSION_HELPER_CHANNEL, onMessage);
       owner?.removeListener("closed", onOwnerClosed);
+      owner?.removeListener("focus", onReturn);
       if (this.window === window) this.window = undefined;
     });
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

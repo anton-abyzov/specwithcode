@@ -16,6 +16,7 @@ export class MacPermissions extends Context.Service<
       owner: Electron.BrowserWindow | null,
       isGranted?: () => boolean | Promise<boolean>,
       dragItem?: MacPermissionDragItem,
+      allowDevelopmentApp?: boolean,
     ) => Effect.Effect<void>;
     readonly closeHelper: Effect.Effect<void>;
   }
@@ -30,26 +31,32 @@ export const layer = Layer.effect(
     yield* Effect.addFinalizer(() => Effect.sync(() => helper.close()));
     return MacPermissions.of({
       closeHelper: Effect.sync(() => helper.close()),
-      showHelper: Effect.fn("MacPermissions.showHelper")(function* (
-        permission,
-        owner,
-        isGranted,
-        dragItem,
-      ) {
-        if (environment.platform !== "darwin" || !environment.isPackaged) return;
-        yield* Effect.tryPromise(() =>
-          helper.show(
-            permission,
-            path.join(environment.dirname, "mac-permission-preload.cjs"),
-            owner,
-            environment.resolveResourcePathCandidates("icon.png"),
-            isGranted,
-            dragItem,
-          ),
-        ).pipe(
-          Effect.catch((cause) => Effect.logWarning("Could not show permission helper", cause)),
-        );
-      }),
+      showHelper: Effect.fn("MacPermissions.showHelper")(
+        function* (permission, owner, isGranted, dragItem, allowDevelopmentApp) {
+          if (environment.platform !== "darwin") return;
+          const development =
+            !environment.isPackaged &&
+            environment.isDevelopment &&
+            allowDevelopmentApp &&
+            !dragItem &&
+            (permission === "screen-recording" || permission === "accessibility");
+          if (!environment.isPackaged && !development) return;
+          yield* Effect.tryPromise(() =>
+            helper.show(
+              permission,
+              path.join(environment.dirname, "mac-permission-preload.cjs"),
+              owner,
+              development
+                ? [path.join(environment.rootDir, "assets", "dev", "blueprint-macos-1024.png")]
+                : environment.resolveResourcePathCandidates("icon.png"),
+              isGranted,
+              dragItem,
+            ),
+          ).pipe(
+            Effect.catch((cause) => Effect.logWarning("Could not show permission helper", cause)),
+          );
+        },
+      ),
     });
   }),
 );

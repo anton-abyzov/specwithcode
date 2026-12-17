@@ -4,6 +4,8 @@ import Darwin
 // The desktop owns an open, write-only liveness pipe. There are no commands.
 // Exit even if AppKit is inside a modal loop or a slow app is servicing AX.
 guard LiveParent.connected() else { _exit(0) }
+// Agent mode owns its own liveness, wire on fd 3 and lifecycle. It never returns.
+if CommandLine.arguments.dropFirst().elementsEqual(["--agent"]) { LiveAgentEntry.run() }
 DispatchQueue.global(qos: .userInitiated).async {
   var byte: UInt8 = 0
   while read(STDIN_FILENO, &byte, 1) < 0 && errno == EINTR {}

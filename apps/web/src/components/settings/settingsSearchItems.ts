@@ -1,5 +1,6 @@
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@specweave-studio/contracts";
 import { DEFAULT_KEYBINDINGS } from "@specweave-studio/shared/keybindings";
+import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import { DESIGN_FEATURES } from "~/components/design/designFeatures";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { SettingsSearchItem } from "./settingsSearch";
@@ -834,6 +835,14 @@ export const SETTINGS_SEARCH_ITEMS = [
       "review finished features automatically second opinion critique other model family reviewer order depth frontier",
     ],
     providerSettingsOnly: true,
+  },
+  {
+    id: "live-agent",
+    title: LIVE_AGENT_SETTINGS_LABEL,
+    to: "/settings/models",
+    searchTerms: [
+      "voice screen agent talk speak microphone see screen point click type mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients jarvis ask persi hands",
+    ],
   },
   {
     id: "provider-model-tiers",

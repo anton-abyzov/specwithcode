@@ -1,15 +1,36 @@
 #!/usr/bin/env bash
-# Offline fixtures only. The production binary is built but never opened.
+# Offline by default. Only the explicit agent-live check opens windows and the helper;
+# capture-soak reads the screen into memory without any window or input.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$root"
 src=native/live-control
 out=$(mktemp "${TMPDIR:-/tmp}/persi-live.XXXXXX")
-trap 'rm -f "$out" "$out.arm64" "$out.x86_64" "$out.aiff"' EXIT
+trap 'rm -f "$out" "$out.arm64" "$out.x86_64" "$out.aiff" "$out.helper" "$out.fixture"' EXIT
 compiler=(xcrun --sdk macosx swiftc -swift-version 5)
 host="$(uname -m)-apple-macos12.0"
 resolver=("$src/LiveAccess.swift" "$src/LiveSpeech.swift" "$src/LiveResolver.swift")
 panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/LivePanel.swift" "$src/LiveOverlay.swift")
+# Agent mode runs on macOS 14 and later; the production binary still targets macOS 12.
+agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveCaptureStreams.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
+  "$src/LiveWindow.swift"
+  "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
+  "$src/LiveAgentSpeech.swift" "$src/LiveJarvisMark.swift")
+agent_host="$(uname -m)-apple-macos14.0"
+
+# The production binary for this Mac, built and never opened.
+helper() {
+  "${compiler[@]}" -O -target "$host" "${@:2}" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$1"
+}
+
+streams() {
+  "${compiler[@]}" -target "$agent_host" -parse-as-library "$src/LiveCaptureStreams.swift" \
+    "$src/tests/StreamsTests.swift" -o "$out"
+  "$out" --sources "$src" "$@"
+  "${compiler[@]}" -target "$agent_host" -sanitize=thread -parse-as-library "$src/LiveCaptureStreams.swift" \
+    "$src/tests/StreamsTests.swift" -o "$out"
+  TSAN_OPTIONS=halt_on_error=1 "$out" --threads
+}
 
 fixture() {
   local suite=$1
@@ -23,6 +44,9 @@ case "${1:-all}" in
   panel) fixture Panel "${panel[@]}"; "$out" ;;
   selection) fixture Selection "${panel[@]}"; "$out" ;;
   hud) shift; fixture HUD -D HUD_TESTS "${panel[@]}"; "$out" "$@" ;;
+  # Fake streams only; nothing is captured. --evidence prints every scenario. The thread case runs
+  # again under ThreadSanitizer, and the helper's wiring is read from its source.
+  streams) shift; streams "$@" ;;
   speech)
     /usr/bin/say -v Samantha -o "$out.aiff" "Show me the zoom in button"
     "${compiler[@]}" -target "$host" -D LIVE_SPEECH_FIXTURE -parse-as-library \
@@ -33,10 +57,111 @@ case "${1:-all}" in
     "${compiler[@]}" -target "$host" -O -parse-as-library "${resolver[@]}" "$src/tests/SelectionBench.swift" -o "$out"
     "$out"
     ;;
+  agent)
+    helper "$out.helper"
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/AgentTests.swift" "$src/tests/GestureTests.swift" -o "$out"
+    "$out" packages/shared/src/liveAgent
+    ;;
+  apps)
+    # Offline. Builds the app index on this Mac and prints what each spoken name in the file
+    # resolves to. It opens no app or window, posts no input and captures no screen.
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/ResolveNames.swift" -o "$out"
+    "$out" "${@:2}"
+    ;;
+  capture-soak)
+    # Opt-in, never part of all. Takes looks at this Mac's screen as observe does, frames in memory only. It opens no
+    # window, never activates, posts no input and prints counts, reasons and timings only.
+    # PERSI_SOAK_TRACE=1 adds per-stream sample counts on stderr.
+    if [[ ${PERSI_CAPTURE_SOAK:-} != 1 ]]; then
+      echo "capture-soak reads this Mac's screen. Use PERSI_CAPTURE_SOAK=1 to run it. Nothing was captured." >&2
+      exit 2
+    fi
+    trace=()
+    [[ ${PERSI_SOAK_TRACE:-} == 1 ]] && trace=(-D PERSI_FIXTURE_DIAGNOSTICS)
+    "${compiler[@]}" -target "$agent_host" -parse-as-library ${trace[@]+"${trace[@]}"} "${panel[@]}" "${agent[@]}" \
+      "$src/tests/CaptureSoak.swift" -o "$out"
+    "$out" "${2:-60}" "${@:3}"
+    ;;
+  agent-live)
+    # Opt-in only. The extended check starts a fresh helper for each mode and trial.
+    if [[ ${PERSI_AGENT_LIVE:-} != 1 || ${2:-} != --show-fixture ]]; then
+      echo "agent-live opens two test windows. On a dedicated test desktop use PERSI_AGENT_LIVE=1 and agent-live --show-fixture." >&2
+      exit 2
+    fi
+    if [[ $# -gt 3 || ( -n ${3:-} && $3 != --repeat-five ) ]]; then
+      echo "Usage: agent-live --show-fixture [--repeat-five]" >&2
+      exit 2
+    fi
+    # It opens windows, takes focus and moves the pointer, so never start while someone is
+    # using this Mac: require the keyboard and pointer to have been idle first.
+    check_idle() {
+      need_idle=${PERSI_AGENT_LIVE_MIN_IDLE:-120}
+      idle=$(ioreg -c IOHIDSystem | awk '/HIDIdleTime/ && !seen { print int($NF / 1000000000); seen = 1 }')
+      if [[ ! $need_idle =~ ^[0-9]+$ || ! ${idle:-} =~ ^[0-9]+$ ]] || ((idle < need_idle)); then
+        echo "agent-live opens test windows and takes focus. This Mac was used ${idle:-?} s ago; it needs ${need_idle} s idle. Nothing was opened." >&2
+        exit 3
+      fi
+    }
+    check_idle
+    helper "$out.helper" -D PERSI_FIXTURE_DIAGNOSTICS
+    "${compiler[@]}" -target "$agent_host" -D PERSI_LIVE_FIXTURE "$src/tests/AgentFixtureApp.swift" -parse-as-library -o "$out.fixture"
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/AgentTests.swift" "$src/tests/GestureTests.swift" -o "$out"
+    # Only the live fixture needs a LaunchServices identity. Two copies of
+    # the same disposable app let us test a split without moving any user app.
+    fixtureRoot=$(mktemp -d "${TMPDIR:-/tmp}/persi-windows.XXXXXX")
+    trap 'rm -f "$out" "$out.helper" "$out.fixture"; rm -rf "$fixtureRoot"' EXIT
+    fixture_apps=()
+    for side in A B; do
+      name="Agent Fixture $side ${fixtureRoot##*.}"
+      app="$fixtureRoot/$name.app"
+      executable="$app/Contents/MacOS/Fixture"
+      plist="$app/Contents/Info.plist"
+      mkdir -p "$app/Contents/MacOS"
+      cp "$out.fixture" "$executable"
+      plutil -create xml1 "$plist"
+      plutil -insert CFBundleIdentifier -string "org.example.agentfixture.$side.${fixtureRoot##*.}" "$plist"
+      plutil -insert CFBundleName -string "$name" "$plist"
+      plutil -insert CFBundleExecutable -string Fixture "$plist"
+      plutil -insert CFBundlePackageType -string APPL "$plist"
+      plutil -insert CFBundleVersion -string 1 "$plist"
+      codesign --force --sign - "$app" >&2
+      fixture_apps+=("$executable")
+    done
+    # Bash defers traps for a foreground executable. Interrupt wait instead:
+    # EXIT removes the temporary binaries and the driver observes parent loss.
+    # No signal is sent to a PID that may already have been recycled.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    run_fixture() {
+      # The user could have returned during the build or the previous run.
+      check_idle
+      PERSI_FIXTURE_OWNER=$$ "$out" --live "$out.helper" "${fixture_apps[@]}" "$1" &
+      wait "$!"
+    }
+    if [[ ${3:-} == --repeat-five ]]; then
+      for trial in {1..5}; do
+        run_fixture guide
+        run_fixture act
+      done
+    else
+      run_fixture act
+    fi
+    ;;
   render)
     shift
     fixture Panel "${panel[@]}"
     "$out" --render "${1:?Provide an absolute PNG path}" "${@:2}"
+    ;;
+  render-companion)
+    # Every pill state, the pointer and its ink, offscreen to PNG in light and dark at text
+    # sizes 100% and 175%. No window is ordered and nothing listens, speaks or posts input.
+    "${compiler[@]}" -target "$agent_host" -parse-as-library -D COMPANION_RENDER "${panel[@]}" "${agent[@]}" \
+      "$src/tests/CompanionRender.swift" -o "$out"
+    "$out" "${2:?Provide an absolute output directory}"
     ;;
   all)
     fixture Access "$src/LiveAccess.swift"
@@ -49,12 +174,13 @@ case "${1:-all}" in
     "$out"
     fixture HUD -D HUD_TESTS "${panel[@]}"
     "$out"
+    streams
     # Some recent Command Line Tools ship arm64-only compatibility archives.
     # Still compile all sources for Intel. Release packaging always links its requested slices.
     lib="$(dirname "$(xcrun --find swiftc)")/../lib/swift/macosx/libswiftCompatibility56.a"
     linked=()
     for arch in arm64 x86_64; do
-      args=(-O -target "$arch-apple-macos12.0" "${panel[@]}" "$src/main.swift" -o "$out.$arch")
+      args=(-O -target "$arch-apple-macos12.0" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$out.$arch")
       if [[ $arch != "$(uname -m)" && -f $lib ]] && ! xcrun lipo "$lib" -verify_arch "$arch"; then
         "${compiler[@]}" -emit-object -whole-module-optimization "${args[@]}"
         xcrun lipo "$out.$arch" -verify_arch "$arch"
@@ -78,5 +204,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|bench|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|bench|agent|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

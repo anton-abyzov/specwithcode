@@ -128,6 +128,8 @@ export interface CodexExecutable {
 interface CodexInstallationService {
   readonly managedDirectory: string;
   readonly resolve: () => Effect.Effect<CodexExecutable, CodexInstallationError>;
+  /** The copy Persi installed, ignoring any `codex` on PATH. */
+  readonly resolveManaged?: () => Effect.Effect<CodexExecutable, CodexInstallationError>;
   readonly acquire: () => Effect.Effect<CodexExecutable, CodexInstallationError, Scope.Scope>;
   readonly start: Effect.Effect<ProviderInstallState, CodexInstallationError>;
   readonly cancel: (
@@ -783,6 +785,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   return CodexInstallation.of({
     managedDirectory,
     resolve,
+    resolveManaged,
     acquire,
     start,
     cancel,

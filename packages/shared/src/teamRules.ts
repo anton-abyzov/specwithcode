@@ -123,6 +123,8 @@ export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "elevenLabs",
   // GPT-Live voice for Persi (1690), on the owner's own OpenAI key.
   "openaiLive",
+  // A Ask Persi planner on an OpenAI-compatible server the owner chose (1884).
+  "openai-compatible",
 ];
 
 const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE/i;

@@ -1,0 +1,666 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// t83 lanes H1 and H2, offline: the gesture wire against the shared fixtures, the event plan
+/// against `gesturePlans`, every way a held button is let go (Stop, takeover, pipe closed or a
+/// signal, an error, an app or window change, a lost tap, a drop that changed), window places,
+/// the human check and signature rules, the companion's path rule and text and path ink.
+/// Every ledger here has a fake poster: nothing posts input, captures the screen or opens a window.
+extension AgentTests {
+  static func gestures(_ folder: String) {
+    gestureWire(folder)
+    gestureMirrors(folder)
+    gesturePlans(folder)
+    gestureReleases()
+    gestureTakeover()
+    windowPlaces()
+    gestureRules()
+    gestureInk()
+  }
+
+  // MARK: Wire
+
+  static func gestureWire(_ folder: String) {
+    guard let data = FileManager.default.contents(atPath: folder + "/fixtures.json"),
+          let fixtures = try? JSONSerialization.jsonObject(with: data) as? AgentJSONObject,
+          let requests = fixtures["helperRequestsGestures"] as? [AgentJSONObject],
+          let messages = fixtures["helperMessagesGestures"] as? [AgentJSONObject] else {
+      expect(false, "fixtures.json has the gesture rows")
+      return
+    }
+    expect(requests.count >= 41 && messages.count >= 10, "gesture fixture counts")
+    for fixture in requests {
+      guard let name = fixture["name"] as? String, let line = fixture["line"] as? String,
+            let valid = fixture["valid"] as? Bool else {
+        expect(false, "gesture request fixture shape")
+        continue
+      }
+      let parsed = AgentWire.parseRequest(line)
+      expect((parsed != nil) == valid, "gesture request \"\(name)\" should be \(valid ? "accepted" : "rejected")")
+      guard let parsed, let original = object(line) else { continue }
+      expect(NSDictionary(dictionary: parsed.json).isEqual(to: original), "gesture request \"\(name)\" round-trips")
+    }
+    for fixture in messages {
+      guard let name = fixture["name"] as? String, let line = fixture["line"] as? String else {
+        expect(false, "gesture message fixture shape")
+        continue
+      }
+      let wanted = (fixture["type"] as? String).flatMap(AgentWire.MessageType.init(rawValue:))
+      expect(AgentWire.messageType(line) == wanted, "gesture message \"\(name)\" type \(wanted?.rawValue ?? "null")")
+      guard let value = object(line) else { continue }
+      expect((AgentWire.encode(value) != nil) == (wanted != nil), "gesture message \"\(name)\" encodes only when valid")
+    }
+    // The helper's own refusals are machine reasons the reply reader takes.
+    for reason in AgentWire.gestureReasons {
+      expect(AgentMessages.reply(["id": 9, "op": "act", "outcome": "refused", "reason": reason, "t": 1]),
+             "reason \(reason) is a valid refusal")
+    }
+    expect(AgentMessages.reply(["id": 9, "op": "act", "outcome": "done", "reason": "layout_clamped", "t": 1]),
+           "a clamped place is done with its note")
+    // A draw's colour on an old shape and a text mark both survive the request round trip.
+    let circle = "{\"id\":5,\"op\":\"ink\",\"obs\":\"o1\",\"shape\":\"circle\",\"geometry\":{\"x\":100,\"y\":100,\"r\":20},\"colour\":\"yellow\"}"
+    if case .ink(_, _, _, let colour)? = AgentWire.parseRequest(circle)?.body {
+      expect(colour == "yellow", "an old shape keeps its colour")
+    } else { expect(false, "a coloured circle reads") }
+    expect(AgentWire.parseRequest("{\"id\":5,\"op\":\"ink\",\"obs\":\"o1\",\"shape\":\"point\",\"geometry\":{\"x\":1,\"y\":1},\"colour\":\"red\",\"target\":3}") != nil,
+           "a coloured point on an element")
+  }
+
+  /// The quoted keys of `export const WINDOW_SLOTS = { ... }` in order.
+  static func slotNames(_ text: String) -> [String] {
+    guard let start = text.range(of: "export const WINDOW_SLOTS = {"),
+          let end = text.range(of: "} as const", range: start.upperBound..<text.endIndex) else { return [] }
+    let body = String(text[start.upperBound..<end.lowerBound])
+    let pattern = try! NSRegularExpression(pattern: "^\\s+\"?([a-z-]+)\"?:", options: [.anchorsMatchLines])
+    return pattern.matches(in: body, range: NSRange(body.startIndex..., in: body)).compactMap {
+      Range($0.range(at: 1), in: body).map { String(body[$0]) }
+    }
+  }
+
+  /// The source of `const NAME =\n  /.../i;` in a TypeScript file.
+  static func tsRegex(_ text: String, _ name: String) -> String? {
+    guard let start = text.range(of: "const \(name) =\n  /"),
+          let end = text.range(of: "/i;", range: start.upperBound..<text.endIndex) else { return nil }
+    return String(text[start.upperBound..<end.lowerBound])
+  }
+
+  static func gestureMirrors(_ folder: String) {
+    let protocolText = source(folder, "protocol.ts")
+    let limits = source(folder, "limits.ts")
+    let rules = source(folder, "safetyRules.ts")
+    let lists: [(String, [String])] = [
+      ("LIVE_AGENT_GESTURE_CAPABILITIES", AgentWire.gestureCapabilities), ("LIVE_AGENT_GESTURE_OPS", AgentWire.gestureOps),
+      ("LIVE_AGENT_GESTURE_INK_SHAPES", AgentWire.gestureInkShapes),
+      ("LIVE_AGENT_GESTURE_REASONS", AgentWire.gestureReasons), ("INK_COLOURS", AgentWire.inkColours),
+      ("DRAG_MODIFIERS", AgentWire.dragModifiers),
+    ]
+    for (name, mirror) in lists { expect(tsList(protocolText, name) == mirror, "\(name) mirror") }
+    expect(Set(InkPalette.hex.keys) == Set(AgentWire.inkColours), "every ink colour has a value")
+    expect(slotNames(source(folder, "windowSlots.ts")) == AgentWindowSlots.names, "WINDOW_SLOTS names mirror")
+    expect(Set(AgentWindowSlots.fractions.keys) == Set(AgentWindowSlots.names), "every slot has fractions")
+    let numbers: [(String, Int)] = [
+      ("LIVE_AGENT_MAX_STROKES", AgentWire.maxStrokes), ("LIVE_AGENT_MAX_STROKE_POINTS", AgentWire.maxStrokePoints),
+      ("LIVE_AGENT_MAX_GESTURE_MS", AgentWire.maxGestureMs), ("LIVE_AGENT_GESTURE_HZ", AgentWire.gestureHz),
+      ("LIVE_AGENT_DRAW_SPEED", AgentWire.drawSpeed), ("LIVE_AGENT_MIN_DRAW_SPEED", AgentWire.minDrawSpeed),
+      ("LIVE_AGENT_MAX_DRAW_SPEED", AgentWire.maxDrawSpeed), ("LIVE_AGENT_TRAVEL_SPEED", AgentWire.travelSpeed),
+      ("LIVE_AGENT_DRAG_SPEED", AgentWire.dragSpeed), ("LIVE_AGENT_MAX_DRAG_VIA", AgentWire.maxDragVia),
+      ("LIVE_AGENT_MAX_DRAG_HOLD_MS", AgentWire.maxDragHoldMs), ("LIVE_AGENT_MIN_DRAG_MS", AgentWire.minDragMs),
+      ("LIVE_AGENT_MAX_DRAG_MS", AgentWire.maxDragMs), ("LIVE_AGENT_STROKE_DOWN_MS", AgentWire.strokeDownMs),
+      ("LIVE_AGENT_STROKE_UP_MS", AgentWire.strokeUpMs), ("LIVE_AGENT_DRAG_END_MS", AgentWire.dragEndMs),
+      ("LIVE_AGENT_DRAG_NUDGE_PX", AgentWire.dragNudgePx), ("LIVE_AGENT_GESTURE_EASE_MS", AgentWire.gestureEaseMs),
+      ("LIVE_AGENT_MIN_STROKE_PX", AgentWire.minStrokePx), ("LIVE_AGENT_MAX_HANDWRITE_TEXT", AgentWire.maxHandwriteText),
+      ("LIVE_AGENT_MAX_INK_TEXT", AgentWire.maxInkText), ("LIVE_AGENT_MAX_INK_TEXT_LINES", AgentWire.maxInkTextLines),
+      ("LIVE_AGENT_MIN_INK_TEXT_SIZE", AgentWire.minInkTextSize), ("LIVE_AGENT_MAX_INK_TEXT_SIZE", AgentWire.maxInkTextSize),
+      ("LIVE_AGENT_MAX_INK_WIDTH", AgentWire.maxInkWidth), ("LIVE_AGENT_MAX_INK_STAY", AgentWire.maxInkStay),
+      ("LIVE_AGENT_INK_STAY_MS", AgentWire.inkStayMs), ("LIVE_AGENT_MAX_PLACE", AgentWire.maxPlace),
+      ("LIVE_AGENT_MIN_PLACE_PERCENT", AgentWire.minPlacePercent),
+    ]
+    for (name, mirror) in numbers { expect(tsNumber(limits, name) == mirror, "\(name) mirror") }
+    expect(tsRegex(rules, "HUMAN_CHECK") == AgentRules.humanCheckPattern, "HUMAN_CHECK mirrors safetyRules.ts")
+    expect(tsRegex(rules, "SIGNATURE") == AgentRules.signaturePattern, "SIGNATURE mirrors safetyRules.ts")
+  }
+
+  // MARK: Plans
+
+  static func gesturePlans(_ folder: String) {
+    guard let data = FileManager.default.contents(atPath: folder + "/fixtures.json"),
+          let fixtures = try? JSONSerialization.jsonObject(with: data) as? AgentJSONObject,
+          let rows = (fixtures["gesturePlans"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] else {
+      expect(false, "fixtures.json has gesturePlans rows")
+      return
+    }
+    expect(rows.count >= 6, "gesture plan rows")
+    for row in rows {
+      let name = row["name"] as? String ?? "?"
+      guard let command = AgentCommand.read(row["command"]), let ms = row["ms"] as? Int,
+            let events = row["events"] as? Int, let downs = row["downs"] as? Int else {
+        expect(false, "gesture plan \"\(name)\" reads")
+        continue
+      }
+      let plan: AgentGesture.Plan
+      switch command {
+      case .drag(let drag): plan = AgentGesture.dragPlan(drag)
+      case .draw(let draw): plan = AgentGesture.drawPlan(draw.strokes, speed: draw.speed)
+      default:
+        expect(false, "gesture plan \"\(name)\" is a drag or draw")
+        continue
+      }
+      expect(plan.ms == ms, "gesture plan \"\(name)\" takes \(ms) ms as strokes.ts plans it, not \(plan.ms)")
+      expect(plan.events.count == events, "gesture plan \"\(name)\" has \(events) events, not \(plan.events.count)")
+      expect(plan.downs == downs, "gesture plan \"\(name)\" has \(downs) downs")
+    }
+    let drag = AgentDrag(x1: 100, y1: 100, x2: 600, y2: 400, via: [], button: .left, holdMs: 120, ms: nil, mods: [],
+                         expect: nil)
+    let plan = AgentGesture.dragPlan(drag)
+    expect(plan.events.first?.kind == .move && plan.events[1].kind == .down && plan.events.last?.kind == .up,
+           "a drag moves, presses and lets go last")
+    let nudge = plan.events[2]
+    expect(nudge.kind == .drag && abs(hypot(nudge.x - 100, nudge.y - 100) - 6) < 0.1, "the first move is a 6 px nudge")
+    let tail = plan.events.suffix(16)
+    expect(tail.dropLast().allSatisfy { $0.kind == .drag && $0.x == 600 && $0.y == 400 }
+      && tail.last.map { $0.x == 600 && $0.y == 400 } == true, "120 ms still over the target, then the up there")
+    // Cruise steps are even: 1200 px/s is 9.6 px an event.
+    let moves = plan.events.filter { $0.kind == .drag }
+    let middle = Array(moves[10..<40])
+    let steps = zip(middle, middle.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+    expect(steps.allSatisfy { abs($0 - 9.6) < 0.25 }, "even cruise steps")
+    expect(AgentGesture.stopRelease(drag: true, plan, posted: 1) == nil, "nothing to release before the down")
+    expect(AgentGesture.stopRelease(drag: true, plan, posted: 10) == AgentGesture.Release(escape: true, x: 100, y: 100),
+           "a stopped drag lets go at its start after Esc")
+    let line = AgentGesture.drawPlan([[AgentPoint(x: 100, y: 100), AgentPoint(x: 300, y: 100)]], speed: 700)
+    let stopped = AgentGesture.stopRelease(drag: false, line, posted: 12)
+    expect(stopped?.escape == false && stopped?.x == line.events[11].x, "a stopped stroke ends at its last point")
+    expect(AgentGesture.stopRelease(drag: false, line, posted: line.events.count) == nil, "after the up nothing is held")
+    expect(AgentGesture.strokesRefusal([[AgentPoint(x: 1, y: 1), AgentPoint(x: 5, y: 1)]]) == "use_click",
+           "a stroke under 8 px is a click")
+    let long = AgentDrag(x1: 5, y1: 5, x2: 1270, y2: 795, via: Array(repeating: AgentPoint(x: 1270, y: 795), count: 16),
+                         button: .left, holdMs: 3000, ms: 10_000, mods: [], expect: nil)
+    expect(AgentGesture.dragPlan(long).ms > 10_000, "a long drag is planned whole before anything posts")
+  }
+
+  // MARK: Releases
+
+  /// A fake ledger that records each posted event as `type@x,y`.
+  final class Recorder {
+    var events: [(type: CGEventType, at: CGPoint, key: Int64)] = []
+    var text: [String] {
+      events.map { item in
+        switch item.type {
+        case .keyDown, .keyUp, .flagsChanged: return "\(item.type == .keyDown ? "keyDown" : "keyUp"):\(item.key)"
+        default: return "\(name(item.type))@\(Int(item.at.x)),\(Int(item.at.y))"
+        }
+      }
+    }
+
+    func name(_ type: CGEventType) -> String {
+      switch type {
+      case .mouseMoved: return "move"
+      case .leftMouseDown, .rightMouseDown, .otherMouseDown: return "down"
+      case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: return "drag"
+      case .leftMouseUp, .rightMouseUp, .otherMouseUp: return "up"
+      default: return "other"
+      }
+    }
+
+    func ledger(_ latch: AgentStopLatch = AgentStopLatch()) -> AgentInputLedger {
+      AgentInputLedger(latch: latch, poster: { [self] event in
+        events.append((event.type, event.location, event.getIntegerValueField(.keyboardEventKeycode)))
+      }, release: { _ in nil })
+    }
+
+    var ups: [CGPoint] { events.filter { [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains($0.type) }.map(\.at) }
+  }
+
+  static let stopDrag = AgentDrag(x1: 100, y1: 100, x2: 600, y2: 400, via: [], button: .left, holdMs: 0, ms: nil,
+                                  mods: [], expect: nil)
+
+  /// A run whose clock jumps straight to each event, with `at(index)` called before event `index`.
+  /// `live` is read inside the ledger's lock, so it never posts or releases itself.
+  static func run(_ drag: Bool, _ plan: AgentGesture.Plan, _ ledger: AgentInputLedger, mods: [String] = [],
+                  live: @escaping () -> Bool = { true }, at: @escaping (Int) -> Void = { _ in },
+                  configure: (inout AgentGestureRun.Hooks) -> Void = { _ in }) -> (result: (String, String?), count: Int) {
+    var clock: TimeInterval = 0
+    var index = 0
+    var hooks = AgentGestureRun.Hooks()
+    hooks.now = { clock }
+    // `at` runs where the run waits before each event, outside the ledger's lock, as a stop,
+    // a takeover or an exit on another thread would.
+    hooks.sleep = { seconds in
+      if seconds > 0 { clock += seconds }
+      at(index)
+      index += 1
+    }
+    hooks.live = live
+    configure(&hooks)
+    var gesture = AgentGestureRun(drag: drag, plan: plan, button: .left, mods: mods, ledger: ledger, hooks: hooks)
+    let result = gesture.run()
+    return (result, gesture.count)
+  }
+
+  static func gestureReleases() {
+    let plan = AgentGesture.dragPlan(stopDrag)
+    let start = CGPoint(x: 100, y: 100)
+    let target = CGPoint(x: 600, y: 400)
+
+    // A drag that runs to its end drops at its target once, and holds nothing after.
+    let done = Recorder()
+    let doneLedger = done.ledger()
+    let finished = run(true, plan, doneLedger)
+    expect(finished.result.0 == "done" && doneLedger.holding.isEmpty, "a whole drag is done and holds nothing")
+    expect(done.events.count == plan.events.count && done.ups == [target], "one up, at the target")
+    expect(done.text.first == "move@100,100" && done.text[1] == "down@100,100", "the drag starts at its start")
+    expect(done.events.filter { $0.type == .leftMouseDragged }.count == plan.events.filter { $0.kind == .drag }.count,
+           "moves with the button down are dragged events")
+
+    // Stop during a drag: Esc, a move back and the up at the start. The drop never finishes.
+    let stopped = Recorder()
+    let latch = AgentStopLatch()
+    let stopLedger = stopped.ledger(latch)
+    var stopAt = 0
+    let stop = run(true, plan, stopLedger, live: { !latch.tripped }, at: { index in
+      if index == 10 {
+        stopAt = stopped.events.count
+        latch.trip("stop_button")
+        // The controller's stop releases at once, under the ledger lock.
+        _ = stopLedger.releaseAll()
+      }
+    })
+    expect(stop.result == ("unknown_effect", "released_mid_drag"), "a stopped drag is uncertain, released mid drag")
+    expect(stopped.text[stopAt...] == ["keyDown:53", "keyUp:53", "drag@100,100", "up@100,100"],
+           "Stop sends Esc, goes back and lets go at the start")
+    expect(stopped.ups == [start] && !stopped.ups.contains(target), "a stopped drag never drops at its target")
+    expect(stopLedger.holding.isEmpty, "nothing stays held after the stop")
+
+    // A cancel (a new request) ends the act the same way, by its generation.
+    let cancelled = Recorder()
+    let cancelLedger = cancelled.ledger()
+    var generation = 1
+    let cancel = run(true, plan, cancelLedger, live: { generation == 1 }, at: { if $0 == 30 { generation = 2 } })
+    expect(cancel.result.1 == "released_mid_drag" && cancelled.ups == [start] && cancelLedger.holding.isEmpty,
+           "a cancel mid drag lets go at the start")
+
+    // Pipe closed or a signal: the exit trips the latch, then lets go of what the drag holds.
+    let exiting = Recorder()
+    let exitLatch = AgentStopLatch()
+    let exitLedger = exiting.ledger(exitLatch)
+    var exitStop: AgentJSONObject = [:]
+    let exit = run(true, plan, exitLedger, live: { !exitLatch.tripped }, at: { index in
+      if index == 20 { exitStop = LiveAgentEntry.exitRelease("pipe_closed", ledger: exitLedger, latch: exitLatch, pause: 0).stop }
+    })
+    expect(exit.result.1 == "released_mid_drag" && exiting.ups == [start], "pipe closed lets go at the start")
+    expect(exitStop["released"] as? Bool == true && exitStop["held"] == nil
+      && AgentWire.encode(exitStop) != nil, "the exit's stop says everything was released")
+    let signal = Recorder()
+    let signalLatch = AgentStopLatch()
+    let signalLedger = signal.ledger(signalLatch)
+    _ = run(true, plan, signalLedger, live: { !signalLatch.tripped }, at: { index in
+      if index == 5 { _ = LiveAgentEntry.exitRelease("quit", ledger: signalLedger, latch: signalLatch, pause: 0) }
+    })
+    expect(signal.text.contains("keyDown:53") && signal.ups == [start] && signalLedger.holding.isEmpty,
+           "a signal lets go at the start after Esc")
+
+    // An error mid drag: an event that cannot be made lets go at once.
+    let failing = Recorder()
+    let failLedger = failing.ledger()
+    var made = 0
+    let failed = run(true, plan, failLedger, configure: { hooks in
+      hooks.make = { type, point, button in
+        made += 1
+        // The down and its stop ups are made first; the 20th event fails.
+        return made == 20 ? nil : CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
+                                          mouseButton: button)
+      }
+    })
+    expect(failed.result == ("unknown_effect", "released_mid_drag") && failing.ups == [start]
+      && failLedger.holding.isEmpty, "an error mid drag lets go at the start")
+
+    // The app or window changed: the steady check ends the drag at its start.
+    let moved = Recorder()
+    let movedLedger = moved.ledger()
+    var checks = 0
+    let changed = run(true, plan, movedLedger, configure: { hooks in
+      hooks.steady = {
+        checks += 1
+        return checks < 3
+      }
+    })
+    expect(changed.result.1 == "released_mid_drag" && moved.ups == [start] && movedLedger.holding.isEmpty,
+           "an app or window change lets go at the start")
+
+    // The drop changed under the pointer before the up: back to the start, still, let go there.
+    let dropped = Recorder()
+    let dropLedger = dropped.ledger()
+    let drop = run(true, plan, dropLedger, configure: { hooks in hooks.beforeUp = { AgentGestureRun.dropChanged } })
+    expect(drop.result == ("unknown_effect", "drop_target_changed") && dropped.ups == [start]
+      && dropLedger.holding.isEmpty, "a changed drop backs out to the start")
+
+    // Refused before the down: nothing is pressed.
+    let refused = Recorder()
+    let refusedLedger = refused.ledger()
+    let refusal = run(true, plan, refusedLedger, configure: { hooks in hooks.beforeDown = { _, _, _ in "human_check" } })
+    expect(refusal.result == ("refused", "human_check") && refused.ups.isEmpty
+      && !refused.events.contains { $0.type == .leftMouseDown }, "a refusal before the down presses nothing")
+
+    // Stop during a draw: the up goes where the stroke was, never back to its start.
+    let strokes = [[AgentPoint(x: 100, y: 100), AgentPoint(x: 500, y: 100)],
+                   [AgentPoint(x: 100, y: 300), AgentPoint(x: 500, y: 300)]]
+    let drawing = AgentGesture.drawPlan(strokes, speed: 700)
+    let pen = Recorder()
+    let penLatch = AgentStopLatch()
+    let penLedger = pen.ledger(penLatch)
+    var lastDrag: CGPoint?
+    let drawStop = run(false, drawing, penLedger, live: { !penLatch.tripped }, at: { index in
+      if index == 25 {
+        lastDrag = pen.events.last?.at
+        penLatch.trip("stop_button")
+        _ = penLedger.releaseAll()
+      }
+    })
+    expect(drawStop.result.1 == "released_mid_drag" && penLedger.holding.isEmpty, "a stopped stroke is released")
+    expect(pen.ups.count == 1 && pen.ups.first == lastDrag && lastDrag.map { $0.x > 100 && $0.x < 500 } == true,
+           "a stopped stroke lets go at its last posted point")
+    expect(!pen.text.contains("keyDown:53"), "a draw sends no Esc")
+    // The follow rule itself: after the 10th posted event the stored up sits at the 10th point.
+    let follow = Recorder()
+    let followLedger = follow.ledger()
+    _ = run(false, drawing, followLedger, at: { index in
+      if index == 10 {
+        let tenth = follow.events.last?.at
+        expect(followLedger.storedUps(.button(.left)).first?.location == tenth, "the stored up follows the pen")
+      }
+    })
+    // A whole drawing presses and lets go once per stroke.
+    let whole = Recorder()
+    let wholeLedger = whole.ledger()
+    let drawn = run(false, drawing, wholeLedger)
+    expect(drawn.result.0 == "done" && whole.ups.count == 2 && wholeLedger.holding.isEmpty, "two strokes, two ups")
+    // A later stroke refused at its start leaves the first stroke drawn: uncertain, nothing held.
+    let partial = Recorder()
+    let partialLedger = partial.ledger()
+    let second = run(false, drawing, partialLedger, configure: { hooks in
+      hooks.beforeDown = { stroke, _, _ in stroke == 1 ? "draw_on_control" : nil }
+    })
+    expect(second.result == ("unknown_effect", "draw_on_control") && partial.ups.count == 1
+      && partialLedger.holding.isEmpty, "a refused later stroke stops with nothing held")
+
+    // Modifiers are held for the drag only and go up after the button.
+    let shifted = Recorder()
+    let shiftLatch = AgentStopLatch()
+    let shiftLedger = shifted.ledger(shiftLatch)
+    _ = run(true, plan, shiftLedger, mods: ["shift"], live: { !shiftLatch.tripped }, at: { index in
+      if index == 15 {
+        shiftLatch.trip("stop_button")
+        _ = shiftLedger.releaseAll()
+      }
+    })
+    let tail = Array(shifted.text.suffix(5))
+    expect(tail == ["keyDown:53", "keyUp:53", "drag@100,100", "up@100,100", "keyUp:56"],
+           "Stop lets go of the button first, then Shift: \(tail)")
+    expect(shiftLedger.holding.isEmpty, "Shift is not left down")
+    let clean = Recorder()
+    let cleanLedger = clean.ledger()
+    _ = run(true, plan, cleanLedger, mods: ["shift", "alt"])
+    expect(clean.text.suffix(2) == ["keyUp:58", "keyUp:56"] && cleanLedger.holding.isEmpty, "modifiers up after the drop, newest first")
+
+    // The final up posts only while its down is recorded: after a release it never lands.
+    let guarded = Recorder()
+    let guardLedger = guarded.ledger()
+    let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)!
+    let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: start, mouseButton: .left)!
+    let late = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: target, mouseButton: .left)!
+    expect(guardLedger.post(down, down: .button(.left), ups: [up]), "a gesture down is recorded")
+    _ = guardLedger.releaseAll()
+    expect(!guardLedger.post(late, up: .button(.left), ifHeld: true) && guarded.ups == [start],
+           "an up at the target after a release is never posted")
+  }
+
+  // MARK: Takeover
+
+  static func gestureTakeover() {
+    // Pure: a gesture counts as working while the desktop says thinking.
+    var machine = TakeoverMachine()
+    machine.setWorking(false, pointer: .zero)
+    expect(machine.feed(.key(0), at: 10).isEmpty, "no takeover while nothing runs")
+    machine.setGesture(true)
+    expect(machine.feed(.key(0), at: 11) == [.takeover], "a key during a gesture is a takeover, whatever the state")
+    expect(LiveTakeover.releases(.takeover) && LiveTakeover.releases(.escape) && LiveTakeover.releases(.stop)
+      && LiveTakeover.releases(.tapLost) && !LiveTakeover.releases(.idle), "the outputs that let go")
+
+    // Through the tap's own path: the person's key during a drag lets go before the callback returns.
+    let plan = AgentGesture.dragPlan(stopDrag)
+    let recorder = Recorder()
+    let ledger = recorder.ledger()
+    let takeover = LiveTakeover()
+    var released = false
+    takeover.releaseHeld = {
+      released = true
+      _ = ledger.releaseAll()
+    }
+    takeover.setWorking(false)
+    takeover.setGesture(true)
+    var seen = 0
+    var before = 0
+    let result = run(true, plan, ledger, live: { !takeover.paused }, at: { index in
+      guard index == 12 else { return }
+      before = recorder.events.count
+      let key = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: true)!
+      takeover.handleForTest(.keyDown, key)
+      seen = recorder.events.count
+      expect(released && takeover.paused, "the key paused work and let go inside the tap callback")
+    })
+    expect(seen - before == 4 && Array(recorder.text[before..<seen]) == ["keyDown:53", "keyUp:53", "drag@100,100", "up@100,100"],
+           "the takeover's ups are posted before the callback returns")
+    expect(result.result.1 == "released_mid_drag" && recorder.events.count == seen && recorder.ups == [CGPoint(x: 100, y: 100)],
+           "nothing posts after the takeover, and the drop never lands")
+
+    // A tap timeout means missed events: it lets go too.
+    let gap = Recorder()
+    let gapLedger = gap.ledger()
+    let timed = LiveTakeover()
+    timed.releaseHeld = { _ = gapLedger.releaseAll() }
+    timed.setGesture(true)
+    let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left)!
+    let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: .zero, mouseButton: .left)!
+    _ = gapLedger.post(down, down: .button(.left), ups: [up])
+    timed.handleForTest(.tapDisabledByTimeout, CGEvent(source: nil)!)
+    expect(gapLedger.holding.isEmpty && gap.ups.count == 1 && timed.paused, "a tap timeout lets go and pauses")
+
+    // Our own tagged events never count as the person's.
+    let own = LiveTakeover()
+    var ownReleased = false
+    own.releaseHeld = { ownReleased = true }
+    own.setGesture(true)
+    let tagged = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: CGPoint(x: 500, y: 500),
+                         mouseButton: .left)!
+    tagged.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(3))
+    own.handleForTest(.leftMouseDragged, tagged)
+    expect(!ownReleased && !own.paused, "a gesture's own dragged events are not a takeover")
+  }
+
+  // MARK: Window places
+
+  static func windowPlaces() {
+    let area = CGRect(x: 0, y: 25, width: 1441, height: 875)
+    let left = AgentWindowSlots.rect(AgentWindowSlots.fractions[ "left"]!, in: area)
+    let right = AgentWindowSlots.rect(AgentWindowSlots.fractions["right"]!, in: area)
+    expect(left.maxX == right.minX && left.width == 720 && right.width == 721 && right.maxX == area.maxX,
+           "halves meet exactly and the odd point goes right")
+    let thirds = ["left-third", "middle-third", "right-third"].map { AgentWindowSlots.rect(AgentWindowSlots.fractions[$0]!, in: area) }
+    expect(thirds[0].maxX == thirds[1].minX && thirds[1].maxX == thirds[2].minX && thirds[2].maxX == area.maxX,
+           "thirds tile the area")
+    expect(thirds.allSatisfy { $0.minY == 25 && $0.height == 875 }, "thirds keep the visible height")
+    let percent = AgentWindowSlots.rect(AgentWindowSlots.fractions(.percent(x: 25, y: 0, w: 50, h: 100))!, in: area)
+    expect(percent == CGRect(x: 360, y: 25, width: 720, height: 875), "percentages of the visible area")
+    let other = CGRect(x: 1441, y: -200, width: 1920, height: 1080)
+    let below = CGRect(x: 1441, y: 880, width: 1920, height: 1080)
+    let farLeft = CGRect(x: -1280, y: 0, width: 1280, height: 800)
+    let displays = [area, other, below, farLeft]
+    expect(AgentWindowSlots.ordered(displays) == [3, 0, 1, 2], "displays count left to right, then top to bottom")
+    expect(AgentWindowSlots.display(.main, current: 1, displays: displays) == 0, "main is the menu bar display")
+    expect(AgentWindowSlots.display(.other, current: 0, displays: displays) == 1, "other is the next display")
+    expect(AgentWindowSlots.display(.other, current: 2, displays: displays) == 3, "other wraps around")
+    expect(AgentWindowSlots.display(.index(1), current: 0, displays: displays) == 3, "display 1 is the leftmost")
+    expect(AgentWindowSlots.display(.index(5), current: 0, displays: displays) == nil, "no fifth display")
+    expect(AgentWindowSlots.display(.other, current: 0, displays: [area]) == nil, "no other display on one screen")
+    expect(AgentWindowSlots.writes(movesDisplay: false) == [.size, .position, .size]
+      && AgentWindowSlots.writes(movesDisplay: true) == [.position, .size, .position],
+           "a move to another display writes the position first")
+    let keep = AgentWindowSlots.keep(CGRect(x: 360, y: 25, width: 720, height: 437), from: area)
+    let moved = AgentWindowSlots.rect(keep, in: other)
+    expect(abs(moved.minX - (1441 + 480)) <= 1 && abs(moved.width - 960) <= 1, "same keeps its place on the other display")
+    let goal = CGRect(x: 0, y: 25, width: 480, height: 875)
+    expect(AgentWindowSlots.clampedFits(CGRect(x: 0, y: 25, width: 470, height: 875), goal: goal),
+           "a window clamped a little still fits its slot")
+    expect(!AgentWindowSlots.clampedFits(CGRect(x: 0, y: 25, width: 600, height: 875), goal: goal),
+           "a window wider than its slot does not")
+    let chrome = { (slot: AgentWindowSlot, title: String?) in
+      AgentPlaceTarget(bundleId: "com.google.Chrome", title: title, slot: slot, display: .same)
+    }
+    let notes = { (slot: AgentWindowSlot) in AgentPlaceTarget(bundleId: "com.apple.Notes", title: nil, slot: slot, display: .same) }
+    expect(AgentWindowSlots.checkPlacement([chrome(.named("left"), nil), notes(.named("top-left"))]) == "layout_overlap",
+           "overlapping slots are refused whole")
+    expect(AgentWindowSlots.checkPlacement([chrome(.named("left"), nil), chrome(.named("right"), nil)]) == "layout_windows",
+           "one window twice is refused")
+    expect(AgentWindowSlots.checkPlacement([chrome(.named("top-left"), "Chess"), chrome(.named("bottom-left"), "Runner"),
+                                            notes(.named("right"))]) == nil, "two windows of one app by title")
+    expect(AgentWindowSlots.checkPlacement([AgentPlaceTarget(bundleId: "com.apple.Notes", title: nil, slot: .same,
+                                                             display: .same)]) == "layout_windows",
+           "same needs another display")
+    expect(AgentWindowSlots.checkPlacement([notes(.percent(x: 0, y: 0, w: 25, h: 100)), chrome(.percent(x: 25, y: 0, w: 25, h: 100), nil)])
+      == nil, "25 and 25 side by side")
+  }
+
+  // MARK: Rules
+
+  static func gestureRules() {
+    for (name, check) in [("I'm not a robot", true), ("I\u{2019}m not a robot", true), ("reCAPTCHA", true),
+                          ("Slide to verify", true), ("Press and hold to verify", true), ("Verify", false),
+                          ("Robot arm", false), ("Captain", false)] {
+      expect(AgentRules.humanCheck([name]) == check, "human check \(name)")
+    }
+    for (name, check) in [("Sign here", true), ("Draw your signature", true), ("Initials", true), ("DocuSign", true),
+                          ("Design", false), ("Signal", false), ("Sketch", false)] {
+      expect(AgentRules.signature([name]) == check, "signature \(name)")
+    }
+    expect(AgentRules.drawOnControl(["AXStaticText", "AXLink", "AXWebArea", "AXWindow"]), "a link's text is a control")
+    expect(AgentRules.drawOnControl(["AXTextArea", "AXScrollArea", "AXWindow"]), "a text area is a field")
+    expect(!AgentRules.drawOnControl(["AXGroup", "AXWebArea", "AXScrollArea", "AXWindow"]), "a canvas takes strokes")
+    expect(AgentRules.drawOnControl(["AXGroup", "AXWebArea", "AXWindow"], pressable: [true, false, false]),
+           "a clickable div with AXPress is a control")
+    expect(!AgentRules.drawOnControl(["AXGroup", "AXWebArea", "AXWindow"], pressable: [false, false, false]),
+           "a non-pressable group takes strokes")
+    let zigzag = [AgentPoint(x: 100, y: 100), AgentPoint(x: 104, y: 100),
+                  AgentPoint(x: 100, y: 100), AgentPoint(x: 104, y: 100)]
+    expect(AgentGesture.strokesRefusal([zigzag]) == "use_click", "a 4 px zigzag is refused as a click")
+    // A drag that ends where it started presses a button, never a slider or a canvas.
+    for (role, presses) in [("AXButton", true), ("AXMenuButton", true), ("AXLink", true), ("AXCheckBox", true),
+                            ("AXRadioButton", true), ("AXPopUpButton", true), ("AXTab", true), ("AXMenuItem", true),
+                            ("AXDisclosureTriangle", true), ("AXSlider", false), ("AXSwitch", false),
+                            ("AXIncrementor", false), ("AXGroup", false), ("AXTabGroup", false), ("AXCell", false)] {
+      expect(AgentRules.pressesOnUp(role: role) == presses, "a mouse up presses \(role): \(presses)")
+    }
+    expect(AgentRules.dropMatches(AgentDropExpect(bundleId: "com.apple.finder", role: "AXImage", name: "Archive"),
+                                  bundleId: "com.apple.Finder", role: "AXImage", name: "Archive"), "the same drop")
+    expect(!AgentRules.dropMatches(AgentDropExpect(bundleId: "com.apple.finder", role: "AXImage", name: "Archive"),
+                                   bundleId: "com.apple.finder", role: "AXImage", name: "Trash"), "a changed drop")
+    // The companion: a clickable pill beside the path blocks; one far away or click-through does not.
+    let box = CGRect(x: 100, y: 100, width: 400, height: 200)
+    expect(AgentRules.companionBlocks(box: box, clickable: [CGRect(x: 530, y: 120, width: 300, height: 60)]),
+           "a pill within 48 pt of the path blocks it")
+    expect(!AgentRules.companionBlocks(box: box, clickable: [CGRect(x: 600, y: 120, width: 300, height: 60)]),
+           "a pill clear of the path does not")
+    expect(!AgentRules.companionBlocks(box: box, clickable: []), "a hidden pill does not")
+    // hitTest answers.
+    let finder = AgentHit(bundleId: "com.apple.finder", role: "AXImage", name: "Archive", pid: 40, window: 7, secure: false)
+    let reply = AgentRules.hitTestReply(finder, below: nil, blocked: false, observedPid: 40, observedWindow: 7, helper: 1)
+    expect(reply["inWindow"] as? Bool == true && reply["name"] as? String == "Archive"
+      && AgentMessages.reply(reply.merging(["id": 3, "op": "hitTest"]) { $1 }), "a hit in the window")
+    let secret = AgentHit(bundleId: "com.apple.Safari", role: "AXTextField", name: "hunter2", pid: 41, window: 8, secure: true)
+    expect(AgentRules.hitTestReply(secret, below: nil, blocked: false, observedPid: 40, observedWindow: 7,
+                                   helper: 1)["name"] as? String == "", "a secure hit keeps no name")
+    let vault = AgentHit(bundleId: "com.1password.1password", role: "AXRow", name: "Bank", pid: 42, window: 9, secure: false)
+    expect(AgentRules.hitTestReply(vault, below: nil, blocked: false, observedPid: 40, observedWindow: 7,
+                                   helper: 1)["withheld"] as? String == "denied_app", "a denied app is withheld")
+    let ours = AgentHit(bundleId: "dev.persi.helper", role: "AXWindow", name: "", pid: 1, window: 2, secure: false)
+    let under = AgentHit(bundleId: "com.apple.Notes", role: "AXWindow", name: "", pid: 40, window: 7, secure: false)
+    let through = AgentRules.hitTestReply(ours, below: under, blocked: false, observedPid: 40, observedWindow: 7, helper: 1)
+    expect(through["bundleId"] as? String == "com.apple.Notes" && through["inWindow"] as? Bool == true,
+           "a hit on this helper's stage panel answers for the window below")
+    let none = AgentRules.hitTestReply(nil, below: nil, blocked: false, observedPid: 40, observedWindow: 7, helper: 1)
+    expect(AgentMessages.reply(none.merging(["id": 3, "op": "hitTest"]) { $1 }) && none["inWindow"] as? Bool == false,
+           "nothing readable is an empty answer")
+    let rows: [[String: Any]] = [
+      [kCGWindowOwnerPID as String: pid_t(1), kCGWindowLayer as String: 0, kCGWindowNumber as String: UInt32(2),
+       kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 2000, height: 2000).dictionaryRepresentation],
+      [kCGWindowOwnerPID as String: pid_t(40), kCGWindowLayer as String: 0, kCGWindowNumber as String: UInt32(7),
+       kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 800, height: 600).dictionaryRepresentation],
+    ]
+    expect(AgentHitBelow.pick(rows, at: CGPoint(x: 10, y: 10), helper: 1).map { $0.pid == 40 && $0.window == 7 } == true,
+           "the window list skips this helper's panels")
+    // The window frame in frame pixels, only when the window is wholly on the display.
+    let retina = AgentDisplayMap(displayID: 2, origin: .zero, size: CGSize(width: 1512, height: 982), backing: 2)
+    let pixels = AgentRules.windowPixels(CGRect(x: 0, y: 25, width: 756, height: 957), map: retina)
+    expect(pixels.map { $0.x == 0 && $0.w == 640 && $0.y + $0.h <= retina.frameHeight } == true, "a window in frame pixels")
+    expect(AgentRules.windowPixels(CGRect(x: 1000, y: 25, width: 756, height: 500), map: retina) == nil,
+           "a window across two displays has no frame")
+    if let pixels {
+      expect(AgentMessages.windowFrame(["x": pixels.x, "y": pixels.y, "w": pixels.w, "h": pixels.h]), "the frame reads")
+    }
+    // Pills say what the step does.
+    let drag = AgentDrag(x1: 10, y1: 20, x2: 300, y2: 400, via: [], button: .left, holdMs: 120, ms: nil, mods: [], expect: nil)
+    expect(AgentRules.preview(.drag(drag), target: nil, app: "Finder") == "Drag from 10, 20 to 300, 400 in Finder",
+           "drag pill")
+    expect(AgentRules.nextFocus(.drag(drag), outcome: "done") == .unknown, "a drag may move focus")
+  }
+
+  // MARK: Ink
+
+  static func gestureInk() {
+    let retina = AgentDisplayMap(displayID: 2, origin: .zero, size: CGSize(width: 1512, height: 982), backing: 2)
+    let left = AgentDisplayMap(displayID: 4, origin: CGPoint(x: -1920, y: -300), size: CGSize(width: 1920, height: 1080),
+                               backing: 1)
+    let stroke = [[AgentPoint(x: 0, y: 0), AgentPoint(x: 128, y: 72)]]
+    let onRetina = InkStrokes.local(stroke, retina)[0]
+    expect(abs(onRetina[1].x - 128.5 / retina.sx) < 0.01 && abs(onRetina[1].y - (982 - 72.5 / retina.sy)) < 0.01,
+           "path ink in points on Retina, y flipped")
+    let onLeft = InkStrokes.local(stroke, left)[0]
+    expect(abs(onLeft[1].x - 128.5 * 1920 / 1280) < 0.01, "path ink on a secondary display at its own scale")
+    expect(abs(InkStrokes.width(4, retina) - 4 / retina.sx) < 0.001, "a width in frame pixels as points")
+    expect(abs(InkStrokes.fontSize(capPixels: 24, retina, capRatio: 0.7) - 24 / retina.sy / 0.7) < 0.001,
+           "the cap height sets the font size")
+    expect(InkStrokes.writeOn(stroke, reduceMotion: true) == 0, "no write-on with Reduce Motion")
+    expect(abs(InkStrokes.writeOn(stroke, reduceMotion: false) - hypot(128, 72) / 700) < 0.001, "write-on at 700 px/s")
+    for name in ["yellow", "white"] { expect(InkPalette.haloIsDark(name), "\(name) gets a dark halo") }
+    for name in ["red", "blue", "black", "purple"] { expect(!InkPalette.haloIsDark(name), "\(name) gets a light halo") }
+
+    var stage = StageMarks()
+    for index in 0..<StageMarks.limit { _ = stage.add(display: 1, at: Double(index)) }
+    let over = stage.add(display: 1, at: 100)
+    expect(stage.marks.count == 32 && over.dropped.map(\.id) == [1], "at most 32 marks; the oldest goes first")
+    expect(stage.expire(at: 300 + 31.5).map(\.id) == Array(2...32), "marks last 5 minutes")
+    expect(stage.marks.map(\.id) == [over.mark.id] && stage.clear().count == 1 && stage.marks.isEmpty, "clear empties")
+
+    let text = AgentInk.text(x: 1270, y: 10, size: 24, text: "Click Submit", colour: "red", hand: false, stay: true, strokes: nil)
+    expect(text.stays && text.ownColour == "red" && text.fits(width: 1280, height: 800), "a text mark that stays")
+    expect(!AgentInk.path(strokes: [[AgentPoint(x: 1, y: 1), AgentPoint(x: 1300, y: 1)]], colour: "green", width: 4,
+                          stay: false).fits(width: 1280, height: 800), "a path off the frame does not fit")
+    expect(AgentInk.path(strokes: stroke, colour: "green", width: 4, stay: false).guideArea
+      == CGRect(x: 0, y: 0, width: 129, height: 73), "a path's area is its box")
+    expect(InkGeometry.mark(text, map: retina) == nil, "text is not a fading shape")
+    expect(AgentInk.inkText("a\nb\nc") != nil && AgentInk.inkText("a\nb\nc\nd") == nil && AgentInk.inkText("a\tb") == nil
+      && AgentInk.inkText("   ") == nil, "ink text lines and characters")
+  }
+
+  /// Last: a lost tap trips the shared stop latch, so nothing runs after it.
+  static func lostTapReleases() {
+    let recorder = Recorder()
+    let ledger = recorder.ledger()
+    let takeover = LiveTakeover()
+    takeover.releaseHeld = { _ = ledger.releaseAll() }
+    let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left)!
+    let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: .zero, mouseButton: .left)!
+    _ = ledger.post(down, down: .button(.left), ups: [up])
+    takeover.handleForTest(.tapDisabledByUserInput, CGEvent(source: nil)!)
+    expect(ledger.holding.isEmpty && recorder.ups.count == 1, "a lost tap lets go of a held button")
+  }
+}

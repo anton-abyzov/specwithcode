@@ -1,26 +1,31 @@
-// This file mostly exists because we want dev mode to say "SpecWeave Studio (Dev)" instead of "electron"
+// This file mostly exists because we want dev mode to say "Persi (Dev)" instead of "electron"
 
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeURL from "node:url";
 import { ensureElectronRuntime } from "./ensure-electron-runtime.mjs";
 
 const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
+// Permission rehearsals need the identity of the actual Mach-O host when the
+// user drags the bundle into System Settings. Keep the URL handler untouched.
+const handsPreview = isDevelopment && process.env.PERSI_HANDS_PREVIEW === "1";
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 export const desktopDir = NodePath.resolve(__dirname, "..");
 const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "SpecWeave Studio (Dev)" : "SpecWithCode";
+const APP_DISPLAY_NAME = isDevelopment ? "Persi (Dev)" : "Persi";
 const APP_BUNDLE_ID = isDevelopment
-  ? `com.specweave.studio.dev.${devBundleIdSuffix || "local"}`
+  ? `com.specweave.studio.dev.${devBundleIdSuffix || "local"}${handsPreview ? ".hands" : ""}`
   : "com.specweave.studio";
-const APP_PROTOCOL_SCHEMES = isDevelopment ? ["studio-dev"] : ["studio"];
-const LAUNCHER_VERSION = 19;
+const APP_PROTOCOL_SCHEMES = handsPreview ? [] : isDevelopment ? ["studio-dev"] : ["studio"];
+const LAUNCHER_VERSION = 20;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -30,6 +35,7 @@ const developmentMacIconPngPath = NodePath.join(
 const productionMacIconPngPath = NodePath.join(repoRoot, "assets", "prod", "black-macos-1024.png");
 // oxlint-disable-next-line studio/no-global-process-runtime -- Standalone launcher script has no Effect runtime.
 const hostPlatform = NodeOS.platform();
+export const usesMacPreview = handsPreview && hostPlatform === "darwin";
 
 function setPlistString(plistPath, key, value) {
   const replaceResult = NodeChildProcess.spawnSync(
@@ -143,13 +149,178 @@ export function makeDevelopmentLauncherScript({
   ].join("\n");
 }
 
-const developmentEnvironmentFilePath = NodePath.join(
-  desktopDir,
-  ".electron-runtime",
-  "dev-environment.sh",
-);
+const runtimeRoot = NodePath.join(desktopDir, ".electron-runtime", handsPreview ? "hands" : "");
+const developmentEnvironmentFilePath = NodePath.join(runtimeRoot, "dev-environment.sh");
+
+// A macOS reopen runs CFBundleExecutable directly. Keep the entry inside the
+// signed app and the dev runner's changing ports outside its sealed resources.
+export function previewEnvironment(env) {
+  const url = new URL(env.VITE_DEV_SERVER_URL);
+  if (
+    url.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+    !env.STUDIO_HOME ||
+    !NodePath.isAbsolute(env.STUDIO_HOME) ||
+    !/^\d+$/.test(env.STUDIO_PORT ?? "")
+  ) {
+    throw new Error("Hands preview needs a local dev server and a dedicated data directory.");
+  }
+  return {
+    VITE_DEV_SERVER_URL: url.href,
+    STUDIO_PORT: env.STUDIO_PORT,
+    STUDIO_HOME: env.STUDIO_HOME,
+    STUDIO_DESKTOP_APP_USER_MODEL_ID: APP_BUNDLE_ID,
+    STUDIO_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
+    STUDIO_DISABLE_AUTO_UPDATE: "true",
+    SPECWITHCODE_DISABLE_AUTO_UPDATE: "true",
+    STUDIO_DESKTOP_PROTOCOL_REGISTRATION_MANAGED: "1",
+    PERSI_HANDS_PREVIEW: "1",
+  };
+}
+
+export function writePreviewEntry(bundle, root, envPath) {
+  const dir = NodePath.join(bundle, "Contents", "Resources", "app");
+  NodeFS.mkdirSync(dir, { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "package.json"),
+    JSON.stringify({
+      name: "persi-hands-preview",
+      productName: APP_DISPLAY_NAME,
+      main: "index.cjs",
+    }),
+  );
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "index.cjs"),
+    [
+      'const fs = require("node:fs");',
+      'const { app } = require("electron");',
+      "const root = " + JSON.stringify(root) + ";",
+      "const envPath = " + JSON.stringify(envPath) + ";",
+      'const read = () => JSON.parse(fs.readFileSync(envPath,"utf8"));',
+      // macOS may reopen this bundle while the old runner is shutting down.
+      // In that gap quit quietly before loading the app or opening a store.
+      "(function startPreview() {",
+      "let config;",
+      "try { config = read(); } catch { return app.exit(0); }",
+      "const {runner, launch, environment} = config ?? {};",
+      "if (!Number.isSafeInteger(runner) || runner <= 1 || !launch || !environment?.STUDIO_HOME || !environment.VITE_DEV_SERVER_URL) return app.exit(0);",
+      "try { process.kill(runner, 0); } catch { return app.exit(0); }",
+      "Object.assign(process.env, environment);",
+      "process.chdir(root);",
+      "app.setAppPath(root);",
+      // LaunchServices can replace the original app without a runner child.
+      // This instance exits itself if the runner exits or starts a new generation.
+      "const monitor = setInterval(() => {",
+      "  try { process.kill(runner, 0); if (read().launch === launch) return; } catch {}",
+      "  clearInterval(monitor); app.quit();",
+      "}, 500);",
+      "monitor.unref();",
+      'app.on("quit", (_,code) => {',
+      "  clearInterval(monitor);",
+      "  if (code !== 75) return;",
+      '  try { if (read().launch === launch) fs.writeFileSync(envPath+".restart", launch, {mode:0o600}); } catch {}',
+      "});",
+      'require(root + "/dist-electron/main.cjs");',
+      "})();",
+      "",
+    ].join("\n"),
+  );
+}
+
+const previewEnvPath = NodePath.join(runtimeRoot, "preview.json");
+let previewLaunch;
+
+export function previewBusyMessage(envPath = previewEnvPath) {
+  const runner = readJson(envPath)?.runner;
+  const owner = Number.isSafeInteger(runner) && runner > 1 ? " (runner PID " + runner + ")" : "";
+  return (
+    "Could not verify that the previous Persi preview has exited" +
+    owner +
+    ". Check " +
+    envPath +
+    ". No replacement was started. A running preview launcher will retry on the next build."
+  );
+}
+
+function publishPreview(path, data) {
+  const temp = path + "." + NodeCrypto.randomUUID();
+  NodeFS.writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
+  NodeFS.renameSync(temp, path);
+}
+
+// LaunchServices may have replaced the child of open -W. Wait for the
+// exact worktree executable (also used by its backend), never a saved PID.
+export async function retireMacPreview({
+  envPath = previewEnvPath,
+  executable = resolveMacLauncherPaths(NodePath.join(runtimeRoot, APP_DISPLAY_NAME + ".app"))
+    .runtimeElectronBinaryPath,
+  list = () =>
+    NodeChildProcess.execFileSync("/bin/ps", ["-axww", "-o", "comm="], {
+      encoding: "utf8",
+      timeout: 1000,
+      maxBuffer: 8 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    }),
+  timeoutMs = 10000,
+  pause = () => NodeTimersPromises.setTimeout(100),
+} = {}) {
+  const previous = readJson(envPath);
+  if (previous?.launch) {
+    // A second runner must not revoke another live runner's preview.
+    if (
+      Number.isSafeInteger(previous.runner) &&
+      previous.runner > 1 &&
+      previous.runner !== process.pid
+    ) {
+      try {
+        process.kill(previous.runner, 0);
+        return false;
+      } catch (error) {
+        if (error.code !== "ESRCH") return false;
+      }
+    }
+    publishPreview(envPath, {});
+  }
+  const canonical = NodeFS.realpathSync.native;
+  const expected = NodeFS.existsSync(executable) ? canonical(executable) : executable;
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    try {
+      const paths = list()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (
+        paths.length &&
+        !paths.some((path) => {
+          if (path === executable || path === expected) return true;
+          return (
+            path.endsWith("/Contents/MacOS/Electron") &&
+            NodeFS.existsSync(path) &&
+            canonical(path) === expected
+          );
+        })
+      )
+        return true;
+    } catch {
+      // An unavailable process list does not establish exit.
+    }
+    if (performance.now() >= deadline) return false;
+    await pause();
+  }
+}
 
 function writeDevelopmentEnvironmentScript() {
+  if (handsPreview) {
+    previewLaunch = NodeCrypto.randomUUID();
+    const data = {
+      runner: process.pid,
+      launch: previewLaunch,
+      environment: previewEnvironment(process.env),
+    };
+    publishPreview(previewEnvPath, data);
+    return;
+  }
   NodeFS.mkdirSync(NodePath.dirname(developmentEnvironmentFilePath), { recursive: true });
   NodeFS.writeFileSync(
     developmentEnvironmentFilePath,
@@ -270,8 +441,13 @@ export function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Persi captures the active window when you use the snapshot shortcut.",
+      "Persi captures the active window when you use the snapshot shortcut, and views the screen while an Ask Persi session is on.",
     NSDocumentsFolderUsageDescription: "Persi reads project files you open in the desktop app.",
+    // Without these macOS ends the process that asks for the microphone or speech (1884 M-08).
+    NSMicrophoneUsageDescription:
+      "Persi listens when you start a voice call with the coordinator, turn on the microphone for Live Control, or start an Ask Persi session. Speech is recognized on this Mac. For Ask Persi, only the recognized text of a request goes to the model you chose.",
+    NSSpeechRecognitionUsageDescription:
+      "Persi recognizes speech on this Mac for voice calls, Live Control commands and Ask Persi. For Ask Persi, the recognized text of a request goes to the model you chose.",
   };
 }
 
@@ -280,12 +456,18 @@ function patchMainBundleInfoPlist(appBundlePath, iconPath, executableName) {
   for (const [key, value] of Object.entries(resolveMacBundleInfoPlistStrings(executableName))) {
     setPlistString(infoPlistPath, key, value);
   }
-  setPlistJson(infoPlistPath, "CFBundleURLTypes", [
-    {
-      CFBundleURLName: APP_BUNDLE_ID,
-      CFBundleURLSchemes: APP_PROTOCOL_SCHEMES,
-    },
-  ]);
+  setPlistJson(
+    infoPlistPath,
+    "CFBundleURLTypes",
+    handsPreview
+      ? []
+      : [
+          {
+            CFBundleURLName: APP_BUNDLE_ID,
+            CFBundleURLSchemes: APP_PROTOCOL_SCHEMES,
+          },
+        ],
+  );
 
   const resourcesDir = NodePath.join(appBundlePath, "Contents", "Resources");
   NodeFS.copyFileSync(iconPath, NodePath.join(resourcesDir, "icon.icns"));
@@ -341,9 +523,13 @@ export function resolveMacLauncherPaths(appBundlePath, displayName = APP_DISPLAY
   };
 }
 
+export function macBundleExecutable(launcher, development, preview) {
+  return development && !preview ? launcher : "Electron";
+}
+
 function buildMacLauncher(electronBinaryPath) {
   const sourceAppBundlePath = NodePath.resolve(NodePath.dirname(electronBinaryPath), "../..");
-  const runtimeDir = NodePath.join(desktopDir, ".electron-runtime");
+  const runtimeDir = runtimeRoot;
   const targetAppBundlePath = NodePath.join(runtimeDir, `${APP_DISPLAY_NAME}.app`);
   const developmentPaths = resolveMacLauncherPaths(targetAppBundlePath);
   const runtimeElectronBinaryPath = developmentPaths.runtimeElectronBinaryPath;
@@ -356,7 +542,7 @@ function buildMacLauncher(electronBinaryPath) {
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 
   const expectedMetadata = {
-    launcherVersion: LAUNCHER_VERSION,
+    launcherVersion: handsPreview ? "hands-5" : LAUNCHER_VERSION,
     sourceAppBundlePath,
     sourceAppMtimeMs: NodeFS.statSync(sourceAppBundlePath).mtimeMs,
     iconMtimeMs: NodeFS.statSync(iconPath).mtimeMs,
@@ -380,7 +566,7 @@ function buildMacLauncher(electronBinaryPath) {
         signMacLauncherBundle(targetAppBundlePath);
       }
     }
-    registerMacLauncherBundle(targetAppBundlePath);
+    if (!handsPreview) registerMacLauncherBundle(targetAppBundlePath);
     return launcherBinaryPath;
   }
 
@@ -396,13 +582,14 @@ function buildMacLauncher(electronBinaryPath) {
   patchMainBundleInfoPlist(
     targetAppBundlePath,
     iconPath,
-    isDevelopment ? developmentPaths.launcherExecutableName : "Electron",
+    macBundleExecutable(developmentPaths.launcherExecutableName, isDevelopment, handsPreview),
   );
   patchHelperBundleInfoPlists(targetAppBundlePath);
+  if (handsPreview) writePreviewEntry(targetAppBundlePath, desktopDir, previewEnvPath);
   if (isDevelopment) {
     // Keep Electron's native executable inside the branded bundle. Launching the
     // node_modules copy makes macOS associate the process (and Dock label) with
-    // Electron.app even though this bundle's Info.plist has the SpecWeave Studio name.
+    // Electron.app even though this bundle's Info.plist has the Persi name.
     // Its conventional executable name also keeps Electron's default-app runtime
     // in development mode instead of making app.isPackaged report true.
     writeDevelopmentEnvironmentScript();
@@ -410,7 +597,7 @@ function buildMacLauncher(electronBinaryPath) {
   }
   signMacLauncherBundle(targetAppBundlePath);
   NodeFS.writeFileSync(metadataPath, `${JSON.stringify(expectedMetadata, null, 2)}\n`);
-  registerMacLauncherBundle(targetAppBundlePath);
+  if (!handsPreview) registerMacLauncherBundle(targetAppBundlePath);
 
   return launcherBinaryPath;
 }
@@ -452,10 +639,54 @@ function resolveElectronPath() {
 
 export function resolveElectronLaunchCommand(args = []) {
   const electronPath = resolveElectronPath();
+  if (usesMacPreview) {
+    // Launch Services owns the app. -W only tracks the first instance.
+    return {
+      electronPath: "/usr/bin/open",
+      args: [
+        "-n",
+        "-W",
+        NodePath.resolve(electronPath, "../../.."),
+        "--args",
+        "--studio-dev-root=" + desktopDir,
+        ...args,
+      ],
+    };
+  }
   return {
     electronPath,
     args: [...resolveLinuxSandboxArgs(electronPath), ...args],
   };
+}
+
+// open -W reports its own exit code, not Electron's dev restart code.
+export function takePreviewRestart(envPath = previewEnvPath, launch = previewLaunch) {
+  if (!launch) return false;
+  const marker = envPath + ".restart";
+  try {
+    if (
+      !NodeFS.existsSync(marker) ||
+      NodeFS.readFileSync(marker, "utf8") !== launch ||
+      readJson(envPath)?.launch !== launch
+    )
+      return false;
+    NodeFS.unlinkSync(marker);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// A replacement launched from System Settings has no open -W child. Observe
+// its exit request too. The ordinary exit handler consumes the same marker.
+export function watchPreviewRestarts(detached, restart, envPath = previewEnvPath, launch) {
+  // The marker may predate the first stat or arrive before open -W exits.
+  // Check its current value while detached. A change notification can miss both.
+  const timer = setInterval(() => {
+    if (detached() && takePreviewRestart(envPath, launch)) restart();
+  }, 250);
+  timer.unref();
+  return { close: () => clearInterval(timer) };
 }
 
 export function resolveElectronBinaryPath({

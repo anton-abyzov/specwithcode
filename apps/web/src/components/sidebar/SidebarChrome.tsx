@@ -22,6 +22,7 @@ import {
   useSidebar,
 } from "../ui/sidebar";
 import { SidebarAccountMenu } from "../account/SidebarAccountMenu";
+import { SidebarHands, useHandsOnThisMac } from "./SidebarHands";
 import { SidebarJoinCodePill } from "./SidebarJoinCodePill";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -154,6 +155,7 @@ export function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 
 export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigateToMainApp = useNavigateToMainApp();
+  const hands = useHandsOnThisMac();
   const { isMobile, setOpenMobile } = useSidebar();
   const isOnUtilityPage = useLocation({
     // Settings is a modal with its own close button over this sidebar.
@@ -176,7 +178,8 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </SidebarMenuItem>
       ) : null}
       <SidebarAccountMenu compact={isOnUtilityPage} />
-      <SidebarUpdatePill />
+      <SidebarHands />
+      <SidebarUpdatePill onlyWhenNeeded={hands} />
     </SidebarMenu>
   );
 });

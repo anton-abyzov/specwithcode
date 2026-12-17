@@ -29,6 +29,8 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { cn, isMacPlatform } from "../lib/utils";
+import { HANDS_WELCOME, showHandsWelcome } from "./settings/liveAgentBridge";
+
 import { primaryServerKeybindingsAtom } from "../state/server";
 import {
   useEnvironmentIdentificationMode,
@@ -75,6 +77,7 @@ import {
 } from "./ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { parseQuickAskOpenAction } from "./quickAsk/quickAsk.logic";
+const HandsWelcome = lazy(() => import("./settings/HandsWelcome"));
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -301,6 +304,12 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [isMacosDesktop]);
 
+  const [handsOpen, setHandsOpen] = useState(false);
+  useEffect(() => {
+    const welcome = () => setHandsOpen(true);
+    window.addEventListener(HANDS_WELCOME, welcome);
+    return () => window.removeEventListener(HANDS_WELCOME, welcome);
+  }, []);
   const openFeedback = useOpenFeedback();
   useEffect(() => {
     const unsubscribe = onDesktopMenuAction(window.desktopBridge, (action) => {
@@ -309,6 +318,9 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         if (!isSettingsRoute) {
           void navigate({ to: "/settings" });
         }
+      }
+      if (action === "open-live-agent-settings") {
+        showHandsWelcome();
       }
       // A setup notice from screen sharing (1519): its section, on this machine's page.
       if (action === "open-screen-share-settings") {
@@ -339,6 +351,11 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           defaultOpen
           style={sidebarProviderStyle}
         >
+          {handsOpen && (
+            <Suspense fallback={null}>
+              <HandsWelcome onClose={() => setHandsOpen(false)} />
+            </Suspense>
+          )}
           <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />
           <ProjectProjectionRetention />
           <Sidebar

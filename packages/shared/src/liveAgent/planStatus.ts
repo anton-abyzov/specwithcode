@@ -1,0 +1,403 @@
+/**
+ * The ChatGPT plan check for Ask Persi: one state, one plain sentence and the next action. The
+ * server fills it from the installed Codex CLI; the setup page shows it and offers Recheck.
+ *
+ * The check never reads, copies or logs a credential: it only asks the Codex app-server who is
+ * signed in, which models the plan offers and whether a limit is reached. A refused sign-in (an
+ * API key bills per use) is never replaced by a paid key.
+ */
+import { LIVE_AGENT_NAME } from "./names.ts";
+import { LIVE_AGENT_ROUTE_PREFIX, clearlyFastest } from "./protocol.ts";
+
+/** GET: the last check, running one first if there is none. POST `"recheck"`: a new check. */
+export const LIVE_AGENT_PLAN_ROUTE = `${LIVE_AGENT_ROUTE_PREFIX}/plan`;
+/**
+ * PUT a `LiveAgentPlanChoice`: the speed tier, the model, or both. Answers the plan status. A
+ * model must be one the last check listed; saving it changes the config, which ends any session.
+ */
+export const LIVE_AGENT_PLAN_CHOICE_ROUTE = `${LIVE_AGENT_ROUTE_PREFIX}/plan/choice`;
+/**
+ * POST `{session}` when speech starts: Codex and one warmed thread get ready for this session.
+ * Grant-checked; it carries no screen, no request and no personal data. Answers `LiveAgentPlanWarm`.
+ */
+export const LIVE_AGENT_PLAN_WARM_ROUTE = `${LIVE_AGENT_ROUTE_PREFIX}/plan/warm`;
+/** Response header of a plan turn: the model, effort and tier this turn runs on, as JSON. */
+export const LIVE_AGENT_PLAN_TURN_HEADER = "x-persi-plan-turn";
+
+/** The model Ask Persi names to Codex on the plan. Never the Codex default. */
+export const LIVE_AGENT_PLAN_DEFAULT_MODEL = "gpt-6.1-terra";
+
+/**
+ * `standard` uses the plan at its normal rate; `faster` asks for the model's priority tier. On
+ * either, each screen step also warms the next thread with one short turn, so the copy says so.
+ */
+export const LIVE_AGENT_PLAN_TIERS = ["standard", "faster"] as const;
+export type LiveAgentPlanTier = (typeof LIVE_AGENT_PLAN_TIERS)[number];
+export const LIVE_AGENT_PLAN_DEFAULT_TIER: LiveAgentPlanTier = "standard";
+
+/** The setting's label and its one honest sentence. */
+export const LIVE_AGENT_PLAN_TIER_TEXT: Record<
+  LiveAgentPlanTier,
+  { readonly label: string; readonly sentence: string }
+> = {
+  standard: {
+    label: "Standard",
+    sentence:
+      "Uses your plan at its normal rate. Each step also readies the next one, about one more turn of your plan.",
+  },
+  faster: {
+    label: "Faster",
+    sentence:
+      "Answers sooner, but each step uses more of your plan. Each step also readies the next one, about one more turn of your plan.",
+  },
+};
+
+/**
+ * What the accuracy tests found per model on this route (t77 and t79, synthetic screens). A model
+ * listed here as `left_out` planned wrongly in testing and is never offered. Any other model the
+ * plan offers is shown as not tested.
+ */
+const MODEL_TESTS: Record<
+  string,
+  {
+    readonly result: "recommended" | "tested" | "left_out";
+    readonly note: string;
+    /** Median ms of one warm planned step on this route (t77, warm thread); absent when not measured. */
+    readonly stepMs?: number;
+  }
+> = {
+  "gpt-6.1-terra": {
+    result: "recommended",
+    note: "Right on every test screen, and the fastest.",
+    stepMs: 1876,
+  },
+  "gpt-6.3-astra": {
+    result: "tested",
+    note: "Right on every test screen, but slower.",
+    stepMs: 2346,
+  },
+  "gpt-6.2-sol": { result: "tested", note: "Missed 3 of 20 test screens." },
+};
+
+export type LiveAgentPlanModelResult = "recommended" | "tested" | "untested";
+
+/** One image model the plan offers now. */
+export interface LiveAgentPlanModel {
+  readonly id: string;
+  /** The name Codex shows for it. */
+  readonly label: string;
+  readonly result: LiveAgentPlanModelResult;
+  /** One plain sentence on how it did in testing. */
+  readonly note: string;
+  /** Whether it offers a faster tier on this plan. Without one, Faster runs at Standard. */
+  readonly faster: boolean;
+}
+
+/**
+ * Whether a listed model is left out: it failed the accuracy test (Luna planned wrongly in 3 of
+ * 12 and repeated its answer), so a model of that family is never offered or used.
+ */
+export function planModelLeftOut(id: string): boolean {
+  return MODEL_TESTS[id]?.result === "left_out" || /(?:^|[-.])luna(?:$|[-.])/i.test(id);
+}
+
+/** The test result and note shown for a model the plan offers. */
+export function planModelTest(id: string): {
+  readonly result: LiveAgentPlanModelResult;
+  readonly note: string;
+} {
+  const test = MODEL_TESTS[id];
+  if (test === undefined || test.result === "left_out")
+    return { result: "untested", note: `Not tested with ${LIVE_AGENT_NAME} yet.` };
+  return { result: test.result, note: test.note };
+}
+
+/** t98: the measured step time of a model on the plan route, or null when it was not measured. */
+export function planModelStepMs(id: string): number | null {
+  const test = MODEL_TESTS[id];
+  return test === undefined || test.result === "left_out" ? null : (test.stepMs ?? null);
+}
+
+/** t98: of the listed models, the one clearly fastest by measured step, marked Fastest; null if none. */
+export function planFastestModel(ids: readonly string[]): string | null {
+  return clearlyFastest(
+    ids.flatMap((id) => {
+      const ms = planModelStepMs(id);
+      return ms === null ? [] : [[id, ms] as const];
+    }),
+  );
+}
+
+/** What the plan choice route takes. At least one field. */
+export interface LiveAgentPlanChoice {
+  readonly tier?: LiveAgentPlanTier;
+  readonly model?: string;
+}
+
+/** What one turn runs on, named in `LIVE_AGENT_PLAN_TURN_HEADER`. */
+export interface LiveAgentPlanTurn {
+  readonly model: string;
+  /** The reasoning effort named to Codex; null when the model takes none. */
+  readonly effort: string | null;
+  /** The tier the turn runs on: `standard` when Faster was chosen but the model has none. */
+  readonly tier: LiveAgentPlanTier;
+}
+
+/** What the warm route answers: `ready` (a warmed thread waits), `warming`, or `off`. */
+export interface LiveAgentPlanWarm {
+  readonly warm: "ready" | "warming" | "off";
+}
+
+export const LIVE_AGENT_PLAN_STATES = [
+  "ready",
+  "codex_missing",
+  "signed_out",
+  "api_key",
+  "untested_version",
+  "no_model",
+  "limit_reached",
+  "check_failed",
+] as const;
+export type LiveAgentPlanState = (typeof LIVE_AGENT_PLAN_STATES)[number];
+
+/** What the setup page offers next. `recheck` alone means the button is the next step. */
+export const LIVE_AGENT_PLAN_ACTIONS = [
+  "none",
+  "install",
+  "sign_in",
+  "update",
+  "choose_model",
+  "wait",
+  "recheck",
+] as const;
+export type LiveAgentPlanAction = (typeof LIVE_AGENT_PLAN_ACTIONS)[number];
+
+export interface LiveAgentPlanStatus {
+  readonly state: LiveAgentPlanState;
+  /** One plain sentence: what is true now. */
+  readonly sentence: string;
+  /** One plain sentence: what to do next. */
+  readonly next: string;
+  readonly action: LiveAgentPlanAction;
+  /** The model named to Codex on every step. */
+  readonly model: string;
+  /** The reasoning effort named with it: the lowest the model supports. Null until known. */
+  readonly effort: string | null;
+  /** The Codex CLI version seen, for example `0.177.3`. Null when it was not reached. */
+  readonly version: string | null;
+  /** When the reached limit resets, in epoch milliseconds. Only for `limit_reached`, when known. */
+  readonly resetsAtMs: number | null;
+  readonly checkedAtMs: number;
+  /** The saved speed tier. */
+  readonly tier: LiveAgentPlanTier;
+  /**
+   * The image models the plan offers now, recommended first, models that failed testing left
+   * out. Empty when the check did not reach the model list.
+   */
+  readonly models: readonly LiveAgentPlanModel[];
+}
+
+/**
+ * What each step on the plan sends to OpenAI through Codex, in the words the setup shows. It names
+ * everything the planner context holds (`contextText` on the server) and the fixed instructions.
+ */
+export const LIVE_AGENT_PLAN_DISCLOSURE =
+  "Each step sends OpenAI, through Codex, a picture of your screen, the front app, the names and places of the controls on screen, what you said or typed, the pointer position and the earlier steps of this task, with the app's fixed instructions.";
+
+/** Shown with the plan option, whatever the state. */
+export const LIVE_AGENT_PLAN_COVERAGE =
+  "Your ChatGPT plan covers planning only. The OpenAI Decisions safety check needs its own OpenAI key, or choose Jev. Voice is set up separately.";
+
+const TEXT: Record<
+  LiveAgentPlanState,
+  { readonly sentence: string; readonly next: string; readonly action: LiveAgentPlanAction }
+> = {
+  ready: {
+    sentence: `Codex is signed in with ChatGPT, and ${LIVE_AGENT_NAME} can plan on your plan.`,
+    next: "Nothing to do. Each step uses your plan's Codex limits, never bought credits.",
+    action: "none",
+  },
+  codex_missing: {
+    sentence: "The Codex CLI is not installed on this Mac.",
+    next: "Install Codex in Settings > Providers > Codex, then press Recheck.",
+    action: "install",
+  },
+  signed_out: {
+    sentence: "The Codex CLI is not signed in.",
+    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Recheck.",
+    action: "sign_in",
+  },
+  api_key: {
+    sentence: `Codex is signed in with an API key, which bills per use, so ${LIVE_AGENT_NAME} will not use it.`,
+    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Recheck.",
+    action: "sign_in",
+  },
+  untested_version: {
+    sentence: `This Codex CLI version has not been tested with ${LIVE_AGENT_NAME}.`,
+    next: "Update Persi, or install the Codex version it was tested with, then press Recheck.",
+    action: "update",
+  },
+  no_model: {
+    sentence: "Your ChatGPT plan does not offer the chosen model with picture input.",
+    next: "Choose another model, then press Recheck.",
+    action: "choose_model",
+  },
+  limit_reached: {
+    sentence: "Your ChatGPT plan's Codex limit is reached.",
+    next: "Steps are refused until it resets, so no bought credits are used. Press Recheck then.",
+    action: "wait",
+  },
+  check_failed: {
+    sentence: "Persi could not check your ChatGPT plan.",
+    next: "Check that Codex is turned on in Settings > Providers > Codex, then press Recheck.",
+    action: "recheck",
+  },
+};
+
+/**
+ * The sentence and next action for a state. `resetLabel` is the reset time as the reader's clock
+ * shows it; the server, which does not know the reader's time zone, leaves it out.
+ */
+export function describePlanState(
+  state: LiveAgentPlanState,
+  resetLabel?: string,
+): { readonly sentence: string; readonly next: string; readonly action: LiveAgentPlanAction } {
+  const text = TEXT[state];
+  if (state === "limit_reached" && resetLabel !== undefined && resetLabel !== "")
+    return {
+      ...text,
+      next: `Steps are refused until it resets at ${resetLabel}. Press Recheck after that.`,
+    };
+  return text;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const FIELDS = [
+  "state",
+  "sentence",
+  "next",
+  "action",
+  "model",
+  "effort",
+  "version",
+  "resetsAtMs",
+  "checkedAtMs",
+  "tier",
+  "models",
+] as const;
+const SHORT = /^[\x20-\x7e]{0,240}$/;
+const ID = /^[A-Za-z0-9._:-]{1,100}$/;
+const SESSION = /^[A-Za-z0-9_-]{8,64}$/;
+const stamp = (value: unknown) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+export function parsePlanStatus(value: unknown): LiveAgentPlanStatus | null {
+  if (!isRecord(value)) return null;
+  const names = Object.keys(value);
+  if (names.length !== FIELDS.length || !FIELDS.every((name) => names.includes(name))) return null;
+  const ok =
+    (LIVE_AGENT_PLAN_STATES as readonly unknown[]).includes(value.state) &&
+    (LIVE_AGENT_PLAN_ACTIONS as readonly unknown[]).includes(value.action) &&
+    typeof value.sentence === "string" &&
+    SHORT.test(value.sentence) &&
+    typeof value.next === "string" &&
+    SHORT.test(value.next) &&
+    typeof value.model === "string" &&
+    ID.test(value.model) &&
+    (value.effort === null || (typeof value.effort === "string" && ID.test(value.effort))) &&
+    (value.version === null || (typeof value.version === "string" && ID.test(value.version))) &&
+    (value.resetsAtMs === null || (value.state === "limit_reached" && stamp(value.resetsAtMs))) &&
+    stamp(value.checkedAtMs) &&
+    (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(value.tier) &&
+    Array.isArray(value.models) &&
+    value.models.length <= MAX_MODELS &&
+    value.models.every(planModel);
+  return ok ? (value as unknown as LiveAgentPlanStatus) : null;
+}
+
+const MAX_MODELS = 40;
+const RESULTS = new Set<unknown>(["recommended", "tested", "untested"]);
+const MODEL_FIELDS = ["id", "label", "result", "note", "faster"];
+
+function planModel(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const names = Object.keys(value);
+  return (
+    names.length === MODEL_FIELDS.length &&
+    MODEL_FIELDS.every((name) => names.includes(name)) &&
+    typeof value.id === "string" &&
+    ID.test(value.id) &&
+    !planModelLeftOut(value.id) &&
+    typeof value.label === "string" &&
+    /^[\x20-\x7e]{1,80}$/.test(value.label) &&
+    RESULTS.has(value.result) &&
+    typeof value.note === "string" &&
+    SHORT.test(value.note) &&
+    typeof value.faster === "boolean"
+  );
+}
+
+/** A plan choice body, or null. Unknown fields, an empty choice or a left-out model are refused. */
+export function parsePlanChoice(value: unknown): LiveAgentPlanChoice | null {
+  if (!isRecord(value)) return null;
+  const names = Object.keys(value);
+  if (names.length === 0 || names.some((name) => name !== "tier" && name !== "model")) return null;
+  if (
+    value.tier !== undefined &&
+    !(LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(value.tier)
+  )
+    return null;
+  if (
+    value.model !== undefined &&
+    (typeof value.model !== "string" || !ID.test(value.model) || planModelLeftOut(value.model))
+  )
+    return null;
+  return value as LiveAgentPlanChoice;
+}
+
+/** The warm route body: exactly `{session}`. */
+export function parsePlanWarmRequest(value: unknown): { readonly session: string } | null {
+  if (!isRecord(value)) return null;
+  const names = Object.keys(value);
+  if (names.length !== 1 || typeof value.session !== "string" || !SESSION.test(value.session))
+    return null;
+  return { session: value.session };
+}
+
+export function parsePlanWarm(value: unknown): LiveAgentPlanWarm | null {
+  if (!isRecord(value) || Object.keys(value).length !== 1) return null;
+  return value.warm === "ready" || value.warm === "warming" || value.warm === "off"
+    ? { warm: value.warm }
+    : null;
+}
+
+/** The turn header value, or null when it is missing or malformed. */
+export function parsePlanTurnHeader(header: string | null | undefined): LiveAgentPlanTurn | null {
+  if (typeof header !== "string" || header.length > 300) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(header);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  const names = Object.keys(value);
+  const ok =
+    names.length === 3 &&
+    typeof value.model === "string" &&
+    ID.test(value.model) &&
+    (value.effort === null || (typeof value.effort === "string" && ID.test(value.effort))) &&
+    (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(value.tier);
+  return ok
+    ? {
+        model: value.model as string,
+        effort: value.effort as string | null,
+        tier: value.tier as LiveAgentPlanTier,
+      }
+    : null;
+}
+
+export function encodePlanTurnHeader(turn: LiveAgentPlanTurn): string {
+  return JSON.stringify({ model: turn.model, effort: turn.effort, tier: turn.tier });
+}

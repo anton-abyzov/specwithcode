@@ -1,6 +1,8 @@
 import type {
   DesktopArtifactAppPowerEvent,
   DesktopBridge,
+  DesktopLiveAgentBridge,
+  DesktopLiveAgentResult,
   ScreenCaptureKeyMessage,
   DesktopConnectSignInState,
   DesktopPreviewPointerEvent,
@@ -172,6 +174,21 @@ function takeThreadNotificationOpen() {
 ipcRenderer.on(IpcChannels.THREAD_NOTIFICATION_OPEN_CHANNEL, takeThreadNotificationOpen);
 takeThreadNotificationOpen();
 
+/** One Ask Persi call; anything but a well-formed answer reads as unavailable. */
+async function liveAgentCall(channel: string, payload?: unknown): Promise<DesktopLiveAgentResult> {
+  try {
+    const result: unknown = await ipcRenderer.invoke(channel, payload);
+    if (typeof result === "object" && result !== null && "ok" in result) {
+      if (result.ok === true && "value" in result) return { ok: true, value: result.value };
+      if (result.ok === false && "error" in result && typeof result.error === "string")
+        return { ok: false, error: result.error };
+    }
+  } catch {
+    // The main process refused the sender or the call failed.
+  }
+  return { ok: false, error: "unavailable" };
+}
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
@@ -222,6 +239,65 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     keysToMachine: (on) => ipcRenderer.invoke(IpcChannels.SCREEN_SHARE_KEYS_TO_MACHINE_CHANNEL, on),
   },
   commandLineTool: (action) => ipcRenderer.invoke(IpcChannels.COMMAND_LINE_TOOL_CHANNEL, action),
+  // Ask Persi settings: the main process asks this Mac's server; no key reaches this page.
+  ...(clientPlatform === "darwin"
+    ? {
+        liveAgent: {
+          getConfig: () => liveAgentCall(IpcChannels.LIVE_AGENT_GET_CONFIG_CHANNEL),
+          saveConfig: (patch) => liveAgentCall(IpcChannels.LIVE_AGENT_SAVE_CONFIG_CHANNEL, patch),
+          visionModels: (version) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_VISION_MODELS_CHANNEL, version),
+          status: () => liveAgentCall(IpcChannels.LIVE_AGENT_STATUS_CHANNEL),
+          planStatus: (recheck) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_PLAN_STATUS_CHANNEL, recheck === true),
+          planChoose: (choice) => liveAgentCall(IpcChannels.LIVE_AGENT_PLAN_CHOICE_CHANNEL, choice),
+          permissions: () => liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSIONS_CHANNEL),
+          permissionAction: async (name, action, practice) => {
+            const channel = IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL;
+            if (!practice) return liveAgentCall(channel, { name, action });
+            const ready = (_event: unknown, id: unknown, signal?: number | string) => {
+              if (id !== practice.id) return;
+              if (signal === undefined) practice.onReady();
+              else if (
+                practice.inline &&
+                (typeof signal === "number"
+                  ? Number.isInteger(signal) && signal >= 0 && signal <= 100
+                  : [
+                      "listening",
+                      "recognizing",
+                      "heard",
+                      "day",
+                      "sunset",
+                      "night",
+                      "missed",
+                      "unavailable",
+                      "playbackFailed",
+                    ].includes(signal))
+              )
+                practice.onSignal?.(signal);
+            };
+            ipcRenderer.on(channel, ready);
+            try {
+              return await liveAgentCall(channel, {
+                name,
+                action,
+                practiceId: practice.id,
+                ...(practice.inline ? { inline: practice.inline } : {}),
+              });
+            } finally {
+              ipcRenderer.removeListener(channel, ready);
+            }
+          },
+          cancelVoiceCheck: (practiceId) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_PERMISSION_ACTION_CHANNEL, {
+              name: "microphone",
+              action: "cancelVoiceCheck",
+              practiceId,
+            }),
+          start: () => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL),
+        } satisfies DesktopLiveAgentBridge,
+      }
+    : {}),
   ...(clientPlatform === "darwin"
     ? {
         runComputerUseAction: async (action) => {

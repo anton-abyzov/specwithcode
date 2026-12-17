@@ -7,6 +7,11 @@ import {
   desktopDir,
   resolveDevProtocolClient,
   resolveElectronLaunchCommand,
+  previewBusyMessage,
+  retireMacPreview,
+  takePreviewRestart,
+  usesMacPreview,
+  watchPreviewRestarts,
 } from "./electron-launcher.mjs";
 import { waitForResources } from "./wait-for-resources.mjs";
 
@@ -68,6 +73,8 @@ await waitForResources({
 
 const childEnv = { ...process.env };
 delete childEnv.ELECTRON_RUN_AS_NODE;
+// Resolving a development client can already replace the signed bundle.
+if (usesMacPreview && !(await retireMacPreview())) throw new Error(previewBusyMessage());
 const devProtocolClient = resolveDevProtocolClient();
 if (devProtocolClient) {
   childEnv.STUDIO_DESKTOP_APP_USER_MODEL_ID = devProtocolClient.appBundleId;
@@ -90,7 +97,9 @@ function killChildTreeByPid(pid, signal) {
 }
 
 function cleanupStaleDevApps() {
-  if (hostPlatform === "win32") {
+  // The isolated preview observes its own launch and runner lifetime.
+  // Never match other development windows by their command line.
+  if (usesMacPreview || hostPlatform === "win32") {
     return;
   }
 
@@ -134,7 +143,7 @@ function startApp() {
       currentApp = null;
     }
 
-    const exitedAbnormally = signal !== null || code !== 0;
+    const exitedAbnormally = takePreviewRestart() || signal !== null || code !== 0;
     if (!shuttingDown && !expectedExits.has(app) && exitedAbnormally) {
       scheduleRestart();
     }
@@ -143,6 +152,17 @@ function startApp() {
 
 async function stopApp() {
   const app = currentApp;
+  if (usesMacPreview) {
+    if (app) expectedExits.add(app);
+    // This also runs when System Settings has already detached the app.
+    const retired = await retireMacPreview();
+    if (!retired) console.error(previewBusyMessage());
+    if (retired && app && currentApp === app) {
+      currentApp = null;
+      app.kill("SIGTERM"); // only our open -W wrapper
+    }
+    return retired;
+  }
   if (!app) {
     return;
   }
@@ -194,7 +214,7 @@ function scheduleRestart() {
     restartQueue = restartQueue
       .catch(() => undefined)
       .then(async () => {
-        await stopApp();
+        if ((await stopApp()) === false) return;
         if (!shuttingDown) {
           startApp();
         }
@@ -203,6 +223,11 @@ function scheduleRestart() {
 }
 
 function startWatchers() {
+  if (usesMacPreview) {
+    watchers.push(
+      watchPreviewRestarts(() => currentApp === null && !shuttingDown, scheduleRestart),
+    );
+  }
   for (const { directory, files } of watchedDirectories) {
     const watcher = NodeFS.watch(
       NodePath.join(desktopDir, directory),

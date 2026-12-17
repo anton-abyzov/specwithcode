@@ -81,6 +81,7 @@ import * as MacPermissions from "../permissions/MacPermissions.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import { showWindowsCaptureOverlay } from "./WindowsCaptureFeedback.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
+import { ShortcutSuppression, type SuppressionOwner } from "./shortcutSuppression.ts";
 import { globalShortcutClaimMessage } from "../quickEntry/GlobalShortcutRegistry.ts";
 
 import {
@@ -188,7 +189,14 @@ export class DesktopSnapShot extends Context.Service<
     readonly checkShortcut: (
       shortcut: SnapShotShortcut,
     ) => Effect.Effect<DesktopSnapShotShortcutAvailability>;
-    readonly setShortcutSuppressed: (suppressed: boolean) => Effect.Effect<void>;
+    /**
+     * `owner` is the window asking: its claim ends when it closes, reloads, navigates, crashes or
+     * hides, so one lost window never leaves the shortcuts off.
+     */
+    readonly setShortcutSuppressed: (
+      suppressed: boolean,
+      owner?: SuppressionOwner | null,
+    ) => Effect.Effect<void>;
     /** Capture the foreground window in place, including Persi itself. */
     readonly capture: Effect.Effect<void, DesktopSnapShotError>;
     readonly listPending: Effect.Effect<
@@ -1296,11 +1304,13 @@ export const make = Effect.gen(function* () {
 
   // A shortcut recorder is listening. Chords the app holds are released so the recorder
   // hears them; the flag still covers the modifier pair, which is observed, not registered.
-  const setShortcutSuppressed = (suppressed: boolean) =>
-    Effect.sync(() => {
-      shortcutSuppressed = suppressed;
-      appGlobalShortcuts().setRecordingSuppressed(suppressed);
-    });
+  // Tracked per window, so a window that goes away gives the shortcuts back.
+  const suppression = new ShortcutSuppression((suppressed) => {
+    shortcutSuppressed = suppressed;
+    appGlobalShortcuts().setRecordingSuppressed(suppressed);
+  });
+  const setShortcutSuppressed = (suppressed: boolean, owner: SuppressionOwner | null = null) =>
+    Effect.sync(() => suppression.set(owner, suppressed));
 
   const configure = Effect.fn("desktop.snapShot.configure")(function* (settings: ClientSettings) {
     yield* configurationMutex.withPermits(1)(applySettings(settings, null));

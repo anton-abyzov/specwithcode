@@ -1091,6 +1091,35 @@ it.effect.each(["win32", "darwin", "linux"] as const)(
   },
 );
 
+it.effect("gives the capture shortcut back when the window that suppressed it closes", () => {
+  const fixture = concurrentCaptureFixture("darwin", false);
+  fixture.releaseAll();
+  const listeners = new Map<string, () => void>();
+  let destroyed = false;
+  const owner = {
+    contents: {
+      id: 7,
+      isDestroyed: () => destroyed,
+      on: (event: string, listener: () => void) => listeners.set(event, listener),
+      removeListener: (event: string) => listeners.delete(event),
+    },
+  };
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure(fixture.settings);
+      yield* service.setShortcutSuppressed(true, owner);
+      yield* Effect.promise(fixture.trigger);
+      assert.equal(fixture.state.snapshots, 0);
+      // The setup window closes on the Shortcut step and never asks back.
+      destroyed = true;
+      listeners.get("destroyed")?.();
+      yield* Effect.promise(fixture.trigger);
+      assert.equal(fixture.state.snapshots, 1);
+    }),
+  ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+});
+
 it.effect.each([
   { platform: "win32", animations: true },
   { platform: "darwin", animations: false },

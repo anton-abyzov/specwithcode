@@ -2,6 +2,16 @@ import type { SearchMiddleware } from "@tanstack/react-router";
 
 import { validateSettingsScopeSearch, type SettingsScopeSearch } from "./settingsScope";
 
+/** Hands is local to the desktop. An explicit machine also prevents the origin project
+ * from being reapplied when the menu is used outside Settings. */
+export function handsSettingsLocation(primary: string | null) {
+  return {
+    to: "/settings/models",
+    hash: "live-agent",
+    search: { machine: primary ?? undefined, project: undefined, checkout: undefined },
+  } as const;
+}
+
 /** Accept legacy provider links without replacing an explicit settings scope. */
 export function validateSettingsRouteSearch(raw: Record<string, unknown>) {
   return validateSettingsScopeSearch(
