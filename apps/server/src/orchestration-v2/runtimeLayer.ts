@@ -40,6 +40,7 @@ import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgr
 import * as AdversarialReviewService from "../review/AdversarialReviewService.ts";
 import * as UsageLimitAvailability from "./UsageLimitAvailability.ts";
 import * as LostBackgroundWorkWake from "./LostBackgroundWorkWake.ts";
+import * as BenchEventWriter from "./BenchEventWriter.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as ProviderFallbackWorker from "./ProviderFallbackWorker.ts";
 import * as ContextOverflowRecoveryWorker from "./ContextOverflowRecoveryWorker.ts";
@@ -718,6 +719,8 @@ export const layerProduction = Layer.mergeAll(
       ),
     ),
   ),
+  // Benchmark-only event writer; inert unless the hill-climb probe is preloaded.
+  BenchEventWriter.layer.pipe(Layer.provide(layerEventSinkProvided)),
   // Starts a turn on a thread whose awaited background work was cut off.
   LostBackgroundWorkWake.layer.pipe(
     Layer.provide(
