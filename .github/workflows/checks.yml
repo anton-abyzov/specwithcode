@@ -79,7 +79,6 @@ jobs:
           full_web='[{"shard":1,"total":2},{"shard":2,"total":2}]'
           single_web='[{"shard":1,"total":1}]'
           full_server='[{"job":1,"run":"1,2"},{"job":2,"run":"3,4"},{"job":3,"run":"5,6"}]'
-          single_server='[{"job":1,"run":"1,2,3,4,5,6"}]'
           if [ "$EVENT" = workflow_dispatch ]; then
             for k in pr code web server first_run google slack fleet native release deps workflows; do out "$k" true; done
             out web_changed_only false
@@ -130,9 +129,10 @@ jobs:
           fi
           out server "$is_server"
           if [ "$is_server" = true ]; then
-            # Shared and shard infrastructure changes use 3 runners. Ordinary server edits
-            # use vitest --changed and run all 6 shards on 1 runner to avoid 2x120s duplicate setup.
-            if [ "$is_shared" = true ] || [ "$server_full" = true ]; then out server_matrix "$full_server"; else out server_matrix "$single_server"; fi
+            # Always 3 runners, 2 shards each. Ordinary server edits (vitest --changed) used to
+            # run all 6 shards on 1 runner to save two setups; that made them the slowest gate
+            # (17 to 19 minutes), and runner time is free on this public repository.
+            out server_matrix "$full_server"
           else
             out server_matrix '[]'
           fi
@@ -235,7 +235,8 @@ jobs:
       # tests build the browser secret helper against libsecret.
       - name: Install native build libraries
         run: |
-          sudo apt-get update
+          # A package mirror answers 403 now and then; the list is not needed to be complete.
+          for attempt in 1 2 3; do sudo apt-get update && break; sleep $((attempt * 10)); done
           sudo apt-get install -y --no-install-recommends build-essential libsecret-1-dev pkg-config
 
       - name: Setup Vite+
@@ -325,9 +326,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The server suite, files changed since the merge base with main, as six weighted shards:
-  # one runner for server-only PRs (avoiding 2x120s duplicate setup) and three runners when
-  # shared packages/configs change or on manual dispatch.
+  # The server suite as six weighted shards on three runners: the files changed since the
+  # merge base with main for ordinary server edits, the whole suite when shared packages or
+  # configs change and on manual dispatch.
   server:
     name: PR Gate (server ${{ matrix.job }})
     needs: changes
@@ -352,9 +353,12 @@ jobs:
       - name: Fetch main
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 
-      # ACP process-tree tests compile a pthread fixture with `cc`.
+      # ACP process-tree tests compile a pthread fixture with `cc`. The runner image ships both
+      # tools; apt runs only if one is missing, since `apt-get update` costs 20 to 30 seconds
+      # on the slowest gate and fails when a package mirror does.
       - name: Install native build libraries
         run: |
+          if command -v cc >/dev/null && command -v pkg-config >/dev/null; then exit 0; fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config
 
