@@ -99,15 +99,16 @@ public final class WatchLiveChannel: LiveRelayChannel {
   /// link is asked twice a second, not ten times: each exchange wakes both
   /// radios (1883, 1907). Speech ends that wait at once, so only an answer can
   /// start 0.4 s later.
-  static func interval(base: Duration, idle: Duration, active: Bool = true) -> Duration {
+  static func interval(base: Duration, idle: Duration, active: Bool = true, idlePaceDelay: Duration = .seconds(10)) -> Duration {
     guard base == .milliseconds(60) else { return base }
-    if !active, idle >= .seconds(10) { return .milliseconds(500) }
+    if !active, idle >= idlePaceDelay { return .milliseconds(500) }
     return idle >= .seconds(2) ? .milliseconds(100) : base
   }
 
-  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), pollInterval: Duration = .milliseconds(60), wristDownLimit: Duration = .seconds(180), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), recoveryLimit: Duration = .seconds(10), pollInterval: Duration = .milliseconds(60), wristDownLimit: Duration = .seconds(180), idlePaceDelay: Duration = .seconds(10), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
     self.pollInterval = pollInterval
     self.wristDownLimit = wristDownLimit
+    self.idlePaceDelay = idlePaceDelay
     self.recoveryLimit = recoveryLimit
     self.exchange = exchange
     self.startLimit = startLimit
@@ -118,12 +119,23 @@ public final class WatchLiveChannel: LiveRelayChannel {
   /// awake while a conversation runs. With the wrist down or screen dimmed and
   /// no words either way for this long nobody is in it, whatever the room
   /// sounds like (1883, 1907).
+  private struct QuietCutoffReached: Error {}
   private let wristDownLimit: Duration
+  private let idlePaceDelay: Duration
   private var wristDown: ContinuousClock.Instant?
   private var lastWords = ContinuousClock.now
   private var pace: Task<Void, Never>?
   /// The Watch ended the conversation by itself at `wristDownLimit`.
   public private(set) var endedWristDown = false
+
+  private var quietDeadline: ContinuousClock.Instant? {
+    wristDown.map { max($0, lastWords) + wristDownLimit }
+  }
+
+  private func quietCutoffReached(at now: ContinuousClock.Instant = .now) -> Bool {
+    guard let quietDeadline else { return false }
+    return now >= quietDeadline
+  }
 
   private let id = UUID()
   private var queue: [LiveUplink] = []
@@ -165,7 +177,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           await rest(delay)
           try Task.checkCancellation()
           let began = ContinuousClock.now
-          if let wristDown, began - max(wristDown, lastWords) >= wristDownLimit {
+          if quietCutoffReached(at: began) {
             endedWristDown = true
             hangUp()
             onMessage(.ended(reason: nil))
@@ -184,7 +196,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           if !batch.isEmpty || !messages.isEmpty || !queue.isEmpty { lastTraffic = .now }
           // Downlink arrives only in a reply. Bound the extra wait to 40 ms
           // until a companion can signal when the first audio is ready.
-          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic, active: !conserving)
+          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic, active: !conserving, idlePaceDelay: idlePaceDelay)
           delay = max(.milliseconds(10), interval - elapsed)
           for event in messages {
             guard !closed else { return }
@@ -193,6 +205,12 @@ public final class WatchLiveChannel: LiveRelayChannel {
             onMessage(event)
             if case .ended = event { closed = true; loop = nil; return }
           }
+        }
+      } catch is QuietCutoffReached {
+        if !closed {
+          endedWristDown = true
+          hangUp()
+          onMessage(.ended(reason: nil))
         }
       } catch {
         if !closed {
@@ -249,6 +267,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
         interrupt = false
       } catch {
         guard !closed, transient(error) else { throw error }
+        if quietCutoffReached() { throw QuietCutoffReached() }
         failure = error
         record?(.lost, Self.code(error))
         if interrupt { generation += 1 }
@@ -262,10 +281,20 @@ public final class WatchLiveChannel: LiveRelayChannel {
     let backoff = [300, 600, 1200, 2400, 4200]
     for delay in backoff {
       guard !closed, deadline > .now else { break }
-      if canProbe { await waitForProbe(min(.milliseconds(delay), deadline - .now)) }
-      while !closed, !canProbe, deadline > .now {
-        await waitForProbe(deadline - .now)
+      if quietCutoffReached() { throw QuietCutoffReached() }
+      if canProbe {
+        var wait = min(.milliseconds(delay), deadline - .now)
+        if let quiet = quietDeadline { wait = min(wait, max(.zero, quiet - .now)) }
+        if wait > .zero { await waitForProbe(wait) }
       }
+      while !closed, !canProbe, deadline > .now {
+        if quietCutoffReached() { throw QuietCutoffReached() }
+        var wait = deadline - .now
+        if let quiet = quietDeadline { wait = min(wait, max(.zero, quiet - .now)) }
+        guard wait > .zero else { throw QuietCutoffReached() }
+        await waitForProbe(wait)
+      }
+      if quietCutoffReached() { throw QuietCutoffReached() }
       let remaining = deadline - ContinuousClock.now
       guard !closed, remaining > .zero else { break }
       do {
@@ -277,12 +306,18 @@ public final class WatchLiveChannel: LiveRelayChannel {
         guard answer.canContinue else { return answer }
         interrupt = false
         guard canProbe, revision == linkRevision else { continue }
+        // Do not reopen capture if the quiet cutoff elapsed while recovering
+        // and the companion had no words or audio waiting (1907).
+        if case let .messages(messages) = answer, messages.isEmpty, quietCutoffReached() {
+          throw QuietCutoffReached()
+        }
         recoveryDeadline = nil
         record?(.recovered, 1)
         onRecoveryChange?(false)
         return answer
       } catch {
         record?(.probe, Self.code(error))
+        if quietCutoffReached() { throw QuietCutoffReached() }
         guard transient(error) else { throw error }
         failure = error
       }

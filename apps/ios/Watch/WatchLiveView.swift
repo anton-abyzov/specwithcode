@@ -26,6 +26,7 @@ struct WatchLiveView: View {
           Button("End conversation", role: .destructive) { run.end(.user) }
         } else {
           Button("Start live voice") {
+            run.sceneChanged(phase, dimmed: dimmed)
             started = true
             _ = run.start(explicit: true)
           }.buttonStyle(.borderedProminent)
@@ -34,6 +35,7 @@ struct WatchLiveView: View {
     }
     .navigationTitle("Live with Persi")
     .task {
+      run.sceneChanged(phase, dimmed: dimmed)
       guard startsAtOnce, !started else { return }
       if run.start() { started = true }
     }
@@ -70,6 +72,7 @@ private final class WatchLiveRun {
 
   private var active = true
   private var dimmed = false
+  private var lastScene: (ScenePhase, Bool)?
   private var pausedInBackground = false
 
   @discardableResult
@@ -196,9 +199,11 @@ private final class WatchLiveRun {
     // the Watch tilts it and dims the display, so only scenePhase pauses
     // recovery probes. Dimming still starts quiet-call battery conservation
     // (3-minute quiet cutoff and slower idle polling) in WatchLiveChannel (1907).
+    let changed = lastScene?.0 != phase || lastScene?.1 != dimmed
+    lastScene = (phase, dimmed)
     active = phase == .active
     self.dimmed = dimmed
-    trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
+    if changed { trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2) }
     channel?.sceneChanged(active: active, dimmed: dimmed)
     guard busy else { return }
     if phase == .background, turn?.isRunning != true {

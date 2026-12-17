@@ -116,6 +116,93 @@ private actor HeldWatchExchange {
     #expect(!ended)
   }
 
+  /// 1907: if the quiet cutoff elapses during dimmed recovery, neither a
+  /// pending backoff wait nor an empty recovery reply may send an overdue
+  /// probe or reopen the microphone.
+  @Test func dimmedRecoveryDoesNotReopenMicAfterQuietCutoff() async throws {
+    // Case 1: recovery probe replies empty after the quiet cutoff has elapsed.
+    do {
+      let phone = RecoveryProbe()
+      let channel = WatchLiveChannel(recoveryLimit: .seconds(3), wristDownLimit: .milliseconds(450), exchange: phone.exchange)
+      var changes: [Bool] = []
+      var got: [LiveDownlink] = []
+      channel.onRecoveryChange = { changes.append($0) }
+      _ = try await channel.open(.init(turnId: "watch-dimmed-overdue-reply", surface: .watch)) { got.append($0) }
+      defer { channel.cancel() }
+      let dimmedAt = ContinuousClock.now
+      channel.sceneChanged(active: true, dimmed: true)
+      let deadline = ContinuousClock.now + .seconds(3)
+      while await phone.pending == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      try #require(await phone.pending != nil)
+      while ContinuousClock.now - dimmedAt < .milliseconds(520) { try await Task.sleep(for: .milliseconds(10)) }
+      await phone.reply(.messages([]))
+      while !channel.endedWristDown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(channel.endedWristDown)
+      #expect(changes == [true])
+      #expect(got == [.ended(reason: nil)])
+      while await phone.ends == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(await phone.ends >= 1)
+    }
+
+    // Case 2: quiet cutoff elapses during recovery backoff before a probe runs.
+    do {
+      let phone = RecoveryProbe()
+      let channel = WatchLiveChannel(recoveryLimit: .seconds(3), wristDownLimit: .milliseconds(150), exchange: phone.exchange)
+      var changes: [Bool] = []
+      var got: [LiveDownlink] = []
+      channel.onRecoveryChange = { changes.append($0) }
+      _ = try await channel.open(.init(turnId: "watch-dimmed-overdue-backoff", surface: .watch)) { got.append($0) }
+      defer { channel.cancel() }
+      channel.sceneChanged(active: true, dimmed: true)
+      let deadline = ContinuousClock.now + .seconds(3)
+      while !channel.endedWristDown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(channel.endedWristDown)
+      #expect(changes == [true])
+      #expect(got == [.ended(reason: nil)])
+      #expect(await phone.polls == 1)
+      while await phone.ends == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(await phone.ends >= 1)
+    }
+  }
+
+  /// 1907: a dimmed active display slows quiet polling to 500 ms after the
+  /// idle threshold, and brightening ends that slow wait at once.
+  @Test func dimmedScreenSlowsIdlePollingToHalfSecond() async throws {
+    actor PacingPhone {
+      var stamps: [ContinuousClock.Instant] = []
+      func exchange(_ packet: WatchLivePacket) -> WatchLiveAnswer {
+        switch packet {
+        case .start: return .started(.init(sessionId: "watch-pace", secondsLeft: 30))
+        case .exchange:
+          stamps.append(.now)
+          return .messages([])
+        case .end: return .messages([])
+        }
+      }
+    }
+    let phone = PacingPhone()
+    let channel = WatchLiveChannel(pollInterval: .milliseconds(60), idlePaceDelay: .milliseconds(120)) { await phone.exchange($0) }
+    _ = try await channel.open(.init(turnId: "watch-pace", surface: .watch)) { _ in }
+    defer { channel.cancel() }
+    channel.sceneChanged(active: true, dimmed: true)
+    // Wait past the 120 ms idle threshold so the channel enters 500 ms pacing.
+    try await Task.sleep(for: .milliseconds(250))
+    let before = await phone.stamps.count
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await phone.stamps.count < before + 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    let stamps = await phone.stamps
+    try #require(stamps.count >= before + 2)
+    let gap = stamps[before + 1] - stamps[before]
+    #expect(gap >= .milliseconds(350), "Expected dimmed idle pacing near 500 ms, got \(gap)")
+    // Brightening immediately wakes the next 500 ms wait.
+    try await Task.sleep(for: .milliseconds(40))
+    let beforeWake = await phone.stamps.count
+    let wokeAt = ContinuousClock.now
+    channel.sceneChanged(active: true, dimmed: false)
+    while await phone.stamps.count == beforeWake, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(ContinuousClock.now - wokeAt < .milliseconds(250))
+  }
+
   /// 1883, 1907: the slower wrist-down or dimmed link never delays speech,
   /// interrupts, raising the wrist, or brightening the display.
   @Test func speechEndsASlowWaitAtOnce() async throws {
