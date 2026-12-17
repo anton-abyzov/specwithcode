@@ -41,10 +41,25 @@ die() {
 hook_path="apps/server/src/orchestration-v2/BenchEventWriter.ts"
 hook_commit="$(git -C "$repo" log --format=%H --diff-filter=A -1 -- "$hook_path" || true)"
 
-# Prints the server entry of a built checkout of <ref>, building it when needed.
+# Prints the server entry of a built checkout of <ref>, building it when needed. Two
+# ab.sh runs preparing the same SHA take turns on a lock directory, so one never
+# replaces an export the other is still installing.
 prepare() {
-  local ref="$1" sha dir marker key overlay=""
-  sha="$(git -C "$repo" rev-parse --verify "$ref^{commit}")" || die "unknown ref $ref"
+  local sha lock
+  sha="$(git -C "$repo" rev-parse --verify "$1^{commit}")" || die "unknown ref $1"
+  lock="$builds/.lock-${sha:0:12}"
+  until mkdir "$lock" 2>/dev/null; do
+    echo "ab.sh: waiting for another ab.sh preparing ${sha:0:12} ($lock)" >&2
+    sleep 10
+  done
+  (
+    trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+    prepare_locked "$1" "$sha"
+  )
+}
+
+prepare_locked() {
+  local ref="$1" sha="$2" dir marker key overlay=""
   if ! git -C "$repo" cat-file -e "$sha:$hook_path" 2>/dev/null; then
     [[ -n "$hook_commit" ]] || die "$ref lacks $hook_path and this checkout has no commit adding it"
     overlay="$hook_commit"
