@@ -877,6 +877,11 @@ final class LiveInput {
 
   let queue = DispatchQueue(label: "persi.agent.input", qos: .userInteractive)
   var acknowledged: () -> UInt32 = { 0 }
+  /// Keyboard events the takeover tap received so far. A tap that never hears a key cannot hear
+  /// double Esc either, so an unacknowledged key is never confirmed by its effect then.
+  var keyEvents: () -> AgentTapKeys = { AgentTapKeys() }
+  /// The person's input count from the takeover tap (`TakeoverMachine.inputs`).
+  var ownerInputs: () -> UInt64 = { 0 }
   var paused: () -> Bool = { false }
   /// A drag or draw holds a button from its first down to its last up: the takeover counts the
   /// person's input as a takeover then, whatever state the desktop sent (t83, 5.2).
@@ -1392,10 +1397,11 @@ final class LiveInput {
       guard let element = gate.element, let current = gate.facts else { return ("stale_target", nil) }
       let pid = observation.pid
       let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
-      let before = keyEffect()
+      let baseline = keyBaseline(token)
+      let before = keyEffect(expect: pid)
       let pressed = press(stroke, token, before: still)
       guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
-      return confirmed(effect: { self.keyChange(since: before) })
+      return confirmed(key: baseline, effect: { self.keyChange(since: before) })
     case .arrange(let layout, let names):
       return arrange(layout, names, observation, token, simulate)
     case .window(let action):
@@ -2268,10 +2274,44 @@ final class LiveInput {
     return posted
   }
 
+  /// What a key or typed-text act is measured against: its token, and the takeover tap's person
+  /// input and keyboard counts before its first event posts.
+  struct KeyBaseline {
+    let token: Int
+    let inputs: UInt64
+    let keys: UInt64
+  }
+
+  private func keyBaseline(_ token: Int) -> KeyBaseline {
+    KeyBaseline(token: token, inputs: ownerInputs(), keys: keyEvents().all)
+  }
+
+  /// How a key or typed text the tap did not acknowledge in time ends.
+  enum MissedKey: Equatable {
+    /// Stopped, cancelled or taken over during the wait.
+    case stopped
+    /// The person's input arrived since the first event: what changed may be theirs.
+    case ownerInput
+    /// The tap heard no keyboard event since the first event: it may be deaf to keys, and then
+    /// double Esc and a keyboard takeover cannot reach it (t95 run 2).
+    case tapBlind
+    case effect(String)
+    case unconfirmed
+  }
+
+  /// `effect` runs only for a live act, with no input from the person, on a tap that heard keys.
+  static func missedKey(live: Bool, ownerInput: Bool, tapHeardKeys: Bool, effect: () -> String?) -> MissedKey {
+    guard live else { return .stopped }
+    guard !ownerInput else { return .ownerInput }
+    guard tapHeardKeys else { return .tapBlind }
+    return effect().map { .effect($0) } ?? .unconfirmed
+  }
+
   /// The takeover tap saw the last tagged event pass, so the system delivered the sequence.
   /// A key or typed text also counts as delivered when the tap missed it but `effect` names what
-  /// the front app now shows of it; then no `ackT` is set.
-  private func confirmed(effect: (() -> String?)? = nil) -> (String, String?) {
+  /// the front app now shows of it, and only while the act is live, the person made no input and
+  /// the tap heard a keyboard event since `key` was taken; then no `ackT` is set.
+  private func confirmed(key: KeyBaseline? = nil, effect: (() -> String?)? = nil) -> (String, String?) {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.4
     while ProcessInfo.processInfo.systemUptime < deadline {
       if acknowledged() >= last {
@@ -2280,33 +2320,73 @@ final class LiveInput {
       }
       usleep(4000)
     }
-    guard let effect else { return ("unknown_effect", nil) }
-    let change = effect()
+    guard let key, let effect else { return ("unknown_effect", nil) }
+    let heard = keyEvents()
+    let missed = Self.missedKey(live: live(key.token), ownerInput: ownerInputs() != key.inputs,
+                                tapHeardKeys: heard.all != key.keys, effect: effect)
     // t95 run 2: no posted key reached the listen tap. Codes and counters only, never text.
-    fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) effect=\(change ?? "none")\n", stderr)
-    return change == nil ? ("unknown_effect", nil) : ("done", nil)
+    let code: String
+    switch missed {
+    case .stopped: code = "stopped"
+    case .ownerInput: code = "owner_input"
+    case .tapBlind: code = "key_tap_blind"
+    case .effect(let change): code = change
+    case .unconfirmed: code = "none"
+    }
+    fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.all &- key.keys) "
+      + "effect=\(code)\n", stderr)
+    switch missed {
+    case .stopped: return stopped(key.token)
+    case .ownerInput: return ("unknown_effect", "user_input")
+    case .tapBlind: return ("unknown_effect", "key_tap_blind")
+    case .effect: return ("done", nil)
+    case .unconfirmed: return ("unknown_effect", nil)
+    }
   }
 
   /// What changed in the front app since `before` (read just before the key's first event).
   private func keyChange(since before: (effect: AgentKeyEffect, focus: AXUIElement?)) -> String? {
-    let after = keyEffect()
+    guard let pid = before.effect.pid else { return nil }
+    let after = keyEffect(expect: pid)
     let sameFocus = before.focus.flatMap { was in after.focus.map { CFEqual(was, $0) } }
     return AgentKeyEffect.change(before.effect, after.effect, sameFocus: sameFocus)
   }
 
+  /// Whether the front app's window and focus may be read for a key's effect: never under secure
+  /// input or for its holder, never for this helper's host or a protected or denied app, and never
+  /// for another app than `expected` (an app that came forward proves nothing about the key).
+  static func keyEffectReadable(pid: pid_t, expected: pid_t?, secureInput: Bool, holdBlocks: Bool, host: Bool,
+                                protected: Bool) -> Bool {
+    !secureInput && !holdBlocks && !host && !protected && (expected == nil || expected == pid)
+  }
+
+  /// `keyEffectReadable` for the front app now; nil when it may not be read.
+  private func readableFront(expect: pid_t?) -> pid_t? {
+    guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+    let pid = front.processIdentifier
+    let secure = IsSecureEventInputEnabled()
+    let ok = Self.keyEffectReadable(
+      pid: pid, expected: expect, secureInput: secure, holdBlocks: !secure && SecureInputHold.now().blocks(pid),
+      host: host(pid), protected: AgentExclusions.isProtected(front) || AgentPolicy.isDenied(front.bundleIdentifier ?? ""))
+    return ok ? pid : nil
+  }
+
   /// The front app's window, focus and focused field, as `AgentKeyEffect` compares them. A read
-  /// that ran out of time keeps only the app, so it proves nothing.
-  private func keyEffect() -> (effect: AgentKeyEffect, focus: AXUIElement?) {
-    guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return (AgentKeyEffect(), nil) }
+  /// that ran out of time, or that `readableFront` refuses before or after it, keeps nothing, so
+  /// it proves nothing.
+  private func keyEffect(expect: pid_t? = nil) -> (effect: AgentKeyEffect, focus: AXUIElement?) {
+    guard let pid = readableFront(expect: expect) else { return (AgentKeyEffect(), nil) }
     let ax = AgentAX(budget: 0.2)
     var effect = AgentKeyEffect(pid: pid)
     let app = AXUIElementCreateApplication(pid)
     if let window = ax.element(app, kAXFocusedWindowAttribute) { effect.windowTitle = ax.string(window, kAXTitleAttribute) }
     effect.windows = (ax.value(app, kAXWindowsAttribute) as? [AXUIElement])?.count
+    // The app may have changed between the check and the read: the focus read is system-wide.
+    guard readableFront(expect: pid) == pid else { return (AgentKeyEffect(), nil) }
     let focus = LiveElements.systemFocus(ax).flatMap { $0.facts.pid == pid ? $0 : nil }
     if let focus {
       effect.focusRole = focus.facts.role
-      effect.focusName = focus.facts.name
+      effect.focusName = focus.facts.nameKnown ? focus.facts.name : nil
       // A secure field's length or caret is never read.
       if !focus.facts.secure, !IsSecureEventInputEnabled() {
         effect.length = (ax.value(focus.element, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue
@@ -2316,7 +2396,7 @@ final class LiveInput {
         }
       }
     }
-    if ax.expired { return (AgentKeyEffect(pid: pid), nil) }
+    if ax.expired || readableFront(expect: pid) != pid { return (AgentKeyEffect(), nil) }
     return (effect, focus?.element)
   }
 
@@ -2458,12 +2538,18 @@ final class LiveInput {
     var sent = false
     var typedUnits = 0
     let baseline = fieldLength(focused)
+    let key = keyBaseline(token)
     // A run or Return the tap missed counts only once the same field shows every unit typed so
     // far, measured from `baseline`. A window, focus or caret change, or growth an earlier run
-    // made, never confirms a later run.
+    // made, never confirms a later run. `confirmed` runs this only for a live act with no input
+    // from the person, on a tap that heard keys; the field is read only while it still has focus
+    // in the same readable app.
     let shown = { [self] () -> String? in
-      AgentRules.mayContinueTyping(acked: true, sameFocus: stillFocused(focused, pid: pid, role: role, name: name),
-                                   before: baseline, now: fieldLength(focused), typed: typedUnits) ? "length" : nil
+      guard live(token), readableFront(expect: pid) == pid,
+            stillFocused(focused, pid: pid, role: role, name: name) else { return nil }
+      let heard = keyEvents().all != key.keys
+      return AgentRules.mayContinueTyping(acked: heard, sameFocus: true, before: baseline, now: fieldLength(focused),
+                                          typed: typedUnits) ? "length" : nil
     }
     let overdue = { AgentTyping.overdue(elapsed: ProcessInfo.processInfo.systemUptime - began, plan: plan) }
     // A control key can submit a form. Require proof that the preceding text landed.
@@ -2471,11 +2557,12 @@ final class LiveInput {
     let ready = { [self] () -> Bool in
       guard live(token) else { return false }
       if !sent { return stillFocused(focused, pid: pid, role: role, name: name) }
-      guard confirmed(effect: shown).0 == "done" else { return false }
+      let acked = confirmed(key: key, effect: shown).0 == "done"
+      guard acked else { return false }
       usleep(Self.typingSettleMicros)
-      let length = fieldLength(focused)
-      return AgentRules.mayContinueTyping(acked: true, sameFocus: stillFocused(focused, pid: pid, role: role, name: name),
-        before: baseline, now: length, typed: typedUnits, plain: plainText)
+      guard live(token), stillFocused(focused, pid: pid, role: role, name: name) else { return false }
+      return AgentRules.mayContinueTyping(acked: acked, sameFocus: true, before: baseline, now: fieldLength(focused),
+                                          typed: typedUnits, plain: plainText)
     }
     let flush = { [self] (piece: String) -> Posted in
       let units = Array(piece.utf16)
@@ -2510,7 +2597,7 @@ final class LiveInput {
         guard pressed == .ok else { return outcome(pressed, token, changed: "focus_changed") }
         sent = true
         typedUnits += 1
-        guard confirmed(effect: shown).0 == "done", stillFocused(focused, pid: pid, role: role, name: name) else {
+        guard confirmed(key: key, effect: shown).0 == "done", stillFocused(focused, pid: pid, role: role, name: name) else {
           return ("unknown_effect", "focus_changed")
         }
       case .tabKey:
@@ -2518,7 +2605,7 @@ final class LiveInput {
         return sent ? ("unknown_effect", "focus_key_in_text") : ("refused", "focus_key_in_text")
       }
     }
-    return confirmed(effect: shown)
+    return confirmed(key: key, effect: shown)
   }
 
   /// An app by bundle id, name, `.app` name or path. Only installed or running apps resolve.
@@ -3394,14 +3481,16 @@ struct AgentKeyEffect: Equatable {
   /// Which reading changed, or nil when none did. A reading taken on one side only proves
   /// nothing, so an unreadable app or field never counts as an effect.
   static func change(_ before: AgentKeyEffect, _ after: AgentKeyEffect, sameFocus: Bool?) -> String? {
-    guard let was = before.pid, let now = after.pid else { return nil }
-    if was != now { return "app" }
+    // Another app in front proves nothing about the key: a prompt, a password dialog or the
+    // person's click may have brought it, and its tree is not read for this.
+    guard let was = before.pid, let now = after.pid, was == now else { return nil }
     if let a = before.windowTitle, let b = after.windowTitle, a != b { return "title" }
     if let a = before.windows, let b = after.windows, a != b { return "windows" }
     if sameFocus == false { return "focus" }
-    if let a = before.focusRole, let b = after.focusRole, a != b || before.focusName != after.focusName {
-      return "focus"
-    }
+    if let a = before.focusRole, let b = after.focusRole, a != b { return "focus" }
+    // A name is compared only when both sides read it and the focus is not known to be the same
+    // element: an unreadable name on one side is a failed read, not a change.
+    if sameFocus != true, let a = before.focusName, let b = after.focusName, a != b { return "focus" }
     if let a = before.length, let b = after.length, a != b { return "length" }
     if let a = before.selection, let b = after.selection, a != b { return "selection" }
     return nil

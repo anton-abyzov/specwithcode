@@ -2812,6 +2812,8 @@ final class AgentController {
     }
     channel.onClosed = { LiveAgentEntry.emergencyExit("pipe_closed", channel: nil) }
     input.acknowledged = { [takeover] in takeover.acknowledged }
+    input.keyEvents = { [takeover] in takeover.keyEvents }
+    input.ownerInputs = { [takeover] in takeover.inputs.all }
     input.paused = { [takeover] in takeover.paused }
     input.gestureOpen = { [takeover] open in takeover.setGesture(open) }
     takeover.onOutput = { [weak self] output in

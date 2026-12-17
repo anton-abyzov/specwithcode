@@ -3213,7 +3213,67 @@ struct AgentTests {
       untitled.windowTitle = nil
       untitled.length = nil
       expect(AgentKeyEffect.change(note, untitled, sameFocus: true) == nil, "a reading on one side only proves nothing")
-      expect(AgentKeyEffect.change(note, AgentKeyEffect(pid: 3), sameFocus: nil) == "app", "another app came forward")
+      // Review neon-45, H2: another app in front proves nothing; a prompt or the person may have
+      // brought it.
+      var other = note
+      other.pid = 3
+      expect(AgentKeyEffect.change(note, other, sameFocus: nil) == nil
+        && AgentKeyEffect.change(note, AgentKeyEffect(pid: 3), sameFocus: nil) == nil,
+             "another app came forward: never done")
+      // Review neon-45, M5: a name read on one side only, or on the same element, is no focus change.
+      var unnamed = note
+      unnamed.focusName = nil
+      expect(AgentKeyEffect.change(note, unnamed, sameFocus: true) == nil
+        && AgentKeyEffect.change(unnamed, note, sameFocus: nil) == nil
+        && AgentKeyEffect.change(note, unnamed, sameFocus: nil) == nil,
+             "a name unreadable on one side is a failed read")
+      var renamed = note
+      renamed.focusName = "Body"
+      expect(AgentKeyEffect.change(note, renamed, sameFocus: true) == nil, "the same element renamed is no focus move")
+      expect(AgentKeyEffect.change(note, renamed, sameFocus: nil) == "focus", "both names read and different")
+    }
+    // Review neon-45, C1 and H3: a key the tap missed is confirmed by its effect only for a live act,
+    // with no input from the person, on a tap that heard a key. Otherwise the effect is never read.
+    do {
+      var reads = 0
+      let effect = { () -> String? in
+        reads += 1
+        return "title"
+      }
+      expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: false, effect: effect) == .tapBlind
+        && reads == 0, "t95 run 2: a tap that heard no key fails closed and reads nothing")
+      expect(LiveInput.missedKey(live: false, ownerInput: false, tapHeardKeys: true, effect: effect) == .stopped
+        && reads == 0, "a stop or takeover during the wait reads nothing")
+      expect(LiveInput.missedKey(live: true, ownerInput: true, tapHeardKeys: true, effect: effect) == .ownerInput
+        && reads == 0, "the person's input during the wait reads nothing")
+      expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: true, effect: effect) == .effect("title")
+        && reads == 1, "a live act on a tap that hears keys is confirmed by what changed")
+      expect(LiveInput.missedKey(live: true, ownerInput: false, tapHeardKeys: true, effect: { nil }) == .unconfirmed,
+             "nothing changed")
+      // H2: the front app is read for a key's effect only when it is the one the key went to.
+      expect(LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: false,
+                                         protected: false), "the key's own app")
+      expect(!LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: true, holdBlocks: false, host: false,
+                                          protected: false)
+        && !LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: true, host: false,
+                                        protected: false)
+        && !LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: true,
+                                        protected: false)
+        && !LiveInput.keyEffectReadable(pid: 9, expected: 9, secureInput: false, holdBlocks: false, host: false,
+                                        protected: true)
+        && !LiveInput.keyEffectReadable(pid: 3, expected: 9, secureInput: false, holdBlocks: false, host: false,
+                                        protected: false),
+             "never under secure input, for its holder, Persi, a protected app or another app")
+      // The tap counts keyboard events by tag: the helper's stamps, its bare tag, and the person's.
+      var keys = AgentTapKeys()
+      keys.count(tag: LiveInput.tag(4))
+      keys.count(tag: LiveInput.tag(0))
+      keys.count(tag: 0)
+      expect(keys.all == 3 && keys.log == "keys=3 own=1 unstamped=1 person=1", "tap key counts by tag")
+      let line = AgentTapReport.start(mask: LiveTakeover.mask, accessibility: true, listen: false, secureInput: true,
+                                      hold: "blocking")
+      expect(line.contains("keyDown=1 keyUp=1 flags=1 scroll=1") && line.contains("ax=1 listen=0 secure=1 hold=blocking"),
+             "the tap's start line says what it listens for and what can hide keys")
     }
     expect(!AgentRules.mayContinueTyping(acked: false, sameFocus: true, before: 0, now: 16, typed: 16),
            "events the tap never saw")

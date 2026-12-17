@@ -564,6 +564,16 @@ extension AgentTests {
     tagged.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(3))
     own.handleForTest(.leftMouseDragged, tagged)
     expect(!ownReleased && !own.paused, "a gesture's own dragged events are not a takeover")
+    // Review neon-45, C1: pointer events never prove the tap hears keys; any keyboard event does.
+    expect(!own.seesKeys && own.keyEvents.all == 0, "a tap that only saw the pointer does not hear keys")
+    let ownKey = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: true)!
+    ownKey.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(5))
+    own.handleForTest(.keyDown, ownKey)
+    let flags = CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: false)!
+    flags.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(0))
+    own.handleForTest(.flagsChanged, flags)
+    expect(own.seesKeys && own.keyEvents.own == 1 && own.keyEvents.unstamped == 1 && own.acknowledged == 5
+      && !ownReleased, "the helper's own keys show the tap hears the keyboard, and are not a takeover")
   }
 
   // MARK: Window places

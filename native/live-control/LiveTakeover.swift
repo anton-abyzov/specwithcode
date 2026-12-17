@@ -171,6 +171,40 @@ struct GuideClick {
   }
 }
 
+/// Keyboard events a listen-only tap received, split by tag. `own` carries one of this helper's
+/// stamps, `unstamped` this helper's tag with sequence 0 (the source's own user data, as if the
+/// stamp set on the event was lost on the way), `person` no tag. Counts only, never a key.
+struct AgentTapKeys: Equatable {
+  private(set) var own: UInt64 = 0
+  private(set) var unstamped: UInt64 = 0
+  private(set) var person: UInt64 = 0
+
+  var all: UInt64 { own &+ unstamped &+ person }
+
+  mutating func count(tag: Int64) {
+    if !LiveInput.isTagged(tag) {
+      person &+= 1
+    } else if UInt32(truncatingIfNeeded: tag) == 0 {
+      unstamped &+= 1
+    } else {
+      own &+= 1
+    }
+  }
+
+  /// One stderr field set: `keys=<all> own=<n> unstamped=<n> person=<n>`.
+  var log: String { "keys=\(all) own=\(own) unstamped=\(unstamped) person=\(person)" }
+}
+
+/// One stderr line when the tap starts, so a live run shows what the tap can hear. Codes only.
+enum AgentTapReport {
+  static func start(mask: CGEventMask, accessibility: Bool, listen: Bool, secureInput: Bool, hold: String) -> String {
+    let bit = { (type: CGEventType) in mask & (CGEventMask(1) << CGEventMask(type.rawValue)) != 0 ? 1 : 0 }
+    return "tap_start location=session place=head options=listen_only mask=0x" + String(mask, radix: 16)
+      + " keyDown=\(bit(.keyDown)) keyUp=\(bit(.keyUp)) flags=\(bit(.flagsChanged)) scroll=\(bit(.scrollWheel))"
+      + " ax=\(accessibility ? 1 : 0) listen=\(listen ? 1 : 0) secure=\(secureInput ? 1 : 0) hold=\(hold)"
+  }
+}
+
 /// A listen-only session tap on its own thread. Callbacks only update the machine and hand
 /// outputs on; Esc twice trips the local stop latch before anything else runs.
 final class LiveTakeover {
@@ -194,6 +228,10 @@ final class LiveTakeover {
   private var tap: CFMachPort?
   private var loop: CFRunLoop?
   private var seen: UInt32 = 0
+  /// Keyboard events (down, up, modifier change) the tap received, the helper's own and the
+  /// person's. Pointer events never count: in t95 run 2 the tap acknowledged every scroll and no
+  /// key, so a tap that sees the pointer proves nothing about double Esc.
+  private var keys = AgentTapKeys()
   private var timeouts: [TimeInterval] = []
   private var lost = false
 
@@ -220,6 +258,10 @@ final class LiveTakeover {
   var inputs: (all: UInt64, presses: UInt64) { locked { (machine.inputs, machine.presses) } }
   /// The newest tagged sequence the tap saw pass.
   var acknowledged: UInt32 { locked { seen } }
+  /// What the tap received from the keyboard so far, for the key acknowledgement and its log.
+  var keyEvents: AgentTapKeys { locked { keys } }
+  /// The tap received at least one keyboard event this session.
+  var seesKeys: Bool { keyEvents.all > 0 }
 
   /// Whether a listen-only tap can be created now. Only called once Accessibility is granted.
   static func probe() -> Bool {
@@ -258,6 +300,17 @@ final class LiveTakeover {
     }
     thread.start()
     ready.wait()
+    // t95 run 2: the tap heard every scroll and no key. Say what it listens for and what can
+    // hide keys from it (secure input), so the next live run shows which one it was.
+    let hold: String
+    switch SecureInputHold.now() {
+    case .off: hold = "off"
+    case .blocking: hold = "blocking"
+    case .background: hold = "background"
+    }
+    fputs(AgentTapReport.start(mask: Self.mask, accessibility: AXIsProcessTrusted(),
+                               listen: CGPreflightListenEventAccess(), secureInput: IsSecureEventInputEnabled(),
+                               hold: hold) + "\n", stderr)
     return true
   }
 
@@ -347,6 +400,9 @@ final class LiveTakeover {
     default: break
     }
     let tag = event.getIntegerValueField(.eventSourceUserData)
+    if type == .keyDown || type == .keyUp || type == .flagsChanged {
+      locked { keys.count(tag: tag) }
+    }
     if LiveInput.isTagged(tag) {
       let location = event.location
       locked {
