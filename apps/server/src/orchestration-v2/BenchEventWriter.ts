@@ -35,13 +35,23 @@ export const layer = Layer.effectDiscard(
     if (probe === undefined) return;
     const sink = yield* EventSink.EventSinkV2;
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+    // Once the layer closes, its sink is gone: refuse rather than write
+    // through it, and leave a writer a rebuilt layer registers alone.
+    let closed = false;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        closed = true;
+      }),
+    );
     probe.registerEventWriter((events) =>
-      runPromise(
-        decodeEvents(events).pipe(
-          Effect.flatMap((decoded) => sink.write({ events: decoded })),
-          Effect.map((stored) => stored.length),
-        ),
-      ),
+      closed
+        ? Promise.reject(new Error("The bench event writer's server layer has closed."))
+        : runPromise(
+            decodeEvents(events).pipe(
+              Effect.flatMap((decoded) => sink.write({ events: decoded })),
+              Effect.map((stored) => stored.length),
+            ),
+          ),
     );
   }),
 );

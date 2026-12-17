@@ -429,8 +429,17 @@ export function startWriterLoad(dbPath, { holdMs = 40, gapMs = 10 } = {}) {
     ["-e", WRITER_SOURCE, dbPath, String(holdMs), String(gapMs)],
     { stdio: ["ignore", "ignore", "pipe"] },
   );
+  // Read stderr so a chatty child never blocks on a full pipe; keep the
+  // tail to explain an unexpected exit.
+  let errors = "";
+  child.stderr.on("data", (chunk) => (errors = (errors + chunk).slice(-4000)));
   servers.add(child);
-  child.once("exit", () => servers.delete(child));
+  child.once("exit", (code, signal) => {
+    servers.delete(child);
+    if (signal === null && code !== 0) {
+      console.error(`writer load exited with code ${code}: ${errors.trim()}`);
+    }
+  });
   return () => {
     if (child.exitCode === null) child.kill("SIGKILL");
   };
