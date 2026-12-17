@@ -3827,8 +3827,12 @@ export class LiveAgentLoop {
       command.verb === "pressElement" ||
       command.verb === "focusElement" ||
       (command.verb === "click" && command.button === "left");
+    // t95 run 2: a scroll is aimed at a point of the window, not at a control, so it runs again
+    // at the same point of the same window on the new look, with every helper check run again.
+    const scroll = command.verb === "scroll";
     const name = element?.name.trim();
-    if (task.staleRetried || task.inputClosed || !pointer || !element || !name) return false;
+    if (task.staleRetried || task.inputClosed || !(pointer || scroll)) return false;
+    if (!scroll && (!element || !name)) return false;
     task.staleRetried = true;
     const fresh = await this.#observe(task, gen);
     if (!fresh) return this.#stale(gen) || task.finished;
@@ -3839,15 +3843,24 @@ export class LiveAgentLoop {
       (fresh.window?.id ?? null) !== (was.window?.id ?? null)
     )
       return false;
-    const twin = (item: ScreenElement) => item.role === element.role && item.name.trim() === name;
-    // One such control on both looks: when the old look had two, the one left may be the other.
-    const same = fresh.elements.filter(twin);
-    if (same.length !== 1 || was.elements.filter(twin).length !== 1) return false;
-    const found = same[0]!;
-    const again: AgentCommand =
-      command.verb === "click"
-        ? { ...command, ...centre(found, fresh.frame) }
-        : { ...command, n: found.n };
+    let again: AgentCommand;
+    let found: ScreenElement | null = null;
+    if (scroll) {
+      if (fresh.frame.width !== was.frame.width || fresh.frame.height !== was.frame.height)
+        return false;
+      again = command;
+    } else {
+      const twin = (item: ScreenElement) =>
+        item.role === element!.role && item.name.trim() === name;
+      // One such control on both looks: when the old look had two, the one left may be the other.
+      const same = fresh.elements.filter(twin);
+      if (same.length !== 1 || was.elements.filter(twin).length !== 1) return false;
+      found = same[0]!;
+      again =
+        command.verb === "click"
+          ? { ...command, ...centre(found, fresh.frame) }
+          : { ...command, n: found.n };
+    }
     const canonical = formatCommand(again);
     const retry: Turn = { ...this.#newTurn(fresh), planned: turn.planned, acted: turn.acted };
     const retried: Extract<ParsedLine, { kind: "command" }> = {
@@ -3859,7 +3872,7 @@ export class LiveAgentLoop {
     // The retry is scored on the new look as a first attempt is (H1): the first look's score,
     // like its approval, never carries over.
     const decision = retry.planned
-      ? this.#decide(task, retry, retried, { role: found.role, name: found.name })
+      ? this.#decide(task, retry, retried, found && { role: found.role, name: found.name })
       : null;
     await this.#process(task, retry, { line: retried, decision }, gen);
     if (this.#stale(gen) || task.finished) return true;

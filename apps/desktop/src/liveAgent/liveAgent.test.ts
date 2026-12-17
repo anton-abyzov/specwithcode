@@ -4652,6 +4652,49 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
     expect(r.rows[0]).toMatchObject({ ended: "stalled" });
   });
 
+  const scrolls = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) =>
+      body.op === "act" && body.command.verb === "scroll" ? [body.obs] : [],
+    );
+
+  it("scrolls once more on a new look after a stale refusal (t95 run 2 scroll_down_2)", async () => {
+    let looks = 0;
+    let acts = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ obs: `obs-${++looks}` }),
+        act: () => (++acts === 1 ? { outcome: "stale_target", t: 15 } : { outcome: "done", t: 20 }),
+      },
+    });
+    r.typed("scroll down");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The same scroll, bound to the new look, so the helper checks the point again there.
+    expect(scrolls(r)).toEqual(["obs-1", "obs-2"]);
+    expect(r.rows[0]).toMatchObject({ kind: "instant", outcome: "done" });
+    expect(says(r).join(" ")).not.toMatch(/didn't do that/);
+  });
+
+  it("retries a stale scroll only once, and never in another window", async () => {
+    const always = loopRig("act", {
+      answers: { act: () => ({ outcome: "stale_target", t: 30 }) },
+    });
+    always.typed("scroll down");
+    await vi.waitFor(() => expect(always.rows).toHaveLength(1));
+    expect(scrolls(always)).toHaveLength(2);
+    expect(always.rows[0]?.outcome).not.toBe("done");
+    expect(says(always)).toHaveLength(1);
+    let looks = 0;
+    const moved = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ window: { id: ++looks === 1 ? 21 : 22, title: "Results" } }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    moved.typed("scroll down");
+    await vi.waitFor(() => expect(moved.rows).toHaveLength(1));
+    expect(scrolls(moved)).toHaveLength(1);
+  });
+
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
 
   it("scores a retried model step on the new look, and asks when the check is silent (H1)", async () => {
