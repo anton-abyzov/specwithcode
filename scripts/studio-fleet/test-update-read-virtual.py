@@ -216,8 +216,8 @@ def rtree_over_a_node_view(state, name, triggers):
 
 def read_only_honours_view_triggers(root):
     """Whether this SQLite lets a statement on a connection live_database.connect opens write
-    to a view through its INSTEAD OF trigger. Through 3.54 it prepares; from 3.55.0 a read-only
-    connection (mode=ro) answers 'cannot modify ... because it is a view', as if the view had
+    to a view through its INSTEAD OF trigger. Through 3.54 it prepares; from 3.55.0 a connection
+    to a database it opened read-only (mode=ro) answers 'cannot modify ... because it is a view', as if the view had
     no trigger. An R*Tree prepares such statements on its node table to connect, so over a node
     view it connects on such a connection only where this is true."""
     path = root / 'view-trigger-probe.sqlite'
@@ -232,7 +232,8 @@ def read_only_honours_view_triggers(root):
         db.execute('EXPLAIN INSERT INTO seen VALUES (1)').fetchall()
         return True
     except sqlite3.OperationalError as error:
-        assert 'cannot modify seen because it is a view' in str(error), error
+        if 'cannot modify seen because it is a view' not in str(error):
+            raise
         return False
     finally:
         db.close()
