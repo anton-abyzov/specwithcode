@@ -531,12 +531,16 @@ enum LiveElements {
   /// "Sign here" or an editor's "Terminal 1, zsh" area is read here. A value is never read. Nil
   /// when the walk cannot finish: callers refuse then.
   static func pathLabels(_ hit: AXUIElement, _ ax: AgentAX) -> [AgentPathLabel]? {
-    guard let path = chain(from: hit, ax) else { return nil }
+    chain(from: hit, ax).flatMap { pathLabels(path: $0, ax) }
+  }
+
+  /// The same for a path already walked, nearest first. Title and description both count.
+  static func pathLabels(path: [AXUIElement], _ ax: AgentAX) -> [AgentPathLabel]? {
     var labels: [AgentPathLabel] = []
     for element in path {
       guard !ax.expired, let role = ax.string(element, kAXRoleAttribute) else { return nil }
-      let title = ax.string(element, kAXTitleAttribute) ?? ""
-      let label = title.isEmpty ? (ax.string(element, kAXDescriptionAttribute) ?? "") : title
+      let label = [ax.string(element, kAXTitleAttribute), ax.string(element, kAXDescriptionAttribute)]
+        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
       labels.append(AgentPathLabel(role: role, name: AgentText.line(label, max: AgentWire.maxElementName)))
     }
     return ax.expired ? nil : labels

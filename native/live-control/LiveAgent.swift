@@ -1858,6 +1858,9 @@ enum AgentRules {
          AgentPolicy.isTerminalElement(role: element.role, name: element.name) { return "terminal" }
     case .draw:
       if AgentPolicy.isTerminalHost(bundle) { return "terminal" }
+    case .click(_, _, let button, _):
+      // A middle or right click can paste into the integrated terminal wherever its label is hidden.
+      if button != .left && AgentPolicy.isTerminalHost(bundle) { return "terminal" }
     default: break
     }
     return nil

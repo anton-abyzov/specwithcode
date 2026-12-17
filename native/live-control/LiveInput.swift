@@ -584,7 +584,12 @@ struct AgentGestureRun {
         guard let moved = mouse(Self.dragType(button), event.x, event.y) else { return abort() }
         guard send(moved, .drag, follow: drag ? nil : entry) else { return abort() }
       case .up:
-        if let reason = hooks.beforeUp(stroke, event.x, event.y) {
+        let upCheckStart = hooks.now()
+        let upRefusal = hooks.beforeUp(stroke, event.x, event.y)
+        // As before a down: the check's own time does not make the next events catch up in a burst.
+        let upCheckElapsed = hooks.now() - upCheckStart
+        if upCheckElapsed > 0 { began += upCheckElapsed }
+        if let reason = upRefusal {
           // The drop or the stroke's end changed under the pointer: go back to where this
           // stroke went down, wait, let go there. A draw's stored up follows the pen back.
           if let first = strokeStart, let back = mouse(Self.dragType(button), first.x, first.y),
@@ -1134,6 +1139,11 @@ final class LiveInput {
     if isClick || isScroll {
       let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
       if AgentPolicy.isTerminal(bundle) { return ("refused", "terminal") }
+      // A middle or right click in an editor with a terminal can paste into it even where the
+      // terminal's label is not exposed under the pointer.
+      if case .click(_, _, let button, _) = command, button != .left, AgentPolicy.isTerminalHost(bundle) {
+        return ("refused", "terminal")
+      }
       if AgentRules.terminalPath(host: AgentPolicy.isTerminalHost(bundle), AgentPolicy.isTerminalHost(bundle)
         ? LiveElements.pathLabels(hit, AgentAX(budget: 0.3)) : []) {
         return ("refused", "terminal")
@@ -1449,13 +1459,6 @@ final class LiveInput {
                       window: LiveElements.windowID(of: hit, ax), secure: reading.secure)
   }
 
-  /// Roles along the hit's path to its window, nearest first, or nil when the walk cannot finish.
-  private static func roles(_ hit: AXUIElement, _ ax: AgentAX) -> (roles: [String], path: [AXUIElement])? {
-    guard let path = LiveElements.chain(from: hit, ax) else { return nil }
-    let roles = path.map { ax.string($0, kAXRoleAttribute) ?? "" }
-    return (roles, path)
-  }
-
   /// The checks of one gesture's point: the observed app and window, no helper, and along the
   /// whole path no secure field, human check, signature or integrated terminal. A draw's stroke
   /// never starts or ends on a control or a field (`draw_on_control`).
@@ -1467,16 +1470,19 @@ final class LiveInput {
     let elsewhere = draw ? "draw_off_window" : "stale_target"
     guard pid == observation.pid else { return (elsewhere, nil) }
     guard let window = observation.window, LiveElements.windowID(of: hit, ax) == window else { return (elsewhere, nil) }
-    guard let walk = Self.roles(hit, AgentAX(budget: 0.3)) else { return ("unknown_target", nil) }
+    // One walk gives the path's roles and labels; the chain adds what a press would hit.
+    let pathAX = AgentAX(budget: 0.35)
+    guard let path = LiveElements.chain(from: hit, pathAX), let labels = LiveElements.pathLabels(path: path, pathAX)
+    else { return ("unknown_target", nil) }
+    let roles = labels.map(\.role)
     let chain = LiveElements.hitChain(hit, target: nil, AgentAX(budget: 0.4))
     let terminalHost = AgentPolicy.isTerminalHost(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "")
-    if let reason = AgentRules.gesturePathRefusal(chain, labels: LiveElements.pathLabels(hit, AgentAX(budget: 0.3)),
-                                                  terminalHost: terminalHost) {
+    if let reason = AgentRules.gesturePathRefusal(chain, labels: labels, terminalHost: terminalHost) {
       return (reason, nil)
     }
-    if draw, AgentRules.drawOnControl(walk.roles, pressable: (chain ?? []).map(\.pressable)) { return ("draw_on_control", nil) }
+    if draw, AgentRules.drawOnControl(roles, pressable: (chain ?? []).map(\.pressable)) { return ("draw_on_control", nil) }
     // The control the drag starts or ends on, for `use_click`.
-    let control = zip(walk.roles, walk.path).first(where: { AgentRules.pressesOnUp(role: $0.0) })?.1
+    let control = zip(roles, path).first(where: { AgentRules.pressesOnUp(role: $0.0) })?.1
     return (nil, control)
   }
 

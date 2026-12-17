@@ -623,6 +623,8 @@ extension AgentTests {
     expect(AgentRules.drawAppRefusal(bundle: "com.microsoft.VSCode") == "terminal", "no draw in an editor with a terminal")
     expect(AgentRules.drawAppRefusal(bundle: "com.apple.finder") == "draw_moves_files", "no draw in Finder")
     expect(AgentRules.drawAppRefusal(bundle: "com.apple.Preview") == nil, "a draw in Preview")
+    expect(AgentMessages.reply(["id": 9, "op": "act", "outcome": "refused", "reason": "draw_moves_files", "t": 1]),
+           "a draw refused in a file manager is a valid reply")
     // The whole path under a drop or a gesture point, named or not.
     let plain = AgentHitFacts(roleControl: false, pressable: false, secure: false, isTarget: false)
     let canvas = [AgentPathLabel(role: "AXGroup", name: ""), AgentPathLabel(role: "AXWindow", name: "Contract")]
@@ -653,6 +655,10 @@ extension AgentTests {
       expect(AgentRules.terminalRefusal(command, bundle: "com.apple.TextEdit", element: nil) == nil,
              "\(command.verb) runs in TextEdit")
     }
+    expect(AgentRules.terminalRefusal(click(.middle), bundle: "com.microsoft.VSCode", element: nil) == "terminal"
+      && AgentRules.terminalRefusal(click(.right), bundle: "com.todesktop.230313mzl4w4u92", element: nil) == "terminal"
+      && AgentRules.terminalRefusal(click(.left), bundle: "com.microsoft.VSCode", element: nil) == nil,
+           "a middle or right click in an editor with a terminal, a left click checked on its path")
     let integrated = AgentPathLabel(role: "AXTextArea", name: "Terminal 1, zsh")
     expect(AgentRules.terminalRefusal(.pressElement(2), bundle: "com.microsoft.VSCode", element: integrated) == "terminal"
       && AgentRules.terminalRefusal(.focusElement(2), bundle: "com.microsoft.VSCode", element: integrated) == "terminal",
