@@ -144,7 +144,7 @@ export function FirstCallCoach({
             </div>
             <div className="flex gap-2">
               {step > 0 && (
-                <Button size="sm" variant="ghost" onClick={() => setStep(step - 1)}>
+                <Button size="sm" variant="outline" onClick={() => setStep(step - 1)}>
                   {tx("Back")}
                 </Button>
               )}
