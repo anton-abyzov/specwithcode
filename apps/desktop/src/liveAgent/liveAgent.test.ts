@@ -52,6 +52,8 @@ const { LiveAgentPipe, PipeClosedError } = await import("./LiveAgentPipe.ts");
 const { GrantKeeper, LiveAgentServer } = await import("./LiveAgentServer.ts");
 const {
   GUIDE_WAIT_MS,
+  ENDING_FALLBACK,
+  endingText,
   HANDOFF_POLL_MS,
   LiveAgentLoop,
   MOMENTARY_RETRY_MS,
@@ -403,7 +405,7 @@ describe("the helper pipe", () => {
     vi.useFakeTimers();
     const r = pipeRig();
     const waiting = r.pipe.request({ op: "observe", elements: true });
-    vi.advanceTimersByTime(4_999);
+    vi.advanceTimersByTime(7_999);
     expect(r.closes).toEqual([]);
     vi.advanceTimersByTime(1);
     await expect(waiting).rejects.toBeInstanceOf(PipeClosedError);
@@ -5910,6 +5912,69 @@ describe("opening by name and the progress rule (t80)", () => {
     return { ...r, acts, says };
   }
   type AgentCommandOf = Extract<HelperRequestBody, { op: "act" }>["command"];
+
+  it("overlaps app lookup with the granted look and never acts on a withheld look", async () => {
+    const look = Promise.withResolvers<object>();
+    const r = openRig({ answers: { observe: () => look.promise } });
+    r.typed("Open Zoom");
+    await flush();
+    expect(r.ops()).toEqual(["observe", "apps"]);
+    expect(r.acts()).toEqual([]);
+    look.resolve({ withheld: "denied_app" });
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.acts()).toEqual([]);
+    r.loop.close();
+
+    const revoked = openRig({ grants: () => ({ grant, check: async () => false }) });
+    revoked.typed("Open Zoom");
+    await flush();
+    expect(revoked.count("apps")).toBe(0);
+    expect(revoked.acts()).toEqual([]);
+    revoked.loop.close();
+  });
+
+  it.each(["typed", "voice"])(
+    "opens Mac Calendar directly despite a running Windows shortcut (%s)",
+    async (input) => {
+      const apps = [
+        { bundleId: "com.parallels.winapp.calendar", names: ["Calendar"], running: true },
+        { bundleId: "com.apple.iCal", names: ["Calendar"], running: false, place: "system" },
+      ];
+      const r = openRig({ answers: { apps: () => ({ generation: 1, apps }) } });
+      if (input === "typed") r.typed("Open Calendar");
+      else r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "Open calendar" });
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "open", name: "com.apple.iCal" }]);
+      expect(r.rows[0]).toMatchObject({ outcome: "done", ended: "done" });
+      expect(r.server.turn).not.toHaveBeenCalled();
+      r.loop.close();
+    },
+  );
+
+  it("keeps unanswered choices visible with speech off, without dispatching anything", async () => {
+    const apps = ["one", "two"].map((id) => ({
+      bundleId: "org." + id,
+      names: ["TestApp"],
+      running: false,
+    }));
+    const r = openRig({ answers: { apps: () => ({ generation: 1, apps }) } });
+    r.typed("Open TestApp");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.labels.at(-1)).toContain("first or second");
+    expect(r.acts()).toEqual([]);
+    expect(r.server.turn).not.toHaveBeenCalled();
+    r.typed("second");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.acts()).toEqual([{ verb: "open", name: "org.two" }]);
+    r.loop.close();
+  });
+
+  it("provides a visible fallback for each outcome when nothing was said", () => {
+    for (const outcome of Object.keys(ENDING_FALLBACK) as (keyof typeof ENDING_FALLBACK)[]) {
+      expect(endingText(outcome, [" "]).trim()).not.toBe("");
+    }
+    expect(endingText("asked", ["Which one?", " "])).toBe("Which one?");
+  });
 
   it("proves an open whose app comes to the front only after the first look (t93)", async () => {
     // A cold launch: the first looks after the open still show the old app in front.

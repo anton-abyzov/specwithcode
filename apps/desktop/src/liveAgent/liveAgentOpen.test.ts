@@ -54,6 +54,11 @@ async function plan(text: string, over: Partial<OpenLookup> = {}) {
 }
 
 describe("resolveOpen", () => {
+  it("leaves an explicit Google Calendar request to the site path", async () => {
+    const apps = async () => [{ bundleId: "com.apple.iCal", names: ["Calendar"], running: false }];
+    expect(await plan("Open Google Calendar", { apps })).toMatchObject({ kind: "pass" });
+  });
+
   it.each([
     "open the website project in VS Code",
     "open website in vs code",

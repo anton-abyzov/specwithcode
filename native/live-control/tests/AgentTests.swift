@@ -407,6 +407,22 @@ struct AgentTests {
       case .none: return "none"
       }
     }
+    let calendar = app("com.apple.iCal", ["Calendar"], false)
+    let windows = app("com.parallels.winapp.calendar", ["Calendar"], true)
+    let proxy = AgentAppEntry.place(path: "/Users/test/Applications (Parallels)/Win/Calendar.app", bundleId: "vm.test")
+    expect(proxy == .proxy, "a Windows shortcut can also be identified by its folder")
+    expect(opened("Calendar", [windows, calendar]) == calendar.bundleId &&
+           opened("calendar", [calendar, windows]) == calendar.bundleId,
+           "running Windows Calendar never beats Mac Calendar")
+    expect(opened("Calendar", [windows]) == windows.bundleId, "a unique Windows app is still selectable")
+    expect(opened("Calendar", [app("org.one", ["Calendar"], false), app("org.two", ["Calendar"], false)]) == "choose",
+           "a genuine equal-rank tie must still ask")
+    expect(opened("Calendar", [app("org.active", ["Calendar"], true), calendar]) == "org.active",
+           "a running Mac app wins a name tie")
+    expect(AgentMessages.appEntry(windows.json), "place survives app entry validation")
+    var invalid = windows.json
+    invalid["place"] = "/Applications/example.app"
+    expect(!AgentMessages.appEntry(invalid), "a folder path cannot cross as a place")
     for (query, id) in [
       ("Visual Studio Code", "com.microsoft.VSCode"), ("visual studio code", "com.microsoft.VSCode"),
       ("Code", "com.microsoft.VSCode"), ("VS Code", "com.microsoft.VSCode"), ("VSCode", "com.microsoft.VSCode"),
@@ -1880,6 +1896,9 @@ struct AgentTests {
     expect(AgentVoiceCheck.answer("Did you hear LinkedIn?").contains("LinkedIn") &&
            !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
     expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")
+    var immediate = SpeechEndpoint()
+    for i in 0..<14 { _ = immediate.feed(-19, at: Double(i) * 0.02) }
+    expect(immediate.speaking && immediate.floor < -50, "speech on the first buffer is not the room noise")
     var endpoint = SpeechEndpoint()
     var t = 0.0
     var events: [SpeechEndpoint.Event] = []
@@ -1962,6 +1981,22 @@ struct AgentTests {
     expect(wobbleEnds == 0 && wobble.speaking, "a level that swings 10 dB is speech, not a fan")
 
     // Fix 11: no buffer for 2 s while listening is reported once, and again when they return.
+    expect(MicRecovery.valid(rate: 24000, channels: 1) && MicRecovery.valid(rate: 48000, channels: 2)
+      && !MicRecovery.valid(rate: 0, channels: 1) && !MicRecovery.valid(rate: 48000, channels: 0)
+      && !MicRecovery.valid(rate: .nan, channels: 1), "native mic format changes and invalid routes")
+    var recovery = MicRecovery()
+    expect(recovery.retry(authorized: false) == nil, "no retry after permission loss")
+    for delay in [0.2, 0.5, 1.0] {
+      expect(recovery.retry(authorized: true) == delay, "bounded route backoff")
+      expect(recovery.received(at: 0), "first buffer marks listening")
+      expect(!recovery.received(at: 1), "one second of audio does not reset a flapping route")
+    }
+    expect(recovery.retry(authorized: true) == nil, "a fourth route failure stops")
+    var stable = MicRecovery()
+    _ = stable.retry(authorized: true)
+    _ = stable.received(at: 0)
+    _ = stable.received(at: 5)
+    expect(stable.retry(authorized: true) == 0.2, "sustained audio restores retry budget")
     var mic = MicWatch()
     mic.reset(at: 0)
     expect(!mic.tick(at: 1.9), "under 2 s is not silence")

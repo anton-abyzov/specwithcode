@@ -1,5 +1,7 @@
 import AVFoundation
 import Speech
+import CoreAudio
+import os
 
 /// Where an utterance starts and ends, from audio levels alone. Recognizer callbacks can lag,
 /// so they never end speech. Levels are dBFS; the floor adapts to the room.
@@ -13,7 +15,9 @@ struct SpeechEndpoint {
 
   static let calibration = 0.3
   static let attack = 0.08
-  static let silence = 0.5
+  // Quiet is first detected at the end of a buffer. Leave room for that
+  // delay while still tolerating a 400 ms pause inside a sentence.
+  static let silence = 0.45
   /// A recognition task stays well inside the on-device limit; longer speech rolls over.
   static let longest = 50.0
   /// Fix 6: one utterance is at most this long. A person who keeps talking starts the next one at
@@ -65,8 +69,12 @@ struct SpeechEndpoint {
     let start = startedAt ?? t
     startedAt = start
     defer { previous = level }
-    if t - start < Self.calibration {
+    // The first sound can be the request itself. Learning it as room noise
+    // raises the threshold above the rest of a short command. Let loud input
+    // pass the normal sustained-speech test, even during calibration.
+    if !speaking && t - start < Self.calibration && level <= threshold {
       if level > -90 { floor += (level - floor) * 0.3 }
+      above = nil
       return nil
     }
     guard speaking else {
@@ -378,6 +386,61 @@ struct MicWatch {
   }
 }
 
+/// A route can briefly disappear when a headset switches to duplex audio. Only a
+/// sustained stream resets the budget, so a flapping device cannot re-arm forever.
+struct MicRecovery {
+  private(set) var retries = 0
+  static let stableSeconds = 5.0
+  private var first: Double?
+
+  mutating func received(at t: Double) -> Bool {
+    if first == nil { first = t; return true }
+    if let first, t - first >= Self.stableSeconds { retries = 0 }
+    return false
+  }
+
+  mutating func retry(authorized: Bool) -> Double? {
+    first = nil
+    let delays = [0.2, 0.5, 1.0]
+    guard authorized, retries < delays.count else { return nil }
+    defer { retries += 1 }
+    return delays[retries]
+  }
+
+  static func valid(rate: Double, channels: UInt32) -> Bool {
+    rate.isFinite && rate > 0 && channels > 0
+  }
+}
+
+enum MicRoute: String {
+  case bluetooth, internalMic, other
+
+  static func current() -> MicRoute {
+    func property(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
+      var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                               mElement: kAudioObjectPropertyElementMain)
+      var raw: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
+      guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &raw) == noErr else { return nil }
+      return raw
+    }
+    guard let id = property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice),
+          let transport = property(id, kAudioDevicePropertyTransportType) else { return .other }
+    switch transport {
+    case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return .bluetooth
+    case kAudioDeviceTransportTypeBuiltIn: return .internalMic
+    default: return .other
+    }
+  }
+
+  var failure: String {
+    switch self {
+    case .bluetooth: return "Bluetooth mic failed. Pick the Mac mic in Sound or type."
+    case .internalMic: return "Mac mic failed. Check Sound → Input or type."
+    case .other: return "No mic input. Check Sound → Input or type."
+    }
+  }
+}
+
 /// Rolling on-device recognition: bounded tasks (segments) under one logical utterance, a unique
 /// generation per task and exactly one final (an empty final is a cancel) per utterance.
 /// Nothing is written to disk.
@@ -402,6 +465,7 @@ final class LiveAgentSpeech {
   var onEnd: ((Int, String) -> Void)?
   /// Fix 11: false when no microphone buffer came for 2 s while listening, true when they return.
   var onMic: ((Bool) -> Void)?
+  var onNoSpeech: (() -> Void)?
   private var lastMeter: Double = 0
   // Speech queue.
   private var mic = MicWatch()
@@ -424,6 +488,16 @@ final class LiveAgentSpeech {
   private var muted = false
   private var speaking = false
   private var resumeWork: DispatchWorkItem?
+  private var retryWork: DispatchWorkItem?
+  private var route = MicRoute.other
+  private var recovery = MicRecovery()
+  private var startedAt = 0.0
+  private static let trace = Logger(subsystem: "dev.persi.jarvis", category: "speech")
+  // The speech queue signals the first buffer, then sustained input, once per engine.
+  private var speechBegan = 0.0
+  private var firstBuffer: Double?
+  private var stableInput = false
+  private var waitingForSpeech = true
   // Main owns the microphone lifetime. The serial queue follows it in
   // cancellation order. A removed tap may still be copying its last buffer.
   private var engineGeneration: UInt64 = 0
@@ -445,13 +519,28 @@ final class LiveAgentSpeech {
 
   static var available: Bool { authorized && makeRecognizer() != nil }
 
+  static var unavailableReason: String {
+    if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return "Allow microphone access or type." }
+    if SFSpeechRecognizer.authorizationStatus() != .authorized { return "Allow Speech Recognition or type." }
+    if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+    let options = recognizers()
+    if options.isEmpty { return "Speech is unavailable for this language. Type instead." }
+    if !options.contains(where: { $0.supportsOnDeviceRecognition }) {
+      return "Set up on-device Dictation in Keyboard or type."
+    }
+    return "Speech is unavailable. Try again or type."
+  }
+
   /// Local vocabulary hints, never substitutions. "Lincoln" can be a real request.
   static let vocabulary = ["Persi", "Jarvis", "Persi Jarvis", "LinkedIn", "Google Chrome", "Safari", "TextEdit", "Finder",
                            "GitHub", "Gmail", "Slack", "YouTube", "Zoom", "Keynote", "Numbers"]
 
+  private static func recognizers() -> [SFSpeechRecognizer] {
+    [SFSpeechRecognizer(locale: .current), SFSpeechRecognizer(locale: Locale(identifier: "en-US"))].compactMap { $0 }
+  }
+
   private static func makeRecognizer() -> SFSpeechRecognizer? {
-    [SFSpeechRecognizer(locale: .current), SFSpeechRecognizer(locale: Locale(identifier: "en-US"))]
-      .compactMap { $0 }.first { $0.supportsOnDeviceRecognition && $0.isAvailable }
+    recognizers().first { $0.supportsOnDeviceRecognition && $0.isAvailable }
   }
 
   static func level(_ buffer: AVAudioPCMBuffer) -> Float {
@@ -467,7 +556,7 @@ final class LiveAgentSpeech {
   }
 
   static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-    guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
+    guard buffer.frameLength > 0, let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
           let source = buffer.floatChannelData, let target = copy.floatChannelData else { return nil }
     copy.frameLength = buffer.frameLength
     let channels = Int(buffer.format.channelCount)
@@ -483,10 +572,7 @@ final class LiveAgentSpeech {
   func start() {
     guard !running else { return }
     running = true
-    recognizer = Self.makeRecognizer()
-    recognizer?.queue = operations
-    let recognizer = self.recognizer
-    queue.async { [weak self] in self?.taskRecognizer = recognizer }
+    recovery = MicRecovery()
     listen()
   }
 
@@ -501,7 +587,10 @@ final class LiveAgentSpeech {
 
   func setMuted(_ on: Bool) {
     muted = on
-    if on { silenceEngine() } else { listen() }
+    if on { silenceEngine() } else if engine == nil && retryWork == nil {
+      recovery = MicRecovery()
+      listen()
+    }
   }
 
   /// Fully off while the voice speaks: the tap is removed and the open utterance cancelled.
@@ -522,64 +611,104 @@ final class LiveAgentSpeech {
     DispatchQueue.main.asyncAfter(deadline: .now() + tail, execute: work)
   }
 
-  private func listen() {
-    guard running, !muted, !speaking, engine == nil else { return }
-    guard Self.authorized else { onFailure?("Check mic and speech access"); return }
-    guard recognizer?.isAvailable == true else { onFailure?("Speech unavailable"); return }
-    let engine = AVAudioEngine()
-    let input = engine.inputNode
-    let format = input.outputFormat(forBus: 0)
-    guard format.sampleRate > 0, format.channelCount > 0 else {
-      onFailure?("No microphone input")
+  private func recover(_ source: UInt64, _ stage: String, code: Int = 0, recognition: Bool = false) {
+    guard running, !muted, !speaking, engineGeneration == source else { return }
+    silenceEngine()
+    let next = engineGeneration
+    let authorized = Self.authorized
+    let delay = recovery.retry(authorized: authorized)
+    Self.trace.notice("mic \(stage, privacy: .public) code=\(code) retry=\(self.recovery.retries)")
+    guard let delay else {
+      onFailure?(!authorized || recognition ? Self.unavailableReason : route.failure)
       return
     }
+    onMic?(false)
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.engineGeneration == next else { return }
+      self.retryWork = nil
+      self.listen()
+    }
+    retryWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func listen() {
+    guard running, !muted, !speaking, engine == nil, retryWork == nil else { return }
+    guard Self.authorized else { onFailure?(Self.unavailableReason); return }
     let source = engineGeneration
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, queue] buffer, _ in
+    if recognizer?.isAvailable != true {
+      recognizer = Self.makeRecognizer()
+      recognizer?.queue = operations
+      let recognizer = self.recognizer
+      queue.async { [weak self] in self?.taskRecognizer = recognizer }
+    }
+    guard recognizer != nil else { recover(source, "recognizer", recognition: true); return }
+    startedAt = ProcessInfo.processInfo.systemUptime
+    let engine = AVAudioEngine()
+    let input = engine.inputNode
+    let hardware = input.inputFormat(forBus: 0)
+    let current = MicRoute.current()
+    if current != .other || recovery.retries == 0 { route = current }
+    guard MicRecovery.valid(rate: hardware.sampleRate, channels: hardware.channelCount) else {
+      recover(source, "format")
+      return
+    }
+    observer = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+    ) { [weak self] _ in
+      // Avoid re-entering start() from a synchronous notification.
+      DispatchQueue.main.async { self?.recover(source, "route") }
+    }
+    queue.async { [weak self, startedAt] in
+      self?.mic.reset(at: startedAt)
+      self?.firstBuffer = nil
+      self?.stableInput = false
+      self?.waitingForSpeech = true
+    }
+    // A nil format follows the input node even if Bluetooth renegotiates after the check.
+    // Recognition accepts the native PCM buffer directly, including 24 kHz mono.
+    input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self, queue] buffer, _ in
       let t = ProcessInfo.processInfo.systemUptime
-      let level = Self.level(buffer)
-      guard let copy = Self.copy(buffer) else { return }
+      guard buffer.frameLength > 0, let copy = Self.copy(buffer) else { return }
       queue.async { [weak self] in
-        self?.process(copy, level: level, at: t, source: source)
+        self?.process(copy, level: Self.level(copy), at: t, source: source)
       }
     }
+    self.engine = engine
     do {
       engine.prepare()
       try engine.start()
     } catch {
-      input.removeTap(onBus: 0)
-      silenceEngine()
-      onFailure?("Mic could not start")
+      recover(source, "start", code: (error as NSError).code)
       return
     }
-    self.engine = engine
-    let started = ProcessInfo.processInfo.systemUptime
-    queue.async { [weak self] in self?.mic.reset(at: started) }
-    micTimer?.invalidate()
+    Self.trace.info("mic started route=\(current.rawValue, privacy: .public) rate=\(hardware.sampleRate) channels=\(hardware.channelCount)")
     micTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.checkMic(source) }
-    observer = NotificationCenter.default.addObserver(
-      forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-    ) { [weak self] _ in
-      // A new input device: re-arm with its format.
-      guard let self, self.engineGeneration == source else { return }
-      self.silenceEngine()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.listen() }
-    }
-    onListening?(true)
   }
 
   /// Fix 11: a tick on the speech queue, in order with the buffers it measures.
   private func checkMic(_ source: UInt64) {
     let t = ProcessInfo.processInfo.systemUptime
     queue.async { [weak self] in
-      guard let self, source == self.audioGeneration, self.mic.tick(at: t) else { return }
+      guard let self, source == self.audioGeneration else { return }
+      if self.waitingForSpeech, let first = self.firstBuffer, t - first >= 6, !self.mic.silent {
+        self.waitingForSpeech = false
+        DispatchQueue.main.async {
+          guard self.engineGeneration == source else { return }
+          self.onNoSpeech?()
+        }
+      }
+      guard self.mic.tick(at: t) else { return }
       DispatchQueue.main.async {
         guard self.engineGeneration == source else { return }
-        self.onMic?(false)
+        self.recover(source, "no-buffer")
       }
     }
   }
 
   private func silenceEngine() {
+    retryWork?.cancel()
+    retryWork = nil
     micTimer?.invalidate()
     micTimer = nil
     engineGeneration &+= 1
@@ -615,10 +744,17 @@ final class LiveAgentSpeech {
 
   private func process(_ buffer: AVAudioPCMBuffer, level: Float, at t: Double, source: UInt64) {
     guard source == audioGeneration else { return }
-    if mic.buffer(at: t) {
+    _ = mic.buffer(at: t)
+    if firstBuffer == nil || (!stableInput && t - (firstBuffer ?? t) >= MicRecovery.stableSeconds) {
+      stableInput = firstBuffer != nil
+      if firstBuffer == nil { firstBuffer = t }
       DispatchQueue.main.async { [weak self] in
         guard let self, self.engineGeneration == source else { return }
-        self.onMic?(true)
+        if self.recovery.received(at: t) {
+          Self.trace.info("first buffer ms=\(Int((t - self.startedAt) * 1000))")
+          self.onListening?(true)
+          self.onMic?(true)
+        }
       }
     }
     if t - lastMeter >= 0.1 {
@@ -630,7 +766,9 @@ final class LiveAgentSpeech {
     }
     let event = endpoint.feed(level, at: t)
     switch event {
-    case .start:
+    case .start(let onset):
+      speechBegan = onset
+      waitingForSpeech = false
       apply(log.speechStarted())
       DispatchQueue.main.async { [weak self] in
         guard let self, self.engineGeneration == source else { return }
@@ -690,6 +828,9 @@ final class LiveAgentSpeech {
         segments[generation]?.task?.cancel()
         segments[generation] = nil
       case .partial(let number, let revision, let text):
+        if revision == 1 {
+          Self.trace.info("first partial ms=\(Int((ProcessInfo.processInfo.systemUptime - self.speechBegan) * 1000))")
+        }
         let source = audioGeneration
         DispatchQueue.main.async { [weak self] in
           guard let self, self.engineGeneration == source else { return }
@@ -699,6 +840,9 @@ final class LiveAgentSpeech {
         let until = spokeUntil.removeValue(forKey: number)
         let reason = ends.removeValue(forKey: number)
         let ended = text.isEmpty ? nil : until
+        if let until {
+          Self.trace.info("final ms=\(Int((ProcessInfo.processInfo.systemUptime - until) * 1000)) empty=\(text.isEmpty)")
+        }
         let source = audioGeneration
         DispatchQueue.main.async { [weak self] in
           guard let self else { return }
@@ -740,7 +884,8 @@ final class LiveAgentSpeech {
       if result.isFinal { segments[generation] = nil }
       return
     }
-    if error != nil {
+    if let error {
+      Self.trace.notice("recognizer error=\((error as NSError).code)")
       apply(log.failed(generation))
       segments[generation]?.task?.cancel()
       segments[generation] = nil

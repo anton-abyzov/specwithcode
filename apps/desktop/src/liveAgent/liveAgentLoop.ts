@@ -639,6 +639,45 @@ export const PERSI_CHOSEN_TEXT = "You moved to Persi, so I stopped.";
 
 const ONE_LINE = (text: string, max: number) => toSayText(text).slice(0, max);
 
+/** The longest line the pill keeps; the reply beside it shows the whole text. */
+const ENDING_MAX = 110;
+
+/** What the pill says when a request ends with nothing said, by how it ended. Never empty. */
+export const ENDING_FALLBACK: Readonly<Record<ActionOutcome, string>> = {
+  done: "Done.",
+  simulated: "Shown only. Nothing was changed.",
+  asked: "Say or type that another way.",
+  stopped: "Stopped.",
+  failed: "That didn't work. Try again.",
+  unverified: "I couldn't confirm that worked. Check the screen.",
+  budget: "I stopped at the limit for one request.",
+  refused: "I can't do that here.",
+};
+
+/**
+ * The line that stays visible in the pill when a request ends: the last line said, else a plain
+ * line for how it ended. Never empty, one line, at most `ENDING_MAX` characters.
+ */
+export function endingText(outcome: ActionOutcome, said: readonly string[]): string {
+  const last = said.findLast((line) => ONE_LINE(line, ENDING_MAX) !== "");
+  return ONE_LINE(last ?? ENDING_FALLBACK[outcome], ENDING_MAX) || ENDING_FALLBACK[outcome];
+}
+
+/**
+ * A request that ends without acting must leave words the person can read where they typed: a
+ * question, a refusal or nothing done. A stop, a request a newer one replaced and a finished act
+ * need none: the pill already says Stopped, the next request or Done.
+ */
+export function endingNeedsText(
+  outcome: ActionOutcome,
+  noAction: NoAction | undefined,
+  ended: EndReason | undefined,
+): boolean {
+  if (outcome === "stopped" || ended === "overtaken") return false;
+  if (outcome === "asked" || outcome === "refused") return true;
+  return noAction !== undefined && outcome !== "done" && outcome !== "simulated";
+}
+
 /** The hand-off editor's first text: the person's request, within the helper's 2,000 units. */
 function handoffSeed(request: string): string {
   return request.trim().slice(0, LIVE_AGENT_MAX_HANDOFF_TEXT);
@@ -1875,7 +1914,12 @@ export class LiveAgentLoop {
         open !== null ||
         (this.#mode !== "guide" && onlyLaunches(task.text));
       const light = indexed && launch;
-      first = await this.#observe(task, gen, launch ? "any" : "persi", !light);
+      // Build the local list in parallel with the first look. Resolution and input
+      // still require that look and its current permission and takeover checks.
+      let index: Promise<readonly AppEntry[] | null> | undefined;
+      first = await this.#observe(task, gen, launch ? "any" : "persi", !light, () => {
+        if (open) index = this.#appIndex(gen);
+      });
       if (!first || this.#stale(gen)) return;
       if (answer && choice && "place" in choice)
         return this.#placeAnswer(task, choice, answer, first, gen);
@@ -1898,7 +1942,10 @@ export class LiveAgentLoop {
         return;
       }
       if (open) {
-        const plan = await resolveOpen(open, task.text, this.#lookup(task, gen, first));
+        const plan = await resolveOpen(open, task.text, {
+          ...this.#lookup(task, gen, first),
+          apps: () => index ?? this.#appIndex(gen),
+        });
         if (this.#stale(gen) || task.finished) return;
         if (plan.kind !== "pass") return this.#openPlan(task, plan, first, gen);
         task.resolved = plan.resolved;
@@ -2214,12 +2261,13 @@ export class LiveAgentLoop {
     gen: number,
     yieldTo?: LiveAgentObserveYield,
     elements = true,
+    onRequested?: () => void,
   ): Promise<ObserveFrame | null> {
     // One yield per request, and none after a takeover: the second look never pulls the person
     // out of Persi again.
     let offered = task.yieldSpent ? undefined : yieldTo;
     if (offered) task.yieldSpent = true;
-    let reply = await this.#look(task, gen, elements, offered);
+    let reply = await this.#look(task, gen, elements, offered, onRequested);
     // A plan on partial speech is dropped instead; its final looks again from the start.
     const firstWithheld =
       reply !== "lost" && reply && "withheld" in reply ? reply.withheld : undefined;
@@ -2266,11 +2314,19 @@ export class LiveAgentLoop {
   }
 
   /** One gated observe request; `lost` when the grant check ended the request. */
-  async #look(task: Task, gen: number, elements: boolean, yieldTo?: LiveAgentObserveYield) {
+  async #look(
+    task: Task,
+    gen: number,
+    elements: boolean,
+    yieldTo?: LiveAgentObserveYield,
+    onRequested?: () => void,
+  ) {
     if (!(await this.#grantOk(task, gen))) return "lost" as const;
-    const reply = await this.#deps.helper
+    const pending = this.#deps.helper
       .request({ op: "observe", elements, ...(yieldTo ? { yield: yieldTo } : {}) })
       .catch(() => null);
+    onRequested?.();
+    const reply = await pending;
     return this.#stale(gen) ? ("lost" as const) : reply;
   }
 
@@ -2320,8 +2376,17 @@ export class LiveAgentLoop {
         turns: task.turns,
       });
     });
-    if (!this.#closed)
-      this.#state(outcome === "done" ? "done" : outcome === "failed" ? "error" : "idle");
+    if (this.#closed) return;
+    const state = outcome === "done" ? "done" : outcome === "failed" ? "error" : "idle";
+    if (!endingNeedsText(outcome, noAction, task.ended)) return this.#state(state);
+    // The reply beside the pill fades after a few seconds and the voice may be off: the pill keeps
+    // the question or the reason until the next request, and a request that said nothing says
+    // why now. A turn never ends with nothing to read.
+    const label =
+      task.said.length === 0 && outcome === "asked" && !task.resolved
+        ? "Ready for your next request."
+        : endingText(outcome, task.said);
+    this.#state(state, undefined, label);
   }
 
   /**

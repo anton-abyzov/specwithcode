@@ -16,7 +16,12 @@
  */
 import { isCanonicalKey } from "./commandLines.ts";
 import { LIVE_AGENT_HARD_TURNS } from "./progress.ts";
-import { LIVE_AGENT_MAX_APP_INDEX, LIVE_AGENT_MAX_APP_NAMES } from "./appNames.ts";
+import {
+  APP_PLACES,
+  LIVE_AGENT_MAX_APP_INDEX,
+  LIVE_AGENT_MAX_APP_NAMES,
+  type AppPlace,
+} from "./appNames.ts";
 import { checkStrokes, gestureMs, StrokeError } from "./strokes.ts";
 import { handwriteAt } from "./handwriting.ts";
 import {
@@ -65,7 +70,7 @@ export * from "./limits.ts";
 // Version and limits
 
 /** Bumped on any change a peer built against the previous version would misread. */
-export const LIVE_AGENT_PROTOCOL_VERSION = 5;
+export const LIVE_AGENT_PROTOCOL_VERSION = 6;
 /**
  * Bumped when the consent text changes; older consent no longer covers a session. 2: the product
  * always acts (Guide and Dry run are gone), so people who had chosen either agree again. 3: the
@@ -902,6 +907,8 @@ export interface LiveAgentAppEntry {
   readonly bundleId: string;
   readonly names: readonly string[];
   readonly running: boolean;
+  /** Where the bundle lives, as a class; never the path. */
+  readonly place?: AppPlace;
 }
 
 /** One folder the helper found: its display name and absolute path, both untrusted. */
@@ -1807,7 +1814,8 @@ const readWindow = (window: unknown) =>
 function readAppEntry(value: unknown): boolean {
   return (
     isRecord(value) &&
-    keys(value, ["bundleId", "names", "running"]) &&
+    keys(value, ["bundleId", "names", "running"], ["place"]) &&
+    (value.place === undefined || oneOf(APP_PLACES, value.place)) &&
     label(value.bundleId, 255) &&
     BUNDLE_ID.test(value.bundleId) &&
     Array.isArray(value.names) &&

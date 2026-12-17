@@ -68,7 +68,8 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
     case "start":
       return 10_000;
     case "observe":
-      return 5_000;
+      // Yielding the front app (1.5 s) and capture (4 s) can both precede AX and JPEG work.
+      return 8_000;
     case "facts":
     case "hitTest":
       return 2_000;
