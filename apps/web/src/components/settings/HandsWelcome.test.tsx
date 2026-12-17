@@ -40,6 +40,26 @@ vi.mock("../studio/VoiceSettings", () => ({ VoiceSettings: () => null }));
 vi.mock("./LiveAgentSettings", () => ({ statusReasonText: () => "check setup" }));
 vi.mock("../ui/dialog", () => ({ DialogTitle: "h2", DialogDescription: "p" }));
 vi.mock("../ui/input", () => ({ Input: "input" }));
+// The popup needs a DOM. Exercise its controlled text entry here.
+vi.mock("../ui/autocomplete", () => ({
+  Autocomplete: ({
+    value,
+    onValueChange,
+  }: {
+    value: string;
+    onValueChange: (value: string) => void;
+  }) => (
+    <input
+      aria-label="Model name"
+      value={value}
+      onChange={(event) => onValueChange(event.target.value)}
+    />
+  ),
+  AutocompleteInput: "input",
+  AutocompleteItem: "div",
+  AutocompleteList: "div",
+  AutocompletePopup: "div",
+}));
 const Input = "input";
 vi.mock("../ui/button", () => ({ Button: "button" }));
 vi.mock("../ui/switch", () => ({ Switch: "switch" }));
@@ -108,6 +128,9 @@ async function mount(
           ? { model: "gpt-6.1-terra", prices: null }
           : {}),
         ...rest,
+        ...(p.provider === "openai-compatible" && p.model && p.baseUrl
+          ? { visionCheck: { baseUrl: p.baseUrl, model: p.model, ok: true, atMs: 10 } }
+          : {}),
         ...(apiKey ? { hasKey: true } : {}),
         ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
         version: config.version + 1,
@@ -132,6 +155,10 @@ async function mount(
     visionModels: vi.fn<NonNullable<HandsBridge["visionModels"]>>(async () =>
       ok(offered.map((p) => p.value)),
     ),
+    routeCheck: vi.fn<NonNullable<HandsBridge["routeCheck"]>>(async () => ({
+      ok: false as const,
+      error: "unavailable" as const,
+    })),
     ...extra,
   };
   const close = vi.fn();
@@ -344,7 +371,7 @@ it("counts only what macOS reported, never a permission it did not read", async 
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
-it("preselects the recommended model, saves only a listed one with its price and waits for consent", async () => {
+it("never preselects a paid model, saves only a listed one with its price and waits for consent", async () => {
   const { bridge, click, close, pick } = await mount({
     enabled: true,
     hasKey: true,
@@ -354,7 +381,8 @@ it("preselects the recommended model, saves only a listed one with its price and
   expect(text()).toContain("Choose a model");
   expect(
     tree.root.findAllByProps({ role: "radio" }).find((el) => el.props["aria-checked"])?.children,
-  ).toBeDefined();
+  ).toBeUndefined();
+  await pick(first.label);
   expect(text()).toContain(first.label);
   // t98: the measured step time shows beside the price; a tie is never called fastest.
   expect(text()).toContain("About 1.7 s a step in testing.");
@@ -390,8 +418,9 @@ it("preselects the recommended model, saves only a listed one with its price and
 });
 
 it("asks for the OpenAI key in place only when none is saved, and saves it with the model", async () => {
-  const { bridge, click } = await mount({ enabled: true });
+  const { bridge, click, pick } = await mount({ enabled: true });
   await click("Continue");
+  await pick(first.label);
   const field = tree.root.findByProps({ placeholder: "Paste your OpenAI API key" });
   await act(async () => field.props.onChange({ target: { value: " sk-test " } }));
   await click("Continue");
@@ -802,6 +831,7 @@ it("drops a key's model list on Replace key or another provider, and asks again 
   const disabled = (label: string) =>
     tree.root.findAllByProps({ role: "radio" }).find((el) => textOf(el).includes(label))!.props
       .disabled === true;
+  await pick(first.label);
   bridge.visionModels.mockResolvedValueOnce(ok([]));
   await click("Continue");
   expect(disabled(first.label)).toBe(true);
@@ -814,7 +844,7 @@ it("drops a key's model list on Replace key or another provider, and asks again 
   bridge.visionModels.mockResolvedValueOnce(ok([]));
   await click("Continue");
   expect(disabled(first.label)).toBe(true);
-  await pick("Your own server");
+  await pick("Custom server");
   expect(disabled(first.label)).toBe(false);
   await pick(first.label);
   bridge.visionModels.mockResolvedValueOnce({ ok: false, error: "key_rejected" as never });
@@ -895,19 +925,23 @@ it("checks a replaced key even when the chosen model is already saved", async ()
   expect(text()).toContain("OpenAI did not accept this API key");
 });
 
+const editField = (field: ReactTestInstance, value: string) =>
+  act(async () => field.props.onChange({ target: { value } }));
+const disabledButton = (label: string) =>
+  tree.root.findAllByType("button").find((el) => el.children.includes(label))!.props.disabled;
+
 it("drops the previous route and billing text when a saved model changes to Ollama", async () => {
   const { click, toReview, buttons, pick, bridge } = await mount({ ...chosen, decider: "planner" });
   await toReview();
   expect(text()).toContain("OpenAI gets screen images");
   await act(async () => buttons("Change")[0]!.props.onClick());
-  await pick("Your own server");
-  const [address, model, , input, output] = tree.root.findAllByType(Input);
-  await act(async () => {
-    address!.props.onChange({ target: { value: "http://localhost:11434/v1" } });
-    model!.props.onChange({ target: { value: "local-vision" } });
-    input!.props.onChange({ target: { value: "0" } });
-    output!.props.onChange({ target: { value: "0" } });
-  });
+  await pick("Ollama");
+  await editField(tree.root.findByProps({ "aria-label": "Model name" }), "local-vision");
+  bridge.routeCheck
+    .mockResolvedValueOnce(ok({ check: "connection" as const, code: "ok" as const, models: [] }))
+    .mockResolvedValueOnce(ok({ check: "vision" as const, code: "ok" as const, ms: 32 }));
+  await click("Check connection");
+  await click("Check pictures");
   const status = await bridge.status();
   if (!status.ok) throw Error();
   bridge.status.mockResolvedValueOnce(ok({ ...status.value, recipients: ["Local server"] }));
@@ -918,40 +952,148 @@ it("drops the previous route and billing text when a saved model changes to Olla
   expect(bridge.permissions).toHaveBeenCalledTimes(2);
 });
 
-it("sets up a compatible server in place with the same validation as the settings page", async () => {
+it("checks a custom server before saving and never forwards a typed key to a changed address", async () => {
   const { bridge, click } = await mount({ provider: "openai-compatible" });
   await click("Turn on Persi Jarvis");
-  expect(text()).toContain("Your own server");
-  // t98: Terra and Astra measured the same on the key route, so the badge stays Recommended.
   expect(text()).toContain("Recommended");
-  await click("Continue");
-  expect(text()).toContain("Enter the server address");
+  expect(disabledButton("Continue")).toBe(true);
   expect(bridge.saveConfig).toHaveBeenCalledOnce();
-  const [address, model, key, input, output] = tree.root.findAllByType(Input);
-  await act(async () => {
-    address!.props.onChange({ target: { value: "http://192.168.1.4/v1" } });
-    model!.props.onChange({ target: { value: "vision-1" } });
-    key!.props.onChange({ target: { value: "sk-server" } });
-    input!.props.onChange({ target: { value: "0.5" } });
-    output!.props.onChange({ target: { value: "2" } });
-  });
-  await click("Continue");
-  expect(bridge.saveConfig).toHaveBeenCalledOnce();
-  await act(async () =>
-    address!.props.onChange({ target: { value: "https://api.example.com/v1" } }),
+  const [address, key, model, input, output] = tree.root.findAllByType(Input);
+  await editField(address!, "http://192.168.1.4/v1");
+  await editField(model!, "vision-1");
+  await editField(key!, "sk-server");
+  expect(disabledButton("Check connection")).toBe(true);
+  expect(bridge.routeCheck).not.toHaveBeenCalled();
+  await editField(address!, "https://api.example.com/v1");
+  expect(key!.props.value).toBe("");
+  await editField(key!, "sk-new");
+  await editField(input!, "0.5");
+  await editField(output!, "2");
+  bridge.routeCheck.mockResolvedValueOnce(
+    ok({ check: "connection" as const, code: "ok" as const, models: [] }),
   );
+  await click("Check connection");
+  expect(bridge.routeCheck).toHaveBeenCalledExactlyOnceWith({
+    check: "connection",
+    baseUrl: "https://api.example.com/v1",
+    model: "vision-1",
+    apiKey: "sk-new",
+  });
+  expect(disabledButton("Continue")).toBe(true);
+  bridge.routeCheck.mockResolvedValueOnce(
+    ok({ check: "vision" as const, code: "wrong_answer" as const, ms: 42 }),
+  );
+  await click("Check pictures");
+  expect(disabledButton("Continue")).toBe(true);
+  expect(bridge.saveConfig).toHaveBeenCalledOnce();
+  bridge.routeCheck.mockResolvedValueOnce(
+    ok({ check: "vision" as const, code: "ok" as const, ms: 42 }),
+  );
+  await click("Check pictures");
   await click("Continue");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
     provider: "openai-compatible",
     baseUrl: "https://api.example.com/v1",
     model: "vision-1",
     prices: { inputPerM: 0.5, outputPerM: 2 },
-    apiKey: "sk-server",
+    apiKey: "sk-new",
   });
   await click("Continue");
   await click("Continue");
   expect(text()).toContain("Ready when you are");
   expect(text()).toContain("Billed by api.example.com");
+});
+
+it("uses the checked model's rates and drops proof when the OpenRouter model or key changes", async () => {
+  const { bridge, click, pick } = await mount({ enabled: true });
+  await click("Continue");
+  await pick("OpenRouter");
+  const [key, model] = tree.root.findAllByType(Input);
+  await editField(key!, "or-example");
+  const prices = { inputPerM: 0.35, outputPerM: 1.25 };
+  const models = [
+    { id: "example/one", prices, vision: true },
+    { id: "example/two", prices, vision: true },
+    { id: "example/unknown", prices: null, vision: true },
+  ];
+  const listed = ok({ check: "connection" as const, code: "listed" as const, models });
+  const passed = ok({ check: "vision" as const, code: "ok" as const, ms: 42 });
+  bridge.routeCheck.mockResolvedValueOnce(listed).mockResolvedValueOnce(passed);
+  expect(bridge.routeCheck).not.toHaveBeenCalled();
+  await click("Check connection");
+  await editField(model!, "example/unknown");
+  expect(disabledButton("Check pictures")).toBe(true);
+  await editField(model!, "example/one");
+  await click("Check pictures");
+  expect(disabledButton("Continue")).toBe(false);
+  await editField(model!, "example/two");
+  expect(disabledButton("Continue")).toBe(true);
+  await editField(key!, "or-another");
+  expect(disabledButton("Check pictures")).toBe(true);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  bridge.routeCheck.mockResolvedValueOnce(listed).mockResolvedValueOnce(passed);
+  await click("Check connection");
+  await click("Check pictures");
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "example/two",
+    apiKey: "or-another",
+    prices,
+  });
+});
+
+it("saves zero rates for local Ollama and refuses to treat a cloud model as local", async () => {
+  const { bridge, click, pick } = await mount({ enabled: true });
+  await click("Continue");
+  await pick("OpenRouter");
+  await editField(tree.root.findAllByType(Input)[0]!, "or-example");
+  await pick("Ollama");
+  const model = tree.root.findByProps({ "aria-label": "Model name" });
+  await editField(model, "example:cloud");
+  expect(disabledButton("Check connection")).toBe(true);
+  await editField(model, "example:4b");
+  bridge.routeCheck
+    .mockResolvedValueOnce(ok({ check: "connection" as const, code: "ok" as const, models: [] }))
+    .mockResolvedValueOnce(ok({ check: "vision" as const, code: "ok" as const, ms: 32 }));
+  await click("Check connection");
+  await click("Check pictures");
+  for (const [request] of bridge.routeCheck.mock.calls)
+    expect(request).not.toHaveProperty("apiKey");
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    provider: "openai-compatible",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "example:4b",
+    prices: { inputPerM: 0, outputPerM: 0 },
+  });
+});
+
+it("keeps a failed saved picture check blocked after a connection alone succeeds", async () => {
+  const baseUrl = "http://127.0.0.1:11434/v1";
+  const model = "example:4b";
+  const { bridge, click } = await mount(
+    {
+      enabled: true,
+      provider: "openai-compatible",
+      baseUrl,
+      model,
+      prices: { inputPerM: 0, outputPerM: 0 },
+      visionCheck: { baseUrl, model, ok: false, atMs: 1 },
+    },
+    true,
+    { ready: false, reason: "vision_failed" },
+  );
+  await click("Continue");
+  bridge.routeCheck.mockResolvedValueOnce(
+    ok({ check: "connection" as const, code: "ok" as const, models: [] }),
+  );
+  await click("Check connection");
+  expect(disabledButton("Continue")).toBe(true);
+  expect(disabledButton("Check pictures")).toBe(false);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("does not suggest a System Settings list for a pending microphone prompt or IPC failure", async () => {
@@ -983,8 +1125,9 @@ it("does not refresh permissions when a pane opens after leaving the wizard", as
 });
 
 it("does not reload configuration after closing during model discovery", async () => {
-  const { bridge, click } = await mount({ enabled: true, hasKey: true });
+  const { bridge, click, pick } = await mount({ enabled: true, hasKey: true });
   await click("Continue");
+  await pick(first.label);
   const delayed = deferredPromise<{ ok: false; error: "busy" }>();
   bridge.visionModels.mockReturnValueOnce(delayed.promise);
   await click("Continue");

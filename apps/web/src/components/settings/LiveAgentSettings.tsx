@@ -159,6 +159,8 @@ export function statusReasonText(
       return tx(
         "Enter both prices for this model. A paid server without prices is refused. Enter 0 and 0 only for a free server on this Mac.",
       );
+    case "vision_failed":
+      return tx("This model failed the picture check. Check again or choose another model.");
     case "no_decision_price":
       return tx(
         "OpenAI Decisions has no reviewed price yet, so it is refused. Pick another safety check.",
@@ -611,13 +613,15 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
               : blockingReason === "codex_unavailable"
                 ? // The setup window walks through each way to connect a model.
                   (["setup", tx("Connect a model")] as const)
-                : blockingReason
-                  ? null
-                  : !consented
-                    ? (["consent", tx("Review screen sharing")] as const)
-                    : !permissions?.ready
-                      ? (["permissions", tx("Review Mac permissions")] as const)
-                      : (["start", tx("Go to Start")] as const);
+                : blockingReason === "vision_failed"
+                  ? (["setup", tx("Check pictures again")] as const)
+                  : blockingReason
+                    ? null
+                    : !consented
+                      ? (["consent", tx("Review screen sharing")] as const)
+                      : !permissions?.ready
+                        ? (["permissions", tx("Review Mac permissions")] as const)
+                        : (["start", tx("Go to Start")] as const);
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);

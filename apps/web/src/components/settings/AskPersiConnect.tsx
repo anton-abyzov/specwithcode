@@ -166,36 +166,14 @@ export function KeyConnectSteps({ cap, keysLink }: { cap: string; keysLink: Reac
         },
         {
           title: tx("Paste it below."),
-          detail: tx("OpenAI bills each use; each call stops at {cap}.", {
+          detail: tx("OpenAI bills each use. Each call stops at {cap}.", {
             cap,
           }),
         },
       ]}
-      note={tx("Tested on a real screen. Kept in this Mac’s secret store.")}
-    />
-  );
-}
-
-/**
- * Your own server's steps, including one on this Mac. Its card says it is not tested; the
- * address field shows a server on this Mac as its example.
- */
-export function ServerConnectSteps() {
-  const tx = useTx();
-  return (
-    <Steps
-      label={tx("Connect your own server")}
-      current={0}
-      steps={[
-        {
-          title: tx("Start a server"),
-          detail: tx("that is OpenAI-compatible and reads pictures."),
-        },
-        {
-          title: tx("Enter it below."),
-          detail: tx("Its owner bills you; one on this Mac is free."),
-        },
-      ]}
+      note={tx(
+        "Persi saves the key in this Mac’s secret store. The model list check sends no picture.",
+      )}
     />
   );
 }
