@@ -3,7 +3,12 @@
  * before the old one is let go, and the old one stays active when the new one cannot be had, so a
  * saved shortcut is always the one that works or the save is refused.
  */
-import type { LiveAgentConfig } from "@specweave-studio/shared/liveAgent/protocol";
+import type {
+  LiveAgentBridgeError,
+  LiveAgentConfig,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import type { StartResult } from "./LiveAgentSession.ts";
+import { ShortcutSuppression, type SuppressingContents } from "../snapShot/shortcutSuppression.ts";
 
 import {
   canonicalAccelerator,
@@ -45,6 +50,8 @@ export interface ShortcutReservation {
 export interface LiveAgentShortcut {
   /** The chord that starts a session now, or null. */
   readonly active: () => string | null;
+  /** Report only a lost saved binding, in the spelling displayed by setup. */
+  readonly onLost: (listener: (shortcut: string) => void) => () => void;
   /** Previous registration to restore after a failed save, even during recording. */
   readonly retained: () => string | null;
   /** A shortcut in the patch must be available to this owner now. */
@@ -57,11 +64,12 @@ export interface LiveAgentShortcut {
   /** Follows a saved config. False when its shortcut could not be taken; the old one stays. */
   readonly sync: (config: ShortcutConfig) => boolean;
   readonly release: () => void;
+  readonly recording: () => boolean;
 }
 
 export function makeLiveAgentShortcut(
   registry: () => GlobalShortcutRegistry,
-  open: () => void,
+  open: (shortcut: string) => void,
   platform: NodeJS.Platform,
 ): LiveAgentShortcut {
   let held: string | null = null;
@@ -69,6 +77,12 @@ export function makeLiveAgentShortcut(
     a !== null &&
     b !== null &&
     canonicalAccelerator(a, platform) === canonicalAccelerator(b, platform);
+  const register = (wanted: string) =>
+    registry().register(LIVE_AGENT_SHORTCUT_OWNER, wanted, () => {
+      // A retired callback or a reservation that has not committed is never a press.
+      if (held && same(wanted, held) && owned(wanted) && !registry().isRecordingSuppressed())
+        open(held);
+    }).ok;
   const sync = (config: ShortcutConfig): boolean => {
     const wanted = config.enabled ? config.shortcut : null;
     const shortcuts = registry();
@@ -83,7 +97,7 @@ export function makeLiveAgentShortcut(
       return true;
     }
     // Take the new chord first: if it is refused, the old one keeps working.
-    if (!shortcuts.register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok) return false;
+    if (!register(wanted)) return false;
     if (held !== null && !same(held, wanted)) shortcuts.unregister(LIVE_AGENT_SHORTCUT_OWNER, held);
     held = wanted;
     return true;
@@ -92,6 +106,13 @@ export function makeLiveAgentShortcut(
   const retained = () => (held !== null && owned(held) ? held : null);
   return {
     retained,
+    onLost: (listener) =>
+      registry().onLost((owner, chord) => {
+        // The registry normalizes aliases and modifier order. A pending reservation
+        // can also be lost, but its save already reports that failure.
+        if (owner === LIVE_AGENT_SHORTCUT_OWNER && held && same(held, chord)) listener(held);
+      }),
+    recording: () => registry().isRecordingSuppressed(),
     active: () => (registry().isRecordingSuppressed() ? null : retained()),
     admits: (patch) => {
       if (typeof patch !== "object" || patch === null) return true;
@@ -109,8 +130,7 @@ export function makeLiveAgentShortcut(
         return { ok: false, commit: () => false, rollback: () => undefined };
       // Already ours (taken earlier and never let go): nothing to take, nothing to give back.
       if (owned(wanted)) return settle;
-      if (!registry().register(LIVE_AGENT_SHORTCUT_OWNER, wanted, open).ok)
-        return { ok: false, commit: () => false, rollback: () => undefined };
+      if (!register(wanted)) return { ok: false, commit: () => false, rollback: () => undefined };
       let pending = true;
       const rollback = () => {
         if (!pending) return;
@@ -147,6 +167,57 @@ export function makeLiveAgentShortcut(
     release: () => {
       if (held !== null) registry().unregister(LIVE_AGENT_SHORTCUT_OWNER);
       held = null;
+    },
+  };
+}
+
+/** Keep the OS registration throughout setup. Only the talk callback changes destination.
+ * Each document holds its own claim through blur/hide, until close, navigation or a crash.
+ * Menu and shortcut presses share one completion, including refusal and setup routing. */
+export function makeLiveAgentActivation(options: {
+  start: () => Promise<StartResult>;
+  tested: (shortcut: string, taken?: boolean) => void;
+  opened: () => void;
+  refused: (reason: LiveAgentBridgeError) => void;
+}) {
+  const setup = new ShortcutSuppression(() => undefined);
+  let opening: { talk: boolean } | null = null;
+  const open = (showSetup?: () => void, talk = false) => {
+    if (setup.suppressed) return showSetup?.();
+    if (opening) {
+      // A shortcut may join a pending menu launch. The menu alone never listens.
+      opening.talk ||= talk;
+      return;
+    }
+    const request = { talk };
+    opening = request;
+    void options.start().then(
+      (result) => {
+        opening = null;
+        if (result.ok) {
+          if (request.talk && !setup.suppressed) options.opened();
+          return;
+        }
+        if (showSetup && ["disabled", "consent_required", "not_configured"].includes(result.error))
+          return showSetup();
+        options.refused(result.error);
+      },
+      () => {
+        opening = null;
+        options.refused("unavailable");
+      },
+    );
+  };
+  return {
+    open,
+    test: (contents: SuppressingContents, active: boolean) => setup.set({ contents }, active),
+    lost: (shortcut: string) => {
+      if (setup.suppressed) options.tested(shortcut, true);
+      else options.refused("shortcut_taken");
+    },
+    press: (shortcut: string, showSetup: () => void) => {
+      if (setup.suppressed) options.tested(shortcut);
+      else open(showSetup, true);
     },
   };
 }

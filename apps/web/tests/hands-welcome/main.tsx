@@ -243,14 +243,62 @@ const report = (): LiveAgentPermissionReport => {
     modes: [],
   } as LiveAgentPermissionReport;
 };
+// Mimic macOS consuming the final key before the window sees it. The real app
+// gets a callback even if the setup window is not focused.
+let starts = 0;
+let practices = 0;
+let recording = false;
+let lostChord: string | undefined;
+let shortcutTest: ((chord: string, taken: boolean) => void) | undefined;
+Object.assign(window, {
+  __talk: () => ({ starts, practices, guarding: !!shortcutTest }),
+  __loseTalkShortcut: () => {
+    lostChord = config.shortcut;
+    shortcutTest?.(lostChord, true);
+  },
+});
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (recording || !config.enabled) return;
+    const chord = [
+      event.metaKey && "Command",
+      event.ctrlKey && "Control",
+      event.altKey && "Alt",
+      event.shiftKey && "Shift",
+      event.code.replace(/^Key/, ""),
+    ]
+      .filter(Boolean)
+      .join("+");
+    if (chord !== config.shortcut || chord === lostChord) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (shortcutTest) shortcutTest(chord, false);
+    else starts++;
+  },
+  true,
+);
 const bridge = {
-  getConfig: async () => ok(config),
+  testShortcut: (listener: (chord: string, taken: boolean) => void) => {
+    shortcutTest = listener;
+    return () => {
+      shortcutTest = undefined;
+    };
+  },
+  getConfig: async () =>
+    ok(
+      params.has("lost") && config.shortcut === "Control+Alt+H"
+        ? { ...config, shortcutTaken: true }
+        : config,
+    ),
   saveConfig: async (patch: LiveAgentConfigPatch) => {
     // "taken": another app already owns the first shortcut.
     if (
-      state === "taken" &&
-      patch.enabled &&
-      (patch.shortcut ?? config.shortcut) === "Control+Alt+H"
+      ((state === "taken" || params.has("lost")) &&
+        patch.enabled &&
+        (patch.shortcut ?? config.shortcut) === "Control+Alt+H") ||
+      (lostChord && (patch.shortcut ?? config.shortcut) === lostChord) ||
+      patch.shortcut === "Control+Alt+X"
     )
       return { ok: false as const, error: "shortcut_taken" as const };
     const { apiKey, decisionsApiKey, ...rest } = patch;
@@ -275,6 +323,9 @@ const bridge = {
   // The verifier changes only this stand-in and dispatches focus inside its headless page.
   permissions: async () => {
     const change = document.documentElement.dataset.probe;
+    const blocker = params.get("blocked") ?? change;
+    if (blocker && ["live_control_on", "project_call_on", "computer_action_on"].includes(blocker))
+      return { ok: false as const, error: blocker };
     const initial = report();
     if (change === "pending") return new Promise<never>(() => {});
     if (change === "busy") return { ok: false as const, error: "busy" as const };
@@ -295,7 +346,10 @@ const bridge = {
   },
   permissionAction: async (name: string, action: string, practice?: Practice) => {
     if (action === "openPane" || action === "request") granted.add(name);
-    if (practice) return practise(practice);
+    if (practice) {
+      practices++;
+      return practise(practice);
+    }
     return ok(report());
   },
   visionModels: async () =>
@@ -317,10 +371,12 @@ const bridge = {
     return ok(planStatus());
   },
   // Until consent is saved, the sidebar button opens the window, as the Mac bridge does.
-  start: async () =>
-    config.consent
+  start: async () => {
+    starts++;
+    return config.consent
       ? ok({ state: "started" as const })
-      : { ok: false as const, error: "consent_required" as const },
+      : { ok: false as const, error: "consent_required" as const };
+  },
   cancelVoiceCheck: async () => {
     practiceDone?.();
   },
@@ -380,6 +436,9 @@ Object.assign(window, {
   desktopBridge: {
     liveAgent: bridge,
     relaunchForComputerUse: async () => {},
+    setSnapShotShortcutSuppressed: async (active: boolean) => {
+      recording = active;
+    },
     getAppBranding: () => ({ displayName: "Persi" }),
     openExternal: async (url: string) => {
       document.documentElement.dataset.opened = url;

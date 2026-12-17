@@ -10,6 +10,7 @@ import type { MissingAccess, SetupReadiness } from "./askPersiReadiness";
  */
 export function ReadinessNote({
   readiness,
+  screenBlocker,
   host,
   busy,
   canRelaunch,
@@ -18,6 +19,7 @@ export function ReadinessNote({
   onRelaunch,
 }: {
   readiness: SetupReadiness;
+  screenBlocker: string | undefined;
   /** The app's name as System Settings lists it. */
   host: string;
   busy: boolean;
@@ -47,7 +49,9 @@ export function ReadinessNote({
         className="mt-3 flex flex-wrap items-center gap-2 text-sm"
       >
         <CircleAlertIcon aria-hidden className="size-4 text-error-foreground" />
-        <span className="text-error-foreground">{tx("Couldn’t check access on this Mac.")}</span>
+        <span className="text-error-foreground">
+          {screenBlocker ?? tx("Couldn’t check access on this Mac.")}
+        </span>
         <Button size="sm" variant="outline" disabled={busy} onClick={onCheck}>
           {tx("Check again")}
         </Button>

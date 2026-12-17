@@ -3341,7 +3341,11 @@ export const LIVE_AGENT_BRIDGE_ERRORS = [
   "timeout",
   "shortcut_taken",
 ] as const;
-export type LiveAgentBridgeError = LiveAgentRouteError | (typeof LIVE_AGENT_BRIDGE_ERRORS)[number];
+// Permission probes use the same exclusive screen gate as starts.
+export type LiveAgentBridgeError =
+  | LiveAgentRouteError
+  | (typeof LIVE_AGENT_BRIDGE_ERRORS)[number]
+  | LiveAgentStartRefusal;
 
 /** Why start was refused (AC-01). A second start focuses the running session instead. */
 export const LIVE_AGENT_START_REFUSALS = [
@@ -3354,6 +3358,9 @@ export const LIVE_AGENT_START_REFUSALS = [
   "remote_view",
   "showing_remote",
   "voice_check_open",
+  "live_control_on",
+  "project_call_on",
+  "computer_action_on",
   "gate_busy",
   "not_macos",
   "rules_hold",
@@ -3387,7 +3394,8 @@ export interface LiveAgentStartResult {
 /** What the desktop preload exposes to the settings UI. Only the desktop app on this Mac has it. */
 export interface LiveAgentBridge {
   visionModels?(version: number): Promise<LiveAgentBridgeResult<readonly string[]>>;
-  getConfig(): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
+  /** Local registration state is never written to the server. */
+  getConfig(): Promise<LiveAgentBridgeResult<LiveAgentConfig & { readonly shortcutTaken?: true }>>;
   saveConfig(patch: LiveAgentConfigPatch): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
   status(): Promise<LiveAgentBridgeResult<LiveAgentStatus>>;
   permissions(): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>>;

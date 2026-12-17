@@ -109,6 +109,8 @@ const executeBundle = (source, sandboxModules) => {
     {
       process: sandboxProcess,
       require: requireSandboxModule,
+      // The Mac preload registers window listeners before it exposes the shortcut bridge.
+      window: new EventTarget(),
     },
     {
       filename: "desktop-preload.cjs",

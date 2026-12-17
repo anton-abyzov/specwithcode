@@ -29,7 +29,9 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { cn, isMacPlatform } from "../lib/utils";
-import { HANDS_WELCOME, showHandsWelcome } from "./settings/liveAgentBridge";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import { stackedThreadToast, toastManager } from "./ui/toast";
+import { HANDS_WELCOME, liveAgentErrorText, showHandsWelcome } from "./settings/liveAgentBridge";
 
 import { primaryServerKeybindingsAtom } from "../state/server";
 import {
@@ -305,6 +307,30 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   }, [isMacosDesktop]);
 
   const [handsOpen, setHandsOpen] = useState(false);
+  useEffect(
+    () =>
+      window.desktopBridge?.liveAgent?.onNotice?.((error) => {
+        const id = toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: LIVE_AGENT_NAME,
+            description: liveAgentErrorText(error, tx),
+            ...(error === "shortcut_taken"
+              ? {
+                  actionProps: {
+                    children: tx("Change"),
+                    onClick: () => {
+                      toastManager.close(id);
+                      showHandsWelcome();
+                    },
+                  },
+                }
+              : {}),
+          }),
+        );
+      }),
+    [tx],
+  );
   useEffect(() => {
     const welcome = () => setHandsOpen(true);
     window.addEventListener(HANDS_WELCOME, welcome);

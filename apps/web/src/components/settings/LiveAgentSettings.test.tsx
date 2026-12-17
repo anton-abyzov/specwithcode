@@ -708,12 +708,12 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("Leave both empty");
   });
 
-  it("finding 33: says a taken shortcut is taken, and that the old one still works", () => {
+  it("explains a refusal without claiming a lost binding is still active", () => {
     const tx = (text: string, values?: Record<string, string>): string =>
       text.replace(/\{(\w+)\}/g, (_, name: string) => values?.[name] ?? "");
     const said = liveAgentErrorText("shortcut_taken", tx as never);
     expect(said).toContain("already used by another feature or app");
-    expect(said).toContain("the old one still works");
+    expect(said).toContain("Change");
     expect(said).not.toContain("Something went wrong");
   });
 

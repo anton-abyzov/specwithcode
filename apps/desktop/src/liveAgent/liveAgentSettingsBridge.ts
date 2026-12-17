@@ -8,7 +8,7 @@ import {
 
 import { shortcutAfter, type LiveAgentShortcut } from "./liveAgentShortcut.ts";
 
-type Result = LiveAgentBridgeResult<LiveAgentConfig>;
+type Result = LiveAgentBridgeResult<LiveAgentConfig & { readonly shortcutTaken?: true }>;
 const unavailable = { ok: false, error: "unavailable" } as const;
 const taken = { ok: false, error: "shortcut_taken" } as const;
 
@@ -39,7 +39,11 @@ export function makeLiveAgentSettingsBridge(
     const current = patch.enabled === false ? null : await server.getConfig();
     if (closed || (current && !current.ok)) return unavailable;
     const before = current?.value ?? null;
-    const reservation = shortcut.reserve(shortcutAfter(patch, before) ?? null);
+    const wanted = shortcutAfter(patch, before) ?? null;
+    // A disabled preference can still be edited while another window records.
+    // Recording releases all chords temporarily, so only probe outside that interval.
+    if (!wanted && patch.shortcut && !shortcut.recording() && !shortcut.admits(patch)) return taken;
+    const reservation = shortcut.reserve(wanted);
     if (!reservation.ok) return taken;
     const result = await persist(patch);
     if (!result.ok) {
@@ -74,7 +78,9 @@ export function makeLiveAgentSettingsBridge(
     getConfig: () =>
       enqueue(async () => {
         const result = await server.getConfig();
-        if (!closed && result.ok) shortcut.sync(result.value);
+        // Keep the saved settings editable even when macOS refused the saved chord.
+        if (!closed && result.ok && !shortcut.sync(result.value) && !shortcut.recording())
+          return { ok: true, value: { ...result.value, shortcutTaken: true } };
         return result;
       }),
     saveConfig: (input: unknown): Promise<Result> => {
