@@ -1,7 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot CLI that seeds files.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalConsoleInEffect:off - A one-shot CLI that seeds files.
 // Seeds a fresh Persi state directory for the load benchmark, through the
 // real event sink and projections, before the server under test starts on it.
-// Usage: node apps/server/integration/loadBenchSeed.ts <base-dir> [default|small|large]
+// Usage: node apps/server/integration/loadBenchSeed.ts <base-dir> [default|small|large|heavy]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -27,6 +27,8 @@ import {
   LOAD_BENCH_BIG_THREAD_ID,
   LOAD_BENCH_BIG_THREAD_TITLE,
   LOAD_BENCH_SCALES,
+  heavyLoadBenchThreads,
+  heavyNavigationPlan,
   loadBenchProjectId,
   loadBenchProjectTitle,
   loadBenchThreads,
@@ -35,7 +37,7 @@ import {
 const [baseDir, scaleName = "default"] = process.argv.slice(2);
 const scale = LOAD_BENCH_SCALES[scaleName];
 if (!baseDir || !scale) {
-  console.error("Usage: loadBenchSeed.ts <base-dir> [default|small|large]");
+  console.error("Usage: loadBenchSeed.ts <base-dir> [default|small|large|heavy]");
   process.exit(2);
 }
 const dbPath = NodePath.join(NodePath.resolve(baseDir), "userdata", "statev2.sqlite");
@@ -114,11 +116,17 @@ const program = Effect.gen(function* () {
   }
   let threads = 0;
   let events = 0;
-  for (const plan of loadBenchThreads(scale, navigation)) {
+  const plans = scale.heavy ? heavyLoadBenchThreads(scale, navigation) : loadBenchThreads(scale, navigation);
+  let reported = performance.now();
+  for (const plan of plans) {
     yield* sink.write({ events: [plan.created] });
     for (const turn of plan.turns) yield* sink.write({ events: turn });
     threads += 1;
     events += 1 + plan.turns.reduce((sum, turn) => sum + turn.length, 0);
+    if (performance.now() - reported > 10_000) {
+      reported = performance.now();
+      console.error(`[seed] ${threads} threads, ${events} events, ${Math.round(reported - started)} ms`);
+    }
   }
   return { threads, events };
 });
@@ -133,16 +141,33 @@ const layer = EventSink.layer.pipe(
 
 const started = performance.now();
 const result = await Effect.runPromise(program.pipe(Effect.provide(layer), Effect.scoped));
+// Fold the WAL into the main file so every copy of the seed starts from the same state.
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+}
+const heavyPlan = scale.heavy ? heavyNavigationPlan(scale) : null;
 console.log(
   JSON.stringify({
     scale: scale.name,
     dbPath,
+    dbBytes: NodeFS.statSync(dbPath).size,
     projects: scale.projects,
     ...result,
+    ...(heavyPlan === null
+      ? {}
+      : {
+          recentThreads: heavyPlan.recentThreads,
+          longThreads: heavyPlan.longThreads,
+          coordinatorTurns: navigation ? heavyPlan.coordinatorTurns : [],
+        }),
     bigThreadId: LOAD_BENCH_BIG_THREAD_ID,
     bigThreadTitle: LOAD_BENCH_BIG_THREAD_TITLE,
     bigThreadTurns: scale.bigThreadTurns,
     bigThreadItems: scale.bigThreadTurns * (scale.itemsPerTurn + 2),
+    itemsPerTurn: scale.itemsPerTurn,
     // The last answer in the big thread; the harness waits for it to render.
     lastAnswerMarker: `Finished load bench turn ${scale.bigThreadTurns}.`,
     seedMs: Math.round(performance.now() - started),
