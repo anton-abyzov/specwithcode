@@ -16,8 +16,8 @@
  * - Effects carry the observation id they were planned on, pointer actions fly first, nothing is
  *   ever retried, and a stale target is observed again and reported to the next turn as feedback.
  *   After an uncertain effect no more input runs for the request; the next turn may only look.
- * - Before a turn's first input, and before keys or text, a frame older than `RECHECK_AFTER_MS` is
- *   read again: a changed app, window or focus, or a pointer the person moved, stops the turn.
+ * - Before every input, a frame older than `RECHECK_AFTER_MS` is read again: a changed app,
+ *   window or focus, or (before the turn's first input) a pointer the person moved, stops the turn.
  *   After an approval pill the app, window and focus are always read again, whatever the age.
  * - `done` is said only once the result showed on screen; a rejected line gets a correction turn.
  *   Every step result goes into the request's ledger, and `#verdict` alone decides from it what
@@ -4021,6 +4021,15 @@ export class LiveAgentLoop {
       turn.focus = fresh.focused;
       bound = fresh.obs;
     }
+    if (real && command.verb === "typeElement") {
+      // The rules read focus for typing into an element too (a secure field, a terminal host's
+      // panel): it is read again here, never taken from a frame an earlier line may have changed.
+      // The field is not focused yet, so a moved focus is no reason to stop, and the act stays
+      // bound to the frame whose element table names #N.
+      const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
+      if (!fresh) return;
+      turn.focus = fresh.focused;
+    }
     // A drag is judged by where it drops too: from the element table inside the window, else from
     // the helper's hit test, which the helper checks again before the down and before the up.
     let drop: SafetyDrop | null = null;
@@ -4085,7 +4094,9 @@ export class LiveAgentLoop {
       // the check costs no visible time. The person and the grant are checked first, as before
       // any flight, and the act still waits for the landing: the target shows for the whole
       // flight before anything posts, and Stop stays in reach.
-      if ((anonymousClick || !turn.acted) && this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS) {
+      // Every step reads a stale frame again, not only the first: a wait, a slow check or a
+      // part of handwriting may have let a dialog or another window come forward.
+      if (this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS) {
         const fresh = await this.#recheck(task, turn, gen, { pointer: !turn.acted });
         if (!fresh) return;
         if (anonymousClick && fresh.focused && !sameFocus(fresh.focused, turn.focus)) {
@@ -4226,12 +4237,7 @@ export class LiveAgentLoop {
     this.#state("working", undefined, simulated ? "Preview step" : activity);
     // After a pill the app and window are always read again (H-13), however fast the approval
     // came: a dialog or another window may now be where the step would land (round 5 L-02).
-    if (
-      real &&
-      (confirmed ||
-        ((keyed || anonymousClick || !turn.acted) &&
-          this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
-    ) {
+    if (real && (confirmed || this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS)) {
       // The model planned, or the pill waited, while nothing watched for the person. After a
       // pill the pointer moved to approve it, so only the app, window and focus are compared.
       const fresh = await this.#recheck(task, turn, gen, {

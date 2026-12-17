@@ -3271,6 +3271,51 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(r.labels).toEqual(["Press “Search”", "Enter text"]);
   });
 
+  it("reads focus again before typing into an element after a click cleared it", async () => {
+    const code = { name: "Code", bundleId: "com.microsoft.VSCode", pid: 9 };
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            app: code,
+            focused: textFocus("Editor", "AXTextArea"),
+            elements: [
+              { n: 1, name: "Explorer", role: "AXButton", x: 300, y: 30, w: 80, h: 30 },
+              { n: 2, name: "Search files", role: "AXTextField", x: 60, y: 30, w: 180, h: 30 },
+            ],
+          }),
+      },
+      turns: [stream('press #1\ntype #2 "apples"\n'), stream("done\n")],
+    });
+    r.typed("find apples in the files");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // Judged on the focus read just now, not on the unknown focus the click left behind.
+    const acts = r.sent.flatMap((body) => (body.op === "act" ? [body.command.verb] : []));
+    expect(acts).toEqual(["pressElement", "typeElement"]);
+  });
+
+  it("reads a stale frame again before a later step of the same turn", async () => {
+    let acted = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            app: { name: "Safari", bundleId: "com.apple.Safari", pid: acted > 0 ? 8 : 7 },
+          }),
+        act: () => {
+          acted++;
+          // The first step took a while: what the second was planned on is old now.
+          r.clock.now += 1_000;
+          return { outcome: "done", t: 20 };
+        },
+      },
+      turns: [stream("press #1\npress #1\n"), stream("done\n")],
+    });
+    r.typed("press search twice");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(acted).toBe(1);
+  });
+
   it("speaks only locally generated proposals in Dry run", async () => {
     const r = loopRig("dry-run", {
       turns: [stream('say "I clicked Search."\npress #1\ndone "I clicked Search."\n')],
