@@ -19,6 +19,22 @@ extension AgentTests {
     expect(turn.status == .listening, "eight seconds from actual listening")
     turn.expire(at: 9)
     expect(turn.status == .timeout && turn.mode == nil, "silence closes the mic")
+    expect(turn.status.detail.contains("your shortcut") && turn.status.detail.contains("type"),
+           "timeout offers the shortcut and typing")
+    expect(MicStatus.diagnostic("Audio unavailable").detail == "Audio unavailable. Retry or type.",
+           "an unexpected audio failure still offers typing")
+    for state in [CompanionState.thinking, .working, .paused] {
+      let warning = CompanionLine.make(.init(state: state, mic: .microphone))
+      expect(warning.tone == .warn && warning.detail == MicStatus.microphone.detail,
+             "show the mic fix during active and paused requests")
+    }
+    let question = CompanionLine.make(.init(override: "Which app?", mic: .timeout))
+    expect(question.detail.contains("Which app?") && question.detail.contains(MicStatus.timeout.detail),
+           "a timeout must not hide the question or the retry")
+    let approval = CompanionLine.make(.init(state: .waiting, override: "Approve?", mic: .timeout))
+    expect(approval.detail == "Approve?", "do not replace an approval with a mic warning")
+    let escape = CompanionLine.make(.init(mic: .timeout, escapeHint: true))
+    expect(escape.keys == 2, "keep the Esc hint visible")
     turn.engine(true, at: 10)
     expect(!turn.status.live, "late resume cannot reopen a timed out mic")
     turn.begin(.once, at: 11, access: access)

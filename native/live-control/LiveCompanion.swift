@@ -345,6 +345,11 @@ struct CompanionLine: Equatable {
         [.thinking, .working, .waiting, .paused].contains(input.state) ||
         ([.done, .error].contains(input.state) && mic == .off) {
       line.title += " · " + mic.title
+      if mic.warning && !input.escapeHint && input.notice == nil && input.state != .waiting {
+        // Keep a question or action label above recovery instructions, even while paused.
+        line.detail = input.override.map { $0 + "\n" + mic.detail } ?? mic.detail
+        line.tone = .warn
+      }
       return line
     }
     if input.micSilent && mic.live { return CompanionLine(title: "No audio", detail: micSilent, tone: .warn) }
@@ -2076,7 +2081,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
     let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent
       || (!practicing && (micStatus.warning || state == .error)))
-    let extra = guidance ? second + 2 : 0
+    let twoLines = guidance && line.detail.contains("\n")
+    detail.maximumNumberOfLines = twoLines ? 2 : 1
+    let detailHeight = twoLines ? 2 * second + 2 : second
+    let extra = guidance ? detailHeight + 2 : 0
     let h = ceil(max((expanded ? 56 : 48) * ui, first + lead + second + extra + 12 * ui))
     let markSide = ceil(min(h - 10 * ui, 30 * ui * max(1, type * 0.85)))
     let controlHeight = ceil(min(h - 14 * ui, max(34 * ui, text * 2.3)))
@@ -2149,7 +2157,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       recipient.alignment = .left
       recipient.frame = CGRect(x: status.frame.maxX + gap, y: top + first,
                                width: max(0, x0 + available - status.frame.maxX - gap), height: second)
-      detail.frame = CGRect(x: x0, y: top + first + second + 2, width: available, height: second)
+      detail.frame = CGRect(x: x0, y: top + first + second + 2, width: available, height: detailHeight)
       keys.frame = detail.frame
       detail.isHidden = !guidance || line.keys > 0
       keys.isHidden = !guidance || line.keys == 0
@@ -2172,7 +2180,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   private func updateInput() {
     let live = speechAvailable && listening && !muted
-    let symbol = micStatus.warning && micStatus != .timeout ? "exclamationmark.circle" : "mic.slash.fill"
+    let symbol: String
+    switch micStatus {
+    case .starting: symbol = "ellipsis.circle"
+    case .paused: symbol = "pause.circle"
+    case .timeout: symbol = "arrow.clockwise"
+    default: symbol = micStatus.warning ? "exclamationmark.circle" : "mic.slash.fill"
+    }
     let size = max(15, mute.frame.height * 0.44)
     mute.image = live ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
@@ -2850,6 +2864,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 extension LiveCompanion {
   enum Look: String, CaseIterable {
     case startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
+    case pausedMic, timeoutWithQuestion
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
          escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
 
@@ -2911,12 +2926,13 @@ extension LiveCompanion {
     let inputs: [Look: MicStatus] = [
       .startMic: .starting, .firstTurn: .listening, .reduced: .listening, .hearing: .hearing,
       .words: .words, .persistent: .continuous, .timeout: .timeout, .denied: .microphone,
+      .pausedMic: .paused, .timeoutWithQuestion: .timeout,
       .speechDenied: .speech, .noMic: .noInput, .micFailed: .failed, .recognitionFailed: .recognition,
     ]
     if inputs[look] != nil { expanded = true }
     micStatus = inputs[look] ?? ([.listeningQuiet, .listening, .listeningLoud].contains(look) ? .words : .off)
     continuous = look == .persistent
-    speechAvailable = micStatus.live || micStatus == .starting
+    speechAvailable = micStatus.live || micStatus == .starting || micStatus == .paused
     listening = micStatus.live
     muted = false
     voiceNotice = nil
@@ -2928,6 +2944,10 @@ extension LiveCompanion {
     switch look {
     case .ready, .typing, .stopped, .startMic, .firstTurn, .reduced, .hearing, .persistent,
          .timeout, .denied, .speechDenied, .noMic, .micFailed, .recognitionFailed: state = .idle
+    case .pausedMic: state = .idle
+    case .timeoutWithQuestion:
+      state = .idle
+      override = "I found two apps called Reader. Which one?"
     case .words:
       state = .listening
       transcript = time > 0 && time < 2.9 ? "Open" : "Open Calendar"

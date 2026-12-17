@@ -375,7 +375,9 @@ export const make = Effect.gen(function* () {
       if (
         typeof input !== "object" ||
         !input ||
+        Array.isArray(input) ||
         !("listen" in input) ||
+        !Object.hasOwn(input, "listen") ||
         typeof input.listen !== "boolean" ||
         Object.keys(input).length !== 1
       )

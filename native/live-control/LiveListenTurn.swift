@@ -129,11 +129,15 @@ enum MicStatus: Equatable {
     case .continuous: return "Click the mic to turn it off"
     case .hearing, .words: return "Listening for your words"
     case .paused: return "You can still type"
-    case .timeout, .failed, .recognition: return "Mic off. Click the mic to retry or type."
+    case .timeout: return "Mic off. Retry with the mic or your shortcut, or type."
+    case .failed, .recognition: return "Mic off. Click the mic to retry or type."
     case .microphone: return "Allow Microphone in System Settings or type."
     case .speech: return "Allow Speech Recognition in System Settings or type."
     case .noInput: return "Check Sound → Input in System Settings or type."
-    case .diagnostic(let reason): return reason
+    case .diagnostic(let reason):
+      if reason.localizedCaseInsensitiveContains("type") { return reason }
+      let cause = reason.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+      return cause.isEmpty ? Self.failed.detail : cause + ". Retry or type."
     }
   }
 }
