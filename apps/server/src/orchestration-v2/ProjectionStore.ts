@@ -60,6 +60,7 @@ import {
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
+  OrchestrationV2ThreadShell as OrchestrationV2ThreadShellSchema,
   isProviderNativeSubagentThread,
   orchestrationV2RunWorkStartedAt,
   RunId,
@@ -79,6 +80,7 @@ import {
   deriveActiveRunWork,
   derivePendingBackgroundWork,
 } from "@specweave-studio/shared/orchestrationV2PendingBackgroundWork";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -485,6 +487,16 @@ export interface ProjectionStoreV2Shape {
    * Test doubles may leave it out: every sweep then reads.
    */
   readonly writeCount?: Effect.Effect<number>;
+  /**
+   * How the sweep snapshots of this process were read: in full, or brought
+   * up to date from the previous one. Test doubles may leave it out.
+   */
+  readonly shellSnapshotReadCounts?: Effect.Effect<
+    ShellSnapshotCache.ShellSnapshotReadCounts & {
+      /** Reused shells the refresh check found out of date (and replaced). */
+      readonly drifted: number;
+    }
+  >;
   readonly getThreadShell: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, ProjectionStoreV2Error>;
@@ -1204,6 +1216,16 @@ type PayloadRow = {
 
 /** Threads read by one shell list statement; see `selectShellThreadRowPages`. */
 const SHELL_THREAD_ROWS_PAGE_SIZE = 50;
+/**
+ * A sweep snapshot whose event tail is longer than this is read in full
+ * rather than refreshed (see `refreshShellSnapshot`).
+ */
+const SHELL_REFRESH_MAX_TAIL_EVENTS = 20_000;
+/** Reused shells a refresh reads again to check them, at most once per interval. */
+const SHELL_REFRESH_VERIFY_SLICE = 64;
+const SHELL_REFRESH_VERIFY_INTERVAL_MS = 30_000;
+
+const sameThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShellSchema);
 // Cold archived histories are expensive even after selection. Keep the
 // event loop available for input while the compact snapshot is assembled.
 const COMPACT_ARCHIVE_PAGE_SIZE = 6;
@@ -2294,6 +2316,28 @@ function shellForkSourceIds(
   ];
 }
 
+/**
+ * The threads `visibleItemCountForShell` looks up for `threadId`: its run-fork
+ * source, that source's source, and so on, including a source it found
+ * missing. A shell outside this chain cannot change the count.
+ */
+function shellForkChain(
+  threadId: ThreadId,
+  statesByThreadId: ReadonlyMap<ThreadId, ShellThreadState>,
+): ReadonlyArray<ThreadId> {
+  const chain: Array<ThreadId> = [];
+  const seen = new Set<ThreadId>([threadId]);
+  let state = statesByThreadId.get(threadId);
+  while (state !== undefined && state.thread.forkedFrom?.type === "run") {
+    const sourceId = state.thread.forkedFrom.threadId;
+    chain.push(sourceId);
+    if (seen.has(sourceId)) break;
+    seen.add(sourceId);
+    state = statesByThreadId.get(sourceId);
+  }
+  return chain;
+}
+
 function visibleItemCountForShell(input: {
   readonly threadId: ThreadId;
   readonly statesByThreadId: ReadonlyMap<ThreadId, ShellThreadState>;
@@ -2468,7 +2512,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
   ProjectionStoreV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const shellSnapshots = yield* ShellSnapshotCache.make((options) => readShellSnapshot(options));
+    const shellSnapshots = yield* ShellSnapshotCache.make(
+      (options) => readSweepShellSnapshot(options),
+      (input) => refreshShellSnapshot(input),
+    );
 
     // For run upserts: a snapshot without `path` keeps the value another event recorded there.
     const keepRecordedRunField = (payload: Statement.Fragment, path: string) => sql`
@@ -6758,6 +6805,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     // SQLite runs synchronously. Even 200 rows can tie up the event loop
     // for nearly a second on a cold start. Yield between smaller pages from
     // the same transaction, in the same order as a single statement.
+    /** The ids a shell list holds, in its order. */
+    const selectShellThreadIdsInOrder = (
+      location: "active" | "archive" | undefined,
+      unsettledOnly: boolean,
+    ) =>
+      sql<{ readonly thread_id: string }>`
+            SELECT t.thread_id
+            FROM orchestration_v2_projection_threads t
+            WHERE t.deleted_at IS NULL${shellThreadLocationFilter(location, unsettledOnly)}
+            ORDER BY t.updated_at ASC, t.thread_id ASC
+          `.pipe(Effect.map((rows) => rows.map((row) => row.thread_id)));
+
     const selectShellThreadRowPages = (
       location?: "active" | "archive",
       unsettledOnly = false,
@@ -6767,12 +6826,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const ordered =
           compactProjects !== undefined
             ? yield* compactArchiveIds(compactProjects)
-            : (yield* sql<{ readonly thread_id: string }>`
-            SELECT t.thread_id
-            FROM orchestration_v2_projection_threads t
-            WHERE t.deleted_at IS NULL${shellThreadLocationFilter(location, unsettledOnly)}
-            ORDER BY t.updated_at ASC, t.thread_id ASC
-          `).map((row) => row.thread_id);
+            : yield* selectShellThreadIdsInOrder(location, unsettledOnly);
         const pageSize =
           compactProjects === undefined ? SHELL_THREAD_ROWS_PAGE_SIZE : COMPACT_ARCHIVE_PAGE_SIZE;
         const rows: Array<ShellThreadRow> = [];
@@ -7314,7 +7368,118 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         } satisfies ShellThreadState;
       });
 
-    const readShellSnapshot = (
+    /**
+     * Reads, inside the caller's read transaction, what the shells of
+     * `targetThreadRows` need: the rows of their run-fork source chains (a
+     * fork counts its source's history up to the run) and the run, item,
+     * provider-thread and pending-item rows the shells are built from.
+     */
+    const readShellBundle = (targetThreadRows: ReadonlyArray<ShellThreadRow>) =>
+      Effect.gen(function* () {
+        const targetThreadIds = new Set(
+          targetThreadRows.map((row) => ThreadId.make(row.thread_id)),
+        );
+        const rowsByThreadId = new Map(
+          targetThreadRows.map((row) => [ThreadId.make(row.thread_id), row] as const),
+        );
+        const pendingSourceIds = targetThreadRows.flatMap((row) =>
+          row.forked_from_run_source_thread_id === null
+            ? []
+            : [ThreadId.make(row.forked_from_run_source_thread_id)],
+        );
+        while (pendingSourceIds.length > 0) {
+          const sourceId = pendingSourceIds.pop();
+          if (sourceId === undefined || rowsByThreadId.has(sourceId)) continue;
+          const source = (yield* selectShellThreadRows(sourceId))[0];
+          if (source === undefined) continue;
+          rowsByThreadId.set(sourceId, source);
+          if (source.forked_from_run_source_thread_id !== null) {
+            pendingSourceIds.push(ThreadId.make(source.forked_from_run_source_thread_id));
+          }
+        }
+        const threadRows = [...rowsByThreadId.values()];
+        const threadIds = [...rowsByThreadId.keys()];
+        const forkSourceIds = shellForkSourceIds(threadRows);
+        const readForThreadIds = <A>(
+          read: (ids: ReadonlyArray<ThreadId>) => Effect.Effect<ReadonlyArray<A>, unknown>,
+          ids: ReadonlyArray<ThreadId> = threadIds,
+        ) => (ids.length === 0 ? Effect.succeed([] as ReadonlyArray<A>) : read(ids));
+        const [runRows, itemCountRows, sequenceRows, providerThreadRows, pendingTurnItemRows] =
+          yield* Effect.all([
+            readForThreadIds(selectShellRunRows, forkSourceIds),
+            readForThreadIds(selectShellRunItemCounts, forkSourceIds),
+            sql<{ readonly snapshot_sequence: number | null }>`
+            SELECT MAX(sequence) AS snapshot_sequence
+            FROM orchestration_events
+            WHERE application_event_version = 2
+              AND aggregate_kind = 'thread'
+          `,
+            readForThreadIds(selectShellProviderThreadRows),
+            readForThreadIds(selectShellPendingTurnItemRows),
+          ]);
+        return {
+          targetThreadIds,
+          threadRows,
+          runRows,
+          itemCountRows,
+          sequenceRows,
+          providerThreadRows,
+          pendingTurnItemRows,
+        };
+      });
+
+    /**
+     * Builds the shells of a bundle's target threads, in row order, after the
+     * transaction: the JSON and schema work for every thread no longer holds
+     * the reader permit (or pins the WAL) while it runs. Also returns, for
+     * each target whose item count reads another thread, the threads it read.
+     */
+    const decodeShellBundle = ({
+      targetThreadIds,
+      threadRows,
+      runRows,
+      itemCountRows,
+      providerThreadRows,
+      pendingTurnItemRows,
+    }: Effect.Success<ReturnType<typeof readShellBundle>>) =>
+      Effect.gen(function* () {
+        const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+          runRows,
+          itemCountRows,
+        });
+        const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+          yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+        const states = yield* Effect.forEach(threadRows, (row) =>
+          shellThreadStateFromRow({
+            row,
+            runOrdinalsByThreadId,
+            itemCountsByThreadId,
+            providerThreadsByThreadId,
+            pendingTurnItemsByThreadId,
+          }),
+        );
+        const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
+
+        const shells = states
+          .filter((state) => targetThreadIds.has(state.thread.id))
+          .map((state) =>
+            shellFromState({
+              state,
+              visibleItemCount: visibleItemCountForShell({
+                threadId: state.thread.id,
+                statesByThreadId,
+              }),
+            }),
+          );
+        const forkChains = new Map<ThreadId, ReadonlyArray<ThreadId>>();
+        for (const threadId of targetThreadIds) {
+          const chain = shellForkChain(threadId, statesByThreadId);
+          if (chain.length > 0) forkChains.set(threadId, chain);
+        }
+        return { shells, forkChains };
+      });
+
+    const readShellSnapshotWithBasis = (
       options: ShellSnapshotCache.ShellSnapshotReadOptions,
       compactProjects?: ReadonlyArray<OrchestrationProjectShell>,
     ) =>
@@ -7326,107 +7491,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             options?.unsettledOnly ?? false,
             compactProjects,
           );
-          const targetThreadIds = new Set(
-            targetThreadRows.map((row) => ThreadId.make(row.thread_id)),
-          );
-          const rowsByThreadId = new Map(
-            targetThreadRows.map((row) => [ThreadId.make(row.thread_id), row] as const),
-          );
-          const pendingSourceIds = targetThreadRows.flatMap((row) =>
-            row.forked_from_run_source_thread_id === null
-              ? []
-              : [ThreadId.make(row.forked_from_run_source_thread_id)],
-          );
-          while (pendingSourceIds.length > 0) {
-            const sourceId = pendingSourceIds.pop();
-            if (sourceId === undefined || rowsByThreadId.has(sourceId)) continue;
-            const source = (yield* selectShellThreadRows(sourceId))[0];
-            if (source === undefined) continue;
-            rowsByThreadId.set(sourceId, source);
-            if (source.forked_from_run_source_thread_id !== null) {
-              pendingSourceIds.push(ThreadId.make(source.forked_from_run_source_thread_id));
-            }
-          }
-          const threadRows = [...rowsByThreadId.values()];
-          const threadIds = [...rowsByThreadId.keys()];
-          const forkSourceIds = shellForkSourceIds(threadRows);
-          const readForThreadIds = <A>(
-            read: (ids: ReadonlyArray<ThreadId>) => Effect.Effect<ReadonlyArray<A>, unknown>,
-            ids: ReadonlyArray<ThreadId> = threadIds,
-          ) => (ids.length === 0 ? Effect.succeed([] as ReadonlyArray<A>) : read(ids));
-          const [runRows, itemCountRows, sequenceRows, providerThreadRows, pendingTurnItemRows] =
-            yield* Effect.all([
-              readForThreadIds(selectShellRunRows, forkSourceIds),
-              readForThreadIds(selectShellRunItemCounts, forkSourceIds),
-              sql<{ readonly snapshot_sequence: number | null }>`
-            SELECT MAX(sequence) AS snapshot_sequence
-            FROM orchestration_events
-            WHERE application_event_version = 2
-              AND aggregate_kind = 'thread'
-          `,
-              readForThreadIds(selectShellProviderThreadRows),
-              readForThreadIds(selectShellPendingTurnItemRows),
-            ]);
-          return {
-            targetThreadIds,
-            threadRows,
-            runRows,
-            itemCountRows,
-            sequenceRows,
-            providerThreadRows,
-            pendingTurnItemRows,
-          };
+          return yield* readShellBundle(targetThreadRows);
         }),
       ).pipe(
-        // Decode after the transaction: the JSON and schema work for every
-        // thread no longer holds the reader permit (or pins the WAL) while it runs.
-        Effect.flatMap(
-          ({
-            targetThreadIds,
-            threadRows,
-            runRows,
-            itemCountRows,
-            sequenceRows,
-            providerThreadRows,
-            pendingTurnItemRows,
-          }) =>
-            Effect.gen(function* () {
-              const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
-                runRows,
-                itemCountRows,
-              });
-              const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-                yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-              const states = yield* Effect.forEach(threadRows, (row) =>
-                shellThreadStateFromRow({
-                  row,
-                  runOrdinalsByThreadId,
-                  itemCountsByThreadId,
-                  providerThreadsByThreadId,
-                  pendingTurnItemsByThreadId,
-                }),
-              );
-              const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-
-              const shells = states
-                .filter((state) => targetThreadIds.has(state.thread.id))
-                .map((state) =>
-                  shellFromState({
-                    state,
-                    visibleItemCount: visibleItemCountForShell({
-                      threadId: state.thread.id,
-                      statesByThreadId,
-                    }),
-                  }),
-                );
-
-              return {
-                schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-                snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0,
-                threads: shells.filter((thread) => thread.archivedAt === null),
-                archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
-              };
-            }),
+        Effect.flatMap((bundle) =>
+          Effect.map(decodeShellBundle(bundle), ({ shells, forkChains }) => ({
+            snapshot: {
+              schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+              snapshotSequence: bundle.sequenceRows[0]?.snapshot_sequence ?? 0,
+              threads: shells.filter((thread) => thread.archivedAt === null),
+              archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
+            } satisfies OrchestrationV2ThreadShellSnapshot,
+            forkChains,
+          })),
         ),
         Effect.mapError(
           (cause) =>
@@ -7436,6 +7513,235 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             }),
         ),
       );
+
+    const readShellSnapshot = (
+      options: ShellSnapshotCache.ShellSnapshotReadOptions,
+      compactProjects?: ReadonlyArray<OrchestrationProjectShell>,
+    ) =>
+      readShellSnapshotWithBasis(options, compactProjects).pipe(
+        Effect.map(({ snapshot }) => snapshot),
+      );
+
+    /**
+     * What a sweep snapshot was built from, so the next sweep can bring it up
+     * to date instead of reading every thread again (`refreshShellSnapshot`).
+     * Keyed by the snapshot object: a snapshot nobody holds takes its basis
+     * with it.
+     */
+    let shellRefreshDrifted = 0;
+    const shellSnapshotBases = new WeakMap<
+      OrchestrationV2ThreadShellSnapshot,
+      {
+        readonly forkChains: ReadonlyMap<ThreadId, ReadonlyArray<ThreadId>>;
+        readonly verifyCursor: number;
+        readonly verifiedAtMs: number;
+      }
+    >();
+
+    const readSweepShellSnapshot = (options: ShellSnapshotCache.ShellSnapshotReadOptions) =>
+      Effect.gen(function* () {
+        const readAtMs = yield* Clock.currentTimeMillis;
+        const { snapshot, forkChains } = yield* readShellSnapshotWithBasis(options);
+        if (options.unsettledOnly !== true) {
+          shellSnapshotBases.set(snapshot, { forkChains, verifyCursor: 0, verifiedAtMs: readAtMs });
+        }
+        return snapshot;
+      });
+
+    /**
+     * The threads whose shells the thread events after `afterSequence` may
+     * have changed, read in the caller's transaction. A projection write
+     * comes from applying a stored event in the transaction that stores it
+     * (EventSink), and these are the threads `apply` writes rows of for it:
+     * the event's stream (`event.threadId`), the thread a row names in its
+     * payload (`threadId`; the thread itself, `id`, for thread events; the
+     * app thread a provider thread is set on), the child whose shell reads a
+     * subagent row, and every thread bound to a provider session that
+     * changed (a shell reads its last error through the binding).
+     */
+    const selectShellTouchedThreadIds = (afterSequence: number) =>
+      sql<{ readonly thread_id: string | null }>`
+        WITH tail AS (
+          SELECT stream_id, event_type, payload_json
+          FROM orchestration_events
+          WHERE sequence > ${afterSequence}
+            AND application_event_version = 2
+            AND aggregate_kind = 'thread'
+        )
+        SELECT stream_id AS thread_id FROM tail
+        UNION
+        SELECT CASE
+          WHEN event_type LIKE 'thread.%' THEN json_extract(payload_json, '$.id')
+          WHEN event_type = 'provider-thread.updated' THEN json_extract(payload_json, '$.appThreadId')
+          WHEN event_type IN (
+            'run.created', 'run.updated', 'node.updated', 'subagent.updated',
+            'message.updated', 'plan.updated', 'turn-item.updated',
+            'checkpoint-scope.created', 'checkpoint.captured', 'context-handoff.updated'
+          ) THEN json_extract(payload_json, '$.threadId')
+        END AS thread_id
+        FROM tail
+        UNION
+        SELECT json_extract(payload_json, '$.childThreadId') AS thread_id
+        FROM tail
+        WHERE event_type = 'subagent.updated'
+        UNION
+        SELECT binding.thread_id
+        FROM orchestration_v2_projection_provider_session_bindings binding
+        WHERE binding.provider_session_id IN (
+          SELECT json_extract(payload_json, '$.id')
+          FROM tail
+          WHERE event_type IN ('provider-session.attached', 'provider-session.updated')
+        )
+      `.pipe(
+        Effect.map((rows) =>
+          rows.flatMap((row) => (row.thread_id === null ? [] : [ThreadId.make(row.thread_id)])),
+        ),
+      );
+
+    /**
+     * Brings a sweep snapshot up to date in one read transaction: the thread
+     * list (membership and order) is read again, and only the shells of
+     * threads that are new to it or that a thread event since the snapshot
+     * may have changed (see `selectShellTouchedThreadIds`, plus forks whose
+     * source chain holds such a thread) are built again. Every other shell
+     * is reused as it was: nothing it is built from was written since.
+     *
+     * Gives up (null, so the caller reads in full) when this process applied
+     * more projection writes since the snapshot than the event log holds
+     * after it, which a projection write without a stored event (a rebuild,
+     * a test that applies events directly) causes; when the tail is long;
+     * or when most threads changed anyway.
+     *
+     * A rolling slice of the reused shells is read again each half minute and
+     * compared, as a check of the rule above; a difference is logged and the
+     * fresh shell kept.
+     */
+    const refreshShellSnapshot: ShellSnapshotCache.ShellSnapshotRefresh<ProjectionStoreV2Error> = ({
+      options,
+      previous,
+      writesSince,
+    }) =>
+      Effect.gen(function* () {
+        const basis = shellSnapshotBases.get(previous);
+        if (basis === undefined || options.unsettledOnly === true) return null;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const previousById = new Map<ThreadId, OrchestrationV2ThreadShell>();
+        for (const shell of previous.threads) previousById.set(shell.id, shell);
+        for (const shell of previous.archivedThreads) previousById.set(shell.id, shell);
+        const verifyDue = nowMs - basis.verifiedAtMs >= SHELL_REFRESH_VERIFY_INTERVAL_MS;
+
+        const read = yield* withReadSnapshot(
+          sql,
+          Effect.gen(function* () {
+            const tail = yield* sql<{ readonly count: number }>`
+              SELECT COUNT(*) AS count
+              FROM orchestration_events
+              WHERE sequence > ${previous.snapshotSequence}
+                AND application_event_version = 2
+                AND aggregate_kind = 'thread'
+            `;
+            const tailCount = Number(tail[0]?.count ?? 0);
+            if (tailCount < writesSince || tailCount > SHELL_REFRESH_MAX_TAIL_EVENTS) return null;
+            const touched = new Set(
+              tailCount === 0 ? [] : yield* selectShellTouchedThreadIds(previous.snapshotSequence),
+            );
+            const ordered = (yield* selectShellThreadIdsInOrder(options.location, false)).map(
+              (id) => ThreadId.make(id),
+            );
+            const verified = new Set<ThreadId>();
+            if (verifyDue && ordered.length > 0) {
+              const start = basis.verifyCursor % ordered.length;
+              for (let offset = 0; offset < SHELL_REFRESH_VERIFY_SLICE; offset += 1) {
+                if (offset >= ordered.length) break;
+                verified.add(ordered[(start + offset) % ordered.length]!);
+              }
+            }
+            const changed = ordered.filter(
+              (id) =>
+                !previousById.has(id) ||
+                touched.has(id) ||
+                (basis.forkChains.get(id)?.some((source) => touched.has(source)) ?? false),
+            );
+            if (changed.length > Math.max(SHELL_THREAD_ROWS_PAGE_SIZE, ordered.length / 2)) {
+              return null;
+            }
+            const changedIds = new Set(changed);
+            const targets = ordered.filter((id) => changedIds.has(id) || verified.has(id));
+            const targetRows: Array<ShellThreadRow> = [];
+            for (let start = 0; start < targets.length; start += SHELL_THREAD_ROWS_PAGE_SIZE) {
+              if (start > 0) yield* Effect.yieldNow;
+              const page = yield* selectShellThreadRows(
+                undefined,
+                undefined,
+                false,
+                targets.slice(start, start + SHELL_THREAD_ROWS_PAGE_SIZE),
+              );
+              for (const row of page) targetRows.push(row);
+            }
+            return {
+              ordered,
+              verified,
+              changedIds,
+              bundle: yield* readShellBundle(targetRows),
+            };
+          }),
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause }),
+          ),
+        );
+        if (read === null) return null;
+
+        const { shells, forkChains: freshChains } = yield* decodeShellBundle(read.bundle).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause }),
+          ),
+        );
+        const fresh = new Map(shells.map((shell) => [shell.id, shell] as const));
+        const drifted: Array<ThreadId> = [];
+        for (const id of read.verified) {
+          const before = previousById.get(id);
+          const after = fresh.get(id);
+          // Only reused shells check the rule; a changed one was due anyway.
+          if (before === undefined || after === undefined || read.changedIds.has(id)) continue;
+          if (!sameThreadShell(before, after)) drifted.push(id);
+        }
+        if (drifted.length > 0) {
+          shellRefreshDrifted += drifted.length;
+          yield* Effect.logWarning("orchestration-v2.shell-snapshot.refresh-drift", {
+            threadIds: drifted.slice(0, 10),
+            count: drifted.length,
+          });
+        }
+
+        const all: Array<OrchestrationV2ThreadShell> = [];
+        const forkChains = new Map<ThreadId, ReadonlyArray<ThreadId>>();
+        for (const id of read.ordered) {
+          const shell = fresh.get(id) ?? previousById.get(id);
+          // The id list and the rows come from one transaction: a target is
+          // always read, and every other id was in the previous snapshot.
+          if (shell === undefined) return null;
+          all.push(shell);
+          const chain = fresh.has(id) ? freshChains.get(id) : basis.forkChains.get(id);
+          if (chain !== undefined) forkChains.set(id, chain);
+        }
+        const snapshot: OrchestrationV2ThreadShellSnapshot = {
+          schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+          snapshotSequence: read.bundle.sequenceRows[0]?.snapshot_sequence ?? 0,
+          threads: all.filter((thread) => thread.archivedAt === null),
+          archivedThreads: all.filter((thread) => thread.archivedAt !== null),
+        };
+        shellSnapshotBases.set(snapshot, {
+          forkChains,
+          verifyCursor: verifyDue
+            ? basis.verifyCursor + SHELL_REFRESH_VERIFY_SLICE
+            : basis.verifyCursor,
+          verifiedAtMs: verifyDue ? nowMs : basis.verifiedAtMs,
+        });
+        return snapshot;
+      });
 
     // One statement outside a transaction: the plan cards poll this for up to
     // 100 threads, and a shell transaction per thread held the connection.
@@ -7586,6 +7892,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           : readShellSnapshot({ location: "archive" }, projects);
       },
       writeCount: shellSnapshots.writeCount,
+      shellSnapshotReadCounts: Effect.map(shellSnapshots.readCounts, (counts) => ({
+        ...counts,
+        drifted: shellRefreshDrifted,
+      })),
       getThreadShell,
       getThreadSummaries,
       getThread,

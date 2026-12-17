@@ -24,6 +24,12 @@ export const SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS = 30_000;
  */
 export const UNCHANGED_SHELL_SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
 
+/**
+ * A sweep snapshot older than this is replaced by a full read instead of
+ * being brought up to date from the writes made since it was read.
+ */
+export const REFRESH_BASE_MAX_AGE_MS = 10 * 60_000;
+
 export interface ShellSnapshotReadOptions {
   readonly location?: "active" | "archive";
   readonly unsettledOnly?: boolean;
@@ -35,6 +41,26 @@ export interface ShellSnapshotCacheOptions extends ShellSnapshotReadOptions {
    * database, as user-facing reads and deletion guards must.
    */
   readonly maxAgeMs?: number;
+}
+
+/**
+ * Brings `previous` up to date: re-reads only the threads written since it
+ * was read and returns what a full read would return now. Null when it
+ * cannot vouch for that (for example `writesSince` projection writes in this
+ * process are not all in its change record), and the caller reads in full.
+ */
+export type ShellSnapshotRefresh<E> = (input: {
+  readonly options: ShellSnapshotReadOptions;
+  readonly previous: OrchestrationV2ThreadShellSnapshot;
+  /** Projection writes counted in this process since `previous` started its read. */
+  readonly writesSince: number;
+}) => Effect.Effect<OrchestrationV2ThreadShellSnapshot | null, E>;
+
+export interface ShellSnapshotReadCounts {
+  /** Reads of every thread in a location. */
+  readonly full: number;
+  /** Sweep reads served by a refresh of the previous snapshot. */
+  readonly refreshed: number;
 }
 
 interface Entry {
@@ -53,6 +79,7 @@ type Decision<E> =
       readonly _tag: "Lead";
       readonly flight: Deferred.Deferred<OrchestrationV2ThreadShellSnapshot, E>;
       readonly generation: number;
+      readonly base: Entry | undefined;
     };
 
 const keyOf = (options: ShellSnapshotReadOptions | undefined) =>
@@ -92,13 +119,18 @@ const unsettledView = (snapshot: OrchestrationV2ThreadShellSnapshot) => {
  * every thread in that location and drop settled threads in memory, so
  * sweeps that want only unsettled threads reuse the same scan as the rest.
  * `invalidate` counts a projection write: a snapshot read before it is
- * reused only within the caller's age.
+ * reused only within the caller's age. Past that age, `refresh` (when given)
+ * brings the previous snapshot up to date instead of reading every thread
+ * again; exact reads always read in full.
  */
 export const make = <E>(
   read: (options: ShellSnapshotReadOptions) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, E>,
+  refresh?: ShellSnapshotRefresh<E>,
 ) =>
   Effect.sync(() => {
     let generation = 0;
+    let fullReads = 0;
+    let refreshedReads = 0;
     const entries = new Map<string, Entry>();
     const flights = new Map<string, Deferred.Deferred<OrchestrationV2ThreadShellSnapshot, E>>();
 
@@ -109,14 +141,47 @@ export const make = <E>(
 
     // The generation is taken before the read starts, so a write that lands
     // while it runs marks the result as possibly older than the database.
+    const fullRead = (options: ShellSnapshotReadOptions) =>
+      Effect.suspend(() => {
+        fullReads += 1;
+        return read(options);
+      });
+
+    // A refresh that fails or cannot vouch for its result falls back to a
+    // full read, so it never returns less than the full read would.
+    const refreshOrRead = (
+      options: ShellSnapshotReadOptions,
+      base: Entry | undefined,
+      startedGeneration: number,
+      startedAtMs: number,
+    ) =>
+      refresh === undefined ||
+      base === undefined ||
+      startedAtMs - base.readAtMs < 0 ||
+      startedAtMs - base.readAtMs >= REFRESH_BASE_MAX_AGE_MS
+        ? fullRead(options)
+        : refresh({
+            options,
+            previous: base.snapshot,
+            writesSince: startedGeneration - base.generation,
+          }).pipe(
+            Effect.orElseSucceed(() => null),
+            Effect.flatMap((snapshot) => {
+              if (snapshot === null) return fullRead(options);
+              refreshedReads += 1;
+              return Effect.succeed(snapshot);
+            }),
+          );
+
     const readAndStore = (
       key: string,
       options: ShellSnapshotReadOptions,
       startedGeneration: number,
+      base?: Entry,
     ) =>
       Effect.gen(function* () {
         const startedAtMs = yield* Clock.currentTimeMillis;
-        const snapshot = yield* read(options);
+        const snapshot = yield* refreshOrRead(options, base, startedGeneration, startedAtMs);
         const previous = entries.get(key);
         if (previous === undefined || previous.readAtMs <= startedAtMs) {
           entries.set(key, { generation: startedGeneration, readAtMs: startedAtMs, snapshot });
@@ -155,7 +220,7 @@ export const make = <E>(
               if (running !== undefined) return { _tag: "Join", flight: running };
               const flight = Deferred.makeUnsafe<OrchestrationV2ThreadShellSnapshot, E>();
               flights.set(key, flight);
-              return { _tag: "Lead", flight, generation };
+              return { _tag: "Lead", flight, generation, base: entry };
             });
             switch (decision._tag) {
               case "Cached":
@@ -166,12 +231,16 @@ export const make = <E>(
                 return yield* restore(
                   Deferred.await(decision.flight).pipe(
                     Effect.catchCause((cause) =>
-                      Cause.hasInterruptsOnly(cause) ? read(readOptions) : Effect.failCause(cause),
+                      Cause.hasInterruptsOnly(cause)
+                        ? fullRead(readOptions)
+                        : Effect.failCause(cause),
                     ),
                   ),
                 );
               case "Lead":
-                return yield* restore(readAndStore(key, readOptions, decision.generation)).pipe(
+                return yield* restore(
+                  readAndStore(key, readOptions, decision.generation, decision.base),
+                ).pipe(
                   Effect.onExit((exit) =>
                     Effect.suspend(() => {
                       if (flights.get(key) === decision.flight) flights.delete(key);
@@ -209,5 +278,10 @@ export const make = <E>(
     /** Projection writes counted so far in this process. */
     const writeCount = Effect.sync(() => generation);
 
-    return { get, invalidate, writeCount };
+    const readCounts = Effect.sync((): ShellSnapshotReadCounts => ({
+      full: fullReads,
+      refreshed: refreshedReads,
+    }));
+
+    return { get, invalidate, writeCount, readCounts };
   });
