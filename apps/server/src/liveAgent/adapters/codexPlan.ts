@@ -41,7 +41,8 @@
  * before the screen is sent. Once the plan is spent, Codex would draw on bought credits, which is
  * paid use, so a spent plan counts as reached even when credits remain. The limit is read at each
  * handshake and session open, before a step or warm-up while it is reached or unknown, and from
- * every update the app-server sends.
+ * every update the app-server sends. An unknown limit that cannot be read refuses the step, a
+ * reached one stays reached, and a recheck that cannot read it reports `check_failed`, never `ready`.
  *
  * t103: a turn Codex (or the capacity gate) refuses with its usage limit holds even when the next
  * read still shows room (the read said 99% while every turn was refused). The hold is bound to the
@@ -705,11 +706,13 @@ export class CodexPlanClient {
         models,
       };
     }
-    // A failed read leaves the limit unknown; an old reached flag is not kept, but a turn Codex
-    // refused still holds.
-    if (!(await this.readLimit(signal))) this.limit = this.held(null);
+    // A failed read keeps a reached limit (a recheck during an outage never lifts it) and otherwise
+    // leaves the limit unknown, with a turn Codex refused still holding. An unknown limit is no
+    // ready plan: a spent plan would draw on bought credits.
+    if (!(await this.readLimit(signal)) && this.limit?.reached !== true)
+      this.limit = this.held(null);
     return {
-      state: this.limit?.reached === true ? "limit_reached" : "ready",
+      state: this.limit === null ? "check_failed" : this.limit.reached ? "limit_reached" : "ready",
       version: this.version,
       effort,
       models,
@@ -784,18 +787,15 @@ export class CodexPlanClient {
 
   /**
    * Refuses a step while the plan limit is reached, so a spent plan never runs on bought credits.
-   * A reached or unknown limit is read again first; a reached one that cannot be read refuses.
+   * A reached or unknown limit is read again first. A limit that stays unknown (the read failed or
+   * was not understood) refuses too: a spent plan would draw on bought credits.
    */
   private async admitLimit(signal: AbortSignal): Promise<void> {
     // A new process starts with no limit known; a turn refusal still holds over it.
     if (this.limit === null) this.limit = this.held(null);
-    if (this.limit === null || this.limit.reached) {
-      const wasReached = this.limit?.reached === true;
-      if (!(await this.readLimit(signal)) && wasReached)
-        throw new CodexRefused("provider_rate_limited", "limit_reached");
-    }
-    if (this.limit?.reached === true)
-      throw new CodexRefused("provider_rate_limited", "limit_reached");
+    if (this.limit === null || this.limit.reached) await this.readLimit(signal);
+    if (this.limit === null) throw new CodexRefused("provider_unavailable", "check_failed");
+    if (this.limit.reached) throw new CodexRefused("provider_rate_limited", "limit_reached");
   }
 
   /** The shared handshake, started once per process. */

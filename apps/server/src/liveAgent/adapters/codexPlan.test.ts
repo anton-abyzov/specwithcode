@@ -75,6 +75,9 @@ const MODELS = [
   },
 ];
 
+/** Set as the limits value to make `account/rateLimits/read` answer an error. */
+const READ_FAILS = Symbol("read fails");
+
 function appServer(
   options: {
     readonly warmup?: Script;
@@ -152,6 +155,10 @@ function appServer(
             ? (options.warmup ?? answer("done"))
             : (options.screen ?? answer("click 1 2\n"));
           for (const message of script(started) ?? []) emit(message);
+          return;
+        }
+        if (rpc.method === "account/rateLimits/read" && options.limits?.value === READ_FAILS) {
+          emit({ id: rpc.id, error: { code: -32603, message: "unavailable" } });
           return;
         }
         const results: Record<string, unknown> = {
@@ -503,6 +510,48 @@ describe("cancelling and ending", () => {
     expect(client.prepare("hands-session-1")).not.toBe("off");
     await client.warmSettled("hands-session-1");
     expect(client.warmReady("hands-session-1")).toBe(true);
+  });
+});
+
+describe("a plan limit that cannot be read", () => {
+  it("refuses the warm-up and the step on a new process, so a spent plan never runs on credits", async () => {
+    const stub = appServer({ limits: { value: READ_FAILS } });
+    const client = await opened(stub);
+    expect(client.lastLimit()).toBeNull();
+    expect(client.warmReady("hands-session-1")).toBe(false);
+    const events = await collect(client.run(call(), { session: "hands-session-1", lines: LINES }));
+    expect(events.at(-1)).toMatchObject({ type: "end", reason: "error" });
+    expect(stub.methods("thread/start")).toHaveLength(0);
+    expect(stub.turns).toHaveLength(0);
+    // A reading the client does not understand is no reading either.
+    const odd = appServer({ limits: { value: { quota: "fine" } } });
+    const oddClient = await opened(odd);
+    await collect(oddClient.run(call(), { session: "hands-session-1", lines: LINES }));
+    expect(odd.turns).toHaveLength(0);
+  });
+
+  it("a recheck during a failed read keeps a reached limit and never says ready", async () => {
+    const limits = { value: { rateLimits: { primary: { usedPercent: 100 } } } as unknown };
+    const stub = appServer({ limits });
+    const client = new CodexPlanClient(stub.open, "/Users/example/plan");
+    expect((await client.check(MODEL, false, new AbortController().signal)).state).toBe(
+      "limit_reached",
+    );
+    limits.value = READ_FAILS;
+    const recheck = await client.check(MODEL, false, new AbortController().signal);
+    expect(recheck.state).toBe("limit_reached");
+    expect(client.lastLimit()?.reached).toBe(true);
+    const events = await collect(client.run(call()));
+    expect(events.at(-1)).toMatchObject({ type: "end", reason: "error" });
+    expect(stub.turns).toHaveLength(0);
+    // With no limit known, a failed read is a failed check, not a ready plan.
+    const fresh = new CodexPlanClient(
+      appServer({ limits: { value: READ_FAILS } }).open,
+      "/Users/example/plan",
+    );
+    expect((await fresh.check(MODEL, false, new AbortController().signal)).state).toBe(
+      "check_failed",
+    );
   });
 });
 

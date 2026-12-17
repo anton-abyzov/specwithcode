@@ -929,6 +929,8 @@ function stubAppServer(
           "config/read": { config: {} },
           "account/read": { account: { type: account } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
+          // A plan with room left; an unknown limit refuses every step.
+          "account/rateLimits/read": { rateLimits: { primary: { usedPercent: 40 } } },
           ...replies,
         };
         emit({ id: rpc.id, result: results[rpc.method!] ?? {} });
@@ -1610,6 +1612,7 @@ function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
           "account/read": { account: { type: "chatgpt" } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
           "thread/start": { model: "gpt-plan", modelProvider: "openai", thread: { id: "th-1" } },
+          "account/rateLimits/read": { rateLimits: { primary: { usedPercent: 40 } } },
         };
         emit({ id: rpc.id, result: results[rpc.method!] ?? {} });
       },
