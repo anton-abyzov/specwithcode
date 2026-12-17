@@ -560,7 +560,7 @@
     "no-test-timeout-or-retry": 1
   },
   "apps/server/src/provider/loginWatch.test.ts": {
-    "no-real-time-wait-in-tests": 8
+    "no-real-time-wait-in-tests": 6
   },
   "apps/server/src/provider/makeManagedServerProvider.installProbe.test.ts": {
     "no-real-time-wait-in-tests": 1
