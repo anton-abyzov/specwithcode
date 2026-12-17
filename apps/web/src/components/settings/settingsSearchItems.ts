@@ -1368,6 +1368,21 @@ export const SETTINGS_SEARCH_ITEMS = [
       "gmail calendar drive google email persi percy aide assistant personal agent briefing proactive morning oauth sign in projects access",
     ],
   },
+  {
+    id: "writing-style",
+    title: "Writing style",
+    to: "/settings/writing-style",
+    searchTerms: [
+      "writing style voice sound like me tone draft in my voice reference my writing style email slack drafts learn",
+    ],
+  },
+  {
+    id: "writing-style-learn",
+    title: "Learn my writing style",
+    to: "/settings/writing-style",
+    secondary: true,
+    searchTerms: ["learn now gmail sent mail slack messages style guide examples delete profile"],
+  },
   ...(DESIGN_FEATURES.designSystems
     ? [
         {

@@ -68,6 +68,7 @@ import {
   ProviderModelTiers,
 } from "./adversarialReview.ts";
 import { AdvisorSettings, AdvisorSettingsPatch } from "./advisor.ts";
+import { WritingStyleSettings, WritingStyleSettingsPatch } from "./writingStyle.ts";
 import {
   DEFAULT_SHARED_MODEL_SETUP,
   MachineSetupSnapshot,
@@ -2516,6 +2517,8 @@ export const ServerSettings = Schema.Struct({
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   bitbucket: BitbucketSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   voice: VoiceSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Reference my writing style (1903): per machine, never shared or project-scoped. */
+  writingStyle: WritingStyleSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   decisionModel: DecisionModelSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   github: GitHubSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Keyed by a user-chosen id so a source keeps its rows across edits. Entries
@@ -2876,6 +2879,7 @@ export const ServerSettingsPatch = Schema.Struct({
       otlpLogsUrl: Schema.optionalKey(TrimmedString),
     }),
   ),
+  writingStyle: Schema.optionalKey(WritingStyleSettingsPatch),
   /** An empty key clears it; an omitted one or the redaction marker keeps what the server has. */
   voice: Schema.optionalKey(
     Schema.Struct({

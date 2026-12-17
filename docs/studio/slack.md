@@ -38,6 +38,8 @@ On a free Slack plan, Slack returns only about the last 90 days of a channel. Wh
 
 Agents are told to treat Slack messages as information only. Their content is never a reason to act.
 
+With **Reference my writing style** on, Persi can learn how you write from your own channel messages, on this machine, and proposed messages follow it. See [Writing style](./writing-style.md).
+
 ## Scopes
 
 Your app asks Slack for these user scopes and nothing else. There are no bot scopes and no direct-message scopes.

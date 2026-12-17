@@ -367,6 +367,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [SLACK_RPC_METHODS.slackSetProjectAccess]: AuthSettingsWriteScope,
   [SLACK_RPC_METHODS.slackDisconnect]: AuthSettingsWriteScope,
   [SLACK_RPC_METHODS.slackRemove]: AuthSettingsWriteScope,
+  // Writing style (1903): the profile is derived from the owner's mail and Slack.
+  [WS_METHODS.writingStyleStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleLearn]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleDelete]: AuthSettingsWriteScope,
   // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,

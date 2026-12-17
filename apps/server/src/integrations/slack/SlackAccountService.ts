@@ -50,6 +50,7 @@ import { currentTeamRules } from "../../teamRules/TeamRules.ts";
 import { makeKeychainSecretStorage, unavailableKeychain } from "../keychainSecrets.ts";
 import * as SlackApi from "./SlackApi.ts";
 import * as SlackSendApproval from "./SlackSendApproval.ts";
+import * as WritingStyleService from "../../writingStyle/WritingStyleService.ts";
 import {
   base64Url,
   buildSlackAuthorizationUrl,
@@ -1220,20 +1221,48 @@ export const layer = Layer.effect(SlackAccountService, make);
 
 /**
  * Saves the Client ID. A new one ends the sign-in (a token belongs to the app
- * that obtained it), so the frozen send copies made under it go too.
+ * that obtained it), so the frozen send copies made under it go too, and so
+ * does the writing style learned from Slack (1903).
  */
 export const configureClientForgettingCopies = (
   service: SlackAccountService["Service"],
   approvals: SlackSendApproval.SlackSendApproval["Service"],
+  writingStyle: WritingStyleService.WritingStyleService["Service"],
   input: SlackConfigureClientInput,
 ) =>
   Effect.gen(function* () {
     const before = yield* service.status;
     const next = yield* service.configureClient(input);
-    const teamId = before.workspace?.teamId ?? null;
-    if (before.clientId !== null && before.clientId !== input.clientId && teamId !== null) {
-      yield* approvals.purgeWorkspace(teamId);
+    if (before.clientId !== null && before.clientId !== input.clientId) {
+      const teamId = before.workspace?.teamId ?? null;
+      if (teamId !== null) yield* approvals.purgeWorkspace(teamId);
+      // Every Slack register: none can be read again without a new sign-in.
+      yield* writingStyle.purgeSource("slack");
     }
+    return next;
+  });
+
+/**
+ * Disconnect or Remove, then drop what the signed-in workspace left behind: its frozen
+ * send copies and the writing style learned from it (1903). Remove, or a sign-out with
+ * no workspace shown (the token was already gone), drops every Slack register: no
+ * signed-in workspace is left for one to belong to. A failed sign-out keeps both.
+ */
+export const signOutForgettingCopies = (
+  service: SlackAccountService["Service"],
+  approvals: SlackSendApproval.SlackSendApproval["Service"],
+  writingStyle: WritingStyleService.WritingStyleService["Service"],
+  signOut: Effect.Effect<SlackStatus, SlackError>,
+  forget: "workspace" | "all",
+) =>
+  Effect.gen(function* () {
+    const teamId = (yield* service.status).workspace?.teamId ?? null;
+    const next = yield* signOut;
+    if (teamId !== null) yield* approvals.purgeWorkspace(teamId);
+    yield* writingStyle.purgeSource(
+      "slack",
+      forget === "all" || teamId === null ? undefined : teamId,
+    );
     return next;
   });
 
@@ -1247,22 +1276,20 @@ export const layerRpcHandlers = WsSlackRpcGroup.middleware(RpcInstrumentation).t
   Effect.gen(function* () {
     const service = yield* SlackAccountService;
     const approvals = yield* SlackSendApproval.SlackSendApproval;
-    const forgettingCopies = (signOut: Effect.Effect<SlackStatus, SlackError>) =>
-      Effect.gen(function* () {
-        const teamId = (yield* service.status).workspace?.teamId ?? null;
-        const next = yield* signOut;
-        if (teamId !== null) yield* approvals.purgeWorkspace(teamId);
-        return next;
-      });
+    const writingStyle = yield* WritingStyleService.WritingStyleService;
+    const forgettingCopies = (
+      signOut: Effect.Effect<SlackStatus, SlackError>,
+      forget: "workspace" | "all",
+    ) => signOutForgettingCopies(service, approvals, writingStyle, signOut, forget);
     return {
       [SLACK_RPC_METHODS.slackStatus]: () => service.status,
       [SLACK_RPC_METHODS.slackConfigureClient]: (input) =>
-        configureClientForgettingCopies(service, approvals, input),
+        configureClientForgettingCopies(service, approvals, writingStyle, input),
       [SLACK_RPC_METHODS.slackStartSignIn]: () => service.startSignIn,
       [SLACK_RPC_METHODS.slackCompleteSignIn]: (input) => service.completeSignIn(input),
       [SLACK_RPC_METHODS.slackSetProjectAccess]: (input) => service.setProjectAccess(input),
-      [SLACK_RPC_METHODS.slackDisconnect]: () => forgettingCopies(service.disconnect),
-      [SLACK_RPC_METHODS.slackRemove]: () => forgettingCopies(service.remove),
+      [SLACK_RPC_METHODS.slackDisconnect]: () => forgettingCopies(service.disconnect, "workspace"),
+      [SLACK_RPC_METHODS.slackRemove]: () => forgettingCopies(service.remove, "all"),
     };
   }),
 );
