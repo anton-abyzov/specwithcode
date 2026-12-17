@@ -44,7 +44,7 @@ Superseded runs are cancelled by design and are reported as `cancelledShare`, no
 ## The loop
 
 1. Collect at least a week and save the scorecard as the baseline.
-2. Read the scorecard: `gates` names the workflow to shorten, `workflows` its median, `emptyRunsPerPush` and `startupFailures` the noise.
+2. Read the scorecard: `gates` names the workflow to shorten, `workflows` its median, `emptyRunsPerPush` and `startupFailureRate` the noise.
 3. Change one thing. State the metric it should move and by how much before running anything.
 4. Open the pull request. `Checks` on that pull request is the first sample; a change to `checks.yml` runs the whole server suite, so its own run does not show a saving for ordinary pull requests.
 5. After merge, collect a new window of at least 30 green pushes and compare with `--against`. Keep the change when the target is `better` and nothing is `worse`. Revert it when the target is `same` after two windows.

@@ -37,7 +37,7 @@ if (!values.against) {
 }
 
 const tolerance = Number(values.tolerance);
-if (!(tolerance >= 0)) {
+if (values.tolerance.trim() === "" || !Number.isFinite(tolerance) || tolerance < 0) {
   console.error(`--tolerance must be a number of 0 or more, got "${values.tolerance}"`);
   process.exit(2);
 }
