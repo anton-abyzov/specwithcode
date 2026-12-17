@@ -351,10 +351,9 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         "Try the mic",
         "Try saying",
         "“Can you hear me?”",
-        // Why the check comes first: what turning it on adds.
-        "Turning it on adds a shortcut, Control + Option + H",
-        "The microphone stays off until then",
-        "Check first that it hears you",
+        // Why the check comes first: what turning it on adds, in 1-2 lines.
+        "Adds Control + Option + H to click and type in any app.",
+        "The mic stays off until you press it.",
       ],
       ["Hello Persi", "You said"],
     );
@@ -716,8 +715,42 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Welcome to Persi Jarvis",
       "Try the mic",
       "Try saying",
-      "Turning it on adds a shortcut",
+      "Adds Control + Option + H to click and type in any app.",
+      "The mic stays off until you press it.",
     ]);
+    const introMetrics = await dialog
+      .getByText("Adds Control + Option + H to click and type in any app.")
+      .evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+        const tops = [];
+        for (const r of rects) {
+          if (!tops.some((t) => Math.abs(t - r.top) < 2)) tops.push(r.top);
+        }
+        const box = el.getBoundingClientRect();
+        return {
+          lines: tops.length,
+          overflowX: el.scrollWidth - el.clientWidth,
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        };
+      });
+    console.log(
+      `welcome intro ${pass} ${width}: ${introMetrics.lines} lines (${introMetrics.width}x${introMetrics.height}px, overflowX=${introMetrics.overflowX}px)`,
+    );
+    if (introMetrics.overflowX > 1)
+      failures.push(
+        `welcome intro ${pass} ${width}: horizontal overflow ${introMetrics.overflowX}px`,
+      );
+    if (width >= 960 && (introMetrics.lines < 1 || introMetrics.lines > 2))
+      failures.push(
+        `welcome intro ${pass} ${width}: wrapped to ${introMetrics.lines} lines (expected 1 or 2)`,
+      );
+    if (width < 640 && (introMetrics.lines < 2 || introMetrics.lines > 4))
+      failures.push(
+        `welcome intro ${pass} ${width}: mobile wrapped to ${introMetrics.lines} lines (expected 2 to 4)`,
+      );
     await starLink("the first page");
     await button("Turn on Persi Jarvis").click();
     await dialog.getByText("Choose a model").waitFor();

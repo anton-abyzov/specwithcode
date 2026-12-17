@@ -648,7 +648,7 @@ it("keeps a neutral cancelling state until a cancelled welcome voice check settl
   await act(async () => {
     pending.resolve(ok(report));
   });
-  expect(text()).toContain("The microphone stays off until then");
+  expect(text()).toContain("The mic stays off until you press it.");
   expect(text()).not.toContain("Cancelling voice check…");
 });
 

@@ -161,7 +161,7 @@ export function hearingCheckCopy(
       hint: at.enabled
         ? keys
           ? tx(
-              "Your words stayed on this Mac and nothing was run. The microphone is off again. Press {keys} in any app to talk or type.",
+              "Your words stayed on this Mac and nothing was run. The microphone is off again. After setup, press {keys} in any app to talk or type.",
               { keys },
             )
           : tx("Your words stayed on this Mac and nothing was run. The microphone is off again.")
@@ -175,28 +175,22 @@ export function hearingCheckCopy(
               { name },
             ),
     };
-  // At rest, before the check: what the feature is, and why to check the microphone first.
+  // At rest, before the check: 1-2 lines naming the shortcut, purpose, and mic opt-in.
   return {
     title,
     hint: at.enabled
       ? keys
-        ? tx(
-            "Press {keys} in any app, say or type what you want, and {name} clicks and types for you. Check here that it hears you.",
-            { name, keys },
-          )
-        : tx(
-            "Say or type what you want in any app, and {name} clicks and types for you. Check here that it hears you.",
-            { name },
-          )
+        ? tx("Press {keys} to click and type in any app. The mic stays off until you press it.", {
+            keys,
+          })
+        : tx("Start {name} to click and type in any app. The mic stays off until you start it.", {
+            name,
+          })
       : keys
-        ? tx(
-            "Turning it on adds a shortcut, {keys}: press it in any app, say or type what you want, and {name} clicks and types for you. The microphone stays off until then. Check first that it hears you.",
-            { name, keys },
-          )
-        : tx(
-            "Turn it on, then say or type what you want in any app, and {name} clicks and types for you. The microphone stays off until you start it. Check first that it hears you.",
-            { name },
-          ),
+        ? tx("Adds {keys} to click and type in any app. The mic stays off until you press it.", {
+            keys,
+          })
+        : tx("Turn it on to click and type in any app. The mic stays off until you start it."),
   };
 }
 
