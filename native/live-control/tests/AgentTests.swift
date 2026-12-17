@@ -1915,7 +1915,7 @@ struct AgentTests {
           pcm.floatChannelData![0][i] = changing ? (i < Int(frames) / 2 ? 0.1 : 0.02) : sqrt(0.0052)
         }
         for i in 0..<5 {
-          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10, range: LiveAgentSpeech.onsetRange(pcm))
+          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10, slices: LiveAgentSpeech.onsetSlices(pcm))
         }
         expect(startup.speaking == changing, "recognize the changing sound inside a long audio buffer")
       }
@@ -2137,6 +2137,12 @@ struct AgentTests {
     expect(turns.current == b.token, "the second line is still speaking")
     expect(turns.finish(b.token) && turns.current == nil, "its own finish ends speaking")
     expect(!turns.finish(b.token), "once")
+
+    var ramp = SpeechEndpoint()
+    for i in 0..<40 {
+      let level = min(Float(-40), -65 + Float(i) * 4)
+      expect(ramp.feed(level, at: Double(i) * 0.02) == nil, "a mic warming up into room noise does not start a command")
+    }
 
     var noisy = SpeechEndpoint()
     var time = 0.0

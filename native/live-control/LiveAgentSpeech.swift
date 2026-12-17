@@ -38,6 +38,8 @@ struct SpeechEndpoint {
   private(set) var spokeUntil: Double?
   private var startedAt: Double?
   private var above: Double?
+  private var startupPeak: Float = -100
+  private var startupFall: Float = 0
   private var below: Double?
   private var spike = false
   private var previous: Float = -100
@@ -68,7 +70,12 @@ struct SpeechEndpoint {
     !speaking && time - (startedAt ?? time) < Self.calibration
   }
 
-  mutating func feed(_ raw: Float, at t: Double, range: ClosedRange<Float>? = nil) -> Event? {
+  private mutating func measureStartup(_ db: Float) {
+    startupPeak = max(startupPeak, db)
+    startupFall = max(startupFall, startupPeak - db)
+  }
+
+  mutating func feed(_ raw: Float, at t: Double, slices: [Float] = []) -> Event? {
     let level = raw.isFinite ? max(raw, -100) : -100
     let start = startedAt ?? t
     startedAt = start
@@ -88,23 +95,23 @@ struct SpeechEndpoint {
         return nil
       }
       let first = above ?? t
-      if above == nil {
-        steadyLow = level
-        steadyHigh = level
+      if first - start < Self.calibration {
+        // A mic warming up can rise from silence to room noise. Wait for
+        // a dip after a peak, not just a rise. Preroll keeps the first word.
+        if above == nil { startupPeak = -100; startupFall = 0 }
+        if slices.isEmpty { measureStartup(level) }
+        else { for db in slices { measureStartup(db) } }
+        if startupFall <= Self.steadySpread {
+          above = first
+          if t - first >= Self.calibration {
+            floor = level
+            above = nil
+          }
+          return nil
+        }
       }
       above = first
-      steadyLow = min(steadyLow, range?.lowerBound ?? level)
-      steadyHigh = max(steadyHigh, range?.upperBound ?? level)
       guard t - first >= Self.attack else { return nil }
-      // Wait for changing levels when the tap starts in an already loud room.
-      // The 350 ms preroll keeps the opening syllable while we distinguish a
-      // steady fan from speech. After calibration use the normal attack alone.
-      if first - start < Self.calibration && steadyHigh - steadyLow <= Self.steadySpread {
-        guard t - first >= 0.2 else { return nil }
-        floor = steadyLow
-        above = nil
-        return nil
-      }
       speaking = true
       began = first
       voice = min(previous, level)
@@ -577,18 +584,11 @@ final class LiveAgentSpeech {
 
   // A Bluetooth callback can span 100 ms. Its average hides the rise and
   // fall of a syllable. During startup, compare complete 10 ms slices only.
-  static func onsetRange(_ buffer: AVAudioPCMBuffer) -> ClosedRange<Float>? {
+  static func onsetSlices(_ buffer: AVAudioPCMBuffer) -> [Float] {
     let width = max(1, Int(buffer.format.sampleRate * 0.01))
     let count = Int(buffer.frameLength) / width
-    guard count >= 2 else { return nil }
-    var low = Float.infinity, high = -Float.infinity
-    for i in 0..<count {
-      let db = level(buffer, frames: i * width..<(i + 1) * width)
-      guard db.isFinite else { return nil }
-      low = min(low, db)
-      high = max(high, db)
-    }
-    return low...high
+    guard count >= 2 else { return [] }
+    return (0..<count).map { i in level(buffer, frames: i * width..<(i + 1) * width) }
   }
 
   static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
@@ -800,8 +800,8 @@ final class LiveAgentSpeech {
         self.onLevel?(level)
       }
     }
-    let range = endpoint.calibrating(at: t) && level > endpoint.threshold ? Self.onsetRange(buffer) : nil
-    let event = endpoint.feed(level, at: t, range: range)
+    let slices = endpoint.calibrating(at: t) && level > endpoint.threshold ? Self.onsetSlices(buffer) : []
+    let event = endpoint.feed(level, at: t, slices: slices)
     switch event {
     case .start(let onset):
       speechBegan = onset
