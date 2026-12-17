@@ -664,6 +664,32 @@ it.effect("the refresh check finds and replaces a shell changed outside the log"
   }).pipe(Effect.scoped, Effect.provide(fileLayer())),
 );
 
+it.effect("a native subagent moved to another child thread leaves the old child's shell", () =>
+  Effect.gen(function* () {
+    const oracle = Context.get(
+      yield* Layer.build(ProjectionStore.layer),
+      ProjectionStore.ProjectionStoreV2,
+    );
+    const parent = ThreadId.make("thread:shell-refresh:move-parent");
+    const before = ThreadId.make("thread:shell-refresh:move-before");
+    const after = ThreadId.make("thread:shell-refresh:move-after");
+    yield* commit(
+      ...[parent, before, after].map((id) => threadEvent("thread.created", threadPayload(id))),
+      threadEvent("thread.created", threadPayload(ghost, { deletedAt: base })),
+    );
+    yield* commit(subagentEvent(parent, before, "running"));
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    for (const location of locations) {
+      yield* store.getShellSnapshot({ ...optionsOf(location), ...sweep });
+    }
+    // The same subagent row, now naming another child.
+    yield* commit(subagentEvent(parent, after, "running"));
+    const latest = yield* expectRefreshedEqualsFull(oracle, "subagent moved");
+    assert.isNull(shellOf(latest, before)?.nativeSubagentStatus);
+    assert.equal(shellOf(latest, after)?.nativeSubagentStatus, "running");
+  }).pipe(Effect.scoped, Effect.provide(fileLayer())),
+);
+
 it.effect("a sweep read while an event sink write is uncommitted is not kept as current", () => {
   let gate: Effect.Effect<void> = Effect.void;
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "shell-refresh-commit-"));

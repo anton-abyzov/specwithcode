@@ -1239,6 +1239,13 @@ const SHELL_REFRESH_MAX_TAIL_EVENTS = 20_000;
 /** Reused shells a refresh reads again to check them, at most once per interval. */
 const SHELL_REFRESH_VERIFY_SLICE = 64;
 const SHELL_REFRESH_VERIFY_INTERVAL_MS = 30_000;
+/**
+ * How long a thread that lost a provider thread or subagent row to another
+ * thread is rebuilt by every refresh. Its event names only the new owner, so
+ * the tail cannot show it. Twice the full read ceiling: every snapshot read
+ * before the move has been replaced by a full read by then.
+ */
+const SHELL_MOVED_ROW_OWNER_MS = 2 * ShellSnapshotCache.REFRESH_BASE_MAX_AGE_MS;
 
 const sameThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShellSchema);
 // Cold archived histories are expensive even after selection. Keep the
@@ -2546,6 +2553,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       END
     `;
 
+    /**
+     * Threads that lost a provider thread or subagent row to another thread,
+     * with when; `refreshShellSnapshot` rebuilds them (SHELL_MOVED_ROW_OWNER_MS).
+     */
+    const movedRowOwners = new Map<ThreadId, number>();
+    const recordMovedRowOwner = (rows: ReadonlyArray<{ readonly owner: string | null }>) =>
+      Effect.gen(function* () {
+        const owner = rows[0]?.owner;
+        if (owner === undefined || owner === null) return;
+        movedRowOwners.set(ThreadId.make(owner), yield* Clock.currentTimeMillis);
+      });
+
     const apply: ProjectionStoreV2Shape["apply"] = (event) =>
       Effect.gen(function* () {
         switch (event.type) {
@@ -2797,6 +2816,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "subagent.updated": {
             const payloadJson = yield* encodeSubagentPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
+            // The child's shell reads this row (native subagent status).
+            yield* recordMovedRowOwner(
+              yield* sql<{ readonly owner: string | null }>`
+                SELECT child_thread_id AS owner
+                FROM orchestration_v2_projection_subagents
+                WHERE subagent_id = ${event.payload.id}
+                  AND child_thread_id IS NOT ${event.payload.childThreadId}
+              `,
+            );
             yield* sql`
               INSERT INTO orchestration_v2_projection_subagents (
                 subagent_id,
@@ -2923,6 +2951,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "provider-thread.updated": {
             const payloadJson = yield* encodeProviderThreadPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
+            // A thread's shell reads the provider threads set on it.
+            yield* recordMovedRowOwner(
+              yield* sql<{ readonly owner: string | null }>`
+                SELECT thread_id AS owner
+                FROM orchestration_v2_projection_provider_threads
+                WHERE provider_thread_id = ${event.payload.id}
+                  AND thread_id IS NOT ${event.payload.appThreadId}
+              `,
+            );
             yield* sql`
               INSERT INTO orchestration_v2_projection_provider_threads (
                 provider_thread_id,
@@ -7675,6 +7712,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               tailCount === 0
                 ? new Set<ThreadId>()
                 : yield* selectShellTouchedThreadIds(previous.snapshotSequence);
+            for (const [owner, movedAtMs] of movedRowOwners) {
+              if (nowMs - movedAtMs >= SHELL_MOVED_ROW_OWNER_MS) movedRowOwners.delete(owner);
+              else touched.add(owner);
+            }
             const ordered = (yield* selectShellThreadIdsInOrder(options.location, false)).map(
               (id) => ThreadId.make(id),
             );
