@@ -17,6 +17,7 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { coalescedRead } from "./coalescedRead.ts";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
+import { systemLocaleRead } from "./systemLocaleRead.ts";
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
@@ -55,6 +56,11 @@ const localEnvironmentEnabled = coalescedRead({
   read: () => ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
   windowMs: Number.POSITIVE_INFINITY,
   now: () => 0,
+});
+// Every formatted date reads the locale; one read lasts until the window regains focus.
+const systemLocale = systemLocaleRead({
+  read: () => ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL),
+  focusTarget: window,
 });
 
 // Every state the main process may send; a new one must be added here to pass.
@@ -403,10 +409,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
-  getSystemLocale: () => {
-    const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
-    return typeof result === "string" ? result : null;
-  },
+  getSystemLocale: () => systemLocale.get(),
   getLocalEnvironmentBootstraps: () => localEnvironmentBootstraps.get(),
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
