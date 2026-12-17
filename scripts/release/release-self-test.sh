@@ -57,8 +57,11 @@ GROUP_PIDS=()
 cleanup() {
   local rc=$?
   # Print before stopping, so the log keeps each group's last checks even if the runner kills us.
-  if [ "$FINISHED" -ne 1 ]; then print_unseen_groups || true; fi
-  stop_groups
+  # The helpers are missing when sourcing them is what failed.
+  if declare -F stop_groups > /dev/null; then
+    if [ "$FINISHED" -ne 1 ]; then print_unseen_groups || true; fi
+    stop_groups
+  fi
   rm -rf "$ROOT"
   if [ "$FINISHED" -ne 1 ]; then
     printf 'release self-test stopped early (exit %s) after %d passed, %d failed\n' "$rc" "$PASSED" "$FAILED" >&2

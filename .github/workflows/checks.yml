@@ -113,7 +113,8 @@ jobs:
           release_request=false
           if grep -qxF "$request" <<< "$files"; then
             release_request=true
-            if [ -n "$(git ls-tree HEAD -- "$request")" ]; then
+            # Only a regular file: a symlink or another mode keeps every gate.
+            if git ls-tree HEAD -- "$request" | grep -q '^100644 blob '; then
               gate_files=$(grep -vxF "$request" <<< "$files" || true)
             fi
           fi
@@ -174,10 +175,15 @@ jobs:
         run: |
           # Read from the commit, not the working tree, so a file the sparse checkout did not
           # write is an error and never a skipped check. Only a deletion has nothing to check.
-          if [ -z "$(git ls-tree HEAD -- scripts/release/minor-request.json)" ]; then
+          entry=$(git ls-tree HEAD -- scripts/release/minor-request.json)
+          if [ -z "$entry" ]; then
             echo "scripts/release/minor-request.json was deleted: every code gate runs"
             exit 0
           fi
+          case "$entry" in
+            '100644 blob '*) ;;
+            *) echo "scripts/release/minor-request.json must be a regular file, got: $entry" >&2; exit 1 ;;
+          esac
           git show HEAD:scripts/release/minor-request.json > "$RUNNER_TEMP/minor-request.json"
           python3 -I - "$RUNNER_TEMP/minor-request.json" <<'PY'
           import json, re, sys
