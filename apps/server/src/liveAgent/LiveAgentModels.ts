@@ -57,6 +57,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -951,10 +952,21 @@ const make = Effect.gen(function* () {
         if (admitted._tag === "Failure") {
           // t103: only a usage-limit refusal is a limit; a busy or unverified profile is not, so
           // the person is not told to wait for a reset that would not help.
-          const limited = admitted.failure.usageLimit !== undefined;
+          const usageLimit = admitted.failure.usageLimit;
+          const limited = usageLimit !== undefined;
           yield* Effect.logInfo("live-agent plan capacity refused").pipe(
             Effect.annotateLogs({ stage: "plan", limited }),
           );
+          // The plan client holds it as reached, so the plan check and the spoken ending name
+          // the limit and its reset instead of "ready".
+          if (usageLimit !== undefined) {
+            const client = yield* codexClient;
+            const reset =
+              usageLimit.resetAt === undefined
+                ? Option.none()
+                : Option.map(DateTime.make(usageLimit.resetAt), DateTime.toEpochMillis);
+            client?.holdRefusal(Option.getOrNull(reset));
+          }
           return { ok: false, code: limited ? "provider_rate_limited" : "provider_unavailable" };
         }
         const client = yield* codexClient;

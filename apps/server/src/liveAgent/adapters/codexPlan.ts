@@ -43,11 +43,12 @@
  * handshake and session open, before a step or warm-up while it is reached or unknown, and from
  * every update the app-server sends.
  *
- * t103: a turn Codex refuses with its usage limit holds even when the next read still shows room
- * (the read said 99% while every turn was refused). The hold lasts until the window the read
- * named resets, a read shows a later window or a reached limit, or `REFUSAL_HOLD_MS` passes when
- * no reset time is known. Without it each step re-read 99%, sent the screen again, was refused
- * again, and the setup went back to `ready`.
+ * t103: a turn Codex (or the capacity gate) refuses with its usage limit holds even when the next
+ * read still shows room (the read said 99% while every turn was refused). The hold is bound to the
+ * fullest window and lasts until that window resets, a read shows it emptier than at the refusal
+ * (a redeemed reset, another account) or a later reset, a read shows the limit reached, or
+ * `REFUSAL_HOLD_MS` passes when no reset time is known. Without it each step re-read 99%, sent the
+ * screen again, was refused again, and the setup went back to `ready`.
  *
  * Every thread and turn names its model, the service tier (`default`, or `priority` when Faster is
  * chosen and the model offers it) and, when the model lists reasoning efforts, the lowest one, so
@@ -230,9 +231,9 @@ export const REFUSAL_HOLD_MS = 15 * 60_000;
 const MAX_ENDED_SESSIONS = 64;
 
 /**
- * A plan limit as the app-server reports it. Only the reached flag and reset time are kept. The
- * reset time is the window's even when the limit is not reached, so a refused turn knows how long
- * to hold; the setup shows it only for a reached limit.
+ * A plan limit as the app-server reports it. Only the reached flag and reset time are kept. When
+ * the limit is not reached the reset time is the fullest window's, so a refused turn knows how
+ * long to hold; the setup shows it only for a reached limit.
  */
 export interface CodexPlanLimit {
   readonly reached: boolean;
@@ -337,7 +338,13 @@ export class CodexPlanClient {
    * A turn Codex refused with its usage limit: the window reset the last read named (null until
    * one is known) and when the refusal came. It outlives a process, since the plan is the same.
    */
-  private refusal: { windowResetMs: number | null; readonly atMs: number } | null = null;
+  private refusal: {
+    windowResetMs: number | null;
+    usedPercent: number | null;
+    readonly atMs: number;
+  } | null = null;
+  /** The fullest window's used percent from the last reading. Null: not known. */
+  private usage: number | null = null;
   private readonly now: () => number;
   /** Steps inside `run`, from entry to exit, so a recheck never restarts under one. */
   private active = 0;
@@ -716,9 +723,7 @@ export class CodexPlanClient {
   private failureCode(error: unknown): LiveAgentTurnError {
     const info = rec(error)?.codexErrorInfo;
     if (info === "usageLimitExceeded") {
-      const windowResetMs = this.limit?.resetsAtMs ?? null;
-      this.refusal = { windowResetMs, atMs: this.now() };
-      this.limit = { reached: true, resetsAtMs: windowResetMs };
+      this.holdRefusal(null);
       return "provider_rate_limited";
     }
     if (info === "rateLimitExceeded" || info === "serverOverloaded") return "provider_rate_limited";
@@ -730,8 +735,18 @@ export class CodexPlanClient {
   private async readLimit(signal: AbortSignal): Promise<boolean> {
     const read = await this.request("account/rateLimits/read", null, signal).catch(() => null);
     if (read === null) return false;
-    this.limit = this.held(limitOf(read));
+    this.limit = this.held(limitOf(read), fullestWindow(read)?.usedPercent ?? null);
     return true;
+  }
+
+  /**
+   * A usage-limit refusal of a step (by Codex, or by the capacity gate with its reset time): the
+   * limit counts as reached from now, so no step or warm-up sends anything until the hold ends.
+   */
+  holdRefusal(resetsAtMs: number | null): void {
+    const windowResetMs = resetsAtMs ?? this.limit?.resetsAtMs ?? null;
+    this.refusal = { windowResetMs, usedPercent: this.usage, atMs: this.now() };
+    this.limit = { reached: true, resetsAtMs: windowResetMs };
   }
 
   /**
@@ -739,7 +754,11 @@ export class CodexPlanClient {
    * reading. The refusal ends at the reset of the window it came in, when a reading shows a later
    * window or a reached limit, or after `REFUSAL_HOLD_MS` with no reset time known.
    */
-  private held(limit: CodexPlanLimit | null): CodexPlanLimit | null {
+  private held(
+    limit: CodexPlanLimit | null,
+    usedPercent: number | null = null,
+  ): CodexPlanLimit | null {
+    if (limit !== null) this.usage = usedPercent;
     const refusal = this.refusal;
     if (refusal === null) return limit;
     if (limit?.reached === true) {
@@ -747,12 +766,15 @@ export class CodexPlanClient {
       return limit;
     }
     const window = limit?.resetsAtMs ?? null;
+    // A refusal before any reading binds to the first one.
     if (refusal.windowResetMs === null && window !== null) refusal.windowResetMs = window;
+    if (refusal.usedPercent === null && usedPercent !== null) refusal.usedPercent = usedPercent;
     const now = this.now();
     const over =
-      refusal.windowResetMs === null
+      (refusal.windowResetMs === null
         ? now - refusal.atMs >= REFUSAL_HOLD_MS
-        : now >= refusal.windowResetMs || (window !== null && window > refusal.windowResetMs);
+        : now >= refusal.windowResetMs || (window !== null && window > refusal.windowResetMs)) ||
+      (usedPercent !== null && refusal.usedPercent !== null && usedPercent < refusal.usedPercent);
     if (over) {
       this.refusal = null;
       return limit;
@@ -881,7 +903,8 @@ export class CodexPlanClient {
     if (typeof message.method !== "string" || params === null) return;
     if (message.method === "account/rateLimits/updated") {
       const update = limitOf(params);
-      if (update !== null) this.limit = this.held(update);
+      if (update !== null)
+        this.limit = this.held(update, fullestWindow(params)?.usedPercent ?? null);
       return;
     }
     const thread = params.threadId;
@@ -1454,12 +1477,37 @@ export function limitOf(value: Rec): CodexPlanLimit | null {
     snapshot.ordinaryUsageAllowed === false ||
     snapshot.spendControlReached === true ||
     value.ordinaryUsageAllowed === false;
-  // The later reset of the full windows; with none full, the later of any window. A limit not
-  // reached keeps it too: a turn refused in that window holds until it resets.
+  // A limit not reached keeps the fullest window's reset: a turn refused now holds until then.
+  if (!reached) return { reached: false, resetsAtMs: fullestWindow(value)?.resetsAtMs ?? null };
+  // The later reset of the full windows; with none full, the later of any window.
   const resets = (full.length > 0 ? full : windows)
     .map((window) => window.resetsAt)
     .filter((at): at is number => typeof at === "number" && Number.isSafeInteger(at) && at > 0);
-  return { reached, resetsAtMs: resets.length > 0 ? Math.max(...resets) * 1000 : null };
+  return { reached: true, resetsAtMs: resets.length > 0 ? Math.max(...resets) * 1000 : null };
+}
+
+/**
+ * The fullest window of a limit reading (the Codex bucket over the summary): its used percent and
+ * reset time. Of two equally full windows, the one that resets later. Null with no window.
+ */
+export function fullestWindow(
+  value: Rec,
+): { readonly usedPercent: number; readonly resetsAtMs: number | null } | null {
+  const snapshot = rec(rec(value.rateLimitsByLimitId)?.codex) ?? rec(value.rateLimits);
+  let best: { usedPercent: number; resetsAtMs: number | null } | null = null;
+  for (const window of [rec(snapshot?.primary), rec(snapshot?.secondary)]) {
+    if (window === null || typeof window.usedPercent !== "number") continue;
+    const at = window.resetsAt;
+    const resetsAtMs =
+      typeof at === "number" && Number.isSafeInteger(at) && at > 0 ? at * 1000 : null;
+    if (
+      best === null ||
+      window.usedPercent > best.usedPercent ||
+      (window.usedPercent === best.usedPercent && (resetsAtMs ?? 0) > (best.resetsAtMs ?? 0))
+    )
+      best = { usedPercent: window.usedPercent, resetsAtMs };
+  }
+  return best;
 }
 
 /** The version in an `initialize` user agent, or null. */

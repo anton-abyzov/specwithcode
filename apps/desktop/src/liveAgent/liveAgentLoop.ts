@@ -311,8 +311,9 @@ export interface LoopServer {
    */
   planWarm?(session: string): Promise<unknown>;
   /**
-   * The ChatGPT plan check, read (not rerun) after a plan turn fails, so the ending names the true
-   * reason: a reached limit and its reset, a sign-out, a missing Codex. Absent on older services.
+   * The ChatGPT plan check, read after a plan turn fails (the service reuses a check under a minute
+   * old, else runs one), so the ending names the true reason: a reached limit and its reset, a
+   * sign-out, a missing Codex. Absent on older services.
    */
   planStatus?(recheck: boolean): Promise<unknown>;
   /** Persi's projects on this Mac, on a live grant; names and paths stay on this Mac. */
@@ -2626,11 +2627,14 @@ export class LiveAgentLoop {
       if (this.#dropSpeculative(task)) return "end";
       const outcome: ActionOutcome =
         reason === "budget" ? "budget" : reason === "cancelled" ? "stopped" : "failed";
-      await this.#say(
+      const ending =
         outcome === "budget"
           ? "The spending cap for this session is reached."
-          : await this.#failureText(result),
-      ).catch(() => undefined);
+          : await this.#failureText(result);
+      // A stop while the plan check was read ends the request with nothing more said. The
+      // generation moved on above (`#invalidate`), so only the task itself can tell.
+      if (task.finished || this.#closed) return "end";
+      await this.#say(ending).catch(() => undefined);
       this.#finish(task, outcome);
       return "end";
     }

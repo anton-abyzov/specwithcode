@@ -4,7 +4,12 @@ import type * as NodeNet from "node:net";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  ProviderInstanceId,
+  ProviderSetupError,
+} from "@specweave-studio/contracts";
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import {
@@ -163,6 +168,8 @@ function harness(
     };
     /** A stub Codex app-server for the plan; without it no Codex CLI is installed. */
     readonly codex?: CodexOpen;
+    /** The plan's capacity gate refuses with this usage limit instead of admitting the step. */
+    readonly capacityLimit?: { readonly resetAt?: string };
   } = {},
 ) {
   const provider = fakeProvider();
@@ -221,7 +228,19 @@ function harness(
         : Layer.mergeAll(
             Layer.succeed(LiveAgentModels.LiveAgentCodexOpen, options.codex),
             // The plan's own capacity gate admits the step; the stub decides the rest.
-            Layer.succeed(Capacity, { assertNativeStart: () => Effect.void } as never),
+            Layer.succeed(Capacity, {
+              assertNativeStart: () =>
+                options.capacityLimit === undefined
+                  ? Effect.void
+                  : Effect.fail(
+                      new ProviderSetupError({
+                        instanceId: ProviderInstanceId.make("codex"),
+                        operation: "session",
+                        detail: "usage limit",
+                        usageLimit: options.capacityLimit,
+                      }),
+                    ),
+            } as never),
           ),
     ),
     // The HTTP voice check and the model services must observe the same changing rules.
@@ -2966,12 +2985,42 @@ it("a step that runs into the plan limit ends rate limited and is remembered as 
   expect(client.lastLimit()?.reached).toBe(true);
 });
 
-it("a turn Codex refuses at 99% holds the limit until that window resets (t103)", async () => {
+const HOLD_RESET = 1_800_000_000;
+it.each([
+  {
+    name: "the window resets",
+    first: { primary: { usedPercent: 99, resetsAt: HOLD_RESET } },
+    holdsUntil: HOLD_RESET,
+    lift: { primary: { usedPercent: 2, resetsAt: HOLD_RESET + 604_800 } },
+    liftAt: HOLD_RESET + 60,
+  },
+  {
+    // The short window is the full one: the hold ends at its reset, not the weekly one.
+    name: "the fuller of two windows resets",
+    first: {
+      primary: { usedPercent: 99, resetsAt: HOLD_RESET },
+      secondary: { usedPercent: 40, resetsAt: HOLD_RESET + 432_000 },
+    },
+    holdsUntil: HOLD_RESET,
+    lift: {
+      primary: { usedPercent: 3, resetsAt: HOLD_RESET + 18_000 },
+      secondary: { usedPercent: 41, resetsAt: HOLD_RESET + 432_000 },
+    },
+    liftAt: HOLD_RESET + 60,
+  },
+  {
+    // A redeemed reset or another account: the same window reads emptier, before its reset.
+    name: "usage drops",
+    first: { primary: { usedPercent: 99, resetsAt: HOLD_RESET } },
+    holdsUntil: HOLD_RESET,
+    lift: { primary: { usedPercent: 10, resetsAt: HOLD_RESET } },
+    liftAt: HOLD_RESET - 3_600,
+  },
+])("a turn Codex refuses at 99% holds the limit until $name (t103)", async (row) => {
   // The read says 99% while Codex refuses every turn: the next step must not send the screen
   // again, and the setup must not go back to ready.
-  const resetsAt = 1_800_000_000;
-  let read = { rateLimits: { primary: { usedPercent: 99, resetsAt } } };
-  const clock = { now: (resetsAt - 3_600) * 1000 };
+  let read: Record<string, unknown> = { rateLimits: row.first };
+  const clock = { now: (HOLD_RESET - 3_600) * 1000 };
   const stub = stubAppServer(
     (turn, thread) => [
       {
@@ -3012,10 +3061,9 @@ it("a turn Codex refuses at 99% holds the limit until that window resets (t103)"
     AbortSignal.timeout(5_000),
   );
   expect(checked.state).toBe("limit_reached");
-  expect(client.lastLimit()).toEqual({ reached: true, resetsAtMs: resetsAt * 1000 });
-  // A new window lifts the hold: the next step runs.
-  read = { rateLimits: { primary: { usedPercent: 2, resetsAt: resetsAt + 604_800 } } };
-  clock.now = (resetsAt + 60) * 1000;
+  expect(client.lastLimit()).toEqual({ reached: true, resetsAtMs: row.holdsUntil * 1000 });
+  read = { rateLimits: row.lift };
+  clock.now = row.liftAt * 1000;
   await collect(client.run(call));
   expect(turns()).toBe(2);
 });
@@ -3147,6 +3195,36 @@ it.effect(
     });
   },
 );
+
+it.effect("a capacity-gate limit refusal shows as the plan limit with its reset (t103)", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open, capacityLimit: { resetAt: "2026-12-22T03:33:21.000Z" } });
+  return Effect.gen(function* () {
+    const { call, json, main } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      provider: "codex-plan",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    const session = yield* startGrant(json, "guide");
+    const text = yield* Effect.promise(async () =>
+      (await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main)).text(),
+    );
+    expect(text).toContain(`"code":"provider_rate_limited"`);
+    // Only the warm-up ran; the screen never went out.
+    const screens = stub.seen.filter(
+      (rpc) => rpc.method === "turn/start" && JSON.stringify(rpc.params).includes('"image"'),
+    );
+    expect(screens).toHaveLength(0);
+    // The setup and the spoken ending read the plan check: it names the limit, not ready.
+    const status = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
+    expect(status).toMatchObject({
+      state: "limit_reached",
+      resetsAtMs: Date.parse("2026-12-22T03:33:21.000Z"),
+    });
+    expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
 
 it.effect(
   "the plan routes save the tier and model, warm on speech start and name each turn",

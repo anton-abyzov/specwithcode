@@ -1,8 +1,9 @@
 /**
- * t103: what the person hears when a planner turn ends without an answer. Each sentence names the
- * true reason and the next step; "lost the model's answer" is left for a reply that broke on the
- * way (bad output, a cut stream). On the ChatGPT plan the server's plan check decides the reason,
- * since one code (`provider_rate_limited`) covers both a spent plan and a busy moment.
+ * t103: what the person hears when a planner turn on the ChatGPT plan ends without an answer. Each
+ * sentence names the true reason and the next step; "lost the model's answer" is left for a reply
+ * that broke on the way (bad output, a cut stream) and for the other routes, whose codes were not
+ * traced here. The server's plan check decides the reason, since one code
+ * (`provider_rate_limited`) covers both a spent plan and a busy moment.
  *
  * None of these sentences switches the planner: a plan that cannot run is never replaced by a
  * paid key. The person chooses another route in the setup.
@@ -56,26 +57,19 @@ export function planFailureText(status: LiveAgentPlanStatus, timeZone?: string):
   }
 }
 
-/** The ending for a code alone: off the plan, or when the plan check did not answer. */
+/** The ending for a code alone: when the plan check did not answer or the plan is ready. */
 export function turnFailureText(code: LiveAgentTurnError | undefined, onPlan: boolean): string {
+  if (!onPlan) return LOST_ANSWER_TEXT;
   switch (code) {
     case "provider_rate_limited":
-      return onPlan
-        ? "OpenAI is limiting steps on your ChatGPT plan right now. Try again in a minute."
-        : "The model provider is limiting requests right now. Try again in a minute.";
+      return "OpenAI is limiting steps on your ChatGPT plan right now. Try again in a minute.";
     case "provider_auth":
-      return onPlan
-        ? "Codex is not signed in with ChatGPT. Run codex login, then try again."
-        : "The model provider refused the key. Check it in Settings.";
+      return "Codex is not signed in with ChatGPT. Run codex login, then try again.";
     case "provider_unavailable":
-      return onPlan
-        ? "Codex could not take this step right now. Try again."
-        : "The model provider did not answer. Try again.";
+      return "Codex could not take this step right now. Try again.";
     case "provider_timeout":
-      return "The model took too long to answer. Try again.";
+      return "Codex took too long to answer. Try again.";
     case "not_configured":
-    case "no_key":
-    case "no_price":
       return `${LIVE_AGENT_NAME} is not set up to plan steps yet. Finish the setup in Settings.`;
     default:
       return LOST_ANSWER_TEXT;
