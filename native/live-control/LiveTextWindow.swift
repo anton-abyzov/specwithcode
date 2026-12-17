@@ -401,7 +401,7 @@ final class LiveTextWindow {
       if panel.isVisible {
         panel.setFrame(placed(), display: true)
         layout()
-        onFrame?(panel.frame)
+        report()
       }
     }
     let changed = next != settings
@@ -434,19 +434,24 @@ final class LiveTextWindow {
     render()
   }
 
-  /// While Persi posts a click or a drag, clicks pass through so none lands on this window.
+  /// While Persi posts a click or a drag, clicks pass through so none lands on this window, and
+  /// its frame is no longer the person's own panel to the takeover.
   func setPassThrough(_ on: Bool) {
+    guard panel.ignoresMouseEvents != on else { return }
     panel.ignoresMouseEvents = on
+    report()
   }
 
   /// Shown only while a session runs.
   func start() {
     running = true
+    setPassThrough(false)
     sync()
   }
 
   func stop() {
     running = false
+    setPassThrough(false)
     reply = ""
     request = ""
     render()
@@ -478,12 +483,12 @@ final class LiveTextWindow {
           panel.animator().alphaValue = 1
         }
       }
-      onFrame?(panel.frame)
+      report()
     } else if !show && panel.isVisible {
       watchDisplays(false)
       panel.orderOut(nil)
       panel.alphaValue = 1
-      onFrame?(nil)
+      report()
     }
   }
 
@@ -516,7 +521,7 @@ final class LiveTextWindow {
     if frame != panel.frame {
       panel.setFrame(frame, display: true)
       layout()
-      onFrame?(panel.frame)
+      report()
     }
   }
 
@@ -525,10 +530,8 @@ final class LiveTextWindow {
     frame.origin = origin
     if finished { frame = TextWindowFrame.restore(frame, visible: visibleAreas, main: pointerArea) }
     panel.setFrameOrigin(frame.origin)
-    if finished {
-      remember()
-      onFrame?(panel.frame)
-    }
+    report()
+    if finished { remember() }
   }
 
   private func resize(to size: CGSize, finished: Bool) {
@@ -538,11 +541,12 @@ final class LiveTextWindow {
                                      within: area)
     panel.setFrame(frame, display: true)
     layout()
-    if finished {
-      remember()
-      onFrame?(panel.frame)
-    }
+    report()
+    if finished { remember() }
   }
+
+  /// The takeover's own-window rect: only while shown and taking clicks.
+  private func report() { onFrame?(panel.isVisible && !panel.ignoresMouseEvents ? panel.frame : nil) }
 
   private var pointerArea: CGRect { AgentDisplays.pointerScreen()?.visibleFrame ?? mainArea }
 

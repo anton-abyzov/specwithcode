@@ -3589,6 +3589,18 @@ final class AgentController {
 
   // MARK: Hello, permissions, start
 
+  /// What `hello` offers. AgentTests pins it, so a capability the desktop needs is never left out.
+  static func helloCapabilities(speech: Bool) -> [String] {
+    var capabilities = ["capture", "elements", "ink", "input"]
+    if speech { capabilities.append("speech") }
+    capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "facts", "waitTarget"]
+    if speech { capabilities += ["micWatch", "quiet"] }
+    capabilities += ["recordable", "listen", "textWindow"]
+    // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
+    // window frame. Held keys, insert and zoom are not in this helper.
+    return capabilities + AgentWire.gestureCapabilities
+  }
+
   private func hello(_ id: Int, version: Int, mode: AgentMode) {
     guard version == AgentWire.version else {
       fail(id, "hello", "version_mismatch")
@@ -3599,14 +3611,7 @@ final class AgentController {
     phase = .ready
     let map = permissions.snapshot()
     lastPermissions = map
-    var capabilities = ["capture", "elements", "ink", "input"]
-    if LiveAgentSpeech.available { capabilities.append("speech") }
-    capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "openContext", "facts", "waitTarget"]
-    if LiveAgentSpeech.available { capabilities += ["micWatch", "quiet"] }
-    capabilities += ["recordable", "listen"]
-    // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
-    // window frame. Held keys, insert and zoom are not in this helper.
-    capabilities += AgentWire.gestureCapabilities
+    let capabilities = Self.helloCapabilities(speech: LiveAgentSpeech.available)
     reply(id, "hello", ["version": AgentWire.version, "capabilities": capabilities,
                         "permissions": AgentPermissionReport.json(map)])
     // Nothing listens, captures or shows before the desktop asks: a settings probe sends only

@@ -1305,6 +1305,12 @@ struct AgentTests {
   /// point and guide clicks leave it out, it follows the recordings setting, and it never takes
   /// the keyboard. Dragging it is neither a guide hit nor the target.
   @MainActor static func textWindow() {
+    for speech in [false, true] {
+      let offered = AgentController.helloCapabilities(speech: speech)
+      expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
+      expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
+             "hello offers only capabilities the contract lists")
+    }
     let suite = "dev.persi.tests.agent.textwindow.\(getpid())"
     let window = LiveTextWindow(defaults: UserDefaults(suiteName: suite))
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }

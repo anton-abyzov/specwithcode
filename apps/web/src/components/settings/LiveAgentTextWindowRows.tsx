@@ -99,7 +99,6 @@ export function LiveAgentTextWindowRows(props: {
                 label={tx("Font name")}
                 saved={isDesign(text.font) ? "" : text.font}
                 placeholder="Georgia"
-                width="w-44"
                 disabled={props.busy}
                 valid={(value) => value !== "" && parseConfigPatch({ textFont: value }) !== null}
                 onSave={(value) => props.save({ textFont: value })}
@@ -123,7 +122,7 @@ export function LiveAgentTextWindowRows(props: {
             key={String(text.size)}
             label={tx("Text window size")}
             saved={String(text.size)}
-            width="w-20"
+            narrow
             inputMode="numeric"
             disabled={props.busy}
             valid={(value) =>
@@ -166,7 +165,8 @@ function FieldDraft(props: {
   readonly label: string;
   readonly saved: string;
   readonly placeholder?: string;
-  readonly width: string;
+  /** A number field; otherwise wide enough for a font name. */
+  readonly narrow?: boolean;
   readonly inputMode?: "numeric";
   readonly disabled: boolean;
   readonly valid: (value: string) => boolean;
@@ -188,7 +188,7 @@ function FieldDraft(props: {
       aria-invalid={invalid || undefined}
       title={invalid ? tx("That value is not valid.") : undefined}
       size="sm"
-      className={props.width}
+      className={props.narrow === true ? "w-20" : "w-44"}
       autoComplete="off"
       spellCheck={false}
       inputMode={props.inputMode}

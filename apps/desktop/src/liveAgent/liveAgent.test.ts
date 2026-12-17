@@ -5741,6 +5741,37 @@ describe("a session on this Mac", () => {
     cancel.resolve();
   });
 
+  it("never sends the text window to a settings probe, so a probe cannot reset its frame", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, {
+      capabilities: ["textWindow"],
+      permissionsAfter: granted,
+    });
+    child.stdio[3] = wire.socket;
+    server.getConfig.mockImplementation(
+      async () => ({ ok: true, value: { ...config, textWindow: true, textReset: 3 } }) as const,
+    );
+    try {
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const reading = sessions.permissions();
+      await flush();
+      expect(wire.ops()).toContain("hello");
+      sessions.configSaved({ ...config, textWindow: true, textReset: 4 });
+      await flush();
+      expect(wire.ops()).not.toContain("textWindow");
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await reading.catch(() => undefined);
+    } finally {
+      server.getConfig.mockImplementation(async () => ({ ok: true, value: config }) as const);
+    }
+  });
+
   it("asks a new helper to show its overlays before anything appears when the setting is on", async () => {
     server.getConfig.mockImplementation(
       async () => ({ ok: true, value: { ...config, showInRecordings: true } }) as const,

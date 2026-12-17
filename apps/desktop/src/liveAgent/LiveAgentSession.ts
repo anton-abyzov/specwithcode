@@ -750,7 +750,8 @@ export class LiveAgentSessions {
    */
   async #text(live: Live): Promise<void> {
     const pipe = live.pipe;
-    if (!pipe || live.halted || !live.capabilities.includes("textWindow")) return;
+    // Only a session shows the window: a settings probe or voice check never resets its frame.
+    if (!pipe || live.halted || live.probe || !live.capabilities.includes("textWindow")) return;
     const wanted = live.text;
     const sent = JSON.stringify(wanted);
     if (live.textSent === sent) return;
