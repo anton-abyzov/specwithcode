@@ -105,6 +105,85 @@ describe("fallbackOrigin", () => {
   });
 });
 
+// A routine the limit fallback moved returns with the stopped run's speed and
+// effort, fitted to the account that runs it (1907 AC-07).
+describe("routineRoute on the way back", () => {
+  const codexWith = (tiers: string[]): ServerProvider => ({
+    ...provider("codex", "codex", NOW),
+    models: [
+      {
+        slug: "gpt-6.3-astra",
+        name: "GPT-6.3 Astra",
+        isCustom: false,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "serviceTier",
+              type: "select",
+              label: "Speed",
+              options: tiers.map((id) => ({ id, label: id })),
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const back = (codex: ServerProvider) => {
+    const providers = [codex, provider("claudeAgent", "claudeAgent", NOW)];
+    return routineRoute({
+      providers,
+      candidates: providers,
+      modelSelection: undefined,
+      thread: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+      threadId: "thread-1",
+      runs: [
+        run({
+          runId: "run:30",
+          instanceId: "claudeAgent",
+          status: "completed",
+          userMessageId: "limit-fallback:thread-1:run:29",
+        }),
+        run({
+          runId: "run:29",
+          instanceId: "codex",
+          model: "gpt-6.3-astra",
+          options: [
+            { id: "effort", value: "xhigh" },
+            { id: "serviceTier", value: "ultrafast" },
+          ],
+          limitStop: true,
+          limitResetAtMs: NOW - 5 * MINUTE,
+        }),
+      ],
+      openFailures: new Map(),
+      rule: null,
+      nowMs: NOW,
+    });
+  };
+
+  it("keeps the speed and effort where the model lists the speed", () => {
+    expect(back(codexWith(["default", "priority", "ultrafast"]))).toMatchObject({
+      type: "fire",
+      modelSelection: {
+        instanceId: "codex",
+        model: "gpt-6.3-astra",
+        options: [
+          { id: "effort", value: "xhigh" },
+          { id: "serviceTier", value: "ultrafast" },
+        ],
+      },
+    });
+  });
+
+  it("steps Ultrafast down to Fast on a model that lists only Fast", () => {
+    const route = back(codexWith(["default", "priority"]));
+    expect(route.type === "fire" ? route.modelSelection?.options : null).toEqual([
+      { id: "effort", value: "xhigh" },
+      { id: "serviceTier", value: "priority" },
+    ]);
+  });
+});
+
 describe("routineRoute on a same-driver switch", () => {
   const opus = "claude-opus-5-5";
   const used = (id: string, usedPercent: number): ServerProvider => {

@@ -18,6 +18,8 @@ describe("sparse main native credit withdrawal", () => {
     { credits: { hasCredits: false } },
     { credits: { balance: "0" } },
     { credits: { hasCredits: true, unlimited: false, balance: "00.000000000000000000000000" } },
+    { credits: { balance: "0E-10" } },
+    { credits: { balance: "0e0" } },
     { spendControlReached: true },
     { rateLimitReachedType: "workspace_owner_credits_depleted" },
     { rateLimitReachedType: "workspace_member_credits_depleted" },
@@ -39,7 +41,9 @@ describe("sparse main native credit withdrawal", () => {
     "1",
     "NaN",
     "-0",
-    "0e0",
+    "1E-10",
+    "1E-30",
+    "0E",
     ".0",
     "0.",
     " 0",
@@ -337,6 +341,25 @@ describe("codexRateLimitsToLimits", () => {
       expect(codexRateLimitsToLimits({ checkedAt, snapshot: { credits } }).credits).toBeUndefined();
     }
   });
+  it("reads a balance written with an exponent as plain decimal text", () => {
+    const zero = codexRateLimitsToLimits({
+      checkedAt,
+      snapshot: { credits: { hasCredits: false, unlimited: false, balance: "0E-10" } },
+    });
+    expect(zero.credits).toEqual({ hasCredits: false, unlimited: false, balance: "0" });
+    expect(zero.nativeCreditDenialObservedAt).toBe(checkedAt);
+    const read = (balance: string) =>
+      codexRateLimitsToLimits({
+        checkedAt,
+        snapshot: { credits: { hasCredits: true, unlimited: false, balance } },
+      });
+    expect(read("1.5E+2").credits?.balance).toBe("150");
+    expect(read("2.50E-1").credits?.balance).toBe("0.25");
+    expect(read("1.5E+2").nativeCreditDenialObservedAt).toBeUndefined();
+    // Too many decimal places to keep exactly: unknown, never rounded to zero.
+    expect(read("1E-30").credits).toBeUndefined();
+    expect(read("1E-30").nativeCreditDenialObservedAt).toBeUndefined();
+  });
   it("never promotes model-specific credits or denial metadata into the main native allowance", () => {
     const limits = codexRateLimitsToLimits({
       checkedAt,
@@ -606,6 +629,28 @@ describe("codexResetCreditsToContract", () => {
 describe("codexUsageLimitMessage", () => {
   const at = "2026-01-01T00:00:00.000Z";
   const atSeconds = Date.parse(at) / 1000;
+
+  it("names the ChatGPT plan allowance on a ChatGPT sign-in", () => {
+    expect(
+      codexUsageLimitMessage(
+        {
+          limitId: "codex",
+          planType: "promax",
+          secondary: {
+            usedPercent: 100,
+            resetsAt: atSeconds + 2 * 3_600,
+            windowDurationMins: 10_080,
+          },
+        },
+        at,
+      ),
+    ).toBe(
+      "ChatGPT plan usage limit reached. ChatGPT and Codex share this allowance. The weekly limit resets in 2h. Send the message again once the limit resets.",
+    );
+    expect(codexUsageLimitMessage(undefined, at)).toBe(
+      "Codex usage limit reached. Send the message again once the limit resets.",
+    );
+  });
 
   it("names the exhausted window and the workspace's missing credits", () => {
     expect(

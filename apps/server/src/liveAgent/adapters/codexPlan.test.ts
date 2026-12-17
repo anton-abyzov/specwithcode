@@ -12,7 +12,9 @@ import {
   MAX_UNUSED_WARMUPS,
   MAX_WARM_FAILURES,
   WARMUP_TEXT,
+  limitOf,
   planCodexBinary,
+  resolvePlanTier,
   testedCodexRelease,
   type CodexOpen,
 } from "./codexPlan.ts";
@@ -513,6 +515,45 @@ describe("cancelling and ending", () => {
   });
 });
 
+describe("rate-limit buckets", () => {
+  it("an Ultrafast step on a spent plan sends nothing, like any other tier", async () => {
+    const limits = { value: { rateLimits: { primary: { usedPercent: 100 } } } as unknown };
+    const stub = appServer({ limits });
+    const client = await opened(stub);
+    const events = await collect(
+      client.run(call(), { session: "hands-session-1", lines: LINES, tier: "ultrafast" }),
+    );
+    expect(events.at(-1)).toMatchObject({ type: "end", reason: "error" });
+    expect(stub.turns).toHaveLength(0);
+  });
+
+  it("ignores a snapshot for another bucket, read or pushed", async () => {
+    const other = { limitId: "codex_other", primary: { usedPercent: 100 } };
+    expect(limitOf({ rateLimits: other })).toBeNull();
+    expect(limitOf({ rateLimits: { ...other, limitId: "codex" } })?.reached).toBe(true);
+    expect(limitOf({ rateLimits: { primary: { usedPercent: 100 } } })?.reached).toBe(true);
+    // The Codex bucket still wins over a summary that names another bucket.
+    expect(
+      limitOf({
+        rateLimits: other,
+        rateLimitsByLimitId: { codex: { primary: { usedPercent: 20 } } },
+      })?.reached,
+    ).toBe(false);
+    const stub = appServer();
+    const client = await opened(stub);
+    expect(client.lastLimit()?.reached).toBe(false);
+    stub.send([{ method: "account/rateLimits/updated", params: { rateLimits: other } }]);
+    expect(client.lastLimit()?.reached).toBe(false);
+    stub.send([
+      {
+        method: "account/rateLimits/updated",
+        params: { rateLimits: { ...other, limitId: "codex" } },
+      },
+    ]);
+    expect(client.lastLimit()?.reached).toBe(true);
+  });
+});
+
 describe("a plan limit that cannot be read", () => {
   it("refuses the warm-up and the step on a new process, so a spent plan never runs on credits", async () => {
     const stub = appServer({ limits: { value: READ_FAILS } });
@@ -714,6 +755,55 @@ describe("tiers and models", () => {
     });
   });
 
+  it("Ultrafast asks for ultrafast where listed, steps down to priority, then default", async () => {
+    const sol = {
+      model: "gpt-6.2-sol",
+      displayName: "GPT-6.2 Sol",
+      inputModalities: ["text", "image"],
+      supportedReasoningEfforts: [{ reasoningEffort: "low" }],
+      serviceTiers: [
+        { id: "priority", name: "Fast" },
+        { id: "ultrafast", name: "Ultrafast" },
+      ],
+    };
+    const stub = appServer({ models: [...MODELS, sol] });
+    const client = await opened(stub);
+    await collect(client.run({ ...call(), model: "gpt-6.2-sol" }, { tier: "ultrafast" }));
+    expect(stub.turns.at(-1)!.params).toMatchObject({
+      model: "gpt-6.2-sol",
+      serviceTierForTurn: "ultrafast",
+    });
+    expect(client.turnFacts("gpt-6.2-sol", "ultrafast")?.tier).toBe("ultrafast");
+    // Terra lists only priority: Ultrafast runs at Faster and the header says so.
+    await collect(client.run(call(), { session: "hands-session-1", tier: "ultrafast" }));
+    expect(
+      stub.turns.find((turn) => !turn.warmup && turn.params.model === MODEL)!.params,
+    ).toMatchObject({ serviceTierForTurn: "priority" });
+    expect(client.turnFacts(MODEL, "ultrafast")?.tier).toBe("faster");
+    // Astra lists no faster tier: Ultrafast runs at Standard.
+    await collect(client.run({ ...call(), model: "gpt-6.3-astra" }, { tier: "ultrafast" }));
+    expect(stub.turns.at(-1)!.params).toMatchObject({
+      model: "gpt-6.3-astra",
+      serviceTierForTurn: "default",
+    });
+    expect(client.turnFacts("gpt-6.3-astra", "ultrafast")?.tier).toBe("standard");
+    // Warm-ups stay on the standard tier.
+    expect(
+      new Set(
+        stub.turns.filter((turn) => turn.warmup).map((turn) => turn.params.serviceTierForTurn),
+      ),
+    ).toEqual(new Set(["default"]));
+    // Faster never reaches for ultrafast, even where it is listed.
+    expect(resolvePlanTier("faster", { priority: true, ultrafast: true })).toEqual({
+      wire: "priority",
+      ran: "faster",
+    });
+    expect(resolvePlanTier(undefined, { priority: true, ultrafast: true })).toEqual({
+      wire: "default",
+      ran: "standard",
+    });
+  });
+
   it("lists only the image models the plan offers, without models that failed testing", async () => {
     const stub = appServer();
     const client = new CodexPlanClient(stub.open, "/Users/example/plan");
@@ -727,6 +817,7 @@ describe("tiers and models", () => {
         result: "recommended",
         note: "Right on every test screen, and the fastest.",
         faster: true,
+        ultrafast: false,
       },
       {
         id: "gpt-6.3-astra",
@@ -734,6 +825,7 @@ describe("tiers and models", () => {
         result: "tested",
         note: "Right on every test screen, but slower.",
         faster: false,
+        ultrafast: false,
       },
     ]);
     // Luna planned wrongly in testing: it is never used, even when named.

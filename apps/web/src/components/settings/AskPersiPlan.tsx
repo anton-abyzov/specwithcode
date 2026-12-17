@@ -10,9 +10,11 @@ import {
   LIVE_AGENT_PLAN_DISCLOSURE,
   LIVE_AGENT_PLAN_TIER_TEXT,
   LIVE_AGENT_PLAN_TIERS,
+  LIVE_AGENT_PLAN_WARM_SENTENCE,
   parsePlanStatus,
   planFastestModel,
   planModelStepMs,
+  planTierRuns,
   type LiveAgentPlanChoice,
   type LiveAgentPlanModel,
   type LiveAgentPlanState,
@@ -170,6 +172,7 @@ function PlanRadio({
   onSelect,
   title,
   badge,
+  tag,
   note,
 }: {
   checked: boolean;
@@ -177,6 +180,8 @@ function PlanRadio({
   onSelect: () => void;
   title: string;
   badge?: string;
+  /** A plain mark beside the title, such as a speed the model offers. */
+  tag?: string;
   note: string;
 }) {
   return (
@@ -206,6 +211,14 @@ function PlanRadio({
           {badge && (
             <span className="rounded-full bg-success/12 px-2 py-0.5 text-2xs font-medium text-success-foreground">
               {badge}
+            </span>
+          )}
+          {tag && (
+            <span
+              data-plan-tag
+              className="rounded-full border px-2 py-0.5 text-2xs font-medium text-muted-foreground"
+            >
+              {tag}
             </span>
           )}
         </span>
@@ -242,7 +255,8 @@ export function PlanChoicePanel({
   const tx = useTx();
   const models = orderedPlanModels(status.models);
   const chosen = models.find((entry) => entry.id === model);
-  const noFaster = chosen !== undefined && !chosen.faster;
+  // What the chosen speed runs at on the chosen model, when the model lacks it.
+  const runs = chosen === undefined ? tier : planTierRuns(tier, chosen);
   const fastest = planFastestModel(models.map((entry) => entry.id));
   return (
     <div data-plan-choice className={cn("grid gap-3", className)}>
@@ -264,6 +278,7 @@ export function PlanChoicePanel({
                 disabled={disabled}
                 onSelect={() => onModel(entry.id)}
                 title={entry.label}
+                {...(entry.ultrafast ? { tag: tx("Ultrafast") } : {})}
                 {...(entry.id === fastest && entry.result === "recommended"
                   ? { badge: tx("Recommended, fastest") }
                   : entry.id === fastest
@@ -293,14 +308,14 @@ export function PlanChoicePanel({
           <span id="plan-tier-label">{tx("Speed")}</span>
           <InfoTip label={tx("About {topic}", { topic: tx("Speed") })}>
             {tx(
-              "Standard is the normal rate. Faster answers sooner but uses up your plan’s limits sooner. Neither buys credits.",
+              "Standard is the normal rate. Faster answers sooner but uses up your plan’s allowance sooner. Ultrafast answers fastest and uses it fastest, on models that offer it. A model without Ultrafast runs at Faster, or Standard. None of them buys credits.",
             )}
           </InfoTip>
         </p>
         <div
           role="radiogroup"
           aria-labelledby="plan-tier-label"
-          className="grid gap-1.5 sm:grid-cols-2"
+          className="grid gap-1.5 sm:grid-cols-3"
         >
           {LIVE_AGENT_PLAN_TIERS.map((value) => (
             <PlanRadio
@@ -309,20 +324,54 @@ export function PlanChoicePanel({
               disabled={disabled}
               onSelect={() => onTier(value)}
               title={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].label)}
-              note={
-                value === "faster" && noFaster
-                  ? `${tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)} ${tx(
-                      "{model} has no faster tier on your plan, so its steps run at Standard.",
-                      { model: chosen.label },
-                    )}`
-                  : tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)
-              }
+              note={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)}
             />
           ))}
         </div>
+        <p className="text-xs text-muted-foreground" role="note">
+          {chosen === undefined || runs === tier
+            ? null
+            : tier === "faster"
+              ? `${tx("{model} has no faster tier on your plan, so its steps run at Standard.", {
+                  model: chosen.label,
+                })} `
+              : runs === "faster"
+                ? `${tx("{model} has no Ultrafast tier on your plan, so its steps run at Faster.", {
+                    model: chosen.label,
+                  })} `
+                : `${tx(
+                    "{model} has no Ultrafast tier on your plan, so its steps run at Standard.",
+                    { model: chosen.label },
+                  )} `}
+          {tx(LIVE_AGENT_PLAN_WARM_SENTENCE)}
+        </p>
       </div>
     </div>
   );
+}
+
+/**
+ * The chosen model and speed in a few words. A speed the model lacks says what its steps run at,
+ * such as "GPT-6.1 Terra, Ultrafast (runs at Faster)".
+ */
+export function planSummary(
+  entry: LiveAgentPlanModel | undefined,
+  model: string,
+  tier: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  const runs = entry === undefined ? tier : planTierRuns(tier, entry);
+  const chosen = tx(LIVE_AGENT_PLAN_TIER_TEXT[tier].label);
+  return tx("{model}, {tier}", {
+    model: entry?.label ?? model,
+    tier:
+      runs === tier
+        ? chosen
+        : tx("{tier} (runs at {runs})", {
+            tier: chosen,
+            runs: tx(LIVE_AGENT_PLAN_TIER_TEXT[runs].label),
+          }),
+  });
 }
 
 /** The model a setup starts from: the saved plan model when listed, else the recommended one. */
@@ -369,7 +418,7 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
         label: tx("Ready"),
         sentence: tx("Codex is signed in with ChatGPT."),
         next: tx(
-          "Each step uses your plan’s Codex limits, never bought credits. No API key is needed.",
+          "Uses the allowance ChatGPT and Codex share, never bought credits. No API key is needed.",
         ),
       };
     case "codex_missing":
@@ -430,7 +479,9 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
       return {
         tone: "wait",
         label: tx("Limit reached"),
-        sentence: tx("Your plan’s Codex limit is reached for now."),
+        sentence: tx(
+          "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached for now.",
+        ),
         // t103: the plan cannot run now, so the next step names the routes that can.
         next: at
           ? tx(

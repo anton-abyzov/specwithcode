@@ -96,12 +96,15 @@ let planPicked: { model: string; tier: LiveAgentPlanTier } = {
   model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
   tier: "standard",
 };
-/** The image models a plan offers, as the server lists them after `model/list`. */
+/**
+ * The image models a plan offers, as the server lists them after `model/list`: id, label, whether
+ * it lists Faster, whether it lists Ultrafast.
+ */
 const PLAN_MODELS = [
-  ["gpt-6.3-astra", "GPT-6.3 Astra", false],
-  ["gpt-6.1-terra", "GPT-6.1 Terra", true],
-  ["gpt-6.2-sol", "GPT-6.2 Sol", true],
-  ["gpt-6.4-nova", "GPT-6.4 Nova", true],
+  ["gpt-6.3-astra", "GPT-6.3 Astra", false, false],
+  ["gpt-6.1-terra", "GPT-6.1 Terra", true, false],
+  ["gpt-6.2-sol", "GPT-6.2 Sol", true, true],
+  ["gpt-6.4-nova", "GPT-6.4 Nova", true, false],
 ] as const;
 /** What the server's plan check answers, with a reset in two hours for a reached limit. */
 function planStatus() {
@@ -119,7 +122,13 @@ function planStatus() {
     tier: planPicked.tier,
     models:
       planState === "ready" || planState === "limit_reached"
-        ? PLAN_MODELS.map(([id, label, faster]) => ({ id, label, faster, ...planModelTest(id) }))
+        ? PLAN_MODELS.map(([id, label, faster, ultrafast]) => ({
+            id,
+            label,
+            faster,
+            ultrafast,
+            ...planModelTest(id),
+          }))
         : [],
   };
 }

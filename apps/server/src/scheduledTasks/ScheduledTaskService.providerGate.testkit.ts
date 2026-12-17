@@ -300,6 +300,7 @@ export const insertRun = (input: {
   readonly ordinal: number;
   readonly instanceId: string;
   readonly model?: string;
+  readonly options?: ReadonlyArray<{ readonly id: string; readonly value: string | boolean }>;
   readonly status: string;
   readonly completedAt: string | null;
   readonly userMessageId: string;
@@ -313,7 +314,11 @@ export const insertRun = (input: {
     const payload = stringifyJson({
       userMessageId: input.userMessageId,
       ...(input.startMessageId === undefined ? {} : { startMessageId: input.startMessageId }),
-      modelSelection: { instanceId: input.instanceId, model: input.model ?? "claude-opus-5.5" },
+      modelSelection: {
+        instanceId: input.instanceId,
+        model: input.model ?? "claude-opus-5.5",
+        ...(input.options === undefined ? {} : { options: input.options }),
+      },
       startedAt: input.startedAt ?? null,
     });
     yield* sql`INSERT INTO orchestration_v2_projection_runs ${sql.insert({

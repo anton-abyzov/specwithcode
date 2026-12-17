@@ -1032,6 +1032,41 @@ it.effect("finds the way back through a fallback continuation a steer restarted"
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+// The way back keeps the stopped run's speed and effort (1907 AC-07).
+it.effect("reads the stopped run's options for the way back", () =>
+  Effect.gen(function* () {
+    const options = [
+      { id: "effort", value: "xhigh" },
+      { id: "serviceTier", value: "ultrafast" },
+    ];
+    yield* insertRun({
+      runId: "run-limit",
+      ordinal: 1,
+      instanceId: "codex",
+      model: "gpt-6.2-sol",
+      options,
+      status: "failed",
+      completedAt: "2026-10-21T06:44:16.000Z",
+      userMessageId: "user-message-1",
+      failure: { class: "usage_limit", message: "Codex usage limit reached.", retryable: false },
+    });
+    yield* insertRun({
+      runId: "run-fallback",
+      ordinal: 2,
+      instanceId: "claudeAgent",
+      status: "completed",
+      completedAt: "2026-10-21T06:50:00.000Z",
+      userMessageId: `limit-fallback:${THREAD}:run-limit`,
+    });
+    const state = yield* readRouteState({ id: "task" } as never, THREAD, START);
+    assert.deepEqual(fallbackOrigin(THREAD, "claudeAgent", state.runs)?.selection, {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-6.2-sol",
+      options,
+    });
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect("follows a routine's run into a fallback continuation a steer restarted", () =>
   Effect.gen(function* () {
     const occurrence = {

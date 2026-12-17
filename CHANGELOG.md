@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Persi Jarvis can run on Ultrafast.** On your ChatGPT plan, **Settings → Models → Persi Jarvis** and the setup window now offer Standard, Faster and Ultrafast. Ultrafast answers fastest and uses your plan fastest. Only some models offer it, and the model list marks them. On a model without it, steps run at Faster, or at Standard, and the page says which. No speed buys credits. Limit messages now name the ChatGPT plan allowance, shared by ChatGPT and Codex.
+
 - **Drafts that sound like you.** Turn on **Reference my writing style** under **Settings > Persi > Writing style** and press **Learn now**. Persi reads up to 50 emails you sent and 60 of your own Slack channel messages on this machine, in code with no model, and keeps a short style guide and up to 6 sanitized examples for email and for chat. Agents read them before drafting an email or a Slack message as you, as style data only, and you still approve every send. You can edit the guide, remove an example or delete the profile; removing the account it came from deletes it too ([Writing style](docs/studio/writing-style.md)).
 
 - **Choose which machine Persi uses on iPhone.** When Persi is linked across machines, the button beside the message field now lists them. **New chats start on** sets the machine Persi opens on from this phone. **Automatic** keeps one machine while it is reachable and accepts messages, so Persi no longer moves because another machine answered a few seconds later. An open chat stays on its machine. Persi also shows its own mark on iPhone in place of a person with a check.

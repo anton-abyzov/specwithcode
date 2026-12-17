@@ -4,10 +4,12 @@ import {
   ORCHESTRATION_V2_PROVIDER_UNAVAILABLE_FAILURE_CODE,
   ProviderInstanceId,
   type ModelSelection,
+  type ProviderOptionSelection,
   type ScheduledTask,
   type ServerProvider,
 } from "@specweave-studio/contracts";
 import { providersChecking } from "@specweave-studio/shared/coordinatorDefault";
+import { withRunnableTrackOptions } from "@specweave-studio/shared/modelTracks";
 import {
   canTakeTurn,
   providerUsedPercent,
@@ -60,6 +62,8 @@ export interface RouteRun {
   readonly runId: string;
   readonly instanceId: string | null;
   readonly model: string | null;
+  /** The run's model options (speed, effort), kept for the way back to it. */
+  readonly options?: ReadonlyArray<ProviderOptionSelection> | undefined;
   readonly status: string;
   readonly completedAtMs: number | null;
   readonly userMessageId: string | null;
@@ -260,7 +264,11 @@ export function fallbackOrigin(
     )
       return null;
     return {
-      selection: { instanceId: ProviderInstanceId.make(stopped.instanceId), model: stopped.model },
+      selection: {
+        instanceId: ProviderInstanceId.make(stopped.instanceId),
+        model: stopped.model,
+        ...(stopped.options?.length ? { options: stopped.options } : {}),
+      },
       stoppedAtMs: stopped.completedAtMs ?? 0,
       resetAtMs: stopped.limitResetAtMs,
     };
@@ -313,7 +321,8 @@ export function routineRoute(input: RouteInput): RoutineRoute {
       );
       return {
         type: "fire",
-        modelSelection: origin.selection,
+        // The stopped run's speed and effort, as that account can run them.
+        modelSelection: withRunnableTrackOptions(origin.selection, input.providers),
         note: `Back on ${back === undefined ? origin.selection.instanceId : nameOf(back)}.`,
       };
     }
@@ -356,6 +365,25 @@ export function routineRoute(input: RouteInput): RoutineRoute {
   };
 }
 
+/** A run's saved options; anything unreadable is left out, never guessed. */
+const runOptions = (json: string | null): ReadonlyArray<ProviderOptionSelection> | undefined => {
+  if (json === null) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return undefined;
+    const options = parsed.filter(
+      (option): option is ProviderOptionSelection =>
+        typeof option === "object" &&
+        option !== null &&
+        typeof option.id === "string" &&
+        (typeof option.value === "string" || typeof option.value === "boolean"),
+    );
+    return options.length > 0 ? options : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const epoch = (value: string | null) => {
   const ms = Date.parse(value ?? "");
   return Number.isFinite(ms) ? ms : null;
@@ -391,6 +419,7 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
           readonly run_id: string;
           readonly instance_id: string | null;
           readonly model: string | null;
+          readonly options: string | null;
           readonly status: string;
           readonly completed_at: string | null;
           readonly user_message_id: string | null;
@@ -402,6 +431,7 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
           SELECT run.run_id,
                  run.provider_instance_id AS instance_id,
                  json_extract(run.payload_json, '$.modelSelection.model') AS model,
+                 json_extract(run.payload_json, '$.modelSelection.options') AS options,
                  run.status,
                  run.completed_at,
                  COALESCE(
@@ -468,6 +498,7 @@ export const readRouteState = Effect.fn("ScheduledTaskService.readRouteState")(f
       runId: row.run_id,
       instanceId: row.instance_id,
       model: row.model,
+      options: runOptions(row.options),
       status: row.status,
       completedAtMs: epoch(row.completed_at),
       userMessageId: row.user_message_id,
