@@ -294,7 +294,7 @@ it("names a screen owner on Access and Review and keeps Start off until a fresh 
   await click("Continue");
   expect(text()).toContain("A project call is in progress");
   expect(text()).not.toContain("Couldn’t check access");
-  expect(buttons("Agree and start")[0]!.props.disabled).toBe(true);
+  expect(buttons("Agree and start with typing")[0]!.props.disabled).toBe(true);
   bridge.permissions.mockResolvedValueOnce({ ok: false, error: "computer_action_on" });
   await act(async () => {
     events.dispatchEvent(new Event("focus"));
@@ -302,9 +302,9 @@ it("names a screen owner on Access and Review and keeps Start off until a fresh 
   expect(text()).toContain("A computer action is running");
   expect(text()).not.toContain("A project call is in progress");
   expect(tree.root.findAllByProps({ role: "alert" })).toHaveLength(1);
-  expect(buttons("Agree and start")[0]!.props.disabled).toBe(true);
+  expect(buttons("Agree and start with typing")[0]!.props.disabled).toBe(true);
   await click("Check again");
-  expect(buttons("Agree and start")[0]!.props.disabled).toBe(false);
+  expect(buttons("Agree and start listening")[0]!.props.disabled).toBe(false);
   expect(bridge.start).not.toHaveBeenCalled();
   expect(bridge.permissionAction).not.toHaveBeenCalled();
 });
@@ -682,8 +682,9 @@ it("keeps setup safe across a rebind, a lost shortcut and the final review", asy
   expect(bridge.permissionAction).not.toHaveBeenCalled();
   expect(testShortcut).toHaveBeenCalledOnce();
   expect(release).not.toHaveBeenCalled();
-  await click("Agree and start");
+  await click("Agree and start listening");
   expect(bridge.start).toHaveBeenCalledOnce();
+  expect(bridge.start).toHaveBeenCalledWith({ listen: true });
 });
 
 it("leaves a rejected replacement on the voice step and keeps the working binding", async () => {
