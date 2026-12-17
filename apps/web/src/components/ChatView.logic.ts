@@ -323,6 +323,27 @@ export function resolveDraftHeroState(input: {
   );
 }
 
+export type LimitNextTurn = {
+  readonly from: { readonly instanceId: string; readonly model: string };
+  readonly label: string;
+};
+const internedLimitNextTurns = new Map<string, LimitNextTurn>();
+
+/**
+ * The same object for the same "next on <model>" value, so a value worked out
+ * again on every render (it reads the clock) keeps the memoized composer from
+ * rendering again.
+ */
+export function internLimitNextTurn(value: LimitNextTurn | null): LimitNextTurn | null {
+  if (value === null) return null;
+  const key = JSON.stringify([value.from.instanceId, value.from.model, value.label]);
+  const interned = internedLimitNextTurns.get(key);
+  if (interned !== undefined) return interned;
+  if (internedLimitNextTurns.size >= 32) internedLimitNextTurns.clear();
+  internedLimitNextTurns.set(key, value);
+  return value;
+}
+
 /**
  * Restore only the destination thread's cached timeline while it loads.
  * The environment-scoped thread key is the isolation boundary: a shared host

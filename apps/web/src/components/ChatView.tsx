@@ -95,7 +95,7 @@ import {
   switchThreadBackToPick,
 } from "./ChatView.logic";
 import * as DateTime from "effect/DateTime";
-import { restorePlanFollowUpComposer } from "./ChatView.logic";
+import { internLimitNextTurn, restorePlanFollowUpComposer } from "./ChatView.logic";
 import { assistantCitationsToPlainText } from "@specweave-studio/shared/assistantCitations";
 import { prepareQueuedEditAttachments, recoverQueuedMessageEdit } from "./chat/queuedMessageEdit";
 import {
@@ -643,6 +643,7 @@ import {
   useThreadVisibleTurnItems,
   waitForThreadShell,
 } from "../state/entities";
+import { useCoordinatorFallbackShell } from "../state/coordinatorFallbackShell";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
@@ -3187,7 +3188,8 @@ function useChatViewState(props: ChatViewProps) {
         : null,
     [activeCoordinatorThreadId, activeThread],
   );
-  const coordinatorThreadShell = useThreadShell(activeCoordinatorTarget);
+  // Only the fields the fallback reads, so the coordinator's streamed updates do not render this view.
+  const activeCoordinatorShell = useCoordinatorFallbackShell(activeCoordinatorTarget);
   // 1396 AC-18: the coordinator's composer may offer SpecWeave once.
   const specweaveOffer = useMemo(
     () =>
@@ -3198,19 +3200,6 @@ function useChatViewState(props: ChatViewProps) {
         />
       ) : null,
     [activeCoordinatorThreadId, activeThread],
-  );
-  const activeCoordinatorShell = useMemo(
-    () =>
-      coordinatorThreadShell === null
-        ? null
-        : {
-            id: coordinatorThreadShell.id,
-            providerInstanceId: coordinatorThreadShell.providerInstanceId,
-            modelSelection: coordinatorThreadShell.modelSelection,
-            status: coordinatorThreadShell.runtime?.status ?? "idle",
-            lastErrorClass: coordinatorThreadShell.runtime?.lastErrorClass ?? null,
-          },
-    [coordinatorThreadShell],
   );
   // Environment settings with the active project's overrides applied.
   const activeProjectSettings = useMemo(
@@ -16161,46 +16150,50 @@ export default function ChatView(props: ChatViewProps) {
   // same pre-turn rule (ProviderFallbackWorker): the chip says "next on <model>"
   // only when the rule would really move it.
   const threadLimitRule = activeProjectSettings.settings;
-  const threadNextTurn = (() => {
-    if (!activeThreadShell || !supportsProviderSwitchingViaHandoff) return null;
-    const from = activeThreadShell.modelSelection;
-    const provider = providerStatuses.find(
-      (candidate) => candidate.instanceId === activeThreadShell.providerInstanceId,
-    );
-    if (
-      !shouldSwitchBeforeTurn({
-        provider,
-        model: from.model,
+  // Interned by value: the rule reads the clock on every render, and a fresh
+  // object would render the memoized composer again each time.
+  const threadNextTurn = internLimitNextTurn(
+    (() => {
+      if (!activeThreadShell || !supportsProviderSwitchingViaHandoff) return null;
+      const from = activeThreadShell.modelSelection;
+      const provider = providerStatuses.find(
+        (candidate) => candidate.instanceId === activeThreadShell.providerInstanceId,
+      );
+      if (
+        !shouldSwitchBeforeTurn({
+          provider,
+          model: from.model,
+          rule: threadLimitRule,
+          nowMs: renderNowMs,
+        })
+      )
+        return null;
+      const target = resolveProviderFallback({
+        providers: providerStatuses,
+        currentInstanceId: activeThreadShell.providerInstanceId,
+        currentModel: from.model,
+        currentOptions: from.options,
         rule: threadLimitRule,
         nowMs: renderNowMs,
-      })
-    )
-      return null;
-    const target = resolveProviderFallback({
-      providers: providerStatuses,
-      currentInstanceId: activeThreadShell.providerInstanceId,
-      currentModel: from.model,
-      currentOptions: from.options,
-      rule: threadLimitRule,
-      nowMs: renderNowMs,
-      belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
-      anyReady: true,
-      proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
-      // The worker's own reading of the thread, so the chip never names a move it declines.
-      review: isReviewWork(activeThreadShell),
-      lane: activeThreadShell.routing?.lane,
-    });
-    if (target === null) return null;
-    if (target.instanceId === from.instanceId && target.model === from.model) return null;
-    return {
-      from: { instanceId: from.instanceId, model: from.model },
-      label: threadIdentityLabel(
-        providerInstanceEntries.find((entry) => entry.instanceId === target.instanceId) ?? null,
-        target.instanceId,
-        target.model,
-      ).model,
-    };
-  })();
+        belowPercent: threadLimitRule.providerLimitSwitchAtPercent,
+        anyReady: true,
+        proven: provenFallbackSelection(activeThreadShell, activeCoordinatorShell),
+        // The worker's own reading of the thread, so the chip never names a move it declines.
+        review: isReviewWork(activeThreadShell),
+        lane: activeThreadShell.routing?.lane,
+      });
+      if (target === null) return null;
+      if (target.instanceId === from.instanceId && target.model === from.model) return null;
+      return {
+        from: { instanceId: from.instanceId, model: from.model },
+        label: threadIdentityLabel(
+          providerInstanceEntries.find((entry) => entry.instanceId === target.instanceId) ?? null,
+          target.instanceId,
+          target.model,
+        ).model,
+      };
+    })(),
+  );
   // The models a limit moves this thread to, best first, for the limits view.
   const threadFallbackOrder =
     threadLimitRule.providerLimitAction === "switch"
