@@ -2064,6 +2064,15 @@ export const ServerSettings = Schema.Struct({
    */
   pauseWorkForUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
+   * "Include pre-releases": this machine's app and service also take a build
+   * that is published but not promoted to Latest yet, once the files for this
+   * machine are attached (docs/studio/release-train.md). Off by default, so a
+   * machine stays on promoted releases. Turning it off never installs an older
+   * build. Per machine, never copied to another. The desktop app and the
+   * service agent read this key from the settings file themselves.
+   */
+  includePrereleases: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
    * "Use these commands in Terminal": keep claude, codex, specweave and the tools the app
    * installs on a new Terminal's PATH through one marked block in the login shell's startup
    * file (macOS and Linux). On by default; off removes the block, and a block the person
@@ -2741,6 +2750,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   pauseWorkForUpdates: Schema.optionalKey(Schema.Boolean),
+  includePrereleases: Schema.optionalKey(Schema.Boolean),
   terminalCommands: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   agentBrowserProfileId: Schema.optionalKey(Schema.NullOr(BrowserProfileId)),

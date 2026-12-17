@@ -147,6 +147,20 @@ describe("splitSharedServerPatch", () => {
       ),
     ).not.toHaveProperty("pauseWorkForUpdates");
   });
+
+  it("keeps the pre-release choice on the machine it was set on", () => {
+    // A test machine follows pre-releases while the others stay on promoted releases.
+    expect(splitSharedServerPatch({ includePrereleases: true })).toEqual({
+      sharedPatch: {},
+      localPatch: { includePrereleases: true },
+    });
+    expect(
+      pickSharedServerSettings(
+        { ...DEFAULT_SERVER_SETTINGS, includePrereleases: true },
+        restartCapabilities,
+      ),
+    ).not.toHaveProperty("includePrereleases");
+  });
 });
 
 describe("pickSharedServerSettings", () => {

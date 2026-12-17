@@ -56,6 +56,19 @@ export interface DesktopUpdateState {
    * Absent from older desktops.
    */
   feedCheckedAt?: string | null;
+  /**
+   * This machine's "Include pre-releases" setting as the updater last read it
+   * (the server setting `includePrereleases`). Absent from older desktops.
+   */
+  includePrereleases?: boolean;
+  /**
+   * Which of `currentVersion`, `availableVersion` and `downloadedVersion` the
+   * release feed lists as published but not promoted to Latest yet. A version
+   * string cannot tell: `1.2.6` is a pre-release until the release train
+   * promotes it. Empty when none is; absent from older desktops and before the
+   * feed has answered.
+   */
+  prereleaseVersions?: ReadonlyArray<string>;
   message: string | null;
   /**
    * Why the last install of a newer version failed. Unlike `message` it survives later checks, so
@@ -135,6 +148,8 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   downloadPercent: Schema.NullOr(Schema.Number),
   checkedAt: Schema.NullOr(Schema.String),
   feedCheckedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  includePrereleases: Schema.optionalKey(Schema.Boolean),
+  prereleaseVersions: Schema.optionalKey(Schema.Array(Schema.String)),
   message: Schema.NullOr(Schema.String),
   lastInstallFailure: Schema.optionalKey(Schema.NullOr(DesktopUpdateInstallFailureSchema)),
   errorContext: Schema.NullOr(Schema.Literals(["check", "download", "install"])),
