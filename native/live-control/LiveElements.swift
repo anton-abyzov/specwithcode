@@ -546,6 +546,36 @@ enum LiveElements {
     return ax.expired ? nil : labels
   }
 
+  /// Why `hitFacts` counts elements of the hit's chain as secure, for one stderr line after a
+  /// `secure_field` pointer refusal: position (0 is the hit), role, then `no_role`, the secure
+  /// subrole, `subrole_unknown` or `actions=<AXError>`. Roles and subroles are system constants;
+  /// no name, title or value is read. t95 run 2, preview_markup_line: a click in Preview's
+  /// toolbar was refused `secure_field` with no secure focus and no way to tell which element.
+  static func secureCauses(_ hit: AXUIElement, _ ax: AgentAX) -> String {
+    guard let path = chain(from: hit, ax) else { return "chain_unreadable" }
+    var causes: [String] = []
+    for (index, element) in path.enumerated() {
+      guard let role = ax.string(element, kAXRoleAttribute) else {
+        causes.append("\(index):no_role")
+        continue
+      }
+      let subrole = ax.read(element, kAXSubroleAttribute)
+      if !isOpen(role: role, subrole: subrole) {
+        let detail: String
+        if case .value(let raw) = subrole, let text = raw as? String { detail = text } else { detail = "subrole_unknown" }
+        causes.append("\(index):\(role):\(detail)")
+        continue
+      }
+      guard !controlRoles.contains(role) else { continue }
+      var names: CFArray?
+      let result = AXUIElementCopyActionNames(element, &names)
+      if AgentAX.actionList(result, names: names as? [String]) == nil {
+        causes.append("\(index):\(role):actions=\(result.rawValue)")
+      }
+    }
+    return causes.isEmpty ? "none depth=\(path.count)" : causes.joined(separator: " ")
+  }
+
   /// The facts the pointer rules need about one element of a chain. A missing role or an
   /// unreadable subrole is secure; no name is read here (see `hitChain`).
   static func hitFacts(_ element: AXUIElement, target: AXUIElement?, _ ax: AgentAX)

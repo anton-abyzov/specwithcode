@@ -1186,6 +1186,9 @@ final class LiveInput {
     let chain = LiveElements.hitChain(hit, target: under?.element, AgentAX(budget: 0.5))
     if let reason = AgentRules.pointerHit(chain, click: isClick, scroll: isScroll, listed: under != nil,
                                           targetName: under?.name ?? "") {
+      if reason == "secure_field" {
+        fputs("pointer secure_field causes=\(LiveElements.secureCauses(hit, AgentAX(budget: 0.3)))\n", stderr)
+      }
       return Self.refusal(reason)
     }
     if isClick, let reason = pasteRefusal(names: (chain ?? []).map(\.name) + [under?.name ?? ""]) {
@@ -1555,16 +1558,34 @@ final class LiveInput {
     return inWindow ? nil : "drag_other_app"
   }
 
-  /// The observed window is still in front of its app and the app is still in front. No AX:
-  /// an app busy with the drag must not stall the check.
-  private static func steady(_ observation: AgentObservation, windows: Bool) -> Bool {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid else { return false }
-    guard windows, let window = observation.window else { return true }
+  /// Why the observed window is no longer in front of its app, or the app no longer in front, or
+  /// nil. No AX: an app busy with the drag must not stall the check.
+  private static func unsteady(_ observation: AgentObservation, windows: Bool) -> String? {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid else { return "front_app" }
+    guard windows, let window = observation.window else { return nil }
     guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-      as? [[String: Any]] else { return false }
-    let first = rows.first { $0[kCGWindowOwnerPID as String] as? pid_t == observation.pid
-      && $0[kCGWindowLayer as String] as? Int == 0 }
-    return first?[kCGWindowNumber as String] as? UInt32 == window
+      as? [[String: Any]] else { return "window_list" }
+    return frontWindowChange(rows, pid: observation.pid, window: window)
+  }
+
+  /// Why `window` is not the app's front normal window in these rows (front to back), or nil.
+  /// Only a layer 0 window that can be seen and holds a pointer counts: alpha above 0 and at least
+  /// 64 x 64 points, as `windowOrder` reads them. Chrome keeps small and transparent layer 0
+  /// windows above its browser window; counting them stopped every drag and draw after its 12th
+  /// event (t95 run 2, B1). The reason names the row that came first: id, alpha and size only.
+  /// Pure.
+  static func frontWindowChange(_ rows: [[String: Any]], pid: pid_t, window: UInt32) -> String? {
+    for row in rows {
+      guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+            (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else { continue }
+      let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+      if id == window { return nil }
+      let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+      let rect = (row[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+      guard alpha > 0, let rect, rect.width >= 64, rect.height >= 64 else { continue }
+      return "window_covered id=\(id.map(String.init) ?? "none") alpha=\(alpha) w=\(Int(rect.width)) h=\(Int(rect.height))"
+    }
+    return "window_gone"
   }
 
   private enum GestureCommand {
@@ -1634,11 +1655,21 @@ final class LiveInput {
     if simulate { return ("done", drag == nil ? "would_draw" : "would_drag") }
     guard claim(token) else { return stopped(token) }
     var hooks = AgentGestureRun.Hooks()
-    hooks.live = { [self] in live(token) && !IsSecureEventInputEnabled() }
+    // Which check ended a held gesture, for one stderr line (codes only): the run itself reports
+    // every such end as `released_mid_drag`.
+    var why = "none"
+    hooks.live = { [self] in
+      if self.token != token { why = "cancelled" } else if paused() { why = "takeover" }
+      else if AgentStopLatch.shared.tripped { why = "stop_latch" } else if IsSecureEventInputEnabled() { why = "secure_input" }
+      else { return true }
+      return false
+    }
     var checks = 0
     hooks.steady = {
       checks += 1
-      return Self.steady(observation, windows: checks % 2 == 0)
+      guard let reason = Self.unsteady(observation, windows: checks % 2 == 0) else { return true }
+      why = reason
+      return false
     }
     hooks.point = { x, y in map.quartz(CGPoint(x: x + 0.5, y: y + 0.5)) }
     hooks.beforeDown = { [self] index, x, y in
@@ -1684,6 +1715,9 @@ final class LiveInput {
     var run = AgentGestureRun(drag: drag != nil, plan: plan, button: button, mods: mods,
                               ledger: AgentInputLedger.shared, hooks: hooks)
     let result = run.run()
+    if result.0 == "unknown_effect" {
+      fputs("gesture \(result.1 ?? "unknown") posted=\(run.count)/\(plan.events.count) why=\(why)\n", stderr)
+    }
     if result.0 == "stopped" { return stopped(token) }
     guard result.0 == "done" else { return result }
     return confirmed()
@@ -1987,19 +2021,31 @@ final class LiveInput {
       live(token) && AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: pid) == nil
         && NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid
     }
+    // Why the last identity read failed, for one stderr line (codes and sizes only; t95 run 2,
+    // place_halves ended `changed_between_steps` after the first write with no way to tell which).
+    var why = "none"
     func current(_ target: PlaceWindow, settling: Bool = false) -> CGRect? {
       let pid = target.app.processIdentifier
       let control = { inControl(pid) }
-      guard control(), !target.app.isTerminated, AgentAX.pid(target.window) == pid else { return nil }
+      guard control() else { why = "control"; return nil }
+      guard !target.app.isTerminated, AgentAX.pid(target.window) == pid else { why = "app"; return nil }
       let ax = AgentAX(budget: 0.22)
       var frame: CGRect?
+      var seen: UInt32?
       let lookup = { () -> UInt32? in
         frame = ax.frame(target.window)
-        return frame.flatMap { LiveElements.windowID(pid: pid, frame: $0) }
+        seen = frame.flatMap { LiveElements.windowID(pid: pid, frame: $0) }
+        return seen
       }
       let matches = settling ? AgentLayout.sameWindow(target.id, live: control, lookup: lookup) : lookup() == target.id
-      guard matches, ax.bool(target.window, kAXMinimizedAttribute) != true,
-            ax.bool(target.window, "AXFullScreen") != true, control() else { return nil }
+      guard matches else {
+        let size = frame.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none"
+        why = seen == nil ? "window_unlisted ax=\(size) settling=\(settling)" : "window_other ax=\(size)"
+        return nil
+      }
+      guard ax.bool(target.window, kAXMinimizedAttribute) != true,
+            ax.bool(target.window, "AXFullScreen") != true else { why = "window_state"; return nil }
+      guard control() else { why = "control"; return nil }
       return frame
     }
     for target in windows {
@@ -2014,11 +2060,17 @@ final class LiveInput {
       let move = { AXUIElementSetAttributeValue(target.window, kAXPositionAttribute as CFString, position) }
       // To another display: move first, so the old display never clamps the size.
       let writes = AgentWindowSlots.writes(movesDisplay: target.moves).map { $0 == .size ? resize : move }
+      var step = 0
       let result = dispatchAX(token, target.window, { index in
+        step = index
         guard let frame = current(target, settling: index > 0) else { return false }
+        if index == 0, !AgentLayout.matches(frame, target.frame) { why = "frame_moved" }
         return index > 0 || AgentLayout.matches(frame, target.frame)
       }, writes)
-      guard result.0 == "done" else { return result }
+      guard result.0 == "done" else {
+        fputs("place \(result.0) \(result.1 ?? "none") step=\(step)/\(writes.count) why=\(why)\n", stderr)
+        return result
+      }
     }
     let deadline = now + 0.32
     var clamped = false

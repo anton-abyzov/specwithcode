@@ -340,6 +340,26 @@ extension AgentTests {
     expect(changed.result.1 == "released_mid_drag" && moved.ups == [start] && movedLedger.holding.isEmpty,
            "an app or window change lets go at the start")
 
+    // t95 run 2, B1: Chrome lists small and transparent layer 0 windows above its browser window.
+    // They are not a window change; a visible window of the app that came forward is.
+    func row(_ id: UInt32, pid: pid_t = 7, layer: Int = 0, alpha: Double = 1, _ rect: CGRect) -> [String: Any] {
+      [kCGWindowNumber as String: NSNumber(value: id), kCGWindowOwnerPID as String: NSNumber(value: pid),
+       kCGWindowLayer as String: NSNumber(value: layer), kCGWindowAlpha as String: NSNumber(value: alpha),
+       kCGWindowBounds as String: rect.dictionaryRepresentation as NSDictionary]
+    }
+    let browser = CGRect(x: 180, y: 90, width: 1150, height: 760)
+    let bubble = row(90, CGRect(x: 180, y: 826, width: 320, height: 24))
+    let clear = row(91, alpha: 0, browser)
+    let other = row(92, pid: 8, CGRect(x: 0, y: 0, width: 800, height: 600))
+    let panel = row(93, layer: 3, browser)
+    expect(LiveInput.frontWindowChange([other, panel, bubble, clear, row(3157, browser)], pid: 7, window: 3157) == nil,
+           "small and transparent windows of the app above the observed one keep a gesture going")
+    expect(LiveInput.frontWindowChange([row(94, CGRect(x: 300, y: 200, width: 500, height: 400)), row(3157, browser)],
+                                       pid: 7, window: 3157) == "window_covered id=94 alpha=1.0 w=500 h=400",
+           "a visible window of the app in front of the observed one is a change")
+    expect(LiveInput.frontWindowChange([bubble, other], pid: 7, window: 3157) == "window_gone",
+           "the observed window off screen is a change")
+
     // The drop changed under the pointer before the up: back to the start, still, let go there.
     let dropped = Recorder()
     let dropLedger = dropped.ledger()
