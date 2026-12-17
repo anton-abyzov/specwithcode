@@ -7367,44 +7367,67 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               readForThreadIds(selectShellProviderThreadRows),
               readForThreadIds(selectShellPendingTurnItemRows),
             ]);
-
-          const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+          return {
+            targetThreadIds,
+            threadRows,
             runRows,
             itemCountRows,
-          });
-          const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-            yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-          const states = yield* Effect.forEach(threadRows, (row) =>
-            shellThreadStateFromRow({
-              row,
-              runOrdinalsByThreadId,
-              itemCountsByThreadId,
-              providerThreadsByThreadId,
-              pendingTurnItemsByThreadId,
-            }),
-          );
-          const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-
-          const shells = states
-            .filter((state) => targetThreadIds.has(state.thread.id))
-            .map((state) =>
-              shellFromState({
-                state,
-                visibleItemCount: visibleItemCountForShell({
-                  threadId: state.thread.id,
-                  statesByThreadId,
-                }),
-              }),
-            );
-
-          return {
-            schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-            snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0,
-            threads: shells.filter((thread) => thread.archivedAt === null),
-            archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
+            sequenceRows,
+            providerThreadRows,
+            pendingTurnItemRows,
           };
         }),
       ).pipe(
+        // Decode after the transaction: the JSON and schema work for every
+        // thread no longer holds the reader permit (or pins the WAL) while it runs.
+        Effect.flatMap(
+          ({
+            targetThreadIds,
+            threadRows,
+            runRows,
+            itemCountRows,
+            sequenceRows,
+            providerThreadRows,
+            pendingTurnItemRows,
+          }) =>
+            Effect.gen(function* () {
+              const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+                runRows,
+                itemCountRows,
+              });
+              const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+                yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+              const states = yield* Effect.forEach(threadRows, (row) =>
+                shellThreadStateFromRow({
+                  row,
+                  runOrdinalsByThreadId,
+                  itemCountsByThreadId,
+                  providerThreadsByThreadId,
+                  pendingTurnItemsByThreadId,
+                }),
+              );
+              const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
+
+              const shells = states
+                .filter((state) => targetThreadIds.has(state.thread.id))
+                .map((state) =>
+                  shellFromState({
+                    state,
+                    visibleItemCount: visibleItemCountForShell({
+                      threadId: state.thread.id,
+                      statesByThreadId,
+                    }),
+                  }),
+                );
+
+              return {
+                schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+                snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0,
+                threads: shells.filter((thread) => thread.archivedAt === null),
+                archivedThreads: shells.filter((thread) => thread.archivedAt !== null),
+              };
+            }),
+        ),
         Effect.mapError(
           (cause) =>
             new ProjectionStoreReadError({
@@ -7497,33 +7520,59 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               selectShellProviderThreadRows(threadIds),
               selectShellPendingTurnItemRows(threadIds),
             ]);
-          const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+          return {
+            rowsByThreadId,
             runRows,
             itemCountRows,
-          });
-          const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-            yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-
-          const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
-            shellThreadStateFromRow({
-              row,
-              runOrdinalsByThreadId,
-              itemCountsByThreadId,
-              providerThreadsByThreadId,
-              pendingTurnItemsByThreadId,
-            }),
-          );
-          const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
-          const state = statesByThreadId.get(threadId);
-          if (state === undefined) {
-            return null;
-          }
-          return shellFromState({
-            state,
-            visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
-          });
+            providerThreadRows,
+            pendingTurnItemRows,
+          };
         }),
-      ).pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+      ).pipe(
+        // Decode after the transaction, as readShellSnapshot does.
+        Effect.flatMap((read) =>
+          read === null
+            ? Effect.succeed(null)
+            : Effect.gen(function* () {
+                const {
+                  rowsByThreadId,
+                  runRows,
+                  itemCountRows,
+                  providerThreadRows,
+                  pendingTurnItemRows,
+                } = read;
+                const { runOrdinalsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
+                  runRows,
+                  itemCountRows,
+                });
+                const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+                  yield* pendingBackgroundDataByThreadId({
+                    providerThreadRows,
+                    pendingTurnItemRows,
+                  });
+
+                const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
+                  shellThreadStateFromRow({
+                    row,
+                    runOrdinalsByThreadId,
+                    itemCountsByThreadId,
+                    providerThreadsByThreadId,
+                    pendingTurnItemsByThreadId,
+                  }),
+                );
+                const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
+                const state = statesByThreadId.get(threadId);
+                if (state === undefined) {
+                  return null;
+                }
+                return shellFromState({
+                  state,
+                  visibleItemCount: visibleItemCountForShell({ threadId, statesByThreadId }),
+                });
+              }),
+        ),
+        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+      );
 
     return {
       // Counted after the write, so a snapshot read during it is not trusted as current.
