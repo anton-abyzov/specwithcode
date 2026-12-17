@@ -91,14 +91,24 @@ describe("v2 thread shell lists", () => {
     const snapshot = { ...v2ShellSnapshot, threads: [root, child, fork] };
     registry.set(snapshotAtom(environmentId), snapshot);
     const dispose = registry.mount(threads.navigationThreadShellsAtom);
+    const disposeLineage = registry.mount(threads.threadLineageShellsAtom);
     const before = registry.get(threads.navigationThreadShellsAtom);
+    const lineageBefore = registry.get(threads.threadLineageShellsAtom);
     expect(before.map((thread) => thread.id)).toEqual([root.id, fork.id]);
     registry.set(snapshotAtom(environmentId), {
       ...snapshot,
-      threads: [root, { ...child, title: "Child streaming" }, fork],
+      threads: [root, { ...child, title: "Child streaming", lineage: { ...child.lineage } }, fork],
     });
     expect(registry.get(threads.navigationThreadShellsAtom)).toBe(before);
     expect(registry.get(threads.threadShellsAtom)).toHaveLength(3);
+    // Ancestry readers skip a streamed update that copies the lineage values.
+    expect(registry.get(threads.threadLineageShellsAtom)).toBe(lineageBefore);
+    registry.set(snapshotAtom(environmentId), {
+      ...snapshot,
+      threads: [root, { ...child, lineage: { ...child.lineage, parentThreadId: fork.id } }, fork],
+    });
+    expect(registry.get(threads.threadLineageShellsAtom)[1]?.lineage.parentThreadId).toBe(fork.id);
+    disposeLineage();
     dispose();
     registry.dispose();
   });
