@@ -8,6 +8,12 @@
  * that need a fresh status (opening the menu) do not pass through here (1902).
  */
 export const GIT_STATUS_FOCUS_REFRESH_REPEAT_MS = 2_000;
+/**
+ * Asks this close to the refresh just sent come from the same event: every
+ * button showing the repository hears one focus and asks in the same tick.
+ * They share that refresh instead of folding into a trailing one.
+ */
+export const GIT_STATUS_FOCUS_REFRESH_BURST_MS = 100;
 
 export function createFocusRefreshGate(
   options: {
@@ -34,6 +40,7 @@ export function createFocusRefreshGate(
       refresh();
       return;
     }
+    if (at - last < GIT_STATUS_FOCUS_REFRESH_BURST_MS) return;
     if (trailing.has(key)) return;
     trailing.add(key);
     schedule(

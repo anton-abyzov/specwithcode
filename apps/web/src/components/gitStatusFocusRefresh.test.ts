@@ -58,4 +58,19 @@ describe("createFocusRefreshGate", () => {
     page.gate("env-1", "/repo", refresh);
     expect(refreshes).toBe(4);
   });
+
+  it("lets buttons hearing the same focus share one refresh", () => {
+    const page = harness();
+    let refreshes = 0;
+    const refresh = () => {
+      refreshes += 1;
+    };
+    // A header and a pane button show one repository; both hear each focus.
+    for (let focus = 0; focus < 3; focus += 1) {
+      page.gate("env-1", "/repo", refresh);
+      page.gate("env-1", "/repo", refresh);
+      page.advance(60_000);
+    }
+    expect(refreshes).toBe(3);
+  });
 });
