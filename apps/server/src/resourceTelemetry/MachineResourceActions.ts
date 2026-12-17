@@ -98,17 +98,28 @@ export const make = Effect.gen(function* () {
         case "close-preview": {
           const target = previewTarget();
           if ("ok" in target) return target;
-          return yield* previewManager
-            .close({
-              threadId: ThreadId.make(target.threadId),
-              ...(target.tabId === undefined ? {} : { tabId: target.tabId }),
-            })
-            .pipe(
-              Effect.as(done),
-              Effect.catchCause((cause) =>
-                Effect.succeed(refuse(failureMessage(cause, "The preview could not be closed."))),
-              ),
-            );
+          // A thread can also have desktop tabs or open a new tab after confirmation.
+          // Never send an unqualified close to the preview manager.
+          const confirmedTabs = tabs.filter(
+            (tab) =>
+              tab.threadId === target.threadId &&
+              (target.tabId === undefined || target.tabId === tab.tabId),
+          );
+          if (confirmedTabs.length === 0) return refuse("That preview tab is no longer open.");
+          return yield* Effect.forEach(
+            confirmedTabs,
+            (tab) =>
+              previewManager.close({
+                threadId: ThreadId.make(tab.threadId),
+                tabId: tab.tabId,
+              }),
+            { discard: true },
+          ).pipe(
+            Effect.as(done),
+            Effect.catchCause((cause) =>
+              Effect.succeed(refuse(failureMessage(cause, "The preview could not be closed."))),
+            ),
+          );
         }
         case "pause-preview":
         case "resume-preview": {

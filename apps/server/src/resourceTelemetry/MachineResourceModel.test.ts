@@ -152,6 +152,37 @@ describe("child CPU credit (AC-05)", () => {
     expect(ownerCpuMs(models, "app:proc-300")).toBeCloseTo(400, 6);
   });
 
+  it("expires a grandchild reaped by init without suppressing later children or ancestors", () => {
+    const models = replay(
+      [
+        sample(T0, [
+          row(SERVER, 1, 0),
+          row(PARENT, SERVER, 0),
+          row(CHILD, PARENT, 1000),
+          row(CHILD + 1, CHILD, 2000),
+        ]),
+        // Only the direct child was reaped here. Its orphan was reaped elsewhere.
+        sample(T0 + INTERVAL, [
+          row(SERVER, 1, 0),
+          row(PARENT, SERVER, 0, { childCpuTimeMs: 1000 }),
+        ]),
+        sample(T0 + 2 * INTERVAL, [
+          row(SERVER, 1, 0),
+          row(PARENT, SERVER, 0, { childCpuTimeMs: 1000 }),
+        ]),
+        sample(T0 + 3 * INTERVAL, [
+          row(SERVER, 1, 0),
+          row(PARENT, SERVER, 0, { childCpuTimeMs: 1500 }),
+        ]),
+        // The server reaps the parent and another, unseen child worth 250 ms.
+        sample(T0 + 4 * INTERVAL, [row(SERVER, 1, 0, { childCpuTimeMs: 1750 })]),
+      ],
+      context({ platform: "linux" }),
+    );
+    expect(ownerCpuMs(models, "thread:t-1")).toBeCloseTo(500, 6);
+    expect(ownerCpuMs(models, "persi")).toBeCloseTo(250, 6);
+  });
+
   it("adds no more than 10% over the true CPU of a busy child that spans three samples, even reaped late", () => {
     const childStart = T0 + 1_000;
     const child = (cpuTimeMs: number) => row(CHILD, PARENT, cpuTimeMs, { start: childStart });

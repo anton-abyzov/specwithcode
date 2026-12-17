@@ -5,7 +5,7 @@ import type {
   MachineResourceSummary,
   MachineResourcesDetail,
 } from "@specweave-studio/contracts";
-import { useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import {
   pillState,
@@ -70,17 +70,22 @@ export function useMachineResources(
   );
   const key = `${environmentId ?? ""}:${detail}`;
   // The last frame, kept while the window is hidden so the pill does not blink on return.
-  const [held, setHeld] = useState<{
+  const allowed = supported && canReadDiagnostics;
+  const failed = active && query.error !== null;
+  const held = useRef<{
     readonly key: string;
     readonly frame: NonNullable<typeof query.data>;
   } | null>(null);
-  if (query.data !== null && (held?.key !== key || held.frame !== query.data)) {
-    setHeld({ key, frame: query.data });
-  }
-  const stale = held === null || held.key !== key || (active && query.error !== null);
-  const latest = query.data ?? (stale ? null : held.frame);
-  const allowed = supported && canReadDiagnostics;
-  const frame = allowed ? latest : null;
+  // Only keep committed readings. Saving one must not schedule another render for each tick.
+  useLayoutEffect(() => {
+    if (!allowed || failed) held.current = null;
+    else if (query.data !== null) held.current = { key, frame: query.data };
+    else if (held.current?.key !== key) held.current = null;
+  }, [allowed, failed, key, query.data]);
+  const frame =
+    allowed && !failed
+      ? (query.data ?? (held.current?.key === key ? held.current.frame : null))
+      : null;
   const snapshot = frame !== null && "snapshot" in frame ? frame.snapshot : null;
   const summary = frame === null ? null : "summary" in frame ? frame.summary : frame.snapshot;
   return {

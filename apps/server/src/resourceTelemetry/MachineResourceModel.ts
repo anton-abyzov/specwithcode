@@ -88,10 +88,10 @@ interface TrackedProcess {
   readonly childCpuTimeMs: number;
   /**
    * CPU this process's subtree has had counted so far: its own deltas, the child time
-   * credited for it, and what its exited children had counted (AC-05).
+   * credited for it, and the previously counted part of reaped children (AC-05).
    */
   readonly countedMs: number;
-  /** Counted CPU of exited children that has not yet shown up in `childCpuTimeMs`. */
+  /** Unmatched exited CPU from this tick only, in case the reap arrives one sample late. */
   readonly pendingChildMs: number;
 }
 
@@ -330,9 +330,11 @@ export function advanceMachineResources(
     const childRiseMs =
       previous === undefined ? 0 : Math.max(0, row.childCpuTimeMs - previous.childCpuTimeMs);
     const exitedMs = exitedPool.get(row.pid) ?? 0;
-    let pendingMs = (previous?.pendingChildMs ?? 0) + exitedMs;
-    const creditMs = Math.max(0, childRiseMs - pendingMs);
-    pendingMs = Math.max(0, pendingMs - childRiseMs);
+    // Reaping can lag a disappearance by one sample. Consume the older deduction first,
+    // then expire it. A grandchild orphaned within a single tick may have been reaped by
+    // init instead. Its CPU must not suppress unrelated work or follow this parent upward.
+    const remainingRise = Math.max(0, childRiseMs - (previous?.pendingChildMs ?? 0));
+    const creditMs = Math.max(0, remainingRise - exitedMs);
     const parent = row.ppid > 1 ? rowsByPid.get(row.ppid) : undefined;
     tracked.set(row.pid, {
       pid: row.pid,
@@ -342,8 +344,9 @@ export function advanceMachineResources(
       ownMs,
       cpuTimeMs: row.cpuTimeMs,
       childCpuTimeMs: row.childCpuTimeMs,
-      countedMs: (previous?.countedMs ?? firstSightMs(row)) + ownMs + creditMs + exitedMs,
-      pendingChildMs: pendingMs,
+      // Only actual rises belong to this process when it, too, is reaped.
+      countedMs: (previous?.countedMs ?? firstSightMs(row)) + ownMs + childRiseMs,
+      pendingChildMs: Math.max(0, exitedMs - remainingRise),
     });
 
     const owner = ownerOf(assignment);

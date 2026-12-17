@@ -132,6 +132,7 @@ interface HarnessOptions {
   readonly defectAt?: number;
   readonly enabled?: boolean;
   readonly locked?: boolean;
+  readonly failPowerRead?: () => boolean;
   readonly previewRoots?: ReadonlyArray<PreviewProcessOwners.PreviewRoot>;
   readonly threads?: ReadonlyMap<string, ThreadOwnerIndex.ThreadOwnerInfo>;
   readonly psOutput?: string;
@@ -181,7 +182,11 @@ function harness(options: HarnessOptions = {}) {
                   electronProcesses: [],
                 }),
               }
-            : {},
+            : {
+                latest: Effect.suspend(() =>
+                  options.failPowerRead?.() ? Effect.die("power unavailable") : Effect.succeedNone,
+                ),
+              },
         ),
         ServerSettings.layerTest({ machineResourcesEnabled: options.enabled ?? true }),
         Layer.succeed(
@@ -392,6 +397,22 @@ describe("MachineResources leases (AC-08)", () => {
       expect(summary.reason).toBe(MachineResources.UNAVAILABLE_SETTING_REASON);
       expect(summary.topOwners).toEqual([]);
       expect(sidecar.calls).toHaveLength(0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("backs off on a failed cadence read without abandoning the lease", () => {
+    let fail = true;
+    const { layer, sidecar } = harness({ failPowerRead: () => fail });
+    return Effect.gen(function* () {
+      const held = yield* hold("summary");
+      yield* advance(4000);
+      expect(sidecar.calls).toHaveLength(1);
+      fail = false;
+      yield* advance(2000);
+      expect(summaryOf(held.frames.at(-1)).status).toBe("ok");
+      yield* Fiber.interrupt(held.fiber);
+      yield* advance(10000);
+      expect(sidecar.calls).toHaveLength(3);
     }).pipe(Effect.provide(layer));
   });
 

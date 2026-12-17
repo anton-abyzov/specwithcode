@@ -239,31 +239,25 @@ describe("MachineResourceActions (AC-12, AC-15)", () => {
         yield* run({ ownerId: "thread:t-1", action: "close-terminal", terminalId: "term-1" }),
       ];
       expect(results.every((result) => result.ok)).toBe(true);
-      expect(calls.map(([name]) => name)).toEqual([
-        "preview.close",
-        "preview.close",
-        "preview.close",
-        "preview.pause",
-        "preview.resume",
-        "thread.interrupt",
-        "terminal.close",
+      expect(calls.slice(0, 6)).toEqual([
+        ["preview.close", { threadId: "t-1", tabId: "tab-1" }],
+        ["preview.close", { threadId: "t-1", tabId: "tab-a" }],
+        ["preview.close", { threadId: "t-1", tabId: "tab-1" }],
+        ["preview.close", { threadId: "t-2", tabId: "tab-b" }],
+        ["preview.pause", { threadId: "t-1" }],
+        ["preview.resume", { threadId: "t-2" }],
       ]);
-      expect(calls[0]![1]).toEqual({ threadId: "t-1" });
-      expect(calls[1]![1]).toEqual({ threadId: "t-1", tabId: "tab-1" });
-      // A tab-only thread in a shared browser: all of its tabs and none of t-1's.
-      expect(calls[2]![1]).toEqual({ threadId: "t-2" });
-      expect(calls[3]![1]).toEqual({ threadId: "t-1" });
-      expect(calls[4]![1]).toEqual({ threadId: "t-2" });
-      expect(calls[5]![1]).toMatchObject({
+      expect(calls.slice(6).map(([name]) => name)).toEqual(["thread.interrupt", "terminal.close"]);
+      expect(calls[6]![1]).toMatchObject({
         projectId: "p-1",
         threadId: "t-1",
         runId: "run-1",
         reason: "Stopped from the machine resource leaderboard.",
       });
-      expect(String((calls[5]![1] as { commandId: string }).commandId)).toMatch(
+      expect(String((calls[6]![1] as { commandId: string }).commandId)).toMatch(
         /^machine-resources:stop:t-1:/,
       );
-      expect(calls[6]![1]).toEqual({ threadId: "t-1", terminalId: "term-1" });
+      expect(calls[7]![1]).toEqual({ threadId: "t-1", terminalId: "term-1" });
     });
   });
 });

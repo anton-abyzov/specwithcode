@@ -98,6 +98,23 @@ describe("useMachineResources (AC-08, client side)", () => {
     expect(views.at(-1)?.supported).toBe(true);
   });
 
+  it("renders a new frame once and never reuses it across machines", async () => {
+    await render();
+    const before = views.length;
+    state.frame = { summary: hotThreadSummary };
+    await act(() => {
+      renderer!.update(<Probe environmentId={"m5" as EnvironmentId} />);
+    });
+    expect(views.length - before).toBe(1);
+    expect(views.at(-1)?.summary).toBe(hotThreadSummary);
+    await setVisibility("hidden");
+    expect(views.at(-1)?.summary).toBe(hotThreadSummary);
+    await act(() => {
+      renderer!.update(<Probe environmentId={"m4" as EnvironmentId} />);
+    });
+    expect(views.at(-1)?.summary).toBeNull();
+  });
+
   it("drops the stream while the window is hidden, keeps the last frame and takes it back on return", async () => {
     await render();
     await setVisibility("hidden");

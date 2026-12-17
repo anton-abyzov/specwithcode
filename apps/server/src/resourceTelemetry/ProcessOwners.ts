@@ -358,6 +358,11 @@ function appLabel(row: AttributionRow, byPid: ReadonlyMap<number, AttributionRow
 const isInside = (path: string, root: string) =>
   path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
 
+// Normalize only drive-qualified paths and UNC shares. Backslashes in a POSIX path
+// are ordinary filename characters and must never select a different thread.
+const comparablePath = (path: string) =>
+  /^(?:[A-Za-z]:[\\/]|\\\\)/u.test(path) ? path.replaceAll("\\", "/").toLowerCase() : path;
+
 const trimTrailingSlash = (path: string) =>
   path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 
@@ -366,7 +371,7 @@ function worktreeIndex(threads: ReadonlyMap<string, ThreadOwnerInfo>) {
   const byPath = new Map<string, string | null>();
   for (const thread of threads.values()) {
     if (thread.worktreePath === null) continue;
-    const path = trimTrailingSlash(thread.worktreePath);
+    const path = trimTrailingSlash(comparablePath(thread.worktreePath));
     byPath.set(path, byPath.has(path) ? null : thread.threadId);
   }
   return [...byPath]
@@ -488,7 +493,8 @@ export function attributeProcesses(
   const threadByCwd = (row: AttributionRow): string | undefined => {
     const cwd = row.meta?.cwd;
     if (cwd === undefined || cwd.length === 0) return undefined;
-    return worktrees.find(([path]) => isInside(cwd, path))?.[1];
+    const current = comparablePath(cwd);
+    return worktrees.find(([path]) => isInside(current, path))?.[1];
   };
 
   const inheritedRole = (

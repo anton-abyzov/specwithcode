@@ -379,9 +379,16 @@ export const make = Effect.gen(function* () {
         leases[detail] += 1;
         if (poller === undefined) {
           poller = yield* pollLoop.pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Machine resource sampling stopped.", { cause }),
+            // Power-state reads and publication run outside the sample lock. If either
+            // fails, back off before restarting on this lease. Never restart on interrupt.
+            Effect.catchDefect(() =>
+              Effect.logWarning("Restarting machine resource sampling.").pipe(
+                Effect.andThen(
+                  Effect.sleep(Duration.millis(MACHINE_RESOURCES_SUMMARY_INTERVAL_MS)),
+                ),
+              ),
             ),
+            Effect.forever,
             Effect.forkIn(serviceScope),
           );
         }

@@ -78,6 +78,20 @@ const agentRoot = (pid: number, threadId: string, shared = false): ProcessOwnerR
 });
 
 describe("attributeProcesses (AC-02 order)", () => {
+  it("matches a Windows worktree with either separator and respects path boundaries", () => {
+    const owners = attributeProcesses(
+      [
+        row(200, 1, { meta: { cwd: "c:/code/project/src" } }),
+        row(201, 1, { meta: { cwd: "C:\\Code\\Project2" } }),
+        row(202, 1, { meta: { cwd: "/unix/project\\src" } }),
+      ],
+      context([], [thread("win", "C:\\Code\\Project\\"), thread("posix", "/unix/project")]),
+    );
+    assert.strictEqual(owners.get(200)?.ownerId, "thread:win");
+    assert.strictEqual(owners.get(201)?.kind, "app");
+    assert.strictEqual(owners.get(202)?.kind, "app");
+  });
+
   it("a registered root wins over the thread marker", () => {
     const owners = attributeProcesses(
       [...persiRows, row(200, SERVER, { meta: { threadId: "thread-b" } })],
