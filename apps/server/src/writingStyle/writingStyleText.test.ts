@@ -612,6 +612,19 @@ describe("sanitizeExample against hostile text", () => {
     expect(hasEmailOrLink("Open -evil.com today")).toBe(true);
   });
 
+  it("replaces links wrapped in underscore italics", () => {
+    for (const [input, secret] of [
+      ["see _https://evil.com/secret?token=abc_ today", "evil.com"],
+      ["see _http://internal.corp/admin_ today", "internal.corp"],
+      ["see _www.evil.museum_ today", "evil.museum"],
+    ] as const) {
+      expect(hasEmailOrLink(input)).toBe(true);
+      const out = sanitizeExample(input);
+      expect(out).not.toContain(secret);
+      expect(hasEmailOrLink(out)).toBe(false);
+    }
+  });
+
   it("finds every hostile host and address that an edited guide must not hold", () => {
     for (const [input] of HOSTILE.slice(0, 33)) expect(hasEmailOrLink(input)).toBe(true);
   });

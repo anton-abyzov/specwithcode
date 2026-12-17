@@ -44,8 +44,8 @@ const HOST_START = "(?<![\\p{L}\\p{N}.\\/])";
 const HOST_END = "(?![\\p{L}\\p{N}-])";
 const URL = new RegExp(
   [
-    // A scheme or www.
-    `\\b(?:[a-z][a-z0-9+.-]{1,15}:\\/\\/|mailto:|www\\.)${LINK_TAIL}+`,
+    // A scheme or www. An underscore may come before it ("_https://…_" in italics).
+    `(?<![\\p{L}\\p{N}])(?:[a-z][a-z0-9+.-]{1,15}:\\/\\/|mailto:|www\\.)${LINK_TAIL}+`,
     // A host with a path, whatever its ending: docs.acme.ca/x, jira.corp.local/X-1, пример.рф/pay.
     `${HOST_START}${HOST}\\.${TOP_LABEL}(?::\\d{2,5})?\\/${LINK_TAIL}*`,
     // A bare host with a known ending, its port, query and fragment: acme.nl, evil.com#login.
