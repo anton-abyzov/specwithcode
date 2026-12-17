@@ -3272,7 +3272,8 @@ struct AgentTests {
       keys.count(tag: LiveInput.tag(4))
       keys.count(tag: LiveInput.tag(0))
       keys.count(tag: 0)
-      expect(keys.all == 3 && keys.log == "keys=3 own=1 unstamped=1 person=1", "tap key counts by tag")
+      expect(keys.all == 3 && keys.helper == 2 && keys.log == "keys=3 own=1 unstamped=1 person=1",
+             "tap key counts by tag; the person's key never stands in for the helper's")
       let line = AgentTapReport.start(mask: LiveTakeover.mask, accessibility: true, listen: false, secureInput: true,
                                       hold: "blocking")
       expect(line.contains("keyDown=1 keyUp=1 flags=1 scroll=1") && line.contains("ax=1 listen=0 secure=1 hold=blocking"),

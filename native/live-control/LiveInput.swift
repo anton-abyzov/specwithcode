@@ -2285,7 +2285,9 @@ final class LiveInput {
   }
 
   /// What a key or typed-text act is measured against: its token, and the takeover tap's person
-  /// input and keyboard counts before its first event posts.
+  /// input count and count of this helper's own keyboard events before its first event posts. A
+  /// person's key is counted as a key before it is counted as input, so it never stands in for
+  /// one of this helper's keys.
   struct KeyBaseline {
     let token: Int
     let inputs: UInt64
@@ -2293,7 +2295,7 @@ final class LiveInput {
   }
 
   private func keyBaseline(_ token: Int) -> KeyBaseline {
-    KeyBaseline(token: token, inputs: ownerInputs(), keys: keyEvents().all)
+    KeyBaseline(token: token, inputs: ownerInputs(), keys: keyEvents().helper)
   }
 
   /// How a key or typed text the tap did not acknowledge in time ends.
@@ -2323,7 +2325,7 @@ final class LiveInput {
   /// The takeover tap saw the last tagged event pass, so the system delivered the sequence.
   /// A key or typed text also counts as delivered when the tap missed it but `effect` names what
   /// the front app now shows of it, and only while the act is live, the person made no input and
-  /// the tap heard a keyboard event since `key` was taken; then no `ackT` is set.
+  /// the tap heard one of this helper's keyboard events since `key` was taken; then no `ackT` is set.
   private func confirmed(key: KeyBaseline? = nil, effect: (() -> String?)? = nil) -> (String, String?) {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.4
     while ProcessInfo.processInfo.systemUptime < deadline {
@@ -2336,7 +2338,7 @@ final class LiveInput {
     guard let key, let effect else { return ("unknown_effect", nil) }
     let heard = keyEvents()
     let missed = Self.missedKey(live: live(key.token), ownerInput: ownerInputs() != key.inputs,
-                                tapHeardKeys: heard.all != key.keys, effect: effect)
+                                tapHeardKeys: heard.helper != key.keys, effect: effect)
     // t95 run 2: no posted key reached the listen tap. Codes and counters only, never text.
     let code: String
     switch missed {
@@ -2346,7 +2348,7 @@ final class LiveInput {
     case .effect(let change): code = change
     case .unconfirmed: code = "none"
     }
-    fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.all &- key.keys) "
+    fputs("key_ack tap=missed seen=\(acknowledged()) last=\(last) \(heard.log) since=\(heard.helper &- key.keys) "
       + "effect=\(code)\n", stderr)
     switch missed {
     case .stopped: return stopped(key.token)
@@ -2562,7 +2564,7 @@ final class LiveInput {
     let shown = { [self] () -> String? in
       guard live(token), readableFront(expect: pid) == pid,
             stillFocused(focused, pid: pid, role: role, name: name) else { return nil }
-      let heard = keyEvents().all != key.keys
+      let heard = keyEvents().helper != key.keys
       return AgentRules.mayContinueTyping(acked: heard, sameFocus: true, before: baseline, now: fieldLength(focused),
                                           typed: typedUnits) ? "length" : nil
     }

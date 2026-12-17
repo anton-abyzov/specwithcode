@@ -180,6 +180,9 @@ struct AgentTapKeys: Equatable {
   private(set) var person: UInt64 = 0
 
   var all: UInt64 { own &+ unstamped &+ person }
+  /// This helper's own keyboard events only. The person's keys also count as their input, so they
+  /// never prove one of this helper's keys arrived.
+  var helper: UInt64 { own &+ unstamped }
 
   mutating func count(tag: Int64) {
     if !LiveInput.isTagged(tag) {
