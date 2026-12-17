@@ -515,7 +515,11 @@ request asks for it, closing a tab or window, quitting the app in front
 from a link run without a pill. Pressing a sign-in button or a sign-in link
 from a filled form field, "Sign in with" another account, or Return in a
 sign-in form always asks, and a control that also sends, pays or deletes asks
-whatever the request says. Only a click
+whatever the request says. Switching to a browser tab whose title only
+contains a word like "post" ("Launch blog post") runs without a pill; a tab,
+button or link named for the act itself ("Post", "Send message") still asks.
+When the risk check is on, it also scores a step tried again on a new look and
+each piece of handwriting, and a step it could not score asks. Only a click
 on the pill's button approves it. Speech, a model and the Return key cannot.
 The pill names the step, its target, the app and the exact text to type. For
 a click it names the button and the count, such as "Right-click twice"; for a

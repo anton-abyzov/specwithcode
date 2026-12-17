@@ -33,6 +33,7 @@
  * plainly harmless (`scoreCounts`); it never removes a deny or confirm. A missing score adds one
  * only to a step that could plausibly be of a kept kind (`couldBeKept`).
  */
+import { BROWSER_BUNDLE_IDS } from "./appNames.ts";
 import { MODIFIER_KEYS as MODIFIER_LIST, type LineResult } from "./commandLines.ts";
 import { LIVE_AGENT_RISK_CONFIRM, type AgentCommand, type WindowAction } from "./protocol.ts";
 import { strokesBox } from "./strokes.ts";
@@ -255,24 +256,6 @@ export const SUBMIT_SENSITIVE_BUNDLE_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Web browsers: a page's own fields carry no reliable name. */
-const BROWSER_BUNDLE_IDS: ReadonlySet<string> = new Set([
-  "com.apple.safari",
-  "com.apple.safaritechnologypreview",
-  "com.google.chrome",
-  "com.google.chrome.canary",
-  "org.chromium.chromium",
-  "org.mozilla.firefox",
-  "org.mozilla.firefoxdeveloperedition",
-  "company.thebrowser.browser",
-  "company.thebrowser.dia",
-  "com.brave.browser",
-  "com.microsoft.edgemac",
-  "com.operasoftware.opera",
-  "com.vivaldi.vivaldi",
-  "com.kagi.kagimacos",
-  "app.zen-browser.zen",
-]);
-
 const isBrowserApp = (bundleId: string) => BROWSER_BUNDLE_IDS.has(bundleId.toLowerCase());
 
 const MAIL_BUNDLE_IDS = new Set([
@@ -765,12 +748,35 @@ function controlCategories(element: SafetyTarget | null): Category[] {
   return own;
 }
 
+/** A name that starts with a send word: "Post", "Send message", "Publish now". */
+const SEND_FIRST = /^(?:send|post|publish|submit|tweet|reply all)\b/;
+
+/**
+ * A tab whose title only happens to hold a send word ("Launch blog post"): pressing or focusing it
+ * switches to the tab and sends nothing. A tab role anywhere, or a radio button in a browser, where
+ * the tab strip's tabs are radio buttons. A name that starts with a send word ("Post", "Send
+ * message") still asks, as does every other kind the title names. Buttons and links never count.
+ */
+function tabTitle(element: SafetyTarget | null, app: SafetyContext["app"]): boolean {
+  if (!element) return false;
+  const tab =
+    /^AXTab(?:Button)?$/.test(element.role) ||
+    (element.role === "AXRadioButton" && isBrowserApp(app.bundleId));
+  return tab && !SEND_FIRST.test(lower(nameOf(element)));
+}
+
+/** Every kind a control names, less a send its tab title only seems to name (`tabTitle`). */
+function namedCategories(element: SafetyTarget | null, ask: Asked): Category[] {
+  const hits = controlCategories(element);
+  return tabTitle(element, ask.app) ? hits.filter((hit) => hit !== "send") : hits;
+}
+
 /**
  * Only the chosen target can inherit a verb from the request; a routine kind the request asks for
  * is waived. A generic "OK" or "Continue" while the request asks to sign in may submit it.
  */
 function elementCategory(element: SafetyTarget | null, ask: Asked): Category | null {
-  const hits = controlCategories(element);
+  const hits = namedCategories(element, ask);
   if (hits.length > 0) return kept(hits, ask, element);
   if (!isGeneric(element)) return null;
   return keptTaskCategory(ask) ?? (asksSignIn(ask) ? "sign in" : null);
@@ -1081,7 +1087,15 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
     case "focusElement": {
       // Focus itself changes nothing, but the next Return or Space presses what it focused.
       const target = ctx.target;
-      const hit = canSubmit(target) ? kept(categories(nameOf(target)), ctx, target) : null;
+      const hit = canSubmit(target)
+        ? kept(
+            categories(nameOf(target)).filter(
+              (kind) => kind !== "send" || !tabTitle(target, ctx.app),
+            ),
+            ctx,
+            target,
+          )
+        : null;
       if (hit)
         return { reason: `focuses a ${hit} control`, text: `Focus ${quoteName(nameOf(target))}` };
       if (isEditableTarget(target)) return null;
@@ -1101,7 +1115,7 @@ function confirmClass(command: AgentCommand, ctx: SafetyContext): Confirm | null
       // The control that handles the click may be around the named element, or inside it where
       // the helper clicks (C1): an icon in a Send button sends as surely as the button.
       for (const other of ctx.reachable ?? []) {
-        const around = kept(controlCategories(other), ctx, other);
+        const around = kept(namedCategories(other, ctx), ctx, other);
         if (around)
           return {
             reason: `${around} action`,
