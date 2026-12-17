@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Darwin
 
 /// Agent mode, offline: the wire mirror against the shared fixtures, coordinate maps, the luma
@@ -1900,6 +1901,25 @@ struct AgentTests {
     var immediate = SpeechEndpoint()
     for i in 0..<14 { _ = immediate.feed(i % 3 == 0 ? -28 : -19, at: Double(i) * 0.02) }
     expect(immediate.speaking && immediate.floor < -50, "speech on the first buffer is not the room noise")
+    // Equal 100 ms averages can hide several syllables. A steady signal
+    // with the same average must still be classified as background noise.
+    for rate in [24_000, 48_000] {
+      let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1)!
+      let frames = AVAudioFrameCount(rate / 10)
+      let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+      pcm.frameLength = frames
+      var startup = SpeechEndpoint()
+      for changing in [false, true] {
+        startup.reset()
+        for i in 0..<Int(frames) {
+          pcm.floatChannelData![0][i] = changing ? (i < Int(frames) / 2 ? 0.1 : 0.02) : sqrt(0.0052)
+        }
+        for i in 0..<5 {
+          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10, range: LiveAgentSpeech.onsetRange(pcm))
+        }
+        expect(startup.speaking == changing, "recognize the changing sound inside a long audio buffer")
+      }
+    }
     var endpoint = SpeechEndpoint()
     var t = 0.0
     var events: [SpeechEndpoint.Event] = []

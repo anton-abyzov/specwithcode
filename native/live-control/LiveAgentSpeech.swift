@@ -64,7 +64,11 @@ struct SpeechEndpoint {
     self = SpeechEndpoint()
   }
 
-  mutating func feed(_ raw: Float, at t: Double) -> Event? {
+  func calibrating(at time: Double) -> Bool {
+    !speaking && time - (startedAt ?? time) < Self.calibration
+  }
+
+  mutating func feed(_ raw: Float, at t: Double, range: ClosedRange<Float>? = nil) -> Event? {
     let level = raw.isFinite ? max(raw, -100) : -100
     let start = startedAt ?? t
     startedAt = start
@@ -72,7 +76,7 @@ struct SpeechEndpoint {
     // The first sound can be the request itself. Learning it as room noise
     // raises the threshold above the rest of a short command. Let loud input
     // pass the normal sustained-speech test, even during calibration.
-    if !speaking && t - start < Self.calibration && level <= threshold {
+    if calibrating(at: t) && level <= threshold {
       if level > -90 { floor += (level - floor) * 0.3 }
       above = nil
       return nil
@@ -89,8 +93,8 @@ struct SpeechEndpoint {
         steadyHigh = level
       }
       above = first
-      steadyLow = min(steadyLow, level)
-      steadyHigh = max(steadyHigh, level)
+      steadyLow = min(steadyLow, range?.lowerBound ?? level)
+      steadyHigh = max(steadyHigh, range?.upperBound ?? level)
       guard t - first >= Self.attack else { return nil }
       // Wait for changing levels when the tap starts in an already loud room.
       // The 350 ms preroll keeps the opening syllable while we distinguish a
@@ -558,16 +562,33 @@ final class LiveAgentSpeech {
     recognizers().first { $0.supportsOnDeviceRecognition && $0.isAvailable }
   }
 
-  static func level(_ buffer: AVAudioPCMBuffer) -> Float {
+  static func level(_ buffer: AVAudioPCMBuffer, frames: Range<Int>? = nil) -> Float {
     guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return -100 }
-    let count = Int(buffer.frameLength)
+    let samples = frames ?? 0..<Int(buffer.frameLength)
+    let count = samples.count
     let stride = buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1
     var sum: Float = 0
-    for index in 0..<count {
+    for index in samples {
       let sample = data[0][index * stride]
       sum += sample * sample
     }
     return 20 * log10(max(sqrt(sum / Float(count)), 1e-7))
+  }
+
+  // A Bluetooth callback can span 100 ms. Its average hides the rise and
+  // fall of a syllable. During startup, compare complete 10 ms slices only.
+  static func onsetRange(_ buffer: AVAudioPCMBuffer) -> ClosedRange<Float>? {
+    let width = max(1, Int(buffer.format.sampleRate * 0.01))
+    let count = Int(buffer.frameLength) / width
+    guard count >= 2 else { return nil }
+    var low = Float.infinity, high = -Float.infinity
+    for i in 0..<count {
+      let db = level(buffer, frames: i * width..<(i + 1) * width)
+      guard db.isFinite else { return nil }
+      low = min(low, db)
+      high = max(high, db)
+    }
+    return low...high
   }
 
   static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
@@ -779,7 +800,8 @@ final class LiveAgentSpeech {
         self.onLevel?(level)
       }
     }
-    let event = endpoint.feed(level, at: t)
+    let range = endpoint.calibrating(at: t) && level > endpoint.threshold ? Self.onsetRange(buffer) : nil
+    let event = endpoint.feed(level, at: t, range: range)
     switch event {
     case .start(let onset):
       speechBegan = onset
