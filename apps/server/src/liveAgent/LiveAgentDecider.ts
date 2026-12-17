@@ -278,9 +278,18 @@ const make = Effect.gen(function* () {
       const prices = LiveAgentModels.JEV_PRICES;
       if (prices === null) return null;
       const state = riskState(request);
+      let reportedUsd: number | null = null;
       const ask = askDecisionModel(
         { state, questions: { risk: { type: "noul", instructions: RISK_QUESTION } } },
-        { timeoutMs: LIVE_AGENT_DECIDE_TIMEOUT_MS, send, settings, liveProvider: jev },
+        {
+          timeoutMs: LIVE_AGENT_DECIDE_TIMEOUT_MS,
+          send,
+          settings,
+          liveProvider: jev,
+          onCost: (usd) => {
+            reportedUsd = usd;
+          },
+        },
       ).pipe(
         Effect.map((result) => {
           const answer = result.answers.risk;
@@ -289,13 +298,14 @@ const make = Effect.gen(function* () {
             : null;
         }),
       );
-      // Jev reports no usage here, so the worst case stays charged.
+      // An answer that reports its cost (OpenRouter does, in `usage.cost`) is charged that cost;
+      // one above the reservation stops the meter. With none reported, the worst case is charged.
       return yield* reserved(
         request.session,
         LiveAgentSpend.costOf(prices, LiveAgentSpend.textTokens(state, RISK_QUESTION), 0),
         "reviewed",
         ask,
-        () => null,
+        () => reportedUsd,
       );
     });
 

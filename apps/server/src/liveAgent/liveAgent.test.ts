@@ -1299,6 +1299,37 @@ it.effect("sends a Jev risk question only to the destination the grant was issue
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect("charges a Jev check the cost OpenRouter reports, and the worst case without one", () => {
+  const h = harness({ decisionModel: { provider: "openrouter", apiKey: "jev-test-key" } });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, JEV_READY);
+    const session = yield* startGrant(json);
+    const spent = () =>
+      Effect.map(json("GET", LIVE_AGENT_ROUTES.status), (r) => r.body.spentUsd as number);
+    const answer = (usage: unknown) =>
+      h.provider.onCall((upstream) => {
+        upstream.push(
+          JSON.stringify({
+            model: "typesafe/jev-1.13",
+            answers: { risk: { type: "noul", noul: 0.1 } },
+            ...(usage === undefined ? {} : { usage }),
+          }),
+        );
+        upstream.close();
+      });
+    answer({ input_tokens: 445, output_tokens: 20, cost: 0.00001869 });
+    const decided = yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
+    expect(decided.body.score).toBe(0.1);
+    const reported = yield* spent();
+    expect(reported).toBeCloseTo(0.00001869, 10);
+    // No cost in the answer: the reserved worst case, above the reported one.
+    answer(undefined);
+    yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
+    expect((yield* spent()) - reported).toBeGreaterThan(0.00001869);
+  }).pipe(Effect.provide(h.socket));
+});
+
 it.effect("never issues a grant with Jev chosen but off, and asks consent once it is on", () => {
   const h = harness();
   return Effect.gen(function* () {
