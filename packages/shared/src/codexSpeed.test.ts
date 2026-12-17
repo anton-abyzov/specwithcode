@@ -2,7 +2,10 @@ import { ProviderDriverKind, ProviderInstanceId } from "@specweave-studio/contra
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  codexSpeedDescriptor,
   fitCodexSpeed,
+  fittedCodexSpeed,
+  withoutUnlistedCodexStandard,
   requestedCodexSpeedUnavailable,
   withTrackEntryCodexSpeed,
 } from "./codexSpeed.ts";
@@ -86,5 +89,32 @@ describe("withTrackEntryCodexSpeed", () => {
 
   it("contributes nothing on a model with no faster tier", () => {
     expect(withTrackEntryCodexSpeed(selection, row, [codex(["default"])])).toBe(selection);
+  });
+});
+
+describe("fittedCodexSpeed", () => {
+  const listing = (tiers: string[]) => codexSpeedDescriptor([tiersDescriptor(tiers)]);
+
+  it("names the speed a saved one runs at, as a track row shows it", () => {
+    expect(fittedCodexSpeed("ultrafast", listing(["default", "priority", "ultrafast"]))).toBe(
+      "ultrafast",
+    );
+    expect(fittedCodexSpeed("ultrafast", listing(["default", "priority"]))).toBe("priority");
+    expect(fittedCodexSpeed("ultrafast", listing(["default"]))).toBeUndefined();
+    expect(fittedCodexSpeed("priority", listing(["default", "ultrafast"]))).toBeUndefined();
+  });
+});
+
+describe("withoutUnlistedCodexStandard", () => {
+  it("keeps a faster entry named beside an unlisted Standard, so it is still checked", () => {
+    expect(
+      withoutUnlistedCodexStandard(
+        [
+          { id: "serviceTier", value: "ultrafast" },
+          { id: "serviceTier", value: "default" },
+        ],
+        undefined,
+      ),
+    ).toEqual([{ id: "serviceTier", value: "ultrafast" }]);
   });
 });

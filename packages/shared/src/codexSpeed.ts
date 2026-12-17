@@ -63,7 +63,8 @@ export function withoutUnlistedCodexStandard(
     codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === "default")
   )
     return options;
-  const rest = options.filter(({ id }) => id !== "serviceTier");
+  // Only the Standard entries go: a second, faster entry is still checked.
+  const rest = options.filter(({ id, value }) => !(id === "serviceTier" && value === "default"));
   return rest.length === 0 ? undefined : rest;
 }
 
@@ -99,6 +100,22 @@ export function withTrackEntryCodexSpeed<S extends ModelSelection>(
 }
 
 /**
+ * The speed a saved one runs at on a model: itself where listed, Fast for an
+ * unlisted Ultrafast where Fast is listed, otherwise none (Standard). Track
+ * rows show this, so the row and the launch agree.
+ */
+export function fittedCodexSpeed(
+  saved: string | undefined,
+  descriptor: SelectDescriptor | undefined,
+): string | undefined {
+  if (saved === undefined || descriptor === undefined) return undefined;
+  if (descriptor.options.some(({ id }) => id === saved)) return saved;
+  return saved === "ultrafast" && descriptor.options.some(({ id }) => id === "priority")
+    ? "priority"
+    : undefined;
+}
+
+/**
  * Fit a saved speed to the exact model/account that will run, including a track
  * fallback. A saved Ultrafast steps down to Fast where only Fast is listed;
  * any other unlisted speed is dropped (Standard).
@@ -113,13 +130,13 @@ export function fitCodexSpeed<S extends ModelSelection>(
   if (provider?.driver !== "codex") return selection;
   const descriptors = provider.models.find(({ slug }) => slug === selection.model)?.capabilities
     ?.optionDescriptors;
-  const listed = codexSpeedDescriptor(descriptors)?.options;
-  if (listed?.some(({ id }) => id === speed)) return selection;
-  if (speed === "ultrafast" && listed?.some(({ id }) => id === "priority"))
+  const fitted = fittedCodexSpeed(speed, codexSpeedDescriptor(descriptors));
+  if (fitted === speed) return selection;
+  if (fitted !== undefined)
     return {
       ...selection,
       options: selection.options?.map((option) =>
-        option.id === "serviceTier" ? { ...option, value: "priority" } : option,
+        option.id === "serviceTier" ? { ...option, value: fitted } : option,
       ),
     };
   const { options, ...rest } = selection;

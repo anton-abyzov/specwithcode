@@ -47,12 +47,32 @@ describe("studio_thread_configure speed check", () => {
       models: [
         model("gpt-6.3-astra", ["default", "priority"]),
         model("gpt-6.2-sol", ["default", "priority", "ultrafast"]),
+        { slug: "gpt-6-luna", name: "Luna", isCustom: false, capabilities: null },
       ],
     },
     {
       instanceId: claude,
       driver: "claudeAgent",
-      models: [{ slug: "claude-opus-5-5", name: "Opus", isCustom: false, capabilities: null }],
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Opus",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                type: "select",
+                label: "Effort",
+                options: [
+                  { id: "high", label: "High" },
+                  { id: "max", label: "Max" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
     },
   ] as unknown as ReadonlyArray<ServerProvider>;
 
@@ -131,16 +151,37 @@ describe("studio_thread_configure speed check", () => {
     }),
   );
 
-  it.effect("leaves a non-Codex selection to its provider", () =>
+  it.effect("saves a listed option on a non-Codex model and refuses an unknown one", () =>
     Effect.gen(function* () {
       const selection = {
         instanceId: claude,
         model: "claude-opus-5-5",
-        options: [{ id: "serviceTier", value: "ultrafast" }],
+        options: [{ id: "effort", value: "max" }],
       };
-      const { result, dispatched } = yield* configure(selection);
-      expect(result).toMatchObject({ sequence: 1 });
-      expect(dispatched).toMatchObject([{ modelSelection: selection }]);
+      const saved = yield* configure(selection);
+      expect(saved.result).toMatchObject({ sequence: 1 });
+      expect(saved.dispatched).toMatchObject([{ modelSelection: selection }]);
+      const refused = yield* configure({
+        ...selection,
+        options: [{ id: "serviceTier", value: "ultrafast" }],
+      });
+      expect(refused.result).toMatchObject({ code: "invalid_request" });
+      expect(refused.dispatched).toEqual([]);
+    }),
+  );
+
+  it.effect("refuses a faster speed named beside Standard on a model with no speed choice", () =>
+    Effect.gen(function* () {
+      const { result, dispatched } = yield* configure({
+        instanceId: codex,
+        model: "gpt-6-luna",
+        options: [
+          { id: "serviceTier", value: "ultrafast" },
+          { id: "serviceTier", value: "default" },
+        ],
+      });
+      expect(result).toMatchObject({ code: "invalid_request" });
+      expect(dispatched).toEqual([]);
     }),
   );
 });
