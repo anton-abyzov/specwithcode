@@ -2773,18 +2773,18 @@ enum AgentFolders {
 
   /// Runs on a background thread. Stops after `within` seconds; `complete` false when cut short.
   static func search(_ query: String, limit: Int, within: TimeInterval = 0.3) -> (folders: [(name: String, path: String)], complete: Bool) {
-    guard let pattern = pattern(query) else { return ([], true) }
+    guard let pattern = Self.pattern(query) else { return ([], true) }
     let predicate = NSPredicate(format: "kMDItemContentType == %@ && kMDItemFSName LIKE[cd] %@",
                                 "public.folder", pattern)
     let found = AgentSpotlight.paths(predicate, scopes: [NSMetadataQueryUserHomeScope], within: within, cap: 200)
     let fm = FileManager.default
-    let usable = found.paths.filter { path in
-      usable(path, isDirectory: { candidate in
+    let kept = found.paths.filter { path in
+      Self.usable(path, isDirectory: { candidate in
         var directory: ObjCBool = false
         return fm.fileExists(atPath: candidate, isDirectory: &directory) && directory.boolValue
       }, isPackage: { NSWorkspace.shared.isFilePackage(atPath: $0) })
     }
-    let ordered = order(query, usable)
+    let ordered = order(query, kept)
     let folders = ordered.prefix(limit).compactMap { path -> (name: String, path: String)? in
       let name = AgentText.line((path as NSString).lastPathComponent, max: 255)
       return name.isEmpty ? nil : (name, path)

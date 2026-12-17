@@ -23,6 +23,29 @@ helper() {
   "${compiler[@]}" -O -target "$host" "${@:2}" "${panel[@]}" "${agent[@]}" "$src/main.swift" -o "$1"
 }
 
+# The release build's own source list and flags, read from scripts/lib/mac-live-control.ts, with
+# no -D flags, for the host slice. A newer local swiftc accepts a local constant called inside its
+# own initializer that the release toolchain rejects, so that pattern is refused first.
+shipped() {
+  perl "$src/tests/SelfReference.pl" "$src"/*.swift
+  local listed=()
+  while IFS= read -r line; do listed+=("$line"); done < <(node --input-type=module -e '
+    const m = await import(process.argv[1]);
+    const program = m.macVoicePrograms("voice").find((p) => p.name === m.MAC_LIVE_CONTROL_NAME);
+    for (const flag of program.flags) console.log("flag " + flag);
+    for (const source of program.sources) console.log("source " + source);
+  ' "$root/scripts/lib/mac-live-control.ts")
+  local flags=() sources=()
+  for line in "${listed[@]}"; do
+    case "$line" in
+      "flag "*) flags+=("${line#flag }") ;;
+      "source "*) sources+=("${line#source }") ;;
+    esac
+  done
+  [[ ${#sources[@]} -gt 0 ]] || { echo "No helper sources read from scripts/lib/mac-live-control.ts" >&2; exit 1; }
+  xcrun --sdk macosx swiftc ${flags[@]+"${flags[@]}"} -O -target "$host" -o "$1" "${sources[@]}"
+}
+
 streams() {
   "${compiler[@]}" -target "$agent_host" -parse-as-library "$src/LiveCaptureStreams.swift" \
     "$src/tests/StreamsTests.swift" -o "$out"
@@ -57,8 +80,9 @@ case "${1:-all}" in
     "${compiler[@]}" -target "$host" -O -parse-as-library "${resolver[@]}" "$src/tests/SelectionBench.swift" -o "$out"
     "$out"
     ;;
+  shipped) shipped "$out.helper" ;;
   agent)
-    helper "$out.helper"
+    shipped "$out.helper"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/AgentTests.swift" "$src/tests/GestureTests.swift" -o "$out"
     "$out" packages/shared/src/liveAgent
@@ -204,5 +228,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|bench|agent|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|bench|agent|shipped|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac
