@@ -322,9 +322,10 @@ const bridge = {
   status: async () => ok(status()),
   // The verifier changes only this stand-in and dispatches focus inside its headless page.
   permissions: async () => {
-    const blocker = params.get("blocked");
-    if (blocker) return { ok: false as const, error: blocker };
     const change = document.documentElement.dataset.probe;
+    const blocker = params.get("blocked") ?? change;
+    if (blocker && ["live_control_on", "project_call_on", "computer_action_on"].includes(blocker))
+      return { ok: false as const, error: blocker };
     const initial = report();
     if (change === "pending") return new Promise<never>(() => {});
     if (change === "busy") return { ok: false as const, error: "busy" as const };

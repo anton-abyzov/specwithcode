@@ -281,6 +281,34 @@ it("opens the macOS list and rechecks on focus, without assuming a grant", async
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
+it("names a screen owner on Access and Review and keeps Start off until a fresh check", async () => {
+  const { bridge, events, buttons, click } = await mount(chosen);
+  bridge.permissions.mockResolvedValueOnce({ ok: false, error: "live_control_on" });
+  await click("Continue");
+  expect(text()).toContain("Live Control is open");
+  expect(text()).not.toContain("Couldn’t check access");
+  expect(text()).toContain("Not checked yet");
+  await click("Check again");
+  await click("Continue");
+  bridge.permissions.mockResolvedValueOnce({ ok: false, error: "project_call_on" });
+  await click("Continue");
+  expect(text()).toContain("A project call is in progress");
+  expect(text()).not.toContain("Couldn’t check access");
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(true);
+  bridge.permissions.mockResolvedValueOnce({ ok: false, error: "computer_action_on" });
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  expect(text()).toContain("A computer action is running");
+  expect(text()).not.toContain("A project call is in progress");
+  expect(tree.root.findAllByProps({ role: "alert" })).toHaveLength(1);
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(true);
+  await click("Check again");
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(false);
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+});
+
 it("counts only what macOS reported, never a permission it did not read", async () => {
   const { bridge, click, report } = await mount(chosen, false);
   bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });

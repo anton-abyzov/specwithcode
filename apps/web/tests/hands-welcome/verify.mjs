@@ -727,6 +727,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       ["stop", ["Stop keys", "Input Monitoring", "Open System Settings"]],
       ["relaunch", ["Screen Recording", "Quit and reopen"]],
       ["restricted", ["administrator", "Screen Recording"]],
+      ["project_call_on", ["A project call is in progress", "Wait for the call", "Check again"]],
       ["busy", ["Couldn’t check access", "Check again"]],
       ["pending", ["Checking access on this Mac"]],
     ]) {
@@ -734,6 +735,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       await dialog.getByText(expected[0], { exact: false }).first().waitFor();
       await shot(`26b-${change}`, expected, ["Allow access"]);
       await checkStart(change, true);
+      if (change === "project_call_on") {
+        await page.keyboard.press("Control+Alt+KeyH");
+        await checkTestOnly();
+        await checkStart(change, true);
+        await shot("26b-shortcut-during-call", ["Shortcut works", "A project call is in progress"]);
+      }
     }
     for (const [state, expected] of [
       ["ollama", ["Ollama", "Persi sends nothing off this Mac", "Text replies only"]],

@@ -503,6 +503,12 @@ export function HandsSteps({
   const ready = !!status && (status.ready || status.reason === "consent_required");
   const canReview =
     ready || status?.reason === "no_decision_key" || status?.reason === "no_decision_price";
+  // Keep a known screen owner in the same retry row as a failed access check.
+  const screenBlocker =
+    typeof probe !== "string" &&
+    ["live_control_on", "project_call_on", "computer_action_on"].includes(probe.error)
+      ? liveAgentErrorText(probe.error, tx)
+      : undefined;
   // A queued read may finish on another page. Access and review have their own retry messages.
   const visibleError =
     error ||
@@ -1320,11 +1326,18 @@ export function HandsSteps({
                 : tx("Ready when your plan resets")
               : tx("Ready when you are"),
   };
+  const accessFailure = screenBlocker ? (
+    <span role="alert" className="text-sm text-error-foreground">
+      {screenBlocker}
+    </span>
+  ) : (
+    tx("Couldn’t check access. Try again when this Mac is available.")
+  );
   const copy = {
     welcome: hint,
     access:
       accessCheck === "failed"
-        ? tx("Couldn’t check access. Try again when this Mac is available.")
+        ? accessFailure
         : !access.read
           ? tx("macOS decides what {name} may do. Checking what is allowed now.", {
               name: LIVE_AGENT_NAME,
@@ -2004,6 +2017,7 @@ export function HandsSteps({
         // everything is allowed: agreeing is the button's job, not a warning.
         <ReadinessNote
           readiness={readiness}
+          screenBlocker={screenBlocker}
           host={host}
           busy={busy}
           canRelaunch={!!window.desktopBridge?.relaunchForComputerUse}
