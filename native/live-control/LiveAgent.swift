@@ -31,6 +31,9 @@ enum AgentWire {
   static let maxInkLabel = 60
   static let maxHandoffText = 2000
   static let maxText = 2000
+  /// The text window's font: a system design or an installed family name, and its size in points.
+  static let maxTextFont = 64
+  static let textSizes = 12...160
   static let maxWaitMs = 5000
   static let maxScrollPx = 6000
   static let maxInkRadius = maxFrameEdge / 2
@@ -47,7 +50,8 @@ enum AgentWire {
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
-                             "handoff", "apps", "folders", "openContext", "facts", "waitTarget", "micWatch", "quiet", "recordable", "listen"]
+                             "handoff", "apps", "folders", "openContext", "facts", "waitTarget", "micWatch", "quiet", "recordable", "listen",
+                             "textWindow"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -59,7 +63,7 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -1007,6 +1011,8 @@ struct AgentRequest {
     /// Show the overlay windows to screen recordings and sharing (`true`) or hide them (`false`).
     case recordable(on: Bool)
     case listen(on: Bool)
+    /// The separate text window: shown or not, font, size and the reset counter (display only).
+    case textWindow(visible: Bool, font: String, size: Int, reset: Int)
   }
 
   let id: Int
@@ -1033,6 +1039,7 @@ struct AgentRequest {
     case .hitTest: return "hitTest"
     case .recordable: return "recordable"
     case .listen: return "listen"
+    case .textWindow: return "textWindow"
     }
   }
 
@@ -1115,6 +1122,11 @@ struct AgentRequest {
       result["x"] = x
       result["y"] = y
     case .recordable(let on), .listen(let on): result["on"] = on
+    case .textWindow(let visible, let font, let size, let reset):
+      result["visible"] = visible
+      result["font"] = font
+      result["size"] = size
+      result["reset"] = reset
     }
     return result
   }
@@ -1259,6 +1271,12 @@ struct AgentRequest {
     case "recordable", "listen":
       guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
       return make(v["op"] as? String == "listen" ? .listen(on: on) : .recordable(on: on))
+    case "textWindow":
+      guard J.keys(v, ["id", "op", "visible", "font", "size", "reset"]), let visible = J.bool(v["visible"]),
+            let font = J.label(v["font"], AgentWire.maxTextFont), TextWindowFont.valid(font),
+            let size = J.int(v["size"], AgentWire.textSizes.lowerBound, AgentWire.textSizes.upperBound),
+            let reset = J.int(v["reset"], 0, AgentWire.maxID) else { return nil }
+      return make(.textWindow(visible: visible, font: font, size: size, reset: reset))
     case "hitTest":
       guard J.keys(v, ["id", "op", "obs", "x", "y"]), let obs = obsID(v["obs"]), let x = coord(v["x"]),
             let y = coord(v["y"]) else { return nil }
@@ -1406,6 +1424,7 @@ enum AgentMessages {
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
     case "listen": return J.keys(v, ["id", "op", "listening"]) && J.bool(v["listening"]) != nil
     case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
+    case "textWindow": return J.keys(v, ["id", "op", "visible"]) && J.bool(v["visible"]) != nil
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
       return J.keys(v, ["id", "op", "stopped", "released"], ["held"]) && J.bool(v["stopped"]) != nil
@@ -1534,6 +1553,7 @@ enum AgentMessages {
       guard J.keys(v, ["event", "text"]), let text = J.label(v["text"], AgentWire.maxText) else { return false }
       return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     case "speaking", "mute": return J.keys(v, ["event", "on"]) && J.bool(v["on"]) != nil
+    case "textWindow": return J.keys(v, ["event", "visible"]) && J.bool(v["visible"]) != nil
     case "mode": return J.keys(v, ["event", "mode"]) && J.oneOf(AgentWire.modes, v["mode"]) != nil
     case "permissions": return J.keys(v, ["event", "permissions"]) && permissions(v["permissions"])
     case "takeover", "idle": return J.keys(v, ["event"])
@@ -2909,6 +2929,8 @@ final class AgentController {
   private var voiceRequested = false
   private var listeningEnabled = false
   private let companion = LiveCompanion()
+  /// The separate text window. Owned here, so the voice check's own pill never drives it.
+  private let textWindow = LiveTextWindow()
   private let ink = LiveInk()
   private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -2974,6 +2996,14 @@ final class AgentController {
       }
       self?.takeover.excludePanel(quartz(panel), badge: quartz(badge))
     }
+    textWindow.onFrame = { [weak self] frame in
+      let height = AgentDisplays.primaryHeight
+      self?.takeover.excludeTextWindow(frame.map { CGRect(x: $0.minX, y: height - $0.maxY, width: $0.width, height: $0.height) })
+    }
+    // The close button or the pill's menu: Settings saves it as a display-only change.
+    textWindow.onVisible = { [weak self] visible in self?.emit(["event": "textWindow", "visible": visible]) }
+    companion.textWindowShown = { [weak self] in self?.textWindow.settings.visible ?? false }
+    companion.onTextWindow = { [weak self] visible in self?.textWindow.setVisibleByPerson(visible) }
     companion.onMute = { [weak self] _ in self?.endVoice() }
     companion.onTyping = { [weak self] in self?.typing() }
     companion.onFinishDictation = { [weak self] number in
@@ -3086,6 +3116,7 @@ final class AgentController {
   private func reply(_ id: Int, _ op: String, _ body: AgentJSONObject) {
     guard answered.insert(id).inserted else { return }
     pending[id] = nil
+    if op == "act" { textWindow.setPassThrough(false) }
     var message = body
     message["id"] = id
     message["op"] = op
@@ -3133,6 +3164,12 @@ final class AgentController {
       reply(id, op, ["on": on])
       return
     }
+    // Display only too: Settings may change the text window at any time; it shows in a session.
+    if case .textWindow(let visible, let font, let size, let reset) = request.body, phase != .hello {
+      textWindow.apply(TextWindowSettings(visible: visible, font: TextWindowFont(font), size: CGFloat(size), reset: reset))
+      reply(id, op, ["visible": textWindow.settings.visible])
+      return
+    }
     // A voice check is mutually exclusive with all session operations, including start.
     if practice != nil && op != "cancel" {
       if op != "state" { fail(id, op, "busy") }
@@ -3153,6 +3190,7 @@ final class AgentController {
     case .start(let mode, let speak, let recipients): start(id, mode: mode, speak: speak, recipients: recipients)
     case .state(let state, let label, let transcript, let recipient):
       guard phase == .running else { return }
+      if let transcript { textWindow.setRequest(transcript) }
       companion.setState(state, label: label, transcript: transcript, recipient: recipient)
       takeover.setWorking(state == "working")
     case .cancel: cancel(id)
@@ -3358,6 +3396,7 @@ final class AgentController {
       }
     case .say(let text, let voice):
       pending[id] = Pending(op: "say") { [weak self] in self?.companion.silence() }
+      textWindow.setReply(text)
       companion.say(text, speak: voice && speak) { [weak self] spoken in
         self?.reply(id, "say", ["spoken": spoken, "t": self?.helperTime ?? 0])
       }
@@ -3813,6 +3852,7 @@ final class AgentController {
       self.input.refreshKeyboardLayout()
       self.companion.show(mode: self.mode, possible: AgentPermissionReport.possibleModes(self.lastPermissions),
                           recipients: recipients)
+      self.textWindow.start()
       self.reply(id, "start", ["started": true])
     }
   }
@@ -4262,6 +4302,8 @@ final class AgentController {
       }
       capture.watchGuide(textArea, localOnly: command.verb == "type" || command.verb == "typeElement")
     }
+    // Posted clicks pass through the text window until this act answers (`reply`).
+    textWindow.setPassThrough(true)
     input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
                   pinned: admission.simulate ? nil : expectedFocus?.focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
@@ -4403,6 +4445,7 @@ final class AgentController {
     webAccess.restore()
     ink.clearAll()
     companion.hide()
+    textWindow.stop()
     permissions.hideChecklist()
     if let localKeys { NSEvent.removeMonitor(localKeys) }
     localKeys = nil
@@ -4487,6 +4530,7 @@ final class AgentController {
     // An empty transcript retires any speculation for this utterance without
     // authorizing a new desktop request. Never adjust the UI on a partial.
     let (clean, change) = companion.routeSpeech(words, utterance: utterance, final: kind == "final")
+    textWindow.setRequest(clean.isEmpty ? words : clean)
     if kind == "partial" { companion.setPartial(words, utterance: utterance) } else {
       companion.endDictation(utterance, empty: words.isEmpty)
       if !words.isEmpty { lastRequest = now }
@@ -4566,6 +4610,7 @@ final class AgentController {
       return
     }
     newRequest()
+    textWindow.setRequest(text)
     // The keys that typed this request went to this helper's panel: no quiet interval.
     takeover.forgive()
     emit(["event": "typed", "text": text])

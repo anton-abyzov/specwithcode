@@ -112,6 +112,7 @@ const DEFAULTS: Record<HelperReplyOp, Answer> = {
   hitTest: () => ({ error: "unsupported" }),
   listen: () => ({ error: "unsupported" }),
   recordable: () => ({ error: "unsupported" }),
+  textWindow: () => ({ error: "unsupported" }),
 };
 
 type Script = (onChunk: (chunk: LiveAgentStreamChunk) => void) => Promise<TurnResult>;

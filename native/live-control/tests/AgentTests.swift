@@ -1301,6 +1301,45 @@ struct AgentTests {
     expect(outer == 1 && inner == 1 && stopping == 1 && flushed == 1 && change == 1, "nothing answers twice")
   }
 
+  /// The separate text window lives in this helper's process: looks, the window list under a
+  /// point and guide clicks leave it out, it follows the recordings setting, and it never takes
+  /// the keyboard. Dragging it is neither a guide hit nor the target.
+  @MainActor static func textWindow() {
+    let suite = "dev.persi.tests.agent.textwindow.\(getpid())"
+    let window = LiveTextWindow(defaults: UserDefaults(suiteName: suite))
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let panels = NSApplication.shared.windows.filter { $0.title == "\(AgentNames.name) text" }
+    expect(panels.count >= 1, "the text window is one of this helper's windows")
+    for panel in panels {
+      expect(!panel.canBecomeKey && !panel.canBecomeMain && panel.styleMask.contains(.nonactivatingPanel),
+             "the text window never takes the keyboard or activates Persi")
+      expect(panel.sharingType == OverlaySharing.type(shown: OverlaySharing.shown), "it follows the recordings setting")
+      OverlaySharing.set(shown: true)
+      expect(panel.sharingType == .readOnly, "it shows in recordings when the setting is on")
+      OverlaySharing.set(shown: false)
+      expect(panel.sharingType == .none, "and hides again")
+    }
+    expect(!AgentCaptureRule.admits(pid: getpid(), bundle: Bundle.main.bundleIdentifier ?? "", open: { _ in true }),
+           "the text window's process is never in a look")
+    let big = CGRect(x: 0, y: 0, width: 1800, height: 1000)
+    let rows: [[String: Any]] = [
+      [kCGWindowOwnerPID as String: getpid(), kCGWindowLayer as String: 25, kCGWindowNumber as String: UInt32(9),
+       kCGWindowBounds as String: big.dictionaryRepresentation],
+      [kCGWindowOwnerPID as String: pid_t(40), kCGWindowLayer as String: 0, kCGWindowNumber as String: UInt32(7),
+       kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 800, height: 600).dictionaryRepresentation],
+    ]
+    expect(AgentHitBelow.pick(rows, at: CGPoint(x: 10, y: 10), helper: getpid()).map { $0.pid == 40 } == true,
+           "a hit test under a near full-display text window finds the app below")
+    var guide = GuideClick()
+    guide.textWindow = CGRect(x: 100, y: 100, width: 400, height: 200)
+    expect(guide.insidePanel(CGPoint(x: 150, y: 150)) && !guide.insidePanel(CGPoint(x: 50, y: 50)),
+           "a drag on the text window is a panel click, not a guide hit")
+    window.setPassThrough(true)
+    expect(panels.allSatisfy { $0.ignoresMouseEvents }, "posted clicks pass through while an act runs")
+    window.setPassThrough(false)
+    expect(panels.allSatisfy { !$0.ignoresMouseEvents }, "and the person can drag it again after")
+  }
+
   /// "Show Persi Jarvis in screen recordings": the setting picks the overlays' sharing type, for
   /// open windows and later ones, and the helper's own looks leave its overlays out either way.
   @MainActor static func recordings() {
@@ -1335,6 +1374,7 @@ struct AgentTests {
              "protected and excluded apps stay out, setting \(state)")
     }
     OverlaySharing.set(shown: false)
+    textWindow()
     // The one filter every look and wait uses is built from the rule, and nothing that captures,
     // hit-tests or takes over reads a window's sharing type.
     let sources = "native/live-control/"

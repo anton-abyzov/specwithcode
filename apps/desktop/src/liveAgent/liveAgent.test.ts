@@ -455,6 +455,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   hitTest: () => ({ error: "unsupported" }),
   listen: () => ({ error: "unsupported" }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
+  textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
 };
 
 function loopRig(
@@ -4959,6 +4960,8 @@ function helperWire(
     readonly permissionsAfter?: LiveAgentPermissions | "unsupported";
     /** A wedged helper: answers a cancel with this stop event and never replies to it. */
     readonly stopOnCancel?: HelperEvent;
+    /** What `hello` offers beyond capture and recordable. */
+    readonly capabilities?: readonly LiveAgentCapability[];
   } = {},
 ) {
   const received: HelperRequest[] = [];
@@ -4971,10 +4974,19 @@ function helperWire(
         const request = parseHelperRequest(line)!;
         received.push(request);
         if (request.op === "hello")
-          reply(helloReply(request.id, permissions, ["capture", "recordable", "listen"]));
+          reply(
+            helloReply(request.id, permissions, [
+              "capture",
+              "recordable",
+              "listen",
+              ...(helper.capabilities ?? []),
+            ]),
+          );
         if (request.op === "listen") reply({ id: request.id, op: "listen", listening: request.on });
         if (request.op === "recordable")
           reply({ id: request.id, op: "recordable", on: request.on });
+        if (request.op === "textWindow")
+          reply({ id: request.id, op: "textWindow", visible: request.visible });
         // A request the person makes as the panel appears can share a read with the reply.
         if (request.op === "start")
           reply(
@@ -5664,6 +5676,68 @@ describe("a session on this Mac", () => {
     await flush();
     expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
     expect(wire.ops().at(-1)).toBe("cancel");
+    cancel.resolve();
+  });
+
+  it("gives the helper the text window settings, applies changes live and saves the person's toggle", async () => {
+    wire = helperWire(cancel.promise, undefined, granted, { capabilities: ["textWindow"] });
+    child.stdio[3] = wire.socket;
+    const saved: unknown[] = [];
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+      saveDisplay: async (patch) => saved.push(patch),
+    });
+    expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await flush();
+    // Before the panel shows: the defaults, hidden, for a config saved before the setting existed.
+    expect(wire.ops()).toEqual(["hello", "textWindow", "start"]);
+    const texts = () =>
+      wire.received.flatMap((request) =>
+        request.op === "textWindow"
+          ? [
+              {
+                visible: request.visible,
+                font: request.font,
+                size: request.size,
+                reset: request.reset,
+              },
+            ]
+          : [],
+      );
+    expect(texts()).toEqual([{ visible: false, font: "system", size: 22, reset: 0 }]);
+    // Settings shows it in a big serif: applied at once, and the session goes on.
+    sessions.configSaved({ ...config, textWindow: true, textFont: "serif", textSize: 120 });
+    await flush();
+    expect(texts().at(-1)).toEqual({ visible: true, font: "serif", size: 120, reset: 0 });
+    expect(sessions.running).toBe(true);
+    expect(notify).not.toHaveBeenCalledWith(SETTINGS_CHANGED);
+    // The same settings again send nothing.
+    sessions.configSaved({ ...config, textWindow: true, textFont: "serif", textSize: 120 });
+    await flush();
+    expect(texts()).toHaveLength(2);
+    // The person hides it with its close button: saved as a display-only change, never echoed.
+    wire.socket.push(encodeHelperMessage({ event: "textWindow", visible: false })!);
+    await flush();
+    expect(saved).toEqual([{ textWindow: false }]);
+    sessions.configSaved({ ...config, textWindow: false, textFont: "serif", textSize: 120 });
+    await flush();
+    expect(texts()).toHaveLength(2);
+    // Reset in Settings raises the counter: the helper puts the window back.
+    sessions.configSaved({
+      ...config,
+      textWindow: false,
+      textFont: "system",
+      textSize: 22,
+      textReset: 1,
+    });
+    await flush();
+    expect(texts().at(-1)).toEqual({ visible: false, font: "system", size: 22, reset: 1 });
+    expect(sessions.running).toBe(true);
+    sessions.stop();
     cancel.resolve();
   });
 

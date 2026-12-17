@@ -267,6 +267,8 @@ describe("searchSettings", () => {
       "record",
       "screen recording",
       "demo",
+      "text window",
+      "font size",
     ]) {
       expect(
         searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),

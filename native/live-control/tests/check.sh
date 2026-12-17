@@ -228,7 +228,8 @@ case "${1:-all}" in
     "$out"
     fixture HUD -D HUD_TESTS "${panel[@]}"
     "$out"
-    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" "$src/tests/TextWindowTests.swift" -o "$out"
+    "${compiler[@]}" -target "$agent_host" -parse-as-library -D TEXT_WINDOW_RENDER "${panel[@]}" "${agent[@]}" \
+      "$src/tests/TextWindowTests.swift" -o "$out"
     "$out"
     streams
     # Some recent Command Line Tools ship arm64-only compatibility archives.

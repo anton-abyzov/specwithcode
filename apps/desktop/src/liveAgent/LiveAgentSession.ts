@@ -37,11 +37,13 @@ import {
   possibleModes,
   requiredPermissions,
   showsInRecordings,
+  textWindowOf,
   type HelperEvent,
   type PracticeSignal,
   type LiveAgentBridgeError,
   type LiveAgentBridgeResult,
   type LiveAgentCapability,
+  type LiveAgentConfigPatch,
   type LiveAgentConfig,
   type LiveAgentGrant,
   type LiveAgentMode,
@@ -127,6 +129,11 @@ export interface LiveAgentSessionDeps {
   /** Where each finished request's numbers go. */
   readonly record: (row: TimingRow) => void;
   readonly open?: (host: Host, agent: AgentOverlay) => Promise<void>;
+  /**
+   * Saves a display-only change the person made on the helper (the text window's close button or
+   * the pill's menu). A display-only save keeps the session and its grant.
+   */
+  readonly saveDisplay?: (patch: LiveAgentConfigPatch) => Promise<unknown>;
   readonly now?: () => number;
   readonly after?: (ms: number, run: () => void) => () => void;
 }
@@ -206,6 +213,10 @@ interface Live {
   recordable: boolean;
   /** What the helper was last asked to use; it starts hidden. */
   shared: boolean;
+  /** The text window settings from the latest saved config. */
+  text: ReturnType<typeof textWindowOf>;
+  /** What the helper last applied or reported, as JSON; null before the first. */
+  textSent: string | null;
   /** Wakes the checklist wait on every permissions or mode event. */
   changed: (() => void) | null;
   state: LiveAgentState;
@@ -258,6 +269,8 @@ export class LiveAgentSessions {
     // Open overlays follow the recordings setting at once, in a session or a probe.
     live.recordable = showsInRecordings(config);
     void this.#share(live);
+    live.text = textWindowOf(config);
+    void this.#text(live);
     if (live.probe) return;
     // A display-only save keeps the version, and with it the grant: the session goes on.
     if (live.config !== null && onlyDisplayChanged(live.config, config)) {
@@ -354,6 +367,7 @@ export class LiveAgentSessions {
     if (!status.value.ready) return refuse(refusalFor(status.value.reason));
     live.config = config.value;
     live.recordable = showsInRecordings(config.value);
+    live.text = textWindowOf(config.value);
     // The product always acts; a request to show or point makes the planner point instead.
     live.mode = "act";
     const opened = await this.#open(live);
@@ -565,6 +579,8 @@ export class LiveAgentSessions {
       capabilities: [],
       recordable: false,
       shared: false,
+      text: textWindowOf(null),
+      textSent: null,
       changed: null,
       state: "idle",
       halted: false,
@@ -709,6 +725,7 @@ export class LiveAgentSessions {
     live.capabilities = reply.capabilities;
     // Before anything shows: the helper's overlays start hidden from recordings.
     await this.#share(live);
+    await this.#text(live);
     return !live.halted;
   }
 
@@ -725,6 +742,23 @@ export class LiveAgentSessions {
     const reply = await pipe.request({ op: "recordable", on }).catch(() => null);
     // Not applied: the next change or start asks again.
     if ((!reply || "error" in reply || reply.on !== on) && live.shared === on) live.shared = !on;
+  }
+
+  /**
+   * Gives the helper the text window settings when they differ from what it last applied or
+   * reported. Display only: the frame stays on the Mac, and the session goes on.
+   */
+  async #text(live: Live): Promise<void> {
+    const pipe = live.pipe;
+    if (!pipe || live.halted || !live.capabilities.includes("textWindow")) return;
+    const wanted = live.text;
+    const sent = JSON.stringify(wanted);
+    if (live.textSent === sent) return;
+    live.textSent = sent;
+    const reply = await pipe.request({ op: "textWindow", ...wanted }).catch(() => null);
+    // Not applied: the next change or start asks again.
+    if ((!reply || "error" in reply || reply.visible !== wanted.visible) && live.textSent === sent)
+      live.textSent = null;
   }
 
   #event(live: Live, event: HelperEvent): void {
@@ -759,6 +793,12 @@ export class LiveAgentSessions {
         return;
       case "mode":
         // The product always acts: an older panel's mode choice changes nothing.
+        return;
+      case "textWindow":
+        // The helper already shows what the person chose, so the save that follows sends nothing.
+        live.text = { ...live.text, visible: event.visible };
+        live.textSent = JSON.stringify(live.text);
+        void this.#deps.saveDisplay?.({ textWindow: event.visible })?.catch(() => undefined);
         return;
       default:
         if (live.loop) live.loop.handle(event);

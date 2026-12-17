@@ -177,6 +177,8 @@ export const make = Effect.gen(function* () {
         : Electron.systemPreferences.isTrustedAccessibilityClient(false),
     server,
     notify,
+    // The pill or the text window's close button: saved like a Settings change, display only.
+    saveDisplay: (patch) => settings.saveConfig(patch),
     record: timingLog(environment.path.join(environment.logDir, LIVE_AGENT_TIMING_FILE)),
   });
 

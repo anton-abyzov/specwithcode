@@ -194,7 +194,8 @@ private final class TextWindowPanel: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = true
-    sharingType = .none
+    // Same screen-recording rule as every other overlay; looks never include this process.
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
     title = "\(AgentNames.name) text"
@@ -315,12 +316,13 @@ private final class TextWindowWords: NSTextView {
 final class LiveTextWindow {
   /// The person showed or hid the window from its close button or the pill.
   var onVisible: ((Bool) -> Void)?
+  /// The frame while shown, nil when hidden (AppKit coordinates), on every change.
+  var onFrame: ((CGRect?) -> Void)?
 
   private(set) var settings = TextWindowSettings()
   private(set) var reply = ""
   private(set) var request = ""
   private var running = false
-  private var passThrough = false
   private var saved: TextWindowSaved
   private let defaults: UserDefaults
   private let panel = TextWindowPanel()
@@ -396,7 +398,11 @@ final class LiveTextWindow {
     if next.reset != saved.reset {
       saved = TextWindowSaved(frame: nil, reset: next.reset)
       save()
-      if panel.isVisible { panel.setFrame(placed(), display: true) }
+      if panel.isVisible {
+        panel.setFrame(placed(), display: true)
+        layout()
+        onFrame?(panel.frame)
+      }
     }
     let changed = next != settings
     settings = next
@@ -430,7 +436,6 @@ final class LiveTextWindow {
 
   /// While Persi posts a click or a drag, clicks pass through so none lands on this window.
   func setPassThrough(_ on: Bool) {
-    passThrough = on
     panel.ignoresMouseEvents = on
   }
 
@@ -473,10 +478,12 @@ final class LiveTextWindow {
           panel.animator().alphaValue = 1
         }
       }
+      onFrame?(panel.frame)
     } else if !show && panel.isVisible {
       watchDisplays(false)
       panel.orderOut(nil)
       panel.alphaValue = 1
+      onFrame?(nil)
     }
   }
 
@@ -509,6 +516,7 @@ final class LiveTextWindow {
     if frame != panel.frame {
       panel.setFrame(frame, display: true)
       layout()
+      onFrame?(panel.frame)
     }
   }
 
@@ -517,7 +525,10 @@ final class LiveTextWindow {
     frame.origin = origin
     if finished { frame = TextWindowFrame.restore(frame, visible: visibleAreas, main: pointerArea) }
     panel.setFrameOrigin(frame.origin)
-    if finished { remember() }
+    if finished {
+      remember()
+      onFrame?(panel.frame)
+    }
   }
 
   private func resize(to size: CGSize, finished: Bool) {
@@ -527,7 +538,10 @@ final class LiveTextWindow {
                                      within: area)
     panel.setFrame(frame, display: true)
     layout()
-    if finished { remember() }
+    if finished {
+      remember()
+      onFrame?(panel.frame)
+    }
   }
 
   private var pointerArea: CGRect { AgentDisplays.pointerScreen()?.visibleFrame ?? mainArea }
@@ -609,7 +623,8 @@ final class LiveTextWindow {
     let rep = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
     card.cacheDisplay(in: card.bounds, to: rep)
     precondition(!panel.isVisible && !panel.canBecomeKey && !panel.canBecomeMain, "Rendering never shows the window")
-    precondition(panel.styleMask.contains(.nonactivatingPanel) && panel.level == .statusBar && panel.sharingType == .none)
+    precondition(panel.styleMask.contains(.nonactivatingPanel) && panel.level == .statusBar
+                 && panel.sharingType == OverlaySharing.type(shown: OverlaySharing.shown))
     return rep
   }
   #endif
