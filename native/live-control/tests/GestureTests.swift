@@ -360,15 +360,39 @@ extension AgentTests {
     expect(LiveInput.frontWindowChange([bubble, other], pid: 7, window: 3157) == "window_gone",
            "the observed window off screen is a change")
     // The run's looks listed window 3179 in front of 3157 every time; its size was not logged.
-    let listed = row(3179, CGRect(x: 180, y: 90, width: 400, height: 300))
-    expect(LiveInput.frontWindowChange([listed, row(3157, browser)], pid: 7, window: 3157, ahead: [3179]) == nil,
-           "a window already in front in the look's image is no change, whatever its size")
+    let listedRect = CGRect(x: 180, y: 90, width: 400, height: 300)
+    let listed = row(3179, listedRect)
+    let seen: [UInt32: CGRect] = [3179: listedRect]
+    expect(LiveInput.frontWindowChange([listed, row(3157, browser)], pid: 7, window: 3157, ahead: seen) == nil,
+           "a window already in front in the look's image, where it was, is no change")
     expect(LiveInput.frontWindowChange([row(95, CGRect(x: 300, y: 200, width: 500, height: 400)), listed,
-                                        row(3157, browser)], pid: 7, window: 3157, ahead: [3179])
+                                        row(3157, browser)], pid: 7, window: 3157, ahead: seen)
              == "window_covered id=95 alpha=1.0 w=500 h=400",
            "a visible window that was not in the look still stops the gesture")
-    expect(LiveInput.frontWindowChange([listed], pid: 7, window: 3157, ahead: [3179]) == "window_gone",
+    expect(LiveInput.frontWindowChange([listed], pid: 7, window: 3157, ahead: seen) == "window_gone",
            "the observed window off screen is a change even behind a window of the look")
+    // Review neon-45, M4: a window of the look that moved or grew over the path, or any visible
+    // row whose bounds cannot be read, stops the gesture.
+    let grown = row(3179, CGRect(x: 180, y: 90, width: 900, height: 600))
+    expect(LiveInput.frontWindowChange([grown, row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=3179 alpha=1.0 w=900 h=600", "a window of the look that grew")
+    let displaced = row(3179, CGRect(x: 600, y: 400, width: 400, height: 300))
+    expect(LiveInput.frontWindowChange([displaced, row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=3179 alpha=1.0 w=400 h=300", "a window of the look that moved")
+    let shrunk = row(3179, CGRect(x: 200, y: 100, width: 100, height: 100))
+    expect(LiveInput.frontWindowChange([shrunk, row(3157, browser)], pid: 7, window: 3157, ahead: seen) == nil,
+           "a window of the look that only shrank where it was")
+    var unbounded = row(96, browser)
+    unbounded[kCGWindowBounds as String] = nil
+    var unboundedAhead = listed
+    unboundedAhead[kCGWindowBounds as String] = nil
+    expect(LiveInput.frontWindowChange([unbounded, row(3157, browser)], pid: 7, window: 3157)
+             == "window_covered id=96 alpha=1.0 bounds=unknown"
+      && LiveInput.frontWindowChange([unboundedAhead, row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=3179 alpha=1.0 bounds=unknown",
+           "a visible window whose bounds cannot be read covers")
+    expect(CaptureOwners.view(pid: 7, rows: [listed, row(3157, browser)], display: CGRect(x: 0, y: 0, width: 1440, height: 900))
+             .bounds == [3179: listedRect, 3157: browser], "the look keeps each window's bounds")
 
     // The drop changed under the pointer before the up: back to the start, still, let go there.
     let dropped = Recorder()

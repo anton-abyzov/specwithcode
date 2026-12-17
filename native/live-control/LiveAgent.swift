@@ -3845,8 +3845,9 @@ final class AgentController {
                                            acts: acts, windowFrame: snapshot.windowFrame, workArea: workArea,
                                            focusOnOtherDisplay: snapshot.focusOnOtherDisplay)
         observation.windowTitle = snapshot.window?.title ?? ""
-        if let ids = frame.view?.windows, let id = snapshot.window?.id, let at = ids.firstIndex(of: id) {
-          observation.ahead = Set(ids[..<at])
+        if let view = frame.view, let id = snapshot.window?.id, let at = view.windows.firstIndex(of: id) {
+          // A window whose bounds were not read is not ahead: the check then counts it as a change.
+          for ahead in view.windows[..<at] { if let rect = view.bounds[ahead] { observation.ahead[ahead] = rect } }
         }
         self.remember(observation)
         if AgentRules.renewFocus(elements: elements, observedActs: acts, posted: self.actsPosted) {

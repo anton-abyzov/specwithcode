@@ -1581,21 +1581,23 @@ final class LiveInput {
   /// Only a layer 0 window that can be seen and holds a pointer counts: alpha above 0 and at least
   /// 64 x 64 points, as `windowOrder` reads them. Chrome keeps small and transparent layer 0
   /// windows above its browser window; counting them stopped every drag and draw after its 12th
-  /// event (t95 run 2, B1). `ahead`: windows already in front in the look's image (the run's looks
-  /// listed Chrome window 3179 in front of 3157 at every look; its size was not logged), so they
-  /// are no change whatever their size. The reason names the row that came first: id, alpha and
-  /// size only. Pure.
+  /// event (t95 run 2, B1). `ahead`: windows already in front in the look's image, with their
+  /// bounds then. One is no change while it stays inside those bounds; once it moved or grew it
+  /// counts like any other window (review neon-45, M4). A visible row whose bounds cannot be read
+  /// counts as covering. The reason names the row that came first: id, alpha and size only. Pure.
   static func frontWindowChange(_ rows: [[String: Any]], pid: pid_t, window: UInt32,
-                                ahead: Set<UInt32> = []) -> String? {
+                                ahead: [UInt32: CGRect] = [:]) -> String? {
     for row in rows {
       guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
             (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 else { continue }
       let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value
       if id == window { return nil }
-      if let id, ahead.contains(id) { continue }
       let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
       let rect = (row[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
-      guard alpha > 0, let rect, rect.width >= 64, rect.height >= 64 else { continue }
+      if let id, let was = ahead[id], let rect, was.insetBy(dx: -1, dy: -1).contains(rect) { continue }
+      guard alpha > 0 else { continue }
+      guard let rect else { return "window_covered id=\(id.map(String.init) ?? "none") alpha=\(alpha) bounds=unknown" }
+      guard rect.width >= 64, rect.height >= 64 else { continue }
       return "window_covered id=\(id.map(String.init) ?? "none") alpha=\(alpha) w=\(Int(rect.width)) h=\(Int(rect.height))"
     }
     return "window_gone"
