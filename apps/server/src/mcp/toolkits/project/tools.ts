@@ -391,6 +391,12 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
       description: `The thread's name: ${THREAD_TITLE_RULE}`,
     }),
     modelSelection: Schema.optional(ModelSelection),
+    speedInherited: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Set by Persi for a launch from another machine whose speed nobody named: it is fitted to this machine's models instead of refused.",
+      }),
+    ),
     provider: Schema.optional(ProviderInstanceId).annotate({
       description:
         "A provider instance id from orchestrator_capabilities, when the user names a provider but no model: the thread starts on that provider's tier model (see tier). Ignored when modelSelection is passed. This machine only; for another machine pass modelSelection.",

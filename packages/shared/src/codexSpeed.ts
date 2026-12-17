@@ -94,10 +94,15 @@ export function withTrackEntryCodexSpeed<S extends ModelSelection>(
     ...selection,
     options: [...(selection.options ?? []), { id: "serviceTier", value }],
   };
-  return fitCodexSpeed(withSpeed, providers) === withSpeed ? withSpeed : selection;
+  const fitted = fitCodexSpeed(withSpeed, providers);
+  return fitted.options?.some(({ id }) => id === "serviceTier") ? fitted : selection;
 }
 
-/** Fit a saved speed to the exact model/account that will run, including a track fallback. */
+/**
+ * Fit a saved speed to the exact model/account that will run, including a track
+ * fallback. A saved Ultrafast steps down to Fast where only Fast is listed;
+ * any other unlisted speed is dropped (Standard).
+ */
 export function fitCodexSpeed<S extends ModelSelection>(
   selection: S,
   providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver" | "models">>,
@@ -108,7 +113,15 @@ export function fitCodexSpeed<S extends ModelSelection>(
   if (provider?.driver !== "codex") return selection;
   const descriptors = provider.models.find(({ slug }) => slug === selection.model)?.capabilities
     ?.optionDescriptors;
-  if (codexSpeedDescriptor(descriptors)?.options.some(({ id }) => id === speed)) return selection;
+  const listed = codexSpeedDescriptor(descriptors)?.options;
+  if (listed?.some(({ id }) => id === speed)) return selection;
+  if (speed === "ultrafast" && listed?.some(({ id }) => id === "priority"))
+    return {
+      ...selection,
+      options: selection.options?.map((option) =>
+        option.id === "serviceTier" ? { ...option, value: "priority" } : option,
+      ),
+    };
   const { options, ...rest } = selection;
   const remaining = options?.filter(({ id }) => id !== "serviceTier");
   return (remaining?.length ? { ...rest, options: remaining } : rest) as S;

@@ -148,8 +148,9 @@ describe("a named Codex launch with a speed (1570)", () => {
     getProviders: Effect.Effect<ReadonlyArray<ServerProvider>, string> = Effect.succeed([
       codexProvider,
     ]),
+    fitSpeed?: boolean,
   ) =>
-    namedLaunchOnTrackRow({ project: undefined, selection }).pipe(
+    namedLaunchOnTrackRow({ project: undefined, selection, fitSpeed }).pipe(
       Effect.provide(
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: getProviders as never,
@@ -197,6 +198,26 @@ describe("a named Codex launch with a speed (1570)", () => {
         ),
         plain,
       );
+    }),
+  );
+
+  // A speed another machine inherited or picked is fitted here (1907 AC-06).
+  it.effect("fits an inherited speed instead of refusing it", () =>
+    Effect.gen(function* () {
+      const sol = named("gpt-6.2-sol", "ultrafast");
+      assert.strictEqual(yield* launch(sol, undefined, true), sol);
+      assert.deepEqual(
+        yield* launch(named("gpt-6.2-astra", "ultrafast"), undefined, true),
+        named("gpt-6.2-astra", "priority"),
+      );
+      for (const [selection, providers] of [
+        [named("my-custom", "ultrafast"), Effect.succeed([codexProvider])],
+        [named("gpt-6.2-sol", "ultrafast"), Effect.fail("registry down")],
+      ] as const)
+        assert.deepEqual(yield* launch(selection, providers, true), {
+          instanceId: codex,
+          model: selection.model,
+        });
     }),
   );
 });

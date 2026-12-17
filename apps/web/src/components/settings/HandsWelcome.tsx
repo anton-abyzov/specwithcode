@@ -43,15 +43,13 @@ import {
   initialPlanModel,
   planBadge,
   planChoosable,
+  planSummary,
   planUsable,
   resetLabel,
   savePlanChoice,
   usePlanStatus,
 } from "./AskPersiPlan";
-import {
-  LIVE_AGENT_PLAN_TIER_TEXT,
-  type LiveAgentPlanTier,
-} from "@specweave-studio/shared/liveAgent/planStatus";
+import { type LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
 import { SPEECH_MODELS, MAC_SPEECH_MODEL, SpeechModelList } from "./SpeechModelList";
 import {
   useEffect,
@@ -1531,12 +1529,12 @@ export function HandsSteps({
                     ? {
                         choice: {
                           label: tx("Model and speed"),
-                          summary: tx("{model}, {tier}", {
-                            model:
-                              planShown?.models.find((entry) => entry.id === planPick.model)
-                                ?.label ?? planPick.model,
-                            tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[planPick.tier].label),
-                          }),
+                          summary: planSummary(
+                            planShown?.models.find((entry) => entry.id === planPick.model),
+                            planPick.model,
+                            planPick.tier,
+                            tx,
+                          ),
                           onOpen: openPlanOptions,
                         },
                       }
@@ -1829,10 +1827,13 @@ export function HandsSteps({
               config.provider === "codex-plan"
                 ? planWaiting
                   ? planResetAt
-                    ? tx("Your plan’s Codex limit is reached. Steps are refused until {time}.", {
-                        time: planResetAt,
-                      })
-                    : tx("Your plan’s Codex limit is reached. Steps are refused until it resets.")
+                    ? tx(
+                        "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached. Steps are refused until {time}.",
+                        { time: planResetAt },
+                      )
+                    : tx(
+                        "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached. Steps are refused until it resets.",
+                      )
                   : tx("Runs {model} through Codex, signed in with ChatGPT.", {
                       model: friendlyModel(config.model),
                     })
@@ -1930,7 +1931,7 @@ export function HandsSteps({
               <span className="text-foreground">
                 {(config.provider === "codex-plan"
                   ? tx(
-                      "Uses your ChatGPT plan’s Codex limits, shared with ChatGPT and Codex, never bought credits. OpenAI’s terms and your plan’s data settings apply.",
+                      "Uses your ChatGPT plan allowance, shared by ChatGPT and Codex, never bought credits. OpenAI’s terms and your plan’s data settings apply.",
                     )
                   : config.provider === "openai"
                     ? tx("Billed to your OpenAI API account.")

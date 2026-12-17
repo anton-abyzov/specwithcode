@@ -3335,6 +3335,11 @@ it.effect(
       const faster = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: "faster" });
       expect(parsePlanStatus(faster.body)?.tier).toBe("faster");
       expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("faster");
+      // Ultrafast is saved and read back from the file too; the stub's models list no tier.
+      expect(first!.models.map((model) => model.ultrafast)).toEqual([false, false]);
+      const ultrafast = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: "ultrafast" });
+      expect(parsePlanStatus(ultrafast.body)?.tier).toBe("ultrafast");
+      expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("ultrafast");
       const unknown = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { model: "gpt-unlisted" });
       expect(unknown.status).toBe(400);
       expect(
@@ -3353,6 +3358,7 @@ it.effect(
       expect(parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER))).toEqual({
         model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
         effort: "none",
+        // Ultrafast on a model with no faster tier runs, and is named, at Standard.
         tier: "standard",
       });
       expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');

@@ -987,6 +987,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const requestedSelection = yield* namedLaunchOnTrackRow({
           project: input.delegation === undefined ? project : undefined,
           taskClass: input.taskClass,
+          // A speed another machine inherited or picked is fitted here, not refused.
+          fitSpeed: input.delegation !== undefined && input.speedInherited === true,
           selection:
             input.modelSelection ??
             (input.provider === undefined

@@ -895,7 +895,7 @@ it("names the ChatGPT plan only when the server lets it run", async () => {
   });
   await on.toReview();
   expect(text()).toContain("Your ChatGPT plan");
-  expect(text()).toContain("Codex limits");
+  expect(text()).toContain("ChatGPT plan allowance, shared by ChatGPT and Codex");
   expect(text()).not.toContain("Stops at");
 });
 
@@ -994,6 +994,7 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
       result: "tested",
       note: "Right on every test screen, but slower.",
       faster: true,
+      ultrafast: false,
     },
     {
       id: "gpt-6.1-terra",
@@ -1001,9 +1002,10 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
       result: "recommended",
       note: "Right on every test screen, and the fastest.",
       faster: true,
+      ultrafast: false,
     },
   ];
-  const status = (model: string, tier: "standard" | "faster") => ({
+  const status = (model: string, tier: "standard" | "faster" | "ultrafast") => ({
     state: "ready",
     sentence: "",
     next: "",
@@ -1061,13 +1063,19 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
   await choose("Faster");
   expect(planChoose).not.toHaveBeenCalled();
   expect(text()).toContain("each step uses more of your plan");
+  // Ultrafast on a model that lists only Faster: the panel and the summary say it runs at Faster.
+  await choose("Fastest answers");
+  expect(text()).toContain("Astra has no Ultrafast tier on your plan, so its steps run at Faster.");
   await click("Done");
   expect(textOf(tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!)).toBe(
-    "Model and speed: Astra, Faster",
+    "Model and speed: Astra, Ultrafast (runs at Faster)",
   );
   await click("Continue");
   expect(bridge.saveConfig).toHaveBeenCalledWith({ provider: "codex-plan" });
-  expect(planChoose).toHaveBeenCalledExactlyOnceWith({ model: "gpt-6.3-astra", tier: "faster" });
+  expect(planChoose).toHaveBeenCalledExactlyOnceWith({
+    model: "gpt-6.3-astra",
+    tier: "ultrafast",
+  });
   expect(text()).toContain("All set on this Mac");
 });
 

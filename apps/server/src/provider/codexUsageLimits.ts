@@ -65,8 +65,7 @@ function nativeCreditDenied(snapshot: CodexRateLimitSnapshot): boolean {
     snapshot.credits?.hasCredits === false ||
     // Compare exact decimal text: rounding a small positive balance to zero
     // would invent a withdrawal. Missing or malformed balances stay unknown.
-    (typeof snapshot.credits?.balance === "string" &&
-      /^0{1,24}(?:\.0{1,24})?$/.test(snapshot.credits.balance)) ||
+    /^0{1,24}(?:\.0{1,24})?$/.test(plainBalance(snapshot.credits?.balance) ?? "") ||
     snapshot.rateLimitReachedType === "workspace_owner_credits_depleted" ||
     snapshot.rateLimitReachedType === "workspace_member_credits_depleted" ||
     snapshot.rateLimitReachedType === "workspace_owner_usage_limit_reached" ||
@@ -74,21 +73,44 @@ function nativeCreditDenied(snapshot: CodexRateLimitSnapshot): boolean {
   );
 }
 
+/**
+ * A balance as plain decimal text. Codex can write one with an exponent
+ * (`0E-10`, `1.5E+2`); the digits are shifted as text, never through a float,
+ * so a tiny positive balance cannot round to zero. Anything else is undefined.
+ */
+function plainBalance(balance: string | null | undefined): string | undefined {
+  if (typeof balance !== "string") return undefined;
+  if (/^\d{1,24}(?:\.\d{1,24})?$/.test(balance)) return balance;
+  const match = /^(\d{1,24})(?:\.(\d{1,24}))?[eE]([+-]?\d{1,2})$/.exec(balance);
+  if (!match) return undefined;
+  const leading = match[1]!;
+  const digits = leading + (match[2] ?? "");
+  const point = leading.length + Number(match[3]);
+  const shifted =
+    point <= 0
+      ? `0.${"0".repeat(-point)}${digits}`
+      : point >= digits.length
+        ? digits + "0".repeat(point - digits.length)
+        : `${digits.slice(0, point)}.${digits.slice(point)}`;
+  const [integer = "", decimals = ""] = shifted.split(".");
+  const whole = integer.replace(/^0+(?=\d)/, "");
+  const trimmed = decimals.replace(/0+$/, "");
+  const plain = trimmed ? `${whole}.${trimmed}` : whole;
+  return /^\d{1,24}(?:\.\d{1,24})?$/.test(plain) ? plain : undefined;
+}
+
 function completeCredits(
   credits: CodexRateLimitSnapshot["credits"],
 ): ServerProviderCredits | undefined {
   if (!credits || typeof credits.hasCredits !== "boolean" || typeof credits.unlimited !== "boolean")
     return undefined;
-  if (
-    credits.balance !== undefined &&
-    credits.balance !== null &&
-    !/^\d{1,24}(?:\.\d{1,24})?$/.test(credits.balance)
-  )
+  const balance = plainBalance(credits.balance);
+  if (credits.balance !== undefined && credits.balance !== null && balance === undefined)
     return undefined;
   return {
     hasCredits: credits.hasCredits,
     unlimited: credits.unlimited,
-    ...(credits.balance !== undefined ? { balance: credits.balance } : {}),
+    ...(credits.balance !== undefined ? { balance: balance ?? credits.balance } : {}),
   };
 }
 
@@ -362,7 +384,14 @@ export function codexUsageLimitMessage(
     latestResetMs = resetMs;
     reset = ` The ${window.kind} limit resets in ${formatCodexUsageLimitWait(resetMs - atMs)}.`;
   }
-  return `Codex usage limit reached.${reset}${codexUsageLimitNextStep(snapshot?.rateLimitReachedType)}`;
+  // A ChatGPT sign-in reports its plan; an API key reports none. The plan's
+  // allowance is one pool that ChatGPT and Codex both spend.
+  const plan = snapshot?.planType?.trim();
+  const headline =
+    plan && plan !== "unknown"
+      ? "ChatGPT plan usage limit reached. ChatGPT and Codex share this allowance."
+      : "Codex usage limit reached.";
+  return `${headline}${reset}${codexUsageLimitNextStep(snapshot?.rateLimitReachedType)}`;
 }
 
 /** All exhausted windows must reset before a continuation can run. */

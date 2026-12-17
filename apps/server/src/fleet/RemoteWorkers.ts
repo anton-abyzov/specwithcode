@@ -1118,6 +1118,11 @@ const make = Effect.gen(function* () {
               : { projectId: target.projectId }),
             title: input.title,
             ...(selection === undefined ? {} : { modelSelection: selection }),
+            // Nobody named this model's speed here: that machine fits it to its
+            // catalog instead of refusing it. An older one ignores the flag (1907 AC-06).
+            ...(selection === undefined || input.explicitModelSelection !== undefined
+              ? {}
+              : { speedInherited: true }),
             runtimeMode: clamped.mode,
             interactionMode: input.interactionMode,
             ...(input.workspaceStrategy === undefined

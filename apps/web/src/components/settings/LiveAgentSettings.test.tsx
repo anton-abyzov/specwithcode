@@ -872,7 +872,7 @@ describe("LiveAgentSettings", () => {
     expect(hosts((node) => node.props["data-radio"] === "openai")[0]!.props["data-disabled"]).toBe(
       false,
     );
-    expect(text()).toContain("Uses your ChatGPT plan’s Codex limits");
+    expect(text()).toContain("Uses your ChatGPT plan allowance, shared by ChatGPT and Codex");
     const planner = hosts(
       (node) =>
         node.props.role === "radiogroup" && node.props["aria-label"] === "Where the model runs",
@@ -942,6 +942,7 @@ describe("LiveAgentSettings", () => {
         result: "tested",
         note: "Right on every test screen, but slower.",
         faster: false,
+        ultrafast: false,
       },
       {
         id: "gpt-6.1-terra",
@@ -949,9 +950,19 @@ describe("LiveAgentSettings", () => {
         result: "recommended",
         note: "Right on every test screen, and the fastest.",
         faster: true,
+        ultrafast: false,
+      },
+      {
+        id: "gpt-6.2-sol",
+        label: "Sol",
+        result: "tested",
+        note: "Missed 3 of 20 test screens.",
+        faster: true,
+        ultrafast: true,
       },
     ];
-    const status = (model: string, tier: "standard" | "faster") => ({
+    type Tier = "standard" | "faster" | "ultrafast";
+    const status = (model: string, tier: Tier) => ({
       state: "ready",
       sentence: "Codex is signed in with ChatGPT.",
       next: "Nothing to do.",
@@ -968,8 +979,8 @@ describe("LiveAgentSettings", () => {
       ok: true as const,
       value: status("gpt-6.1-terra", "standard"),
     }));
-    let saved = { model: "gpt-6.1-terra", tier: "standard" as "standard" | "faster" };
-    const planChoose = vi.fn(async (choice: { model?: string; tier?: "standard" | "faster" }) => {
+    let saved = { model: "gpt-6.1-terra", tier: "standard" as Tier };
+    const planChoose = vi.fn(async (choice: { model?: string; tier?: Tier }) => {
       saved = { ...saved, ...choice };
       // The server clears consent when the model changes.
       if (choice.model !== undefined)
@@ -988,8 +999,18 @@ describe("LiveAgentSettings", () => {
     // t98: the measured step time shows with each tested model.
     expect(radios()[0]).toContain("About 1.9 s a step in testing.");
     expect(radios()[1]).toContain("About 2.3 s a step in testing.");
-    expect(text()).toContain("Each step also readies the next one");
+    expect(text()).toContain("On any speed, each step also readies the next one");
     expect(text()).toContain("each step uses more of your plan");
+    // Three speeds; only the model that offers Ultrafast is marked with it.
+    const tags = () =>
+      hosts((node) => node.props["data-plan-tag"] === true).map((node) => textOf(node));
+    expect(tags()).toEqual(["Ultrafast"]);
+    expect(radios().find((radio) => radio.includes("Sol"))).toContain("Ultrafast");
+    expect(
+      radios()
+        .map((radio) => /^(Standard|Faster|Ultrafast)\b/.exec(radio.trim())?.[1])
+        .filter(Boolean),
+    ).toEqual(["Standard", "Faster", "Ultrafast"]);
     const pick = (label: string) =>
       act(async () =>
         hosts(
@@ -1001,15 +1022,27 @@ describe("LiveAgentSettings", () => {
     await pick("Faster");
     expect(planChoose).toHaveBeenLastCalledWith({ tier: "faster" });
     expect(base.getConfig).toHaveBeenCalledTimes(1);
+    await pick("Fastest answers");
+    expect(planChoose).toHaveBeenLastCalledWith({ tier: "ultrafast" });
+    // Terra lists Faster but not Ultrafast: the copy names what its steps run at.
+    expect(text()).toContain(
+      "Terra has no Ultrafast tier on your plan, so its steps run at Faster.",
+    );
     await pick("Astra");
     expect(planChoose).toHaveBeenLastCalledWith({ model: "gpt-6.3-astra" });
+    expect(text()).toContain(
+      "Astra has no Ultrafast tier on your plan, so its steps run at Standard.",
+    );
     expect(text()).toContain("You chose another model. Agree again before the next start.");
-    // Astra has no faster tier, and the copy says so.
+    // Astra has no faster tier either, and the copy says so for Faster too.
+    await pick("Answers sooner");
+    expect(planChoose).toHaveBeenLastCalledWith({ tier: "faster" });
     expect(text()).toContain(
       "Astra has no faster tier on your plan, so its steps run at Standard.",
     );
+    expect(text()).not.toContain("has no Ultrafast tier");
     // Picking what is already saved sends nothing.
     await pick("Astra");
-    expect(planChoose).toHaveBeenCalledTimes(2);
+    expect(planChoose).toHaveBeenCalledTimes(4);
   });
 });
