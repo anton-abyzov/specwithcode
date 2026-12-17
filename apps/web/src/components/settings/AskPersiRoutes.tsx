@@ -341,8 +341,13 @@ export function RoutePanel({
     if (!bridge.routeCheck) return tx("Update Persi on this Mac to check this model.");
     if (draft.error) return draft.error;
     if (baseUrl && !validAddress) {
-      if (route.id !== id) return tx("Choose {name} above for this address.", { name: route.name });
-      return tx("Enter an HTTPS address or use HTTP on this Mac only.");
+      if (!isAllowedBaseUrl(baseUrl.trim()))
+        return local
+          ? tx("Enter the full Ollama address on this Mac.")
+          : tx("Enter an HTTPS address or use HTTP on this Mac only.");
+      return tx("Choose {name} above for this address.", {
+        name: route.id === "custom" ? tx("Custom server") : route.name,
+      });
     }
     if (cloud) return tx("This model runs in the cloud. Choose a downloaded model.");
     if (baseUrl && !request) return tx("Check the model name and remove any spaces from the key.");
@@ -368,7 +373,10 @@ export function RoutePanel({
       return tx(
         "Choose a model with both prices above zero so Persi can apply your spending limit.",
       );
-    if (vision === "previous_failure")
+    if (
+      vision === "previous_failure" ||
+      (saved && !vision && !connection && visionCheckFor(config)?.ok === false)
+    )
       return tx("This model failed its last picture check. Check again or try another model.");
     if (vision && vision !== "ok") return tx(errors[vision]);
     if (id === "custom" && !priced && (vision === "ok" || (draft.input && draft.output)))
@@ -392,7 +400,7 @@ export function RoutePanel({
     : !connection
       ? keep
         ? tx("Model saved. It read the number in the last test picture.")
-        : saved && vision === "ok"
+        : saved && (vision === "ok" || visionCheckFor(config)?.ok)
           ? tx("This model read the last test picture. Check the connection again.")
           : saved
             ? tx("Model saved. No picture check recorded. Check the connection.")
@@ -440,7 +448,7 @@ export function RoutePanel({
               autoComplete="off"
               spellCheck={false}
               disabled={busy}
-              placeholder="https://api.example.com/v1"
+              placeholder={local ? LIVE_AGENT_OLLAMA_BASE_URL : "https://api.example.com/v1"}
               value={baseUrl}
               onChange={(e) => edit("baseUrl", e.target.value)}
             />
@@ -571,7 +579,7 @@ export function RoutePanel({
           {checking === "vision" ? tx("Checking…") : tx("Check pictures")}
         </Button>
         <span className="text-xs text-muted-foreground">
-          {route.local
+          {local || route.local
             ? tx("Uses a test picture, never your screen.")
             : tx("Paid check. Uses a test picture, never your screen.")}
         </span>

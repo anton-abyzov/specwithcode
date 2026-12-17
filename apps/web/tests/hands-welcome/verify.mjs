@@ -600,6 +600,14 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await dialog.getByText("Choose a model").waitFor();
     await checkGate("keep verified server", true);
     await shot("55d-saved-checked", ["Saved", "It read the number in the last test picture."]);
+    const savedModel = await modelField.inputValue();
+    await modelField.fill("different");
+    await modelField.fill(savedModel);
+    await modelField.press("Tab");
+    await checkGate("retyped model");
+    await shot("55e-retyped", [
+      "This model read the last test picture. Check the connection again.",
+    ]);
     await open("failedPicture");
     await button("Continue").click();
     await shot("55a-failed-saved", ["failed its last picture check"]);
@@ -620,6 +628,23 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     );
     if ((await dialog.getByLabel("Server address").inputValue()) !== "http://127.0.0.1:11434/v1")
       failures.push("Ollama has the wrong address");
+    const ollamaAddress = dialog.getByLabel("Server address");
+    await ollamaAddress.fill("http://");
+    await checkGate("incomplete Ollama address");
+    await shot(
+      "56a-ollama-incomplete",
+      ["Enter the full Ollama address on this Mac."],
+      ["Paid check"],
+    );
+    await ollamaAddress.fill("https://llm.example.com/v1");
+    await checkGate("non-Ollama address");
+    if (await checkConnection.isEnabled()) failures.push("Ollama accepted a remote address");
+    await shot(
+      "56b-ollama-custom",
+      ["Choose Custom server above for this address."],
+      ["Paid check"],
+    );
+    await ollamaAddress.fill("http://127.0.0.1:11434/v1");
     await modelField.fill("unknown");
     await checkConnection.click();
     await shot("57-model-missing", ["Model not found"]);

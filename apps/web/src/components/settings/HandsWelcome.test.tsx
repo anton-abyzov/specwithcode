@@ -654,13 +654,14 @@ it("keeps setup safe across a rebind, a lost shortcut and the final review", asy
     press = receive;
     return release;
   });
-  const { bridge, events, click } = await mount(
+  const { bridge, events, click, pick } = await mount(
     { enabled: true, hasKey: true },
     true,
     {},
     { testShortcut },
   );
   await click("Continue");
+  await pick(first.label);
   await click("Continue");
   await click("Continue");
   const key = (type: string, code: string) => {
@@ -726,8 +727,9 @@ it("keeps setup safe across a rebind, a lost shortcut and the final review", asy
 });
 
 it("leaves a rejected replacement on the voice step and keeps the working binding", async () => {
-  const { bridge, events, click } = await mount({ enabled: true, hasKey: true });
+  const { bridge, events, click, pick } = await mount({ enabled: true, hasKey: true });
   await click("Continue");
+  await pick(first.label);
   await click("Continue");
   await click("Continue");
   bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });
