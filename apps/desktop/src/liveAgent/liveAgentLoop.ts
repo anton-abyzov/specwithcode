@@ -60,6 +60,7 @@ import {
   formatCommand,
   formatPlace,
   parseCommandLine,
+  quoteText,
   type LineResult,
   type ParsedLine,
   type PlaceAsk,
@@ -102,6 +103,7 @@ import {
   LIVE_AGENT_MAX_TRANSCRIPTS,
   LIVE_AGENT_CONFIRM_TEXT_MAX,
   decisionScore,
+  isDecideCommandLine,
   riskConfirmFor,
   inkToWire,
   toSayText,
@@ -1062,6 +1064,39 @@ function madeLine(
   canonical: string,
 ): Extract<ParsedLine, { kind: "command" }> {
   return { kind: "command", command, canonical, written: canonical, line: canonical };
+}
+
+/**
+ * The line the risk check is asked about, or null when no line it accepts names the step. A made
+ * line (a part of handwriting) is named by its own command. A drawing whose points run past the
+ * check's line limit (a long curve) is named by its kind, size and place instead; any other step
+ * past the limit gets no line, so it has no score and a step the score counts for asks.
+ */
+export function decideLine(
+  line: Extract<ParsedLine, { kind: "command" }>,
+  scored?: string,
+): string | null {
+  if (scored !== undefined) return isDecideCommandLine(scored) ? scored : null;
+  if (isDecideCommandLine(line.canonical)) return line.canonical;
+  const own = formatCommand(line.command);
+  if (isDecideCommandLine(own)) return own;
+  if (line.command.verb !== "draw") return null;
+  const points = line.command.strokes.flat();
+  if (points.length === 0) return null;
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    x = Math.min(x, p.x);
+    y = Math.min(y, p.y);
+    right = Math.max(right, p.x);
+    bottom = Math.max(bottom, p.y);
+  }
+  const summary = [
+    `draw ${line.command.source === "handwrite" ? "handwriting" : "path"}`,
+    `of ${line.command.strokes.length} strokes and ${points.length} points`,
+    `inside ${x} ${y} ${right - x} ${bottom - y}`,
+    `speed ${line.command.speed}`,
+  ].join(" ");
+  return isDecideCommandLine(summary) ? summary : null;
 }
 
 /** Why a request ended, from its outcome, when nothing more precise was recorded. */
@@ -3129,18 +3164,25 @@ export class LiveAgentLoop {
     turn.chain = turn.chain.then(() => this.#process(task, turn, item, gen));
   }
 
-  /** The risk score for a line, or null when no check is on or the line needs none. */
+  /**
+   * The risk score for a line, or null when no check is on or the line needs none. `scored` names
+   * the step for the check when its own line cannot (a part of handwriting). A step whose line the
+   * check would refuse is never sent: it has no score, so a step the score counts for asks.
+   */
   #decide(
     task: Task,
     turn: Turn,
     line: Extract<ParsedLine, { kind: "command" }>,
     target: SafetyTarget | null,
+    scored?: string,
   ): Promise<number | null> | null {
     const grant = this.#deps.grants.grant;
     if (!grant || grant.decider === "off" || !needsRiskScore(line.command)) return null;
+    const command = decideLine(line, scored);
+    if (command === null) return Promise.resolve(null);
     const request: LiveAgentDecideRequest = {
       session: grant.session,
-      command: line.canonical,
+      command,
       target: target ? { role: target.role, name: target.name } : null,
       app: turn.obs.app.name,
       task: task.text,
@@ -3289,11 +3331,19 @@ export class LiveAgentLoop {
   ): Promise<void> {
     task.committed = true;
     const parts = line.commands.length;
+    // A model's handwriting is scored once, by its words and box: every part is the same
+    // request, so each part waits on that one answer, and a missing answer asks as on any draw.
+    const first = line.commands[0];
+    const scored = `draw handwriting ${quoteText(line.text)} inside ${line.box.x} ${line.box.y} ${line.box.w} ${line.box.h}`;
+    const decision =
+      first && turn.planned
+        ? this.#decide(task, turn, madeLine(first, line.canonical), null, scored)
+        : null;
     for (const [i, command] of line.commands.entries()) {
       if (this.#stale(gen) || turn.halted || task.finished) return;
       const part = madeLine(command, line.canonical);
       this.#shownAs.set(part, { line, part: i + 1, of: parts });
-      await this.#command(task, turn, part, null, simulated, gen);
+      await this.#command(task, turn, part, decision, simulated, gen);
       // A part that did not finish ends the writing: the rest would not line up.
       if (task.inputClosed || task.steps.at(-1) === "refused" || task.steps.at(-1) === "failed")
         return;
@@ -3800,12 +3850,18 @@ export class LiveAgentLoop {
         : { ...command, n: found.n };
     const canonical = formatCommand(again);
     const retry: Turn = { ...this.#newTurn(fresh), planned: turn.planned, acted: turn.acted };
-    await this.#process(
-      task,
-      retry,
-      { line: { ...line, command: again, canonical, line: canonical }, decision: null },
-      gen,
-    );
+    const retried: Extract<ParsedLine, { kind: "command" }> = {
+      ...line,
+      command: again,
+      canonical,
+      line: canonical,
+    };
+    // The retry is scored on the new look as a first attempt is (H1): the first look's score,
+    // like its approval, never carries over.
+    const decision = retry.planned
+      ? this.#decide(task, retry, retried, { role: found.role, name: found.name })
+      : null;
+    await this.#process(task, retry, { line: retried, decision }, gen);
     if (this.#stale(gen) || task.finished) return true;
     turn.acted ||= retry.acted;
     turn.said ||= retry.said;
@@ -4182,8 +4238,12 @@ export class LiveAgentLoop {
     // nothing (AC-16).
     const counts = scoreCounts(command, context);
     // Only a model turn is scored: an instant command never calls a model (H4, AC-16).
+    // A pointer step that reached here with no score started (a retry on a new look, a part of
+    // handwriting) is scored now, exactly as a first attempt is: no path skips the check.
     if (keyed && turn.planned && assessment.verdict === "allow")
       decision = this.#decide(task, turn, line, turn.focus ?? context.target);
+    else if (decision === null && turn.planned && assessment.verdict === "allow")
+      decision = this.#decide(task, turn, line, context.target);
     if (real && target && decision && assessment.verdict === "allow") {
       // Fix 2: a step the local rules allow starts its flight while the risk check answers, so
       // the check costs no visible time. The person and the grant are checked first, as before

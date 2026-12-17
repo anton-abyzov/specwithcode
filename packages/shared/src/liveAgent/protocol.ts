@@ -3029,14 +3029,19 @@ export interface LiveAgentDecideRequest {
 /** Every verb `needsRiskScore` sends: a line the check refuses could never be scored. */
 const SCORED_LINE = /^(?:click|double|type|press|drag|draw) /;
 
+/** Whether `parseDecideRequest` accepts this line as its `command`: the shape and the length. */
+export function isDecideCommandLine(line: string): boolean {
+  return label(line, LIVE_AGENT_MAX_COMMAND_LINE) && SCORED_LINE.test(line);
+}
+
 export function parseDecideRequest(value: unknown): LiveAgentDecideRequest | null {
   if (!isRecord(value) || !keys(value, ["session", "command", "target", "app", "task"]))
     return null;
   const { target } = value;
   return typeof value.session === "string" &&
     SESSION_ID.test(value.session) &&
-    label(value.command, LIVE_AGENT_MAX_COMMAND_LINE) &&
-    SCORED_LINE.test(value.command) &&
+    typeof value.command === "string" &&
+    isDecideCommandLine(value.command) &&
     (target === null ||
       (isRecord(target) &&
         keys(target, ["role", "name"]) &&

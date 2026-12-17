@@ -5,7 +5,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
-import { LIVE_AGENT_MAX_RECORD_BYTES } from "@specweave-studio/shared/liveAgent/limits";
+import { parseCommandLine } from "@specweave-studio/shared/liveAgent/commandLines";
+import {
+  LIVE_AGENT_MAX_COMMAND_LINE,
+  LIVE_AGENT_MAX_RECORD_BYTES,
+} from "@specweave-studio/shared/liveAgent/limits";
 import { notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_CONSENT_VERSION,
@@ -4646,6 +4650,99 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
     expect(pressed(r)).toEqual([3, 3, 3]);
     expect(says(r)).toEqual([UNSURE_STOP_TEXT]);
     expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+  });
+
+  const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
+
+  it("scores a retried model step on the new look, and asks when the check is silent (H1)", async () => {
+    const supprimer = { ...tab, n: 4, role: "AXButton", name: "Supprimer" };
+    // The first look scores the step harmless; the retry's own score decides on the new look.
+    for (const later of [1, null] as const) {
+      let acts = 0;
+      let asked = 0;
+      const decide = vi.fn(async (request: { command: string }) => {
+        const score = ++asked === 1 ? 0 : later;
+        return score === null ? null : { command: request.command, score };
+      });
+      const r = loopRig("act", {
+        grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+        server: (base) => ({ ...base, decide }),
+        answers: {
+          observe: () => frameBody({ elements: [supprimer] }),
+          act: () =>
+            ++acts === 1 ? { outcome: "stale_target", t: 15 } : { outcome: "done", t: 20 },
+          confirm: () => ({ answer: "cancel" }),
+        },
+        turns: [stream("press #4\n"), stream("done\n")],
+      });
+      r.typed("tidy up this list");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(decide, String(later)).toHaveBeenCalledTimes(2);
+      expect(r.count("confirm"), String(later)).toBe(1);
+      expect(pressed(r), String(later)).toEqual([4]);
+    }
+  });
+
+  it("scores a model's handwriting by its words before any stroke, and asks on a high score", async () => {
+    for (const score of [0.9, null] as const) {
+      const decide = vi.fn(async (request: { command: string }) =>
+        score === null ? null : { command: request.command, score },
+      );
+      const r = loopRig("act", {
+        grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+        server: (base) => ({ ...base, decide }),
+        capabilities: ["draw"],
+        answers: {
+          observe: () => frameBody({ elements: [], window: canvas }),
+          confirm: () => ({ answer: "cancel" }),
+        },
+        turns: [stream('handwrite 300 300 400 80 "hello there"\n'), stream("done\n")],
+      });
+      r.typed("write hello there on the canvas");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(decide, String(score)).toHaveBeenCalledTimes(1);
+      expect(decide.mock.calls[0]?.[0].command).toBe(
+        'draw handwriting "hello there" inside 300 300 400 80',
+      );
+      expect(r.count("confirm"), String(score)).toBe(1);
+      expect(r.count("act"), String(score)).toBe(0);
+    }
+  });
+
+  it("never sends the check a drawing line past its limit, and still asks when it is silent", async () => {
+    const curves = Array.from(
+      { length: 12 },
+      (_, i) => `C ${100 + i * 20} 100 ${110 + i * 20} 700 ${120 + i * 20} 400`,
+    ).join(" ");
+    const written = `draw "M100 400 ${curves}"`;
+    const parsed = parseCommandLine(written, { width: 1280, height: 800 });
+    // The guard: the curve flattens to a canonical line past the check's 4,096 characters.
+    expect(parsed.kind === "command" && parsed.canonical.length).toBeGreaterThan(
+      LIVE_AGENT_MAX_COMMAND_LINE,
+    );
+    const commands: string[] = [];
+    const decide = vi.fn(async (request: { command: string }) => {
+      commands.push(request.command);
+      return null;
+    });
+    const r = loopRig("act", {
+      grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+      server: (base) => ({ ...base, decide }),
+      capabilities: ["draw"],
+      answers: {
+        observe: () => frameBody({ elements: [], window: canvas }),
+        confirm: () => ({ answer: "cancel" }),
+      },
+      turns: [stream(`${written}\n`), stream("done\n")],
+    });
+    r.typed("draw a wave on the canvas");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatch(/^draw path of 1 strokes and \d+ points inside \d+ \d+ \d+ \d+ /);
+    expect(commands[0]!.length).toBeLessThanOrEqual(LIVE_AGENT_MAX_COMMAND_LINE);
+    // A silent check grants nothing: the drawing asks, and nothing is drawn unasked.
+    expect(r.count("confirm")).toBe(1);
+    expect(r.count("act")).toBe(0);
   });
 
   it("never says a tab key failed when its effect is only unknown", async () => {
