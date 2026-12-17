@@ -1,8 +1,11 @@
 import { EnvironmentId, WS_METHODS } from "@specweave-studio/contracts";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { ClientActivityClientId } from "@specweave-studio/contracts";
 import { vi } from "vite-plus/test";
 
@@ -13,6 +16,8 @@ import {
   backgroundActivityClientId,
   createActivityReport,
   hostEnvironmentIdOf,
+  makeActivityReports,
+  REPORT_INTERVAL_MS,
   interactedRecentlyHere,
   noteRealInteraction,
   observeBackgroundActivitySubscription,
@@ -283,7 +288,7 @@ describe("activity report repeats", () => {
         const report = createActivityReport(environmentId, 10_000, at);
         if (!deduper.shouldSend(environmentId, report, at)) continue;
         sends += 1;
-        deduper.accepted(environmentId, report, at);
+        deduper.accepted(environmentId, report, at, deduper.begin(environmentId));
       }
     }
     expect(sends).toBe(machines.length);
@@ -299,15 +304,71 @@ describe("activity report repeats", () => {
     stubPage(true);
     const deduper = createActivityReportDeduper();
     const focused = createActivityReport(machines[0]!, 10_000, 10_000);
-    deduper.accepted(machines[0]!, focused, 10_000);
+    const send = deduper.begin(machines[0]!);
+    deduper.accepted(machines[0]!, focused, 10_000, send);
     stubPage(false);
     expect(
       deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_100), 10_100),
     ).toBe(true);
-    deduper.forget(machines[0]!);
+    deduper.forget(machines[0]!, send);
     stubPage(true);
     expect(
       deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_200), 10_200),
     ).toBe(true);
   });
+
+  it.effect("keeps renewing healthy machines every tick while another machine stalls", () =>
+    Effect.gen(function* () {
+      stubPage(true);
+      const [healthy, stalled] = [machines[0]!, machines[1]!];
+      const renewedAt: number[] = [];
+      const reports = makeActivityReports({
+        reports: (at) =>
+          Effect.succeed([
+            [healthy, createActivityReport(healthy, at, at)],
+            [stalled, createActivityReport(stalled, at, at)],
+          ] as const),
+        // A half-open socket: the stalled machine's send never answers.
+        send: (environmentId, input) =>
+          environmentId === stalled
+            ? Effect.never
+            : Effect.sync(() => renewedAt.push(DateTime.toEpochMillis(input.observedAt))),
+      });
+      yield* Effect.forkChild(reports.renewals);
+      for (let step = 0; step < 8; step += 1) yield* TestClock.adjust("12500 millis");
+      expect(renewedAt).toEqual([0, 1, 2, 3, 4].map((tick) => tick * REPORT_INTERVAL_MS));
+    }),
+  );
+
+  it.effect("never lets an older send overwrite what a newer one told the machine", () =>
+    Effect.gen(function* () {
+      const machine = machines[0]!;
+      let focused = true;
+      vi.stubGlobal("window", {
+        localStorage: { getItem: () => "stored-client", setItem: () => undefined },
+      });
+      vi.stubGlobal("document", { visibilityState: "visible", hasFocus: () => focused });
+      const sent: boolean[] = [];
+      const slowRenewal = yield* Deferred.make<void>();
+      const reports = makeActivityReports({
+        reports: (at) => Effect.succeed([[machine, createActivityReport(machine, at, at)]] as const),
+        send: (_environmentId, input) =>
+          Effect.suspend(() => {
+            sent.push(input.focused);
+            return sent.length === 1 ? Deferred.await(slowRenewal) : Effect.void;
+          }),
+      });
+      // The renewal says focused and waits; a blur report says unfocused and lands first.
+      const renewal = yield* Effect.forkChild(reports.report(true));
+      yield* Effect.yieldNow;
+      focused = false;
+      yield* reports.report(false);
+      yield* Deferred.succeed(slowRenewal, undefined);
+      yield* Fiber.join(renewal);
+      // Focus comes back a moment later: the machine must hear it.
+      focused = true;
+      yield* reports.report(false);
+      expect(sent).toEqual([true, false, true]);
+    }),
+  );
 });
