@@ -95,7 +95,8 @@ export const AGENT_RELEASE_WAIT_MS = 1_200;
 
 /**
  * Time from SIGTERM to SIGKILL in agent mode. The helper first stops its screen capture, which
- * takes up to about 0.7 s. Killed before that, macOS can keep the capture running without it.
+ * takes up to 1.5 s (`CaptureExit.budget`). Killed before that, macOS can keep the capture
+ * running without it.
  */
 export const AGENT_EXIT_DRAIN_MS = 2_000;
 

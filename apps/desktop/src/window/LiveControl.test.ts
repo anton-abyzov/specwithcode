@@ -1,4 +1,6 @@
 import * as NodeEvents from "node:events";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reads the Swift helper's exit budget as text.
+import { readFileSync } from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- The helper only attaches fd 3 if it is a real Node Duplex.
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -125,6 +127,17 @@ describe("Live Control in the main process", () => {
     } finally {
       channel.destroy();
     }
+  });
+
+  it("kills the agent helper only after its capture drain deadline, with room to exit", () => {
+    const source = readFileSync(
+      new URL("../../../../native/live-control/LiveCaptureStreams.swift", import.meta.url),
+      "utf8",
+    );
+    const budget = /static let budget: TimeInterval = ([0-9.]+)/.exec(source)?.[1];
+    expect(budget).toBeDefined();
+    // The drain ends at the budget; the log line and `_exit` need a moment after it.
+    expect(Number(budget) * 1000 + 300).toBeLessThanOrEqual(AGENT_EXIT_DRAIN_MS);
   });
 
   it("escalates a hung launch, but only admits the next controller after close", async () => {
