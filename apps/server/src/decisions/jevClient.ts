@@ -140,11 +140,16 @@ export async function requestJevDecision(
   return parsed;
 }
 
-/** The cost an answer reports in `usage.cost`, in US dollars, or null when it reports none. */
+/**
+ * The cost an answer reports in `usage.cost`, in US dollars, or null when it reports none. With
+ * the person's own upstream key (`is_byok`), the reported cost may leave out what that key is
+ * billed, so it counts as none and the caller charges its worst case.
+ */
 export function reportedCost(body: unknown): number | null {
   if (body === null || typeof body !== "object") return null;
   const usage = (body as { usage?: unknown }).usage;
   if (usage === null || typeof usage !== "object") return null;
+  if ((usage as { is_byok?: unknown }).is_byok !== false && "is_byok" in usage) return null;
   const cost = (usage as { cost?: unknown }).cost;
   return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null;
 }

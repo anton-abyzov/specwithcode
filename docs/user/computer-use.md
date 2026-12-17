@@ -253,9 +253,9 @@ model, access, voice and the summary. Nothing opens Settings.
      your own server or your ChatGPT plan, the default stays **Same model**;
      choosing OpenAI Decisions there asks for an OpenAI key for these checks
      only, and says why. A check you chose yourself is kept.
-   - **Jev** runs on OpenRouter. Paste its OpenRouter key in place, in the
+   - **Jev** runs on OpenRouter or TypeSafe. Paste its key in place, in the
      summary or under **Change**. The window shows **Saved** once a key is
-     kept. In testing it took about 0.1 s per checked step and stopped 32 of 33
+     kept. In testing on OpenRouter it took about 0.1 s per checked step and stopped 32 of 33
      risky test steps, with a few more needless confirmations than OpenAI
      Decisions. With your ChatGPT plan or your own server, no OpenAI key for
      checks and a Jev key saved, setup and settings suggest Jev. They never
@@ -613,8 +613,9 @@ states under **Permissions**.
   name, switching apps, making a window bigger, putting it back, and pointing
   at or highlighting a control worked. Clicks, typing, scrolling, find on
   page, making a window smaller, switching browser tabs and requests of two
-  steps were not yet reliable. Drawing was tried only on a test canvas.
-  Passing a request to the Persi assistant was not tested end to end.
+  steps were not yet reliable. Drawing and dragging were replayed only on
+  test pages in a headless browser, not on a real screen. Passing a request
+  to the Persi assistant is not proven.
 - A model can be wrong. Check the result before you rely on it.
 
 ## Turn it on

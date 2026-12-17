@@ -1326,7 +1326,13 @@ it.effect("charges a Jev check the cost OpenRouter reports, and the worst case w
     // No cost in the answer: the reserved worst case, above the reported one.
     answer(undefined);
     yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
-    expect((yield* spent()) - reported).toBeGreaterThan(0.00001869);
+    const worst = (yield* spent()) - reported;
+    expect(worst).toBeGreaterThan(0.00001869);
+    // With the person's own upstream key the reported cost may leave that bill out: worst case.
+    answer({ input_tokens: 445, output_tokens: 20, cost: 0.000001, is_byok: true });
+    const before = yield* spent();
+    yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
+    expect((yield* spent()) - before).toBeCloseTo(worst, 10);
   }).pipe(Effect.provide(h.socket));
 });
 
