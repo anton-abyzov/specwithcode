@@ -348,7 +348,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
               action: "cancelVoiceCheck",
               practiceId,
             }),
-          start: () => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL),
+          start: (options) => liveAgentCall(IpcChannels.LIVE_AGENT_START_CHANNEL, options),
         } satisfies DesktopLiveAgentBridge,
       }
     : {}),

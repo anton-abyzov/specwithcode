@@ -213,6 +213,8 @@ interface Live {
    * shows its panel just before it answers, so a request can arrive in the same read as the reply.
    */
   early: HelperEvent[] | null;
+  /** Scoped to this helper. A refused grant or Stop discards the requested input mode. */
+  pendingInput?: boolean;
   /** Settles once the helper exited and the gate is free again, or it never started. */
   readonly exited: PromiseWithResolvers<void>;
   /**
@@ -270,6 +272,20 @@ export class LiveAgentSessions {
     if (!live || live.probe || !live.pipe || live.halted) return false;
     live.pipe.notify({ op: "state", state: live.state });
     return true;
+  }
+
+  /** Only the final setup action and the talk shortcut request a turn. The initial
+   * start resolves after hello, before the grant and native panel are ready. */
+  async listen(on = true): Promise<boolean> {
+    const live = this.#live;
+    if (!live || live.probe || live.halted || !live.pipe) return false;
+    if (!live.loop) {
+      live.pendingInput = on;
+      return true;
+    }
+    if (!live.capabilities.includes("listen")) return false;
+    const reply = await live.pipe.request({ op: "listen", on }).catch(() => null);
+    return !!reply && !("error" in reply) && reply.listening;
   }
 
   // The pipe cannot focus until attach. Join the real result, including any refusal,
@@ -566,6 +582,7 @@ export class LiveAgentSessions {
   #halt(live: Live): void {
     if (live.halted) return;
     live.halted = true;
+    delete live.pendingInput;
     if (!live.probe && this.#live === live) this.#starting = null;
     live.loop?.close();
     const grant = live.grants.grant;
@@ -856,6 +873,15 @@ export class LiveAgentSessions {
     const early = live.early;
     live.early = null;
     for (const event of early) live.loop.handle(event);
+    // Never rearm behind someone who already submitted a request or touched the mic.
+    if (
+      this.#live === live &&
+      live.pendingInput !== undefined &&
+      !early.some(({ event }) => event === "typed" || event === "mute" || event === "final")
+    ) {
+      void this.listen(live.pendingInput);
+    }
+    delete live.pendingInput;
     if (live.mode !== live.applied) void this.#reconcile(live);
   }
 

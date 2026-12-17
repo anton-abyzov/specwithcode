@@ -452,6 +452,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   folders: () => ({ error: "unsupported" }),
   facts: () => ({ error: "unsupported" }),
   hitTest: () => ({ error: "unsupported" }),
+  listen: () => ({ error: "unsupported" }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
 };
 
@@ -4951,7 +4952,8 @@ function helperWire(
         const request = parseHelperRequest(line)!;
         received.push(request);
         if (request.op === "hello")
-          reply(helloReply(request.id, permissions, ["capture", "recordable"]));
+          reply(helloReply(request.id, permissions, ["capture", "recordable", "listen"]));
+        if (request.op === "listen") reply({ id: request.id, op: "listen", listening: request.on });
         if (request.op === "recordable")
           reply({ id: request.id, op: "recordable", on: request.on });
         // A request the person makes as the panel appears can share a read with the reply.
@@ -5132,6 +5134,47 @@ describe("a session on this Mac", () => {
     await liveControlGate.withAgent(() => blocked("computer_action_on"));
   });
 
+  it("forgets a queued turn if Stop wins the grant race", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+    server.startSession.mockReturnValueOnce(pending.promise);
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    await sessions.start();
+    await flush();
+    await sessions.listen();
+    sessions.stop();
+    pending.resolve(await server.startSession());
+    await flush();
+    expect(wire.ops()).not.toContain("listen");
+  });
+
+  it("waits for the grant and panel before opening a single turn", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+    server.startSession.mockReturnValueOnce(grant.promise);
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect((await sessions.start()).ok).toBe(true);
+    await sessions.listen();
+    await sessions.listen();
+    expect(wire.ops()).toEqual(["hello"]);
+    grant.resolve(await server.startSession());
+    await flush();
+    expect(wire.ops()).toEqual(["hello", "start", "listen"]);
+    sessions.stop();
+    expect(await sessions.listen()).toBe(false);
+    expect(wire.ops().filter((op) => op === "listen")).toHaveLength(1);
+  });
+
   const pendingScroll = async () => {
     const sessions = await started();
     wire.socket.push(encodeHelperMessage({ event: "typed", text: "scroll down" })!);
@@ -5265,7 +5308,9 @@ describe("a session on this Mac", () => {
     expect(liveControlGate.agentRunning).toBe(true);
   });
 
-  it("runs a request that arrives in the same read as the start reply", async () => {
+  it("prefers a typed request arriving with the start reply over a queued listen", async () => {
+    const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+    server.startSession.mockReturnValueOnce(grant.promise);
     wire = helperWire(cancel.promise, { event: "typed", text: "scroll down" });
     child.stdio[3] = wire.socket;
     const sessions = new LiveAgentSessions({
@@ -5275,6 +5320,8 @@ describe("a session on this Mac", () => {
       record: () => undefined,
     });
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await sessions.listen();
+    grant.resolve(await server.startSession());
     await flush();
     expect(wire.ops().filter((op) => op !== "state")).toEqual(["hello", "start", "observe"]);
   });

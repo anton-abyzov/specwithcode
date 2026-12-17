@@ -604,6 +604,21 @@
       "valid": true
     },
     {
+      "name": "one listening turn",
+      "line": "{\"id\":125,\"op\":\"listen\",\"on\":true}",
+      "valid": true
+    },
+    {
+      "name": "typed input only",
+      "line": "{\"id\":126,\"op\":\"listen\",\"on\":false}",
+      "valid": true
+    },
+    {
+      "name": "no implicit microphone",
+      "line": "{\"id\":127,\"op\":\"listen\"}",
+      "valid": false
+    },
+    {
       "name": "recordable on",
       "line": "{\"id\":120,\"op\":\"recordable\",\"on\":true}",
       "valid": true
@@ -1039,6 +1054,16 @@
       "name": "observe with a non-text yieldedFrom",
       "line": "{\"id\":4,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":null,\"app\":{\"name\":\"Safari\",\"bundleId\":\"com.apple.Safari\",\"pid\":42},\"window\":null,\"focused\":null,\"elements\":[],\"yieldedFrom\":7}",
       "type": null
+    },
+    {
+      "name": "listening reply",
+      "line": "{\"id\":125,\"op\":\"listen\",\"listening\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "timed final",
+      "line": "{\"event\":\"final\",\"utterance\":1,\"revision\":2,\"text\":\"open Calendar\",\"turnStartMsAgo\":1750,\"firstSoundMsAgo\":1300,\"audioEndMsAgo\":525}",
+      "type": "event"
     },
     {
       "name": "recordable reply",

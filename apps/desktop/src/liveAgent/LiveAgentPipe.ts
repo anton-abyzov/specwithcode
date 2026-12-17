@@ -103,6 +103,7 @@ export function replyTimeoutMs(request: HelperRequestBody): number {
       return 300_000;
     case "say":
       return 60_000;
+    case "listen":
     case "recordable":
       return 2_000;
     case "cancel":
