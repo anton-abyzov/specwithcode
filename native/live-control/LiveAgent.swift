@@ -3084,7 +3084,7 @@ final class AgentController {
       if !on || !listeningEnabled {
         if let missing = MicStatus.missing(lastPermissions) {
           endVoice(missing)
-        } else if on {
+        } else if on && !companion.hasDraft {
           voiceRequested = true
           enableVoice(.once)
         } else {

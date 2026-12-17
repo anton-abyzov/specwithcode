@@ -5308,7 +5308,9 @@ describe("a session on this Mac", () => {
     expect(liveControlGate.agentRunning).toBe(true);
   });
 
-  it("runs a request that arrives in the same read as the start reply", async () => {
+  it("prefers a typed request arriving with the start reply over a queued listen", async () => {
+    const grant = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+    server.startSession.mockReturnValueOnce(grant.promise);
     wire = helperWire(cancel.promise, { event: "typed", text: "scroll down" });
     child.stdio[3] = wire.socket;
     const sessions = new LiveAgentSessions({
@@ -5318,6 +5320,8 @@ describe("a session on this Mac", () => {
       record: () => undefined,
     });
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await sessions.listen();
+    grant.resolve(await server.startSession());
     await flush();
     expect(wire.ops().filter((op) => op !== "state")).toEqual(["hello", "start", "observe"]);
   });

@@ -1796,6 +1796,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: leave)
   }
 
+  /// A first keystroke can reach the panel before the desktop's queued listen request.
+  var hasDraft: Bool { !field.stringValue.isEmpty }
+
   /// Expose typing without making the panel key or stealing focus from the current app.
   func openInput() {
     guard !practicing, !confirming, !handingOff else { return }
