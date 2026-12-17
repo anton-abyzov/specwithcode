@@ -444,7 +444,14 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
     // No git transport, a gh stub without a login, no hosted services (lib.mjs).
     setupHome: owner ? ownerHome : null,
     // Every span is written (sample rate 1); keep the whole phase's trace on disk.
-    extraEnv: owner ? { STUDIO_TRACE_MAX_BYTES: String(256 << 20), STUDIO_TRACE_MAX_FILES: "20" } : {},
+    // The probe counts spawns and refuses non-loopback connects only in this phase.
+    extraEnv: owner
+      ? {
+          STUDIO_TRACE_MAX_BYTES: String(256 << 20),
+          STUDIO_TRACE_MAX_FILES: "20",
+          PERSI_BENCH_PROBE_OWNER: "1",
+        }
+      : {},
   });
   const origin = `http://127.0.0.1:${port}`;
   const row = {
@@ -795,6 +802,13 @@ async function main() {
     samples: options.samples,
     browserRelaunches: relaunches,
     builds: options.builds,
+    // The seeder and stream driver's tree; ab.sh's export carries its SHA in the marker.
+    harness: {
+      appRoot: options.appRoot,
+      key: NodeFS.existsSync(NodePath.join(options.appRoot, ".persi-bench-built"))
+        ? NodeFS.readFileSync(NodePath.join(options.appRoot, ".persi-bench-built"), "utf8").trim()
+        : null,
+    },
     machine: machine(),
     definitions: options.switchLoop ? DEFINITIONS_NOTE : undefined,
     result: summarize(rows, options.builds),

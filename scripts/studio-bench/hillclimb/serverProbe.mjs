@@ -4,12 +4,14 @@
 //   - event-loop delay histogram (perf_hooks.monitorEventLoopDelay, 1 ms resolution)
 //   - SQL statements and their synchronous time, by wrapping node:sqlite's
 //     StatementSync and DatabaseSync.exec (every statev2 statement runs through them)
-//   - child processes the main thread starts, by command (git, gh, ...), by wrapping
-//     node:child_process (patched before the app loads, then synced into its ESM exports)
+//   - owner phase only (PERSI_BENCH_PROBE_OWNER=1): child processes the main thread
+//     starts, by command (git, gh, ...), by wrapping node:child_process (patched before
+//     the app loads, then synced into its ESM exports)
 //   - a per-second series since the last reset: event-loop delay p99 and max, SQL
 //     statements and ms, spawns by command (5-second tick bursts, PR sync rounds)
-//   - a network guard: any socket connect from the main thread to a host other than
-//     loopback is refused before DNS and counted (the bench must never leave the machine)
+//   - owner phase only: a network guard. Any socket connect from the main thread to a
+//     host other than loopback is refused before DNS and counted, so the owner phase
+//     never leaves the machine. Other phases run the app's network code unchanged.
 // and, on builds that carry the BenchEventWriter layer, a door for streamed events.
 // A loopback HTTP endpoint on PERSI_BENCH_PROBE_PORT answers:
 //   GET  /stats          {eventLoop, sql, writes, spawns, network, uptimeMs}
@@ -31,6 +33,8 @@ const port = Number(process.env.PERSI_BENCH_PROBE_PORT);
 if (isMainThread && Number.isFinite(port) && port > 0) {
   // Children (providers, git, workers) must not inherit the probe.
   delete process.env.PERSI_BENCH_PROBE_PORT;
+  const ownerMode = process.env.PERSI_BENCH_PROBE_OWNER === "1";
+  delete process.env.PERSI_BENCH_PROBE_OWNER;
   const sqlite = createRequire(import.meta.url)("node:sqlite");
   const loop = monitorEventLoopDelay({ resolution: 1 });
   loop.enable();
@@ -68,14 +72,14 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
     spawns.byCommand[name] = (spawns.byCommand[name] ?? 0) + 1;
     second.spawns[name] = (second.spawns[name] ?? 0) + 1;
   };
-  for (const method of ["spawn", "spawnSync", "execFile", "execFileSync"]) {
+  for (const method of ownerMode ? ["spawn", "spawnSync", "execFile", "execFileSync"] : []) {
     const original = childProcess[method];
     childProcess[method] = function probedSpawn(command, ...rest) {
       countSpawn(command);
       return original.call(this, command, ...rest);
     };
   }
-  for (const method of ["exec", "execSync"]) {
+  for (const method of ownerMode ? ["exec", "execSync"] : []) {
     const original = childProcess[method];
     childProcess[method] = function probedExec(command, ...rest) {
       countSpawn(String(command).trim().split(/\s+/)[0]);
@@ -95,7 +99,7 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
     /^127\./.test(host) ||
     /^::ffff:127\./.test(host);
   const connect = net.Socket.prototype.connect;
-  net.Socket.prototype.connect = function guardedConnect(...args) {
+  if (ownerMode) net.Socket.prototype.connect = function guardedConnect(...args) {
     const first = Array.isArray(args[0]) ? args[0][0] : args[0];
     const options = typeof first === "object" && first !== null ? first : null;
     const path = options?.path ?? (typeof first === "string" && Number.isNaN(Number(first)) ? first : null);
@@ -111,7 +115,7 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
     }
     return connect.apply(this, args);
   };
-  syncBuiltinESMExports();
+  if (ownerMode) syncBuiltinESMExports();
 
   // Per-second rows: loop delay of that second, SQL and spawns in it.
   const loopSecond = monitorEventLoopDelay({ resolution: 1 });

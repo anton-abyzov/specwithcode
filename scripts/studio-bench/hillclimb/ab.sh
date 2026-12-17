@@ -19,8 +19,11 @@
 # layer is inert unless the harness probe is preloaded.
 #
 # The seeder and the stream driver run from --app-root. Unless you pass one, ab.sh
-# exports and installs this checkout's HEAD commit as well and passes it, so other
-# people's uncommitted edits in this working tree never reach the fixture.
+# exports and builds a harness commit as well and passes it, so other people's
+# uncommitted edits in this working tree never reach the fixture. The harness is this
+# checkout's HEAD, resolved once when ab.sh starts (a commit landing during the builds
+# does not change it), or the ref given with --harness <ref>. Its SHA is written to
+# summary.json (harness.key) from the export's build marker.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -93,10 +96,17 @@ if [[ "${1:-}" == "--prepare-only" ]]; then
   exit 0
 fi
 
-[[ $# -ge 2 ]] || die "usage: ab.sh <base-ref> <head-ref> [restart-load flags...]"
+[[ $# -ge 2 ]] || die "usage: ab.sh <base-ref> <head-ref> [--harness <ref>] [restart-load flags...]"
 base_ref="$1"
 head_ref="$2"
 shift 2
+harness_ref=HEAD
+if [[ "${1:-}" == "--harness" ]]; then
+  [[ $# -ge 2 ]] || die "--harness needs a ref"
+  harness_ref="$2"
+  shift 2
+fi
+harness_sha="$(git -C "$repo" rev-parse --verify "$harness_ref^{commit}")" || die "unknown ref $harness_ref"
 base_entry="$(prepare "$base_ref")"
 head_entry="$(prepare "$head_ref")"
 
@@ -109,7 +119,8 @@ for arg in "${args[@]+"${args[@]}"}"; do
 done
 if [[ $has_app_root -eq 0 ]]; then
   # The harness's own committed tree seeds the fixture and drives the stream.
-  harness_entry="$(prepare HEAD)"
+  echo "ab.sh: harness $harness_ref = $harness_sha" >&2
+  harness_entry="$(prepare "$harness_sha")"
   args+=(--app-root "${harness_entry%/apps/server/dist/bin.mjs}")
 fi
 if [[ $has_out -eq 0 ]]; then

@@ -40,13 +40,18 @@
 //                                show: mean of the 20 cycles, and the worst cycle
 //   refocus_reconnect_composer_ms / _p90_ms  show until the composer is editable and a
 //                                frame has painted after it
-//   pr_sync_rounds               pull request rounds in the window (synchronize spans
-//                                with 10 or more branch lookups)
-//   pr_sync_git_spawns_per_min   git processes the server's main thread started, per minute
+//   pr_sync_rounds               pull request rounds in the window: synchronize spans that
+//                                start within 30 s of each other are one round, measured by
+//                                the one with the most branch lookups (no lookup floor)
+//   pr_sync_lookups_per_min / pr_sync_failed_lookups_per_min /
+//   pr_sync_unauthenticated_lookups_per_min  every branch lookup under any synchronize span
+//                                in the window, per minute (0 when none ran)
+//   pr_sync_git_spawns_per_min   all git processes the server's main thread started, per
+//                                minute (PR sync, settlement sweep and git status together)
 //   pr_sync_round_git_spawns     git processes in the seconds a round spans (median round)
 //   pr_sync_lookups_per_round / pr_sync_failed_lookups_per_round  branch lookups, and
 //                                those that failed in git (deleted worktrees: "not a git
-//                                repository"), per round (median round);
+//                                repository"), per round (median round, 0 without rounds);
 //                                pr_sync_unauthenticated_lookups_per_round counts the rest,
 //                                which stop at "No GitHub credential" (the bench has no
 //                                login; on the owner's machine these reach GitHub)
@@ -61,10 +66,13 @@
 //   owner_shell_read_ms / _max_ms  their median and longest duration
 //   owner_tx_over_300_count      sql.transaction spans of 300 ms or more
 //   server_eld_p99_ms / server_eld_max_ms / server_sql_statements  whole window
-// Network proof (must be 0, recorded per sample): owner_net_refused (server main thread),
-// owner_browser_external (page requests to other hosts), owner_http_client_spans (the
-// server's outgoing HTTP client spans). Recorded too: owner_github_api_sends (GitHubApi.send
-// spans; they fail at the credential step, before any request), owner_gh_stub_calls.
+// Network proof, recorded per sample. Must be 0: owner_browser_external (page requests to
+// other hosts that reached the route guard), owner_http_client_spans (the server's outgoing
+// HTTP client spans) and owner_github_api_sends (GitHubApi.send spans; with no credential
+// they fail before any request). Expected nonzero: owner_net_refused, connects from the
+// server main thread to other hosts that the probe's guard refused before DNS (startup
+// checks such as GitHub status and Tailscale; see owner_net_refused_hosts). A refused
+// connect never left the machine. Recorded too: owner_gh_stub_calls.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { Worker } from "node:worker_threads";
@@ -228,7 +236,7 @@ const spanStart = (record) => Number(BigInt(record.startTimeUnixNano) / 1_000_00
 const spanEnd = (record) => Number(BigInt(record.endTimeUnixNano) / 1_000_000n);
 
 /** Pull request rounds, sweeps and request counts from the server's trace, in the window. */
-function analyzeTrace(records, from, to) {
+export function analyzeTrace(records, from, to) {
   const inWindow = records.filter((record) => {
     if (record.type !== "effect-span") return false;
     const end = spanEnd(record);
@@ -263,15 +271,29 @@ function analyzeTrace(records, from, to) {
     }
     rounds.set(parent.spanId, round);
   }
-  const fullRounds = [...rounds.values()]
-    .filter((round) => round.lookups >= 10)
-    .sort((a, b) => a.start - b.start);
+  // One round per minute schedule: synchronize spans starting within 30 s of each other
+  // are one round, represented by the one with the most lookups.
+  const fullRounds = [];
+  for (const round of [...rounds.values()].sort((a, b) => a.start - b.start)) {
+    const last = fullRounds.at(-1);
+    if (last && round.start - last.firstStart < 30_000) {
+      if (round.lookups > last.lookups) fullRounds[fullRounds.length - 1] = { ...round, firstStart: last.firstStart };
+    } else fullRounds.push({ ...round, firstStart: round.start });
+  }
+  const allRounds = [...rounds.values()];
+  const lookupTotals = {
+    lookups: sum(allRounds.map((round) => round.lookups)),
+    failed: sum(allRounds.map((round) => round.failed)),
+    unauthenticated: sum(allRounds.map((round) => round.unauthenticated)),
+  };
   const shellReads = inWindow
     .filter((record) => SWEEPS.has(record.name) && record.durationMs >= 100)
     .map((record) => record.durationMs);
   const count = (name) => inWindow.filter((record) => record.name === name).length;
   return {
     fullRounds,
+    lookupTotals,
+    synchronizeRuns: count("ThreadPullRequestServiceV2.synchronize"),
     shellReads,
     shellReadSweeps: Object.fromEntries(
       [...SWEEPS].map((name) => [
@@ -510,7 +532,8 @@ async function runOwnerPhase({
       eldMax: rows.length ? Math.max(...rows.map((row) => row.eldMax)) : null,
     };
   });
-  const roundMedian = (key) => percentile(roundStats.map((round) => round[key]), 50);
+  const roundMedian = (key) =>
+    roundStats.length ? percentile(roundStats.map((round) => round[key]), 50) : 0;
   const composer = cycles.map((cycle) => cycle.composer).filter((value) => value !== null);
   const ghCalls = ghStubCalls(NodePath.join(baseDir, "home"));
 
@@ -534,13 +557,17 @@ async function runOwnerPhase({
     refocus_reconnect_composer_p90_ms: percentile(composer, 90),
     refocus_reconnect_composer_missing_count: cycles.length - composer.length,
     pr_sync_rounds: roundStats.length,
+    pr_sync_synchronize_runs: trace.synchronizeRuns,
+    pr_sync_lookups_per_min: trace.lookupTotals.lookups / minutes,
+    pr_sync_failed_lookups_per_min: trace.lookupTotals.failed / minutes,
+    pr_sync_unauthenticated_lookups_per_min: trace.lookupTotals.unauthenticated / minutes,
     pr_sync_git_spawns_per_min: (server.spawns.byCommand.git ?? 0) / minutes,
     pr_sync_gh_spawns: server.spawns.byCommand.gh ?? 0,
     pr_sync_round_git_spawns: roundMedian("gitSpawns"),
     pr_sync_lookups_per_round: roundMedian("lookups"),
     pr_sync_failed_lookups_per_round: roundMedian("failed"),
     pr_sync_unauthenticated_lookups_per_round: roundMedian("unauthenticated"),
-    pr_sync_round_ms: roundMedian("ms"),
+    pr_sync_round_ms: roundStats.length ? roundMedian("ms") : null,
     pr_sync_round_eld_p99_ms: roundStats.length
       ? Math.max(...roundStats.map((round) => round.eldP99 ?? 0))
       : null,
@@ -605,6 +632,8 @@ export const OWNER_METRICS = [
   "refocus_reconnect_composer_ms",
   "refocus_reconnect_composer_p90_ms",
   "pr_sync_rounds",
+  "pr_sync_lookups_per_min",
+  "pr_sync_failed_lookups_per_min",
   "pr_sync_git_spawns_per_min",
   "pr_sync_round_git_spawns",
   "pr_sync_lookups_per_round",
@@ -625,9 +654,9 @@ export const OWNER_METRICS = [
   "server_sql_statements",
 ];
 
-/** Network proof fields that must be 0 in every owner sample. */
+/** Network proof fields that must be 0 in every owner sample (owner_net_refused is not one). */
 export const OWNER_NETWORK_FIELDS = [
-  "owner_net_refused",
   "owner_browser_external",
   "owner_http_client_spans",
+  "owner_github_api_sends",
 ];
