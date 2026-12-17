@@ -53,6 +53,7 @@ export const AdvisorSettings = Schema.Struct({
   model: Schema.NullOr(ModelSelection).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   /** Claude threads use Claude's own advisor when the pair allows it. */
   claudeBuiltIn: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  longWaitFallback: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Above this many context tokens a Claude thread uses the budgeted brief instead. */
   builtInContextLimit: AdvisorBuiltInContextLimit.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ADVISOR_BUILT_IN_CONTEXT_LIMIT)),
@@ -75,6 +76,7 @@ export const AdvisorSettingsPatch = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   model: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   claudeBuiltIn: Schema.optionalKey(Schema.Boolean),
+  longWaitFallback: Schema.optionalKey(Schema.Boolean),
   builtInContextLimit: Schema.optionalKey(AdvisorBuiltInContextLimit),
   maxConsultsPerRun: Schema.optionalKey(AdvisorConsultsPerRun),
   briefTokenBudget: Schema.optionalKey(AdvisorBriefTokenBudget),
@@ -85,6 +87,7 @@ export const DEFAULT_ADVISOR_SETTINGS: AdvisorSettings = {
   enabled: false,
   model: null,
   claudeBuiltIn: true,
+  longWaitFallback: true,
   builtInContextLimit: DEFAULT_ADVISOR_BUILT_IN_CONTEXT_LIMIT,
   maxConsultsPerRun: DEFAULT_ADVISOR_CONSULTS_PER_RUN,
   briefTokenBudget: DEFAULT_ADVISOR_BRIEF_TOKEN_BUDGET,

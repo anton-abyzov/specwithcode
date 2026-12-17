@@ -3002,7 +3002,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { scope, parent, project, providers } = input.context;
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const { heldSelections, limitedInstanceIds: limited } = yield* advisorHolds(nowMs);
+        const {
+          heldSelections,
+          confirmedResets,
+          limitedInstanceIds: limited,
+        } = yield* advisorHolds(nowMs);
         const work = yield* workGrantOf({ scope, caller: parent.thread });
         if (work) {
           yield* refuseRevoked(work);
@@ -3024,6 +3028,9 @@ const make = Effect.gen(function* () {
           const resolution = resolveAdvisor({
             providers: runnable,
             model: effective.advisor.model,
+            origin: parent.thread,
+            longWaitFallback: effective.advisor.longWaitFallback,
+            confirmedResets,
             heldSelections,
             lanes: effective.modelLanes,
             sourceOrder: effective.defaultModelProviders,
@@ -3050,11 +3057,13 @@ const make = Effect.gen(function* () {
             rejected ??= target.message;
             continue;
           }
-          // resolveAdvisor already skips the thread's model; resolving the
-          // target can still land on it (an alias), and a model never advises itself.
+          // Only an explicitly selected working account can take a quota brief.
+          // A different target resolving back to it via an alias still fails closed.
           const providerOf = (instanceId: string) =>
             providers.find((provider) => provider.instanceId === instanceId);
           if (
+            fallbackSelectionKey(found.value) !==
+              fallbackSelectionKey(parent.thread.modelSelection) &&
             isSameModel(
               describeModel(
                 providerOf(parent.thread.modelSelection.instanceId),

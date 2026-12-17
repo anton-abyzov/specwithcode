@@ -41,6 +41,7 @@ export const FIELD_LABELS: Readonly<Record<SetupFieldKey, string>> = {
   "review.autoOnFeatureComplete": "Review finished work automatically",
   "advisor.enabled": "Advisor",
   "advisor.model": "Advisor model",
+  "advisor.longWaitFallback": "Fallback for long quota waits",
   "advisor.claudeBuiltIn": "Claude's own advisor",
   "advisor.builtInContextLimit": "Advisor context limit",
   "advisor.maxConsultsPerRun": "Advisor consults per run",
