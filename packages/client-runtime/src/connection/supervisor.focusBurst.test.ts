@@ -255,6 +255,26 @@ describe("EnvironmentSupervisor focus bursts", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("spreads the attempts focus brings forward over the next second", () =>
+    Effect.gen(function* () {
+      const fleet = yield* makeFleet({ lastConnectedAgoMs: 60_000 });
+      // At 150 s every machine failed at 122 s and waits until 182 s: past
+      // the floor, well before its next attempt.
+      for (let step = 0; step < 5; step += 1) {
+        yield* TestClock.adjust(FOCUS_SPACING_MS);
+        yield* settle();
+      }
+      const before = yield* fleet.totalAttempts;
+      yield* fleet.wake("retry-hint");
+      yield* settle();
+      // Random is pinned at its maximum here, so each waits the full spread.
+      expect(yield* fleet.totalAttempts).toBe(before);
+      yield* TestClock.adjust(EnvironmentSupervisor.FOCUS_RETRY_STAGGER_MS);
+      yield* settle();
+      expect(yield* fleet.totalAttempts).toBe(before + FAILING_MACHINES);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("finds a machine that comes back within five minutes with nobody looking", () =>
     Effect.gen(function* () {
       let back = false;

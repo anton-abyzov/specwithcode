@@ -77,6 +77,11 @@ export const KNOWN_CONNECTION_WINDOW_MS = 7 * 24 * 60 * 60_000;
  * any other failing machine, and never restarts the retry ladder (1902).
  */
 export const FOCUS_RETRY_FLOOR_MS = 10_000;
+/**
+ * Spread of the attempts focus brings forward, so machines lost together do
+ * not all set up, fail and publish in the same moment the window comes back.
+ */
+export const FOCUS_RETRY_STAGGER_MS = 1_000;
 /** How often a live session refreshes the saved time of the last session (1517). */
 const LAST_CONNECTED_REFRESH = Duration.hours(1);
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
@@ -1235,7 +1240,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             if (options.ignoreFocus) break;
             if (options.loopback) return true;
             if (options.connectedRecently) {
-              deadline = Math.min(deadline, failedAt + FOCUS_RETRY_FLOOR_MS);
+              const stagger = Math.round((yield* Random.next) * FOCUS_RETRY_STAGGER_MS);
+              deadline = Math.min(
+                deadline,
+                Math.max(failedAt + FOCUS_RETRY_FLOOR_MS, (yield* Clock.currentTimeMillis) + stagger),
+              );
             }
             break;
           }
