@@ -545,6 +545,132 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await dialog.getByText("Allow access on this Mac").waitFor();
     await shot("02h-access-after-setup", ["Screen Recording"]);
 
+    const chooseRoute = async (route, query = "") => {
+      await open("fresh", query);
+      await button("Turn on Persi Jarvis").click();
+      await radio(route).click();
+    };
+    const modelField = dialog.getByLabel("Model name", { exact: true });
+    const checkConnection = button("Check connection");
+    const checkVision = button("Check pictures");
+    const continueModel = button("Continue");
+    const checkGate = async (name, ready = false) => {
+      if ((await continueModel.isEnabled()) !== ready)
+        failures.push(`model gate ${name} ${pass} ${width}`);
+    };
+    await chooseRoute("OpenRouter");
+    await shot(
+      "51-openrouter",
+      ["OpenRouter API key", "Check pictures"],
+      ["Server address", "Not tested with Persi Jarvis yet"],
+    );
+    await dialog.getByLabel("OpenRouter API key").fill("test-only");
+    await checkConnection.click();
+    await shot("52-listed", ["Connected. Choose a model"]);
+    await modelField.click();
+    await page.getByRole("option", { name: /qwen/ }).waitFor();
+    await shot("53-model-list");
+    await page.getByRole("option", { name: /qwen/ }).click();
+    await modelField.fill("text-only");
+    await modelField.press("Tab");
+    await shot("53a-text-only", ["only accepts text"]);
+    if (await checkVision.isEnabled()) failures.push("A text-only model was offered a picture");
+    await modelField.fill("no-rates");
+    await modelField.press("Tab");
+    await shot("53b-missing-prices", ["both prices above zero"]);
+    await checkGate("no rates");
+    await modelField.fill("qwen/qwen3-vl-8b-instruct");
+    await modelField.press("Tab");
+    await checkGate("connection alone");
+    await shot("54-openrouter-connected", ["$0.25", "$0.75"]);
+    await checkVision.click();
+    await checkGate("pass", true);
+    await shot("55-openrouter-checked", ["Reads pictures"]);
+    await continueModel.click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await open("failedPicture");
+    await button("Continue").click();
+    await shot("55a-failed-saved", ["failed its last picture check"]);
+    await checkGate("failed saved model");
+    await chooseRoute("Ollama", "&connection=listed");
+    await checkConnection.click();
+    await shot("55b-empty-local-list", ["no local models"]);
+    await chooseRoute("Ollama", "&connection=unreachable");
+    await checkConnection.click();
+    await shot("55c-local-offline", ["Start Ollama"]);
+    await chooseRoute("Ollama");
+    await shot(
+      "56-ollama",
+      ["Server address", "Model name"],
+      ["API key (optional)", "Price to read"],
+    );
+    if ((await dialog.getByLabel("Server address").inputValue()) !== "http://127.0.0.1:11434/v1")
+      failures.push("Ollama has the wrong address");
+    await modelField.fill("unknown");
+    await checkConnection.click();
+    await shot("57-model-missing", ["Model not found"]);
+    await modelField.fill("gemma3:4b");
+    await modelField.press("Tab");
+    await checkVision.click();
+    await checkGate("Ollama pass", true);
+    await shot("58-ollama-checked", ["Reads pictures"]);
+    await modelField.fill("model:cloud");
+    await modelField.press("Tab");
+    await checkGate("edited model");
+    await shot("59-ollama-cloud", ["runs in the cloud"]);
+    await chooseRoute("Custom server");
+    await dialog.getByLabel("Server address").fill("http://llm.example.com/v1");
+    await shot("59a-invalid-address", ["Enter an HTTPS address"]);
+    await dialog.getByLabel("Server address").fill("https://llm.example.com/v1");
+    await dialog.getByLabel("API key", { exact: true }).fill("test-only");
+    await modelField.fill("vision-large");
+    await dialog.getByLabel("Price to read").fill("0.5");
+    await dialog.getByLabel("Price to write").fill("0");
+    await shot("59b-invalid-rates", ["both prices above zero"]);
+    await dialog.getByLabel("Price to write").fill("2");
+    await checkConnection.click();
+    await checkVision.click();
+    await checkGate("custom pass", true);
+    await shot("60-custom-checked", ["Reads pictures", "llm.example.com"]);
+    await dialog.getByLabel("Server address").fill("http://localhost:1234/v1");
+    if (await dialog.locator("input[type=password]").inputValue())
+      failures.push("A changed address kept a typed key");
+    await checkGate("edited address");
+    await shot("61-custom-local", ["API key (optional)"]);
+    for (const code of [
+      "wait",
+      "unreachable",
+      "not_compatible",
+      "timeout",
+      "key_rejected",
+      "key_missing",
+    ]) {
+      await chooseRoute("OpenRouter", "&connection=" + code);
+      await dialog.getByLabel("OpenRouter API key").fill("test-only");
+      await checkConnection.click();
+      await checkGate("connection " + code);
+      await shot("62-connection-" + code, [code === "wait" ? "Checking…" : "Needs you"]);
+    }
+    for (const code of [
+      "wait",
+      "wrong_answer",
+      "rejected",
+      "bad_output",
+      "rate_limited",
+      "timeout",
+      "unreachable",
+      "key_rejected",
+      "key_missing",
+    ]) {
+      await chooseRoute("OpenRouter", "&vision=" + code);
+      await dialog.getByLabel("OpenRouter API key").fill("test-only");
+      await modelField.fill("qwen/qwen3-vl-8b-instruct");
+      await checkConnection.click();
+      await checkVision.click();
+      await checkGate("vision " + code);
+      await shot("63-vision-" + code, [code === "wait" ? "Checking…" : "Needs you"]);
+    }
+
     // A first setup: no key yet.
     await open("fresh");
     await shot("01-welcome", [
@@ -570,8 +696,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await button("Continue").click();
     await shot("06-model-key-missing", ["Paste your OpenAI API key to continue."]);
     await starLink("the model page");
-    await radio("Your own server").click();
-    await shot("07-model-own-server", ["Server address", "Model name"]);
+    await radio("Custom server").click();
+    await shot("07-model-custom-server", ["Server address", "Model name"]);
     await radio("GPT-6.1 Terra").click();
     await dialog.getByPlaceholder("Paste your OpenAI API key").fill("sk-fixture-not-real");
     await button("Continue").click();

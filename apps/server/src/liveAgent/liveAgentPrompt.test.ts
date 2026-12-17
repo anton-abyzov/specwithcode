@@ -136,17 +136,30 @@ describe("the context for gestures", () => {
 });
 
 it("keeps the prompt, coordinates and parser on one grid only for the measured OpenRouter routes", () => {
-  const target = {provider:"openai-compatible", baseUrl:"https://OpenRouter.ai/api/v1/", model:"qwen/qwen3-vl-8b-instruct"} as const;
+  const target = {
+    provider: "openai-compatible",
+    baseUrl: "https://OpenRouter.ai/api/v1/",
+    model: "qwen/qwen3-vl-8b-instruct",
+  } as const;
   const grid = usesPlannerGrid(target);
   expect(grid).toBe(true);
-  expect(usesPlannerGrid({...target, model:"qwen/qwen3-vl-235b-a22b-instruct"})).toBe(true);
-  expect(usesPlannerGrid({...target, baseUrl:"http://127.0.0.1:11434/v1"})).toBe(false);
-  expect(usesPlannerGrid({...target, model:target.model+":free"})).toBe(false);
-  const input=parseTurnRequest(turn({cursor:{x:640,y:160}, elements:[{n:1,role:"button",name:"Test",x:320,y:400,w:128,h:80}],history:[{line:"click 1200 765",outcome:"ok"}]}))!;
+  expect(usesPlannerGrid({ ...target, model: "qwen/qwen3-vl-235b-a22b-instruct" })).toBe(true);
+  expect(usesPlannerGrid({ ...target, baseUrl: "http://127.0.0.1:11434/v1" })).toBe(false);
+  expect(usesPlannerGrid({ ...target, model: target.model + ":free" })).toBe(false);
+  const input = parseTurnRequest(
+    turn({
+      cursor: { x: 640, y: 160 },
+      elements: [{ n: 1, role: "button", name: "Test", x: 320, y: 400, w: 128, h: 80 }],
+      history: [{ line: "click 1200 765", outcome: "ok" }],
+    }),
+  )!;
   expect(systemText(grid)).toContain("0-1000 grid");
-  expect(contextText(input,grid)).toContain('Pointer: 500 200');
-  expect(contextText(input,grid)).toContain('#1 button "Test" 250 500 100 100');
-  expect(contextText(input,grid)).not.toContain('1200 765');
-  expect(contextText(input)).toContain('click 1200 765');
-  expect(parseCommandLine("click 767 378",{width:960,height:560},{grid})).toMatchObject({kind:"command",command:{verb:"click",x:736,y:211}});
+  expect(contextText(input, grid)).toContain("Pointer: 500 200");
+  expect(contextText(input, grid)).toContain('#1 button "Test" 250 500 100 100');
+  expect(contextText(input, grid)).not.toContain("1200 765");
+  expect(contextText(input)).toContain("click 1200 765");
+  expect(parseCommandLine("click 767 378", { width: 960, height: 560 }, { grid })).toMatchObject({
+    kind: "command",
+    command: { verb: "click", x: 736, y: 211 },
+  });
 });

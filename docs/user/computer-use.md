@@ -214,11 +214,27 @@ model, access, voice and the summary. Nothing opens Settings.
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
      uses it too.
-   - **Your own server** takes an OpenAI-compatible server's address, its key
-     (a server on this Mac needs none), the model name and its prices to read
-     and to write.
+   - **OpenRouter** uses your OpenRouter API key. OpenRouter and the model
+     provider receive your screen pictures and words. OpenRouter bills each
+     use. Pick a model with input and output prices so the app can estimate
+     spending against your limit.
+   - **Ollama** uses `http://127.0.0.1:11434/v1`. Start Ollama on this Mac
+     and choose an installed model that reads pictures. A local model keeps
+     your pictures and words on this Mac and has no per-use charge. A separate
+     online safety check can still send data to its provider.
+   - **Custom server** takes an OpenAI-compatible base address, such as
+     `https://example.com/v1`, a model name and prices in US dollars per
+     million tokens. Use HTTPS and a key for a remote server. A server on this
+     Mac can use HTTP without a key. Check whether it forwards requests or
+     charges for them before entering zero for both prices.
 
-   Returning to this page shows your saved choice.
+   For these three choices, select **Check connection** to list models or
+   check the name you entered. Select **Check pictures** to send a small
+   picture of a number. The app creates the picture without capturing your
+   screen. A hosted provider can bill for this check. The model must read the
+   number before you can continue. This checks reading, not where the model
+   will click. **Continue** saves your choice. A saved model that fails a
+   later picture check needs another pass or a different model.
 
 3. Allow access. Three rows show what Persi Jarvis asks macOS for, and the count
    above them says how many are allowed, for example **2 of 3 allowed**. It

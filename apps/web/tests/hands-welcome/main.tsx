@@ -4,6 +4,7 @@
 //   &plan=<a LiveAgentPlanState>&planfix=1   the ChatGPT plan check; planfix makes Check again pass
 //   &view=speech    the speech model list alone, with every download state
 //   &guide=new|hinted   the first-call guide's local flag; without it the guide counts as done
+//   &connection=<code>|wait and &vision=<code>|wait set the two compatible server checks
 //   &keybad=1       OpenAI refuses the saved key when the model list is read
 //   &planwait=1     the ChatGPT plan check never answers, so the page stays on Checking
 // With sidebar=1 the page starts on a stand-in sidebar with the real Persi Jarvis button, which
@@ -27,6 +28,12 @@ import {
   type LiveAgentPlanState,
   type LiveAgentPlanTier,
 } from "@specweave-studio/shared/liveAgent/planStatus";
+import {
+  compatibleRouteId,
+  type LiveAgentRouteCheckRequest,
+  type LiveAgentConnectionCode,
+  type LiveAgentVisionCode,
+} from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import HandsWelcome from "../../src/components/settings/HandsWelcome";
@@ -70,6 +77,10 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
   configured: openai,
   astra: { ...openai, model: "gpt-6.3-astra", prices: { inputPerM: 8, outputPerM: 40 } },
   custom: server,
+  failedPicture: {
+    ...server,
+    visionCheck: { baseUrl: server.baseUrl, model: server.model, ok: false, atMs: 1 },
+  },
   local: {
     ...server,
     baseUrl: "http://localhost:1234/v1",
@@ -163,21 +174,24 @@ function status(): LiveAgentStatus {
   if (config.decider === "openai-decisions") recipients.push("OpenAI");
   const jev = jevLabel();
   if (config.decider === "jev" && jev) recipients.push(jev);
-  const reason: string | undefined = !config.enabled
-    ? "disabled"
-    : !config.model
-      ? "no_model"
-      : config.provider === "openai" && !config.hasKey
-        ? "no_key"
-        : config.decider === "jev" && !jevKeySaved()
-          ? "no_decision_key"
-          : config.decider === "openai-decisions" &&
-              config.provider !== "openai" &&
-              !config.hasDecisionsKey
-            ? "no_decision_key"
-            : config.consent
-              ? undefined
-              : "consent_required";
+  const reason: string | undefined =
+    config.visionCheck?.ok === false
+      ? "vision_failed"
+      : !config.enabled
+        ? "disabled"
+        : !config.model
+          ? "no_model"
+          : config.provider === "openai" && !config.hasKey
+            ? "no_key"
+            : config.decider === "jev" && !jevKeySaved()
+              ? "no_decision_key"
+              : config.decider === "openai-decisions" &&
+                  config.provider !== "openai" &&
+                  !config.hasDecisionsKey
+                ? "no_decision_key"
+                : config.consent
+                  ? undefined
+                  : "consent_required";
   return {
     enabled: config.enabled,
     ready: reason === undefined,
@@ -278,6 +292,7 @@ window.addEventListener(
   },
   true,
 );
+let verdict: LiveAgentConfig["visionCheck"];
 const bridge = {
   testShortcut: (listener: (chord: string, taken: boolean) => void) => {
     shortcutTest = listener;
@@ -315,6 +330,12 @@ const bridge = {
       ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
       version: config.version + 1,
     };
+    if (
+      config.provider === "openai-compatible" &&
+      verdict?.baseUrl === config.baseUrl &&
+      verdict.model === config.model
+    )
+      config = { ...config, visionCheck: verdict };
     if (patch.decider !== undefined) deciderPicked = true;
     else if (!deciderPicked) config = { ...config, decider: defaultDecider(config, true) };
     return ok(config);
@@ -351,6 +372,48 @@ const bridge = {
       return practise(practice);
     }
     return ok(report());
+  },
+  routeCheck: async ({ check, baseUrl, model }: LiveAgentRouteCheckRequest) => {
+    const code = params.get(check);
+    if (code === "wait") await new Promise<never>(() => {});
+    if (check === "vision") {
+      if (!code || code === "wrong_answer" || code === "rejected") {
+        verdict = { baseUrl, model, ok: !code, atMs: 1 };
+        if (
+          config.provider === "openai-compatible" &&
+          baseUrl === config.baseUrl &&
+          model === config.model
+        )
+          config = { ...config, visionCheck: verdict };
+      }
+      return ok({ check, code: (code ?? "ok") as LiveAgentVisionCode, ms: 920 });
+    }
+    const route = compatibleRouteId(baseUrl);
+    const id =
+      route === "ollama"
+        ? "gemma3:4b"
+        : route === "openrouter"
+          ? "qwen/qwen3-vl-8b-instruct"
+          : server.model;
+    const models = [
+      {
+        id,
+        vision: route === "openrouter" ? true : null,
+        prices: route === "openrouter" ? { inputPerM: 0.25, outputPerM: 0.75 } : null,
+      },
+      { id: "text-only", vision: false, prices: null },
+      { id: "no-rates", vision: true, prices: null },
+    ];
+    return ok({
+      check,
+      code: (code ??
+        (!model
+          ? "listed"
+          : models.some((entry) => entry.id === model)
+            ? "ok"
+            : "model_missing")) as LiveAgentConnectionCode,
+      models: code ? [] : models,
+    });
   },
   visionModels: async () =>
     params.get("keybad")
