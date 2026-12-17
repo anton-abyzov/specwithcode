@@ -385,3 +385,213 @@ describe("makeMacSwapUpdater with a revoked gh sign-in", () => {
     });
   });
 });
+
+// Release files are attached one platform at a time, and a pre-release may never get them all.
+describe("makeMacSwapUpdater with Include pre-releases", () => {
+  const manifest = (version: string, zip: string) =>
+    `version: ${version}\nfiles:\n  - url: ${zip}\n    sha512: abc\n    size: 1\n`;
+  // id 10*n is the manifest, 10*n+1 the arm64 zip.
+  const listing = (
+    releases: ReadonlyArray<{
+      tag: string;
+      prerelease: boolean;
+      manifest: string;
+      zip?: string;
+      zipState?: string;
+    }>,
+  ) => {
+    const bodies = new Map<number, string>();
+    const json = releases.map((release, index) => {
+      const id = (index + 1) * 10;
+      bodies.set(id, release.manifest);
+      return {
+        tag_name: release.tag,
+        prerelease: release.prerelease,
+        assets: [
+          { id, name: "latest-mac.yml", size: release.manifest.length },
+          ...(release.zip
+            ? [
+                {
+                  id: id + 1,
+                  name: release.zip,
+                  size: 1,
+                  ...(release.zipState ? { state: release.zipState } : {}),
+                },
+              ]
+            : []),
+        ],
+      };
+    });
+    return (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/releases?")) return Response.json(json);
+      const body = bodies.get(Number(url.split("/").at(-1)));
+      return body === undefined ? new Response(null, { status: 404 }) : new Response(body);
+    }) as typeof fetch;
+  };
+  const swapUpdater = (fetchImpl: typeof fetch) => {
+    const dir = FS.mkdtempSync(Path.join(OS.tmpdir(), "studio-swap-prerelease-"));
+    scratch.push(dir);
+    return makeMacSwapUpdater({
+      app: {
+        getPath: () => dir,
+        getVersion: () => "1.2.3",
+        quit: () => undefined,
+        on: () => undefined as never,
+      },
+      fetch: fetchImpl,
+      resolveToken: async () => null,
+      arch: "arm64",
+      execPath: Path.join(dir, "bin", "electron"),
+      pid: 999_999,
+    });
+  };
+  const found = (updater: ReturnType<typeof makeMacSwapUpdater>) =>
+    Effect.gen(function* () {
+      const offered: unknown[] = [];
+      yield* updater.on("update-available", (info: { version: string }) => {
+        offered.push(info.version);
+      });
+      yield* updater.on("update-not-available", () => {
+        offered.push(null);
+      });
+      yield* updater.setFeedURL({ provider: "github", owner: "o", repo: "r" } as never);
+      yield* updater.checkForUpdates;
+      return offered;
+    });
+
+  const brokenPrereleases = [
+    // The manifest names another version.
+    {
+      tag: "v1.2.7",
+      prerelease: true,
+      manifest: manifest("1.2.8", "Persi-1.2.8-arm64.zip"),
+      zip: "Persi-1.2.8-arm64.zip",
+    },
+    // An Intel build only.
+    {
+      tag: "v1.2.6",
+      prerelease: true,
+      manifest: manifest("1.2.6", "Persi-1.2.6-x64.zip"),
+      zip: "Persi-1.2.6-x64.zip",
+    },
+  ];
+
+  effectIt.effect("passes broken pre-releases by for the next release this Mac can take", () => {
+    const fetchImpl = listing([
+      ...brokenPrereleases,
+      {
+        tag: "v1.2.5",
+        prerelease: true,
+        manifest: manifest("1.2.5", "Persi-1.2.5-arm64.zip"),
+        zip: "Persi-1.2.5-arm64.zip",
+      },
+      {
+        tag: "v1.2.4",
+        prerelease: false,
+        manifest: manifest("1.2.4", "Persi-1.2.4-arm64.zip"),
+        zip: "Persi-1.2.4-arm64.zip",
+      },
+    ]);
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const off = swapUpdater(fetchImpl);
+        expect(yield* found(off)).toEqual(["1.2.4"]);
+        const on = swapUpdater(fetchImpl);
+        yield* on.setIncludePrereleases(true);
+        expect(yield* found(on)).toEqual(["1.2.5"]);
+      }),
+    );
+  });
+
+  effectIt.effect("passes by a pre-release whose zip is still uploading", () => {
+    const updater = swapUpdater(
+      listing([
+        {
+          tag: "v1.2.6",
+          prerelease: true,
+          manifest: manifest("1.2.6", "Persi-1.2.6-arm64.zip"),
+          zip: "Persi-1.2.6-arm64.zip",
+          zipState: "open",
+        },
+        {
+          tag: "v1.2.5",
+          prerelease: true,
+          manifest: manifest("1.2.5", "Persi-1.2.5-arm64.zip"),
+          zip: "Persi-1.2.5-arm64.zip",
+        },
+      ]),
+    );
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* updater.setIncludePrereleases(true);
+        expect(yield* found(updater)).toEqual(["1.2.5"]);
+      }),
+    );
+  });
+
+  effectIt.effect("reports up to date when only broken pre-releases are newer", () => {
+    const updater = swapUpdater(listing(brokenPrereleases));
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* updater.setIncludePrereleases(true);
+        expect(yield* found(updater)).toEqual([null]);
+      }),
+    );
+  });
+
+  effectIt.effect(
+    "still fails the check for a promoted release without a build for this Mac",
+    () => {
+      const updater = swapUpdater(
+        listing([
+          {
+            tag: "v1.2.4",
+            prerelease: false,
+            manifest: manifest("1.2.4", "Persi-1.2.4-x64.zip"),
+            zip: "Persi-1.2.4-x64.zip",
+          },
+        ]),
+      );
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* updater.setIncludePrereleases(true);
+          const exit = yield* Effect.exit(found(updater));
+          expect(Exit.isFailure(exit)).toBe(true);
+        }),
+      );
+    },
+  );
+
+  effectIt.effect("forgets a found pre-release when the setting changes or it is dropped", () => {
+    const fetchImpl = listing([
+      {
+        tag: "v1.2.5",
+        prerelease: true,
+        manifest: manifest("1.2.5", "Persi-1.2.5-arm64.zip"),
+        zip: "Persi-1.2.5-arm64.zip",
+      },
+    ]);
+    const noCandidate = (updater: ReturnType<typeof makeMacSwapUpdater>) =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(updater.downloadUpdate);
+        const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null;
+        return (error as { cause?: Error } | null)?.cause?.message;
+      });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const switched = swapUpdater(fetchImpl);
+        yield* switched.setIncludePrereleases(true);
+        expect(yield* found(switched)).toEqual(["1.2.5"]);
+        yield* switched.setIncludePrereleases(false);
+        expect(yield* noCandidate(switched)).toBe("Check for updates before downloading.");
+
+        const dropped = swapUpdater(fetchImpl);
+        yield* dropped.setIncludePrereleases(true);
+        expect(yield* found(dropped)).toEqual(["1.2.5"]);
+        yield* dropped.discardDownload("1.2.5");
+        expect(yield* noCandidate(dropped)).toBe("Check for updates before downloading.");
+      }),
+    );
+  });
+});

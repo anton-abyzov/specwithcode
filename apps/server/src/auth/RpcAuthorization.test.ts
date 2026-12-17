@@ -509,6 +509,13 @@ describe("settings mutation authorization", () => {
           providerInstanceMutation,
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      // Opting a machine into pre-releases is a settings change like any other.
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { includePrereleases: true },
+          providerInstanceMutation,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
       expect(handled).toBe(1);
     }).pipe(Effect.scoped),
   );

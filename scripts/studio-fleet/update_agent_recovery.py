@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import stat
 import sys
 import urllib.parse
@@ -56,9 +57,11 @@ def _metadata(agent, release):
             'checkedAt': agent.state['checkedAt']}
     if release.get(CHANNEL_KEY):
         meta['channel'] = release[CHANNEL_KEY]
-    # Whether GitHub still marked it unpromoted when it was found: load_release passes by a cached
-    # record of a 1.1+ build that was (or that predates this key) unless a request names it.
+    # Whether GitHub still marked it unpromoted, and the release train held it, when it was found:
+    # load_release passes by a cached record of a 1.1+ build that was (or that predates these keys)
+    # unless "Include pre-releases" takes it or a request names it.
     meta['prerelease'] = bool(release.get('prerelease'))
+    meta['held'] = held(release.get('body'))
     directory = ua.ensure_dir(agent.release_dir(version), agent.home)
     if ua.PLAN_ASSET not in assets:
         meta['manual'] = 'SpecWithCode %s needs a manual upgrade: the release has no update plan.' % version
@@ -119,20 +122,53 @@ def github_releases(agent):
 
 
 TRAIN_SINCE = (1, 1, 0)
+SETTING_KEY = 'includePrereleases'
+# scripts/release/release_train.py HOLD_RE: `hold` writes this line at the top of a pre-release's notes.
+HOLD_MARKER = re.compile(r'^<!-- release-train: hold: .*-->', re.MULTILINE)
 
 
-def unpromoted(agent, release, version):
-    """True when this release is not out yet and must be passed by: from 1.1.0 on, GitHub's
-    prerelease flag marks a build whose Windows and Linux files are not attached yet; it is
-    promoted to Latest once they are (docs/studio/release-train.md). There is one channel: a
-    config that still says `preview` (the retired Insiders track) is read as `stable`. Only an
-    install request bound to this exact version takes it (a fleet rollout names it). Before
-    1.1.0 the version alone decides: the 0.2.x alphas were published as prereleases and still
-    count."""
+def includes_prereleases(agent):
+    """This machine's "Include pre-releases", read from the service's own server settings each time,
+    so the app and the agent never disagree (a second copy in config.json could). Only a literal
+    true turns it on: a missing, unreadable, foreign, oversized or malformed file is Stable only."""
     ua = _ua(agent)
-    if not release.get('prerelease') or ua.version_tuple(version) < TRAIN_SINCE:
+    try:
+        value = ua.read_json(agent.own / 'userdata' / 'settings.json', agent.home)
+    except (ua.AgentError, OSError):
         return False
-    return requested_version(agent) != version
+    return isinstance(value, dict) and value.get(SETTING_KEY) is True
+
+
+def held(body):
+    """True when the release train holds the build: its notes carry the hold marker."""
+    return isinstance(body, str) and HOLD_MARKER.search(body) is not None
+
+
+def may_take(agent, version, prerelease, on_hold, include):
+    """The agent's half of packages/shared/src/releasePromotion.ts mayTakeRelease, for a plain
+    version. From 1.1.0 on, GitHub's prerelease flag marks a build the release train has not
+    promoted to Latest yet (docs/studio/release-train.md). Such a build is taken only with "Include
+    pre-releases" on (`include`) and while it is not held, or by an install request bound to this
+    exact version (a fleet rollout names it). There is one channel: a config that still says
+    `preview` (the retired Insiders track) is read as `stable`. Before 1.1.0 the version alone
+    decides: the 0.2.x alphas were published as prereleases and still count."""
+    ua = _ua(agent)
+    if not prerelease or ua.version_tuple(version) < TRAIN_SINCE:
+        return True
+    return requested_version(agent) == version or (include and not on_hold)
+
+
+def unpromoted(agent, release, version, include):
+    """True when check() must pass this release by (may_take)."""
+    return not may_take(agent, version, bool(release.get('prerelease')), held(release.get('body')), include)
+
+
+def admitted_by_setting(agent, meta):
+    """True for a cached 1.1+ build GitHub had not promoted that no install request names: only
+    "Include pre-releases" lets the agent take it, so a hold placed since must still stop it."""
+    version = meta.get('version')
+    return meta.get('prerelease') is not False and (_ua(agent).version_tuple(version) or ()) >= TRAIN_SINCE \
+        and requested_version(agent) != version
 
 
 def check(agent):
@@ -142,13 +178,14 @@ def check(agent):
     seen = set()
     installed = ua.version_tuple(agent.inst['version'])
     current_present = False
+    include = includes_prereleases(agent)
     for release in releases:
         if not isinstance(release, dict) or release.get('draft'):
             continue
         version = ua.tag_version(release.get('tag_name'))
         if version is None or ua.version_tuple(version) < installed:
             continue
-        if ua.version_tuple(version) > installed and unpromoted(agent, release, version):
+        if ua.version_tuple(version) > installed and unpromoted(agent, release, version, include):
             continue
         ua._refuse_if(version in seen, 'The release feed contains ambiguous duplicate versions')
         seen.add(version)
@@ -199,9 +236,11 @@ def load_release(agent, version):
             return None
         if meta.get('channel') == 'candidate' and requested_version(agent) != version:
             return None  # A candidate is only ever installed for the request that named it.
-        if (meta.get('prerelease') is not False and ua.version_tuple(version) >= TRAIN_SINCE
-                and requested_version(agent) != version):
-            return None  # Unpromoted when found, or cached by the retired Insiders track: check again.
+        # Unpromoted when found, or cached by the retired Insiders track or before the hold key: unless
+        # the setting is on now and the build was not held, check again.
+        if not may_take(agent, version, meta.get('prerelease') is not False, meta.get('held') is not False,
+                        includes_prereleases(agent)):
+            return None
         if meta.get('plan') is not None:
             ua.validate_plan(meta['plan'], version)
             data = ua.read_owned(agent.release_dir(version) / ua.PLAN_ASSET, agent.home, ua.LIMITS[ua.PLAN_ASSET])

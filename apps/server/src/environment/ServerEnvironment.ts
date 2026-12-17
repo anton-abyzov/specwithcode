@@ -413,6 +413,7 @@ export const make = Effect.gen(function* () {
       linkedMembersSync: true,
       optionalProjectFolder: true,
       updatePauseSetting: true,
+      prereleaseUpdateSetting: true,
       spokenCoordinatorSend: true,
       linkedPlans: true,
       projectKnowledge: true,

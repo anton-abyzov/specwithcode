@@ -4161,6 +4161,12 @@ export const de: PhraseCatalog = {
     "Die Änderung auf {machine} konnte nicht bestätigt werden. Der Schalter zeigt, was {machine} meldet.",
   "{machine} runs a Persi version without this setting. Update {machine} first.":
     "Auf {machine} läuft eine Persi-Version ohne diese Einstellung. Aktualisiere zuerst {machine}.",
+  "Include pre-releases": "Vorabversionen einbeziehen",
+  "Install new Persi builds as soon as they are published, before they become the Latest release. Pre-releases arrive earlier and may be unstable or incomplete on some platforms. Turning this off never installs an older build.":
+    "Installiert neue Persi-Builds, sobald sie veröffentlicht sind, noch bevor sie zum Latest-Release werden. Vorabversionen kommen früher und können auf manchen Plattformen instabil oder unvollständig sein. Ausschalten installiert nie einen älteren Build.",
+  "This machine runs {version}, a pre-release. It stays on it until a newer release is out.":
+    "Dieser Rechner nutzt {version}, eine Vorabversion. Er bleibt dabei, bis ein neueres Release erscheint.",
+  "Update {version} is a pre-release.": "Update {version} ist eine Vorabversion.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} kann nur ein Projekt ausführen, von dem es eine Kopie hat. Öffne zuerst ein Projekt auf diesem Rechner und füge es dann hier zu {name} hinzu.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":

@@ -26,6 +26,7 @@ import * as Path from "effect/Path";
 import { HttpClient } from "effect/http";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@specweave-studio/shared/cliRelease";
+import { includePrereleasesFromSettingsText } from "@specweave-studio/shared/releasePromotion";
 
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
@@ -36,6 +37,7 @@ import {
   PinnedRuntimeInstallError,
   PinnedRuntimePreflightBlockedError,
 } from "./pinnedRuntime.ts";
+import { lookUpReleasePromotion } from "./releasePromotionLookup.ts";
 import { decodeServicePreflightResult } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { isExactServiceVersion, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
@@ -50,11 +52,26 @@ export function resolveServerSelfUpdateCapability(input: {
   return input.launcherManaged ? ("boot-service" as const) : null;
 }
 
+/**
+ * An update request. `honorPrereleaseSetting` is set only by the
+ * `server.updateServer` handlers, never decoded from a client: a person's
+ * "Update" on another machine must respect that machine's "Include
+ * pre-releases" setting, while a fleet rollout names an unpromoted build on
+ * purpose and stays ungated.
+ */
+export type ServerSelfUpdateRequest = ServerSelfUpdateInput & {
+  readonly honorPrereleaseSetting?: boolean;
+};
+
+/** Why a machine with "Include pre-releases" off refuses a remote update. */
+export const prereleaseRefusalReason = (version: string) =>
+  `${version} is a pre-release. Turn on Include pre-releases for this machine in Settings > Machines > Updates, or wait until it is released.`;
+
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,
   {
     readonly update: (
-      input: ServerSelfUpdateInput,
+      input: ServerSelfUpdateRequest,
       reportProgress?: (
         stage: ServerSelfUpdateProgressStage,
       ) => Effect.Effect<void, ServerSelfUpdateError>,
@@ -224,6 +241,20 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     const targetVersion = input.targetVersion.trim();
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact specweave-studio version.`);
+    }
+    // Before anything is downloaded. Only a positive answer refuses: when GitHub cannot be
+    // asked, the request goes ahead as it did before the setting existed.
+    if (input.honorPrereleaseSetting === true) {
+      const settingsText = yield* fs
+        .readFileString(serverConfig.settingsPath)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (!includePrereleasesFromSettingsText(settingsText)) {
+        const answer = yield* lookUpReleasePromotion({
+          version: targetVersion,
+          releaseBaseUrl,
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+        if (answer === "prerelease") return yield* failWith(prereleaseRefusalReason(targetVersion));
+      }
     }
     const token = Symbol(targetVersion);
     const take = Ref.modify(inFlight, (current) =>

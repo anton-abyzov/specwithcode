@@ -3,6 +3,7 @@ import type { EnvironmentId, HandoffPreflightResult } from "@specweave-studio/co
 import type { ServerUpdateState } from "@specweave-studio/client-runtime/state/server";
 import { useEffect, useRef } from "react";
 
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { useServerConfigs } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import {
@@ -54,7 +55,16 @@ function DestinationUpdateRow({
 }) {
   const config = useServerConfigs().get(environmentId) ?? null;
   const state = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
-  const mismatch = resolveServerConfigVersionMismatch(config);
+  // This app's own version is what Update installs there, never a pre-release
+  // the destination has not opted into: such a destination is offered the
+  // newest promoted release instead, when it runs an older one.
+  const desktopUpdate = useDesktopUpdateState();
+  const mismatch = resolveServerConfigVersionMismatch(
+    config,
+    null,
+    desktopUpdate?.prereleaseVersions ?? null,
+    desktopUpdate?.latestPromotedVersion ?? null,
+  );
   const previous = useRef<ServerUpdateState["status"] | null>(null);
   const notify = useRef(onUpdated);
   useEffect(() => {
@@ -80,7 +90,7 @@ function DestinationUpdateRow({
             installation={config?.environment.capabilities.serverInstallation}
             desktopAppUpdate={supportsDesktopAppUpdate(config)}
             threadContinuation={supportsServerUpdateThreadContinuation(config)}
-            targetVersion={mismatch.clientVersion}
+            targetVersion={mismatch.targetVersion}
             label={state.status === "failed" ? `Retry updating ${label}` : `Update ${label}`}
           />
         </div>

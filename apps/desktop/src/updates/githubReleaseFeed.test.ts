@@ -13,23 +13,34 @@ import {
   parseUpdateManifest,
   selectMacZip,
   selectNewestRelease,
+  selectReleaseCandidates,
   versionFromTag,
   type GitHubRelease,
 } from "./githubReleaseFeed.ts";
 
 const release = (
   tagName: string,
-  options: { draft?: boolean; prerelease?: boolean; assets?: string[] } = {},
+  options: {
+    draft?: boolean;
+    prerelease?: boolean;
+    assets?: string[];
+    body?: string;
+    manifestState?: string;
+    manifestSize?: number;
+  } = {},
 ): GitHubRelease => ({
   tagName,
   draft: options.draft ?? false,
   prerelease: options.prerelease ?? false,
-  body: null,
+  body: options.body ?? null,
   publishedAt: null,
   assets: (options.assets ?? ["latest-mac.yml"]).map((name, index) => ({
     id: index + 1,
     name,
-    size: 1,
+    size: name === "latest-mac.yml" ? (options.manifestSize ?? 1) : 1,
+    ...(name === "latest-mac.yml" && options.manifestState !== undefined
+      ? { state: options.manifestState }
+      : {}),
   })),
 });
 
@@ -142,6 +153,98 @@ describe("githubReleaseFeed", () => {
         manifestName: "latest-mac.yml",
       }),
     ).toBeNull();
+  });
+
+  describe("with Include pre-releases", () => {
+    const pick = (
+      releases: ReadonlyArray<GitHubRelease>,
+      includePrereleases: boolean,
+      currentVersion = "1.2.4",
+    ) =>
+      selectNewestRelease({
+        releases,
+        currentVersion,
+        allowPrerelease: false,
+        includePrereleases,
+        manifestName: "latest-mac.yml",
+      })?.version ?? null;
+
+    it("takes a plain build GitHub flags as a prerelease only when it is on", () => {
+      const releases = [release("v1.2.6", { prerelease: true }), release("v1.2.5")];
+      expect(pick(releases, false)).toBe("1.2.5");
+      expect(pick(releases, true)).toBe("1.2.6");
+    });
+
+    it("orders a release candidate below its release and takes it only when on", () => {
+      const candidates = [release("v1.3.0-rc.1", { prerelease: true }), release("v1.2.5")];
+      expect(pick(candidates, false)).toBe("1.2.5");
+      expect(pick(candidates, true)).toBe("1.3.0-rc.1");
+      expect(pick([...candidates, release("v1.3.0")], true)).toBe("1.3.0");
+    });
+
+    it("never takes a nightly or preview developer build through the setting", () => {
+      const releases = [
+        release("v1.2.7-nightly.20261217.1", { prerelease: true }),
+        release("v1.2.7-preview.1", { prerelease: true }),
+        release("v1.2.5"),
+      ];
+      expect(pick(releases, true)).toBe("1.2.5");
+    });
+
+    it("passes a build the release train holds by", () => {
+      const held = release("v1.2.6", {
+        prerelease: true,
+        body: "<!-- release-train: hold: windows attach failed -->\nNotes",
+      });
+      expect(pick([held, release("v1.2.5")], true)).toBe("1.2.5");
+    });
+
+    it("counts a manifest still uploading or empty as absent on a pre-release", () => {
+      const open = release("v1.2.7", { prerelease: true, manifestState: "open" });
+      const empty = release("v1.2.6", { prerelease: true, manifestSize: 0 });
+      expect(pick([open, empty, release("v1.2.5")], true)).toBe("1.2.5");
+      expect(pick([release("v1.2.6", { prerelease: true, manifestState: "uploaded" })], true)).toBe(
+        "1.2.6",
+      );
+    });
+
+    it("never chooses a pre-release stranded below Latest", () => {
+      expect(pick([release("v1.2.5", { prerelease: true }), release("v1.2.6")], true)).toBe(
+        "1.2.6",
+      );
+    });
+
+    it("offers nothing at or below the running version, a pre-release included", () => {
+      const releases = [release("v1.2.6", { prerelease: true }), release("v1.2.4")];
+      expect(pick(releases, true, "1.2.6")).toBeNull();
+      expect(pick(releases, true, "1.2.7")).toBeNull();
+    });
+
+    it("lists every release this Mac may take, newest first, for a fallback", () => {
+      const candidates = selectReleaseCandidates({
+        releases: [
+          release("v1.2.5"),
+          release("v1.2.7", { prerelease: true }),
+          release("v1.2.6", { prerelease: true, assets: ["notes.txt"] }),
+        ],
+        currentVersion: "1.2.4",
+        allowPrerelease: false,
+        includePrereleases: true,
+        manifestName: "latest-mac.yml",
+      });
+      expect(candidates.map((candidate) => candidate.version)).toEqual(["1.2.7", "1.2.5"]);
+    });
+  });
+
+  it("keeps the upload state GitHub reports for an asset", () => {
+    const [parsed] = parseGitHubReleases([
+      {
+        tag_name: "v1.2.6",
+        prerelease: true,
+        assets: [{ id: 1, name: "latest-mac.yml", size: 400, state: "open" }],
+      },
+    ]);
+    expect(parsed?.assets).toEqual([{ id: 1, name: "latest-mac.yml", size: 400, state: "open" }]);
   });
 
   it("parses electron-builder manifests and picks the zip for this Mac", () => {

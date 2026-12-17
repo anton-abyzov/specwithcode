@@ -523,7 +523,18 @@ it. From 1.1.0 a plain version gets `--prerelease --latest=false`: it stays a pr
 macOS files are published, then `scripts/release/release_train.py` promotes the same release to
 Latest with Windows and Linux pending until their files are attached
 ([release channel](./release-train.md)). A suffixed version gets `--prerelease --latest=false`. Drafts are ignored by every updater.
-Signed builds that update through electron-updater never see pre-releases.
+A machine with **Include pre-releases** off, the default, never takes an unpromoted build. The
+setting is `includePrereleases` in that machine's `userdata/settings.json`: the service and
+`specweave-studio update` read their own home's file, the app the file of the service it is
+attached to (its own when none), and the service agent the file of the service it updates. A
+machine with it on takes one as soon as the files its updater needs are attached: Macs and the
+macOS service at publish, Windows and Linux once their attach lands, which is usually after the
+train has promoted the build anyway. That includes signed Macs, whose app is pointed at a feed
+pinned to the release because electron-updater's own lookup reads only Latest
+([Include pre-releases](./release-train.md#include-pre-releases)). The train normally promotes a
+build minutes after publish, so the setting mostly gains those minutes. A published build still
+reaches opted-in machines first: hold a bad build at once with `release_train.py hold`, which
+every updater honors, then ship a higher version.
 
 ### npm
 
@@ -972,4 +983,4 @@ Inspect the plan with `python3 scripts/release/staging_retention.py --root ~/.sp
 
 ## Requesting a release (agent summary)
 
-There is one release channel (docs/studio/release-train.md). Every requested release is published as a GitHub prerelease and becomes Latest by itself as soon as its Windows and Linux files are attached, 20 to 60 minutes later; there is no soak, no daily limit and no hotfix path. `release-daily.yml` (Release scheduled) requests a release of main four times a day (05:07, 11:07, 17:07 and 23:07 UTC) when main holds unreleased commits, so merged work goes out together at the next window; do not request a release after a merge. Never make a release Latest by hand. Only an urgent fix (a broken install or update, data loss, security, a crash or a blocker, or the owner asks) is requested in between: `bash scripts/release/request-release.sh --by "<session or thread>" --urgent "<reason>"`. A plain request dispatches nothing and prints the next window. An urgent one joins the run already waiting for its turn, or dispatches Release macOS with no version; the workflow picks the version, runs wait in one queue, and a run that finds main already released ends green, so never choose a version or check for a running release first, and never dispatch a version you computed. Confirm a change shipped with `bash scripts/release/request-release.sh --released <commit>`; `--dry-run` prints what a run would decide, and `--wait` with `--urgent` (in the background) stays until the run ends. Pass a version only to continue a failed release (`-f version=X.Y.Z -f resume=true`). `bash scripts/release/release.sh <version>` on a Mac is the fallback when Actions cannot run, with nothing queued or running in Release macOS. The runbook is docs/studio/releasing.md.
+There is one release channel (docs/studio/release-train.md). Every requested release is published as a GitHub prerelease and becomes Latest by itself as soon as its macOS files are complete, usually minutes later, with Windows and Linux pending until their files are attached; there is no soak, no daily limit and no hotfix path. `release-daily.yml` (Release scheduled) requests a release of main four times a day (05:07, 11:07, 17:07 and 23:07 UTC) when main holds unreleased commits, so merged work goes out together at the next window; do not request a release after a merge. Never make a release Latest by hand. Only an urgent fix (a broken install or update, data loss, security, a crash or a blocker, or the owner asks) is requested in between: `bash scripts/release/request-release.sh --by "<session or thread>" --urgent "<reason>"`. A plain request dispatches nothing and prints the next window. An urgent one joins the run already waiting for its turn, or dispatches Release macOS with no version; the workflow picks the version, runs wait in one queue, and a run that finds main already released ends green, so never choose a version or check for a running release first, and never dispatch a version you computed. Confirm a change shipped with `bash scripts/release/request-release.sh --released <commit>`; `--dry-run` prints what a run would decide, and `--wait` with `--urgent` (in the background) stays until the run ends. Pass a version only to continue a failed release (`-f version=X.Y.Z -f resume=true`). `bash scripts/release/release.sh <version>` on a Mac is the fallback when Actions cannot run, with nothing queued or running in Release macOS. The runbook is docs/studio/releasing.md.

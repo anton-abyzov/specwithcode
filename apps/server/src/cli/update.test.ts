@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -13,11 +14,15 @@ import {
 } from "@specweave-studio/shared/hostProcess";
 
 import { nodeBundleLauncherScript } from "../cloud/pinnedRuntime.ts";
+import { HttpClient, HttpClientResponse } from "effect/http";
+
 import {
   ifIdleRestart,
+  readIncludePrereleases,
   repointLauncher,
   resolveLaunchedAs,
   resolveLauncherPath,
+  resolveNewestVersion,
 } from "./update.ts";
 
 const hostPlatform = process.platform === "win32" ? "win32" : "linux";
@@ -233,4 +238,96 @@ describe("update --if-idle", () => {
       false,
     );
   });
+});
+
+describe("update release choice", () => {
+  // GitHub's list-releases JSON as served, so the decode is what is under test.
+  const zip = (version: string) => [
+    { name: `studio-${version}-linux-x64.tar.gz`, state: "uploaded" },
+    { name: "SHA256SUMS", state: "uploaded" },
+  ];
+  const releasesJson = JSON.stringify([
+    { tag_name: "v1.2.7", draft: false, prerelease: true, body: null, assets: zip("1.2.7") },
+    {
+      tag_name: "v1.2.6",
+      draft: false,
+      prerelease: true,
+      body: "<!-- release-train: hold: attach failed -->",
+      assets: zip("1.2.6"),
+    },
+    { tag_name: "v1.2.5", draft: false, prerelease: false, body: "Notes", assets: zip("1.2.5") },
+  ]);
+  const serving = (json: string) =>
+    HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(request.url.includes("page=1") ? json : "[]"),
+        ),
+      ),
+    );
+  const newest = (includePrereleases: boolean, json = releasesJson) =>
+    resolveNewestVersion("stable", "linux-x64", { includePrereleases }).pipe(
+      Effect.provideService(HttpClient.HttpClient, serving(json)),
+    );
+
+  it.effect("takes only a promoted release with Include pre-releases off", () =>
+    Effect.gen(function* () {
+      assert.equal(yield* newest(false), "1.2.5");
+    }),
+  );
+
+  it.effect("takes an unheld pre-release with Include pre-releases on", () =>
+    Effect.gen(function* () {
+      assert.equal(yield* newest(true), "1.2.7");
+    }),
+  );
+
+  it.effect("waits for a pre-release's checksum file to finish uploading", () =>
+    Effect.gen(function* () {
+      const uploading = JSON.stringify([
+        {
+          tag_name: "v1.2.7",
+          prerelease: true,
+          assets: [
+            { name: "studio-1.2.7-linux-x64.tar.gz", state: "uploaded" },
+            { name: "SHA256SUMS", state: "starter" },
+          ],
+        },
+        { tag_name: "v1.2.5", prerelease: false, assets: zip("1.2.5") },
+      ]);
+      assert.equal(yield* newest(true, uploading), "1.2.5");
+    }),
+  );
+
+  it.effect("skips a held build even with Include pre-releases on", () =>
+    Effect.gen(function* () {
+      const heldOnly = JSON.stringify([
+        {
+          tag_name: "v1.2.6",
+          prerelease: true,
+          body: "<!-- release-train: hold: attach failed -->",
+          assets: zip("1.2.6"),
+        },
+      ]);
+      const exit = yield* newest(true, heldOnly).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(exit));
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("update Include pre-releases setting", (it) => {
+  it.effect("reads only a literal true from the machine's settings file", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-update-settings-" });
+      const settingsPath = path.join(root, "settings.json");
+      assert.isFalse(yield* readIncludePrereleases(settingsPath));
+      yield* fs.writeFileString(settingsPath, JSON.stringify({ includePrereleases: true }));
+      assert.isTrue(yield* readIncludePrereleases(settingsPath));
+      yield* fs.writeFileString(settingsPath, JSON.stringify({ includePrereleases: "true" }));
+      assert.isFalse(yield* readIncludePrereleases(settingsPath));
+    }).pipe(Effect.scoped),
+  );
 });

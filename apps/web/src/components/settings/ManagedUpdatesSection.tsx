@@ -14,6 +14,7 @@ import type { EnvironmentPresentation } from "../../state/environments";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useMachineNickname } from "../../studio/machineNickname";
 import { UpdatePausePolicyRow } from "./UpdatePausePolicyRow";
+import { UpdatePrereleaseRow } from "./UpdatePrereleaseRow";
 
 const consentLabels = {
   "not-enrolled": "Update permission: Not granted.",
@@ -55,6 +56,8 @@ export function ManagedUpdatesView(props: {
    * a Linux machine has no update agent, but its boot service obeys it.
    */
   pausePolicy?: ReactNode;
+  /** The machine's own "Include pre-releases" choice, on every card like the pause choice. */
+  prereleasePolicy?: ReactNode;
 }) {
   const tx = useTx();
   const { status } = props;
@@ -128,6 +131,7 @@ export function ManagedUpdatesView(props: {
         </>
       )}
       {props.pausePolicy}
+      {props.prereleasePolicy}
       <p className="text-muted-foreground">
         {tx("Update permission is separate from connection and agent work access.")}
       </p>
@@ -316,6 +320,15 @@ export function ManagedUpdatesSection({
         pausePolicy={
           <UpdatePausePolicyRow
             // A new machine starts with no pending position or save.
+            key={environmentId}
+            environmentId={environmentId}
+            label={label}
+            reachable={reachable}
+            local={local}
+          />
+        }
+        prereleasePolicy={
+          <UpdatePrereleaseRow
             key={environmentId}
             environmentId={environmentId}
             label={label}

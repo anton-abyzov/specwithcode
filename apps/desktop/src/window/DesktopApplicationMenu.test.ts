@@ -83,6 +83,7 @@ const layerDesktopUpdates = Layer.succeed(DesktopUpdates.DesktopUpdates, {
   checkIfStale: () => Effect.void,
   applyPreferences: Effect.void,
   registerLocalServiceProbe: () => Effect.void,
+  registerServerSettingsPath: () => Effect.void,
   refreshActivation: Effect.void,
   stageForRun: () => Effect.void,
   appTargetForRun: Effect.succeed(null),

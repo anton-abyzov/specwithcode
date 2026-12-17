@@ -16,6 +16,7 @@ import {
   type CliArchivePlatformKey,
   type CliReleaseChannel,
 } from "@specweave-studio/shared/cliRelease";
+import { includePrereleasesFromSettingsText } from "@specweave-studio/shared/releasePromotion";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -58,7 +59,13 @@ const ReleaseIndex = Schema.Array(
   Schema.Struct({
     tag_name: Schema.String,
     draft: Schema.optional(Schema.Boolean),
-    assets: Schema.optional(Schema.Array(Schema.Struct({ name: Schema.String }))),
+    // Without these the decode dropped GitHub's flag and the hold marker, and stable took
+    // builds the release train had not promoted.
+    prerelease: Schema.optional(Schema.Boolean),
+    body: Schema.optional(Schema.NullOr(Schema.String)),
+    assets: Schema.optional(
+      Schema.Array(Schema.Struct({ name: Schema.String, state: Schema.optional(Schema.String) })),
+    ),
   }),
 );
 const decodeReleaseIndex = Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseIndex));
@@ -71,11 +78,13 @@ const RELEASE_INDEX_MAX_PAGES = 10;
 /**
  * Asks GitHub for the newest published version on a channel, page by page,
  * that has this platform's archive. The Windows zips are attached by a later
- * workflow, so the newest release can briefly lack them.
+ * workflow, so the newest release can briefly lack them. An unpromoted build
+ * counts only with this machine's "Include pre-releases" setting on.
  */
-const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
+export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
   channel: CliReleaseChannel,
   platformKey: CliArchivePlatformKey | undefined,
+  options: { readonly includePrereleases: boolean },
 ) {
   const httpClient = yield* HttpClient.HttpClient;
   for (let page = 1; page <= RELEASE_INDEX_MAX_PAGES; page += 1) {
@@ -107,13 +116,26 @@ const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
           }),
       ),
     );
-    const version = newestCliReleaseVersion(releases, channel, platformKey);
+    const version = newestCliReleaseVersion(releases, channel, platformKey, options);
     if (version !== undefined) return version;
     if (releases.length === 0) break;
   }
   return yield* new CliUpdateError({
     reason: `No published ${channel} release was found${platformKey === undefined ? "" : ` with a ${platformKey} archive`}.`,
   });
+});
+
+/**
+ * This machine's "Include pre-releases" setting, read from the same
+ * settings.json the server and the macOS service agent read. A missing or
+ * unreadable file means Stable only.
+ */
+export const readIncludePrereleases = Effect.fn("cli.update.read_include_prereleases")(function* (
+  settingsPath: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const text = yield* fs.readFileString(settingsPath).pipe(Effect.orElseSucceed(() => null));
+  return includePrereleasesFromSettingsText(text);
 });
 
 /** Whether a launcher target lives inside `<baseDir>/runtime/versions`. */
@@ -310,6 +332,7 @@ export const updateCommand = Command.make("update", {
         baseDir: config.baseDir,
         logsDir: config.logsDir,
         serverRuntimeStatePath: config.serverRuntimeStatePath,
+        settingsPath: config.settingsPath,
         channel: Option.getOrUndefined(flags.channel),
         requestedVersion: Option.getOrUndefined(flags.version),
         allowDowngrade: flags.allowDowngrade,
@@ -421,6 +444,8 @@ const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   readonly baseDir: string;
   readonly logsDir: string;
   readonly serverRuntimeStatePath: string;
+  /** This machine's server settings, which hold "Include pre-releases". */
+  readonly settingsPath: string;
   readonly channel: CliReleaseChannel | undefined;
   readonly requestedVersion: string | undefined;
   readonly allowDowngrade: boolean;
@@ -448,7 +473,13 @@ const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   progress.status("Checking for updates...");
   const targetVersion = yield* (
     input.requestedVersion === undefined
-      ? resolveNewestVersion(channel, cliArchivePlatformKey(platform, arch))
+      ? readIncludePrereleases(input.settingsPath).pipe(
+          Effect.flatMap((includePrereleases) =>
+            resolveNewestVersion(channel, cliArchivePlatformKey(platform, arch), {
+              includePrereleases,
+            }),
+          ),
+        )
       : Effect.succeed(input.requestedVersion)
   ).pipe(Effect.ensuring(Effect.sync(progress.finish)));
   const targetChannel = cliReleaseChannelOf(targetVersion);

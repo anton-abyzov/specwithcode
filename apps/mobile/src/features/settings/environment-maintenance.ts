@@ -49,11 +49,18 @@ const Releases = Schema.Array(
   Schema.Struct({
     tag_name: Schema.String,
     draft: Schema.optionalKey(Schema.Boolean),
+    // Kept so the lookup offers only builds the release train has promoted and never a held one.
+    prerelease: Schema.optionalKey(Schema.Boolean),
+    body: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
 const decodeReleases = Schema.decodeUnknownSync(Releases);
 
-/** Preserve the host's release channel and never offer a downgrade. */
+/**
+ * Preserve the host's release channel and never offer a downgrade. Only a
+ * promoted release is offered: whether a host takes pre-releases is that
+ * host's own setting, and its server refuses one it did not opt into.
+ */
 export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
   const channel = cliReleaseChannelOf(currentVersion);
   for (let page = 1; ; page++) {

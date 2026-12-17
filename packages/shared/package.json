@@ -260,6 +260,10 @@
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"
     },
+    "./releasePromotion": {
+      "types": "./src/releasePromotion.ts",
+      "import": "./src/releasePromotion.ts"
+    },
     "./updatePause": {
       "types": "./src/updatePause.ts",
       "import": "./src/updatePause.ts"

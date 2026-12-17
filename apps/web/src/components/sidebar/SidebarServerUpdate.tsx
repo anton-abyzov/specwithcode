@@ -16,6 +16,7 @@ import {
   dismissVersionMismatch,
   isServerUpdateFailureDismissed,
   isVersionMismatchDismissed,
+  offerableRelease,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
@@ -94,11 +95,25 @@ function SidebarServerUpdateRow({
   // this app's own version. This machine's own server follows the app's update.
   const desktopUpdate = useDesktopUpdateState();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  // A pre-release this app found goes only to a machine that opted in; each
+  // version is filtered on its own, so a promoted one under it still counts.
+  const prereleaseVersions = desktopUpdate?.prereleaseVersions ?? [];
+  const offer = {
+    prereleaseVersions,
+    targetIncludesPrereleases: config.settings?.includePrereleases === true,
+  };
   const newestRelease =
     environmentId === primaryEnvironmentId
       ? null
-      : newestOf(desktopUpdate?.downloadedVersion, desktopUpdate?.availableVersion);
-  const mismatch = resolveServerConfigVersionMismatch(config, newestRelease);
+      : newestOf(
+          newestOf(
+            offerableRelease(desktopUpdate?.downloadedVersion, offer),
+            offerableRelease(desktopUpdate?.availableVersion, offer),
+          ),
+          // The newest promoted release, for a machine left out of a pre-release.
+          desktopUpdate?.latestPromotedVersion,
+        );
+  const mismatch = resolveServerConfigVersionMismatch(config, newestRelease, prereleaseVersions);
   const selfUpdate = resolveServerSelfUpdateCapability(config);
   const desktopAppUpdate = supportsDesktopAppUpdate(config);
   const threadContinuation = supportsServerUpdateThreadContinuation(config);

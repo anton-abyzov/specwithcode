@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@specweave-studio/contracts";
 import type { StudioFleetMachine } from "@specweave-studio/contracts/studioFleet";
 import { useMemo } from "react";
 
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { useServerConfigs } from "../../state/entities";
 import { useStudioFleet } from "../../studio/fleet";
 import { useMachineNicknames } from "../../studio/machineNickname";
@@ -60,6 +61,11 @@ export function useHandoffDestinations(
   const fleet = useStudioFleet(sourceEnvironmentId);
   const name = useMachineNicknames();
   const configs = useServerConfigs();
+  // A pre-release this app runs does not make a machine that stays on releases outdated.
+  // It is behind the newest promoted release, though.
+  const desktopUpdate = useDesktopUpdateState();
+  const prereleaseVersions = desktopUpdate?.prereleaseVersions ?? null;
+  const latestPromotedVersion = desktopUpdate?.latestPromotedVersion ?? null;
   return useMemo(
     () =>
       handoffDestinations(
@@ -69,8 +75,21 @@ export function useHandoffDestinations(
         includeThisMachine,
         // Known only for machines this window is connected to; the check still catches the rest.
         (environmentId) =>
-          resolveServerConfigVersionMismatch(configs.get(environmentId) ?? null) !== null,
+          resolveServerConfigVersionMismatch(
+            configs.get(environmentId) ?? null,
+            null,
+            prereleaseVersions,
+            latestPromotedVersion,
+          ) !== null,
       ),
-    [configs, fleet.snapshot, includeThisMachine, name, sourceEnvironmentId],
+    [
+      configs,
+      fleet.snapshot,
+      includeThisMachine,
+      latestPromotedVersion,
+      name,
+      prereleaseVersions,
+      sourceEnvironmentId,
+    ],
   );
 }
