@@ -342,9 +342,37 @@ export interface LoadBenchThreadPlan {
 }
 
 /** Threads in write order: small threads first, the big thread last so it is newest. */
-export function* loadBenchThreads(scale: LoadBenchScale): Generator<LoadBenchThreadPlan> {
+export function* loadBenchThreads(
+  scale: LoadBenchScale,
+  navigation = false,
+): Generator<LoadBenchThreadPlan> {
   let seconds = 0;
   for (let project = 0; project < scale.projects; project++) {
+    if (navigation) {
+      const projectId = loadBenchProjectId(project);
+      const threadId = ThreadId.make(`project-coordinator:${projectId}`);
+      const turns = scale.bigThreadTurns + project + 1;
+      yield {
+        projectIndex: project,
+        created: threadCreated({
+          threadId,
+          projectId,
+          title: "Coordinator",
+          seconds,
+          settled: false,
+        }),
+        turns: Array.from({ length: turns }, (_, turn) =>
+          turnEvents({
+            ...scale,
+            threadId,
+            turn,
+            seconds: seconds + (turn + 1) * 60,
+            items: scale.itemsPerTurn,
+          }),
+        ),
+      };
+      seconds += turns * 60;
+    }
     for (let index = 0; index < scale.threadsPerProject; index++) {
       seconds += 60;
       const threadId = ThreadId.make(`load-bench-thread-${project}-${index}`);

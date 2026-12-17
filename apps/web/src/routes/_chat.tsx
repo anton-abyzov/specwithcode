@@ -1,13 +1,11 @@
 import { AuthPreviewOperateScope } from "@specweave-studio/contracts";
 import { Outlet, createFileRoute, redirect, useNavigate, useParams } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 
-const ThreadRouteView = lazy(() =>
-  import("../components/ThreadRouteView").then((module) => ({ default: module.ThreadRouteView })),
-);
+import { ThreadRouteView } from "./-threadView";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useHiddenAideThread } from "../studio/hiddenAideRoute";
 import { useLegacySidebarEnabled } from "../hooks/useSettings";
