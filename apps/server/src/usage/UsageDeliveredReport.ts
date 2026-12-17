@@ -41,6 +41,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
 
 import * as ServerConfig from "../config.ts";
 import {
@@ -240,14 +241,15 @@ const make = Effect.gen(function* () {
     const turnsSinceIso = DateTime.formatIso(
       DateTime.makeUnsafe(Date.parse(`${input.sinceDay}T00:00:00.000Z`) - DAY_MS),
     );
-    const snapshot = yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          // Provider threads first, then run attempts; within each, oldest row first.
-          const owned = yield* sql<{
-            readonly native_id: string | null;
-            readonly thread_id: string;
-          }>`
+    // A read snapshot on a WAL reader: the report never takes the write lock.
+    const snapshot = yield* withReadSnapshot(
+      sql,
+      Effect.gen(function* () {
+        // Provider threads first, then run attempts; within each, oldest row first.
+        const owned = yield* sql<{
+          readonly native_id: string | null;
+          readonly thread_id: string;
+        }>`
             SELECT native_id, thread_id FROM (
               SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS native_id,
                      p.thread_id AS thread_id, 0 AS source, p.rowid AS position
@@ -260,30 +262,29 @@ const make = Effect.gen(function* () {
             WHERE native_id IS NOT NULL
             ORDER BY source, position
           `;
-          const projects = yield* sql<ProjectRow>`
+        const projects = yield* sql<ProjectRow>`
             SELECT project_id, title, workspace_root,
                    json_extract(workspace_settings_json, '$.coordinatorThreadId') AS coordinator_thread_id
             FROM projection_projects
             WHERE deleted_at IS NULL
           `;
-          const threads = yield* sql<ThreadRow>`
+        const threads = yield* sql<ThreadRow>`
             SELECT thread_id, project_id, title,
                    json_extract(payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
                    json_extract(payload_json, '$.lineage.relationshipToParent') AS relationship,
                    json_extract(payload_json, '$.pullRequests') AS pull_requests
             FROM orchestration_v2_projection_threads
           `;
-          const turns = yield* readRecordedTurns(
-            sql,
-            turnsSinceIso,
-            DateTime.formatIso(
-              DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
-            ),
-          );
-          return { owned, projects, threads, turns };
-        }),
-      )
-      .pipe(Effect.mapError(failed("Persi's own records could not be read.")));
+        const turns = yield* readRecordedTurns(
+          sql,
+          turnsSinceIso,
+          DateTime.formatIso(
+            DateTime.makeUnsafe(Date.parse(input.untilDay + "T00:00:00Z") + 2 * DAY_MS),
+          ),
+        );
+        return { owned, projects, threads, turns };
+      }),
+    ).pipe(Effect.mapError(failed("Persi's own records could not be read.")));
 
     const sessionThread = new Map<string, string>();
     for (const row of snapshot.owned) {
