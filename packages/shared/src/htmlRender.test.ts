@@ -704,7 +704,9 @@ describe("stage pages", () => {
       (_, index) => `a${String(index).padStart(16_403, "0")}`,
     ).join(" ");
     expect(isHtmlRenderStagePage(`<link ${longNames}>${marker}`)).toBe(true);
-    expect(performance.now() - namesStarted).toBeLessThan(1_000);
+    // Linear work takes well under a second; quadratic work on this 24 MB input takes minutes.
+    // The wider limit keeps a busy shared runner from failing it.
+    expect(performance.now() - namesStarted).toBeLessThan(3_000);
     // HTML folds ASCII letters only: the Kelvin sign in `linK` makes an unknown tag.
     expect(isHtmlRenderStagePage(`<head><lin\u212a>${marker}`)).toBe(false);
     expect(isHtmlRenderStagePage(`<met\u212a name="specwithcode-page" content="stage">`)).toBe(

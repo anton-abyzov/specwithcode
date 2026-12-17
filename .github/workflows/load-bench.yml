@@ -2,10 +2,12 @@ name: Load benchmark
 
 # A non-blocking load-speed report: apps/web/tests/load-bench/run.mjs on the fast profile with
 # the small fixture, head against base, as a table in the job summary plus the JSON results as
-# an artifact. Opt-in only, on demand or on a pull request labelled `load-bench`, for the reason
-# ci.yml left pull requests in #277: every always-on suite costs runner minutes on this private
-# repository. Shared runners are noisy, so treat timing deltas here as a hint and compare bytes;
-# repeatable timings come from `vp run bench:load` on one quiet machine.
+# an artifact. Opt-in only, on demand or when the `load-bench` label is added to a pull request:
+# shared runners are noisy, so an always-on run would add a check to every push whose timing
+# deltas are only a hint (compare bytes; repeatable timings come from `vp run bench:load` on one
+# quiet machine). The trigger is `labeled` alone, because a trigger cannot filter by label and a
+# `synchronize` trigger created a run on every push that only ended as skipped. To measure a
+# later push, remove the label and add it again.
 
 on:
   workflow_dispatch:
@@ -19,7 +21,7 @@ on:
         required: false
         default: "3"
   pull_request:
-    types: [labeled, synchronize]
+    types: [labeled]
 
 permissions:
   contents: read
@@ -27,13 +29,9 @@ permissions:
 jobs:
   bench:
     name: Load benchmark (report only)
-    # Adding any other label must neither start nor restart the run: a `labeled` event counts
-    # only for the `load-bench` label itself, and concurrency sits on the job, so a skipped
-    # run never cancels a running one.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (contains(github.event.pull_request.labels.*.name, 'load-bench') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'load-bench'))
+    # Adding any other label must neither start nor restart the run, and concurrency sits on
+    # the job, so a skipped run never cancels a running one.
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'load-bench'
     concurrency:
       group: load-bench-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true

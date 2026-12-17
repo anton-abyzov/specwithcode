@@ -6,10 +6,13 @@ name: Platform tests
 # suite on the same Linux runner and Node, and the server's changed files. Each
 # job uploads its logs; the summary job lists every failing test file per OS.
 #
-# A pull request runs only when it carries the `windows-tests` label, added once
-# it is ready to merge or when it changes Windows behavior. These runs cost more
-# than half of the Actions bill, and most were cancelled by the next push. Adding
-# the label starts a run, and each later push reruns it.
+# A pull request runs only when the `windows-tests` label is added to it, once it
+# is ready to merge or when it changes Windows behavior. The Windows suites take
+# 15 to 28 minutes and are not green yet, so running them on every push would
+# make every pull request slower and red. The trigger is `labeled` alone: a
+# trigger cannot filter by label, and the `opened` and `synchronize` triggers
+# created a run on every push that only ended as skipped. To test a later push,
+# remove the label and add it again.
 #
 # A labeled pull request runs a Windows smoke set: desktop, packages, and the web
 # and server tests that the PR's changes reach (vitest --changed); server uses five
@@ -21,7 +24,7 @@ name: Platform tests
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [labeled]
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -50,8 +53,7 @@ jobs:
     name: Plan platform tests
     if: >-
       ${{ !startsWith(github.head_ref, 'release/') && (github.event_name != 'pull_request' ||
-      github.event.label.name == 'windows-tests' || (github.event.action != 'labeled' &&
-      contains(github.event.pull_request.labels.*.name, 'windows-tests'))) }}
+      github.event.label.name == 'windows-tests') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

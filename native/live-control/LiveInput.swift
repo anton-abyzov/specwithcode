@@ -1020,7 +1020,7 @@ final class LiveInput {
                                             window: observation.window)
           while live(token) {
             let ax = AgentAX(budget: 0.3)
-            if !IsSecureEventInputEnabled(), let current = LiveElements.systemFocus(ax),
+            if !SecureInputHold.now().blocksLook, let current = LiveElements.systemFocus(ax),
                current.facts.pid == target.pid, expected.matches(current, ax, allowEditor: true) {
               locked { times.focusedTarget = true }
               break
@@ -1065,7 +1065,12 @@ final class LiveInput {
   private func keyGate(typing: Bool, keys: [String], _ observation: AgentObservation, focus: AgentExpectedFocus?,
                        pinned: AgentExpectedFocus?, terminalHost: Bool, approved: Bool, _ ax: AgentAX)
     -> (refusal: (String, String?)?, element: AXUIElement?, facts: AgentFocusFacts?) {
-    if IsSecureEventInputEnabled() { return (("refused", "secure_input"), nil, nil) }
+    // Keys under secure input can be routed to its holder: refused whoever holds it.
+    switch SecureInputHold.now() {
+    case .off: break
+    case .blocking: return (("refused", "secure_input"), nil, nil)
+    case .background: return (("refused", AgentRules.heldInput), nil, nil)
+    }
     let actual = LiveElements.systemFocus(ax)
     if let actual, host(actual.facts.pid) { return (("refused", "persi_target"), nil, nil) }
     let binding: AgentFocusBinding = focus.map { expected in
@@ -1100,6 +1105,12 @@ final class LiveInput {
     return !ax.expired && CFEqual(now.element, element) && now.facts.role == role && now.facts.name == name
   }
 
+  /// Whether secure input stops `command` now: any holder for keys, text and gestures, and for
+  /// the rest only a holder in front, a secure focus or an unknown holder.
+  private func secureStops(_ command: AgentCommand) -> Bool {
+    AgentRules.refusedUnderHeldInput(command) ? IsSecureEventInputEnabled() : SecureInputHold.now().blocksLook
+  }
+
   private func host(_ pid: pid_t) -> Bool {
     let app = NSRunningApplication(processIdentifier: pid)
     return AgentExclusions.isHost(pid: pid, bundle: app?.bundleIdentifier ?? "", url: app?.bundleURL)
@@ -1128,8 +1139,16 @@ final class LiveInput {
   /// again before every further button down.
   private func pointerRefusal(_ command: AgentCommand, point: CGPoint, x: Int, y: Int,
                               _ observation: AgentObservation, _ ax: AgentAX) -> (String, String?)? {
+    let hold = SecureInputHold.now()
+    if hold.blocksLook { return ("refused", "secure_input") }
+    // A background app holding secure input: never a pointer step on its window, and its
+    // elements are never read. The window server names the owner without Accessibility.
+    if let holder = hold.holder, SecureInputHold.holderOwns(point, holder: holder) {
+      return ("refused", AgentRules.heldInput)
+    }
     guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
     if host(pid) { return ("refused", "persi_target") }
+    if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
     var isClick = false
     var isScroll = false
     if case .click = command { isClick = true }
@@ -1193,7 +1212,15 @@ final class LiveInput {
     switch command {
     case .pressElement(let n), .focusElement(let n), .typeElement(let n, _):
       guard let element = observation.element(n) else { return ("refused", "no_element") }
+      // A background secure-input holder's elements are never read or acted on: checked before
+      // the first Accessibility read, whichever app is in front.
+      if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: element.pid) {
+        return ("refused", reason)
+      }
       guard let reading = LiveElements.read(element.element, ax) else { return ("stale_target", nil) }
+      if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: reading.pid) {
+        return ("refused", reason)
+      }
       // Round 2, H12: the element and every ancestor to its window, read to the end.
       if reading.secure || LiveElements.insideSecure(element.element, AgentAX(budget: 0.4)) {
         return ("refused", "secure_field")
@@ -1208,8 +1235,17 @@ final class LiveInput {
       // The middle of the part on the observed display, the point the desktop flew to.
       guard let centre = AgentRules.pressPoint(frame: reading.frame,
                                                display: CGRect(origin: observation.map.origin,
-                                                               size: observation.map.size)),
-            let hit = LiveElements.hit(at: centre, ax), LiveElements.covers(hit, target: element.element, ax) else {
+                                                               size: observation.map.size)) else {
+        return ("stale_target", nil)
+      }
+      // The holder's window at the point is named by the window server before any hit test there.
+      let pointHold = { () -> String? in
+        let hold = SecureInputHold.now()
+        return AgentRules.elementHoldRefusal(hold, pid: element.pid)
+          ?? AgentRules.pointHoldRefusal(hold) { SecureInputHold.holderOwns(centre, holder: $0) }
+      }
+      if let reason = pointHold() { return ("refused", reason) }
+      guard let hit = LiveElements.hit(at: centre, ax), LiveElements.covers(hit, target: element.element, ax) else {
         return ("stale_target", nil)
       }
       if case .typeElement = command,
@@ -1227,12 +1263,14 @@ final class LiveInput {
       }
       // Round 2, C1: a click lands on the element itself, never on a control nested inside it.
       let sameTarget = { () -> Bool in
+        guard AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: element.pid) == nil else { return false }
         let check = AgentAX(budget: 0.4)
         guard let latest = LiveElements.read(element.element, check), !check.expired else { return false }
         return LiveElements.matches(latest, role: element.role, name: element.name,
                                     frame: element.frame, pid: element.pid)
       }
       let clickCheck = { () -> (String, String?)? in
+        if let reason = pointHold() { return ("refused", reason) }
         let check = AgentAX(budget: 0.4)
         guard let now = LiveElements.hit(at: centre, check) else { return ("stale_target", nil) }
         let chain = LiveElements.hitChain(now, target: element.element, check)
@@ -1240,7 +1278,7 @@ final class LiveInput {
           return Self.refusal(reason)
         }
         // A reused AX object may have changed label or bounds on hover.
-        guard sameTarget(), !IsSecureEventInputEnabled() else { return ("stale_target", nil) }
+        guard sameTarget(), !self.secureStops(command) else { return ("stale_target", nil) }
         if let reason = self.pasteRefusal(names: (chain ?? []).map(\.name) + [element.name]) {
           return ("refused", reason)
         }
@@ -1252,7 +1290,8 @@ final class LiveInput {
       // Round 2, H1: secure input and the app are read again before every blocking AX step.
       let pid = reading.pid
       let axLive = { [self] (index: Int) -> Bool in
-        guard live(token), !IsSecureEventInputEnabled() else { return false }
+        guard live(token), !secureStops(command),
+              AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: pid) == nil else { return false }
         if index > 0 { return stillFocused(element.element, pid: pid, role: element.role, name: element.name) }
         return delivery == .axPress ? clickCheck() == nil : sameTarget()
       }
@@ -1306,6 +1345,10 @@ final class LiveInput {
         // Steps after the first read the app and window under the pointer again, not the element:
         // scrolling moves content under it by design.
         let step = { [self] () -> String? in
+          // The holder's window at the point is named by the window server before any hit test.
+          if let reason = AgentRules.pointHoldRefusal(SecureInputHold.now(), holderOwns: {
+            SecureInputHold.holderOwns(point, holder: $0)
+          }) { return reason }
           let ax = AgentAX(budget: 0.1)
           let hit = LiveElements.hit(at: point, ax)
           let pid = hit.flatMap { AgentAX.pid($0) }
@@ -1313,7 +1356,7 @@ final class LiveInput {
                                               host: pid.map { host($0) } ?? false,
                                               frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier,
                                               observedPid: observation.pid, observedWindow: observation.window,
-                                              secure: IsSecureEventInputEnabled())
+                                              secure: SecureInputHold.now().blocksLook)
         }
         return outcome(scroll(point, dx, dy, token, step: step), token, changed: "target_changed")
       default: return ("refused", "bad_request")
@@ -1768,8 +1811,11 @@ final class LiveInput {
     guard pids.contains(observation.pid), pids.count == apps.count else { return ("refused", "layout_windows") }
     let display = CGRect(origin: observation.map.origin, size: observation.map.size)
     var targets: [WindowTarget] = []
+    let hold = SecureInputHold.now()
     for (app, goal) in zip(apps, layout.frames(area)) {
       let pid = app.processIdentifier
+      // The app holding secure input: its windows are never read or moved while it holds it.
+      if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
       guard let bundle = app.bundleIdentifier, !bundle.isEmpty, !host(pid),
             !AgentExclusions.isProtected(app), !AgentPolicy.isTerminal(bundle),
             !AgentExclusions.isHost(pid: pid, bundle: bundle, url: app.bundleURL)
@@ -1796,25 +1842,27 @@ final class LiveInput {
     guard !simulate else { return ("done", "would_arrange") }
     // Recheck target identity and Stop before each write. A stop after a
     // partial resize is uncertain, never an invitation to post a rollback.
-    func inControl() -> Bool {
-      live(token) && !IsSecureEventInputEnabled() &&
+    // The target app is checked as well: one that turned on secure input since is never read or moved.
+    func inControl(_ pid: pid_t) -> Bool {
+      live(token) && AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: pid) == nil &&
         NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid
     }
     func current(_ target: WindowTarget, settling: Bool = false) -> CGRect? {
-      guard inControl() else { return nil }
-      let ax = AgentAX(budget: 0.22)
       let pid = target.app.processIdentifier
+      let control = { inControl(pid) }
+      guard control() else { return nil }
+      let ax = AgentAX(budget: 0.22)
       guard !target.app.isTerminated, AgentAX.pid(target.window) == pid else { return nil }
       var frame: CGRect?
       let lookup = { () -> UInt32? in
         frame = ax.frame(target.window)
         return frame.flatMap { LiveElements.windowID(pid: pid, frame: $0) }
       }
-      let matches = settling ? AgentLayout.sameWindow(target.id, live: inControl, lookup: lookup)
+      let matches = settling ? AgentLayout.sameWindow(target.id, live: control, lookup: lookup)
                              : lookup() == target.id
       guard matches, ax.bool(target.window, kAXMinimizedAttribute) == false,
             ax.bool(target.window, "AXFullScreen") == false, ax.bool(target.window, kAXModalAttribute) == false,
-            inControl() else { return nil }
+            control() else { return nil }
       return frame
     }
     for target in targets {
@@ -1875,7 +1923,8 @@ final class LiveInput {
     if let reason = AgentWindowSlots.checkPlacement(targets) { return ("refused", reason) }
     guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == observation.pid,
           front.bundleIdentifier == observation.bundleID else { return ("stale_target", nil) }
-    if observation.focused?.isSecure == true || IsSecureEventInputEnabled() { return ("refused", "secure_field") }
+    let hold = SecureInputHold.now()
+    if observation.focused?.isSecure == true || hold.blocksLook { return ("refused", "secure_field") }
     let primary = AgentDisplays.primaryHeight
     let screens = NSScreen.screens
     let frames = screens.map { AgentLayout.quartz($0.frame, primaryHeight: primary) }
@@ -1892,6 +1941,7 @@ final class LiveInput {
       guard let app = running.first else { return ("refused", "layout_not_running") }
       guard running.count == 1 else { return ("refused", "layout_windows") }
       let pid = app.processIdentifier
+      if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
       guard let bundle = app.bundleIdentifier, !host(pid), !AgentExclusions.isProtected(app),
             !AgentExclusions.isHost(pid: pid, bundle: bundle, url: app.bundleURL) else { return ("refused", "denied_app") }
       let ax = AgentAX(budget: 0.35)
@@ -1932,21 +1982,24 @@ final class LiveInput {
       }
     }
     if simulate { return ("done", "would_place") }
-    func inControl() -> Bool {
-      live(token) && !IsSecureEventInputEnabled() && NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid
+    // The target app is checked as well: one that turned on secure input since is never read or moved.
+    func inControl(_ pid: pid_t) -> Bool {
+      live(token) && AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: pid) == nil
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == observation.pid
     }
     func current(_ target: PlaceWindow, settling: Bool = false) -> CGRect? {
-      guard inControl(), !target.app.isTerminated, AgentAX.pid(target.window) == target.app.processIdentifier else { return nil }
-      let ax = AgentAX(budget: 0.22)
       let pid = target.app.processIdentifier
+      let control = { inControl(pid) }
+      guard control(), !target.app.isTerminated, AgentAX.pid(target.window) == pid else { return nil }
+      let ax = AgentAX(budget: 0.22)
       var frame: CGRect?
       let lookup = { () -> UInt32? in
         frame = ax.frame(target.window)
         return frame.flatMap { LiveElements.windowID(pid: pid, frame: $0) }
       }
-      let matches = settling ? AgentLayout.sameWindow(target.id, live: inControl, lookup: lookup) : lookup() == target.id
+      let matches = settling ? AgentLayout.sameWindow(target.id, live: control, lookup: lookup) : lookup() == target.id
       guard matches, ax.bool(target.window, kAXMinimizedAttribute) != true,
-            ax.bool(target.window, "AXFullScreen") != true, inControl() else { return nil }
+            ax.bool(target.window, "AXFullScreen") != true, control() else { return nil }
       return frame
     }
     for target in windows {
@@ -1994,7 +2047,7 @@ final class LiveInput {
           let front = NSWorkspace.shared.frontmostApplication,
           front.processIdentifier == observation.pid, front.bundleIdentifier == observation.bundleID
     else { return ("stale_target", nil) }
-    if observation.focused?.isSecure == true || IsSecureEventInputEnabled() { return ("refused", "secure_field") }
+    if observation.focused?.isSecure == true || SecureInputHold.now().blocksLook { return ("refused", "secure_field") }
     let pid = front.processIdentifier
     guard let bundle = front.bundleIdentifier, !bundle.isEmpty, !host(pid),
           !AgentExclusions.isProtected(front), !AgentPolicy.isTerminal(bundle),
@@ -2030,7 +2083,7 @@ final class LiveInput {
     case .finish, .refuse: break
     }
     func inControl() -> Bool {
-      live(token) && !IsSecureEventInputEnabled() && !front.isTerminated &&
+      live(token) && !SecureInputHold.now().blocksLook && !front.isTerminated &&
         NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
     func read() -> AgentWindowState? {
@@ -2119,17 +2172,31 @@ final class LiveInput {
     sequence &+= 1
     let stamp = sequence
     event.setIntegerValueField(.eventSourceUserData, value: Self.tag(stamp))
-    // Keys, and scroll steps: a password prompt that appears mid-scroll ends it.
+    // Keys under any secure input. A button down or a wheel step once the holder is unknown or in
+    // front, or owns the window at the pointer: read at the moment of posting, so a password
+    // prompt or holder window that came forward after the last check gets nothing.
     let keyboard = event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged
-      || event.type == .scrollWheel
+    let pointer = event.type == .scrollWheel || event.type == .leftMouseDown || event.type == .rightMouseDown
+      || event.type == .otherMouseDown
     touch()
     let posted: Bool
     if up != nil {
       posted = AgentInputLedger.shared.post(event, up: up)
     } else {
+      // The window list is read before the ledger's lock, which the takeover tap takes on Esc or
+      // a takeover, so a stop never waits for it. Under the lock only the holder and the front app
+      // are read again (no window list, no Accessibility): if either changed, nothing posts.
+      var holding: SecureInputHold.Holding?
+      if pointer {
+        let check = SecureInputHold.pointerCheck(at: event.location)
+        if check.blocked { return false }
+        holding = check.holding
+      }
       // Secure input can switch on between two keys; nothing more is typed once it does.
       posted = AgentInputLedger.shared.post(event, down: down, releasing: upEvent) {
-        guard live(token), !(keyboard && IsSecureEventInputEnabled()) else { return false }
+        guard live(token), !(keyboard && IsSecureEventInputEnabled()),
+              !(pointer && !(holding.map { SecureInputHold.pointerCheckStands(before: $0, now: .now()) } ?? false))
+        else { return false }
         locked {
           let time = now
           if times.posted == nil { times.posted = time }
@@ -2186,6 +2253,16 @@ final class LiveInput {
     return .ok
   }
 
+  /// One wheel step at `point`. A new wheel event takes the cursor's current location, which may
+  /// still be the old one while the move to `point` is queued: the location is set, so the
+  /// secure-input check before posting reads the point the step is meant for.
+  static func wheel(at point: CGPoint, dx: Int, dy: Int, source: CGEventSource?) -> CGEvent? {
+    let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(-dy),
+                        wheel2: Int32(-dx), wheel3: 0)
+    event?.location = point
+    return event
+  }
+
   /// `step` runs before every step after the first; a reason stops the scroll there.
   private func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int, _ token: Int, step check: () -> String?) -> Posted {
     guard move(point, token, positioning: true) else { return .stopped }
@@ -2201,9 +2278,7 @@ final class LiveInput {
         guard live(token) else { return .stopped }
         if check() != nil { return .changed }
       }
-      let event = CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 2, wheel1: Int32(-y),
-                          wheel2: Int32(-x), wheel3: 0)
-      guard send(event, token) else { return .stopped }
+      guard send(Self.wheel(at: point, dx: x, dy: y, source: source()), token) else { return .stopped }
       usleep(12_000)
     }
     return .ok

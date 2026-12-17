@@ -651,6 +651,16 @@
       "type": "reply"
     },
     {
+      "name": "act refused while another app holds secure input, naming it",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"secure_input_held\",\"holder\":\"1Password\",\"t\":20}",
+      "type": "reply"
+    },
+    {
+      "name": "reject a holder on any other refusal",
+      "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"guide_mode\",\"holder\":\"1Password\",\"t\":20}",
+      "type": null
+    },
+    {
       "name": "act with its post and acknowledgement times",
       "line": "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"t\":20.5,\"postT\":12.1,\"ackT\":14.9}",
       "type": "reply"

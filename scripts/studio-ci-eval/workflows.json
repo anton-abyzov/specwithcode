@@ -1,0 +1,206 @@
+{
+  "android.yml": {
+    "purpose": "Android tests, lint, build and emulator smoke; signed bundle on a dispatch from main",
+    "runs": "pull request and push to main on apps/android, manual",
+    "verdict": "keep",
+    "reason": "Path-filtered; one transient Gradle plugin failure in two weeks."
+  },
+  "attest-macos.yml": {
+    "purpose": "Build provenance attestations for the published macOS files",
+    "runs": "called by release-macos.yml, manual",
+    "verdict": "keep",
+    "reason": "About 20 s per release."
+  },
+  "chaos-nightly.yml": {
+    "purpose": "Model-free chaos scenarios against a scratch server, report only",
+    "runs": "nightly, manual, `chaos-rig` label added",
+    "verdict": "keep",
+    "reason": "Label-only trigger since 1902: the synchronize trigger made an empty run on every push."
+  },
+  "checks.yml": {
+    "purpose": "Every merge gate in one run: packages, server and web shards, typecheck, Google, Slack, fleet, native, release self-test, security, attribution, and the PR Gate verdict",
+    "runs": "every pull request push, push to main, manual",
+    "verdict": "optimize",
+    "reason": "Finishes last on 4 of 5 green pushes. Server shards set its length; next levers are more shards and the web and packages jobs."
+  },
+  "ci.yml": {
+    "purpose": "The inherited full suite: lint, knip, brand audit, Rust, mobile static analysis, release smoke",
+    "runs": "manual",
+    "verdict": "consolidate",
+    "reason": "One run ever, in November, and it failed. Move the jobs that matter into checks.yml, then delete it."
+  },
+  "clerk-redirect-allowlist.yml": {
+    "purpose": "Adds the Connect return address to the sign-in redirect allowlist",
+    "runs": "manual",
+    "verdict": "keep",
+    "reason": "One-off operations tool; costs nothing until dispatched."
+  },
+  "deploy-relay.yml": {
+    "purpose": "Deploys the production Connect relay",
+    "runs": "push to main on relay and shared package paths, manual",
+    "verdict": "keep",
+    "reason": "219 of 223 deploys passed; the failures were transient Worker startup limits."
+  },
+  "desktop-macos-unsigned.yml": {
+    "purpose": "Unsigned macOS dmg and zip for testing",
+    "runs": "manual",
+    "verdict": "consolidate",
+    "reason": "The macOS job in desktop-windows-linux.yml builds the same zip; only the dmg is extra."
+  },
+  "desktop-windows-linux.yml": {
+    "purpose": "Builds, installs and launches the unsigned desktop app on Linux, Windows and macOS",
+    "runs": "pull request on desktop paths, nightly, manual",
+    "verdict": "optimize",
+    "reason": "Median 13 minutes when it runs; the macOS build is its slowest step and has no native-helper cache."
+  },
+  "desktop-windows-unsigned.yml": {
+    "purpose": "Unsigned Windows installer for testing",
+    "runs": "manual",
+    "verdict": "consolidate",
+    "reason": "Repeats the Windows job of desktop-windows-linux.yml without its cache; docs/studio/desktop-app.md still points here."
+  },
+  "download-stats.yml": {
+    "purpose": "Daily snapshot of release download counts",
+    "runs": "daily, manual",
+    "verdict": "keep",
+    "reason": "Under 30 s a day."
+  },
+  "ios-device-layout.yml": {
+    "purpose": "iPhone width layout tests on the simulator",
+    "runs": "pull request on apps/ios, manual",
+    "verdict": "optimize",
+    "reason": "Screenshots moved off the pull request path in 1902 (they hit their 15-minute limit every run). The simulator build and layout tests remain at about 25 minutes."
+  },
+  "linux-update-proof.yml": {
+    "purpose": "Installs the previous Linux build and updates it to the new one",
+    "runs": "called by release-windows-linux.yml, manual",
+    "verdict": "keep",
+    "reason": "Runs beside the Windows arm64 build, so it rarely adds release time."
+  },
+  "load-bench.yml": {
+    "purpose": "Load-speed report, head against base",
+    "runs": "manual, `load-bench` label added",
+    "verdict": "keep",
+    "reason": "Label-only trigger since 1902; never used on a pull request in two weeks, 910 empty runs."
+  },
+  "machine-tools-live.yml": {
+    "purpose": "Live install of pinned Node, gh and SpecWeave into an empty home on three systems",
+    "runs": "pull request on machine tool paths, manual",
+    "verdict": "keep",
+    "reason": "Path-filtered; about 8 minutes when it runs."
+  },
+  "mobile-showcase-screenshots.yml": {
+    "purpose": "Store and showcase screenshots for iOS and Android",
+    "runs": "manual",
+    "verdict": "keep",
+    "reason": "Costs nothing until dispatched."
+  },
+  "native-cache.yml": {
+    "purpose": "Saves the Rust helper builds to main's cache for release builds",
+    "runs": "push to main on native paths, manual",
+    "verdict": "keep",
+    "reason": "Rare and off the pull request path."
+  },
+  "platform-tests.yml": {
+    "purpose": "Windows suites and the full Linux server suite",
+    "runs": "nightly, manual, `windows-tests` label added",
+    "verdict": "optimize",
+    "reason": "Label-only trigger since 1902. The nightly run failed 15 of 15 times on Windows-only test failures, and one server shard runs 57 of its 60 minutes."
+  },
+  "pr-labels.yml": {
+    "purpose": "size:* label on same-repository pull requests; vouch:* label for outside contributors",
+    "runs": "pull request, daily, `/recheck-vouch` comment, VOUCHED list change",
+    "verdict": "keep",
+    "reason": "Moved off pull_request_target in 1902: GitHub blocks that event on public repositories and all 1,450 runs failed to start."
+  },
+  "relay-edge-rules.yml": {
+    "purpose": "Adds or updates the relay's firewall and rate-limit rules",
+    "runs": "manual",
+    "verdict": "keep",
+    "reason": "Operations tool; never run by a schedule."
+  },
+  "release-daily.yml": {
+    "purpose": "Starts a release of main four times a day",
+    "runs": "05:07, 11:07, 17:07, 23:07 UTC, manual",
+    "verdict": "keep",
+    "reason": "About 20 s; it only dispatches release-macos.yml."
+  },
+  "release-macos.yml": {
+    "purpose": "Tests, builds, signs, notarizes and publishes the macOS app on the release Mac, then starts the Windows and Linux release",
+    "runs": "dispatched by release-daily.yml and request-release.sh",
+    "verdict": "optimize",
+    "reason": "48 to 58 minutes, of which the build waits 22 to 27 minutes for the server suite. One offline runner blocks every queued release."
+  },
+  "release-npm.yml": {
+    "purpose": "Publishes the npm package with trusted publishing and waits until the registry serves it",
+    "runs": "dispatched by release-train.yml, release published",
+    "verdict": "optimize",
+    "reason": "The registry wait is 18 to 21 minutes of its 20 to 23. 1.2.4 failed three times with a 404 on publish."
+  },
+  "release-stage.yml": {
+    "purpose": "One release stage as its own job on the release Mac",
+    "runs": "called by release.yml",
+    "verdict": "consolidate",
+    "reason": "Only release.yml calls it, and that has never run."
+  },
+  "release-train.yml": {
+    "purpose": "Promotes the newest complete build to Latest and starts the npm publish",
+    "runs": "hourly, dispatched by release-windows-linux.yml",
+    "verdict": "keep",
+    "reason": "Hourly by design: it is the retry for a missed dispatch and for npm. About 37 s a run."
+  },
+  "release-unstick.yml": {
+    "purpose": "Manual recovery inside the release queue",
+    "runs": "manual",
+    "verdict": "keep",
+    "reason": "Never needed so far."
+  },
+  "release-windows-linux.yml": {
+    "purpose": "Builds, signs and attaches the Windows and Linux apps, then starts the release train",
+    "runs": "dispatched by release-macos.yml, daily catch-up, release published",
+    "verdict": "optimize",
+    "reason": "16 to 21 minutes, starting only after macOS publishes. The release-published trigger is off by a repository variable, so each release leaves one skipped run."
+  },
+  "release.yml": {
+    "purpose": "Staged replacement for release-macos.yml",
+    "runs": "manual",
+    "verdict": "consolidate",
+    "reason": "Never run. Either finish and adopt it or delete it with release-stage.yml."
+  },
+  "screen-control-macos.yml": {
+    "purpose": "Builds the Swift screen-control helper and runs its input-gate tests",
+    "runs": "pull request on the helper's paths, manual",
+    "verdict": "keep",
+    "reason": "Narrow paths and no Node install."
+  },
+  "scripts-macos.yml": {
+    "purpose": "Script tests on macOS, where the installer and shell tests behave differently",
+    "runs": "pull request on scripts and shared paths, manual",
+    "verdict": "optimize",
+    "reason": "Median 5 minutes, of which the install is 3 to 4: main's macOS package cache holds only the desktop subset."
+  },
+  "security.yml": {
+    "purpose": "Dependency scan, secret scan and workflow lint",
+    "runs": "called by checks.yml, daily, manual",
+    "verdict": "keep",
+    "reason": "Runs inside Checks on pull requests."
+  },
+  "thread-transfer-report.yml": {
+    "purpose": "Posts the thread-transfer budget comment on a pull request",
+    "runs": "after a CI run",
+    "verdict": "remove",
+    "reason": "Its only source, ci.yml, is manual now, so it can never post. Delete it with its script, or feed it from checks.yml."
+  },
+  "usage-rules-age.yml": {
+    "purpose": "Opens an issue when a usage-window note is over 90 days old",
+    "runs": "weekly, manual",
+    "verdict": "keep",
+    "reason": "About 20 s a week."
+  },
+  "windows-tests.yml": {
+    "purpose": "One package's tests on Windows, on demand",
+    "runs": "manual",
+    "verdict": "keep",
+    "reason": "Costs nothing until dispatched; the suite does not pass on Windows yet."
+  }
+}
