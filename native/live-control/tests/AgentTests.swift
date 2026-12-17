@@ -3182,6 +3182,39 @@ struct AgentTests {
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: nil, now: 16, typed: 16)
       && !AgentRules.mayContinueTyping(acked: true, sameFocus: true, before: 0, now: nil, typed: 16),
            "a field that does not show its text cannot prove it")
+    // t95 run 2: no posted key reached the listen tap, so every key came back unknown though its
+    // effect showed. A key the tap missed is done only when the front app visibly changed.
+    do {
+      let page = AgentKeyEffect(pid: 7, windowTitle: "Research desk", windows: 2, focusRole: "AXWebArea",
+                                focusName: "Research desk", length: nil, selection: nil)
+      var tab = page
+      tab.windowTitle = "Launch blog post"
+      expect(AgentKeyEffect.change(page, tab, sameFocus: nil) == "title", "Cmd+3 showed another tab")
+      var find = page
+      find.focusRole = "AXTextField"
+      find.focusName = "Find"
+      expect(AgentKeyEffect.change(page, find, sameFocus: false) == "focus", "Cmd+F moved focus to the find field")
+      var note = AgentKeyEffect(pid: 9, windowTitle: "note.txt", windows: 1, focusRole: "AXTextArea", focusName: "",
+                                length: 40, selection: [23, 0])
+      var end = note
+      end.selection = [40, 0]
+      expect(AgentKeyEffect.change(note, end, sameFocus: true) == "selection", "Cmd+Down moved the caret")
+      var typed = note
+      typed.length = 52
+      typed.selection = [35, 0]
+      expect(AgentKeyEffect.change(note, typed, sameFocus: true) == "length", "typed text landed in the field")
+      expect(AgentKeyEffect.change(note, note, sameFocus: true) == nil, "a key that changed nothing is never done")
+      note.selection = [40, 0]
+      expect(AgentKeyEffect.change(note, end, sameFocus: true) == nil, "Cmd+Down with the caret already at the end")
+      expect(AgentKeyEffect.change(note, AgentKeyEffect(pid: 9), sameFocus: nil) == nil
+        && AgentKeyEffect.change(AgentKeyEffect(), note, sameFocus: nil) == nil,
+             "an app or field read that ran out of time proves nothing")
+      var untitled = note
+      untitled.windowTitle = nil
+      untitled.length = nil
+      expect(AgentKeyEffect.change(note, untitled, sameFocus: true) == nil, "a reading on one side only proves nothing")
+      expect(AgentKeyEffect.change(note, AgentKeyEffect(pid: 3), sameFocus: nil) == "app", "another app came forward")
+    }
     expect(!AgentRules.mayContinueTyping(acked: false, sameFocus: true, before: 0, now: 16, typed: 16),
            "events the tap never saw")
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: false, before: 0, now: 16, typed: 16),
