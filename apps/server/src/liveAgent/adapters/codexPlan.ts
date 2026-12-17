@@ -382,8 +382,16 @@ export class CodexPlanClient {
     transport.close();
     // A transport that does not report its own close is let go here.
     if (this.transport === transport) this.onClosed();
-    this.limit = null;
+    this.forgetLimit();
     this.version = null;
+  }
+
+  /**
+   * A new process may be another account, so its limit is read again. A reached limit stays until
+   * that read succeeds: a recheck or a crash during an outage never lifts it.
+   */
+  private forgetLimit(): void {
+    if (this.limit?.reached !== true) this.limit = null;
   }
 
   /** The last plan limit seen; a recheck reads it again. */
@@ -861,7 +869,7 @@ export class CodexPlanClient {
     this.ready = null;
     this.models.clear();
     // The next process may be another account: its limit and version are read again.
-    this.limit = null;
+    this.forgetLimit();
     this.version = null;
     for (const settle of this.pending.values()) settle({ error: "closed" });
     this.pending.clear();

@@ -541,6 +541,11 @@ describe("a plan limit that cannot be read", () => {
     const recheck = await client.check(MODEL, false, new AbortController().signal);
     expect(recheck.state).toBe("limit_reached");
     expect(client.lastLimit()?.reached).toBe(true);
+    // Recheck starts a new process; the reached limit survives it while the read fails.
+    const fresh0 = await client.check(MODEL, true, new AbortController().signal);
+    expect(fresh0.state).toBe("limit_reached");
+    expect(stub.processes()).toBe(2);
+    expect(client.lastLimit()?.reached).toBe(true);
     const events = await collect(client.run(call()));
     expect(events.at(-1)).toMatchObject({ type: "end", reason: "error" });
     expect(stub.turns).toHaveLength(0);
