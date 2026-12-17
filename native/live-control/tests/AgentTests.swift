@@ -1940,6 +1940,69 @@ struct AgentTests {
       && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 216, available: true)
       && !LiveAgentSpeech.recognizerUnavailable(domain: NSCocoaErrorDomain, code: NSUserCancelledError, available: true),
       "recognizer drop and local/service errors stay distinct from ordinary no-speech and cancellation")
+    expect(LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: true, recognition: true, authorized: true) == LiveAgentSpeech.noRecognizer
+      && LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: true, recognition: true, authorized: false) == nil
+      && LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: true, recognition: false, authorized: true) == nil
+      && LiveAgentSpeech.immediateRecoveryFailure(reportRecognizerFailure: false, recognition: true, authorized: true) == nil,
+      "only authorized inline recognizer startup outage fails immediately as noRecognizer")
+    do {
+      // Authorized inline startup recognizer outage emits a single noRecognizer before onMic(false).
+      let inlineDrop = LiveAgentSpeech()
+      inlineDrop.reportRecognizerFailure = true
+      var events: [String] = []
+      inlineDrop.onMic = { flowing in if !flowing { events.append("noMicrophone") } }
+      inlineDrop.onFailure = { reason in events.append(VoiceCheckHearing.failure(reason)) }
+      let retried = inlineDrop.recoverAttempt(
+        stage: "recognizer",
+        recognition: true,
+        authorized: true,
+        unavailable: "Speech is unavailable. Try again or type.",
+        scheduleRetry: false
+      )
+      expect(!retried && events == ["noRecognizer"], "authorized inline recognizer startup outage gives single noRecognizer without onMic(false)")
+
+      // Unauthorized inline recognizer outage keeps permission-specific noPermission without onMic(false).
+      let inlineNoAuth = LiveAgentSpeech()
+      inlineNoAuth.reportRecognizerFailure = true
+      var noAuthEvents: [String] = []
+      inlineNoAuth.onMic = { flowing in if !flowing { noAuthEvents.append("noMicrophone") } }
+      inlineNoAuth.onFailure = { reason in noAuthEvents.append(VoiceCheckHearing.failure(reason)) }
+      let noAuthRetried = inlineNoAuth.recoverAttempt(
+        stage: "recognizer",
+        recognition: true,
+        authorized: false,
+        unavailable: "Allow Speech Recognition or type.",
+        scheduleRetry: false
+      )
+      expect(!noAuthRetried && noAuthEvents == ["noPermission"], "unauthorized inline startup outage preserves noPermission")
+
+      // Real microphone failure in inline mode still signals onMic(false) -> noMicrophone.
+      let inlineMic = LiveAgentSpeech()
+      inlineMic.reportRecognizerFailure = true
+      var micEvents: [String] = []
+      inlineMic.onMic = { flowing in if !flowing { micEvents.append("noMicrophone") } }
+      inlineMic.onFailure = { reason in micEvents.append(VoiceCheckHearing.failure(reason)) }
+      let micRetried = inlineMic.recoverAttempt(
+        stage: "format",
+        recognition: false,
+        authorized: true,
+        unavailable: "Speech is unavailable. Try again or type.",
+        scheduleRetry: false
+      )
+      expect(micRetried && micEvents == ["noMicrophone"], "real inline mic failure still ends via onMic(false)")
+
+      // Live session mode preserves retry recovery via onMic(false) before failing after retries exhaust.
+      let liveDrop = LiveAgentSpeech()
+      var liveEvents: [String] = []
+      liveDrop.onMic = { flowing in if !flowing { liveEvents.append("micOff") } }
+      liveDrop.onFailure = { reason in liveEvents.append("fail:" + reason) }
+      let r1 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      let r2 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      let r3 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      let r4 = liveDrop.recoverAttempt(stage: "recognizer", recognition: true, authorized: true, unavailable: "Set up on-device Dictation in Keyboard or type.", scheduleRetry: false)
+      expect(r1 && r2 && r3 && !r4 && liveEvents == ["micOff", "micOff", "micOff", "fail:Set up on-device Dictation in Keyboard or type."],
+        "normal live session preserves 3 recovery retries before unavailableReason")
+    }
     expect(VoiceCheckHearing.quiet < VoiceCheckHearing.longest, "silence is reported sooner than a long sentence is cut")
     for signal in VoiceCheckHearing.signals { expect(AgentMessages.event(["event":"practice", "signal":signal]), "practice signal \(signal)") }
     expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")

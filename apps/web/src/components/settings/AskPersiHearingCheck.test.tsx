@@ -94,18 +94,19 @@ describe("the welcome voice check", () => {
 
   it("explains before the check what turning the feature on adds, and names the shortcut", () => {
     const rest = copy(null).hint;
-    expect(rest).toContain("Turning it on adds a shortcut, Control + Option + H");
-    expect(rest).toContain("clicks and types for you");
-    expect(rest).toContain("The microphone stays off until then");
-    expect(rest).toContain("Check first that it hears you");
-    expect(copy(null, { keys: "" }).hint).not.toContain("shortcut,");
+    expect(rest).toContain("Adds Control + Option + H");
+    expect(rest).toContain("click and type in any app");
+    expect(rest).toContain("The mic stays off until you press it.");
+    expect(copy(null, { keys: "" }).hint).toContain("Turn it on to click and type in any app");
+    expect(copy(null, { keys: "" }).hint).not.toContain("Adds ");
     // Once it is on, nothing is left to turn on.
-    expect(copy(null, { enabled: true }).hint).not.toContain("Turning it on");
+    expect(copy(null, { enabled: true }).hint).toContain("Press Control + Option + H");
+    expect(copy(null, { enabled: true }).hint).not.toContain("Adds ");
     expect(copy("heard").hint).toContain(
       "The microphone is off again. Later, press Control + Option + H in any app to talk or type.",
     );
     expect(copy("heard", { enabled: true }).hint).toContain(
-      "Press Control + Option + H in any app to talk or type.",
+      "After setup, press Control + Option + H in any app to talk or type.",
     );
     expect(copy("heard").hint).toContain("nothing was run");
   });

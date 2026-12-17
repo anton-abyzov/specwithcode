@@ -560,6 +560,17 @@ final class LiveAgentSpeech {
   static let noInput = "No microphone input"
   static let noStart = "Mic could not start"
 
+  /// In inline voice-check mode, an authorized startup recognizer outage must report `noRecognizer`
+  /// immediately rather than calling `onMic(false)` for generic microphone recovery. Pure.
+  static func immediateRecoveryFailure(
+    reportRecognizerFailure: Bool,
+    recognition: Bool,
+    authorized: Bool
+  ) -> String? {
+    guard reportRecognizerFailure, recognition, authorized else { return nil }
+    return noRecognizer
+  }
+
   /// Whether a recognition task failure means the on-device recognizer itself dropped out or
   /// failed, rather than ordinary no-speech/noise or cancellation. Pure.
   static func recognizerUnavailable(domain: String, code: Int, available: Bool) -> Bool {
@@ -746,23 +757,54 @@ final class LiveAgentSpeech {
 
   private func recover(_ source: UInt64, _ stage: String, code: Int = 0, recognition: Bool = false) {
     guard running, !muted, !speaking, engineGeneration == source else { return }
+    recoverAttempt(
+      stage: stage,
+      code: code,
+      recognition: recognition,
+      authorized: Self.authorized,
+      unavailable: Self.unavailableReason
+    )
+  }
+
+  /// Runs one recovery decision on an active listener, returning whether a retry was scheduled.
+  /// Exposed internally so tests can verify callback ordering without opening a microphone.
+  @discardableResult
+  func recoverAttempt(
+    stage: String,
+    code: Int = 0,
+    recognition: Bool = false,
+    authorized: Bool,
+    unavailable: String,
+    scheduleRetry: Bool = true
+  ) -> Bool {
     silenceEngine()
     let next = engineGeneration
-    let authorized = Self.authorized
+    if let immediate = Self.immediateRecoveryFailure(
+      reportRecognizerFailure: reportRecognizerFailure,
+      recognition: recognition,
+      authorized: authorized
+    ) {
+      Self.trace.notice("mic \(stage, privacy: .public) code=\(code) immediate")
+      onFailure?(immediate)
+      return false
+    }
     let delay = recovery.retry(authorized: authorized)
     Self.trace.notice("mic \(stage, privacy: .public) code=\(code) retry=\(self.recovery.retries)")
     guard let delay else {
-      onFailure?(!authorized || recognition ? Self.unavailableReason : route.failure)
-      return
+      onFailure?(!authorized || recognition ? unavailable : route.failure)
+      return false
     }
     onMic?(false)
-    let work = DispatchWorkItem { [weak self] in
-      guard let self, self.engineGeneration == next else { return }
-      self.retryWork = nil
-      self.listen()
+    if scheduleRetry {
+      let work = DispatchWorkItem { [weak self] in
+        guard let self, self.engineGeneration == next else { return }
+        self.retryWork = nil
+        self.listen()
+      }
+      retryWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
-    retryWork = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    return true
   }
 
   private func listen() {
