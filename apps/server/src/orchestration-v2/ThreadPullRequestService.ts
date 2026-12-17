@@ -12,6 +12,7 @@ import {
 } from "@specweave-studio/contracts";
 import { makeDrainableWorker } from "@specweave-studio/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -93,6 +94,37 @@ export function projectWorkspaceMatchesSnapshot(
 
 const BACKFILL_ATTEMPTS = 5;
 
+/**
+ * A folder git does not recognize (a deleted worktree left on disk, a moved
+ * clone) fails every lookup the same way. Periodic passes wait this long after
+ * the first failure, doubling to the cap; an event for one of its threads
+ * still looks it up at once.
+ */
+const MISSING_REPOSITORY_BASE_RETRY_MS = 60_000;
+const MISSING_REPOSITORY_MAX_RETRY_MS = 30 * 60_000;
+
+export function missingRepositoryRetryMs(failures: number): number {
+  return Math.min(
+    MISSING_REPOSITORY_BASE_RETRY_MS * 2 ** Math.max(0, failures - 1),
+    MISSING_REPOSITORY_MAX_RETRY_MS,
+  );
+}
+
+/** Git's own words, the same in every locale the server runs git with. */
+export function isNotARepositoryCause(cause: Cause.Cause<unknown>): boolean {
+  return Cause.prettyErrors(cause).some(
+    (error) =>
+      (typeof error === "object" &&
+        error !== null &&
+        "reason" in error &&
+        error.reason === "not_a_repository") ||
+      /not a git repository|\(not_a_repository\)/i.test(error.message),
+  );
+}
+
+/** A periodic pass left this lookup for later; see MISSING_REPOSITORY_BASE_RETRY_MS. */
+const SKIPPED_LOOKUP = Symbol("SkippedLookup");
+
 interface RefreshRequest {
   readonly threadId: ThreadId | null;
   readonly refresh: boolean;
@@ -109,6 +141,33 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const updateHold = yield* ServiceUpdateHold.optional;
   const pendingBackfill = new Map<ThreadId, number>();
+  // Folders whose last lookup failed because git found no repository there.
+  const missingRepositories = new Map<
+    string,
+    { readonly failures: number; readonly retryAtMs: number }
+  >();
+
+  const lookupBranchPullRequest = (cwd: string, branch: string, request: RefreshRequest) =>
+    Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const missing = missingRepositories.get(cwd);
+      if (request.threadId === null && missing !== undefined && nowMs < missing.retryAtMs) {
+        return SKIPPED_LOOKUP as typeof SKIPPED_LOOKUP;
+      }
+      return yield* git.branchPullRequest({ cwd, branch }, { refresh: request.refresh }).pipe(
+        Effect.tap(() => Effect.sync(() => missingRepositories.delete(cwd))),
+        Effect.tapCause((cause) =>
+          Effect.sync(() => {
+            if (!isNotARepositoryCause(cause)) return;
+            const failures = (missingRepositories.get(cwd)?.failures ?? 0) + 1;
+            missingRepositories.set(cwd, {
+              failures,
+              retryAtMs: nowMs + missingRepositoryRetryMs(failures),
+            });
+          }),
+        ),
+      );
+    });
 
   const finishBackfill = (threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>) => {
     for (const thread of threads) pendingBackfill.delete(thread.id);
@@ -207,10 +266,9 @@ export const make = Effect.gen(function* () {
           const detected =
             first.branch === null
               ? null
-              : yield* git.branchPullRequest(
-                  { cwd, branch: first.branch },
-                  { refresh: request.refresh },
-                );
+              : yield* lookupBranchPullRequest(cwd, first.branch, request);
+          // Counted like the failure it stands in for, so backfill still ends.
+          if (detected === SKIPPED_LOOKUP) return failBackfill(group);
           if (detected !== null && !pullRequestMatchesProject(detected, resolvedProject)) {
             return finishBackfill(group);
           }
