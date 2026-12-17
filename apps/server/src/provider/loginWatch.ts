@@ -260,6 +260,7 @@ interface FolderWatchRuntime {
   readonly path: Path.Path;
   readonly openWatch: OpenDirectoryWatch;
   readonly rearmDelay: Duration.Input;
+  readonly onSettled?: ((directory: string) => void) | undefined;
 }
 
 const errorCode = (error: unknown): string | undefined =>
@@ -312,6 +313,7 @@ const watchExistingDirectory = (
               throw error;
             }
             const { dev, ino } = stat;
+            const directoryName = runtime.path.basename(directory);
             const directoryStillSame = () => {
               try {
                 const current = NodeFS.statSync(directory);
@@ -321,15 +323,21 @@ const watchExistingDirectory = (
               }
             };
             const handle = runtime.openWatch(directory, { persistent: false }, (event, name) => {
-              if (event === "rename" && !directoryStillSame()) {
-                Queue.endUnsafe(queue);
-                return;
+              const rawName = name === null ? "" : String(name);
+              const entryName = rawName.length === 0 ? undefined : runtime.path.basename(rawName);
+              const matchesEntry =
+                fileName === undefined || entryName === undefined || entryName === fileName;
+              if (event === "rename") {
+                const possibleSelfRename =
+                  entryName === undefined ||
+                  (directoryName.length > 0 && entryName === directoryName);
+                if (possibleSelfRename || !directoryStillSame()) {
+                  Queue.offerUnsafe(queue, undefined);
+                  Queue.endUnsafe(queue);
+                  return;
+                }
               }
-              if (
-                fileName === undefined ||
-                !name ||
-                runtime.path.basename(String(name)) === fileName
-              ) {
+              if (matchesEntry) {
                 Queue.offerUnsafe(queue, undefined);
               }
             });
@@ -357,9 +365,16 @@ const watchExistingDirectory = (
         (handle) => Effect.sync(() => handle?.close()),
       );
       if (watcher === undefined) return;
-      yield* Effect.forEach(WATCH_SETTLE_DELAYS, (delay) =>
+      yield* Effect.forEach(WATCH_SETTLE_DELAYS, (delay, index) =>
         Effect.sleep(delay).pipe(
-          Effect.andThen(Effect.sync(() => Queue.offerUnsafe(queue, undefined))),
+          Effect.andThen(
+            Effect.sync(() => {
+              if (index === WATCH_SETTLE_DELAYS.length - 1) {
+                runtime.onSettled?.(directory);
+              }
+              Queue.offerUnsafe(queue, undefined);
+            }),
+          ),
         ),
       ).pipe(Effect.forkScoped);
     }),
@@ -483,6 +498,7 @@ export const watchMarkChanges = (input: {
   readonly debounce?: Duration.Input;
   readonly openWatch?: OpenDirectoryWatch;
   readonly rearmDelay?: Duration.Input;
+  readonly onSettled?: (directory: string) => void;
 }): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | Scope.Scope> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -494,6 +510,7 @@ export const watchMarkChanges = (input: {
         input.openWatch ??
         ((directory, options, listener) => NodeFS.watch(directory, options, listener)),
       rearmDelay: input.rearmDelay ?? WATCH_REARM_DELAY,
+      onSettled: input.onSettled,
     };
     let last = yield* input.readMark;
     const check = Effect.gen(function* () {

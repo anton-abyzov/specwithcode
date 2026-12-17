@@ -335,9 +335,20 @@ describe("watchMarkChanges", () => {
           const configDir = path.join(home, ".config");
           const profiles = path.join(configDir, "anthropic");
           const configs = path.join(profiles, "configs");
-          const readMark = anthropicProfileMark(profiles).pipe(
+          let configsSettled = false;
+          const settledCheck = Deferred.makeUnsafe<void>();
+          const baseReadMark = anthropicProfileMark(profiles).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path),
+          );
+          const readMark = baseReadMark.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (configsSettled) {
+                  Deferred.doneUnsafe(settledCheck, Effect.void);
+                }
+              }),
+            ),
           );
           const activeHandles = new Map<NodeFS.FSWatcher, string>();
           const openWatch: Parameters<typeof watchMarkChanges>[0]["openWatch"] = (
@@ -365,6 +376,11 @@ describe("watchMarkChanges", () => {
             onChange: Queue.offer(changes, undefined).pipe(Effect.asVoid),
             debounce: "30 millis",
             openWatch,
+            onSettled: (directory) => {
+              if (directory === configs) {
+                configsSettled = true;
+              }
+            },
           }).pipe(Scope.provide(watchScope));
 
           // Create each nested directory separately immediately after watchMarkChanges returns.
@@ -374,6 +390,10 @@ describe("watchMarkChanges", () => {
           const defaultConfig = path.join(configs, "default.json");
           yield* fs.writeFileString(defaultConfig, '{"org":"one"}');
           yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
+
+          // Wait for the final post-attach settle tick to finish its debounced mark check
+          // so the next edit can only be delivered by the live `configs` watcher.
+          yield* Deferred.await(settledCheck).pipe(Effect.timeout(WATCH_EVENT_WAIT));
           yield* Queue.clear(changes);
 
           // Only the target (`configs`) watcher should remain open after 3-level descent.
@@ -444,15 +464,16 @@ describe("watchMarkChanges", () => {
 
         assert.strictEqual(yield* Queue.take(attached).pipe(Effect.timeout(WATCH_EVENT_WAIT)), 0);
 
-        // Replace the directory with a new inode and deliver only a directory rename event
-        // (matching Linux inotify's inode-bound behavior where close/error may not fire).
-        yield* fs.remove(dir, { recursive: true });
+        // Keep the old directory alive under a sibling path so the replacement is guaranteed
+        // to receive a distinct inode, then deliver only a rename event with an unrelated name.
+        const archivedDir = path.join(parent, "claude-old");
+        yield* fs.rename(dir, archivedDir);
         yield* fs.makeDirectory(dir);
         yield* fs.writeFileString(
           filePath,
           claudeConfig({ accountUuid: "a", emailAddress: "a@x.dev" }),
         );
-        watchers[0]!.listener("rename", "claude");
+        watchers[0]!.listener("rename", "unrelated.tmp");
 
         // The old watcher closes and a new watcher attaches to the replacement directory.
         assert.strictEqual(yield* Queue.take(attached).pipe(Effect.timeout(WATCH_EVENT_WAIT)), 1);
@@ -467,6 +488,96 @@ describe("watchMarkChanges", () => {
         yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "rearms on same-identity self-rename and null rename while preserving child filtering",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const parent = yield* fs.makeTempDirectoryScoped();
+          const dir = path.join(parent, "claude");
+          const filePath = path.join(dir, ".claude.json");
+          yield* fs.makeDirectory(dir);
+          yield* fs.writeFileString(
+            filePath,
+            claudeConfig({ accountUuid: "a", emailAddress: "a@x.dev" }),
+          );
+
+          const watchers: Array<{
+            readonly listener: (event: string, filename: string | Buffer | null) => void;
+            closed: boolean;
+          }> = [];
+          const attached = yield* Queue.unbounded<number>();
+          const openWatch: Parameters<typeof watchMarkChanges>[0]["openWatch"] = (
+            _directory,
+            _options,
+            listener,
+          ) => {
+            const emitter = new NodeEvents.EventEmitter();
+            const entry = { listener, closed: false };
+            watchers.push(entry);
+            Queue.offerUnsafe(attached, watchers.length - 1);
+            const fake = Object.assign(emitter, {
+              close: () => {
+                entry.closed = true;
+              },
+              ref: () => fake,
+              unref: () => fake,
+            });
+            return fake as unknown as NodeFS.FSWatcher;
+          };
+
+          const changes = yield* Queue.unbounded<void>();
+          yield* watchMarkChanges({
+            watches: [{ directory: dir, fileName: ".claude.json" }],
+            readMark: readLoginIdentity(filePath, claudeLoginIdentity).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+            ),
+            onChange: Queue.offer(changes, undefined).pipe(Effect.asVoid),
+            debounce: "20 millis",
+            openWatch,
+            rearmDelay: "20 millis",
+          });
+
+          assert.strictEqual(yield* Queue.take(attached).pipe(Effect.timeout(WATCH_EVENT_WAIT)), 0);
+
+          // Normal child renames do not rearm; unrelated children stay filtered out.
+          watchers[0]!.listener("rename", "unrelated.tmp");
+          yield* fs.writeFileString(
+            filePath,
+            claudeConfig({ accountUuid: "b", emailAddress: "b@x.dev" }),
+          );
+          watchers[0]!.listener("rename", ".claude.json");
+          yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
+          assert.strictEqual(watchers[0]!.closed, false);
+          assert.strictEqual(watchers.length, 1);
+
+          // Same-identity self-rename (recycled inode) rearms so later edits still reach a live watch.
+          watchers[0]!.listener("rename", "claude");
+          assert.strictEqual(yield* Queue.take(attached).pipe(Effect.timeout(WATCH_EVENT_WAIT)), 1);
+          assert.strictEqual(watchers[0]!.closed, true);
+          yield* fs.writeFileString(
+            filePath,
+            claudeConfig({ accountUuid: "c", emailAddress: "c@x.dev" }),
+          );
+          watchers[1]!.listener("rename", ".claude.json");
+          yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
+
+          // Ambiguous null rename also rearms when the directory identity matches.
+          watchers[1]!.listener("rename", null);
+          assert.strictEqual(yield* Queue.take(attached).pipe(Effect.timeout(WATCH_EVENT_WAIT)), 2);
+          assert.strictEqual(watchers[1]!.closed, true);
+          yield* fs.writeFileString(
+            filePath,
+            claudeConfig({ accountUuid: "d", emailAddress: "d@x.dev" }),
+          );
+          watchers[2]!.listener("rename", ".claude.json");
+          yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.live("recovers when child stat fails transiently with EACCES during descent", () =>
