@@ -605,20 +605,20 @@ it.effect("reports the wait for a busy writer apart from the statement's own tim
       const sql = yield* SqlClient.SqlClient;
       const entered = yield* Deferred.make<void>();
       const go = yield* Deferred.make<void>();
-      // A write transaction holds the writer across a yield, then holds the
-      // event loop for 60 ms while a single statement queues behind it.
+      // Only performance.now is faked, the clock the client times waits on.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.useFakeTimers({ toFake: ["performance"] })),
+        () => Effect.sync(() => vi.useRealTimers()),
+      );
+      // A write transaction holds the writer across a yield, then 60 ms pass
+      // while a single statement queues behind it.
       const holder = yield* sql
         .withTransaction(
           Effect.gen(function* () {
             yield* sql`SELECT 1`;
             yield* Deferred.succeed(entered, undefined);
             yield* Deferred.await(go);
-            yield* Effect.sync(() => {
-              const until = performance.now() + 60;
-              while (performance.now() < until) {
-                // Hold the event loop.
-              }
-            });
+            yield* Effect.sync(() => vi.advanceTimersByTime(60));
           }),
         )
         .pipe(Effect.forkChild);

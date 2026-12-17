@@ -399,220 +399,215 @@ const expectRefreshedEqualsFull = (
 const shellOf = (snapshot: OrchestrationV2ThreadShellSnapshot, id: ThreadId) =>
   [...snapshot.threads, ...snapshot.archivedThreads].find((thread) => thread.id === id);
 
-it.effect(
-  "a refreshed sweep snapshot equals a full read through every kind of change",
-  () =>
-    Effect.gen(function* () {
-      const store = yield* ProjectionStore.ProjectionStoreV2;
-      const oracle = Context.get(
-        yield* Layer.build(ProjectionStore.layer),
-        ProjectionStore.ProjectionStoreV2,
-      );
-      const t = (name: string) => ThreadId.make(`thread:shell-refresh:${name}`);
+it.effect("a refreshed sweep snapshot equals a full read through every kind of change", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const oracle = Context.get(
+      yield* Layer.build(ProjectionStore.layer),
+      ProjectionStore.ProjectionStoreV2,
+    );
+    const t = (name: string) => ThreadId.make(`thread:shell-refresh:${name}`);
 
-      // 150 plain threads, every fifth settled, every seventh archived, every
-      // eleventh settled by hand.
-      const plain = Array.from({ length: 150 }, (_, index) => t(`plain-${index}`));
-      yield* commit(
-        ...plain.map((id, index) =>
-          threadEvent(
-            "thread.created",
-            threadPayload(id, {
-              settledAt: index % 5 === 0 ? base : null,
-              settledOverride: index % 11 === 0 ? "settled" : null,
-              archivedAt: index % 7 === 0 ? base : null,
-            }),
-          ),
-        ),
-      );
-      const failed = t("failed");
-      const limited = t("limited");
-      const source = t("fork-source");
-      const fork = t("fork");
-      const archivedSource = t("archived-source");
-      const forkOfArchived = t("fork-of-archived");
-      const forkOfFork = t("fork-of-fork");
-      const parent = t("parent");
-      const child = t("child");
-      const bound = [t("bound-0"), t("bound-1"), t("bound-2")];
-      const delegate = t("delegate");
-      const deleted = t("to-delete");
-      yield* commit(
-        threadEvent("thread.created", threadPayload(failed)),
-        threadEvent("thread.created", threadPayload(limited)),
-        threadEvent("thread.created", threadPayload(source)),
-        threadEvent("thread.created", threadPayload(archivedSource, { archivedAt: base })),
-        threadEvent("thread.created", threadPayload(parent)),
+    // 150 plain threads, every fifth settled, every seventh archived, every
+    // eleventh settled by hand.
+    const plain = Array.from({ length: 150 }, (_, index) => t(`plain-${index}`));
+    yield* commit(
+      ...plain.map((id, index) =>
         threadEvent(
           "thread.created",
-          threadPayload(child, {
-            creationSource: "provider",
-            lineage: {
-              parentThreadId: parent,
-              relationshipToParent: "subagent",
-              rootThreadId: parent,
-            },
+          threadPayload(id, {
+            settledAt: index % 5 === 0 ? base : null,
+            settledOverride: index % 11 === 0 ? "settled" : null,
+            archivedAt: index % 7 === 0 ? base : null,
           }),
         ),
-        ...bound.map((id) => threadEvent("thread.created", threadPayload(id))),
-        threadEvent("thread.created", threadPayload(delegate)),
-        threadEvent("thread.created", threadPayload(deleted)),
-        runEvent(source, "source-1", 1, "completed"),
-        itemEvent(source, "source-1", 1),
-        itemEvent(source, "source-1", 2),
-        runEvent(archivedSource, "archived-1", 1, "completed"),
-        itemEvent(archivedSource, "archived-1", 1),
-      );
-      yield* commit(
-        threadEvent(
-          "thread.created",
-          threadPayload(fork, {
-            forkedFrom: { type: "run", threadId: source, runId: RunId.make("run:source-1") },
-          }),
-        ),
-        threadEvent(
-          "thread.created",
-          threadPayload(forkOfArchived, {
-            forkedFrom: {
-              type: "run",
-              threadId: archivedSource,
-              runId: RunId.make("run:archived-1"),
-            },
-          }),
-        ),
-      );
-      yield* commit(
-        threadEvent(
-          "thread.created",
-          threadPayload(forkOfFork, {
-            forkedFrom: { type: "run", threadId: fork, runId: RunId.make("run:fork-1") },
-          }),
-        ),
-        runEvent(fork, "fork-1", 1, "completed"),
-        itemEvent(fork, "fork-1", 1),
-        ...bound.map((id) => sessionEvent("provider-session.attached", id, null)),
-      );
+      ),
+    );
+    const failed = t("failed");
+    const limited = t("limited");
+    const source = t("fork-source");
+    const fork = t("fork");
+    const archivedSource = t("archived-source");
+    const forkOfArchived = t("fork-of-archived");
+    const forkOfFork = t("fork-of-fork");
+    const parent = t("parent");
+    const child = t("child");
+    const bound = [t("bound-0"), t("bound-1"), t("bound-2")];
+    const delegate = t("delegate");
+    const deleted = t("to-delete");
+    yield* commit(
+      threadEvent("thread.created", threadPayload(failed)),
+      threadEvent("thread.created", threadPayload(limited)),
+      threadEvent("thread.created", threadPayload(source)),
+      threadEvent("thread.created", threadPayload(archivedSource, { archivedAt: base })),
+      threadEvent("thread.created", threadPayload(parent)),
+      threadEvent(
+        "thread.created",
+        threadPayload(child, {
+          creationSource: "provider",
+          lineage: {
+            parentThreadId: parent,
+            relationshipToParent: "subagent",
+            rootThreadId: parent,
+          },
+        }),
+      ),
+      ...bound.map((id) => threadEvent("thread.created", threadPayload(id))),
+      threadEvent("thread.created", threadPayload(delegate)),
+      threadEvent("thread.created", threadPayload(deleted)),
+      runEvent(source, "source-1", 1, "completed"),
+      itemEvent(source, "source-1", 1),
+      itemEvent(source, "source-1", 2),
+      runEvent(archivedSource, "archived-1", 1, "completed"),
+      itemEvent(archivedSource, "archived-1", 1),
+    );
+    yield* commit(
+      threadEvent(
+        "thread.created",
+        threadPayload(fork, {
+          forkedFrom: { type: "run", threadId: source, runId: RunId.make("run:source-1") },
+        }),
+      ),
+      threadEvent(
+        "thread.created",
+        threadPayload(forkOfArchived, {
+          forkedFrom: {
+            type: "run",
+            threadId: archivedSource,
+            runId: RunId.make("run:archived-1"),
+          },
+        }),
+      ),
+    );
+    yield* commit(
+      threadEvent(
+        "thread.created",
+        threadPayload(forkOfFork, {
+          forkedFrom: { type: "run", threadId: fork, runId: RunId.make("run:fork-1") },
+        }),
+      ),
+      runEvent(fork, "fork-1", 1, "completed"),
+      itemEvent(fork, "fork-1", 1),
+      ...bound.map((id) => sessionEvent("provider-session.attached", id, null)),
+    );
 
-      yield* commit(threadEvent("thread.created", threadPayload(ghost, { deletedAt: base })));
+    yield* commit(threadEvent("thread.created", threadPayload(ghost, { deletedAt: base })));
 
-      // The first sweep reads in full; every later one refreshes.
-      yield* store.getShellSnapshot({ ...sweep });
-      for (const location of locations) {
-        yield* store.getShellSnapshot({ ...optionsOf(location), ...sweep });
-      }
-      assert.equal((yield* store.shellSnapshotReadCounts!).refreshed, 0);
-      yield* ghostWrite();
-      let latest = yield* expectRefreshedEqualsFull(oracle, "no listed thread changed");
+    // The first sweep reads in full; every later one refreshes.
+    yield* store.getShellSnapshot({ ...sweep });
+    for (const location of locations) {
+      yield* store.getShellSnapshot({ ...optionsOf(location), ...sweep });
+    }
+    assert.equal((yield* store.shellSnapshotReadCounts!).refreshed, 0);
+    yield* ghostWrite();
+    let latest = yield* expectRefreshedEqualsFull(oracle, "no listed thread changed");
 
-      // A run fails, and one stops on the plan limit.
-      yield* commit(runEvent(failed, "failed-1", 1, "running"));
-      latest = yield* expectRefreshedEqualsFull(oracle, "run started");
-      assert.equal(shellOf(latest, failed)?.status, "running");
-      yield* commit(
-        runEvent(failed, "failed-1", 1, "failed"),
-        errorItemEvent(failed, "failed-1", "Provider crashed.", "provider_error"),
-        runEvent(limited, "limited-1", 1, "failed"),
-        errorItemEvent(limited, "limited-1", "Plan limit reached.", "usage_limit"),
-      );
-      latest = yield* expectRefreshedEqualsFull(oracle, "runs failed");
-      assert.equal(shellOf(latest, failed)?.status, "failed");
-      assert.equal(shellOf(latest, limited)?.lastErrorClass, "usage_limit");
+    // A run fails, and one stops on the plan limit.
+    yield* commit(runEvent(failed, "failed-1", 1, "running"));
+    latest = yield* expectRefreshedEqualsFull(oracle, "run started");
+    assert.equal(shellOf(latest, failed)?.status, "running");
+    yield* commit(
+      runEvent(failed, "failed-1", 1, "failed"),
+      errorItemEvent(failed, "failed-1", "Provider crashed.", "provider_error"),
+      runEvent(limited, "limited-1", 1, "failed"),
+      errorItemEvent(limited, "limited-1", "Plan limit reached.", "usage_limit"),
+    );
+    latest = yield* expectRefreshedEqualsFull(oracle, "runs failed");
+    assert.equal(shellOf(latest, failed)?.status, "failed");
+    assert.equal(shellOf(latest, limited)?.lastErrorClass, "usage_limit");
 
-      // The fork source gains items: the fork, and the fork of the fork, count them.
-      const forkCount = shellOf(latest, fork)?.visibleItemCount;
-      yield* commit(runEvent(source, "source-2", 2, "completed"), itemEvent(source, "source-1", 3));
-      latest = yield* expectRefreshedEqualsFull(oracle, "fork source grew");
-      assert.notEqual(shellOf(latest, fork)?.visibleItemCount, forkCount);
+    // The fork source gains items: the fork, and the fork of the fork, count them.
+    const forkCount = shellOf(latest, fork)?.visibleItemCount;
+    yield* commit(runEvent(source, "source-2", 2, "completed"), itemEvent(source, "source-1", 3));
+    latest = yield* expectRefreshedEqualsFull(oracle, "fork source grew");
+    assert.notEqual(shellOf(latest, fork)?.visibleItemCount, forkCount);
 
-      // A source outside the active list (archived) gains an item, then is deleted.
-      const archivedForkCount = shellOf(latest, forkOfArchived)?.visibleItemCount;
-      yield* commit(itemEvent(archivedSource, "archived-1", 2));
-      latest = yield* expectRefreshedEqualsFull(oracle, "archived source grew");
-      assert.notEqual(shellOf(latest, forkOfArchived)?.visibleItemCount, archivedForkCount);
-      yield* commit(
-        threadEvent(
-          "thread.deleted",
-          threadPayload(archivedSource, { archivedAt: base, deletedAt: nextTime() }),
-        ),
-      );
-      latest = yield* expectRefreshedEqualsFull(oracle, "fork source deleted");
+    // A source outside the active list (archived) gains an item, then is deleted.
+    const archivedForkCount = shellOf(latest, forkOfArchived)?.visibleItemCount;
+    yield* commit(itemEvent(archivedSource, "archived-1", 2));
+    latest = yield* expectRefreshedEqualsFull(oracle, "archived source grew");
+    assert.notEqual(shellOf(latest, forkOfArchived)?.visibleItemCount, archivedForkCount);
+    yield* commit(
+      threadEvent(
+        "thread.deleted",
+        threadPayload(archivedSource, { archivedAt: base, deletedAt: nextTime() }),
+      ),
+    );
+    latest = yield* expectRefreshedEqualsFull(oracle, "fork source deleted");
 
-      // A shared provider session fails, written on one bound thread's stream:
-      // every thread bound to it shows the error.
-      yield* commit(
-        sessionEvent("provider-session.updated", bound[0]!, "Provider process exited."),
-      );
-      latest = yield* expectRefreshedEqualsFull(oracle, "shared session failed");
-      for (const id of bound)
-        assert.equal(shellOf(latest, id)?.lastError, "Provider process exited.");
-      yield* commit(sessionEvent("provider-session.updated", bound[1]!, null));
-      latest = yield* expectRefreshedEqualsFull(oracle, "shared session recovered");
-      for (const id of bound) assert.equal(shellOf(latest, id)?.lastError, null);
+    // A shared provider session fails, written on one bound thread's stream:
+    // every thread bound to it shows the error.
+    yield* commit(sessionEvent("provider-session.updated", bound[0]!, "Provider process exited."));
+    latest = yield* expectRefreshedEqualsFull(oracle, "shared session failed");
+    for (const id of bound)
+      assert.equal(shellOf(latest, id)?.lastError, "Provider process exited.");
+    yield* commit(sessionEvent("provider-session.updated", bound[1]!, null));
+    latest = yield* expectRefreshedEqualsFull(oracle, "shared session recovered");
+    for (const id of bound) assert.equal(shellOf(latest, id)?.lastError, null);
 
-      // The parent's stream writes the child's subagent row.
-      yield* commit(subagentEvent(parent, child, "running"));
-      latest = yield* expectRefreshedEqualsFull(oracle, "native subagent running");
-      assert.equal(shellOf(latest, child)?.nativeSubagentStatus, "running");
-      yield* commit(subagentEvent(parent, child, "completed"));
-      latest = yield* expectRefreshedEqualsFull(oracle, "native subagent completed");
-      assert.equal(shellOf(latest, child)?.nativeSubagentStatus, "completed");
+    // The parent's stream writes the child's subagent row.
+    yield* commit(subagentEvent(parent, child, "running"));
+    latest = yield* expectRefreshedEqualsFull(oracle, "native subagent running");
+    assert.equal(shellOf(latest, child)?.nativeSubagentStatus, "running");
+    yield* commit(subagentEvent(parent, child, "completed"));
+    latest = yield* expectRefreshedEqualsFull(oracle, "native subagent completed");
+    assert.equal(shellOf(latest, child)?.nativeSubagentStatus, "completed");
 
-      // A provider thread set on another thread than the event's stream.
-      yield* commit(providerThreadEvent(parent, delegate));
-      latest = yield* expectRefreshedEqualsFull(oracle, "provider thread on another thread");
-      assert.isNotNull(shellOf(latest, delegate)?.activeProviderThreadId);
+    // A provider thread set on another thread than the event's stream.
+    yield* commit(providerThreadEvent(parent, delegate));
+    latest = yield* expectRefreshedEqualsFull(oracle, "provider thread on another thread");
+    assert.isNotNull(shellOf(latest, delegate)?.activeProviderThreadId);
 
-      // Membership: archive, unarchive, settle, unsettle, delete, create.
-      const plainActive = plain.filter((_, index) => index % 7 !== 0);
-      const plainArchived = plain.filter((_, index) => index % 7 === 0);
-      yield* commit(
-        threadEvent("thread.archived", threadPayload(plainActive[0]!, { archivedAt: nextTime() })),
-        threadEvent("thread.unarchived", threadPayload(plainArchived[1]!)),
-        threadEvent("thread.settled", threadPayload(plainActive[2]!, { settledAt: nextTime() })),
-        threadEvent(
-          "thread.unsettled",
-          threadPayload(plainActive[4]!, { settledAt: null, settledOverride: "active" }),
-        ),
-        threadEvent("thread.deleted", threadPayload(deleted, { deletedAt: nextTime() })),
-        threadEvent("thread.created", threadPayload(t("late"))),
-      );
-      latest = yield* expectRefreshedEqualsFull(oracle, "membership changed");
-      assert.isFalse(ids(latest).includes(deleted));
-      assert.isTrue(ids(latest).includes(t("late")));
-      assert.isNotNull(shellOf(latest, plainActive[0]!)?.archivedAt);
+    // Membership: archive, unarchive, settle, unsettle, delete, create.
+    const plainActive = plain.filter((_, index) => index % 7 !== 0);
+    const plainArchived = plain.filter((_, index) => index % 7 === 0);
+    yield* commit(
+      threadEvent("thread.archived", threadPayload(plainActive[0]!, { archivedAt: nextTime() })),
+      threadEvent("thread.unarchived", threadPayload(plainArchived[1]!)),
+      threadEvent("thread.settled", threadPayload(plainActive[2]!, { settledAt: nextTime() })),
+      threadEvent(
+        "thread.unsettled",
+        threadPayload(plainActive[4]!, { settledAt: null, settledOverride: "active" }),
+      ),
+      threadEvent("thread.deleted", threadPayload(deleted, { deletedAt: nextTime() })),
+      threadEvent("thread.created", threadPayload(t("late"))),
+    );
+    latest = yield* expectRefreshedEqualsFull(oracle, "membership changed");
+    assert.isFalse(ids(latest).includes(deleted));
+    assert.isTrue(ids(latest).includes(t("late")));
+    assert.isNotNull(shellOf(latest, plainActive[0]!)?.archivedAt);
 
-      // Reorder: a visit and a title change move threads in the list, two of
-      // them at the very same time.
-      const same = nextTime();
-      yield* commit(
-        threadEvent(
-          "thread.visited",
-          threadPayload(plainActive[10]!, { updatedAt: same, lastVisitedAt: same }),
-          same,
-        ),
-        threadEvent(
-          "thread.metadata-updated",
-          threadPayload(plainActive[11]!, { title: "Renamed", updatedAt: same }),
-          same,
-        ),
-        itemEvent(plainActive[12]!, "plain-12", 1),
-      );
-      latest = yield* expectRefreshedEqualsFull(oracle, "reordered");
+    // Reorder: a visit and a title change move threads in the list, two of
+    // them at the very same time.
+    const same = nextTime();
+    yield* commit(
+      threadEvent(
+        "thread.visited",
+        threadPayload(plainActive[10]!, { updatedAt: same, lastVisitedAt: same }),
+        same,
+      ),
+      threadEvent(
+        "thread.metadata-updated",
+        threadPayload(plainActive[11]!, { title: "Renamed", updatedAt: same }),
+        same,
+      ),
+      itemEvent(plainActive[12]!, "plain-12", 1),
+    );
+    latest = yield* expectRefreshedEqualsFull(oracle, "reordered");
 
-      // A write that lands while a refresh runs is seen by the next one.
-      yield* TestClock.adjust(SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS + 1_000);
-      const [during] = yield* Effect.all(
-        [
-          store.getShellSnapshot({ ...sweep }),
-          commit(runEvent(plainActive[20]!, "plain-20", 1, "running")),
-        ],
-        { concurrency: "unbounded" },
-      );
-      assert.isDefined(during);
-      latest = yield* expectRefreshedEqualsFull(oracle, "write during refresh");
-      assert.equal(shellOf(latest, plainActive[20]!)?.status, "running");
-    }).pipe(Effect.scoped, Effect.provide(fileLayer())),
-  60_000,
+    // A write that lands while a refresh runs is seen by the next one.
+    yield* TestClock.adjust(SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS + 1_000);
+    const [during] = yield* Effect.all(
+      [
+        store.getShellSnapshot({ ...sweep }),
+        commit(runEvent(plainActive[20]!, "plain-20", 1, "running")),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.isDefined(during);
+    latest = yield* expectRefreshedEqualsFull(oracle, "write during refresh");
+    assert.equal(shellOf(latest, plainActive[20]!)?.status, "running");
+  }).pipe(Effect.scoped, Effect.provide(fileLayer())),
 );
 
 it.effect("a write that bypasses the event log makes the next sweep read in full", () =>
@@ -728,9 +723,7 @@ it.effect("a sweep read while an event sink write is uncommitted is not kept as 
     gate = Effect.andThen(Deferred.succeed(applied, undefined), Deferred.await(release));
     const writer = yield* Effect.forkChild(
       sink.write({
-        events: [
-          threadEvent("thread.metadata-updated", threadPayload(id, { title: "Committed" })),
-        ],
+        events: [threadEvent("thread.metadata-updated", threadPayload(id, { title: "Committed" }))],
       }),
     );
     yield* Deferred.await(applied);
