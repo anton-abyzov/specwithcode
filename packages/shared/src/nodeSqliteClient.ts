@@ -24,7 +24,7 @@ import * as Context from "effect/Context";
 import * as Stream from "effect/Stream";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Client from "effect/sql/SqlClient";
-import type { Connection } from "effect/sql/SqlConnection";
+import type { Borrower, Connection } from "effect/sql/SqlConnection";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
 
@@ -41,6 +41,11 @@ export interface SqliteClientConfig {
   readonly transformQueryNames?: ((str: string) => string) | undefined;
   /** Statements running at least this long are logged; defaults to SLOW_STATEMENT_THRESHOLD_MS. */
   readonly slowStatementThresholdMs?: number | undefined;
+  /**
+   * Read-only WAL connections for withReadConnection/withReadSnapshot;
+   * defaults to READ_CONNECTION_POOL_SIZE. 1 restores a single shared reader.
+   */
+  readonly readConnectionPoolSize?: number | undefined;
 }
 
 export class UnsupportedNodeSqliteVersionError extends Schema.TaggedError<UnsupportedNodeSqliteVersionError>()(
@@ -198,13 +203,24 @@ const UseReadConnection = Context.Reference<boolean>(
   { defaultValue: () => false },
 );
 
-const READ_CONNECTION_PRAGMAS = [
-  "PRAGMA query_only = ON;",
-  "PRAGMA busy_timeout = 5000;",
-  "PRAGMA temp_store = MEMORY;",
-  "PRAGMA cache_size = -65536;",
-  "PRAGMA mmap_size = 268435456;",
-].join(" ");
+/**
+ * Read-only connections opened on demand. A read scope (withReadSnapshot)
+ * holds its connection across async yields until it ends, so scopes may take
+ * at most `size - 1` of them: a single read (withReadConnection) always finds
+ * one that no scope holds and never queues behind a long scope.
+ */
+export const READ_CONNECTION_POOL_SIZE = 3;
+/** Page cache shared out across the pool, in KiB: the old single reader's 64 MiB. */
+const READ_CONNECTION_CACHE_KIB = 65536;
+
+const readConnectionPragmas = (poolSize: number) =>
+  [
+    "PRAGMA query_only = ON;",
+    "PRAGMA busy_timeout = 5000;",
+    "PRAGMA temp_store = MEMORY;",
+    `PRAGMA cache_size = -${Math.ceil(READ_CONNECTION_CACHE_KIB / poolSize)};`,
+    "PRAGMA mmap_size = 268435456;",
+  ].join(" ");
 
 /**
  * Route a standalone read-only SQL effect onto the dedicated WAL read-only
@@ -243,6 +259,11 @@ const make = Effect.fn("makeWithDatabase")(function* (
     : undefined;
 
   const clientScope = yield* Effect.scope;
+  const readPoolSize = Math.max(
+    1,
+    Math.floor(options.readConnectionPoolSize ?? READ_CONNECTION_POOL_SIZE),
+  );
+  const readerPragmas = readConnectionPragmas(readPoolSize);
 
   const makeConnection = (readOnly: boolean, configureReader: boolean) =>
     Effect.gen(function* () {
@@ -254,7 +275,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
           });
           if (configureReader) {
             try {
-              instance.exec(READ_CONNECTION_PRAGMAS);
+              instance.exec(readerPragmas);
             } catch (pragmaError) {
               try {
                 instance.close();
@@ -487,40 +508,99 @@ const make = Effect.fn("makeWithDatabase")(function* (
   const semaphore = yield* Semaphore.make(1);
   const connection = yield* makeConnection(options.readonly ?? false, false);
 
-  // Lazy dedicated WAL reader connection for file-backed read-write databases.
-  // Opened on first read-only snapshot/query so initial PRAGMA journal_mode = WAL
-  // setup on the writer connection never contends with a second handle.
+  // Dedicated WAL reader connections for file-backed read-write databases,
+  // opened on demand, so the writer's initial PRAGMA journal_mode = WAL setup
+  // never contends with a second handle. Each reader runs one read or one read
+  // scope at a time: a single read never lands inside another fiber's open
+  // snapshot, and a scope keeps its snapshot to itself.
   const canUseDedicatedReader =
     options.readonly !== true && options.filename !== ":memory:" && options.filename.trim() !== "";
-  const readSemaphore = yield* Semaphore.make(1);
+  interface ReaderSlot {
+    readonly connection: Connection;
+    busy: boolean;
+  }
+  const readers: Array<ReaderSlot> = [];
+  // Every use of a reader holds a read permit. A scope also holds a scope
+  // permit, and there is one fewer of those, so single reads always find a
+  // reader no scope holds.
+  const readPermits = yield* Semaphore.make(readPoolSize);
+  const scopePermits = yield* Semaphore.make(Math.max(1, readPoolSize - 1));
   const readInitSemaphore = yield* Semaphore.make(1);
-  let readConnection: Connection | null = null;
-  const ensureReadConnection: Effect.Effect<Connection | null> = Effect.suspend(() => {
-    if (!canUseDedicatedReader) return Effect.succeed(null);
-    if (readConnection !== null) return Effect.succeed(readConnection);
+
+  // Runs with a read permit held, so some reader is idle or not opened yet.
+  // `null` when a reader cannot be opened: the caller falls back to the writer.
+  const takeReader: Effect.Effect<ReaderSlot | null> = Effect.suspend(() => {
+    const idle = readers.find((slot) => !slot.busy);
+    if (idle !== undefined) {
+      idle.busy = true;
+      return Effect.succeed(idle);
+    }
     return readInitSemaphore.withPermits(1)(
       Effect.suspend(() => {
-        if (readConnection !== null) return Effect.succeed(readConnection);
+        const idleNow = readers.find((slot) => !slot.busy);
+        if (idleNow !== undefined) {
+          idleNow.busy = true;
+          return Effect.succeed(idleNow);
+        }
+        if (readers.length >= readPoolSize) return Effect.succeed(null);
         return makeConnection(true, true).pipe(
-          Effect.tap((conn) =>
-            Effect.sync(() => {
-              readConnection = conn;
-            }),
-          ),
+          Effect.map((conn): ReaderSlot | null => {
+            const slot = { connection: conn, busy: true };
+            readers.push(slot);
+            return slot;
+          }),
           Effect.orElseSucceed(() => null),
         );
       }),
     );
   });
+  const giveBackReader = (slot: ReaderSlot) =>
+    Effect.suspend(() => {
+      slot.busy = false;
+      return readPermits.release(1);
+    });
+
+  const writerConnection = semaphore.withPermits(1)(Effect.succeed(connection));
+
+  // Single statements outside a transaction.
+  const borrower: Borrower = (f) =>
+    Effect.flatMap(UseReadConnection, (useReader) => {
+      if (!useReader || !canUseDedicatedReader) return Effect.flatMap(writerConnection, f);
+      return Effect.uninterruptibleMask((restore) =>
+        Effect.flatMap(restore(readPermits.take(1)), () =>
+          Effect.flatMap(takeReader, (slot) =>
+            slot === null
+              ? Effect.andThen(readPermits.release(1), restore(Effect.flatMap(writerConnection, f)))
+              : Effect.ensuring(restore(f(slot.connection)), giveBackReader(slot)),
+          ),
+        ),
+      );
+    });
+
+  // Leases that outlive one effect; they end when the caller's scope closes.
+  const leaseReader = (forScope: boolean): Effect.Effect<Connection | null, never, Scope.Scope> =>
+    Effect.uninterruptibleMask((restore) => {
+      const scope = Context.getUnsafe(Fiber.getCurrent()!.context, Scope.Scope);
+      const takeScopePermit = forScope ? restore(scopePermits.take(1)) : Effect.void;
+      const giveScopePermit = forScope ? scopePermits.release(1) : Effect.void;
+      return takeScopePermit.pipe(
+        Effect.andThen(restore(readPermits.take(1)).pipe(Effect.onError(() => giveScopePermit))),
+        Effect.andThen(takeReader),
+        Effect.flatMap((slot) =>
+          slot === null
+            ? Effect.as(Effect.andThen(readPermits.release(1), giveScopePermit), null)
+            : Effect.as(
+                Scope.addFinalizer(scope, Effect.andThen(giveBackReader(slot), giveScopePermit)),
+                slot.connection,
+              ),
+        ),
+      );
+    });
 
   const acquirer = Effect.flatMap(UseReadConnection, (useReader) => {
-    if (!useReader || !canUseDedicatedReader) {
-      return semaphore.withPermits(1)(Effect.succeed(connection));
-    }
-    return Effect.flatMap(ensureReadConnection, (reader) =>
-      reader !== null
-        ? readSemaphore.withPermits(1)(Effect.succeed(reader))
-        : semaphore.withPermits(1)(Effect.succeed(connection)),
+    if (!useReader || !canUseDedicatedReader) return writerConnection;
+    return Effect.flatMap(leaseReader(false), (reader) =>
+      reader !== null ? Effect.succeed(reader) : writerConnection,
     );
   });
 
@@ -538,15 +618,14 @@ const make = Effect.fn("makeWithDatabase")(function* (
     if (!useReader || !canUseDedicatedReader) {
       return acquireForTransaction(semaphore, connection);
     }
-    return Effect.flatMap(ensureReadConnection, (reader) =>
-      reader !== null
-        ? acquireForTransaction(readSemaphore, reader)
-        : acquireForTransaction(semaphore, connection),
+    return Effect.flatMap(leaseReader(true), (reader) =>
+      reader !== null ? Effect.succeed(reader) : acquireForTransaction(semaphore, connection),
     );
   });
 
   return yield* Client.make({
     acquirer,
+    borrower,
     compiler,
     transactionAcquirer,
     // A deferred BEGIN only takes the write lock at the first write. If another

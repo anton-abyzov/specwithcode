@@ -526,3 +526,60 @@ it.effect(
       }).pipe(Effect.provide(SqliteClient.layer({ filename })));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("keeps single reads off open read scopes and leaves them a free reader", () =>
+  Effect.gen(function* () {
+    const { filename, other } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const read = sql`SELECT value FROM counters WHERE id = 1`.values;
+      const single = SqliteClient.withReadConnection(read);
+      const release = yield* Deferred.make<void>();
+      // Two scopes pin the snapshot that saw 0 and hold their readers across a yield.
+      const openScope = Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>();
+        const fiber = yield* SqliteClient.withReadSnapshot(
+          sql,
+          Effect.gen(function* () {
+            const first = yield* read;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(release);
+            // Nested reads reuse the scope's connection and snapshot.
+            return [
+              first,
+              yield* read,
+              yield* SqliteClient.withReadConnection(read),
+              yield* SqliteClient.withReadSnapshot(sql, read),
+            ];
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(entered);
+        return fiber;
+      });
+      const scopes = [yield* openScope, yield* openScope];
+      yield* Effect.sync(() => other.exec("UPDATE counters SET value = 1 WHERE id = 1"));
+
+      // A single read neither waits for the scopes nor runs inside their snapshot.
+      assert.deepEqual(yield* single, [[1]]);
+      // A third scope would take the last reader, so it waits for one to end...
+      const third = yield* SqliteClient.withReadSnapshot(sql, read).pipe(Effect.forkChild);
+      // Unblocked, it would finish within these turns: it does no I/O.
+      for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+      assert.isUndefined(third.pollUnsafe());
+      // ...while single reads keep going.
+      assert.deepEqual(yield* single, [[1]]);
+      assert.deepEqual(
+        yield* SqliteClient.withReadConnection(
+          sql<{ readonly cache_size: number }>`PRAGMA cache_size`.values,
+        ),
+        [[-Math.ceil(65536 / SqliteClient.READ_CONNECTION_POOL_SIZE)]],
+      );
+
+      yield* Deferred.succeed(release, undefined);
+      for (const scope of scopes) {
+        assert.deepEqual(yield* Fiber.join(scope), [[[0]], [[0]], [[0]], [[0]]]);
+      }
+      assert.deepEqual(yield* Fiber.join(third), [[1]]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename })));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
