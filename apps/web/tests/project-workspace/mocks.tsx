@@ -72,6 +72,7 @@ import {
   knowledgeServerConfig,
   knowledgeStatus,
 } from "./knowledge-fixture";
+import { artifactsLibrary } from "./artifacts-fixture";
 let shells = recovery
   ? [
       shell("coord", "Project coordinator", {
@@ -808,7 +809,9 @@ export const useEnvironmentQuery = (q) => ({
                           }
                         : q?.kind === "knowledge"
                           ? knowledgeStatus()
-                          : undefined,
+                          : q?.kind === "library"
+                            ? artifactsLibrary
+                            : undefined,
   dataUpdatedAt: knowledgeLoadedAt,
   error: null,
   refresh: () => {},
