@@ -495,6 +495,7 @@ export function HandsSteps({
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
   const readiness = setupReadiness({ report: lastReport, check: accessCheck, status, consent });
   const { access } = readiness;
+  const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
   const report = access.read ? lastReport : null;
   const missingVoice = (["microphone", "speech"] as const).filter(
     (name) => report?.permissions[name] !== "granted",
@@ -1702,7 +1703,7 @@ export function HandsSteps({
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
   // Jev chosen without a provider or key: it is finished right in the summary.
   const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
-  // Every row below the model's name is written from the saved choices, never from fixed text.
+  // The Voice row uses the same Hear reading as the Start button.
   const summary = config
     ? setupSummary(
         {
@@ -1716,6 +1717,7 @@ export function HandsSteps({
                   tx,
                 )
               : friendlyModel(config.model),
+          hearAllowed,
           jev: jevRecipient ?? null,
           cap: usd.format(config.capUsd),
         },
@@ -2075,7 +2077,6 @@ export function HandsSteps({
   );
 
   // Voice step -------------------------------------------------------------------------------
-  const hearAllowed = access.groups.find((g) => g.spec.id === "hear")?.granted ?? false;
   const voicePage = config && (
     <div className="mt-3 grid w-full gap-5 text-left">
       <section aria-labelledby="ask-persi-talk-keys" className="grid gap-2">

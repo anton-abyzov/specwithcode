@@ -7,9 +7,15 @@ import { setupSummary } from "./askPersiSummary";
 
 const tx = (phrase: string, values?: Record<string, string>) =>
   phrase.replace(/\{(\w+)\}/g, (_, key) => values?.[key] ?? "");
-const summary = (patch: Partial<LiveAgentConfig>, jev: string | null = null) =>
+const summary = (patch: Partial<LiveAgentConfig>, jev: string | null = null, hearAllowed = true) =>
   setupSummary(
-    { config: { ...LIVE_AGENT_DEFAULT_CONFIG, ...patch }, model: "Vision", cap: "$8", jev },
+    {
+      config: { ...LIVE_AGENT_DEFAULT_CONFIG, ...patch },
+      model: "Vision",
+      cap: "$8",
+      jev,
+      hearAllowed,
+    },
     tx,
   );
 const ollama = {
@@ -105,6 +111,11 @@ it("keeps the data disclosure short for each route, safety check and reply mode"
         expect(row.leaves.length).toBeLessThan(200);
         expect(row.leaves.split(/\.\s+/).length).toBeLessThanOrEqual(2);
         expect(row.voice.includes("Mac voice")).toBe(speak);
+        expect(row.voice).toContain("Speech to text on this Mac.");
+        const typed = summary({ ...route, decider, speak }, "OpenRouter", false);
+        expect(typed.voice).toBe(
+          row.voice.replace("Speech to text on this Mac.", "Type your request."),
+        );
       }
     }
   }

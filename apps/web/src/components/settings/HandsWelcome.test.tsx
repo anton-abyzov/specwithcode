@@ -396,16 +396,31 @@ it("keeps a typing choice even when microphone access becomes available on click
     ok({ ...report, permissions: { ...report.permissions, microphone: "denied" } }),
   );
   await toReview();
+  expect(textOf(tree.root.findByProps({ "data-summary": "voice" }))).toBe(
+    "Type your request. Text replies only.",
+  );
   await click("Agree and start with typing");
   expect(bridge.start).toHaveBeenCalledWith({ listen: false });
 });
 
 it("does not arm the mic if speech access changed since review", async () => {
-  const { bridge, click, report, toReview } = await mount(chosen);
+  const { bridge, click, report, events, toReview } = await mount({ ...chosen, speak: true });
   await toReview();
-  bridge.permissions.mockResolvedValueOnce(
-    ok({ ...report, permissions: { ...report.permissions, speech: "denied" } }),
-  );
+  const voice = () => textOf(tree.root.findByProps({ "data-summary": "voice" }));
+  const focus = () =>
+    act(async () => {
+      events.dispatchEvent(new Event("focus"));
+    });
+  const denied = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "denied" as const },
+  });
+  bridge.permissions.mockResolvedValueOnce(denied);
+  await focus();
+  expect(voice()).toBe("Type your request. Replies spoken with your Mac voice.");
+  await focus();
+  expect(voice()).toBe("Speech to text on this Mac. Replies spoken with your Mac voice.");
+  bridge.permissions.mockResolvedValueOnce(denied);
   await click("Agree and start listening");
   expect(bridge.start).toHaveBeenCalledWith({ listen: false });
 });

@@ -5,6 +5,7 @@ type Tx = (phrase: string, values?: Record<string, string>) => string;
 
 interface SummaryInput {
   config: LiveAgentConfig;
+  hearAllowed: boolean;
   /** Display label, including speed when the plan offers it. */
   model: string;
   /** Jev's actual destination from the server, if connected. */
@@ -13,7 +14,10 @@ interface SummaryInput {
 }
 
 /** Display names only. Consent uses the server's exact recipient strings, including local servers. */
-export function setupSummary({ config, model: label, jev, cap }: SummaryInput, tx: Tx) {
+export function setupSummary(
+  { config, model: label, jev, cap, hearAllowed }: SummaryInput,
+  tx: Tx,
+) {
   const route = liveAgentRoute(config);
   const { decider, prices } = config;
   const check = decider === "openai-decisions" ? "OpenAI" : decider === "jev" ? jev : null;
@@ -109,9 +113,11 @@ export function setupSummary({ config, model: label, jev, cap }: SummaryInput, t
     .join(" ");
 
   // LiveAgentSpeech requires on-device recognition. The ElevenLabs sample is separate from live replies.
-  const voice = config.speak
-    ? tx("Speech to text on this Mac. Replies spoken with your Mac voice.")
-    : tx("Speech to text on this Mac. Text replies only.");
+  const input = hearAllowed ? tx("Speech to text on this Mac.") : tx("Type your request.");
+  const replies = config.speak
+    ? tx("Replies spoken with your Mac voice.")
+    : tx("Text replies only.");
+  const voice = input + " " + replies;
 
   return { model, safety, destinations, leaves, cost, voice, local: route.local };
 }
