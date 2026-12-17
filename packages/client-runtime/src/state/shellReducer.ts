@@ -37,9 +37,7 @@ function withoutIds<T extends { readonly id: unknown }>(
   items: ReadonlyArray<T>,
   ids: ReadonlySet<unknown>,
 ): ReadonlyArray<T> {
-  return items.some((item) => ids.has(item.id))
-    ? items.filter((item) => !ids.has(item.id))
-    : items;
+  return items.some((item) => ids.has(item.id)) ? items.filter((item) => !ids.has(item.id)) : items;
 }
 
 function withoutId<T extends { readonly id: unknown }>(

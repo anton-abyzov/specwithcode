@@ -80,12 +80,17 @@ describe("stored shell text", () => {
         ...stored.snapshot,
         snapshotSequence: 8,
         threads: stored.snapshot.threads.map((thread, index) =>
-          index === 1 ? { ...thread, title: "Streaming", updatedAt: DateTime.add(now, { seconds: 1 }) } : thread,
+          index === 1
+            ? { ...thread, title: "Streaming", updatedAt: DateTime.add(now, { seconds: 1 }) }
+            : thread,
         ),
       },
     };
     const text = Effect.runSync(encode(next));
     expect(text).toBe(plainEncode(next));
-    expect(Schema.decodeSync(Schema.fromJsonString(StoredOrchestrationShellSnapshot))(text).snapshot.threads[1]?.title).toBe("Streaming");
+    expect(
+      Schema.decodeSync(Schema.fromJsonString(StoredOrchestrationShellSnapshot))(text).snapshot
+        .threads[1]?.title,
+    ).toBe("Streaming");
   });
 });
