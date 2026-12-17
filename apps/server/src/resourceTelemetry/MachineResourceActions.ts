@@ -71,6 +71,10 @@ export const make = Effect.gen(function* () {
         return refuse("That action is not available for this work right now.");
       }
 
+      if (!owner.actionRevision || input.actionRevision !== owner.actionRevision) {
+        return refuse("This work changed. Check the latest reading and try again.");
+      }
+
       const tabs: ReadonlyArray<PreviewTabInfo> = model.ownerTabs.get(owner.id) ?? [];
 
       /** The thread's tabs: one of them when the input names it, else all of them. */
@@ -121,7 +125,7 @@ export const make = Effect.gen(function* () {
               );
         }
         case "stop-thread": {
-          if (owner.threadId === undefined || owner.projectId === undefined) {
+          if (owner.threadId === undefined || owner.projectId === undefined || !owner.activeRunId) {
             return refuse("That thread could not be found.");
           }
           const nowMs = yield* Clock.currentTimeMillis;
@@ -130,6 +134,7 @@ export const make = Effect.gen(function* () {
               projectId: ProjectId.make(owner.projectId),
               commandId: CommandId.make(`machine-resources:stop:${owner.threadId}:${nowMs}`),
               threadId: ThreadId.make(owner.threadId),
+              runId: owner.activeRunId,
               reason: STOP_REASON,
             })
             .pipe(

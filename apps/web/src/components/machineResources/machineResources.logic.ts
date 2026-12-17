@@ -119,7 +119,9 @@ export function meterFromTotals(
   const capacity = resource === "cpu" ? totals.cpuCount : totals.memoryTotalBytes;
   const [task = 0, app = 0, other = 0] = clampParts(
     [pick("thread"), pick("persi"), pick("app") + pick("system")],
-    capacity,
+    // RSS can count shared pages more than once and private bytes can be paged out.
+    // Keep the host's used/free split and scale the attribution within it.
+    resource === "memory" ? Math.min(capacity, totals.memoryUsedBytes) : capacity,
   );
   const used = task + app + other;
   const free = Math.max(0, capacity - used);
@@ -215,7 +217,8 @@ export function ownerDetail(owner: MachineResourceOwner): OwnerDetail {
   if (owner.kind === "thread") {
     if (owner.projectTitle) parts.push(owner.projectTitle);
     if (owner.threadWorking !== undefined) parts.push(owner.threadWorking ? "working" : "idle");
-    if (owner.shared && owner.sharedThreadIds && owner.sharedThreadIds.length > 1) {
+    if (owner.detail) parts.push(owner.detail);
+    else if (owner.shared && owner.sharedThreadIds && owner.sharedThreadIds.length > 1) {
       parts.push(`tabs of ${owner.sharedThreadIds.length} threads`);
     }
   } else if (owner.kind === "app" || owner.kind === "system") {
@@ -526,11 +529,9 @@ export function ownerActionItems(
   const thread = quoted(ownerLabel(owner));
   const items: Array<OwnerActionItem> = [];
   const hiddenPreview = owner.flags.includes("hidden-preview");
-  // A shared browser holds tabs of several threads: its preview actions go per tab.
-  const perTab = owner.threadId === undefined;
-  const tabs = processes.filter(
-    (process) => process.role === "preview-tab" && process.previewTabId !== undefined,
-  );
+  // A shared browser never receives a command. Its expanded row renders the participating
+  // threads' own preview controls, including for a thread with no listed process.
+  if (owner.threadId === undefined) return [];
   const previewItem = (
     action: "close-preview" | "pause-preview" | "resume-preview",
   ): ReadonlyArray<OwnerActionItem> => {
@@ -550,32 +551,16 @@ export function ownerActionItems(
                 `Pause the preview tabs of ${target}? The page stops running and keeps its memory. Resume it, or use the tab, to start it again.`,
             }
           : { label: "Resume preview", confirmLabel: "Resume", confirm: null };
-    if (!perTab) {
-      return [
-        {
-          key: action,
-          action,
-          label: base.label,
-          confirm: base.confirm === null ? null : base.confirm(thread),
-          confirmLabel: base.confirmLabel,
-          primary: action === "close-preview" && hiddenPreview,
-        },
-      ];
-    }
-    return tabs.map((tab) => ({
-      key: `${action}:${tab.previewTabId}`,
-      action,
-      label: `${base.label}: ${tab.name}`,
-      confirm:
-        base.confirm === null
-          ? null
-          : base
-              .confirm(quoted(tab.name))
-              .replace("The thread keeps running.", "Its thread keeps running."),
-      confirmLabel: base.confirmLabel,
-      primary: false,
-      ...(tab.previewTabId === undefined ? {} : { previewTabId: tab.previewTabId }),
-    }));
+    return [
+      {
+        key: action,
+        action,
+        label: base.label,
+        confirm: base.confirm === null ? null : base.confirm(thread),
+        confirmLabel: base.confirmLabel,
+        primary: action === "close-preview" && hiddenPreview,
+      },
+    ];
   };
   if (canAct && listed.has("close-preview")) items.push(...previewItem("close-preview"));
   if (canAct && listed.has("pause-preview")) items.push(...previewItem("pause-preview"));

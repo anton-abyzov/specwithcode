@@ -1,6 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the replay fixture.
-import * as NodeFS from "node:fs";
-
+import { fixture, type ReplayRow } from "./fixtures/readSnapshot.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type {
   HostPowerSnapshot,
@@ -31,30 +29,6 @@ import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as ProcessOwners from "./ProcessOwners.ts";
 import * as ThreadOwnerIndex from "./ThreadOwnerIndex.ts";
 
-type ReplayRow = readonly [
-  pid: number,
-  ppid: number,
-  startTimeMs: number,
-  cpuPercent: number,
-  memoryBytes: number,
-  exePathOrName: string,
-  command: string | null,
-];
-
-interface ReplayFixture {
-  readonly cpuCount: number;
-  readonly totalMemoryBytes: number;
-  readonly persi: {
-    readonly serverPid: number;
-    readonly electronMainPid: number;
-    readonly sidecarPid: number;
-  };
-  readonly processes: ReadonlyArray<ReplayRow>;
-}
-
-const fixture = JSON.parse(
-  NodeFS.readFileSync(new URL("./fixtures/2026-12-17-snapshot.json", import.meta.url), "utf8"),
-) as ReplayFixture;
 /** A minute after the newest process in the fixture started. */
 const REPLAY_START_MS = Math.max(...fixture.processes.map((entry) => entry[2])) + 60_000;
 
@@ -272,6 +246,26 @@ const summaryOf = (frame: MachineResourcesFrame | undefined): MachineResourceSum
 };
 
 describe("MachineResources leases (AC-08)", () => {
+  it.effect("retains minute peaks across leases and drops readings after an hour", () => {
+    const { layer } = harness();
+    return Effect.gen(function* () {
+      const first = yield* hold("summary");
+      yield* advance(1000);
+      expect(summaryOf(first.frames.at(-1))).not.toHaveProperty("history");
+      yield* Fiber.interrupt(first.fiber);
+      yield* advance(60000);
+      const second = yield* hold("full");
+      yield* advance(1000);
+      expect(snapshotOf(second.frames.at(-1)).history).toHaveLength(2);
+      yield* Fiber.interrupt(second.fiber);
+      yield* advance(3600000);
+      const last = yield* hold("full");
+      yield* advance(1000);
+      expect(snapshotOf(last.frames.at(-1)).history).toHaveLength(1);
+      yield* Fiber.interrupt(last.fiber);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("samples only while someone subscribes, and stops after the last one leaves", () => {
     const { sidecar, layer } = harness();
     return Effect.gen(function* () {
@@ -404,6 +398,7 @@ describe("December 17 replay through the service (AC-03, AC-06, AC-08)", () => {
         projectId: "project-1",
         worktreePath: null,
         working: true,
+        activeRunId: "run-1",
       },
     ],
   ]);

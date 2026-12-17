@@ -135,6 +135,54 @@ async function renderLive() {
 }
 
 describe("MachineResourceLeaderboardView (AC-10)", () => {
+  it("exposes the threads and their own preview controls when the shared browser is expanded", async () => {
+    const [one, two] = leaderboardSnapshot.owners;
+    const { threadId: _id, ...withoutThread } = one!;
+    const shared = {
+      ...withoutThread,
+      id: "preview-shared:400",
+      shared: true,
+      label: "Shared preview browser",
+      actions: [],
+      sharedThreadIds: [one!.threadId!, two!.threadId!],
+      detail: "Shared by 2 threads: First and second",
+      cpuCores: 15,
+      processCount: 1,
+    };
+    const root = await renderView({
+      ...leaderboardSnapshot,
+      owners: [shared, one!, { ...two!, actions: ["pause-preview", "stop-thread"] }],
+      processes: [],
+    });
+    const row = root.findAll((node) => node.props.className === "mr-lb-owner")[0]!;
+    expect(textOf(row)).toContain("Shared by 2 threads: First and second");
+    await act(() => row.findByType("button").props.onClick());
+    const targets = root
+      .findAll((node) => node.props["data-actions-for"])
+      .map((node) => node.props["data-actions-for"]);
+    expect(targets).toEqual([one!.id, two!.id]);
+  });
+
+  it("groups children under their parent and retains orphans", async () => {
+    const [base] = leaderboardSnapshot.processes;
+    const root = await renderView({
+      ...leaderboardSnapshot,
+      processes: [
+        { ...base!, pid: 3, ppid: 2, name: "worker", cpuCores: 4 },
+        { ...base!, pid: 2, ppid: 1, name: "parent", cpuCores: 1 },
+        { ...base!, pid: 4, ppid: 99, name: "orphan", cpuCores: 0 },
+      ],
+    });
+    await act(() =>
+      root.findAll((node) => node.props.className === "mr-lb-toggle")[0]!.props.onClick(),
+    );
+    expect(root.findAll((node) => node.props.className === "mr-lb-proc-name").map(textOf)).toEqual([
+      "parent",
+      "worker",
+      "orphan",
+    ]);
+  });
+
   it("sorts by CPU, then by memory when asked", async () => {
     const root = await renderView();
     expect(ownerLabels(root).slice(0, 3)).toEqual([

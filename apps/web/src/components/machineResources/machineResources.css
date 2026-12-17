@@ -482,6 +482,15 @@
 .mr-lb-child td:first-child {
   padding-left: 30px;
 }
+.mr-shared-thread {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
 .mr-lb-proc-name {
   display: block;
   overflow-wrap: break-word;
@@ -555,4 +564,37 @@
   .mr-lb-child td:first-child {
     padding-left: 18px;
   }
+}
+
+.mr-branch {
+  float: inline-start;
+  margin-inline-start: -12px;
+  color: var(--muted-foreground);
+}
+.mr-history {
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  margin-bottom: 8px;
+}
+.mr-history summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.mr-history-bars {
+  display: grid;
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  height: 52px;
+  gap: 2px;
+  margin-block: 8px 4px;
+}
+.mr-history-bars > div {
+  display: flex;
+  flex-direction: column-reverse;
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.mr-history-axis {
+  display: flex;
+  justify-content: space-between;
 }

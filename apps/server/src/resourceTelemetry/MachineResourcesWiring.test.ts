@@ -52,5 +52,13 @@ describe("machine resource wiring in server.ts (1904)", () => {
     const ws = read("../ws.ts");
     expect(ws).toContain("Layer.merge(MachineResourcesRpc.layerRpcHandlers)");
     expect(ws).not.toContain("is not implemented yet");
+    expect(ws).toContain("Layer.succeed(MachineResources.MachineResources, machineResources)");
+    expect(ws).toMatch(
+      /Layer\.succeed\(\s*MachineResourceActions\.MachineResourceActions,\s*machineResourceActions/,
+    );
+    expect(server).toContain("Layer.merge(layerServerSettings, layerNativeTelemetry)");
+    expect(server).not.toContain(
+      "ServerEnvironment.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))",
+    );
   });
 });

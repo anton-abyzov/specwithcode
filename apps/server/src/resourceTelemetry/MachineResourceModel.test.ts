@@ -74,6 +74,7 @@ const thread = (threadId: string, working = false): ThreadOwnerInfo => ({
   projectId: "project-1",
   worktreePath: null,
   working,
+  ...(working ? { activeRunId: "run-1" } : {}),
 });
 
 const context = (overrides: Partial<MachineResourcesContext> = {}): MachineResourcesContext => ({
@@ -164,6 +165,35 @@ describe("child CPU from before sampling began", () => {
       ]),
     ]);
     expect(ownerCpuMs(models, "thread:t-1")).toBeCloseTo(500, 6);
+  });
+});
+
+describe("owner action identity and process privacy", () => {
+  it("ties a confirmation to the registered process start, independent of CPU changes", () => {
+    const ctx = context({ threads: new Map([["t-1", thread("t-1", true)]]) });
+    const [before, next, replacement] = replay(
+      [0, 1, 2].map((i) =>
+        sample(T0 + i * INTERVAL, [
+          row(PARENT, SERVER, i * 100, { start: i < 2 ? T0 - 4000 : T0 - 1 }),
+        ]),
+      ),
+      ctx,
+    ).map((m) => m.owners.find((o) => o.id === "thread:t-1")!.actionRevision);
+    expect(before).toBeTruthy();
+    expect(next).toBe(before);
+    expect(replacement).not.toBe(before);
+  });
+
+  it("keeps raw arguments and paths off the diagnostic stream", () => {
+    const [model] = replay([
+      sample(T0, [
+        {
+          ...row(834, 1, 0),
+          meta: { command: "client --option private-value", cwd: "/private-value" },
+        },
+      ]),
+    ]);
+    expect(JSON.stringify(model!.processes)).not.toContain("private-value");
   });
 });
 

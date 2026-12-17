@@ -15,14 +15,40 @@ export function OwnerProcessTree(props: {
   readonly actions: ReactNode;
 }): ReactNode {
   const { owner, processes } = props;
+  // Process rows arrive in metric order. Visit each parent first, so a busy child lifts
+  // its branch. A missing parent or a cycle in a racing process table costs no rows.
+  const byPid = new Map(processes.map((process) => [process.pid, process]));
+  const seen = new Set<number>();
+  const ordered: Array<{ process: MachineResourceProcess; depth: number }> = [];
+  const depths = new Map<number, number>();
+  const visit = (process: MachineResourceProcess) => {
+    if (seen.has(process.pid)) return;
+    seen.add(process.pid);
+    const parent = byPid.get(process.ppid);
+    let depth = 0;
+    if (parent && parent.startTimeMs <= process.startTimeMs) {
+      visit(parent);
+      depth = (depths.get(parent.pid) ?? -1) + 1;
+    }
+    depths.set(process.pid, depth);
+    ordered.push({ process, depth });
+  };
+  for (const process of processes) visit(process);
   const unlisted = Math.max(0, owner.processCount - processes.length);
   return (
     <>
-      {processes.map((process) => (
+      {ordered.map(({ process, depth }) => (
         <tr key={`${process.pid}:${process.startTimeMs}`} className="mr-lb-child">
           <td>
-            <span className="mr-lb-proc-name">{process.name}</span>
-            <span className="mr-lb-proc-detail">{processDetail(process)}</span>
+            <div style={{ paddingInlineStart: Math.min(4, depth) * 12 }}>
+              {depth > 0 ? (
+                <span aria-hidden className="mr-branch">
+                  ↳
+                </span>
+              ) : null}
+              <span className="mr-lb-proc-name">{process.name}</span>
+              <span className="mr-lb-proc-detail">{processDetail(process)}</span>
+            </div>
           </td>
           <td className="mr-lb-r mr-lb-procs" />
           <td className="mr-lb-r mr-num">{formatCoreValue(process.cpuCores)}</td>

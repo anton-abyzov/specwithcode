@@ -12,6 +12,7 @@
  */
 import {
   type MachineResourcesFrame,
+  type MachineResourceSnapshot,
   type MachineResourcesSubscribeInput,
   type ResourceMonitorMachineSnapshotEvent,
 } from "@specweave-studio/contracts";
@@ -60,8 +61,6 @@ const MACHINE_RESOURCES_PS_INTERVAL_MS = 10_000;
 const PS_READING_MAX_AGE_MS = 30_000;
 const PS_TIMEOUT = Duration.seconds(5);
 const PREVIEW_ROOTS_TIMEOUT = Duration.seconds(2);
-/** An action re-reads a sample at most this old; older, it samples again. */
-const ACTION_SAMPLE_MAX_AGE_MS = 10_000;
 
 export const UNAVAILABLE_SETTING_REASON = "Machine resources are turned off in Settings.";
 
@@ -81,10 +80,7 @@ export class MachineResources extends Context.Service<
     readonly subscribe: (
       input: MachineResourcesSubscribeInput,
     ) => Stream.Stream<MachineResourcesFrame>;
-    /**
-     * The latest computed sample, sampling once when it is older than 10 s. Actions read
-     * owners through this, never through the sidecar.
-     */
+    /** Freshly sample and reconcile registered roots before an action. */
     readonly current: Effect.Effect<MachineResourcesModel | undefined>;
   }
 >()("specweave-studio/resourceTelemetry/MachineResources") {}
@@ -178,7 +174,6 @@ export const make = Effect.gen(function* () {
   let metaCache: ProcessOwners.ProcessMetaCache = new Map();
   let sidecarPid: number | undefined;
   let latest: MachineResourcesReading | undefined;
-  let lastPreviewRoots: ReadonlyArray<PreviewRoot> = [];
   let psReading: { readonly atMs: number; readonly rows: ReadonlyMap<number, NamedSystemProcess> } =
     { atMs: 0, rows: new Map() };
   let psStartedAtMs = Number.NEGATIVE_INFINITY;
@@ -200,8 +195,38 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  // Keep the mix at the peak of each minute, not the sum of unrelated per-owner peaks.
+  // Missing minutes stay missing when no window is watching. No timer or durable storage.
+  type Minute = NonNullable<MachineResourceSnapshot["history"]>[number];
+  const history = new Map<number, Minute>();
+  const record = (model: MachineResourcesModel) => {
+    const minute = Math.floor(model.readAtMs / 60000);
+    for (const key of history.keys()) if (key <= minute - 60 || key > minute) history.delete(key);
+    const previous = history.get(minute);
+    const { byKind, cpuCount, memoryUsedBytes } = model.totals;
+    const peak = (
+      field: "cpuCores" | "memoryBytes",
+      prior: Minute["cpu"] | undefined,
+      limit: number,
+    ): Minute["cpu"] => {
+      const tasks = byKind.thread[field];
+      const app = byKind.persi[field];
+      const other = byKind.app[field] + byKind.system[field];
+      const total = tasks + app + other;
+      if (prior && prior[0] + prior[1] + prior[2] >= Math.min(total, limit)) return prior;
+      const factor = total > limit ? limit / total : 1;
+      return [tasks * factor, app * factor, other * factor];
+    };
+    history.set(minute, {
+      minute,
+      cpu: peak("cpuCores", previous?.cpu, cpuCount),
+      memory: peak("memoryBytes", previous?.memory, memoryUsedBytes),
+    });
+  };
+
   const publish = (reading: MachineResourcesReading) =>
     Effect.suspend(() => {
+      if (reading.status === "ok" && reading.model.hasInterval) record(reading.model);
       latest = reading;
       return PubSub.publish(readings, reading);
     });
@@ -280,10 +305,9 @@ export const make = Effect.gen(function* () {
 
     const previewRoots = yield* preview.previewRoots.pipe(
       Effect.timeoutOption(PREVIEW_ROOTS_TIMEOUT),
-      Effect.map(Option.getOrElse(() => lastPreviewRoots)),
-      Effect.catchCause(() => Effect.succeed(lastPreviewRoots)),
+      Effect.map(Option.getOrElse((): ReadonlyArray<PreviewRoot> => [])),
+      Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<PreviewRoot>)),
     );
-    lastPreviewRoots = previewRoots;
     yield* registry.setPreviewRoots(previewRegistryRoots(previewRoots));
     yield* threadIndex.refresh;
     const threads = yield* threadIndex.get;
@@ -369,20 +393,19 @@ export const make = Effect.gen(function* () {
         const changes = Stream.fromSubscription(subscription);
         return (
           initial === undefined ? changes : Stream.concat(Stream.make(initial), changes)
-        ).pipe(Stream.map((reading) => frameFor(input.detail, reading)));
+        ).pipe(
+          Stream.map((reading) => {
+            const frame = frameFor(input.detail, reading);
+            return "snapshot" in frame && reading.status === "ok"
+              ? { snapshot: { ...frame.snapshot, history: [...history.values()] } }
+              : frame;
+          }),
+        );
       }),
     );
 
   const current: MachineResources["Service"]["current"] = Effect.gen(function* () {
-    const nowMs = yield* Clock.currentTimeMillis;
-    const known = latest;
-    if (
-      known !== undefined &&
-      known.status === "ok" &&
-      nowMs - known.model.readAtMs <= ACTION_SAMPLE_MAX_AGE_MS
-    ) {
-      return known.model;
-    }
+    // Even an active lease can describe a previous process during confirmation.
     const reading = yield* sampleLock.withPermits(1)(step);
     if (poller === undefined) accounting = emptyMachineResourcesState;
     return reading.status === "ok" ? reading.model : undefined;

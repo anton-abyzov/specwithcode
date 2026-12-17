@@ -129,6 +129,7 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
             <ResourceMeter meter={meterFromTotals(snapshot, "memory")} />
           </div>
           <ResourceLegend />
+          <MinutePeaks snapshot={snapshot} sort={sort} />
           <div className="mr-lb-chips" role="group" aria-label="Show">
             {LEADERBOARD_FILTERS.map((option) => (
               <button
@@ -168,7 +169,24 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
               {rows.map(({ owner, share, flagged }) => {
                 const ownerProcesses = processes.get(owner.id) ?? EMPTY_PROCESSES;
                 const hasActions = ownerActionItems(owner, ownerProcesses, props.canAct).length > 0;
-                const expandable = ownerProcesses.length > 0 || hasActions;
+                const participants =
+                  owner.sharedThreadIds?.flatMap((id) => {
+                    const thread = snapshot.owners.find(
+                      (candidate) => !candidate.sharedThreadIds && candidate.threadId === id,
+                    );
+                    if (!thread) return [];
+                    // Only preview controls and navigation belong under a shared browser.
+                    return [
+                      {
+                        ...thread,
+                        actions: thread.actions.filter(
+                          (action) => action !== "stop-thread" && action !== "close-terminal",
+                        ),
+                      },
+                    ];
+                  }) ?? [];
+                const expandable =
+                  ownerProcesses.length > 0 || hasActions || participants.length > 0;
                 const open = expandable && expanded.has(owner.id);
                 const detail = ownerDetail(owner);
                 const badge = ownerKindBadge(owner.kind);
@@ -232,7 +250,18 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
                       <OwnerProcessTree
                         owner={owner}
                         processes={ownerProcesses}
-                        actions={hasActions ? props.renderActions(owner, ownerProcesses) : null}
+                        actions={
+                          participants.length > 0
+                            ? participants.map((thread) => (
+                                <div key={thread.id} className="mr-shared-thread">
+                                  <strong>{ownerLabel(thread)}</strong>
+                                  {props.renderActions(thread, EMPTY_PROCESSES)}
+                                </div>
+                              ))
+                            : hasActions
+                              ? props.renderActions(owner, ownerProcesses)
+                              : null
+                        }
                       />
                     ) : null}
                   </Fragment>
@@ -244,6 +273,64 @@ export function MachineResourceLeaderboardView(props: MachineResourceLeaderboard
         </>
       )}
     </>
+  );
+}
+
+/** One column per minute. Gaps are periods with no readings. */
+function MinutePeaks({
+  snapshot,
+  sort,
+}: {
+  snapshot: MachineResourceSnapshot;
+  sort: LeaderboardSort;
+}) {
+  const history = snapshot.history;
+  const latest = history?.at(-1);
+  if (!history || !latest || history.length < 2) return null;
+  const capacity = sort === "cpu" ? snapshot.totals.cpuCount : snapshot.totals.memoryTotalBytes;
+  if (!capacity) return null;
+  const metric = sort === "cpu" ? "CPU" : "Memory";
+  const format = (n: number) =>
+    sort === "cpu" ? formatCoreValue(n) + " cores" : formatGigabyteValue(n) + " GB";
+  return (
+    <details className="mr-history">
+      <summary>{metric} peaks · last hour</summary>
+      <div className="mr-history-bars">
+        {history.map((point) => {
+          const parts = point[sort];
+          const ago = latest.minute - point.minute;
+          const label = [
+            ago === 0 ? "Now" : ago + " min ago",
+            "Tasks " + format(parts[0]),
+            "Persi app " + format(parts[1]),
+            "Other " + format(parts[2]),
+          ].join(" · ");
+          return (
+            <div
+              key={point.minute}
+              role="img"
+              aria-label={label}
+              title={label}
+              style={{ gridColumn: 60 - ago }}
+            >
+              {(["task", "app", "other"] as const).map((kind, i) => (
+                <span
+                  key={kind}
+                  className="mr-seg"
+                  data-kind={kind}
+                  style={{ height: (100 * parts[i]!) / capacity + "%" }}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div className="mr-history-axis">
+        <span>1 hour ago</span>
+        <span>Gaps mean no readings</span>
+        <span>Now</span>
+      </div>
+    </details>
   );
 }
 

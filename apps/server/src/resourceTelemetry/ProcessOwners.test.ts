@@ -1,6 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the replay fixture.
-import * as NodeFS from "node:fs";
-
+import { fixture, type ReplayRow } from "./fixtures/readSnapshot.ts";
 import { assert, describe, it } from "@effect/vitest";
 import type { MachineProcessMeta, MachineProcessRow } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
@@ -371,21 +369,6 @@ describe("mergeProcessMeta", () => {
   });
 });
 
-type ReplayRow = readonly [
-  pid: number,
-  ppid: number,
-  startTimeMs: number,
-  cpuPercent: number,
-  memoryBytes: number,
-  exePathOrName: string,
-  command: string | null,
-];
-
-interface ReplayFixture {
-  readonly persi: AttributionContext["persi"];
-  readonly processes: ReadonlyArray<ReplayRow>;
-}
-
 /** A sampled row as the sidecar would send it; `ps` gave no uid or CPU time. */
 const fromReplay = ([pid, ppid, startTimeMs, , memoryBytes, exeOrName, command]: ReplayRow) => {
   const exePath = exeOrName.startsWith("/") ? exeOrName : undefined;
@@ -401,9 +384,6 @@ const fromReplay = ([pid, ppid, startTimeMs, , memoryBytes, exeOrName, command]:
 };
 
 describe("December 17 replay (AC-03)", () => {
-  const fixture = JSON.parse(
-    NodeFS.readFileSync(new URL("./fixtures/2026-12-17-snapshot.json", import.meta.url), "utf8"),
-  ) as ReplayFixture;
   const rows = fixture.processes.map(fromReplay);
   const startOf = (pid: number) => rows.find((entry) => entry.pid === pid)!.startTimeMs;
   const owners = attributeProcesses(rows, {

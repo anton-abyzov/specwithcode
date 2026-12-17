@@ -22,6 +22,7 @@ const owner = (
 ): MachineResourceOwner => ({
   id,
   label: id,
+  actionRevision: "target-1",
   cpuCores: 1,
   memoryBytes: 1,
   processCount: 1,
@@ -53,6 +54,7 @@ const model: MachineResourcesModel = {
       threadId: "t-1" as ThreadId,
       projectId: "p-1" as ProjectId,
       threadWorking: true,
+      activeRunId: "run-1" as never,
       actions: ["open-thread", "stop-thread", "close-preview", "pause-preview", "close-terminal"],
     }),
     owner("preview-shared:400", {
@@ -143,7 +145,7 @@ function harness() {
   const run = (input: MachineResourceActionInput) =>
     Effect.gen(function* () {
       const actions = yield* MachineResourceActions.MachineResourceActions;
-      return yield* actions.runAction(input);
+      return yield* actions.runAction({ actionRevision: "target-1", ...input });
     }).pipe(Effect.provide(layer));
   return { calls, run };
 }
@@ -202,6 +204,28 @@ describe("MachineResourceActions (AC-12, AC-15)", () => {
     });
   });
 
+  it.effect("refuses stale confirmations even when the owner and terminal IDs are reused", () => {
+    const { calls, run } = harness();
+    return Effect.gen(function* () {
+      for (const action of [
+        "stop-thread",
+        "close-preview",
+        "pause-preview",
+        "close-terminal",
+      ] as const) {
+        expect(
+          (yield* run({
+            ownerId: "thread:t-1",
+            terminalId: "term-1",
+            action,
+            actionRevision: "earlier",
+          })).ok,
+        ).toBe(false);
+      }
+      expect(calls).toEqual([]);
+    });
+  });
+
   it.effect("routes each action to the service that already does it, with the owner's ids", () => {
     const { calls, run } = harness();
     return Effect.gen(function* () {
@@ -233,6 +257,7 @@ describe("MachineResourceActions (AC-12, AC-15)", () => {
       expect(calls[5]![1]).toMatchObject({
         projectId: "p-1",
         threadId: "t-1",
+        runId: "run-1",
         reason: "Stopped from the machine resource leaderboard.",
       });
       expect(String((calls[5]![1] as { commandId: string }).commandId)).toMatch(

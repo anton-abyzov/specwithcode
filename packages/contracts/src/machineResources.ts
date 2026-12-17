@@ -4,6 +4,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -59,6 +60,9 @@ export const MachineResourceOwner = Schema.Struct({
   projectId: Schema.optionalKey(ProjectId),
   projectTitle: Schema.optionalKey(Schema.String),
   threadWorking: Schema.optionalKey(Schema.Boolean),
+  /** Full frames bind confirmations to a specific run, registered roots and preview tabs. */
+  activeRunId: Schema.optionalKey(RunId),
+  actionRevision: Schema.optionalKey(TrimmedNonEmptyString),
   /** A process several threads use, such as a preview browser with their tabs. */
   shared: Schema.optionalKey(Schema.Boolean),
   sharedThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
@@ -129,6 +133,16 @@ export type MachineResourceSummary = typeof MachineResourceSummary.Type;
 
 export const MachineResourceSnapshot = Schema.Struct({
   ...MachineResourceSummary.fields,
+  /** One peak sample per observed minute, independently for CPU and memory. */
+  history: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        minute: NonNegativeInt,
+        cpu: Schema.Tuple([NonNegativeNumber, NonNegativeNumber, NonNegativeNumber]),
+        memory: Schema.Tuple([NonNegativeNumber, NonNegativeNumber, NonNegativeNumber]),
+      }),
+    ),
+  ),
   owners: Schema.Array(MachineResourceOwner),
   /** At most 200 processes; the rest are counted in their owner only. */
   processes: Schema.Array(MachineResourceProcess),
@@ -163,6 +177,7 @@ export type MachineResourcesFrame = typeof MachineResourcesFrame.Type;
 export const MachineResourceActionInput = Schema.Struct({
   ownerId: TrimmedNonEmptyString,
   action: MachineResourceAction,
+  actionRevision: Schema.optionalKey(TrimmedNonEmptyString),
   terminalId: Schema.optionalKey(MachineResourceTerminalId),
   previewTabId: Schema.optionalKey(PreviewTabId),
 });

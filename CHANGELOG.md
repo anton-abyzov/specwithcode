@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **See what is using your machine.** Hover over the CPU and memory meter beside Artifacts for the top five consumers. In **Overview > Machine resources**, sort by cores or memory, expand a task to see its processes, and open its thread. Pause keeps a preview in memory until you resume it or use the tab again. Persi asks before closing previews, stopping a thread or closing a terminal. Other apps and system processes are read-only.
+
 - **Persi Jarvis can run on Ultrafast.** On your ChatGPT plan, **Settings → Models → Persi Jarvis** and the setup window now offer Standard, Faster and Ultrafast. Ultrafast answers fastest and uses your plan fastest. Only some models offer it, and the model list marks them. On a model without it, steps run at Faster, or at Standard, and the page says which. No speed buys credits. Limit messages now name the ChatGPT plan allowance, shared by ChatGPT and Codex.
 
 - **Drafts that sound like you.** Turn on **Reference my writing style** under **Settings > Persi > Writing style** and press **Learn now**. Persi reads up to 50 emails you sent and 60 of your own Slack channel messages on this machine, in code with no model, and keeps a short style guide and up to 6 sanitized examples for email and for chat. Agents read them before drafting an email or a Slack message as you, as style data only, and you still approve every send. You can edit the guide, remove an example or delete the profile; removing the account it came from deletes it too ([Writing style](docs/studio/writing-style.md)).

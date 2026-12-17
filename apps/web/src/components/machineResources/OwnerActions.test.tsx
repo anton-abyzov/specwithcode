@@ -84,13 +84,14 @@ describe("OwnerActionsView (AC-12, AC-15)", () => {
   });
 
   it("calls the server after the confirmation, with the terminal it names", async () => {
-    const view = await render(ownerById("thread:thread-build"));
+    const view = await render({ ...ownerById("thread:thread-build"), actionRevision: "seen-1" });
     await view.press("Close terminal");
     expect(view.confirm).toHaveBeenCalledTimes(1);
     expect(view.run).toHaveBeenCalledWith({
       ownerId: "thread:thread-build",
       action: "close-terminal",
       terminalId: "term-1",
+      actionRevision: "seen-1",
     });
   });
 

@@ -65,6 +65,7 @@ export function OwnerActionsView(props: OwnerActionsViewProps): ReactNode {
       const result = await props.run({
         ownerId: owner.id,
         action: item.action,
+        ...(owner.actionRevision ? { actionRevision: owner.actionRevision } : {}),
         ...(item.terminalId === undefined ? {} : { terminalId: item.terminalId }),
         ...(item.previewTabId === undefined ? {} : { previewTabId: item.previewTabId }),
       });

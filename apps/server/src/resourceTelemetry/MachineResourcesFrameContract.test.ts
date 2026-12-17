@@ -86,6 +86,7 @@ const context: MachineResourcesContext = {
         projectId: "project-1",
         worktreePath: null,
         working: true,
+        activeRunId: "run-1",
       },
     ],
   ]),

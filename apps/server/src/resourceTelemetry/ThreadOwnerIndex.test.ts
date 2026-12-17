@@ -65,6 +65,7 @@ describe("ThreadOwnerIndex", () => {
         projectTitle: "Persi",
         worktreePath: "/w/a",
         working: true,
+        activeRunId: "run-1",
       });
       assert.strictEqual(threads.get("thread-b")?.projectTitle, "Project two");
       assert.strictEqual(threads.get("thread-b")?.working, true);

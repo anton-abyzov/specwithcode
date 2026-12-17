@@ -28,6 +28,7 @@ export interface ThreadOwnerInfo {
   readonly worktreePath: string | null;
   /** A run is active or starting. */
   readonly working: boolean;
+  readonly activeRunId?: string;
 }
 
 const REFRESH_MS = 10_000;
@@ -63,6 +64,7 @@ function buildThreadOwnerIndex(
       projectId: thread.projectId,
       ...(projectTitle === undefined ? {} : { projectTitle }),
       worktreePath: thread.worktreePath,
+      ...(thread.activeRunId == null ? {} : { activeRunId: thread.activeRunId }),
       working:
         thread.activeRunId !== null ||
         (thread.activityRunStatus != null && WORKING_ACTIVITY.has(thread.activityRunStatus)),

@@ -86,6 +86,16 @@ describe("meters", () => {
     expect(meter.percent).toBe(100);
   });
 
+  it("uses host RAM for the meter when several processes share the same pages", () => {
+    const frame = {
+      ...quietSummary,
+      totals: { ...quietSummary.totals, memoryUsedBytes: 16 * 1024 ** 3 },
+    };
+    const meter = meterFromTotals(frame, "memory");
+    expect(meter.caption).toBe("16.0 of 128 GB");
+    expect(meter.segments.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1);
+  });
+
   it("names the memory metric", () => {
     expect(meterFromTotals(quietSummary, "memory").metric).toBe("physical footprint");
     expect(formatMemory(2 * 1024 ** 3, "resident")).toBe("2.0 GB resident memory");
@@ -221,7 +231,7 @@ describe("a thread whose only preview tab runs in a shared browser", () => {
     ]);
     expect(items.every((item) => item.previewTabId === undefined)).toBe(true);
     expect(ownerDetail(tabOnly)).toEqual({
-      text: "idle · 0 processes",
+      text: "idle · Preview tab in a shared browser · 0 processes",
       warnings: ["Preview paused"],
     });
     expect(ownerThreadToOpen(tabOnly)).toBe("t-2");

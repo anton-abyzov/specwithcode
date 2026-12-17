@@ -22,6 +22,7 @@ import {
   type MachineResourcesFrame,
   type MachineResourcesDetail,
   type ProjectId,
+  type RunId,
   type ResourceMonitorMachineSnapshotEvent,
   type ResourceMonitorMemoryMetric,
   type ThreadId,
@@ -343,16 +344,27 @@ export function advanceMachineResources(
         : undefined;
     if (terminalId !== undefined) owner.terminalIds.add(terminalId);
 
-    const command = row.meta?.command;
+    // Raw command arguments can include private prompts, URLs and credentials. Only use
+    // known role labels outside the collector. The thread marker and cwd stay local too.
+    const detail =
+      assignment.role === "preview-browser"
+        ? row.meta?.command?.includes("--type=gpu-process")
+          ? "Preview GPU"
+          : row.meta?.command?.includes("--type=renderer")
+            ? "Preview renderer"
+            : "Preview browser"
+        : assignment.role === "agent"
+          ? "Agent session"
+          : assignment.role === "terminal"
+            ? "Terminal"
+            : undefined;
     processes.push({
       pid: row.pid,
       startTimeMs: row.startTimeMs,
       ppid: row.ppid,
       ownerId: assignment.ownerId,
       name: row.name.length > 0 ? row.name : `pid ${row.pid}`,
-      ...(command === undefined || command.length === 0
-        ? {}
-        : { detail: truncate(command, DETAIL_MAX) }),
+      ...(detail === undefined ? {} : { detail }),
       role: assignment.role,
       cpuCores: cores(ownMs),
       memoryBytes: row.memoryBytes,
@@ -388,7 +400,7 @@ export function advanceMachineResources(
         ppid: row.ppid,
         ownerId: SYSTEM_OWNER_ID,
         name: name.length > 0 ? truncate(name, DETAIL_MAX) : row.name,
-        ...(reading.command.length > 0 ? { detail: truncate(reading.command, DETAIL_MAX) } : {}),
+        detail: "System estimate · RSS",
         role: "other",
         cpuCores: Math.max(0, reading.cpuPercent / 100),
         memoryBytes: Math.max(0, Math.round(reading.residentBytes)),
@@ -403,6 +415,24 @@ export function advanceMachineResources(
   const ownerTabs = new Map<string, ReadonlyArray<PreviewTabInfo>>();
   const ownerTerminals = new Map<string, ReadonlyArray<string>>();
   const ownerList: Array<MachineResourceOwner> = [];
+
+  // Changing CPU, sort order and worker churn must not invalidate a confirmation.
+  // Replacing a registered root (including PID reuse), run or tab must invalidate it.
+  const anchors = new Map<string, string[]>();
+  const addAnchor = (id: string, pid: number) => {
+    const row = rowsByPid.get(pid);
+    if (!row?.readable) return;
+    const keys = anchors.get(id) ?? [];
+    keys.push(processKey(row));
+    anchors.set(id, keys);
+  };
+  for (const root of context.roots) {
+    if (root.owner.kind === "thread") addAnchor(root.owner.threadId, root.pid);
+  }
+  for (const root of context.previewRoots) {
+    if (root.rootPid === undefined) continue;
+    for (const id of root.threadIds) addAnchor(id, root.rootPid);
+  }
 
   /** A thread's own owner, with Close and Pause for all its preview tabs, in any browser. */
   const threadOwner = (
@@ -419,7 +449,7 @@ export function advanceMachineResources(
     ownerTabs.set(base.id, threadTabs);
     const actions: Array<MachineResourceAction> = [];
     if (info !== undefined) actions.push("open-thread");
-    if (working) actions.push("stop-thread");
+    if (working && info?.activeRunId) actions.push("stop-thread");
     actions.push(...previewActions(threadTabs));
     if (terminalCount > 0) actions.push("close-terminal");
     return {
@@ -434,7 +464,18 @@ export function advanceMachineResources(
       ...(info?.projectTitle === undefined
         ? {}
         : { projectTitle: truncate(info.projectTitle, MACHINE_RESOURCES_LABEL_MAX) }),
-      threadWorking: working,
+      ...(info === undefined ? {} : { threadWorking: working }),
+      ...(info?.activeRunId ? { activeRunId: info.activeRunId as RunId } : {}),
+      ...(actions.some((action) => action !== "open-thread")
+        ? {
+            actionRevision: JSON.stringify([
+              info?.activeRunId ?? null,
+              anchors.get(threadId)?.toSorted() ?? [],
+              threadTabs.map((tab) => tab.tabId).toSorted(),
+              ownerTerminals.get(base.id)?.toSorted() ?? [],
+            ]),
+          }
+        : {}),
       flags: previewFlags(threadTabs, previewCores, working),
       actions,
     };
@@ -613,7 +654,13 @@ export const summaryFrameBytes = (frame: { readonly summary: MachineResourceSumm
 
 /** The summary keeps what the pill needs: no detail, at most five shared thread ids. */
 const compactOwner = (owner: MachineResourceOwner): MachineResourceOwner => {
-  const { detail: _detail, sharedThreadIds, ...rest } = owner;
+  const {
+    detail: _detail,
+    sharedThreadIds,
+    actionRevision: _revision,
+    activeRunId: _run,
+    ...rest
+  } = owner;
   return sharedThreadIds === undefined
     ? rest
     : { ...rest, sharedThreadIds: sharedThreadIds.slice(0, 5) };
