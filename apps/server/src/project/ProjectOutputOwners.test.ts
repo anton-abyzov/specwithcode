@@ -120,6 +120,10 @@ describe("foreignIncrements", () => {
     const asked: string[] = [];
     let inFlight = 0;
     let most = 0;
+    let release = () => {};
+    const bothAsked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const result = await foreignIncrements({
       realRoot: root,
       incrementIds: new Set(["0001-a", "0002-b"]),
@@ -138,8 +142,9 @@ describe("foreignIncrements", () => {
         asked.push(real);
         inFlight += 1;
         most = Math.max(most, inFlight);
-        // Both checks start before either finishes: one turn of the queue is enough to see it.
-        await Promise.resolve();
+        // Neither check finishes until both have started; a serial caller would hang here.
+        if (asked.length === 2) release();
+        await bothAsked;
         inFlight -= 1;
         return real === a;
       },
