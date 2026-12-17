@@ -243,6 +243,9 @@ export function createActivityReportDeduper(repeatMs: number = ACTIVITY_REPORT_R
     /** Starts a send; pass the returned number to `accepted` or `forget`. */
     begin(environmentId: EnvironmentId): number {
       sends += 1;
+      // A blur may still be in flight when focus returns. The previously
+      // accepted focus no longer tells us what the server will see.
+      accepted.delete(environmentId);
       latestSend.set(environmentId, sends);
       return sends;
     },

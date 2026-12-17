@@ -312,6 +312,23 @@ describe("activity report repeats", () => {
     expect(ACTIVITY_REPORT_REPEAT_MS).toBeLessThan(25_000);
   });
 
+  it("reports focus again while a blur is in flight and ignores its late result", () => {
+    const id = machines[0]!;
+    const deduper = createActivityReportDeduper();
+    stubPage(true);
+    const focused = createActivityReport(id, 10_000, 10_000);
+    deduper.accepted(id, focused, 10_000, deduper.begin(id));
+    stubPage(false);
+    const blurred = createActivityReport(id, 10_000, 10_100);
+    const pending = deduper.begin(id);
+    stubPage(true);
+    const returned = createActivityReport(id, 10_000, 10_200);
+    expect(deduper.shouldSend(id, returned, 10_200)).toBe(true);
+    deduper.accepted(id, returned, 10_200, deduper.begin(id));
+    deduper.accepted(id, blurred, 10_100, pending);
+    expect(deduper.shouldSend(id, returned, 10_300)).toBe(false);
+  });
+
   it("sends at once when the report changes, and again after a failed send", () => {
     stubPage(true);
     const deduper = createActivityReportDeduper();
