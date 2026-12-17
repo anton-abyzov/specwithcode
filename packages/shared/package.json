@@ -388,6 +388,10 @@
       "types": "./src/liveAgent/protocol.ts",
       "import": "./src/liveAgent/protocol.ts"
     },
+    "./liveAgent/modelRoutes": {
+      "types": "./src/liveAgent/modelRoutes.ts",
+      "import": "./src/liveAgent/modelRoutes.ts"
+    },
     "./liveAgent/planStatus": {
       "types": "./src/liveAgent/planStatus.ts",
       "import": "./src/liveAgent/planStatus.ts"
