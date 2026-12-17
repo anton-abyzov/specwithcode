@@ -412,7 +412,7 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
   const earlier = (line: string) =>
     grid
       ? line.replace(
-          /^(click|move|scroll|drag|draw|ink|text|point|circle|arrow|highlight|handwrite) .+$/,
+          /^(click|double|move|scroll|drag|draw|ink|text|point|circle|arrow|highlight|handwrite) .+$/,
           "$1",
         )
       : line;
