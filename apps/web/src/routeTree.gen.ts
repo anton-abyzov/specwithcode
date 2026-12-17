@@ -15,6 +15,7 @@ import { Route as StatusRouteImport } from './routes/status'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReleasesRouteImport } from './routes/releases'
 import { Route as QuickRouteImport } from './routes/quick'
+import { Route as ProcessesRouteImport } from './routes/processes'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -96,6 +97,11 @@ const ReleasesRoute = ReleasesRouteImport.update({
 const QuickRoute = QuickRouteImport.update({
   id: '/quick',
   path: '/quick',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProcessesRoute = ProcessesRouteImport.update({
+  id: '/processes',
+  path: '/processes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PairRoute = PairRouteImport.update({
@@ -371,6 +377,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/processes': typeof ProcessesRoute
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -429,6 +436,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/processes': typeof ProcessesRoute
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -489,6 +497,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/design': typeof DesignRouteWithChildren
   '/pair': typeof PairRoute
+  '/processes': typeof ProcessesRoute
   '/quick': typeof QuickRoute
   '/releases': typeof ReleasesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -551,6 +560,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/processes'
     | '/quick'
     | '/releases'
     | '/settings'
@@ -609,6 +619,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/processes'
     | '/quick'
     | '/releases'
     | '/settings'
@@ -668,6 +679,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/design'
     | '/pair'
+    | '/processes'
     | '/quick'
     | '/releases'
     | '/settings'
@@ -729,6 +741,7 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   DesignRoute: typeof DesignRouteWithChildren
   PairRoute: typeof PairRoute
+  ProcessesRoute: typeof ProcessesRoute
   QuickRoute: typeof QuickRoute
   ReleasesRoute: typeof ReleasesRoute
   SettingsRoute: typeof SettingsRouteWithChildren
@@ -782,6 +795,13 @@ declare module '@tanstack/react-router' {
       path: '/quick'
       fullPath: '/quick'
       preLoaderRoute: typeof QuickRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/processes': {
+      id: '/processes'
+      path: '/processes'
+      fullPath: '/processes'
+      preLoaderRoute: typeof ProcessesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pair': {
@@ -1281,6 +1301,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   DesignRoute: DesignRouteWithChildren,
   PairRoute: PairRoute,
+  ProcessesRoute: ProcessesRoute,
   QuickRoute: QuickRoute,
   ReleasesRoute: ReleasesRoute,
   SettingsRoute: SettingsRouteWithChildren,
