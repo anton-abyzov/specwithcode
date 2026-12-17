@@ -1,5 +1,7 @@
 /**
- * The quick risk judgment for one click, type or press command (AC-16). Only risk is asked, never
+ * The quick risk judgment for one click, type, press, drag or draw command (AC-16). A drag or
+ * draw line can be up to `LIVE_AGENT_MAX_COMMAND_LINE` characters; every paid reservation below
+ * counts the request's own text, so a long line reserves its own worst case. Only risk is asked, never
  * intent. The backends are the planner model (strict `{"score": S}`), OpenAI Decisions on this
  * feature's own OpenAI key at its own reviewed price, Jev at the destination the grant was issued
  * for at its published price, or off. Every paid check reserves its worst case against the session

@@ -126,8 +126,10 @@ function fakeBridge(initial: LiveAgentConfig) {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
     saveConfig: vi.fn(async (patch: LiveAgentConfigPatch) => {
       const { apiKey, decisionsApiKey, ...rest } = patch;
+      // As the server does: any saved change ends the note about a retired mode.
+      const { modeChanged: _modeChanged, ...kept } = config;
       config = {
-        ...config,
+        ...kept,
         ...rest,
         version: config.version + 1,
         hasKey: apiKey === undefined ? config.hasKey : apiKey !== "",
@@ -303,6 +305,16 @@ describe("LiveAgentSettings", () => {
       expect(bridge.start).not.toHaveBeenCalled();
     },
   );
+
+  it("says once that a saved Guide or Dry run mode is gone, until a change is saved", async () => {
+    const bridge = fakeBridge({ ...configured, modeChanged: true });
+    setBridge(bridge);
+    await render();
+    expect(text()).toContain("The Guide or Dry run mode you saved earlier is gone.");
+    await act(async () => bridge.saveConfig({ speak: true }));
+    await render();
+    expect(text()).not.toContain("The Guide or Dry run mode you saved earlier is gone.");
+  });
 
   it("says plainly when OpenAI rejects the saved key, never as if it worked", async () => {
     const bridge = fakeBridge(configured);

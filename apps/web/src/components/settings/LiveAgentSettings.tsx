@@ -646,6 +646,15 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           {error}
         </p>
       )}
+      {config.modeChanged === true ? (
+        // The saved file named Guide or Dry run, which no longer exist; the next saved change ends this.
+        <p role="status" className="px-4 py-3 text-sm text-warning-foreground">
+          {tx(
+            "{name} now always acts when you ask. The Guide or Dry run mode you saved earlier is gone.",
+            { name: LIVE_AGENT_NAME },
+          )}
+        </p>
+      ) : null}
       <SettingsRow
         id="live-agent-enabled"
         title={tx("Use {name}", { name: LIVE_AGENT_NAME })}

@@ -18,6 +18,7 @@ import {
   LIVE_AGENT_ROUTES,
   LIVE_AGENT_VISION_MODELS,
   visionModelEffort,
+  parseConfig,
   parseStatusResponse,
   parseStreamChunk,
   parseTurnRequest,
@@ -3554,6 +3555,35 @@ it.effect("never changes the check of a settings file saved before the default f
     const store = yield* restartedStore;
     const saved = yield* store.save({ speak: true }, { decisionsAllowed: true });
     expect(saved.decider).toBe("planner");
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("says once that a saved Guide or Dry run mode now loads as Act", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const fresh = yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    expect(fresh.body.modeChanged).toBeUndefined();
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const file = path.join(stateDir, LiveAgentConfig.LIVE_AGENT_CONFIG_FILE);
+    for (const mode of ["guide", "dry-run"]) {
+      const saved = JSON.parse(yield* fs.readFileString(file)) as Record<string, unknown>;
+      yield* fs.writeFileString(file, JSON.stringify({ ...saved, mode }));
+      let store = yield* restartedStore;
+      const read = yield* store.read;
+      expect(read.mode).toBe("act");
+      expect(read.modeChanged, mode).toBe(true);
+      expect(parseConfig(read), "the desktop and the page still read it").not.toBeNull();
+      // Until a change is saved, a restart says it again; after one, never.
+      store = yield* restartedStore;
+      expect((yield* store.read).modeChanged).toBe(true);
+      const changed = yield* store.save({ speak: true });
+      expect(changed.modeChanged).toBeUndefined();
+      store = yield* restartedStore;
+      expect((yield* store.read).modeChanged).toBeUndefined();
+    }
   }).pipe(Effect.provide(h.socket));
 });
 

@@ -2329,6 +2329,11 @@ export interface LiveAgentConfig {
    * Optional on the wire; a server that has no such key slot leaves it out.
    */
   readonly hasDecisionsKey?: boolean;
+  /**
+   * True when the saved file named Guide or Dry run, which now load as Act, and no change was
+   * saved since: the settings page says so once. Optional on the wire; absent means false.
+   */
+  readonly modeChanged?: boolean;
   /** Required for a paid endpoint; a paid call without a known price is refused. */
   readonly prices: LiveAgentPrices | null;
   readonly decider: LiveAgentDecider;
@@ -2567,11 +2572,12 @@ const CONFIG_FIELDS = Object.keys(CONFIG_CHECKS) as (keyof typeof CONFIG_CHECKS)
 export function parseConfig(value: unknown): LiveAgentConfig | null {
   if (
     !isRecord(value) ||
-    !keys(value, ["version", "hasKey", ...CONFIG_FIELDS], ["hasDecisionsKey"])
+    !keys(value, ["version", "hasKey", ...CONFIG_FIELDS], ["hasDecisionsKey", "modeChanged"])
   )
     return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
   if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
+  if (value.modeChanged !== undefined && !bool(value.modeChanged)) return null;
   return CONFIG_FIELDS.every((field) => CONFIG_CHECKS[field](value[field]))
     ? (value as unknown as LiveAgentConfig)
     : null;

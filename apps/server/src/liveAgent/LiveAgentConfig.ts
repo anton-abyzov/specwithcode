@@ -1,5 +1,5 @@
 /**
- * Ask Persi settings: their own private file, never part of the generic server settings, and
+ * Persi Jarvis settings: their own private file, never part of the generic server settings, and
  * changed only through the owner-proved desktop route. The API key lives in the server secret
  * store under its own name, bound to the provider and origin it was saved for, and never leaves
  * the server: reads say only `hasKey`. No environment variable and never the voice key is used.
@@ -17,7 +17,8 @@
  * the mark counts as picked, so no check a person saved before is changed.
  *
  * The product always acts: a file that names Guide or Dry run loads as Act, and a save never
- * stores another mode. Speech is off by default: a file written before `SPEECH_DEFAULT` loads with
+ * stores another mode. Until the first saved change, reads of such a file carry `modeChanged`, so
+ * the settings page tells the person their earlier mode is gone. Speech is off by default: a file written before `SPEECH_DEFAULT` loads with
  * `speak: false` once, and every save after that keeps the person's own choice.
  *
  * The invariant, enforced in one place (`keyIn`): a key is handed out only from the slot the
@@ -154,6 +155,8 @@ interface Published {
   readonly refs: KeyRefs;
   /** Whether a person picked the safety check; false means it follows `defaultDecider`. */
   readonly deciderChosen: boolean;
+  /** The file named Guide or Dry run and no change was saved since. */
+  readonly modeChanged: boolean;
 }
 
 /** What a save knows beyond the patch. */
@@ -198,6 +201,9 @@ function parsePublished(text: string): Published | null {
       },
       // A file from before the mark counts as picked: its check is never changed.
       deciderChosen: deciderChosen !== false,
+      // Read before `mode` is replaced. The file keeps the old mode until the next save, so this
+      // holds across restarts and ends with the first saved change.
+      modeChanged: saved.mode !== "act",
     };
   } catch {
     return null;
@@ -286,6 +292,7 @@ const make = Effect.gen(function* () {
       stored: LIVE_AGENT_DEFAULT_CONFIG,
       refs: NO_KEYS,
       deciderChosen: false,
+      modeChanged: false,
     };
     cached = published;
     return published;
@@ -338,6 +345,7 @@ const make = Effect.gen(function* () {
         ...published.stored,
         hasKey: key !== null,
         hasDecisionsKey: decisions !== null,
+        ...(published.modeChanged ? { modeChanged: true } : {}),
       } satisfies LiveAgentConfig;
     });
 
@@ -413,6 +421,8 @@ const make = Effect.gen(function* () {
             stored: next,
             refs,
             deciderChosen: current.deciderChosen || patch.decider !== undefined,
+            // A saved change came from the settings page, where the note was shown.
+            modeChanged: false,
           };
           yield* persist(published).pipe(Effect.catch((cause) => failed(cause)));
           cached = published;
