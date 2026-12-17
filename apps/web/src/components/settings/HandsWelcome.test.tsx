@@ -459,7 +459,7 @@ it("stops in place, ignores late events and can retry with a different voice", a
   await click("Try ElevenLabs demo");
   const ticket = bridge.permissionAction.mock.calls[0]![2]!;
   act(() => ticket.onReady());
-  await click("Cancel");
+  await click("Cancel voice check");
   expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
   expect(close).not.toHaveBeenCalled();
   await act(async () => {
@@ -523,22 +523,68 @@ it("only marks the practice as heard on a spoken final, never on readiness, nois
     ticket.onSignal?.("recognizing");
   });
   expect(moment()).toBe("listening");
+  // Words that arrive are shown as they come, apart from the suggested phrase.
+  act(() => ticket.onSignal?.("said:open"));
+  expect(text()).toContain("You said");
+  expect(text()).toContain("“open…");
   await act(async () => pending.resolve(ok(report)));
-  expect(text()).toContain("didn’t catch");
+  // Sound with no final: its own text, and the words that never settled are gone.
+  expect(text()).toContain("heard sound, but no words");
+  expect(text()).not.toContain("You said");
   expect(moment()).toBe("rest");
-  // A scene word from the old practice still counts as being heard.
+  // No sound at all reads differently.
   bridge.permissionAction.mockImplementationOnce(async (_name, _action, p) => {
-    p?.onSignal?.("sunset");
+    p?.onSignal?.("listening");
+    p?.onSignal?.("silence");
     return ok(report);
   });
-  await click("Try the mic");
+  await click("Try again");
+  expect(text()).toContain("No sound came through");
+  expect(text()).toContain("Try again");
+  // A scene word from the old practice still counts as being heard. A request is only shown.
+  bridge.permissionAction.mockImplementationOnce(async (_name, _action, p) => {
+    p?.onSignal?.("said:open Safari at sunset");
+    p?.onSignal?.("sunset");
+    p?.onSignal?.("said:late words");
+    return ok(report);
+  });
+  await click("Try again");
   expect(moment()).toBe("heard");
   expect(text()).toContain("Persi Jarvis can hear you");
+  expect(text()).toContain("Try saying");
+  expect(text()).toContain("“open Safari at sunset”");
+  expect(text()).not.toContain("late words");
+  expect(text()).toContain("nothing was run");
   expect(bridge.start).not.toHaveBeenCalled();
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   // A late signal from the first, finished practice changes nothing.
   act(() => ticket.onSignal?.("missed"));
   expect(moment()).toBe("heard");
+});
+
+it("keeps a neutral cancelling state until a cancelled welcome voice check settles", async () => {
+  const { bridge, click, report } = await mount();
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try the mic");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  act(() => {
+    ticket.onSignal?.("listening");
+    ticket.onSignal?.("said:Hello");
+  });
+  expect(text()).toContain("“Hello…");
+  await click("Cancel voice check");
+  expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
+  // While the helper is still tearing down, never claim the microphone is already off.
+  expect(text()).toContain("Cancelling voice check…");
+  expect(text()).not.toContain("You said");
+  expect(text()).not.toContain("stays off");
+  expect(text()).not.toContain("off again");
+  await act(async () => {
+    pending.resolve(ok(report));
+  });
+  expect(text()).toContain("The microphone stays off until then");
+  expect(text()).not.toContain("Cancelling voice check…");
 });
 
 it("can continue setup during a sample without reviving a cancelled response", async () => {

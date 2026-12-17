@@ -8,6 +8,8 @@ import {
   consentCovers,
   isAllowedBaseUrl,
   parseConfigPatch,
+  practicePhase,
+  practiceSaid,
   STEP_TIME_PHRASE,
   stepSeconds,
   type LiveAgentConfig,
@@ -77,6 +79,7 @@ import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialo
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { JevConnection } from "./DecisionModelSettings";
+import { HearingCheckWords, hearingCheckCopy, hearingOutcome } from "./AskPersiHearingCheck";
 import { AskPersiHero, type FlightOrigin, type Listening } from "./AskPersiHero";
 import { reducedMotion, springCurve } from "./askPersiMotion";
 import { macShortcut } from "./HandsArtwork";
@@ -393,6 +396,9 @@ export function HandsSteps({
     popup?.focus({ preventScroll: true });
   });
   const [phase, setPhase] = useState<Listening>(null);
+  // The words the voice check recognized, for this window only: shown, never saved or sent on.
+  const [said, setSaid] = useState("");
+  useEffect(() => setSaid(""), [page]);
   const level = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [showVoiceAccess, setShowVoiceAccess] = useState(false);
@@ -766,15 +772,19 @@ export function HandsSteps({
     // Reserve a single continuation synchronously, before React updates the footer.
     lock.current = true;
     setBusy(true);
-    practiceTicket.current++;
+    const ticket = ++practiceTicket.current;
     voicePractice.stop();
-    setPhase(null);
+    setPhase("stopping");
+    setSaid("");
     setPlaying(false);
     try {
       await task;
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) {
+        if (practiceTicket.current === ticket) setPhase(null);
+        setBusy(false);
+      }
     }
     if (active.current) then?.();
     if (active.current && recheckQueued.current) recheckSoon();
@@ -843,6 +853,7 @@ export function HandsSteps({
     setPracticing(true);
     setError("");
     setPhase("preparing");
+    setSaid("");
     level.current = 0;
     async function listen() {
       if (page === "welcome") {
@@ -866,30 +877,48 @@ export function HandsSteps({
       }
       let heard = false;
       let failed = false;
+      // Sound reached the helper: the level moved or words began to arrive.
+      let sound = false;
       const result = await voicePractice.start(action, () => {}, {
         mode: reply ? "reply" : "silent",
         onSignal: (signal) => {
           if (!current()) return;
           if (typeof signal === "number") {
             level.current = signal / 100;
+            if (signal >= 15) sound = true;
             return;
           }
-          if (signal === "playbackFailed") {
+          const words = practiceSaid(signal);
+          if (words !== null) {
+            // Only shown. Nothing here reads the words to decide anything.
+            if (!heard) setSaid(words);
+            return;
+          }
+          const next = practicePhase(signal);
+          if (next === null) return;
+          if (next === "playbackFailed") {
             failed = true;
             setPlaying(false);
             setError(tx("I heard you, but couldn’t play the reply. Check your audio output."));
             return;
           }
           if (heard) return;
-          heard = ["sunset", "night", "day", "heard"].includes(signal);
+          const outcome = hearingOutcome(next);
+          heard = outcome === "words";
           if (heard && reply) setPlaying(true);
-          if (signal === "unavailable") failed = true;
-          setPhase(signal);
+          if (next === "recognizing") sound = true;
+          // An ending without words keeps its own text: it is never restated as "no words".
+          if (outcome !== null && !heard) {
+            failed = true;
+            setSaid("");
+          }
+          setPhase(next);
         },
       });
       if (!current() || !result) return;
       if (!result.ok) {
         setPhase(null);
+        setSaid("");
         if (result.error === "unavailable") {
           const latest = await bridge.permissions();
           if (!current()) return;
@@ -911,7 +940,10 @@ export function HandsSteps({
         fail(result.error);
         return;
       }
-      if (!heard && !failed) setPhase("missed");
+      if (!heard && !failed) {
+        setSaid("");
+        setPhase(sound ? "missed" : "silence");
+      }
       // A practice report is only for this exercise. Never use it to authorize a live session.
       setLastReport((current) => mergeVoiceGrants(current, result.value));
       if (
@@ -919,6 +951,7 @@ export function HandsSteps({
         result.value.permissions.speech !== "granted"
       ) {
         setPhase(null);
+        setSaid("");
         setShowVoiceAccess(true);
       }
     }
@@ -926,6 +959,7 @@ export function HandsSteps({
       .catch(() => {
         if (current()) {
           setPhase(null);
+          setSaid("");
           fail("unavailable");
         }
       })
@@ -1244,53 +1278,21 @@ export function HandsSteps({
     </Button>
   );
   const voiceReady = !!report && !missingVoice.length;
-  // Any words will do: the practice only says that it heard you, never what you said.
-  // A plain test phrase, so it never reads as a wake word: only the shortcut starts listening.
+  // Any words will do. A plain test phrase, so it never reads as a wake word: only the shortcut
+  // starts listening. The words recognized are shown under "You said", apart from this phrase.
   const phrase = tx("Can you hear me?");
-  const listening = phase === "listening" || phase === "recognizing";
-  const recognized =
-    phase === "heard" || phase === "day" || phase === "sunset" || phase === "night";
-  const title =
-    phase === "preparing"
-      ? tx("Getting ready…")
-      : listening
-        ? tx("Listening…")
-        : phase === "missed"
-          ? tx("{name} didn’t catch that", { name: LIVE_AGENT_NAME })
-          : phase === "unavailable"
-            ? tx("Speech is unavailable")
-            : recognized
-              ? tx("{name} can hear you", { name: LIVE_AGENT_NAME })
-              : page === "sample"
-                ? tx("Hear a sample reply")
-                : tx("Welcome to {name}", { name: LIVE_AGENT_NAME });
-  const hint =
-    phase === "preparing"
-      ? tx("Select the square to cancel.")
-      : listening
-        ? tx("Say “{phrase}”. Pause to finish or select the square to cancel.", { phrase })
-        : phase === "unavailable"
-          ? tx("Check your microphone and on-device dictation, then try again.")
-          : phase === "missed"
-            ? tx("Select the mic and say “{phrase}”.", { phrase })
-            : playing
-              ? tx("Your microphone is off. Select the square to end playback.")
-              : page === "sample"
-                ? recognized
-                  ? tx("Your microphone is off. You can try another voice or go back.")
-                  : tx("Choose a voice, then ask “Can you hear me?” This only plays a sample.")
-                : showVoiceAccess && !voiceReady
-                  ? tx("Allow voice on this Mac to try it, or continue without it.")
-                  : recognized
-                    ? config?.shortcut
-                      ? tx("The microphone is off again. Later, press {keys} in any app to talk.", {
-                          keys: macShortcut(config.shortcut),
-                        })
-                      : tx("The microphone is off again.")
-                    : tx(
-                        "Ask out loud or type, and {name} does it on your screen. Try it here: click the mic and say “{phrase}”.",
-                        { phrase, name: LIVE_AGENT_NAME },
-                      );
+  const { title, hint } = hearingCheckCopy(
+    {
+      phase,
+      page: page === "sample" ? "sample" : "welcome",
+      playing,
+      needsAccess: showVoiceAccess && !voiceReady,
+      keys: config?.shortcut ? macShortcut(config.shortcut) : "",
+      enabled: !!config?.enabled,
+      phrase,
+    },
+    tx,
+  );
   const shortcutKeys = macShortcut(config?.shortcut ?? "");
   // A saved plan whose limit is reached: the last page says when steps can run, not "ready".
   const planWaiting =
@@ -2181,6 +2183,10 @@ export function HandsSteps({
           >
             {titles[page]}
           </DialogTitle>
+          {/* What was recognized comes first, right under the result it belongs to. */}
+          {(page === "welcome" || page === "sample") && (
+            <HearingCheckWords phase={phase} said={said} />
+          )}
           <DialogDescription
             className={cn("text-base text-muted-foreground", !leftAligned && "max-w-md")}
           >

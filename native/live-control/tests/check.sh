@@ -76,6 +76,27 @@ case "${1:-all}" in
       "${resolver[@]}" "$src/tests/GeneratedAudio.swift" -o "$out"
     "$out" "$out.aiff"
     ;;
+  voicecheck)
+    # Opt-in, never part of all. Generated clips go through the welcome page's voice check with
+    # file buffers in place of the microphone: no audio input, window, grant or event. Needs an
+    # authorized on-device recognizer. A directory argument keeps the clips for the evidence.
+    clips=${2:-$(mktemp -d "${TMPDIR:-/tmp}/persi-voicecheck.XXXXXX")}
+    mkdir -p "$clips"
+    /usr/bin/say -v Samantha -o "$clips/words.aiff" "Can you hear me"
+    /usr/bin/say -v Samantha -o "$clips/open-safari.aiff" "Open Safari"
+    # One second of digital silence; half a second of silence, two of white noise, one of silence.
+    /usr/bin/perl -e '
+      sub wav { my ($path, @s) = @_; my $d = pack("s<*", @s); open(my $f, ">:raw", $path) or die;
+        print $f "RIFF", pack("V", 36 + length $d), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 16000, 32000, 2, 16), "data", pack("V", length $d), $d; close $f }
+      srand(7);
+      wav("$ARGV[0]/silence.wav", (0) x 16000);
+      wav("$ARGV[0]/noise.wav", (0) x 8000, (map { int((rand() - 0.5) * 16000) } 1 .. 32000), (0) x 16000);
+    ' "$clips"
+    "${compiler[@]}" -target "$agent_host" -D LIVE_SPEECH_FIXTURE -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/VoiceCheckAudio.swift" -o "$out"
+    "$out" "heard:can you hear me=$clips/words.aiff" "heard:open safari=$clips/open-safari.aiff" "silence=$clips/silence.wav" "${PERSI_VOICECHECK_NOISE:-missed}=$clips/noise.wav"
+    [[ -n ${2:-} ]] || rm -rf "$clips"
+    ;;
   bench)
     "${compiler[@]}" -target "$host" -O -parse-as-library "${resolver[@]}" "$src/tests/SelectionBench.swift" -o "$out"
     "$out"

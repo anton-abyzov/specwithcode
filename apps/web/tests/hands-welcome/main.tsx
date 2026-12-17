@@ -416,8 +416,12 @@ function speak(): Promise<void> {
         0.55 + 0.25 * Math.sin(t / 32) * Math.sin(t / 58 + 1.3) + 0.2 * Math.sin(t / 19);
       practiceSignal?.(Math.round(Math.max(0, level * wobble) * 100));
       if (t > 200 && t < 260) practiceSignal?.("recognizing");
+      // The words as the helper sends them: each partial, then the final before the outcome.
+      if (t > 200 && t < 700) practiceSignal?.("said:Hello");
+      if (t >= 700) practiceSignal?.("said:Hello Persi");
       if (t < 1300) return void setTimeout(step, 16);
       practiceSignal?.(0);
+      practiceSignal?.("said:Hello Persi");
       practiceSignal?.("heard");
       practiceDone?.();
       finished();

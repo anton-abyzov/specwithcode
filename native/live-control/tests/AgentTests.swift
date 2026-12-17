@@ -1898,6 +1898,49 @@ struct AgentTests {
     expect(AgentVoiceCheck.scene("Don't make it sunset") == "heard" && AgentVoiceCheck.scene("...") == "missed", "no command on negation or silence")
     expect(AgentVoiceCheck.meter(-82) == 0 && AgentVoiceCheck.meter(-5) == 100 && AgentVoiceCheck.meter(.nan) == 0, "finite bounded meter")
     expect(AgentMessages.event(["event":"practice", "signal":"sunset"]) && !AgentMessages.event(["event":"practice", "signal":"private words"]), "closed practice vocabulary")
+    // 1913: an inline check shows the words it recognized. They cross only as a bounded one-line
+    // `said:` signal, and the outcome never depends on what they ask for.
+    expect(VoiceCheckHearing.said("Open  Safari\nnow") == "said:Open Safari now", "words become one display line")
+    expect(VoiceCheckHearing.said(String(repeating: "a", count: 900)).utf16.count == VoiceCheckHearing.saidMax + 5, "bounded words")
+    expect(AgentMessages.event(["event":"practice", "signal":VoiceCheckHearing.said("open Safari")])
+      && AgentMessages.event(["event":"practice", "signal":VoiceCheckHearing.said(String(repeating: "a", count: 900))])
+      && !AgentMessages.event(["event":"practice", "signal":"said:" + String(repeating: "a", count: 601)])
+      && !AgentMessages.event(["event":"practice", "signal":"said:two\nlines"])
+      && !AgentMessages.event(["event":"practice", "signal":"heard", "words":"open Safari"]), "words cross only as a bounded said signal")
+    expect(VoiceCheckHearing.words("said:open Safari") == "open Safari" && VoiceCheckHearing.words("heard") == nil, "reads said words")
+    for request in ["Open Safari", "Click the red button", "Type my password", "Delete everything", "Hey Jarvis open LinkedIn"] {
+      expect(AgentVoiceCheck.scene(request) == "heard", "a request in the check is only heard: \(request)")
+    }
+    var hearing = VoiceCheckHearing()
+    expect(hearing.timedOut == "silence", "no sound ends as silence")
+    hearing.soundStarted()
+    expect(hearing.timedOut == "missed", "sound with no words ends as missed")
+    expect(VoiceCheckHearing.failure(LiveAgentSpeech.noAccess) == "noPermission"
+      && VoiceCheckHearing.failure("Allow microphone access or type.") == "noPermission"
+      && VoiceCheckHearing.failure("Allow Speech Recognition or type.") == "noPermission"
+      && VoiceCheckHearing.failure(LiveAgentSpeech.noRecognizer) == "noRecognizer"
+      && VoiceCheckHearing.failure("Set up on-device Dictation in Keyboard or type.") == "noRecognizer"
+      && VoiceCheckHearing.failure("Speech is unavailable. Try again or type.") == "noRecognizer"
+      && VoiceCheckHearing.failure(LiveAgentSpeech.noInput) == "noMicrophone"
+      && VoiceCheckHearing.failure(LiveAgentSpeech.noStart) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.bluetooth.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.internalMic.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure(MicRoute.other.failure) == "noMicrophone"
+      && VoiceCheckHearing.failure("anything else") == "unavailable", "each failure has its own signal")
+    expect(LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: false)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 102, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 201, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 300, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kLSRErrorDomain", code: 301, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1101, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "SFSpeechErrorDomain", code: 1, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 203, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 216, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: NSCocoaErrorDomain, code: NSUserCancelledError, available: true),
+      "recognizer drop and local/service errors stay distinct from ordinary no-speech and cancellation")
+    expect(VoiceCheckHearing.quiet < VoiceCheckHearing.longest, "silence is reported sooner than a long sentence is cut")
+    for signal in VoiceCheckHearing.signals { expect(AgentMessages.event(["event":"practice", "signal":signal]), "practice signal \(signal)") }
     expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")
     expect(AgentVoiceCheck.answer("Find 30 minutes for us.") == AgentVoiceCheck.answer("Find thirty minutes for us") &&
            !AgentVoiceCheck.answer("Find 90 minutes for us").contains("Everyone is free"), "only the sample duration matches")

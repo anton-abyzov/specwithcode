@@ -50,6 +50,8 @@ import {
   parseHandoffStatus,
   parseHelperMessage,
   parseHelperRequest,
+  PRACTICE_SAID_MAX,
+  practiceSaid,
   parseRouteError,
   parseSessionRequest,
   parseStatusResponse,
@@ -954,10 +956,40 @@ describe("helper wire", () => {
     expect(parseHelperRequest(JSON.stringify(mic))).not.toBeNull();
     expect(parseHelperRequest(JSON.stringify({ ...mic, sample: "SUQz" }))).toBeNull();
     expect(parseHelperRequest(JSON.stringify({ ...mic, action: "openPane" }))).toBeNull();
-    for (const signal of [0, 100, "recognizing", "night", "heard"])
+    for (const signal of [
+      0,
+      100,
+      "recognizing",
+      "night",
+      "heard",
+      "silence",
+      "noPermission",
+      "noRecognizer",
+      "noMicrophone",
+      "said:open Safari",
+      "said:",
+    ])
       expect(parseHelperMessage(JSON.stringify({ event: "practice", signal }))).not.toBeNull();
-    for (const signal of [101, -1, 2.7, "private transcript", null, true])
+    // Words cross only as a bounded, one-line `said:` signal; anything else is refused.
+    for (const signal of [
+      101,
+      -1,
+      2.7,
+      "private transcript",
+      "Said:open Safari",
+      "said:two\nlines",
+      "said:a\u0085b",
+      "said:a\u2028b",
+      "said:a\u202eb",
+      "said:a\u2029b",
+      `said:${"a".repeat(PRACTICE_SAID_MAX + 1)}`,
+      null,
+      true,
+    ])
       expect(parseHelperMessage(JSON.stringify({ event: "practice", signal }))).toBeNull();
+    expect(practiceSaid("said:open Safari")).toBe("open Safari");
+    expect(practiceSaid("heard")).toBeNull();
+    expect(practiceSaid(7)).toBeNull();
     expect(
       parseHelperMessage(JSON.stringify({ event: "practice", signal: "heard", text: "private" })),
     ).toBeNull();

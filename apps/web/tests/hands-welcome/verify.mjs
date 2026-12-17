@@ -6,8 +6,9 @@
 // misses an expected text, shows a retired one, or scrolls at 960 by 700. It runs in light, dark
 // and light with reduced motion, at 390, 960 and 1440 wide, shoots the sidebar button, the
 // chevron's flight into the window, the voice practice and the permission ticks, walks the setup
-// by keyboard only, and writes the frame times of the opening and of the hero's recognition moment
-// to frames.json.
+// by keyboard only, shoots every ending of the voice check (words, sound without words, silence
+// and each reason recognition is unavailable), and writes the frame times of the opening and of
+// the hero's recognition moment to frames.json.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
@@ -342,8 +343,17 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await dialog.waitFor();
     await shot(
       "00-opening-landed",
-      ["Welcome to Persi Jarvis", "Try the mic", "“Can you hear me?”"],
-      ["Hello Persi"],
+      [
+        "Welcome to Persi Jarvis",
+        "Try the mic",
+        "Try saying",
+        "“Can you hear me?”",
+        // Why the check comes first: what turning it on adds.
+        "Turning it on adds a shortcut, Control + Option + H",
+        "The microphone stays off until then",
+        "Check first that it hears you",
+      ],
+      ["Hello Persi", "You said"],
     );
     const hidden = await page.evaluate(
       () => getComputedStyle(document.querySelector("aside [data-chevron]")).opacity,
@@ -355,6 +365,10 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     const spoken = page.evaluate(() => window.__practice.speak());
     await page.waitForTimeout(950);
     await still("01a-listening");
+    // The words arrive under their own label while the person still speaks.
+    const arriving = await dialog.innerText();
+    for (const want of ["Listening…", "Cancel voice check", "You said", "“Hello"])
+      if (!arriving.includes(want)) failures.push(`listening ${pass} ${width}: missing "${want}"`);
     await spoken;
     await page.waitForTimeout(reduced ? 60 : 420);
     await still("01b-signing");
@@ -372,9 +386,72 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       failures.push(`heard ${pass} ${width}: a wave of light runs with reduced motion`);
     await shot(
       "01d-heard",
-      ["Persi Jarvis can hear you", "Later, press Control + Option + H", "Heard you", "Try again"],
+      [
+        "Persi Jarvis can hear you",
+        // What was recognized, apart from the suggested phrase.
+        "You said",
+        "“Hello Persi”",
+        "Try saying",
+        "“Can you hear me?”",
+        "Your words stayed on this Mac and nothing was run",
+        "The microphone is off again. Later, press Control + Option + H in any app to talk or type.",
+        "Heard you",
+        "Try again",
+      ],
       ["I can hear you"],
     );
+    // Every other way the check can end has its own title, reason and a way to try again.
+    for (const [name, signal, expect] of [
+      [
+        "01f-sound-no-words",
+        "missed",
+        ["Persi Jarvis heard sound, but no words", "It is off again", "then try again"],
+      ],
+      [
+        "01g-silence",
+        "silence",
+        ["No sound came through", "System Settings > Sound > Input", "then try again"],
+      ],
+      [
+        "01h-no-recognizer",
+        "noRecognizer",
+        [
+          "Speech recognition isn’t ready on this Mac",
+          "with no internet, key or plan",
+          "System Settings > Keyboard",
+          "then try again",
+        ],
+      ],
+      [
+        "01i-no-microphone",
+        "noMicrophone",
+        ["No microphone found", "System Settings > Sound > Input", "then try again"],
+      ],
+      [
+        "01j-not-allowed",
+        "noPermission",
+        ["Voice is not allowed yet", "Microphone and Speech Recognition", "then try again"],
+      ],
+      [
+        "01k-unavailable",
+        "unavailable",
+        ["Speech is unavailable", "on-device dictation", "then try again"],
+      ],
+    ]) {
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.evaluate((ending) => {
+        window.__practice.signal("listening");
+        // Words that never settled must not stay on screen with an ending that has none.
+        window.__practice.signal("said:half a wor");
+        window.__practice.signal(ending);
+        window.__practice.finish();
+      }, signal);
+      await shot(
+        name,
+        [...expect, "Try again", "Try saying"],
+        ["You said", "half a wor", "Hello Persi", "can hear you"],
+      );
+    }
     await page.keyboard.press("Escape");
     await page.waitForTimeout(400);
     await still("01e-closed-chevron-home");
@@ -470,7 +547,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
 
     // A first setup: no key yet.
     await open("fresh");
-    await shot("01-welcome", ["Welcome to Persi Jarvis", "Try the mic"]);
+    await shot("01-welcome", [
+      "Welcome to Persi Jarvis",
+      "Try the mic",
+      "Try saying",
+      "Turning it on adds a shortcut",
+    ]);
     await starLink("the first page");
     await button("Turn on Persi Jarvis").click();
     await dialog.getByText("Choose a model").waitFor();
