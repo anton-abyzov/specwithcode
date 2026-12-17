@@ -5,6 +5,9 @@
  * the server: reads say only `hasKey`. No environment variable and never the voice key is used.
  *
  * Every saved change bumps `version`, which a session grant pins, so a change ends running grants.
+ * A change to display settings alone (`isDisplayOnlyPatch`: showing the overlays in screen
+ * recordings) keeps the version: it changes nothing a grant or consent covers, so a running
+ * session goes on and the desktop applies it to the open windows.
  * Changing the provider, endpoint, model or decision model clears consent: the recipients change.
  * Changing the provider, endpoint or model also clears the prices: they were the old model's.
  *
@@ -35,6 +38,7 @@
 import {
   LIVE_AGENT_DEFAULT_CONFIG,
   defaultDecider,
+  isDisplayOnlyPatch,
   parseConfig,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -189,6 +193,8 @@ function parsePublished(text: string): Published | null {
     const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...saved } = parsed;
     const stored: Stored = {
       ...saved,
+      // A file saved before the setting existed keeps the overlays out of recordings.
+      showInRecordings: saved.showInRecordings === true,
       mode: "act",
       ...(speechDefault === SPEECH_DEFAULT ? {} : { speak: false }),
     };
@@ -225,6 +231,9 @@ export function applyPatch(
   patch: LiveAgentConfigPatch,
   followDefault: { readonly decisionsAllowed: boolean } | null = null,
 ): Stored | null {
+  // Display only: nothing else moves, not even a check that follows its default, and the version
+  // stays, so no grant or consent depends on it.
+  if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
   const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
   // No client chooses another mode: an older settings page may still send one.
   // Moving to the plan without naming a model names the plan default, never Codex's own default

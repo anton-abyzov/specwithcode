@@ -850,6 +850,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/models",
     searchTerms: [
       "voice screen agent talk speak microphone see screen point click type mac global shortcut spend cap openai key compatible server chatgpt plan codex consent recipients jarvis ask persi hands",
+      "record screen recording recordings demo video screen sharing share capture show overlay pill labels",
     ],
   },
   {

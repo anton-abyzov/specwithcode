@@ -94,6 +94,7 @@ struct AgentTests {
       takeover()
       speech()
       capture()
+      recordings()
       secureNames()
       typing(folder)
       ink()
@@ -1261,6 +1262,54 @@ struct AgentTests {
     expect(stopping == 1 && inner == 1, "a stop from a callback answers every other waiter once")
     capture.flush()
     expect(outer == 1 && inner == 1 && stopping == 1 && flushed == 1 && change == 1, "nothing answers twice")
+  }
+
+  /// "Show Persi Jarvis in screen recordings": the setting picks the overlays' sharing type, for
+  /// open windows and later ones, and the helper's own looks leave its overlays out either way.
+  @MainActor static func recordings() {
+    expect(OverlaySharing.type(shown: false) == .none, "off hides the overlays from recordings")
+    expect(OverlaySharing.type(shown: true) == .readOnly, "on shows them to recordings, read only")
+    let panel = { NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                          defer: true) }
+    let open = panel()
+    OverlaySharing.register(open)
+    expect(!OverlaySharing.shown && open.sharingType == .none, "an overlay starts hidden from recordings")
+    OverlaySharing.set(shown: true)
+    expect(open.sharingType == .readOnly, "turning it on reaches an open overlay without a restart")
+    let later = panel()
+    OverlaySharing.register(later)
+    expect(later.sharingType == .readOnly, "an overlay made after the change follows it")
+    OverlaySharing.set(shown: false)
+    expect(open.sharingType == .none && later.sharingType == .none, "turning it off hides every overlay again")
+
+    let anyone: (pid_t) -> Bool = { _ in true }
+    for shown in [false, true] {
+      OverlaySharing.set(shown: shown)
+      let state = shown ? "on" : "off"
+      expect(!AgentCaptureRule.admits(pid: getpid(), bundle: "", open: anyone),
+             "the helper's own overlays are never in a look, setting \(state)")
+      expect(!AgentCaptureRule.admits(pid: 7, bundle: "x", own: 7, parent: 8, open: anyone)
+        && !AgentCaptureRule.admits(pid: 8, bundle: "x", own: 7, parent: 8, open: anyone),
+             "the helper and Persi are left out even when the exclusions miss them, setting \(state)")
+      expect(AgentCaptureRule.admits(pid: 40, bundle: "com.apple.Notes", own: 7, parent: 8, open: anyone),
+             "another app is still in the look, setting \(state)")
+      expect(!AgentCaptureRule.admits(pid: 41, bundle: "com.1password.1password", own: 7, parent: 8, open: anyone)
+        && !AgentCaptureRule.admits(pid: 40, bundle: "com.apple.Notes", own: 7, parent: 8, open: { _ in false }),
+             "protected and excluded apps stay out, setting \(state)")
+    }
+    OverlaySharing.set(shown: false)
+    // The one filter every look and wait uses is built from the rule, and nothing that captures,
+    // hit-tests or takes over reads a window's sharing type.
+    let sources = "native/live-control/"
+    let capture = (try? String(contentsOfFile: sources + "LiveCapture.swift", encoding: .utf8)) ?? ""
+    expect(capture.contains("AgentCaptureRule.admits(pid: app.processID"), "the capture filter uses the rule")
+    expect(capture.components(separatedBy: "SCContentFilter(").count == 2, "there is one capture filter")
+    for name in ["LiveCapture.swift", "LiveCaptureStreams.swift", "LiveTakeover.swift", "LiveAccess.swift",
+                 "LiveElements.swift", "LiveInput.swift", "LiveAgent.swift"] {
+      let text = (try? String(contentsOfFile: sources + name, encoding: .utf8)) ?? "sharingType"
+      expect(!text.contains("sharingType") && !text.contains("kCGWindowSharingState"),
+             "\(name) never decides by a window's sharing type")
+    }
   }
 
   static func capture() {

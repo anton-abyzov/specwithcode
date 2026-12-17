@@ -49,12 +49,14 @@ vi.mock("../ui/switch", () => ({
   Switch: (props: {
     disabled?: boolean;
     checked: boolean;
+    "aria-label"?: string;
     onCheckedChange: (on: boolean) => void;
   }) => (
     <button
       type="button"
       disabled={props.disabled}
       role="switch"
+      aria-label={props["aria-label"]}
       aria-checked={props.checked}
       onClick={() => props.onCheckedChange(!props.checked)}
     />
@@ -850,9 +852,33 @@ describe("LiveAgentSettings", () => {
     expect(more).toBeGreaterThan(-1);
     expect(text().indexOf("Speak replies")).toBeGreaterThan(more);
     const switches = hosts((node) => node.props.role === "switch");
-    // Use Persi Jarvis, then Speak replies: off until switched on.
-    expect(switches).toHaveLength(2);
+    // Use Persi Jarvis, Speak replies, then Show Persi Jarvis in screen recordings.
+    expect(switches).toHaveLength(3);
     expect(switches[1]!.props["aria-checked"]).toBe(false);
+  });
+
+  it("keeps Persi Jarvis out of screen recordings until the person turns it on", async () => {
+    const bridge = fakeBridge(configured);
+    setBridge(bridge);
+    await render();
+    const more = text().indexOf("More options");
+    expect(text().indexOf("Show Persi Jarvis in screen recordings")).toBeGreaterThan(more);
+    expect(text()).toContain(
+      "When on, the pill, labels and your request text are visible to screen recordings and screen sharing.",
+    );
+    const toggle = () =>
+      hosts(
+        (node) =>
+          node.props.role === "switch" &&
+          node.props["aria-label"] === "Show Persi Jarvis in screen recordings",
+      )[0]!;
+    expect(toggle().props["aria-checked"]).toBe(false);
+    await act(async () => toggle().props.onClick());
+    expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ showInRecordings: true });
+    expect(toggle().props["aria-checked"]).toBe(true);
+    await act(async () => toggle().props.onClick());
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ showInRecordings: false });
+    expect(toggle().props["aria-checked"]).toBe(false);
   });
 
   it("does not offer the ChatGPT plan on a build that cannot check it (H8)", async () => {
