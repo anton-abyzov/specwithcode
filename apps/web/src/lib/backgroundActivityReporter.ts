@@ -209,7 +209,10 @@ export function activityReportFingerprint(report: ClientActivityReportInput): st
 
 /** Remembers what each machine last accepted, so an identical report can wait for the tick. */
 export function createActivityReportDeduper(repeatMs: number = ACTIVITY_REPORT_REPEAT_MS) {
-  const accepted = new Map<EnvironmentId, { readonly fingerprint: string; readonly atMs: number }>();
+  const accepted = new Map<
+    EnvironmentId,
+    { readonly fingerprint: string; readonly atMs: number }
+  >();
   return {
     shouldSend(
       environmentId: EnvironmentId,
@@ -349,29 +352,39 @@ export const layer = Layer.effectDiscard(
     const passiveListenerOptions = { passive: true } as const;
 
     const deduper = createActivityReportDeduper();
-    const report = Effect.gen(function* () {
-      yield* untilIdle(ACTIVITY_REPORT_IDLE_TIMEOUT_MS);
-      const observedAtMs = yield* Clock.currentTimeMillis;
-      const entries = yield* SubscriptionRef.get(registry.entries);
-      const hostEnvironmentId = hostEnvironmentIdOf(entries);
-      yield* Effect.forEach(
-        entries.keys(),
-        (environmentId) => {
-          const input = createActivityReport(environmentId, lastInteractionAtMs, observedAtMs, {
-            lastUserInteractionAtMs,
-            hostEnvironmentId,
-          });
-          if (!deduper.shouldSend(environmentId, input, observedAtMs)) return Effect.void;
-          return registry.run(environmentId, request(WS_METHODS.serverReportClientActivity, input)).pipe(
-            // Only a report the machine took counts; a failed one goes again next time.
-            Effect.tap(() => Effect.sync(() => deduper.accepted(environmentId, input, observedAtMs))),
-            Effect.tapError(() => Effect.sync(() => deduper.forget(environmentId))),
-            Effect.ignore,
-          );
-        },
-        { concurrency: "unbounded", discard: true },
-      );
-    }).pipe(Effect.withSpan("web.backgroundActivity.report"));
+    // `renewal` is the lease tick: it always sends, so a skipped repeat can
+    // never stretch the gap between accepted reports past the tick.
+    const report = (renewal: boolean) =>
+      Effect.gen(function* () {
+        // A hidden window has no frames to protect, and its idle callbacks may be throttled.
+        if (document.visibilityState === "visible")
+          yield* untilIdle(ACTIVITY_REPORT_IDLE_TIMEOUT_MS);
+        const observedAtMs = yield* Clock.currentTimeMillis;
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        const hostEnvironmentId = hostEnvironmentIdOf(entries);
+        yield* Effect.forEach(
+          entries.keys(),
+          (environmentId) => {
+            const input = createActivityReport(environmentId, lastInteractionAtMs, observedAtMs, {
+              lastUserInteractionAtMs,
+              hostEnvironmentId,
+            });
+            if (!renewal && !deduper.shouldSend(environmentId, input, observedAtMs))
+              return Effect.void;
+            return registry
+              .run(environmentId, request(WS_METHODS.serverReportClientActivity, input))
+              .pipe(
+                // Only a report the machine took counts; a failed one goes again next time.
+                Effect.tap(() =>
+                  Effect.sync(() => deduper.accepted(environmentId, input, observedAtMs)),
+                ),
+                Effect.tapError(() => Effect.sync(() => deduper.forget(environmentId))),
+                Effect.ignore,
+              );
+          },
+          { concurrency: "unbounded", discard: true },
+        );
+      }).pipe(Effect.withSpan("web.backgroundActivity.report"));
 
     yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -405,10 +418,10 @@ export const layer = Layer.effectDiscard(
     );
     yield* Stream.fromQueue(reportRequests).pipe(
       Stream.debounce("250 millis"),
-      Stream.runForEach(() => report),
+      Stream.runForEach(() => report(false)),
       Effect.forkScoped,
     );
-    yield* Effect.sync(requestReport).pipe(
+    yield* report(true).pipe(
       Effect.repeat(Schedule.spaced(`${REPORT_INTERVAL_MS} millis`)),
       Effect.forkScoped,
     );

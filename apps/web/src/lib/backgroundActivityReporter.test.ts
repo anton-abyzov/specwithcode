@@ -289,7 +289,9 @@ describe("activity report repeats", () => {
     expect(sends).toBe(machines.length);
     // The 25 s tick renews the 45 s lease whatever it says.
     const tick = 10_000 + 25_000;
-    expect(deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, tick), tick)).toBe(true);
+    expect(
+      deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, tick), tick),
+    ).toBe(true);
     expect(ACTIVITY_REPORT_REPEAT_MS).toBeLessThan(25_000);
   });
 
@@ -299,13 +301,13 @@ describe("activity report repeats", () => {
     const focused = createActivityReport(machines[0]!, 10_000, 10_000);
     deduper.accepted(machines[0]!, focused, 10_000);
     stubPage(false);
-    expect(deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_100), 10_100)).toBe(
-      true,
-    );
+    expect(
+      deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_100), 10_100),
+    ).toBe(true);
     deduper.forget(machines[0]!);
     stubPage(true);
-    expect(deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_200), 10_200)).toBe(
-      true,
-    );
+    expect(
+      deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_200), 10_200),
+    ).toBe(true);
   });
 });
