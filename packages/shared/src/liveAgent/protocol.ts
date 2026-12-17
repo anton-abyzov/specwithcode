@@ -2445,6 +2445,8 @@ export interface LiveAgentVisionCheck {
 
 /** What PUT takes. `apiKey` is write-only: a string sets it, an empty string clears it. */
 export type LiveAgentConfigPatch = {
+  /** Setup requires a matching server-side vision pass before any settings or key are written. */
+  readonly requireVision?: true;
   readonly enabled?: boolean;
   readonly provider?: LiveAgentProvider;
   readonly model?: string;
@@ -2720,10 +2722,19 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
 /** A PUT body: at least one known field; `version` and `hasKey` are the server's to set. */
 export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
   if (!isRecord(value) || Object.keys(value).length === 0) return null;
-  if (!keys(value, [], [...CONFIG_FIELDS, ...DISPLAY_FIELDS, "apiKey", "decisionsApiKey"]))
+  if (
+    !keys(
+      value,
+      [],
+      [...CONFIG_FIELDS, ...DISPLAY_FIELDS, "apiKey", "decisionsApiKey", "requireVision"],
+    )
+  )
     return null;
   for (const [field, item] of Object.entries(value)) {
-    if (field === "apiKey" || field === "decisionsApiKey") {
+    if (field === "requireVision") {
+      if (item !== true || value.provider !== "openai-compatible" || !value.baseUrl || !value.model)
+        return null;
+    } else if (field === "apiKey" || field === "decisionsApiKey") {
       if (typeof item !== "string" || !API_KEY.test(item)) return null;
     } else if (!fieldCheck(field)?.(item)) return null;
   }

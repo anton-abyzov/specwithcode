@@ -61,6 +61,7 @@ export async function checkConnection(
   key: Key,
   send: typeof fetch,
   signal: AbortSignal,
+  allowed: (id: string) => boolean = () => true,
 ): Promise<LiveAgentConnectionResult> {
   const result = (
     code: LiveAgentConnectionCode,
@@ -111,7 +112,7 @@ export async function checkConnection(
     const candidates = new Map<string, LiveAgentRouteModel>();
     for (const item of reply.data) {
       const entry = listedModel(item, key, route);
-      if (entry) candidates.set(entry.id, entry);
+      if (entry && allowed(entry.id)) candidates.set(entry.id, entry);
     }
     // A named model must still be selectable in a catalog larger than the response cap.
     const rank = (entry: LiveAgentRouteModel) =>

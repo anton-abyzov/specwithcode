@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import {
   LIVE_AGENT_OLLAMA_BASE_URL,
   LIVE_AGENT_OPENROUTER_BASE_URL,
+  LIVE_AGENT_ROUTE_MODELS_MAX,
 } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_CONSENT_VERSION } from "@specweave-studio/shared/liveAgent/protocol";
 import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
@@ -29,6 +30,20 @@ const secret = "route-key-canary";
 const key = Redacted.make(secret);
 const model = "vendor/vision";
 const target = { baseUrl: LIVE_AGENT_OPENROUTER_BASE_URL, model };
+
+it("keeps an allowed model visible when a restricted catalog exceeds the response cap", async () => {
+  const data = Array.from({ length: LIVE_AGENT_ROUTE_MODELS_MAX }, (_, i) => ({
+    id: "hidden-" + i,
+  }));
+  const result = await checkConnection(
+    { baseUrl: LIVE_AGENT_OLLAMA_BASE_URL, model: "" },
+    null,
+    async () => Response.json({ data: [...data, { id: model }] }),
+    signal,
+    (id) => id === model,
+  );
+  expect(result.models.map((entry) => entry.id)).toEqual([model]);
+});
 
 it("requires OpenRouter key verification, lists vision models with per-million prices and strips reflected keys", async () => {
   const calls: string[] = [];
@@ -185,6 +200,7 @@ it.effect(
       ).toMatchObject({ code: "ok" });
       expect(calls[1]?.auth).toBeNull();
       const saved = yield* store.save({
+        requireVision: true,
         provider: "openai-compatible",
         enabled: true,
         baseUrl,
@@ -195,6 +211,7 @@ it.effect(
         consent: { version: LIVE_AGENT_CONSENT_VERSION, recipients: ["example.org"] },
       });
       expect(saved.visionCheck).toMatchObject({ baseUrl, model, ok: true });
+      expect(saved).not.toHaveProperty("requireVision");
       const opened = yield* models.start("act");
       if (!opened.ok) throw new Error(opened.error);
       expect(yield* models.routeCheck({ ...check, baseUrl: `${baseUrl}/other` })).toMatchObject({
@@ -218,7 +235,23 @@ it.effect(
       const restarted = yield* Effect.service(LiveAgentConfig.LiveAgentConfigStore).pipe(
         Effect.provide(Layer.fresh(LiveAgentConfig.layer)),
       );
-      expect((yield* restarted.read).visionCheck).toMatchObject({ baseUrl, model, ok: false });
+      const before = yield* restarted.read;
+      expect(before.visionCheck).toMatchObject({ baseUrl, model, ok: false });
+      // The successful check for "other" belonged to the previous process. Losing it must
+      // preserve the original settings, consent, key and failed verdict.
+      const rejected = yield* restarted
+        .save({
+          provider: "openai-compatible",
+          baseUrl,
+          model: "other",
+          requireVision: true,
+          apiKey: "replacement-canary",
+          prices: { inputPerM: 3, outputPerM: 4 },
+        })
+        .pipe(Effect.result);
+      expect(rejected).toMatchObject({ _tag: "Failure", failure: { reason: "invalid" } });
+      expect(yield* restarted.read).toEqual(before);
+      expect(Redacted.value((yield* restarted.apiKey(before))!)).toBe(secret);
       expect((yield* restarted.save({ model: "new" })).visionCheck).toBeUndefined();
     }).pipe(Effect.provide(layer));
   },

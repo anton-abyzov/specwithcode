@@ -225,7 +225,12 @@ export function applyPatch(
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
   if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
-  const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
+  const {
+    apiKey: _apiKey,
+    decisionsApiKey: _decisionsApiKey,
+    requireVision: _requireVision,
+    ...fields
+  } = patch;
   // No client chooses another mode: an older settings page may still send one.
   // Moving to the plan without naming a model names the plan default, never Codex's own default
   // or a model chosen for another provider.
@@ -424,6 +429,13 @@ const make = Effect.gen(function* () {
             current.deciderChosen ? null : { decisionsAllowed: context.decisionsAllowed === true },
           );
           if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
+          // A setup draft can disappear on restart or be replaced by another check. Check the
+          // precondition under the same lock as publication, before even staging a new secret.
+          const route = compatibleRouteId(next.baseUrl);
+          const draft = drafts.get(route);
+          const checked = draft && visionCheckFor({ ...next, visionCheck: draft });
+          if (patch.requireVision && !(checked ?? visionCheckFor(next))?.ok)
+            return yield* new LiveAgentConfigError({ reason: "invalid" });
           const writes: Array<{ readonly kind: KeyKind; readonly value: string }> = [];
           if (patch.apiKey !== undefined) writes.push({ kind: "api", value: patch.apiKey });
           if (patch.decisionsApiKey !== undefined)
@@ -455,9 +467,6 @@ const make = Effect.gen(function* () {
             yield* secrets.set(name, encode(bound)).pipe(Effect.catch((cause) => failed(cause)));
             refs = { ...refs, [kind]: ref };
           }
-          const route = compatibleRouteId(next.baseUrl);
-          const draft = drafts.get(route);
-          const checked = draft && visionCheckFor({ ...next, visionCheck: draft });
           const published: Published = {
             stored: checked ? { ...next, visionCheck: checked } : next,
             refs,

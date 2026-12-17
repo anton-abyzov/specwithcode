@@ -774,7 +774,8 @@ const make = Effect.gen(function* () {
         teamRulesToolRefusal(rules, "computerUse") !== null ||
         !teamRulesProviderAllowed(rules, "openai-compatible") ||
         (model !== "" && !teamRulesModelAllowed(rules, model));
-      if (refused(yield* teamRules.current)) return "rules_hold";
+      const initialRules = yield* teamRules.current;
+      if (refused(initialRules)) return "rules_hold";
       if (yield* updateHold.isHeld) return "busy";
       const config = yield* store.read;
       const key =
@@ -786,7 +787,9 @@ const make = Effect.gen(function* () {
       const reach = checkedFetch(isLocalBaseUrl(baseUrl), resolve, connect);
       if (request.check === "connection") {
         const result = yield* Effect.tryPromise((signal) =>
-          checkConnection(request, key, reach, signal),
+          checkConnection(request, key, reach, signal, (id) =>
+            teamRulesModelAllowed(initialRules, id),
+          ),
         ).pipe(
           Effect.timeout("10 seconds"),
           Effect.orElseSucceed(

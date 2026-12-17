@@ -120,7 +120,7 @@ async function mount(
   const bridge = {
     getConfig: vi.fn(async () => ok(config)),
     saveConfig: vi.fn<HandsBridge["saveConfig"]>(async (p: LiveAgentConfigPatch) => {
-      const { apiKey, decisionsApiKey, ...rest } = p;
+      const { apiKey, decisionsApiKey, requireVision: _requireVision, ...rest } = p;
       config = {
         ...config,
         // As the server does: moving to the plan without a model saves its default model.
@@ -993,6 +993,7 @@ it("checks a custom server before saving and never forwards a typed key to a cha
   await click("Continue");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
     provider: "openai-compatible",
+    requireVision: true,
     baseUrl: "https://api.example.com/v1",
     model: "vision-1",
     prices: { inputPerM: 0.5, outputPerM: 2 },
@@ -1037,6 +1038,7 @@ it("uses the checked model's rates and drops proof when the OpenRouter model or 
   await click("Continue");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
     provider: "openai-compatible",
+    requireVision: true,
     baseUrl: "https://openrouter.ai/api/v1",
     model: "example/two",
     apiKey: "or-another",
@@ -1064,10 +1066,32 @@ it("saves zero rates for local Ollama and refuses to treat a cloud model as loca
   await click("Continue");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
     provider: "openai-compatible",
+    requireVision: true,
     baseUrl: "http://127.0.0.1:11434/v1",
     model: "example:4b",
     prices: { inputPerM: 0, outputPerM: 0 },
   });
+});
+
+it("keeps a previously verified OpenRouter model without saving again or making another request", async () => {
+  const baseUrl = "https://openrouter.ai/api/v1";
+  const model = "example/read";
+  const { bridge, click, toReview, buttons } = await mount({
+    ...chosen,
+    provider: "openai-compatible",
+    baseUrl,
+    model,
+    hasKey: true,
+    prices: { inputPerM: 1, outputPerM: 2 },
+    visionCheck: { baseUrl, model, ok: true, atMs: 100 },
+  });
+  await toReview();
+  await act(async () => buttons("Change")[0]!.props.onClick());
+  expect(text()).toContain("It read the number in the last test picture.");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  expect(bridge.routeCheck).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
 it("keeps a failed saved picture check blocked after a connection alone succeeds", async () => {

@@ -596,6 +596,10 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     ]);
     await continueModel.click();
     await dialog.getByText("All set on this Mac").waitFor();
+    await button("Back").click();
+    await dialog.getByText("Choose a model").waitFor();
+    await checkGate("keep verified server", true);
+    await shot("55d-saved-checked", ["Saved", "It read the number in the last test picture."]);
     await open("failedPicture");
     await button("Continue").click();
     await shot("55a-failed-saved", ["failed its last picture check"]);

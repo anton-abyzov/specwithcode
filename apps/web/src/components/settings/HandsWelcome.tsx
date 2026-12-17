@@ -617,6 +617,10 @@ export function HandsSteps({
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
+      if (patch?.requireVision && saved.error === "bad_request") {
+        setError(tx("Couldn’t save this model. Check the connection and picture again."));
+        return;
+      }
       if (saved.error === "shortcut_taken" && patch) {
         const chord = patch.shortcut ?? config?.shortcut ?? "";
         setConflicts((previous) => [...previous.filter((item) => item !== chord), chord]);
@@ -1078,6 +1082,16 @@ export function HandsSteps({
     );
   }
   async function chooseServer() {
+    if (routes.keep) {
+      const current = await read();
+      if (!current) return;
+      if (current.config.version !== config?.version || !visionCheckFor(current.config)?.ok) {
+        go("model");
+        setError(tx("Setup changed. Check your choice again."));
+        return;
+      }
+      return afterSave(current);
+    }
     if (!routes.patch) return;
     const next = await read(routes.patch);
     if (!next) return;
@@ -2304,7 +2318,7 @@ export function HandsSteps({
               disabled={
                 busy ||
                 !choice ||
-                (!!routes.current && !routes.patch) ||
+                (!!routes.current && !routes.keep && !routes.patch) ||
                 (choice === PLAN && plan.supported && !planChoosable(plan.check))
               }
               onClick={() => void run(routes.current ? chooseServer : chooseModel)}

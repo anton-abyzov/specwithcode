@@ -35,6 +35,10 @@ it("never accepts a client's own vision verdict or reuses one on a different tar
   const visionCheck = { baseUrl, model: "example", ok: true, atMs: 100 };
   const config = { provider, baseUrl, model: "example", visionCheck } as const;
   expect(parseConfigPatch({ visionCheck })).toBeNull();
+  const setup = { provider, baseUrl, model: "example", requireVision: true };
+  expect(parseConfigPatch(setup)).toEqual(setup);
+  expect(parseConfigPatch({ ...setup, requireVision: false })).toBeNull();
+  expect(parseConfigPatch({ ...setup, visionCheck })).toBeNull();
   expect(visionCheckFor(config)).toEqual(visionCheck);
   expect(visionCheckFor({ ...config, model: "changed" })).toBeNull();
   expect(visionCheckFor({ ...config, baseUrl: baseUrl + "/other" })).toBeNull();

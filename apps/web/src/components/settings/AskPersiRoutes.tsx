@@ -122,7 +122,9 @@ function routeState(draft: Draft, config: LiveAgentConfig | undefined) {
     id === "ollama"
       ? { inputPerM: 0, outputPerM: 0 }
       : id === "openrouter"
-        ? listed?.prices
+        ? saved && !connection
+          ? config.prices
+          : listed?.prices
         : draft.input.trim() && draft.output.trim()
           ? { inputPerM: Number(draft.input), outputPerM: Number(draft.output) }
           : null;
@@ -132,9 +134,29 @@ function routeState(draft: Draft, config: LiveAgentConfig | undefined) {
     (route.local || (prices.inputPerM > 0 && prices.outputPerM > 0));
   const canCheck =
     canConnect && connected && listed?.vision !== false && (id !== "openrouter" || !!priced);
+  // Back from Access must not require another network call or re-save an unchanged model.
+  const keep = !!(
+    saved &&
+    canConnect &&
+    !connection &&
+    !draft.checking &&
+    !draft.error &&
+    vision === "ok" &&
+    visionCheckFor(config)?.ok &&
+    priced &&
+    prices.inputPerM === config.prices?.inputPerM &&
+    prices.outputPerM === config.prices.outputPerM
+  );
   const patch: LiveAgentConfigPatch | null =
     canCheck && priced && vision === "ok" && !draft.checking && !draft.error
-      ? { provider: "openai-compatible", baseUrl, model, prices, ...(key ? { apiKey: key } : {}) }
+      ? {
+          provider: "openai-compatible",
+          baseUrl,
+          model,
+          prices,
+          requireVision: true,
+          ...(key ? { apiKey: key } : {}),
+        }
       : null;
   return {
     route,
@@ -149,6 +171,7 @@ function routeState(draft: Draft, config: LiveAgentConfig | undefined) {
     priced,
     canConnect,
     canCheck,
+    keep,
     patch,
   };
 }
@@ -158,11 +181,13 @@ export function useServerRoutes(choice: string, config: LiveAgentConfig | undefi
   const [drafts, setDrafts] = useState<Partial<Record<Route, Draft>>>({});
   const get = (id: Route) => drafts[id] ?? draftFor(id, config);
   const current = isServerRoute(choice) ? get(choice) : null;
+  const state = current && routeState(current, config);
   return {
     current,
     get,
     reset: () => setDrafts({}),
-    patch: current && routeState(current, config).patch,
+    keep: state?.keep,
+    patch: state?.patch,
     update: (draft: Draft) => setDrafts((all) => ({ ...all, [draft.id]: draft })),
   };
 }
@@ -198,12 +223,12 @@ export function RouteBadge({ draft, config }: { draft: Draft; config: LiveAgentC
         ? tx("Checking…")
         : failed
           ? tx("Needs you")
-          : vision === "ok"
-            ? tx("Reads pictures")
-            : connected
-              ? tx("Connected")
-              : saved
-                ? tx("Saved")
+          : saved && !connection
+            ? tx("Saved")
+            : vision === "ok"
+              ? tx("Reads pictures")
+              : connected
+                ? tx("Connected")
                 : tx("Not checked")}
     </span>
   );
@@ -243,6 +268,7 @@ export function RoutePanel({
     priced,
     canConnect,
     canCheck,
+    keep,
     patch,
   } = routeState(draft, config);
   const local = id === "ollama";
@@ -364,11 +390,13 @@ export function RoutePanel({
       ? tx("Enter the address, then check the connection.")
       : tx("Paste a key to check the connection.")
     : !connection
-      ? saved && vision === "ok"
-        ? tx("This model read the last test picture. Check the connection again.")
-        : saved
-          ? tx("Model saved. No picture check recorded. Check the connection.")
-          : tx("Check the connection to list models.")
+      ? keep
+        ? tx("Model saved. It read the number in the last test picture.")
+        : saved && vision === "ok"
+          ? tx("This model read the last test picture. Check the connection again.")
+          : saved
+            ? tx("Model saved. No picture check recorded. Check the connection.")
+            : tx("Check the connection to list models.")
       : !connected
         ? tx("Connected. Choose a model from the list.")
         : vision === "ok"
@@ -411,7 +439,6 @@ export function RoutePanel({
             <Input
               autoComplete="off"
               spellCheck={false}
-              readOnly={local}
               disabled={busy}
               placeholder="https://api.example.com/v1"
               value={baseUrl}
@@ -544,7 +571,9 @@ export function RoutePanel({
           {checking === "vision" ? tx("Checking…") : tx("Check pictures")}
         </Button>
         <span className="text-xs text-muted-foreground">
-          {tx("Uses a test picture, never your screen.")}
+          {route.local
+            ? tx("Uses a test picture, never your screen.")
+            : tx("Billed by the provider. Uses a test picture, never your screen.")}
         </span>
       </div>
       <p
