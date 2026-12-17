@@ -45,7 +45,6 @@ import * as Stream from "effect/Stream";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { makeBrowserLastConnectedStore } from "./lastConnectedStore";
 import { fingerprintText, isHeapUnderPressure, readHeap } from "./cacheWriteGuard";
-import { makeStoredShellTextEncoder } from "./shellCacheText";
 
 const DATABASE_NAME = "studio:connection-runtime";
 const DATABASE_VERSION = 4;
@@ -79,6 +78,7 @@ const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDoc
 const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCatalogDocumentJson);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
 const decodeStoredShellSnapshot = Schema.decodeUnknownEffect(StoredShellSnapshotJson);
+const encodeStoredShellSnapshot = Schema.encodeEffect(StoredShellSnapshotJson);
 const decodeStoredThreadSnapshot = Schema.decodeUnknownEffect(StoredThreadSnapshotJson);
 const encodeStoredThreadSnapshot = Schema.encodeEffect(StoredThreadSnapshotJson);
 const decodeStoredServerConfig = Schema.decodeUnknownEffect(StoredServerConfigJson);
@@ -1258,7 +1258,6 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
               )
             : Effect.void,
         );
-      const encodeStoredShellText = makeStoredShellTextEncoder();
       const cacheStore = Persistence.EnvironmentCacheStore.of({
         loadShell: (environmentId) =>
           readDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
@@ -1286,7 +1285,7 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
         saveShell: (environmentId, snapshot) =>
           Effect.gen(function* () {
             yield* refuseUnderHeapPressure("save-shell");
-            const encoded = yield* encodeStoredShellText({
+            const encoded = yield* encodeStoredShellSnapshot({
               schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
               environmentId,
               snapshot,
