@@ -2441,9 +2441,7 @@ final class LiveInput {
         return url
       }
     }
-    let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
-                   NSHomeDirectory() + "/Applications"]
-    return installedBundle(base, folders: folders) ?? running.first?.bundleURL
+    return installedBundle(base, folders: AgentAppIndex.folders) ?? running.compactMap(\.bundleURL).first
   }
 
   static func installedBundle(_ base: String, folders: [String],
@@ -2460,14 +2458,24 @@ final class LiveInput {
     let wanted = base.lowercased() + ".app"
     // Finder is the only exception. Don't scan the other CoreServices agents.
     if wanted == "finder.app" { return bundle(coreServices, "Finder.app") }
+    var proxy: URL?
     for folder in folders {
-      if let exact = bundle(folder, base + ".app") { return exact }
-      guard let items = try? fm.contentsOfDirectory(atPath: folder),
-            let match = items.first(where: { $0.lowercased() == wanted }),
-            let url = bundle(folder, match) else { continue }
-      return url
+      let candidate: URL
+      if let direct = bundle(folder, base + ".app") {
+        candidate = direct
+      } else {
+        guard let items = try? fm.contentsOfDirectory(atPath: folder),
+              let match = items.first(where: { $0.lowercased() == wanted }),
+              let url = bundle(folder, match) else { continue }
+        candidate = url
+      }
+      let id = Bundle(url: candidate)?.bundleIdentifier ?? ""
+      if AgentAppEntry.place(path: candidate.resolvingSymlinksInPath().path, bundleId: id) != .proxy {
+        return candidate
+      }
+      if proxy == nil { proxy = candidate }
     }
-    return nil
+    return proxy
   }
 }
 
@@ -3049,7 +3057,7 @@ final class AgentAppIndex {
   static let shared = AgentAppIndex()
 
   static var folders: [String] {
-    ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+    ["/System/Applications", "/System/Applications/Utilities", "/Applications", "/Applications/Utilities",
      NSHomeDirectory() + "/Applications"]
   }
 

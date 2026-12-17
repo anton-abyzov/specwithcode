@@ -354,10 +354,9 @@ struct CompanionLine: Equatable {
       if input.state == .listening || (input.listening && heard != nil) {
         return CompanionLine(title: "Listening", detail: heard ?? "Go ahead")
       }
-      let detail = input.voiceNotice
-        ?? (input.muted ? "Mic muted. Type a request"
+      let detail = input.muted ? "Mic muted. Type a request"
           : input.listening ? (input.practicing ? "Say \u{201c}Can you hear me?\u{201d}" : "Talk or type a request")
-          : "Mic off. Type a request")
+          : "Mic off. Type a request"
       return CompanionLine(title: "Ready", detail: detail)
     case .thinking:
       return CompanionLine(title: "Thinking", detail: input.override ?? heard ?? "Looking at your screen")
@@ -2171,6 +2170,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     replyContext.cancelSpeech()
     speechAvailable = false
     listening = false
+    micSilent = false
     dictation = nil
     finishing = nil
     muted = false

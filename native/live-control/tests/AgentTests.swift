@@ -644,6 +644,15 @@ struct AgentTests {
       expect(resolve("Dock") == nil && resolve("../CoreServices/Dock") == nil, "other system agents are not scanned")
       expect(resolve("paper") != nil && resolve("Sketch") != nil, "user apps accept mixed case and links")
       expect(resolve("Pap") == nil && resolve("Incomplete") == nil, "no prefixes or incomplete bundles")
+      let proxy = root.appendingPathComponent("Applications (Parallels)")
+      let wrapper = proxy.appendingPathComponent("Paper.app/Contents")
+      try fm.createDirectory(at: wrapper, withIntermediateDirectories: true)
+      try Data().write(to: wrapper.appendingPathComponent("Info.plist"))
+      expect(AgentAppIndex.folders.first == "/System/Applications", "lookup starts with system apps")
+      expect(LiveInput.installedBundle("Paper", folders: [proxy.path, apps.path])?.path == apps.path + "/Paper.app",
+             "a proxy in the first folder never hides a native app in the next")
+      expect(LiveInput.installedBundle("Paper", folders: [proxy.path])?.path == proxy.path + "/Paper.app",
+             "a unique proxy still resolves before the index is ready")
     } catch { expect(false, "could not prepare temporary app directories: \(error)") }
   }
 
@@ -2005,6 +2014,24 @@ struct AgentTests {
     expect(MicRecovery.valid(rate: 24000, channels: 1) && MicRecovery.valid(rate: 48000, channels: 2)
       && !MicRecovery.valid(rate: 0, channels: 1) && !MicRecovery.valid(rate: 48000, channels: 0)
       && !MicRecovery.valid(rate: .nan, channels: 1), "native mic format changes and invalid routes")
+    let intFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000,
+                                  channels: 1, interleaved: false)!
+    let integer = AVAudioPCMBuffer(pcmFormat: intFormat, frameCapacity: 8)!
+    integer.frameLength = 8
+    let stereo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                               channels: 2, interleaved: true)!
+    let empty = AVAudioPCMBuffer(pcmFormat: stereo, frameCapacity: 8)!
+    for unusable in [integer, empty] {
+      expect(LiveAgentSpeech.copy(unusable) == nil && LiveAgentSpeech.level(unusable) == -100 &&
+             LiveAgentSpeech.onsetSlices(unusable).isEmpty, "reject invalid PCM before accessing samples")
+    }
+    empty.frameLength = 8
+    for i in 0..<16 { empty.floatChannelData![0][i] = Float(i) / 16 }
+    let copied = LiveAgentSpeech.copy(empty)
+    withExtendedLifetime(copied) {
+      expect(copied?.floatChannelData?[0][15] == Float(15) / 16, "a valid interleaved tap copies both channels")
+    }
+    expect(LiveAgentSpeech.level(empty, frames: 0..<9) == -100, "a slice cannot read past the last sample")
     var recovery = MicRecovery()
     expect(recovery.retry(authorized: false) == nil, "no retry after permission loss")
     for delay in [0.2, 0.5, 1.0] {

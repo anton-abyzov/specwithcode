@@ -434,7 +434,15 @@ struct MicRecovery {
   }
 
   static func valid(rate: Double, channels: UInt32) -> Bool {
-    rate.isFinite && rate > 0 && channels > 0
+    rate.isFinite && rate > 0 && rate <= Double(UInt32.max) && channels > 0
+  }
+
+  static func usable(_ format: AVAudioFormat) -> Bool {
+    format.commonFormat == .pcmFormatFloat32 && valid(rate: format.sampleRate, channels: format.channelCount)
+  }
+
+  static func usable(_ buffer: AVAudioPCMBuffer) -> Bool {
+    buffer.frameLength > 0 && buffer.frameLength <= buffer.frameCapacity && usable(buffer.format)
   }
 }
 
@@ -570,8 +578,9 @@ final class LiveAgentSpeech {
   }
 
   static func level(_ buffer: AVAudioPCMBuffer, frames: Range<Int>? = nil) -> Float {
-    guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return -100 }
+    guard MicRecovery.usable(buffer), let data = buffer.floatChannelData else { return -100 }
     let samples = frames ?? 0..<Int(buffer.frameLength)
+    guard !samples.isEmpty, samples.lowerBound >= 0, samples.upperBound <= Int(buffer.frameLength) else { return -100 }
     let count = samples.count
     let stride = buffer.format.isInterleaved ? Int(buffer.format.channelCount) : 1
     var sum: Float = 0
@@ -585,6 +594,7 @@ final class LiveAgentSpeech {
   // A Bluetooth callback can span 100 ms. Its average hides the rise and
   // fall of a syllable. During startup, compare complete 10 ms slices only.
   static func onsetSlices(_ buffer: AVAudioPCMBuffer) -> [Float] {
+    guard MicRecovery.usable(buffer) else { return [] }
     let width = max(1, Int(buffer.format.sampleRate * 0.01))
     let count = Int(buffer.frameLength) / width
     guard count >= 2 else { return [] }
@@ -592,7 +602,8 @@ final class LiveAgentSpeech {
   }
 
   static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-    guard buffer.frameLength > 0, let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
+    guard MicRecovery.usable(buffer),
+          let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
           let source = buffer.floatChannelData, let target = copy.floatChannelData else { return nil }
     copy.frameLength = buffer.frameLength
     let channels = Int(buffer.format.channelCount)
@@ -685,7 +696,10 @@ final class LiveAgentSpeech {
     let hardware = input.inputFormat(forBus: 0)
     let current = MicRoute.current()
     if current != .other || recovery.retries == 0 { route = current }
-    guard MicRecovery.valid(rate: hardware.sampleRate, channels: hardware.channelCount) else {
+    // A route change can invalidate the tap bus independently of the hardware input.
+    // A zero-rate output must never reach installTap, which can raise an exception.
+    guard MicRecovery.valid(rate: hardware.sampleRate, channels: hardware.channelCount),
+          MicRecovery.usable(input.outputFormat(forBus: 0)) else {
       recover(source, "format")
       return
     }
@@ -705,7 +719,7 @@ final class LiveAgentSpeech {
     // Recognition accepts the native PCM buffer directly, including 24 kHz mono.
     input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self, queue] buffer, _ in
       let t = ProcessInfo.processInfo.systemUptime
-      guard buffer.frameLength > 0, let copy = Self.copy(buffer) else { return }
+      guard let copy = Self.copy(buffer) else { return }
       queue.async { [weak self] in
         self?.process(copy, level: Self.level(copy), at: t, source: source)
       }
