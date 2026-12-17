@@ -19,7 +19,12 @@ import { DesktopLiveAgent } from "../liveAgent/liveAgentIpc.ts";
 import { DesktopLiveSelection } from "../app/DesktopLiveSelection.ts";
 
 const openPilot = vi.hoisted(() => vi.fn());
-vi.mock("./LiveControl.ts", () => ({ openLiveControl: openPilot }));
+// The helper's exit waits are read when LiveAgentSession loads; their values do not matter here.
+vi.mock("./LiveControl.ts", () => ({
+  openLiveControl: openPilot,
+  AGENT_RELEASE_WAIT_MS: 1_200,
+  AGENT_EXIT_DRAIN_MS: 2_000,
+}));
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
