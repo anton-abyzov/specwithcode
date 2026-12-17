@@ -330,15 +330,17 @@ enum SecureInputHold: Equatable {
 
   /// Whether `holder` owns the window that takes a pointer event at `point`. Front to back,
   /// skipping `helper`'s own windows: a holder window at any layer counts, and the first other
-  /// layer 0 window holding the point ends the search. Rows without a readable owner or bounds
-  /// are skipped. Pure.
+  /// layer 0 window holding the point ends the search unless it is fully transparent (an
+  /// invisible window may let the event through to the holder below). Rows without a readable
+  /// owner or bounds are skipped. Pure.
   static func holderAt(_ rows: [[String: Any]], point: CGPoint, holder: pid_t, helper: pid_t) -> Bool {
     for row in rows {
       guard let pid = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pid != helper,
             let bounds = row[kCGWindowBounds as String] as? NSDictionary,
             let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point) else { continue }
       if pid == holder { return true }
-      if (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 { return false }
+      let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+      if (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0, alpha > 0 { return false }
     }
     return false
   }
@@ -350,16 +352,41 @@ enum SecureInputHold: Equatable {
     return holderAt(rows, point: point, holder: holder, helper: getpid())
   }
 
-  /// Read at the moment a pointer button goes down or a wheel step posts, under the input
-  /// ledger's lock, so it makes no Accessibility read: the holder and the front app are read again
-  /// and the window at `point` must not be the holder's. The keyboard focus was read just before.
-  static func pointerBlockedNow(at point: CGPoint) -> Bool {
-    switch read(focus: false) {
-    case .off: return false
-    case .blocking: return true
-    case .background(let holder, _): return holderOwns(point, holder: holder)
+  /// Who holds secure input and which app is in front, read cheaply: one call while secure input
+  /// is off, the session dictionary and the front pid while it is on. No window list.
+  struct Holding: Equatable {
+    let enabled: Bool
+    let holder: pid_t?
+    let front: pid_t?
+
+    static func now() -> Holding {
+      guard IsSecureEventInputEnabled() else { return Holding(enabled: false, holder: nil, front: nil) }
+      return Holding(enabled: true, holder: holderNow(),
+                     front: NSWorkspace.shared.frontmostApplication?.processIdentifier)
     }
   }
+
+  /// Read just before a pointer button goes down or a wheel step posts, outside the input
+  /// ledger's lock, so it makes no Accessibility read and never holds up a stop: the holder and
+  /// the front app are read again and the window at `point` must not be the holder's. The
+  /// keyboard focus was read just before. The answer holds only while `Holding.now()` still
+  /// equals the returned `holding`; the ledger compares that under its lock before posting.
+  static func pointerCheck(at point: CGPoint) -> (blocked: Bool, holding: Holding) {
+    let holding = Holding.now()
+    guard holding.enabled else { return (false, holding) }
+    let hold = read(focus: false)
+    switch hold {
+    // Switched off while it was read: the comparison under the lock decides.
+    case .off: return (false, holding)
+    case .blocking: return (true, holding)
+    case .background(let holder, _):
+      // The holder read with the window list must be the one compared later.
+      return (holder != holding.holder || holderOwns(point, holder: holder), holding)
+    }
+  }
+
+  /// Whether a pointer check read with `before` still stands now. Pure.
+  static func pointerCheckStands(before: Holding, now: Holding) -> Bool { before == now }
 
   static let holderKey = "kCGSSessionSecureInputPID"
 
@@ -384,11 +411,39 @@ enum SecureInputHold: Equatable {
     return pids.count == 1 ? pids.first : nil
   }
 
-  /// A name for one spoken line: no control characters, at most 60 characters.
+  /// A name for one spoken line that passes the wire's `label(x, 100)`: control and format
+  /// characters dropped, line and paragraph separators and other breaks become one space, runs of
+  /// spaces collapse, and at most 60 UTF-16 units, cut between whole characters.
   static func cleanName(_ raw: String?) -> String {
-    let scalars = (raw ?? "").unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
-    let text = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
-    return String(text.prefix(60))
+    var scalars = String.UnicodeScalarView()
+    var space = true
+    for scalar in (raw ?? "").unicodeScalars {
+      switch scalar.properties.generalCategory {
+      case .control, .format, .surrogate, .privateUse, .unassigned: continue
+      case .lineSeparator, .paragraphSeparator:
+        if !space { scalars.append(" ") }
+        space = true
+        continue
+      default: break
+      }
+      if scalar.properties.isWhitespace {
+        if !space { scalars.append(" ") }
+        space = true
+        continue
+      }
+      scalars.append(scalar)
+      space = false
+    }
+    let text = String(scalars).trimmingCharacters(in: .whitespaces)
+    var count = 0
+    var result = ""
+    for character in text {
+      let size = String(character).utf16.count
+      if count + size > 60 { break }
+      count += size
+      result.append(character)
+    }
+    return result.trimmingCharacters(in: .whitespaces)
   }
 
   /// Whether `path` (an executable or bundle) is the front app's bundle or inside it.
@@ -396,6 +451,55 @@ enum SecureInputHold: Equatable {
     guard let path, let bundle, !bundle.isEmpty else { return false }
     let root = bundle.hasSuffix("/") ? bundle : bundle + "/"
     return path == bundle || path.hasPrefix(root)
+  }
+
+  /// The outermost `.app` around `path`, lower case, or nil.
+  static func outerApp(_ path: String?) -> String? {
+    guard let path else { return nil }
+    let parts = URL(fileURLWithPath: path).standardizedFileURL.pathComponents
+    guard let index = parts.firstIndex(where: { $0.lowercased().hasSuffix(".app") }) else { return nil }
+    return NSString.path(withComponents: Array(parts[...index])).lowercased()
+  }
+
+  /// Whether the holder belongs to the front app, read both ways so the answer only ever refuses
+  /// more: the same bundle id in any case, either one inside the other's bundle, or both inside
+  /// the same outermost app. Paths are a bundle then an executable. Pure.
+  static func partOfFront(holderBundleID: String?, holderPaths: [String?], frontBundleID: String?,
+                          frontPaths: [String?]) -> Bool {
+    if let holderID = holderBundleID?.lowercased(), let frontID = frontBundleID?.lowercased(), !holderID.isEmpty,
+       holderID == frontID { return true }
+    let holder = holderPaths.compactMap { $0?.lowercased() }
+    let front = frontPaths.compactMap { $0?.lowercased() }
+    let holderBundle = holderPaths.first.flatMap { $0?.lowercased() }
+    let frontBundle = frontPaths.first.flatMap { $0?.lowercased() }
+    if holder.contains(where: { inside($0, bundle: frontBundle) }) { return true }
+    if front.contains(where: { inside($0, bundle: holderBundle) }) { return true }
+    let holderOuter = Set(holder.compactMap(outerApp))
+    return front.contains { outerApp($0).map(holderOuter.contains) ?? false }
+  }
+
+  /// Whether one element's facts name a secure field, as `LiveElements.isSecure` reads them. Pure.
+  static func secureFacts(role: String, subrole: String?) -> Bool {
+    subrole == kAXSecureTextFieldSubrole || role.range(of: "secure", options: .caseInsensitive) != nil
+      || subrole?.range(of: "secure", options: .caseInsensitive) != nil
+  }
+
+  /// One attribute as read: a string, known absent, or unreadable.
+  enum Read: Equatable {
+    case value(String)
+    case absent
+    case failed
+  }
+
+  /// Whether one element on the focus path counts as secure: a secure role or subrole, or a role
+  /// or subrole that could not be read. Pure.
+  static func secureStep(role: Read, subrole: Read) -> Bool {
+    guard case .value(let role) = role else { return true }
+    switch subrole {
+    case .failed: return true
+    case .absent: return secureFacts(role: role, subrole: nil)
+    case .value(let value): return secureFacts(role: role, subrole: value)
+    }
   }
 
   /// The holder's pid while secure input is on, or nil when it is off or unknown.
@@ -423,11 +527,13 @@ enum SecureInputHold: Equatable {
     let front = NSWorkspace.shared.frontmostApplication
     let app = holder.flatMap { NSRunningApplication(processIdentifier: $0) }.flatMap { running -> App? in
       guard !running.isTerminated else { return nil }
-      let frontBundle = front?.bundleURL?.standardizedFileURL.path
-      let paths = [running.bundleURL?.standardizedFileURL.path, running.executableURL?.standardizedFileURL.path]
-      let sameBundle = front?.bundleIdentifier != nil && running.bundleIdentifier == front?.bundleIdentifier
+      let part = partOfFront(
+        holderBundleID: running.bundleIdentifier,
+        holderPaths: [running.bundleURL?.standardizedFileURL.path, running.executableURL?.standardizedFileURL.path],
+        frontBundleID: front?.bundleIdentifier,
+        frontPaths: [front?.bundleURL?.standardizedFileURL.path, front?.executableURL?.standardizedFileURL.path])
       return App(regular: running.activationPolicy == .regular, name: cleanName(running.localizedName),
-                 partOfFront: sameBundle || paths.contains { inside($0, bundle: frontBundle) })
+                 partOfFront: part)
     }
     // Only needed when everything else allows the background case.
     var focus = Focus.none
@@ -440,9 +546,13 @@ enum SecureInputHold: Equatable {
     return decide(enabled: true, holder: holder, front: front?.processIdentifier, app: app, focus: focus)
   }
 
-  /// The system's keyboard focus, within 0.1 s: its process and whether it is a secure field.
-  /// Only "no value" counts as no focus; any other failed read is unknown.
+  /// The system's keyboard focus: its process and whether it is a secure field or inside one.
+  /// Only "no value" counts as no focus; any other failed read is unknown. The focused element and
+  /// every ancestor to its window are read (role and subrole, as `LiveElements.isSecure` and
+  /// `insideSecure` read them), within 0.3 s in all; a path that cannot be read to the end counts
+  /// as secure.
   private static func focusNow() -> Focus {
+    let until = ProcessInfo.processInfo.systemUptime + 0.3
     let system = AXUIElementCreateSystemWide()
     _ = AXUIElementSetMessagingTimeout(system, 0.1)
     var value: CFTypeRef?
@@ -453,12 +563,30 @@ enum SecureInputHold: Equatable {
     _ = AXUIElementSetMessagingTimeout(element, 0.1)
     var pid: pid_t = 0
     guard AXUIElementGetPid(element, &pid) == .success, pid > 0 else { return .unknown }
-    var subrole: CFTypeRef?
-    let read = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
-    // An unreadable subrole may hide a secure field: count it as one.
-    let secure = read == .success ? (subrole as? String) == kAXSecureTextFieldSubrole
-      : read != .noValue && read != .attributeUnsupported
-    return .element(pid: pid, secure: secure)
+    func string(_ item: AXUIElement, _ key: String) -> Read {
+      guard ProcessInfo.processInfo.systemUptime < until else { return .failed }
+      var raw: CFTypeRef?
+      let error = AXUIElementCopyAttributeValue(item, key as CFString, &raw)
+      if error == .noValue || error == .attributeUnsupported { return .absent }
+      guard error == .success, let text = raw as? String else { return .failed }
+      return .value(text)
+    }
+    var item = element
+    for _ in 0..<64 {
+      _ = AXUIElementSetMessagingTimeout(item, 0.1)
+      let role = string(item, kAXRoleAttribute)
+      if secureStep(role: role, subrole: string(item, kAXSubroleAttribute)) { return .element(pid: pid, secure: true) }
+      if role == .value(kAXWindowRole as String) || role == .value(kAXApplicationRole as String) {
+        return .element(pid: pid, secure: false)
+      }
+      var parent: CFTypeRef?
+      guard ProcessInfo.processInfo.systemUptime < until,
+            AXUIElementCopyAttributeValue(item, kAXParentAttribute as CFString, &parent) == .success,
+            let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+      item = parent as! AXUIElement
+    }
+    // The path to the window could not be read to the end: it may hide a secure field.
+    return .element(pid: pid, secure: true)
   }
 }
 

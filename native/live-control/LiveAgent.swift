@@ -2487,6 +2487,24 @@ enum AgentRules {
   /// The refusal reason for a step that needs the keyboard while another app holds secure input.
   static let heldInput = "secure_input_held"
 
+  /// Why an observed element of `pid`, or a window of it, may not be read or acted on under
+  /// secure input now, or nil. Checked before any Accessibility read of it: a background
+  /// holder's elements and windows are never read, pressed, focused, moved or resized.
+  static func elementHoldRefusal(_ hold: SecureInputHold, pid: pid_t) -> String? {
+    if hold.blocksLook { return "secure_input" }
+    if hold.holder != nil && hold.blocks(pid) { return heldInput }
+    return nil
+  }
+
+  /// Why a point may not be hit-tested or acted on under secure input now, or nil. `holderOwns`
+  /// reads the window server only (no Accessibility) and runs only for a background holder, so
+  /// it comes before any hit test at the point.
+  static func pointHoldRefusal(_ hold: SecureInputHold, holderOwns: (pid_t) -> Bool) -> String? {
+    if hold.blocksLook { return "secure_input" }
+    if let holder = hold.holder, holderOwns(holder) { return heldInput }
+    return nil
+  }
+
   /// Steps refused while a background app holds secure input: keys and text can be routed to the
   /// holder, and a drag or a stroke may carry modifier keys. Looks, window steps, opening apps,
   /// clicks, scrolls and pointing may run.

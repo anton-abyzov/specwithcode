@@ -84,11 +84,16 @@ enum AgentPolicy {
 /// none of these when it was built, so a process that starts later is absent from every picture.
 /// The filter is rebuilt only when a process it included is excluded now (a reused pid).
 struct AgentExclusions: Equatable {
-  let pids: Set<pid_t>
+  var pids: Set<pid_t>
   let hostRoot: String?
   /// Bundles of running protected apps: any process inside one (a login item, a browser helper)
   /// is excluded with it, whatever its own bundle id.
   var deniedRoots: Set<String> = []
+  /// A background secure-input holder and every process of its app (a helper, a login item, a
+  /// process with its bundle id in any case), excluded only while it holds. Also in `pids`.
+  var heldPids: Set<pid_t> = []
+  /// The holder's outermost app bundle: a process of it that starts later is excluded too.
+  var heldRoots: Set<String> = []
 
   static let host: URL? = hostAppURL(executable: executablePath(getppid()))
 
@@ -116,13 +121,43 @@ struct AgentExclusions: Equatable {
     // holds it. The front app holding it withholds every frame instead.
     if let holder = SecureInputHold.holderNow(),
        holder != NSWorkspace.shared.frontmostApplication?.processIdentifier {
-      exclusions = exclusions.adding(holder)
+      let running = NSRunningApplication(processIdentifier: holder)
+      exclusions = exclusions.holding(holder, bundle: running?.bundleIdentifier,
+                                      path: running?.bundleURL?.standardizedFileURL.path ?? executablePath(holder),
+                                      apps: apps)
     }
     return exclusions
   }
 
   func adding(_ pid: pid_t) -> AgentExclusions {
-    AgentExclusions(pids: pids.union([pid]), hostRoot: hostRoot, deniedRoots: deniedRoots)
+    var next = self
+    next.pids.insert(pid)
+    if !pids.contains(pid) { next.heldPids.insert(pid) }
+    return next
+  }
+
+  /// A background holder excluded with its whole app: every running process inside its
+  /// outermost app bundle or with its bundle id (any case), and later ones by that bundle. Pure.
+  func holding(_ holder: pid_t, bundle: String?, path: String?,
+               apps: [(pid: pid_t, bundle: String, path: String?)]) -> AgentExclusions {
+    var next = adding(holder)
+    let root = Self.hostAppURL(executable: path)?.standardizedFileURL.path
+    if let root { next.heldRoots.insert(root) }
+    let id = bundle?.lowercased() ?? ""
+    for app in apps where (!id.isEmpty && app.bundle.lowercased() == id)
+      || Self.insideAnyCase(app.path, root) {
+      next = next.adding(app.pid)
+    }
+    return next
+  }
+
+  /// The permanent exclusions only: what stays excluded after a holder lets go.
+  var withoutHeld: AgentExclusions {
+    AgentExclusions(pids: pids.subtracting(heldPids), hostRoot: hostRoot, deniedRoots: deniedRoots)
+  }
+
+  static func insideAnyCase(_ path: String?, _ root: String?) -> Bool {
+    inside(path?.lowercased(), root?.lowercased())
   }
 
   static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?,
@@ -169,6 +204,7 @@ struct AgentExclusions: Equatable {
     let path = url?.standardizedFileURL.path
     return pids.contains(pid) || AgentPolicy.isDenied(bundle ?? "") || Self.inside(path, hostRoot)
       || deniedRoots.contains { Self.inside(path, $0) } || Self.insideProtectedBundle(path)
+      || heldRoots.contains { Self.insideAnyCase(path, $0) }
   }
 
   /// Whether the outermost app bundle around `path` is protected, read from the bundle itself, so
@@ -1174,12 +1210,21 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// bundle or executable to place yet.
   static func frontWithheld(_ front: NSRunningApplication, wanted: AgentExclusions) -> String? {
     let pid = front.processIdentifier
-    let bundle = front.bundleIdentifier ?? ""
-    let url = AgentExclusions.location(bundle: front.bundleURL, executable: AgentExclusions.executablePath(pid))
-    if AgentExclusions.isHost(pid: pid, bundle: bundle, url: url) { return "persi_front" }
-    if AgentPolicy.isDenied(bundle) { return "denied_app" }
+    return frontWithheld(pid: pid, bundle: front.bundleIdentifier,
+                         url: AgentExclusions.location(bundle: front.bundleURL,
+                                                       executable: AgentExclusions.executablePath(pid)),
+                         wanted: wanted)
+  }
+
+  /// The same from facts. A background secure-input holder's exclusion lasts only while it holds,
+  /// and `wanted` may predate its letting go: it is never a permanent reason, so a former holder
+  /// now in front is rebuilt (and refused then if it holds in front) rather than called protected.
+  static func frontWithheld(pid: pid_t, bundle: String?, url: URL?, wanted: AgentExclusions) -> String? {
+    let id = bundle ?? ""
+    if AgentExclusions.isHost(pid: pid, bundle: id, url: url) { return "persi_front" }
+    if AgentPolicy.isDenied(id) { return "denied_app" }
     guard let url else { return nil }
-    return wanted.excludes(pid: pid, bundle: front.bundleIdentifier, url: url) ? "denied_app" : nil
+    return wanted.withoutHeld.excludes(pid: pid, bundle: bundle, url: url) ? "denied_app" : nil
   }
 
   /// Whether a process may stay in frames: placed (bundle or executable) and not protected.
