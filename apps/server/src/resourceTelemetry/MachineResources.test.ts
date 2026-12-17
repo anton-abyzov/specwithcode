@@ -43,12 +43,16 @@ interface SidecarScript {
 }
 
 /** A sidecar that answers `machineSample` from a script and counts the calls. */
-function fakeSidecar(script: SidecarScript, options: { readonly fail?: boolean } = {}) {
+function fakeSidecar(
+  script: SidecarScript,
+  options: { readonly fail?: boolean; readonly defectAt?: number } = {},
+) {
   const calls: Array<number> = [];
   let firstAtMs: number | undefined;
   const machineSample = Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
     calls.push(nowMs);
+    if (options.defectAt === calls.length) return yield* Effect.die("bad sample");
     if (options.fail === true) {
       return yield* new NativeTelemetryClient.NativeTelemetryUnavailable({
         reason: "sidecar is not running",
@@ -125,6 +129,7 @@ const lockedPower: HostPowerSnapshot = {
 interface HarnessOptions {
   readonly script?: SidecarScript;
   readonly sidecarFails?: boolean;
+  readonly defectAt?: number;
   readonly enabled?: boolean;
   readonly locked?: boolean;
   readonly previewRoots?: ReadonlyArray<PreviewProcessOwners.PreviewRoot>;
@@ -144,6 +149,7 @@ const smallScript: SidecarScript = {
 function harness(options: HarnessOptions = {}) {
   const sidecar = fakeSidecar(options.script ?? smallScript, {
     fail: options.sidecarFails ?? false,
+    defectAt: options.defectAt ?? 0,
   });
   const psCalls: Array<ReadonlyArray<string>> = [];
   const layer = MachineResources.layer.pipe(
@@ -386,6 +392,22 @@ describe("MachineResources leases (AC-08)", () => {
       expect(summary.reason).toBe(MachineResources.UNAVAILABLE_SETTING_REASON);
       expect(summary.topOwners).toEqual([]);
       expect(sidecar.calls).toHaveLength(0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("retries after a defective sample on the same lease and stops on release", () => {
+    const { sidecar, layer } = harness({ defectAt: 3 });
+    return Effect.gen(function* () {
+      const held = yield* hold("summary");
+      yield* advance(1000);
+      expect(summaryOf(held.frames.at(-1)).status).toBe("ok");
+      yield* advance(5000);
+      expect(summaryOf(held.frames.at(-1)).status).toBe("unavailable");
+      yield* advance(10000);
+      expect(summaryOf(held.frames.at(-1)).status).toBe("ok");
+      yield* Fiber.interrupt(held.fiber);
+      yield* advance(10000);
+      expect(sidecar.calls).toHaveLength(5);
     }).pipe(Effect.provide(layer));
   });
 

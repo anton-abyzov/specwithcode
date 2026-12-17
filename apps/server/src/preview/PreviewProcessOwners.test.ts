@@ -144,25 +144,17 @@ describe("PreviewProcessOwners", () => {
     const { owners } = registry([older.tab, newest.tab, theirs.tab], [{ browser }]);
     await owners.pause("thread-a");
 
-    // No tab named: the request acts on that agent session's newest tab.
-    await owners.resumeForAgent({ threadId: "thread-a", agentSessionId: "agent-1" });
+    await owners.resumeTab(newest.tab);
     expect(owners.isPaused(newest.tab)).toBe(false);
     expect(newest.sent.slice(-2)).toEqual(["Debugger.resume", "Debugger.disable"]);
     expect(owners.isPaused(older.tab)).toBe(true);
     expect(owners.isPaused(theirs.tab)).toBe(true);
-
-    // A named tab of another agent session is refused by the request, so it stays paused.
-    await owners.resumeForAgent({
-      threadId: "thread-a",
-      agentSessionId: "agent-1",
-      tabId: "tab-3",
-    });
-    expect(owners.isPaused(theirs.tab)).toBe(true);
-    await owners.resumeForAgent({
-      threadId: "thread-a",
-      agentSessionId: "agent-1",
-      tabId: "tab-1",
-    });
+    owners.noteTitle(older.tab, "Previous title");
+    const replacement = fakeTab(browser, "thread-a", "tab-1");
+    expect(owners.cachedTitle(replacement.tab)).toBe("");
+    await owners.resumeTab(replacement.tab);
+    expect(owners.isPaused(older.tab)).toBe(true);
+    await owners.resumeTab(older.tab);
     expect(owners.isPaused(older.tab)).toBe(false);
   });
 

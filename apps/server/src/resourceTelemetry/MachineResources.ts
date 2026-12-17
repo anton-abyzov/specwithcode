@@ -343,11 +343,24 @@ export const make = Effect.gen(function* () {
     return { status: "ok", model: next.model } satisfies MachineResourcesReading;
   });
 
-  const sampleAndPublish = sampleLock.withPermits(1)(step).pipe(Effect.flatMap(publish));
+  // Recover inside the loop so a bad reading cannot strand an existing subscription.
+  // Interrupting the last lease still cancels the fiber.
+  const sample = sampleLock.withPermits(1)(
+    step.pipe(
+      Effect.catchDefect(() =>
+        Effect.logWarning("Machine resource sampling failed.").pipe(
+          Effect.andThen(
+            unavailable("This machine's resources could not be read. Retrying shortly."),
+          ),
+        ),
+      ),
+    ),
+  );
+  const sampleAndPublish = sample.pipe(Effect.flatMap(publish));
 
   const pollLoop = Effect.gen(function* () {
     // The first sample of a lease sets the baseline; the next one, a second later, has CPU.
-    const first = yield* sampleLock.withPermits(1)(step);
+    const first = yield* sample;
     if (first.status === "ok" && !first.model.hasInterval) {
       yield* Effect.sleep(Duration.millis(MACHINE_RESOURCES_PRIME_DELAY_MS));
       yield* sampleAndPublish;
@@ -411,7 +424,7 @@ export const make = Effect.gen(function* () {
 
   const current: MachineResources["Service"]["current"] = Effect.gen(function* () {
     // Even an active lease can describe a previous process during confirmation.
-    const reading = yield* sampleLock.withPermits(1)(step);
+    const reading = yield* sample;
     if (poller === undefined) accounting = emptyMachineResourcesState;
     return reading.status === "ok" ? reading.model : undefined;
   });

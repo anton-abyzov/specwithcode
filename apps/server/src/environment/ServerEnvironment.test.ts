@@ -369,56 +369,44 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
 
   it.effect.each([
     {
-      name: "on with a running monitor",
+      name: "the monitor is healthy",
       enabled: true,
       status: "healthy" as const,
-      expected: true,
     },
-    {
-      name: "on while the monitor starts",
-      enabled: true,
-      status: "starting" as const,
-      expected: true,
-    },
-    { name: "off in Settings", enabled: false, status: "healthy" as const, expected: undefined },
-    {
-      name: "on with a stopped monitor",
-      enabled: true,
-      status: "stopped" as const,
-      expected: undefined,
-    },
-  ])(
-    "advertises the machine resource leaderboard only when $name allows it (1904 AC-08)",
-    ({ enabled, status, expected }) =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "studio-server-environment-machine-resources-",
-        });
-        const descriptor = yield* Effect.gen(function* () {
-          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-          return yield* serverEnvironment.getDescriptor;
-        }).pipe(
-          Effect.provide(
-            layerServerEnvironment(baseDir).pipe(
-              Layer.provide(ServerSettings.layerTest({ machineResourcesEnabled: enabled })),
-              Layer.provide(
-                NativeTelemetryClient.layerTest({
-                  health: Effect.succeed({
-                    status,
-                    hello: Option.none(),
-                    lastSampleAt: Option.none(),
-                    lastError: Option.none(),
-                    restartCount: 0,
-                    sampleIntervalMs: 5_000,
-                  }),
+    { name: "the monitor is starting", enabled: true, status: "starting" as const },
+    { name: "disabled in Settings", enabled: false, status: "healthy" as const },
+    { name: "the monitor is stopped", enabled: true, status: "stopped" as const },
+    { name: "the monitor is unavailable", enabled: true, status: "unavailable" as const },
+  ])("advertises machine resource support when $name (1904 AC-11)", ({ enabled, status }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-server-environment-machine-resources-",
+      });
+      const descriptor = yield* Effect.gen(function* () {
+        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* serverEnvironment.getDescriptor;
+      }).pipe(
+        Effect.provide(
+          layerServerEnvironment(baseDir).pipe(
+            Layer.provide(ServerSettings.layerTest({ machineResourcesEnabled: enabled })),
+            Layer.provide(
+              NativeTelemetryClient.layerTest({
+                health: Effect.succeed({
+                  status,
+                  hello: Option.none(),
+                  lastSampleAt: Option.none(),
+                  lastError: Option.none(),
+                  restartCount: 0,
+                  sampleIntervalMs: 5_000,
                 }),
-              ),
+              }),
             ),
           ),
-        );
-        expect(descriptor.capabilities.machineResources).toBe(expected);
-      }),
+        ),
+      );
+      expect(descriptor.capabilities.machineResources).toBe(true);
+    }),
   );
 
   it.effect("leaves the machine resource leaderboard out when built without its services", () =>

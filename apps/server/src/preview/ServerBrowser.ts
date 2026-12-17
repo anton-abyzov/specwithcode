@@ -1257,7 +1257,11 @@ const make = Effect.gen(function* () {
       })),
     };
     if (status.url === null || tab.dialog) return status;
-    return { ...status, title: (await tab.page.title().catch(() => "")) || null };
+    // Status is passive, including for a tab controlled by another session.
+    const title = processOwners.isPaused(tab)
+      ? processOwners.cachedTitle(tab)
+      : await tab.page.title().catch(() => "");
+    return { ...status, title: title || null };
   };
 
   const resolveNavigationUrl = (input: PreviewAutomationNavigateInput) => {
@@ -1636,6 +1640,7 @@ const make = Effect.gen(function* () {
               "dialogPending",
             );
           if (existing) {
+            await processOwners.resumeTab(tab);
             if (url) await navigate(tab, url, "load", navigationTimeout);
           } else {
             // Await the original navigation failure even though background creation keeps the tab.
@@ -1689,7 +1694,10 @@ const make = Effect.gen(function* () {
             "No recording is active for this thread.",
           );
         }
-        return tab.control.agent(request.agentSessionId ?? "", () => stopRecording(tab));
+        return tab.control.agent(request.agentSessionId ?? "", async () => {
+          await processOwners.resumeTab(tab);
+          return stopRecording(tab);
+        });
       }
     }
     const tab = await requireTab(request);
@@ -1707,6 +1715,7 @@ const make = Effect.gen(function* () {
     if (request.operation === "dialog") {
       if (tab.control.controller !== null)
         throw new BrowserControlInterrupted("A human controls this tab.", "humanControl");
+      await processOwners.resumeTab(tab);
       await resolveDialog(tab, input as PreviewAutomationDialogInput);
       return statusWithTitle(tab, request.agentSessionId);
     }
@@ -1718,6 +1727,7 @@ const make = Effect.gen(function* () {
         );
       const generation = tab.control.generation;
       try {
+        await processOwners.resumeTab(tab);
         return await executeTabOperation(tab, request);
       } finally {
         if (generation !== tab.control.generation) ServerBrowserPage.invalidateRefs(tab.page);
@@ -1813,12 +1823,7 @@ const make = Effect.gen(function* () {
 
   const handleRequest = (connectionId: string, request: PreviewAutomationRequest) =>
     Effect.tryPromise({
-      // A paused tab answers no script, so the agent's action resumes it first.
-      try: () =>
-        processOwners
-          .resumeForAgent(request)
-          .then(() => runOperation(request))
-          .finally(() => markUsed(request)),
+      try: () => runOperation(request).finally(() => markUsed(request)),
       catch: ServerBrowserPage.toOperationError,
     }).pipe(
       Effect.match({

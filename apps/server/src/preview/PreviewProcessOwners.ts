@@ -134,6 +134,11 @@ export class PreviewProcessRegistry<B extends object = object> {
     this.titles.set(tabKey(tab), { tab, title });
   }
 
+  cachedTitle(tab: PreviewTabSource<B>) {
+    const entry = this.titles.get(tabKey(tab));
+    return entry?.tab === tab ? entry.title : "";
+  }
+
   /** Drops a closed tab's state. */
   forget(tab: PreviewTabSource<B>) {
     const key = tabKey(tab);
@@ -201,30 +206,6 @@ export class PreviewProcessRegistry<B extends object = object> {
       );
   }
 
-  /**
-   * Resumes the one tab an agent request acts on, before it runs: the tab it names, or that
-   * agent session's newest tab on the thread, as the request itself resolves it. A paused page
-   * would never answer. Other paused tabs stay paused.
-   */
-  resumeForAgent(request: {
-    readonly threadId: string;
-    readonly agentSessionId?: string | undefined;
-    readonly tabId?: string | undefined;
-  }): Promise<void> {
-    if (this.paused.size === 0) return Promise.resolve();
-    const own = [...this.options.tabs()].filter(
-      (tab) =>
-        tab.threadId === request.threadId &&
-        tab.control.agentId === (request.agentSessionId ?? null) &&
-        (request.tabId === undefined || tab.tabId === request.tabId),
-    );
-    const target =
-      request.tabId === undefined
-        ? own.toSorted((left, right) => right.createdAt - left.createdAt)[0]
-        : own[0];
-    return target === undefined ? Promise.resolve() : this.resumeTab(target);
-  }
-
   private rootPid(browser: B) {
     const cached = this.rootPids.get(browser);
     if (cached) return cached;
@@ -250,11 +231,10 @@ export class PreviewProcessRegistry<B extends object = object> {
           ...previewRootOwner(own),
           tabs: own.map((tab) => {
             const url = tab.page.url();
-            const title = this.titles.get(tabKey(tab));
             return {
               threadId: tab.threadId,
               tabId: tab.tabId,
-              title: title?.tab === tab ? title.title : "",
+              title: this.cachedTitle(tab),
               url: url === "about:blank" ? "" : url.slice(0, 2048),
               paused: this.isPaused(tab),
               lastUsedAt: tab.usedAt,
