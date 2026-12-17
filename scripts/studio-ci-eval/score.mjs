@@ -36,9 +36,14 @@ if (!values.against) {
   process.exit(0);
 }
 
+const tolerance = Number(values.tolerance);
+if (!(tolerance >= 0)) {
+  console.error(`--tolerance must be a number of 0 or more, got "${values.tolerance}"`);
+  process.exit(2);
+}
 const baseline = JSON.parse(readFileSync(values.against, "utf8"));
 const result = compare(baseline, card, {
-  tolerance: Number(values.tolerance),
+  tolerance,
   allowDropped: values["allow-dropped"],
 });
 for (const row of result.rows) {
@@ -49,5 +54,8 @@ console.log(
     ` (${baseline.samples.greenPushes} -> ${card.samples.greenPushes} green pushes)`,
 );
 for (const name of result.dropped) console.log(`dropped  ${name} no longer runs on green pushes`);
+for (const name of result.absent) {
+  console.log(`note     ${name} did not run in this window (path-filtered in the baseline)`);
+}
 console.log(result.pass ? "PASS" : "FAIL");
 process.exit(result.pass ? 0 : 1);

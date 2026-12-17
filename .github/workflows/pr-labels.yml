@@ -298,11 +298,14 @@ jobs:
             // from release.sh, so the daily run checks only outside contributors' PRs. A change to
             // the list itself rechecks every open PR.
             const trusted = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const here = `${context.repo.owner}/${context.repo.repo}`;
+            const isRelease = (pull) =>
+              pull.head.repo?.full_name === here && pull.head.ref.startsWith("release/");
             const targets = pulls
               .filter(
                 (pull) =>
                   context.eventName !== "schedule" ||
-                  (!trusted.has(pull.author_association) && !pull.head.ref.startsWith("release/")),
+                  (!trusted.has(pull.author_association) && !isRelease(pull)),
               )
               .map((pull) => ({
                 number: pull.number,

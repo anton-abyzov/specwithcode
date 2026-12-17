@@ -28,14 +28,16 @@ A case is one pull request push (a head commit). Lower is better for every metri
 | `mergeReadyP50Seconds` | Headline. First run created to last run finished, on pushes where every run passed.       |
 | `mergeReadyP95Seconds` | The slow tail of the same.                                                                |
 | `emptyRunsPerPush`     | Runs a push creates that do no work (skipped, or refused at startup).                     |
-| `startupFailures`      | Runs GitHub refused to start. Always a workflow or policy fault.                          |
+| `startupFailureRate`   | Share of runs GitHub refused to start. Always a workflow or policy fault.                 |
 | `prFailureRate`        | Failed pull request runs over finished ones. Mixes real failures with flakes.             |
-| `prRerunRate`          | Runs that were re-run: the closest signal for flakes.                                     |
+| `prRerunRate`          | Share of runs that ran and were re-run: the closest signal for flakes.                    |
 | `mainFailureRate`      | Failed push, schedule, dispatch and release runs.                                         |
-| `releaseP50Seconds`    | First to last versioned release run, per version.                                         |
-| `releaseFailedRuns`    | Failed versioned release runs.                                                            |
+| `releaseP50Seconds`    | Windows and Linux build through npm publish, for releases where both passed. No macOS.    |
+| `releaseFailureRate`   | Failed versioned release runs over all of them.                                           |
 
-`--against` prints `better`, `same` or `worse` per metric and exits 1 when anything is worse or when a check that ran on green pushes no longer does (`coverage`). Two rules keep noise from reading as a result: a metric must move by more than 5% of the baseline, and the headline must also clear the baseline's 95% interval (`mergeReadyInterval`, a seeded bootstrap of the median). `--allow-dropped "<workflow name>"` accepts a check removed on purpose.
+`--against` prints `better`, `same`, `worse` or `no data` per metric and exits 1 when anything is worse or when a check that ran on at least half of the baseline's green pushes no longer runs at all (`coverage`). A path-filtered check missing from a short window is printed as a note. Two rules keep noise from reading as a result: a metric must move by more than 5% of the baseline, and for the headline the two 95% intervals (`mergeReadyInterval`, a seeded bootstrap of the median) must not overlap. Below five green pushes there is no interval and the headline reads `no data`. `--allow-dropped "<workflow name>"` accepts a check removed on purpose.
+
+A timed-out run counts as a failure. A commit on which the same workflow ran twice (reopened, marked ready) or that was re-run is left out of the headline, because its span is not one push's wait. `counts` holds the raw numbers behind the rates.
 
 Superseded runs are cancelled by design and are reported as `cancelledShare`, not scored. `shapes` gives the median per set of workflows that ran, because a window with more iOS or desktop pull requests is slower for reasons no CI change caused. `gates` counts which workflow finished last.
 

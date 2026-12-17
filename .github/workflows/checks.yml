@@ -236,7 +236,10 @@ jobs:
       - name: Install native build libraries
         run: |
           # A package mirror answers 403 now and then; the list is not needed to be complete.
-          for attempt in 1 2 3; do sudo apt-get update && break; sleep $((attempt * 10)); done
+          for attempt in 1 2 3; do
+            sudo apt-get update && break
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+          done
           sudo apt-get install -y --no-install-recommends build-essential libsecret-1-dev pkg-config
 
       - name: Setup Vite+
