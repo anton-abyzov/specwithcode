@@ -144,14 +144,20 @@ On your Mac, click the Persi Jarvis speech bubble to the right of your account a
 bottom of the sidebar or choose **File → Persi Jarvis…**. When setup is incomplete,
 a welcome window opens. After setup the same button opens your session.
 
-Click the mic on the welcome page and say **“Can you hear me?”**. Allow
-Microphone and Speech Recognition if asked. The meter follows your voice.
-Pause to finish or click the square to cancel. Any words will do: the page
-says that Persi Jarvis can hear you, never what you said. You can skip this
+Click **Try the mic** on the welcome page before turning Persi Jarvis on and
+say **“Can you hear me?”** or anything else. Allow Microphone and Speech
+Recognition if asked. The meter follows your voice and the recognized words
+appear under **You said**, separate from the **Try saying** prompt. Pause to
+finish or select **Cancel voice check**. The check distinguishes recognized
+words, sound without words, silence (after 8 seconds) and missing permission,
+on-device recognizer or microphone input, and releases the microphone before
+showing a result, on cancel, on close and on error. You can skip this check
 and type instead.
 
-This practice runs on this Mac. It needs no model, screen access or account.
-It cannot control your apps. Audio and words stay on this Mac.
+This voice check runs on this Mac with on-device speech recognition. It needs
+no model, internet connection, API key, plan, screen access or account. Spoken
+requests (such as “Open Safari”) are shown as words only and never run or
+leave this Mac.
 
 Replies appear on screen and are silent by default. Setup never plays a
 voice unless you press a button for it. To hear one, open **More options** on

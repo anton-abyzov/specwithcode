@@ -1014,7 +1014,8 @@ export type HelperReply =
   | Req<"recordable", { readonly on: boolean }>
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
-// No transcripts or audio cross the practice boundary.
+// Practice has no planner, screen or server. No audio crosses its boundary. The words of an inline
+// check cross it only as `said:` signals, for the window that started the check to show.
 export const PRACTICE_PHASES = [
   "listening",
   "recognizing",
@@ -1022,11 +1023,38 @@ export const PRACTICE_PHASES = [
   "day",
   "sunset",
   "night",
+  // Sound was heard, but no words came of it.
   "missed",
+  // No sound above the room's background.
+  "silence",
   "unavailable",
+  // Why recognition could not run: Microphone or Speech Recognition is not allowed, this Mac has
+  // no on-device recognizer ready, or no microphone delivers sound.
+  "noPermission",
+  "noRecognizer",
+  "noMicrophone",
   "playbackFailed",
 ] as const;
-export type PracticeSignal = number | (typeof PRACTICE_PHASES)[number];
+export type PracticePhase = (typeof PRACTICE_PHASES)[number];
+/** The words an inline check recognized so far, on one line. Shown, never run or stored. */
+export const PRACTICE_SAID = "said:";
+export const PRACTICE_SAID_MAX = 600;
+export type PracticeSaid = `${typeof PRACTICE_SAID}${string}`;
+export type PracticeSignal = number | PracticePhase | PracticeSaid;
+
+/** The phase a signal names; null for a level or for words. */
+export function practicePhase(signal: PracticeSignal): PracticePhase | null {
+  return typeof signal === "string" && (PRACTICE_PHASES as readonly string[]).includes(signal)
+    ? (signal as PracticePhase)
+    : null;
+}
+
+/** The words of a `said:` signal; null for any other signal or a malformed one. */
+export function practiceSaid(signal: unknown): string | null {
+  if (typeof signal !== "string" || !signal.startsWith(PRACTICE_SAID)) return null;
+  const words = signal.slice(PRACTICE_SAID.length);
+  return label(words, PRACTICE_SAID_MAX, true) ? words : null;
+}
 export type HelperEvent =
   | { readonly event: "practice"; readonly signal: PracticeSignal }
   | { readonly event: "finishDictation"; readonly utterance: number }
@@ -2029,7 +2057,9 @@ function readEvent(v: Rec): HelperEvent | null {
       case "practice":
         return (
           keys(v, ["event", "signal"]) &&
-          (int(v.signal, 0, 100) || oneOf(PRACTICE_PHASES, v.signal))
+          (int(v.signal, 0, 100) ||
+            oneOf(PRACTICE_PHASES, v.signal) ||
+            practiceSaid(v.signal) !== null)
         );
       case "finishDictation":
         return keys(v, ["event", "utterance"]) && int(v.utterance, 1, MAX_ID);

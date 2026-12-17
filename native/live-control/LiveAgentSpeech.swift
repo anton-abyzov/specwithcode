@@ -550,8 +550,17 @@ final class LiveAgentSpeech {
   private var spokeUntil: [Int: Double] = [:]
   private var taskRecognizer: SFSpeechRecognizer?
 
+  /// Why listening could not start. The voice check gives each its own signal.
+  static let noAccess = "Check mic and speech access"
+  static let noRecognizer = "Speech unavailable"
+  static let noInput = "No microphone input"
+  static let noStart = "Mic could not start"
+
   static var authorized: Bool {
-    SFSpeechRecognizer.authorizationStatus() == .authorized
+    #if LIVE_SPEECH_FIXTURE
+    if fixtureAudio != nil { return SFSpeechRecognizer.authorizationStatus() == .authorized }
+    #endif
+    return SFSpeechRecognizer.authorizationStatus() == .authorized
       && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && LiveSpeech.hostDeclaresVoice()
   }
 
@@ -624,8 +633,57 @@ final class LiveAgentSpeech {
     guard !running else { return }
     running = true
     recovery = MicRecovery()
+    #if LIVE_SPEECH_FIXTURE
+    if let clip = Self.fixtureAudio {
+      recognizer = Self.makeRecognizer()
+      recognizer?.queue = operations
+      let recognizer = self.recognizer
+      queue.async { [weak self] in self?.taskRecognizer = recognizer }
+      feed(clip)
+      return
+    }
+    #endif
     listen()
   }
+
+  #if LIVE_SPEECH_FIXTURE
+  /// Compiled only into the offline fixture. When set, `start` takes these buffers in place of
+  /// the microphone tap, at the pace a tap delivers them, then digital silence until stopped.
+  /// No audio device is opened and no grant is asked for; everything after the tap is the same.
+  static var fixtureAudio: [AVAudioPCMBuffer]?
+
+  private func feed(_ clip: [AVAudioPCMBuffer]) {
+    guard recognizer?.isAvailable == true else { onFailure?(Self.noRecognizer); return }
+    guard let first = clip.first, let quiet = AVAudioPCMBuffer(pcmFormat: first.format, frameCapacity: 1024) else {
+      onFailure?(Self.noInput)
+      return
+    }
+    quiet.frameLength = 1024
+    let source = engineGeneration
+    startedAt = ProcessInfo.processInfo.systemUptime
+    queue.async { [weak self, startedAt] in
+      self?.mic.reset(at: startedAt)
+      self?.firstBuffer = nil
+      self?.stableInput = false
+      self?.waitingForSpeech = true
+    }
+    Thread.detachNewThread { [weak self, queue] in
+      var next = 0
+      while true {
+        var live = false
+        DispatchQueue.main.sync { live = self?.running == true && self?.engineGeneration == source }
+        guard live else { return }
+        let buffer = next < clip.count ? clip[next] : quiet
+        next += 1
+        let t = ProcessInfo.processInfo.systemUptime
+        let level = Self.level(buffer)
+        guard let copy = Self.copy(buffer) else { return }
+        queue.async { [weak self] in self?.process(copy, level: level, at: t, source: source) }
+        Thread.sleep(forTimeInterval: Double(buffer.frameLength) / buffer.format.sampleRate)
+      }
+    }
+  }
+  #endif
 
   func stop() {
     running = false

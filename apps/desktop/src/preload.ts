@@ -270,9 +270,18 @@ contextBridge.exposeInMainWorld("desktopBridge", {
                       "sunset",
                       "night",
                       "missed",
+                      "silence",
                       "unavailable",
+                      "noPermission",
+                      "noRecognizer",
+                      "noMicrophone",
                       "playbackFailed",
-                    ].includes(signal))
+                    ].includes(signal) ||
+                    // The words this window's own check recognized, to show; one line, at most 600.
+                    (typeof signal === "string" &&
+                      signal.startsWith("said:") &&
+                      signal.length <= 605 &&
+                      !/[\u0000-\u001f\u007f]/.test(signal)))
               )
                 practice.onSignal?.(signal);
             };

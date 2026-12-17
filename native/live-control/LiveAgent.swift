@@ -1500,8 +1500,8 @@ enum AgentMessages {
     switch v["event"] as? String {
     case "practice":
       return J.keys(v, ["event", "signal"]) &&
-        (J.int(v["signal"], 0, 100) != nil ||
-          J.oneOf(["listening", "recognizing", "heard", "day", "sunset", "night", "missed", "unavailable", "playbackFailed"], v["signal"]) != nil)
+        (J.int(v["signal"], 0, 100) != nil || J.oneOf(VoiceCheckHearing.signals, v["signal"]) != nil ||
+          VoiceCheckHearing.words(v["signal"]) != nil)
     case "finishDictation":
       return J.keys(v, ["event", "utterance"]) && J.int(v["utterance"], 1, AgentWire.maxID) != nil
     case "partial", "final":
@@ -2537,12 +2537,60 @@ enum AgentRules {
   }
 }
 
+/// What one inline voice check heard, and the signal each ending gives. Pure.
+struct VoiceCheckHearing {
+  static let signals = ["listening", "recognizing", "heard", "day", "sunset", "night", "missed", "silence", "unavailable",
+                        "noPermission", "noRecognizer", "noMicrophone", "playbackFailed"]
+  static let saidPrefix = "said:"
+  static let saidMax = 600
+  /// With no sound at all the check ends after `quiet` seconds; once sound starts it has `longest`.
+  static let quiet: TimeInterval = 8
+  static let longest: TimeInterval = 18
+
+  /// Sound above the room's background started at least once.
+  private(set) var sound = false
+
+  mutating func soundStarted() { sound = true }
+
+  /// Listening ran out with no final: sound that gave no words, or no sound at all.
+  var timedOut: String { sound ? "missed" : "silence" }
+
+  /// The words so far as one bounded display line. Shown by the window that asked, never run.
+  static func said(_ words: String) -> String { saidPrefix + AgentText.line(words, max: saidMax) }
+
+  /// The words of a `said:` signal, or nil for anything else.
+  static func words(_ signal: Any?) -> String? {
+    guard let signal = signal as? String, signal.hasPrefix(saidPrefix) else { return nil }
+    return AgentJSON.label(String(signal.dropFirst(saidPrefix.count)), saidMax, allowEmpty: true)
+  }
+
+  /// Why listening could not start or went on, as a signal.
+  @available(macOS 14, *)
+  static func failure(_ reason: String) -> String {
+    switch reason {
+    case LiveAgentSpeech.noAccess: return "noPermission"
+    case LiveAgentSpeech.noRecognizer: return "noRecognizer"
+    case LiveAgentSpeech.noInput, LiveAgentSpeech.noStart: return "noMicrophone"
+    default: return "unavailable"
+    }
+  }
+}
+
 /// Standalone voice practice has no channel, grant, screen, planner or input driver.
 /// Each explicit mic click starts one utterance. The reply never reads private words aloud.
+/// An inline check tells the window that asked which words it recognized; they go nowhere else.
 @available(macOS 14, *)
 @MainActor
 final class AgentVoiceCheck {
-  private let panel = LiveCompanion()
+  /// Made when first shown: a silent inline check never builds the floating bar.
+  private var companion: LiveCompanion?
+  private var panel: LiveCompanion {
+    if let companion { return companion }
+    let made = LiveCompanion()
+    companion = made
+    return made
+  }
+  private var hearing = VoiceCheckHearing()
   private let sample: Data?
   private let inline: String?
   var onSignal: ((Any) -> Void)?
@@ -2551,7 +2599,7 @@ final class AgentVoiceCheck {
     self.inline = inline
   }
 
-  // Only a final can change the scene. Keep words in the recognizer process.
+  // Only a final can change the scene. The words never choose anything else.
   nonisolated static func scene(_ words: String) -> String {
     let parts = words.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
     if parts.isEmpty { return "missed" }
@@ -2570,10 +2618,16 @@ final class AgentVoiceCheck {
   }
 
   private func listenInline() {
-    guard LiveAgentSpeech.available else { onSignal?("unavailable"); finish(); return }
+    guard LiveAgentSpeech.available else {
+      onSignal?(LiveAgentSpeech.authorized ? "noRecognizer" : "noPermission")
+      finish()
+      return
+    }
     let input = LiveAgentSpeech()
     mic = input
-    listenUntil = now + 18
+    hearing = VoiceCheckHearing()
+    let began = now
+    listenUntil = began + VoiceCheckHearing.quiet
     input.onListening = { [weak self, weak input] on in
       guard on, let self, let input, self.mic === input else { return }
       self.onSignal?("listening")
@@ -2582,19 +2636,34 @@ final class AgentVoiceCheck {
       guard let self, let input, self.mic === input else { return }
       self.onSignal?(Self.meter(db))
     }
+    input.onSpeechStart = { [weak self, weak input] in
+      guard let self, let input, self.mic === input else { return }
+      self.hearing.soundStarted()
+      self.listenUntil = began + VoiceCheckHearing.longest
+    }
     input.onPartial = { [weak self, weak input] _, _, words in
       guard let self, let input, self.mic === input, !words.isEmpty else { return }
       self.onSignal?("recognizing")
+      self.onSignal?(VoiceCheckHearing.said(words))
     }
-    input.onFailure = { [weak self, weak input] _ in
+    // Every ending releases the microphone before it reports, so the window can say it is off.
+    input.onMic = { [weak self, weak input] flowing in
+      guard !flowing, let self, let input, self.mic === input else { return }
+      self.endMic()
+      self.onSignal?("noMicrophone")
+      self.finish()
+    }
+    input.onFailure = { [weak self, weak input] reason in
       guard let self, let input, self.mic === input else { return }
-      self.onSignal?("unavailable")
+      self.endMic()
+      self.onSignal?(VoiceCheckHearing.failure(reason))
       self.finish()
     }
     input.onFinal = { [weak self, weak input] _, _, words, _ in
       guard let self, let input, self.mic === input else { return }
       self.endMic()
       let result = Self.scene(words)
+      if result != "missed" { self.onSignal?(VoiceCheckHearing.said(words)) }
       self.onSignal?(result)
       guard result != "missed", self.inline == "reply" else { self.finish(); return }
       self.panel.say("Yes, I can hear you.", speak: true, sample: self.sample, showBubble: false) { [weak self] played in
@@ -2720,13 +2789,21 @@ final class AgentVoiceCheck {
 
   func tick() {
     if mic != nil && !LiveAgentSpeech.authorized {
-      if inline != nil { onSignal?("unavailable") }
+      if inline != nil {
+        endMic()
+        onSignal?("noPermission")
+      }
       finish()
       return
     }
     if now >= until { finish(); return }
     if mic != nil && now >= listenUntil {
-      if inline != nil { onSignal?("missed"); finish(); return }
+      if inline != nil {
+        endMic()
+        onSignal?(hearing.timedOut)
+        finish()
+        return
+      }
       endMic()
       panel.say("I didn’t hear a question. Check Sound → Input, then click the mic to retry.", speak: false) { _ in }
     }
@@ -2736,7 +2813,7 @@ final class AgentVoiceCheck {
     guard let done else { return }
     self.done = nil
     endMic()
-    panel.hide()
+    companion?.hide()
     done()
   }
 }
