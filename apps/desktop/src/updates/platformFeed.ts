@@ -211,10 +211,38 @@ export async function resolveUpdateFeed(input: {
   };
   // The list is read on every platform (an unchanged one answers 304 and costs no rate limit), so
   // the update state can say which versions are not promoted yet.
+  const includePrereleases = input.includePrereleases === true;
+  const swapsOnMac = input.platform === "darwin" && input.usesSquirrelMac !== true;
+  const manifestName = platformManifestName(input.platform, input.arch, "latest");
+  const hasStableManifest = (list: ReadonlyArray<GitHubRelease>, name: string): boolean =>
+    list.some((release) => {
+      if (release.draft || release.prerelease) return false;
+      const version = versionFromTag(release.tagName);
+      return (
+        version !== null &&
+        !version.includes("-") &&
+        release.assets.some((asset) => asset.name === name)
+      );
+    });
+  const stopWhen =
+    manifestName === null
+      ? () => true
+      : (list: ReadonlyArray<GitHubRelease>) => {
+          if (
+            includePrereleases &&
+            !swapsOnMac &&
+            input.currentVersion !== undefined &&
+            selectPrereleaseFeed(list, manifestName, input.currentVersion) !== null
+          ) {
+            return true;
+          }
+          return hasStableManifest(list, manifestName);
+        };
   const anonymous: GitHubFeed = { owner, repo, token: null };
   const releases = await fetchReleases(anonymous, input.fetchImpl, {
     ...(input.cache ? { cache: input.cache } : {}),
     ...(input.now ? { now: input.now } : {}),
+    stopWhen,
   }).catch(() => null);
   const prereleaseVersions = releases === null ? null : listedPrereleaseVersions(releases);
   const latestPromotedVersion = releases === null ? null : listedLatestPromotedVersion(releases);
@@ -226,9 +254,6 @@ export async function resolveUpdateFeed(input: {
   // pre-release is reached through a generic feed pinned to its tag. The unsigned Mac's swap
   // updater lists the releases itself and reads only the repository back from a generic feed, so
   // nothing is pinned for it.
-  const includePrereleases = input.includePrereleases === true;
-  const swapsOnMac = input.platform === "darwin" && input.usesSquirrelMac !== true;
-  const manifestName = platformManifestName(input.platform, input.arch, "latest");
   if (manifestName === null) return keepGitHub;
   const pinned =
     includePrereleases && !swapsOnMac && input.currentVersion !== undefined

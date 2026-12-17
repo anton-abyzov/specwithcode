@@ -724,3 +724,78 @@ describe("resolveUpdateFeed with a revoked gh sign-in", () => {
     });
   });
 });
+
+describe("resolveUpdateFeed pagination on manifest miss", () => {
+  it("follows same-origin Link pagination for signed Mac when the first page lacks latest-mac.yml", async () => {
+    const page1 = Array.from({ length: 30 }, (_, i) =>
+      apiRelease(`v1.4.${30 - i}`, ["latest.yml"]),
+    );
+    const page2 = [apiRelease("v1.3.1", ["latest-mac.yml", "latest.yml"])];
+    const page2Url =
+      "https://api.github.com/repos/anton-abyzov/persi/releases?per_page=30&page=2";
+    const seen: string[] = [];
+    const fetchImpl = async (url: string) => {
+      seen.push(url);
+      if (url === page2Url) {
+        return new Response(JSON.stringify(page2), { status: 200 });
+      }
+      return new Response(JSON.stringify(page1), {
+        status: 200,
+        headers: { Link: `<${page2Url}>; rel="next"` },
+      });
+    };
+    const result = await resolveUpdateFeed({
+      owner: "anton-abyzov",
+      repo: "persi",
+      platform: "darwin",
+      arch: "arm64",
+      usesSquirrelMac: true,
+      isDebPackage: false,
+      token: null,
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+      repositoryCache: createReleaseRepositoryCache(),
+    });
+    expect(seen).toEqual([
+      "https://api.github.com/repos/anton-abyzov/persi/releases?per_page=30",
+      page2Url,
+    ]);
+    expect(result.fallbackTag).toBe("v1.3.1");
+    expect(result.feed).toEqual({
+      provider: "generic",
+      url: "https://github.com/anton-abyzov/persi/releases/download/v1.3.1",
+      useMultipleRangeRequest: false,
+    });
+  });
+
+  it("ignores off-origin Link headers and keeps the single-page result", async () => {
+    const page1 = Array.from({ length: 30 }, (_, i) =>
+      apiRelease(`v1.4.${30 - i}`, ["latest.yml"]),
+    );
+    const seen: string[] = [];
+    const fetchImpl = async (url: string) => {
+      seen.push(url);
+      return new Response(JSON.stringify(page1), {
+        status: 200,
+        headers: {
+          Link: '<https://evil.example/repos/anton-abyzov/persi/releases?page=2>; rel="next"',
+        },
+      });
+    };
+    const result = await resolveUpdateFeed({
+      owner: "anton-abyzov",
+      repo: "persi",
+      platform: "darwin",
+      arch: "arm64",
+      usesSquirrelMac: true,
+      isDebPackage: false,
+      token: null,
+      fetchImpl,
+      cache: createReleaseFeedCache(),
+      repositoryCache: createReleaseRepositoryCache(),
+    });
+    expect(seen).toHaveLength(1);
+    expect(result.fallbackTag).toBeNull();
+    expect(result.feed).toEqual({ provider: "github", owner: "anton-abyzov", repo: "persi" });
+  });
+});

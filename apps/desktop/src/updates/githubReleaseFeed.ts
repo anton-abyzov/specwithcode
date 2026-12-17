@@ -314,7 +314,11 @@ function apiHeaders(feed: GitHubFeed, accept: string): Record<string, string> {
 export interface ReleaseFeedCache {
   readonly answers: Map<
     string,
-    { readonly etag: string; readonly releases: ReadonlyArray<GitHubRelease> }
+    {
+      readonly etag: string;
+      readonly releases: ReadonlyArray<GitHubRelease>;
+      readonly nextUrl?: string | null;
+    }
   >;
   readonly blockedUntil: Map<string, number>;
   readonly consecutiveLimits: Map<string, number>;
@@ -397,10 +401,38 @@ function recordRateLimit(
   );
 }
 
+const DEFAULT_MAX_RELEASE_PAGES = 5;
+
+function nextReleasesPageUrl(linkHeader: string | null, base: string): string | null {
+  if (!linkHeader) return null;
+  let expectedOrigin: string;
+  try {
+    expectedOrigin = new URL(base).origin;
+  } catch {
+    return null;
+  }
+  for (const part of linkHeader.split(",")) {
+    const match = /<([^>]+)>\s*;\s*rel="next"/i.exec(part);
+    if (!match?.[1]) continue;
+    try {
+      const parsed = new URL(match[1]);
+      if (parsed.origin === expectedOrigin) return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export async function fetchReleases(
   feed: GitHubFeed,
   fetchImpl: FetchLike = fetch,
-  options: { readonly cache?: ReleaseFeedCache; readonly now?: () => number } = {},
+  options: {
+    readonly cache?: ReleaseFeedCache;
+    readonly now?: () => number;
+    readonly stopWhen?: (releases: ReadonlyArray<GitHubRelease>) => boolean;
+    readonly maxPages?: number;
+  } = {},
 ): Promise<ReadonlyArray<GitHubRelease>> {
   const cache = options.cache ?? defaultReleaseFeedCache;
   const now = options.now ?? Date.now;
@@ -415,25 +447,54 @@ export async function fetchReleases(
       ...(cached ? { "If-None-Match": cached.etag } : {}),
     },
   });
+  let releases: ReadonlyArray<GitHubRelease>;
+  let etag: string | null;
+  let nextUrl: string | null;
   if (response.status === 304 && cached) {
     cache.blockedUntil.delete(key);
     cache.consecutiveLimits.delete(key);
-    return cached.releases;
+    releases = cached.releases;
+    etag = cached.etag;
+    nextUrl = cached.nextUrl ?? null;
+    if (!options.stopWhen || options.stopWhen(releases) || nextUrl === null) {
+      return releases;
+    }
+  } else {
+    if (isRateLimitResponse(response.status, response.headers)) {
+      throw recordRateLimit(feed, cache, key, now, response);
+    }
+    if (!response.ok) {
+      throw new GitHubFeedError(
+        describeFeedError(response.status, feed.token !== null),
+        response.status,
+      );
+    }
+    cache.blockedUntil.delete(key);
+    cache.consecutiveLimits.delete(key);
+    releases = parseGitHubReleases(await response.json());
+    etag = response.headers.get("etag");
+    nextUrl = nextReleasesPageUrl(response.headers.get("link"), base);
   }
-  if (isRateLimitResponse(response.status, response.headers)) {
-    throw recordRateLimit(feed, cache, key, now, response);
+  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_RELEASE_PAGES);
+  if (options.stopWhen && !options.stopWhen(releases) && nextUrl !== null && maxPages > 1) {
+    const collected = [...releases];
+    for (let page = 1; page < maxPages && nextUrl !== null; page += 1) {
+      const nextResponse = await fetchImpl(nextUrl, {
+        headers: apiHeaders(feed, "application/vnd.github+json"),
+      }).catch(() => null);
+      if (nextResponse === null) break;
+      if (isRateLimitResponse(nextResponse.status, nextResponse.headers)) {
+        recordRateLimit(feed, cache, key, now, nextResponse);
+        break;
+      }
+      if (!nextResponse.ok) break;
+      collected.push(...parseGitHubReleases(await nextResponse.json()));
+      nextUrl = nextReleasesPageUrl(nextResponse.headers.get("link"), base);
+      if (options.stopWhen(collected)) break;
+    }
+    releases = collected;
   }
-  if (!response.ok) {
-    throw new GitHubFeedError(
-      describeFeedError(response.status, feed.token !== null),
-      response.status,
-    );
-  }
-  cache.blockedUntil.delete(key);
-  cache.consecutiveLimits.delete(key);
-  const releases = parseGitHubReleases(await response.json());
-  const etag = response.headers.get("etag");
-  if (etag) cache.answers.set(key, { etag, releases });
+  if (etag) cache.answers.set(key, { etag, releases, nextUrl });
   else cache.answers.delete(key);
   return releases;
 }

@@ -376,6 +376,24 @@ class Commands(unittest.TestCase):
         self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
         self.assertFalse(bodies)
 
+    def test_pending_latest_is_still_refreshed_behind_ten_newer_prereleases(self):
+        bodies = self.capture_bodies()
+        latest = self.promoted_pending()
+        newer_prereleases = [
+            release(
+                f'1.1.{i}',
+                hours_ago=20 - i,
+                prerelease=True,
+                assets=[] if i > 3 else ['latest-mac.yml'],
+                body='<!-- release-train: hold: blocked -->\n**Held:** blocked\nnotes' if i == 3 else 'notes',
+            )
+            for i in range(3, 14)
+        ]
+        run, _ = self.fake([*newer_prereleases, latest])
+        self.assertEqual(release_train.main(['promote', '--repo', 'o/r'], run=run, now=NOW, verify_attach=OK), 0)
+        self.assertEqual([v for v, _, _ in bodies], ['1.1.2'])
+        self.assertNotIn('pending', bodies[0][1])
+
     def test_release_state_exit_3_means_pending(self):
         real = release_train.subprocess.run
         release_train.subprocess.run = lambda *a, **k: type('Done', (), {'returncode': 3, 'stdout': 'no files', 'stderr': ''})()
