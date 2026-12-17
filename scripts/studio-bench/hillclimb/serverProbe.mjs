@@ -23,20 +23,19 @@
 // Only the main thread of the process that loaded it is probed; workers ignore it.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
-import { syncBuiltinESMExports } from "node:module";
+import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
-import { monitorEventLoopDelay } from "node:perf_hooks";
-import { isMainThread } from "node:worker_threads";
-import { createRequire } from "node:module";
+import * as NodePerfHooks from "node:perf_hooks";
+import * as NodeWorkerThreads from "node:worker_threads";
 
 const port = Number(process.env.PERSI_BENCH_PROBE_PORT);
-if (isMainThread && Number.isFinite(port) && port > 0) {
+if (NodeWorkerThreads.isMainThread && Number.isFinite(port) && port > 0) {
   // Children (providers, git, workers) must not inherit the probe.
   delete process.env.PERSI_BENCH_PROBE_PORT;
   const ownerMode = process.env.PERSI_BENCH_PROBE_OWNER === "1";
   delete process.env.PERSI_BENCH_PROBE_OWNER;
-  const sqlite = createRequire(import.meta.url)("node:sqlite");
-  const loop = monitorEventLoopDelay({ resolution: 1 });
+  const sqlite = NodeModule.createRequire(import.meta.url)("node:sqlite");
+  const loop = NodePerfHooks.monitorEventLoopDelay({ resolution: 1 });
   loop.enable();
   const sql = { statements: 0, ms: 0, maxMs: 0, slow: 0 };
   const writes = { batches: 0, events: 0, failures: 0, ms: 0, lastError: null };
@@ -58,12 +57,13 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
       }
     };
   };
-  for (const method of ["all", "get", "run", "iterate"]) time(sqlite.StatementSync.prototype, method);
+  for (const method of ["all", "get", "run", "iterate"])
+    time(sqlite.StatementSync.prototype, method);
   time(sqlite.DatabaseSync.prototype, "exec");
 
   // Child processes by command. Patched on the CommonJS module, then synced into the
   // ESM named exports, before any app module imports them.
-  const require = createRequire(import.meta.url);
+  const require = NodeModule.createRequire(import.meta.url);
   const childProcess = require("node:child_process");
   const spawns = { total: 0, byCommand: {} };
   const countSpawn = (command) => {
@@ -99,26 +99,28 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
     /^127\./.test(host) ||
     /^::ffff:127\./.test(host);
   const connect = net.Socket.prototype.connect;
-  if (ownerMode) net.Socket.prototype.connect = function guardedConnect(...args) {
-    const first = Array.isArray(args[0]) ? args[0][0] : args[0];
-    const options = typeof first === "object" && first !== null ? first : null;
-    const path = options?.path ?? (typeof first === "string" && Number.isNaN(Number(first)) ? first : null);
-    const host = options ? options.host : typeof args[1] === "string" ? args[1] : undefined;
-    if (path === null && !loopback(host)) {
-      network.refused++;
-      network.hosts[host] = (network.hosts[host] ?? 0) + 1;
-      const error = Object.assign(new Error(`persi bench: connect to ${host} refused`), {
-        code: "ECONNREFUSED",
-      });
-      process.nextTick(() => this.destroy(error));
-      return this;
-    }
-    return connect.apply(this, args);
-  };
-  if (ownerMode) syncBuiltinESMExports();
+  if (ownerMode)
+    net.Socket.prototype.connect = function guardedConnect(...args) {
+      const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+      const options = typeof first === "object" && first !== null ? first : null;
+      const path =
+        options?.path ?? (typeof first === "string" && Number.isNaN(Number(first)) ? first : null);
+      const host = options ? options.host : typeof args[1] === "string" ? args[1] : undefined;
+      if (path === null && !loopback(host)) {
+        network.refused++;
+        network.hosts[host] = (network.hosts[host] ?? 0) + 1;
+        const error = Object.assign(new Error(`persi bench: connect to ${host} refused`), {
+          code: "ECONNREFUSED",
+        });
+        process.nextTick(() => this.destroy(error));
+        return this;
+      }
+      return connect.apply(this, args);
+    };
+  if (ownerMode) NodeModule.syncBuiltinESMExports();
 
   // Per-second rows: loop delay of that second, SQL and spawns in it.
-  const loopSecond = monitorEventLoopDelay({ resolution: 1 });
+  const loopSecond = NodePerfHooks.monitorEventLoopDelay({ resolution: 1 });
   loopSecond.enable();
   let second = { spawns: {} };
   let sqlMark = { statements: 0, ms: 0 };
@@ -192,7 +194,8 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
 
   const server = NodeHttp.createServer((request, response) => {
     if (request.method === "GET" && request.url === "/stats") return reply(response, 200, stats());
-    if (request.method === "GET" && request.url === "/series") return reply(response, 200, { series });
+    if (request.method === "GET" && request.url === "/series")
+      return reply(response, 200, { series });
     if (request.method === "GET" && request.url === "/env")
       return reply(response, 200, {
         path: process.env.PATH ?? "",
@@ -209,7 +212,8 @@ if (isMainThread && Number.isFinite(port) && port > 0) {
       const chunks = [];
       request.on("data", (chunk) => chunks.push(chunk));
       request.on("end", () => {
-        if (writer === null) return reply(response, 503, { error: "no event writer in this build" });
+        if (writer === null)
+          return reply(response, 503, { error: "no event writer in this build" });
         const started = performance.now();
         let events;
         try {

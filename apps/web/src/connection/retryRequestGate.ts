@@ -16,7 +16,8 @@ export function createRetryRequestGate(options: {
   const setTimer =
     options.setTimer ?? ((callback: () => void, delayMs: number) => setTimeout(callback, delayMs));
   const clearTimer =
-    options.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
+    options.clearTimer ??
+    ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   let lastSentAt: number | null = null;
   let timer: unknown = null;
   const send = () => {

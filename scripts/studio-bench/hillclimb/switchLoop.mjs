@@ -137,7 +137,12 @@ export function switchInstrumentation() {
     (event) => {
       if (!event.isTrusted || event.key.length !== 1) return;
       const target = document.activeElement;
-      const record = { key: event.key, down: event.timeStamp, inComposer: isComposer(target), painted: null };
+      const record = {
+        key: event.key,
+        down: event.timeStamp,
+        inComposer: isComposer(target),
+        painted: null,
+      };
       sw.keys.push(record);
       if (!record.inComposer) return;
       let fired = false;
@@ -211,7 +216,8 @@ export function switchInstrumentation() {
             committed: state.committed,
             painted: state.painted,
             focused: state.focused,
-            active: document.activeElement?.getAttribute?.("data-testid") ??
+            active:
+              document.activeElement?.getAttribute?.("data-testid") ??
               document.activeElement?.tagName ??
               null,
           });
@@ -309,7 +315,9 @@ async function refocus(page, { evict }) {
     await new Promise(requestAnimationFrame);
     const frames = performance.now();
     await new Promise((done) => setTimeout(done, 1_000));
-    const tasks = window.__hc.longTasks.filter((task) => task.start >= at && task.start <= at + 1_000);
+    const tasks = window.__hc.longTasks.filter(
+      (task) => task.start >= at && task.start <= at + 1_000,
+    );
     const end = Math.max(frames, ...tasks.map((task) => task.end));
     return end - at;
   });
@@ -451,7 +459,11 @@ export async function measurePhase({
   let switches = 0;
   let current = null;
   let lostKeys = 0;
-  const record = async (thread, bucket, { commitBucket = null, label = "", onFocus = null } = {}) => {
+  const record = async (
+    thread,
+    bucket,
+    { commitBucket = null, label = "", onFocus = null } = {},
+  ) => {
     // Clicking the open thread is not a switch: focus would stay on the row.
     if (thread.id === current) throw new Error(`harness clicked the open thread ${thread.title}`);
     const result = await switchTo(page, thread, { onFocus });
@@ -478,7 +490,10 @@ export async function measurePhase({
   // Warm: A,B,C cycles; measured once each thread was opened before.
   for (let round = 0; round < 5; round++)
     for (const thread of plan.warm)
-      await record(thread, round === 0 ? null : warm, { commitBucket: commits.warm, label: "warm" });
+      await record(thread, round === 0 ? null : warm, {
+        commitBucket: commits.warm,
+        label: "warm",
+      });
   // Return: A,B alternation; measured from the third switch (20 returns).
   for (let index = 0; index < 22; index++)
     await record(plan.back[index % 2], index < 2 ? null : back, {

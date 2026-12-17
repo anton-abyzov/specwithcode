@@ -25,7 +25,9 @@ const threadIds = (args.get("threads") ?? "").split(",").filter(Boolean);
 const rate = Number(args.get("rate") ?? "2.5");
 const tag = args.get("tag") ?? `stream-${Date.now()}`;
 if (!port || threadIds.length === 0 || !(rate > 0)) {
-  console.error("Usage: loadBenchStream.ts --port <port> --threads <id,...> [--rate 2.5] [--tag t]");
+  console.error(
+    "Usage: loadBenchStream.ts --port <port> --threads <id,...> [--rate 2.5] [--tag t]",
+  );
   process.exit(2);
 }
 
@@ -65,14 +67,24 @@ class StreamingThread {
   private message = 0;
   private text = "";
   private tick = 0;
-  private tool: { index: number; ordinal: number; snapshot: number; startedAt: DateTime.Utc } | null =
-    null;
+  private tool: {
+    index: number;
+    ordinal: number;
+    snapshot: number;
+    startedAt: DateTime.Utc;
+  } | null = null;
   private toolCount = 0;
 
   constructor(id: string, index: number) {
     this.threadId = ThreadId.make(id);
     this.key = `${tag}:${index}`;
-    this.run = heavyRun({ threadId: this.threadId, key: this.key, ordinal: 1_000, at: now(), completedAt: null });
+    this.run = heavyRun({
+      threadId: this.threadId,
+      key: this.key,
+      ordinal: 1_000,
+      at: now(),
+      completedAt: null,
+    });
   }
 
   private common(at: DateTime.Utc) {
@@ -152,7 +164,12 @@ class StreamingThread {
       this.message++;
       this.text = "";
       this.ordinal++;
-      this.tool = { index: this.toolCount++, ordinal: this.ordinal++, snapshot: 0, startedAt: now() };
+      this.tool = {
+        index: this.toolCount++,
+        ordinal: this.ordinal++,
+        snapshot: 0,
+        startedAt: now(),
+      };
       return post(events);
     }
     this.text += ANSWER_CHUNK;

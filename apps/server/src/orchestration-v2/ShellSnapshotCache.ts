@@ -297,12 +297,7 @@ export const make = <E>(
         const maxAgeMs = options?.maxAgeMs;
         if (maxAgeMs === undefined) {
           // An exact read still refreshes the shared copy for the sweeps.
-          return yield* readAndStore(
-            keyOf(options),
-            readOptionsOf(options),
-            generation,
-            commits,
-          );
+          return yield* readAndStore(keyOf(options), readOptionsOf(options), generation, commits);
         }
         const readOptions = options?.location === undefined ? {} : { location: options.location };
         const key = keyOf(readOptions);

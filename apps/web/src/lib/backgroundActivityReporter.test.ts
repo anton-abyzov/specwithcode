@@ -363,7 +363,8 @@ describe("activity report repeats", () => {
       const sent: boolean[] = [];
       const slowRenewal = yield* Deferred.make<void>();
       const reports = makeActivityReports({
-        reports: (at) => Effect.succeed([[machine, createActivityReport(machine, at, at)]] as const),
+        reports: (at) =>
+          Effect.succeed([[machine, createActivityReport(machine, at, at)]] as const),
         send: (_environmentId, input) =>
           Effect.suspend(() => {
             sent.push(input.focused);

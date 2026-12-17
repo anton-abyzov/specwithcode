@@ -143,8 +143,7 @@ const recentlyActive = (thread: OrchestrationV2ThreadShell, nowMs: number) =>
     thread.latestUserMessageAt,
     thread.lastVisitedAt,
   ].some(
-    (at) =>
-      at != null && nowMs - DateTime.toEpochMillis(at) < PULL_REQUEST_DISCOVERY_RECENT_MS,
+    (at) => at != null && nowMs - DateTime.toEpochMillis(at) < PULL_REQUEST_DISCOVERY_RECENT_MS,
   );
 
 /** A periodic pass left this lookup for later; see MISSING_REPOSITORY_BASE_RETRY_MS. */

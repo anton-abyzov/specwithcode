@@ -75,7 +75,7 @@
 // connect never left the machine. Recorded too: owner_gh_stub_calls.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { Worker } from "node:worker_threads";
+import * as NodeWorkerThreads from "node:worker_threads";
 import {
   freePort,
   ghStubCalls,
@@ -125,7 +125,7 @@ parentPort.on("message", () => (stop = true));
 `;
 
 function startRpcProbe({ origin, cookie, intervalMs }) {
-  const worker = new Worker(RPC_WORKER, {
+  const worker = new NodeWorkerThreads.Worker(RPC_WORKER, {
     eval: true,
     workerData: { url: `${origin}/api/auth/session`, cookie, intervalMs },
   });
@@ -218,7 +218,9 @@ async function savedRemoteCount(page) {
       request.onerror = () => reject(request.error);
     });
     db.close();
-    return raw ? JSON.parse(raw).targets.filter((t) => t.label?.startsWith("Bench remote")).length : 0;
+    return raw
+      ? JSON.parse(raw).targets.filter((t) => t.label?.startsWith("Bench remote")).length
+      : 0;
   });
 }
 
@@ -277,7 +279,8 @@ export function analyzeTrace(records, from, to) {
   for (const round of [...rounds.values()].sort((a, b) => a.start - b.start)) {
     const last = fullRounds.at(-1);
     if (last && round.start - last.firstStart < 30_000) {
-      if (round.lookups > last.lookups) fullRounds[fullRounds.length - 1] = { ...round, firstStart: last.firstStart };
+      if (round.lookups > last.lookups)
+        fullRounds[fullRounds.length - 1] = { ...round, firstStart: last.firstStart };
     } else fullRounds.push({ ...round, firstStart: round.start });
   }
   const allRounds = [...rounds.values()];
@@ -365,21 +368,24 @@ export async function measureOwnerPhase(input) {
   }
 }
 
-async function runOwnerPhase({
-  context,
-  origin,
-  fixture,
-  probePort,
-  appRoot,
-  tag,
-  homeText,
-  waitMark,
-  waitInteractive,
-  timeoutMs,
-  session,
-  baseDir,
-  settings,
-}, running) {
+async function runOwnerPhase(
+  {
+    context,
+    origin,
+    fixture,
+    probePort,
+    appRoot,
+    tag,
+    homeText,
+    waitMark,
+    waitInteractive,
+    timeoutMs,
+    session,
+    baseDir,
+    settings,
+  },
+  running,
+) {
   const out = { page_errors: 0 };
   const windowSeconds = settings.seconds;
 
@@ -423,7 +429,9 @@ async function runOwnerPhase({
   out.refocus_remote_envs_saved = await savedRemoteCount(page);
   out.refocus_catalog_targets = saved.after;
   if (out.refocus_remote_envs_saved !== remotes.length)
-    throw new Error(`saved ${out.refocus_remote_envs_saved} of ${remotes.length} remote environments`);
+    throw new Error(
+      `saved ${out.refocus_remote_envs_saved} of ${remotes.length} remote environments`,
+    );
 
   // Running threads: projection writes, so the sweeps' 30-second cache age applies.
   if (!(await probe(probePort, "/writer")).writer)
@@ -492,7 +500,9 @@ async function runOwnerPhase({
       }
       const left = 2_000 - (performance.now() - at);
       if (left > 0) await new Promise((done) => setTimeout(done, left));
-      const tasks = window.__hc.longTasks.filter((task) => task.start >= at && task.start <= at + 2_000);
+      const tasks = window.__hc.longTasks.filter(
+        (task) => task.start >= at && task.start <= at + 2_000,
+      );
       return {
         composer: ready === null ? null : ready - at,
         longTaskMs: tasks.reduce((total, task) => total + (task.end - task.start), 0),
@@ -533,7 +543,12 @@ async function runOwnerPhase({
     };
   });
   const roundMedian = (key) =>
-    roundStats.length ? percentile(roundStats.map((round) => round[key]), 50) : 0;
+    roundStats.length
+      ? percentile(
+          roundStats.map((round) => round[key]),
+          50,
+        )
+      : 0;
   const composer = cycles.map((cycle) => cycle.composer).filter((value) => value !== null);
   const ghCalls = ghStubCalls(NodePath.join(baseDir, "home"));
 
@@ -544,9 +559,8 @@ async function runOwnerPhase({
     thread_open_under_load_mean_ms: trimmedMean(opens),
     thread_open_under_load_commit_mean_ms: trimmedMean(openCommits),
     refocus_reconnect_attempts: sum(cycles.map((cycle) => cycle.attempts)),
-    refocus_reconnect_attempts_per_min: remoteHits.filter(
-      (hit) => hit.at >= wallStart && hit.at <= wallEnd,
-    ).length / minutes,
+    refocus_reconnect_attempts_per_min:
+      remoteHits.filter((hit) => hit.at >= wallStart && hit.at <= wallEnd).length / minutes,
     refocus_reconnect_longtask_ms: cycles.length
       ? sum(cycles.map((cycle) => cycle.longTaskMs)) / cycles.length
       : null,
@@ -590,7 +604,9 @@ async function runOwnerPhase({
     owner_github_api_sends: trace.githubApiSends,
     owner_http_client_spans: trace.httpClientSpans,
     owner_gh_stub_calls: ghCalls.length,
-    owner_gh_stub_commands: [...new Set(ghCalls.map((line) => line.split(" ").slice(0, 2).join(" ")))],
+    owner_gh_stub_commands: [
+      ...new Set(ghCalls.map((line) => line.split(" ").slice(0, 2).join(" "))),
+    ],
     owner_worktrees_alive: aliveWorktrees(fixture),
     owner_server_gh: env.gh,
     owner_server_git: env.git,

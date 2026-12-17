@@ -133,7 +133,8 @@ function parseArgs(argv) {
   }
   if (options.phases.some((phase) => !["idle", "streaming", "owner"].includes(phase)))
     throw new Error("--phases takes idle, streaming and/or owner");
-  if (options.streamingThreads < 1) options.phases = options.phases.filter((p) => p !== "streaming");
+  if (options.streamingThreads < 1)
+    options.phases = options.phases.filter((p) => p !== "streaming");
   for (const build of options.builds)
     if (!NodeFS.existsSync(build.entry)) throw new Error(`No server entry at ${build.entry}`);
   return options;
@@ -553,21 +554,21 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
                   settings: options.owner,
                 })
               : await measurePhase({
-            context,
-            origin,
-            fixture,
-            plan,
-            streamingThreads,
-            streaming: phase === "streaming",
-            probePort,
-            appRoot: options.appRoot,
-            rate: options.streamRate,
-            tag: `${build.name}-${index}-${phase}`,
-            homeText,
-            waitMark,
-            waitInteractive,
-            timeoutMs,
-          });
+                  context,
+                  origin,
+                  fixture,
+                  plan,
+                  streamingThreads,
+                  streaming: phase === "streaming",
+                  probePort,
+                  appRoot: options.appRoot,
+                  rate: options.streamRate,
+                  tag: `${build.name}-${index}-${phase}`,
+                  homeText,
+                  waitMark,
+                  waitInteractive,
+                  timeoutMs,
+                });
           if (phase === "owner")
             for (const field of OWNER_NETWORK_FIELDS)
               if (result[field] !== 0)
@@ -713,8 +714,9 @@ function summarize(rows, builds) {
       // The noise floor: half the interval's width, also as a share of the base median.
       if (delta.low !== null && delta.high !== null) {
         delta.half_width = (delta.high - delta.low) / 2;
-        delta.half_width_pct =
-          baseMedian ? Math.round((1000 * delta.half_width) / Math.abs(baseMedian)) / 10 : null;
+        delta.half_width_pct = baseMedian
+          ? Math.round((1000 * delta.half_width) / Math.abs(baseMedian)) / 10
+          : null;
         delta.detects_10pct = delta.half_width_pct !== null && delta.half_width_pct < 10;
       }
       summary.deltas[other][metric] = delta;
@@ -730,15 +732,23 @@ async function main() {
   let fixture;
   if (options.seedFrom) {
     // A seed this harness wrote before (it keeps fixture.json next to the state).
-    fixture = JSON.parse(NodeFS.readFileSync(NodePath.join(options.seedFrom, "fixture.json"), "utf8"));
-    if (fixture.scale !== options.scale || Boolean(fixture.navigation) !== Boolean(options.navigation))
+    fixture = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(options.seedFrom, "fixture.json"), "utf8"),
+    );
+    if (
+      fixture.scale !== options.scale ||
+      Boolean(fixture.navigation) !== Boolean(options.navigation)
+    )
       throw new Error(`--seed-from holds ${fixture.scale} (navigation ${fixture.navigation})`);
     copySeed(options.seedFrom, seedDir);
     log(`reusing seed ${options.seedFrom}`);
   } else {
     log(`seeding ${options.scale} into ${seedDir}`);
     process.env.STUDIO_BENCH_NAVIGATION = options.navigation ? "1" : "0";
-    fixture = { ...seed(options.appRoot, seedDir, options.scale), navigation: Boolean(options.navigation) };
+    fixture = {
+      ...seed(options.appRoot, seedDir, options.scale),
+      navigation: Boolean(options.navigation),
+    };
     NodeFS.writeFileSync(NodePath.join(seedDir, "fixture.json"), JSON.stringify(fixture));
     log(`seeded ${fixture.threads} threads, ${fixture.events} events in ${fixture.seedMs} ms`);
   }
@@ -777,8 +787,7 @@ async function main() {
                   .map((phase) =>
                     phase === "owner"
                       ? ` | owner: rpc p99 ${round("rpc_probe_p99_ms@owner")} max ${round("rpc_probe_max_ms@owner")} open p90 ${round("thread_open_under_load_p90_ms@owner")} refocus attempts ${row["refocus_reconnect_attempts@owner"]} longtask ${round("refocus_reconnect_longtask_ms@owner")} pr rounds ${row["pr_sync_rounds@owner"]} git/min ${round("pr_sync_git_spawns_per_min@owner")} shell read ${round("owner_shell_read_ms@owner")}`
-                      :
-                      ` | ${phase}: cold ${round(`thread_switch_cold_ms@${phase}`)} return ${round(`thread_return_ms@${phase}`)} focus ${round(`focus_ms@${phase}`)} key ${round(`first_key_ms@${phase}`)} eld99 ${round(`server_eld_p99_ms@${phase}`)} shell/s ${row[`shell_frames_per_s@${phase}`]?.toFixed?.(1)}`,
+                      : ` | ${phase}: cold ${round(`thread_switch_cold_ms@${phase}`)} return ${round(`thread_return_ms@${phase}`)} focus ${round(`focus_ms@${phase}`)} key ${round(`first_key_ms@${phase}`)} eld99 ${round(`server_eld_p99_ms@${phase}`)} shell/s ${row[`shell_frames_per_s@${phase}`]?.toFixed?.(1)}`,
                   )
                   .join("")
               : ` thread ${round("thread_cold_fmc_ms")} restore ${row.restore_ok}`) +

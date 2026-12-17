@@ -264,7 +264,17 @@ export function startStreaming({ appRoot, probePort, threadIds, rate = 2.5, tag 
   const driver = NodePath.join(appRoot, "apps/server/integration/loadBenchStream.ts");
   const child = NodeChildProcess.spawn(
     process.execPath,
-    [driver, "--port", String(probePort), "--threads", threadIds.join(","), "--rate", String(rate), "--tag", tag],
+    [
+      driver,
+      "--port",
+      String(probePort),
+      "--threads",
+      threadIds.join(","),
+      "--rate",
+      String(rate),
+      "--tag",
+      tag,
+    ],
     { cwd: NodePath.dirname(driver), stdio: ["ignore", "pipe", "pipe"] },
   );
   servers.add(child);

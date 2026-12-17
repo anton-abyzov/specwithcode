@@ -512,15 +512,18 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
                 // Git answers later, as a real lookup does: a pass's other
                 // lookups start before this one fails.
                 return input.notRepositories.has(cwd)
-                  ? Effect.andThen(Effect.yieldNow, Effect.fail(
-                      new GitCommandError({
-                        operation: "GitVcsDriver.listRemoteNames",
-                        command: "git",
-                        cwd,
-                        detail: "fatal: not a git repository",
-                        reason: "not_a_repository",
-                      }),
-                    ))
+                  ? Effect.andThen(
+                      Effect.yieldNow,
+                      Effect.fail(
+                        new GitCommandError({
+                          operation: "GitVcsDriver.listRemoteNames",
+                          command: "git",
+                          cwd,
+                          detail: "fatal: not a git repository",
+                          reason: "not_a_repository",
+                        }),
+                      ),
+                    )
                   : Effect.succeed(null);
               }),
           }),
@@ -567,8 +570,10 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
         return Object.assign(lookups, { byBranch: lookupsByBranch });
       }),
     );
-  const total = (lookups: ReadonlyMap<string, number>, keep: (cwd: string) => boolean = () => true) =>
-    [...lookups].reduce((sum, [cwd, count]) => (keep(cwd) ? sum + count : sum), 0);
+  const total = (
+    lookups: ReadonlyMap<string, number>,
+    keep: (cwd: string) => boolean = () => true,
+  ) => [...lookups].reduce((sum, [cwd, count]) => (keep(cwd) ? sum + count : sum), 0);
 
   it.effect("backs off folders git finds no repository in", () =>
     Effect.gen(function* () {

@@ -84,7 +84,11 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
 const pullRequestThreads = pullRequestThreadPlan(scale);
 const worktreesRoot = NodePath.join(NodePath.resolve(baseDir), "worktrees");
 const worktreePathOf = (ref: (typeof pullRequestThreads)[number]) =>
-  NodePath.join(worktreesRoot, loadBenchProjectTitle(ref.projectIndex), ref.branch.replace("/", "-"));
+  NodePath.join(
+    worktreesRoot,
+    loadBenchProjectTitle(ref.projectIndex),
+    ref.branch.replace("/", "-"),
+  );
 const worktreeByIndex = new Map(pullRequestThreads.map((ref) => [ref.index, ref]));
 
 /**
@@ -182,7 +186,9 @@ const program = Effect.gen(function* () {
   let events = 0;
   const worktreeOf = (threadIndex: number) => {
     const ref = worktreeByIndex.get(threadIndex);
-    return ref === undefined ? undefined : { branch: ref.branch, worktreePath: worktreePathOf(ref) };
+    return ref === undefined
+      ? undefined
+      : { branch: ref.branch, worktreePath: worktreePathOf(ref) };
   };
   const plans = scale.heavy
     ? heavyLoadBenchThreads(scale, navigation, worktreeOf)
@@ -195,7 +201,9 @@ const program = Effect.gen(function* () {
     events += 1 + plan.turns.reduce((sum, turn) => sum + turn.length, 0);
     if (performance.now() - reported > 10_000) {
       reported = performance.now();
-      console.error(`[seed] ${threads} threads, ${events} events, ${Math.round(reported - started)} ms`);
+      console.error(
+        `[seed] ${threads} threads, ${events} events, ${Math.round(reported - started)} ms`,
+      );
     }
   }
   return { threads, events };

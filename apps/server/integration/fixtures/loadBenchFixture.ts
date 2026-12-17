@@ -530,7 +530,12 @@ function heavyOutput(bytes: number, variant: number): string {
   const key = `${bytes}:${variant % 16}`;
   let text = outputCache.get(key);
   if (text === undefined) {
-    text = diagnosticOutput({ provider, turnIndex: variant % 16, toolIndex: bytes, targetBytes: bytes });
+    text = diagnosticOutput({
+      provider,
+      turnIndex: variant % 16,
+      toolIndex: bytes,
+      targetBytes: bytes,
+    });
     outputCache.set(key, text);
   }
   return text;
@@ -759,7 +764,9 @@ export function heavyMessageEvents(input: {
   ] as ReadonlyArray<OrchestrationV2DomainEvent>;
 }
 
-const HEAVY_ANSWER_BODY = "Every module was inspected and the failing checks were fixed. ".repeat(20);
+const HEAVY_ANSWER_BODY = "Every module was inspected and the failing checks were fixed. ".repeat(
+  20,
+);
 
 /** One finished turn with churn, in the order a provider streams it. */
 export function heavyTurnEvents(input: {
@@ -853,7 +860,11 @@ export interface HeavyThreadRef {
   readonly turns: number;
 }
 
-const heavySmallThreadRef = (shape: HeavyShape, projects: number, index: number): HeavyThreadRef => {
+const heavySmallThreadRef = (
+  shape: HeavyShape,
+  projects: number,
+  index: number,
+): HeavyThreadRef => {
   const project = index % projects;
   const local = Math.floor(index / projects);
   return {
@@ -947,7 +958,13 @@ export function* heavyLoadBenchThreads(
       const turns = shape.coordinatorTurns + project;
       yield {
         projectIndex: project,
-        created: threadCreated({ threadId, projectId, title: "Coordinator", seconds, settled: false }),
+        created: threadCreated({
+          threadId,
+          projectId,
+          title: "Coordinator",
+          seconds,
+          settled: false,
+        }),
         turns: Array.from({ length: turns }, (_, turn) =>
           heavyTurnEvents({
             threadId,
