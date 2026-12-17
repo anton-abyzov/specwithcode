@@ -217,24 +217,25 @@ async function measureRestore(page, timeoutMs) {
     }, TIMELINE);
   let { moved, height } = await scrollAway();
   result.restore_mode = "window";
-  if (moved < 300) {
+  result.anchor_pages_requested = 0;
+  while (moved < 300 && result.anchor_pages_requested < 2) {
     // The opening window fits on screen (one long folded turn): read earlier
     // steps, as a reader going back through a long thread does.
     const earlier = page.getByRole("button", { name: /Load earlier/ }).first();
-    if ((await earlier.count()) > 0) {
-      await earlier.click();
-      await sleep(1500);
-      // Prepending can leave the viewport at either edge. Establish a
-      // measured tail first so the following upward movement is real.
-      await page.evaluate(async (selector) => {
-        const scroller = document.querySelector(selector);
-        scroller.scrollTop = scroller.scrollHeight;
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-      }, TIMELINE);
-      result.restore_mode = "earlier-page";
-      ({ moved, height } = await scrollAway());
-    }
+    if (!(await earlier.count()) || !(await earlier.isEnabled())) break;
+    result.anchor_pages_requested++;
+    await earlier.click();
+    await sleep(1500);
+    // Prepending can leave the viewport at either edge. Establish a
+    // measured tail first so the following upward movement is real.
+    await page.evaluate(async (selector) => {
+      const scroller = document.querySelector(selector);
+      scroller.scrollTop = scroller.scrollHeight;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    }, TIMELINE);
+    result.restore_mode = "earlier-page";
+    ({ moved, height } = await scrollAway());
   }
   await sleep(800);
   const away = await page.evaluate((selector) => {

@@ -500,6 +500,7 @@ describe("MessagesTimeline", () => {
 
   it.each([
     ["outside", null, 1],
+    ["two-pages", null, 2],
     ["outside", "History unavailable", 0],
     ["entry-1", null, 0],
   ] as const)("bounds history recovery for row %s with error %s", async (rowId, error, count) => {
@@ -515,12 +516,12 @@ describe("MessagesTimeline", () => {
       scrollToIndex: vi.fn().mockResolvedValue(undefined),
     } as unknown as LegendListRef;
     const onLoadEarlier = vi.fn().mockResolvedValue(undefined);
-    const view = (loading: boolean) => (
+    const view = (loading: boolean, historyCursor = "first") => (
       <MessagesTimeline
         {...props}
         routeThreadKey={routeThreadKey}
         timelineEntries={[buildUserTimelineEntry("Loaded turn")]}
-        historyControls={{ hasMoreHistory: true, loading, error, onLoadEarlier }}
+        historyControls={{ hasMoreHistory: true, historyCursor, loading, error, onLoadEarlier }}
       />
     );
     let renderer: ReactTestRenderer | undefined;
@@ -530,8 +531,14 @@ describe("MessagesTimeline", () => {
       });
       expect(onLoadEarlier).not.toHaveBeenCalled();
       await act(() => renderer?.update(view(false)));
-      await act(() => renderer?.update(view(true)));
-      await act(() => renderer?.update(view(false)));
+      if (rowId === "two-pages") {
+        await act(() => renderer?.update(view(false, "second")));
+        await act(() => renderer?.update(view(true, "third")));
+        await act(() => renderer?.update(view(false, "third")));
+      } else {
+        await act(() => renderer?.update(view(true)));
+        await act(() => renderer?.update(view(false)));
+      }
       expect(onLoadEarlier).toHaveBeenCalledTimes(count);
     } finally {
       await act(() => renderer?.unmount());

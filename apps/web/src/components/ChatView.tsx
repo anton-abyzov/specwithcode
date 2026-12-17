@@ -2236,6 +2236,7 @@ function useChatViewState(props: ChatViewProps) {
       hasMoreHistory: serverThreadHistory.hasMoreHistory,
       loading: serverThreadHistory.loading,
       error: serverThreadHistory.error,
+      historyCursor: serverThreadHistory.historyCursor,
       windowTurnStartKey: serverThreadHistory.windowTurnStartKey,
       onLoadEarlier: () => {
         return loadEarlierThreadHistory({

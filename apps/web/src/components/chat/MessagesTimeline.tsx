@@ -690,6 +690,7 @@ export interface MessagesTimelineHistoryControls {
   readonly loading: boolean;
   readonly error: string | null;
   readonly onLoadEarlier: () => void | Promise<unknown>;
+  readonly historyCursor?: string | null;
   /**
    * Set when the thread opened inside one long turn: the prompt row with this
    * key leads the list and the earlier steps load below it.
@@ -1238,7 +1239,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined,
     [restoreRowIndex, restoringThreadPosition],
   );
-  const restorePage = useRef<{ key: string } | null>(null);
+  const historyCursor = historyControls?.historyCursor ?? null;
+  const restorePage = useRef<{ key: string; cursor: string | null; attempts: number } | null>(null);
   const [settledPage, setSettledPage] = useState<{ key: string } | null>(null);
   const canLoadHistory = historyControls?.hasMoreHistory === true;
   useLayoutEffect(() => {
@@ -1287,19 +1289,28 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     if (index >= 0) onManualNavigation();
     if (cancelPositionRestoreRef) cancelPositionRestoreRef.current = cancelRestoration;
     const restore = async () => {
-      // A reload starts with just the newest window. Give a saved row one
-      // earlier page before falling back to the tail. Never walk the whole
-      // transcript, retry an error, or override a reader who has moved on.
+      // A large folded turn can span the first two pages. Only follow a
+      // changed cursor once, even if the saved row has disappeared.
       if (position?.atEnd === false && index < 0) {
         if (historyGapLoading) return;
         const history = historyControlsRef.current;
+        const previous = restorePage.current?.key === listIdentityKey ? restorePage.current : null;
         if (
-          restorePage.current?.key !== listIdentityKey &&
+          (!previous ||
+            (previous === settledPage &&
+              previous.attempts < 2 &&
+              previous.cursor !== null &&
+              historyCursor !== null &&
+              previous.cursor !== historyCursor)) &&
           canLoadHistory &&
           history &&
           historyGapError === null
         ) {
-          const page = { key: listIdentityKey };
+          const page = {
+            key: listIdentityKey,
+            cursor: historyCursor,
+            attempts: (previous?.attempts ?? 0) + 1,
+          };
           restorePage.current = page;
           // Re-evaluate against committed rows, not a captured index after
           // an arbitrary animation frame. A superseded request cannot settle
@@ -1413,6 +1424,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     onManualNavigation,
     rememberedPosition,
     historyControlsRef,
+    historyCursor,
     historyGapLoading,
     historyGapError,
     canLoadHistory,
