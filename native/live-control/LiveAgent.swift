@@ -67,7 +67,7 @@ enum AgentWire {
   static let gestureReasons = ["draw_on_control", "draw_off_window", "drag_other_app", "drop_target_changed",
                                "released_mid_drag", "gesture_too_long", "gesture_blocked_by_companion", "use_click",
                                "human_check", "signature_field", "layout_windows", "layout_not_running",
-                               "layout_overlap", "layout_clamped"]
+                               "layout_overlap", "layout_clamped", "draw_moves_files"]
   static let inkColours = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "white", "black", "gray"]
   static let dragModifiers = ["shift", "alt"]
   static var allOps: [String] { ops + gestureOps }
@@ -1885,8 +1885,8 @@ enum AgentRules {
   ]
 
   /// Why a draw may not run in the front app, or nil. A stroke is a press, a drag and a release:
-  /// in a terminal it is a chain of clicks and a paste, and in a file manager it moves files with
-  /// no pill (a draw never has one). `drawDeny` in safetyRules.ts refuses terminals the same way.
+  /// in a terminal it is a chain of clicks and a paste, and in a file manager it moves files.
+  /// `drawDeny` in safetyRules.ts refuses both the same way, before any pill is asked for.
   static func drawAppRefusal(bundle: String) -> String? {
     if AgentPolicy.isTerminal(bundle) || AgentPolicy.isTerminalHost(bundle) { return "terminal" }
     if fileManagers.contains(bundle.lowercased()) { return "draw_moves_files" }

@@ -1381,6 +1381,12 @@ const allow = (reason = "allowed"): Assessment => ({ verdict: "allow", reason })
 const deny = (reason: string): Assessment => ({ verdict: "deny", reason });
 
 const TYPES_OR_PRESSES = new Set<AgentCommand["verb"]>(["type", "typeElement", "press"]);
+const POINTER_IN_TERMINAL = new Set<AgentCommand["verb"]>([
+  "click",
+  "scroll",
+  "pressElement",
+  "focusElement",
+]);
 
 /**
  * Deny first, then the partial-speech hold, then the confirm class. A held command is assessed
@@ -1422,6 +1428,18 @@ export function assessCommand(command: AgentCommand, ctx: SafetyContext): Assess
     const why = drawDeny(command, ctx);
     if (why) return deny(why);
   }
+  // The helper refuses these at dispatch (`AgentRules.terminalRefusal`); refusing them here says
+  // the rule before anything is sent. In a terminal a click selects or pastes (a middle click
+  // pastes the selection) and a scroll moves its history; in an editor with an integrated
+  // terminal a right or middle click can paste wherever the terminal's label is hidden.
+  if (POINTER_IN_TERMINAL.has(command.verb) && isTerminalApp(ctx.app.bundleId))
+    return deny("never clicks or scrolls in a terminal");
+  if (
+    command.verb === "click" &&
+    command.button !== "left" &&
+    TERMINAL_HOST_BUNDLE_IDS.has(lower(ctx.app.bundleId))
+  )
+    return deny("never right or middle clicks in a terminal host");
   if (command.verb === "open" && isDeniedAppName(command.name)) return deny("never opens this app");
   // A folder opened in a terminal is a shell there; in a denied app it is that app.
   if (

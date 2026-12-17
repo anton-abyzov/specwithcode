@@ -530,8 +530,21 @@ describe("safety rules", () => {
     expect(
       verdict(press("return"), { app: { name: "iTerm2", bundleId: "com.googlecode.iterm2" } }),
     ).toBe("deny");
-    expect(verdict(click, terminal)).toBe("allow");
+    // A click pastes or selects in a terminal and a scroll moves its history: the helper refuses
+    // them, so the rule is said before anything is sent.
+    for (const command of [
+      click,
+      { ...click, button: "middle" as const },
+      { verb: "scroll", x: 10, y: 10, dx: 0, dy: 3 } as const,
+      { verb: "pressElement", n: 1 } as const,
+      { verb: "focusElement", n: 1 } as const,
+    ])
+      expect(verdict(command, terminal), JSON.stringify(command)).toBe("deny");
     const code = { app: { name: "Code", bundleId: "com.microsoft.VSCode" } };
+    // A right or middle click can paste into the integrated terminal; a left click is judged.
+    expect(verdict({ ...click, button: "right" }, code)).toBe("deny");
+    expect(verdict({ ...click, button: "middle" }, code)).toBe("deny");
+    expect(verdict(click, code)).toBe("allow");
     expect(verdict(type("ls"), { ...code, focused: textField("Terminal 1", "AXTextArea") })).toBe(
       "deny",
     );

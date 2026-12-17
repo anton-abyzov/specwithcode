@@ -239,6 +239,7 @@ const POLICY_REFUSALS: ReadonlySet<RefusalCode> = new Set<RefusalCode>([
   "secure_field",
   "credential",
   "shell_text",
+  "file_manager",
 ]);
 
 /** Every step of the request was refused or stale before it ran: nothing on the screen changed. */

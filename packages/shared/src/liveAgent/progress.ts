@@ -57,6 +57,7 @@ export const LIVE_AGENT_REFUSAL_CODES = [
   "too_long",
   "stale_target",
   "unknown_effect",
+  "file_manager",
   "other",
 ] as const;
 export type RefusalCode = (typeof LIVE_AGENT_REFUSAL_CODES)[number];
@@ -87,6 +88,7 @@ const REFUSAL_PATTERNS: ReadonlyArray<readonly [RegExp, RefusalCode]> = [
   [/too long|not enough time/, "too_long"],
   [/^stale_target$|^stale_observation$|^unknown_observation$|target changed/, "stale_target"],
   [/^unknown_effect$|^uncertain_effect$/, "unknown_effect"],
+  [/^draw_moves_files$|in a file manager/, "file_manager"],
 ];
 
 /** A refusal reason, helper code or local rule text, as a fixed code; text never passes. */
@@ -202,7 +204,7 @@ const BLOCKER_TEXT: Readonly<Partial<Record<RefusalCode, string>>> = {
   app_not_found: "I couldn't find that app",
   folder_not_found: "I couldn't find that folder",
   not_folder: "that is not a folder",
-  terminal: "keys would go into a terminal",
+  terminal: "the step would go into a terminal",
   terminal_focus_unknown: "I can't tell whether a terminal has keyboard focus",
   secure_field: "the next step is in a password field",
   credential: "the next step is in a password or code field",
@@ -218,6 +220,7 @@ const BLOCKER_TEXT: Readonly<Partial<Record<RefusalCode, string>>> = {
   too_long: "the text is too long for one step",
   stale_target: "the screen changed before the step",
   unknown_effect: "I wasn't sure an earlier step had finished",
+  file_manager: "drawing in a file manager would move files",
 };
 
 /** What to say next, by blocker. */
@@ -245,6 +248,7 @@ const FIXED_RULES: ReadonlySet<RefusalCode> = new Set<RefusalCode>([
   "credential",
   "shell_text",
   "not_folder",
+  "file_manager",
 ]);
 
 /**

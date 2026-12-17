@@ -555,6 +555,11 @@ describe("the step limit is a progress rule", () => {
     expect(refusalCode("never opens this app")).toBe("denied_app");
     expect(refusalCode("typed text runs a command")).toBe("shell_text");
     expect(refusalCode("Something with a name in it")).toBe("other");
+    // The helper's file manager refusal and the local rule share one code.
+    expect(refusalCode("draw_moves_files")).toBe("file_manager");
+    expect(refusalCode("never draws in a file manager")).toBe("file_manager");
+    expect(refusalCode("never clicks or scrolls in a terminal")).toBe("terminal");
+    expect(refusalCode("never right or middle clicks in a terminal host")).toBe("terminal");
   });
 
   it("accepts turn requests up to the hard limit", () => {

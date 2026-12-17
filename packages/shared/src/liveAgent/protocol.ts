@@ -571,6 +571,7 @@ export const LIVE_AGENT_GESTURE_REASONS = [
   "layout_not_running",
   "layout_overlap",
   "layout_clamped",
+  "draw_moves_files",
 ] as const;
 
 export interface Point {
