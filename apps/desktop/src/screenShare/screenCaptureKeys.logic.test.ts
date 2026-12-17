@@ -7,7 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ScreenCaptureKeys, type ScreenCaptureKeysClock } from "./ScreenCaptureKeys.ts";
 import {
@@ -19,6 +19,20 @@ import {
 } from "./screenCaptureKeys.logic.ts";
 
 const live = { live: true, keyWindow: true, pictureFocused: true, heartbeat: 1000 };
+
+const pendingCleanups: Array<() => void> = [];
+function registerCleanup(cleanup: () => void) {
+  pendingCleanups.push(cleanup);
+}
+afterEach(() => {
+  while (pendingCleanups.length > 0) {
+    try {
+      pendingCleanups.pop()!();
+    } catch {
+      // Best-effort teardown so one failed cleanup never strands other children or temp dirs.
+    }
+  }
+});
 
 /** Deterministic watchdog clock: manual time jumps and flushable `setImmediate` rechecks. */
 function createWatchdogClock() {
@@ -64,20 +78,32 @@ function createWatchdogClock() {
 /** Event queue for awaiting asynchronous child messages without polling or sleeps. */
 function createSignalQueue() {
   let count = 0;
-  const waiters: Array<() => void> = [];
+  let failure: Error | null = null;
+  const waiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
   return {
     push: () => {
+      if (failure) return;
       const waiter = waiters.shift();
-      if (waiter) waiter();
+      if (waiter) waiter.resolve();
       else count += 1;
+    },
+    fail: (error: Error) => {
+      if (failure) return;
+      failure = error;
+      while (waiters.length > 0) {
+        waiters.shift()!.reject(error);
+      }
     },
     take: () => {
       if (count > 0) {
         count -= 1;
         return Promise.resolve();
       }
-      return new Promise<void>((resolve) => {
-        waiters.push(resolve);
+      if (failure) {
+        return Promise.reject(failure);
+      }
+      return new Promise<void>((resolve, reject) => {
+        waiters.push({ resolve, reject });
       });
     },
   };
@@ -191,6 +217,7 @@ describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("independent wat
     ...(process.env.SCREEN_CAPTURE_NULL_FIXTURE ? ["escape"] : []),
   ])("releases on %s", async (reason) => {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-test-"));
+    registerCleanup(() => NodeFS.rmSync(dir, { recursive: true, force: true }));
     const executable = NodePath.join(dir, "capture");
     const native = process.env.SCREEN_CAPTURE_NULL_FIXTURE;
     const tag = NodeCrypto.randomInt(1, 2 ** 46);
@@ -228,6 +255,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
           armedSignal.push();
         }
         if (message.t === "disarmed") {
+          if (!armed) {
+            armedSignal.fail(new Error("helper disarmed before arming"));
+          }
           if (!disarmed) {
             disarmed = true;
             disarmedAt = watchdog.now();
@@ -237,17 +267,30 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
       },
       watchdog.clock,
     );
+    registerCleanup(() => helper.stop());
     const observer =
       native && (reason === "SIGSTOP" || reason === "escape")
         ? NodeChildProcess.spawn(native, ["--observe", String(tag), "unused"], {
             stdio: ["pipe", "pipe", "ignore"],
           })
         : undefined;
+    if (observer) {
+      registerCleanup(() => observer.kill("SIGKILL"));
+    }
     let listening = false;
     let delivered = 0;
     const readySignal = createSignalQueue();
     const deliveredSignal = createSignalQueue();
-    if (observer)
+    if (observer) {
+      observer.once("exit", (code, signal) => {
+        const error = new Error(`observer exited unexpectedly (code=${code}, signal=${signal})`);
+        readySignal.fail(error);
+        deliveredSignal.fail(error);
+      });
+      observer.once("error", (error) => {
+        readySignal.fail(error);
+        deliveredSignal.fail(error);
+      });
       NodeReadline.createInterface({ input: observer.stdout }).on("line", (line) => {
         if (line === "ready") {
           listening = true;
@@ -258,66 +301,61 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
           deliveredSignal.push();
         }
       });
-    try {
-      expect(watchdog.intervalMs()).toBe(CAPTURE_POLL_MS);
-      await armedSignal.take();
-      expect(armed).toBe(true);
-      const pid = Number(NodeFS.readFileSync(executable + ".pid", "utf8"));
-      if (observer) {
-        await readySignal.take();
-        expect(listening).toBe(true);
-        observer.stdin.write("ping\n");
-        await deliveredSignal.take();
-        expect(delivered).toBe(1);
-      }
-      const start = watchdog.now();
-      if (observer && reason === "escape") {
-        observer.stdin.write("escape\n");
-        await disarmedSignal.take();
-      } else if (observer) {
-        observer.stdin.write("stop\n");
-        await vi.waitFor(() => {
-          expect(NodeFS.existsSync(executable + ".pid.stopped")).toBe(true);
-        });
-        for (let tick = 0; tick < 10; tick++) {
-          if (disarmed) break;
-          watchdog.step(CAPTURE_POLL_MS);
-          watchdog.flushImmediates();
-        }
-      } else if (reason === "SIGSTOP") {
-        process.kill(pid, "SIGSTOP");
-        for (let tick = 0; tick < 10; tick++) {
-          if (disarmed) break;
-          watchdog.step(CAPTURE_POLL_MS);
-          watchdog.flushImmediates();
-        }
-      } else if (reason === "SIGKILL") {
-        process.kill(pid, "SIGKILL");
-        await disarmedSignal.take();
-      } else if (reason === "heartbeat expiry") {
-        valid = false;
+    }
+    expect(watchdog.intervalMs()).toBe(CAPTURE_POLL_MS);
+    await armedSignal.take();
+    expect(armed).toBe(true);
+    const pid = Number(NodeFS.readFileSync(executable + ".pid", "utf8"));
+    if (observer) {
+      await readySignal.take();
+      expect(listening).toBe(true);
+      observer.stdin.write("ping\n");
+      await deliveredSignal.take();
+      expect(delivered).toBe(1);
+    }
+    const start = watchdog.now();
+    if (observer && reason === "escape") {
+      observer.stdin.write("escape\n");
+      await disarmedSignal.take();
+    } else if (observer) {
+      observer.stdin.write("stop\n");
+      await vi.waitFor(() => {
+        expect(NodeFS.existsSync(executable + ".pid.stopped")).toBe(true);
+      });
+      for (let tick = 0; tick < 10; tick++) {
+        if (disarmed) break;
         watchdog.step(CAPTURE_POLL_MS);
         watchdog.flushImmediates();
-      } else {
-        helper.stop();
       }
-      expect(disarmed).toBe(true);
-      await vi.waitFor(() => {
-        expect(() => process.kill(pid, 0)).toThrow();
-      });
-      if (observer) {
-        observer.stdin.write("ping\n");
-        await deliveredSignal.take();
-        expect(delivered).toBe(2);
+    } else if (reason === "SIGSTOP") {
+      process.kill(pid, "SIGSTOP");
+      for (let tick = 0; tick < 10; tick++) {
+        if (disarmed) break;
+        watchdog.step(CAPTURE_POLL_MS);
+        watchdog.flushImmediates();
       }
-      if (reason === "escape") expect(escaped).toBe(true);
-      const elapsed = disarmedAt! - start;
-      expect(elapsed).toBeLessThan(200);
-    } finally {
+    } else if (reason === "SIGKILL") {
+      process.kill(pid, "SIGKILL");
+      await disarmedSignal.take();
+    } else if (reason === "heartbeat expiry") {
+      valid = false;
+      watchdog.step(CAPTURE_POLL_MS);
+      watchdog.flushImmediates();
+    } else {
       helper.stop();
-      observer?.kill("SIGKILL");
-      NodeFS.rmSync(dir, { recursive: true, force: true });
     }
+    expect(disarmed).toBe(true);
+    await vi.waitFor(() => {
+      expect(() => process.kill(pid, 0)).toThrow();
+    });
+    if (observer) {
+      observer.stdin.write("ping\n");
+      await deliveredSignal.take();
+      expect(delivered).toBe(2);
+    }
+    if (reason === "escape") expect(escaped).toBe(true);
+    const elapsed = disarmedAt! - start;
+    expect(elapsed).toBeLessThan(200);
   });
 });
 
@@ -367,10 +405,13 @@ async function reachFirstMissedAnswer(
 // 1519 PR 1101 round 3: one answer missed just before a main-process stall used to kill a
 // healthy helper, because the first tick after the stall ran before the waiting pulses were read.
 describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("watchdog after a stall", () => {
-  it.each([45, 200])(
+  // 45 ms is non-late and below kill; 60 ms is late (> 50 ms) yet below kill (110 ms < 125 ms),
+  // isolating PR 1101's late-tick deferral from PR 1186's kill recheck; 200 ms is both late and past kill.
+  it.each([45, 60, 200])(
     "keeps a healthy helper that missed one answer right before a %i ms stall",
     async (stall) => {
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-stall-"));
+      registerCleanup(() => NodeFS.rmSync(dir, { recursive: true, force: true }));
       const watchdog = createWatchdogClock();
       const ackSignal = createSignalQueue();
       let disarmed = false;
@@ -379,41 +420,42 @@ describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("watchdog after 
         () => Date.now() + 900,
         (message) => {
           if (message.t === "toggle") ackSignal.push();
-          if (message.t === "disarmed") disarmed = true;
+          if (message.t === "disarmed") {
+            disarmed = true;
+            ackSignal.fail(new Error("helper disarmed unexpectedly"));
+          }
         },
         watchdog.clock,
       );
+      registerCleanup(() => helper.stop());
       const view = helper as unknown as { unanswered: number };
-      try {
-        await reachFirstMissedAnswer(watchdog, ackSignal);
-        expect(view.unanswered).toBe(1);
-        // Simulate the stall before line 7's waiting pulse is read from stdout.
-        watchdog.step(stall);
-        if (stall > CAPTURE_POLL_MS * 2) {
-          // Late tick defers its check to setImmediate so the waiting pulse is read first.
-          expect(watchdog.pendingImmediates()).toBe(1);
-          expect(disarmed).toBe(false);
-          await ackSignal.take();
-          watchdog.flushImmediates();
-          await ackSignal.take();
-        } else {
-          // Short stall is not late; line 7 and line 8 pulses arrive and clear unanswered.
-          await ackSignal.take();
-          await ackSignal.take();
-          watchdog.step(CAPTURE_POLL_MS);
-          await ackSignal.take();
-        }
+      await reachFirstMissedAnswer(watchdog, ackSignal);
+      expect(view.unanswered).toBe(1);
+      // Simulate the stall before line 7's waiting pulse is read from stdout.
+      watchdog.step(stall);
+      if (stall > CAPTURE_POLL_MS * 2) {
+        // Late tick defers its check to setImmediate so the waiting pulse is read first.
+        expect(watchdog.pendingImmediates()).toBe(1);
         expect(disarmed).toBe(false);
-        expect(view.unanswered).toBe(0);
-      } finally {
-        helper.stop();
-        NodeFS.rmSync(dir, { recursive: true, force: true });
+        await ackSignal.take();
+        watchdog.flushImmediates();
+        await ackSignal.take();
+      } else {
+        // Short stall is not late; no immediate deferral is queued, and waiting pulses clear unanswered.
+        expect(watchdog.pendingImmediates()).toBe(0);
+        await ackSignal.take();
+        await ackSignal.take();
+        watchdog.step(CAPTURE_POLL_MS);
+        await ackSignal.take();
       }
+      expect(disarmed).toBe(false);
+      expect(view.unanswered).toBe(0);
     },
   );
 
   it("defers a kill check on a non-late tick until waiting pulses are read (PR 1186)", async () => {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-recheck-"));
+    registerCleanup(() => NodeFS.rmSync(dir, { recursive: true, force: true }));
     const watchdog = createWatchdogClock();
     const ackSignal = createSignalQueue();
     let disarmed = false;
@@ -422,56 +464,64 @@ describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("watchdog after 
       () => Date.now() + 900,
       (message) => {
         if (message.t === "toggle") ackSignal.push();
-        if (message.t === "disarmed") disarmed = true;
+        if (message.t === "disarmed") {
+          disarmed = true;
+          ackSignal.fail(new Error("helper disarmed unexpectedly"));
+        }
       },
       watchdog.clock,
     );
+    registerCleanup(() => helper.stop());
     const view = helper as unknown as { unanswered: number };
-    try {
-      await reachFirstMissedAnswer(watchdog, ackSignal);
-      expect(view.unanswered).toBe(1);
-      // Two non-late 45 ms ticks push now - lastPulse past 125 ms before line 7's pulse is read.
-      watchdog.step(45);
-      expect(disarmed).toBe(false);
-      watchdog.step(45);
-      expect(disarmed).toBe(false);
-      expect(watchdog.pendingImmediates()).toBe(1);
-      // Waiting pulses arrive in the poll phase before the setImmediate recheck runs.
-      await ackSignal.take();
-      await ackSignal.take();
-      watchdog.flushImmediates();
-      await ackSignal.take();
-      expect(disarmed).toBe(false);
-      expect(view.unanswered).toBe(0);
-    } finally {
-      helper.stop();
-      NodeFS.rmSync(dir, { recursive: true, force: true });
-    }
+    await reachFirstMissedAnswer(watchdog, ackSignal);
+    expect(view.unanswered).toBe(1);
+    // Two non-late 45 ms ticks push now - lastPulse past 125 ms before line 7's pulse is read.
+    watchdog.step(45);
+    expect(disarmed).toBe(false);
+    watchdog.step(45);
+    expect(disarmed).toBe(false);
+    expect(watchdog.pendingImmediates()).toBe(1);
+    // Waiting pulses arrive in the poll phase before the setImmediate recheck runs.
+    await ackSignal.take();
+    await ackSignal.take();
+    watchdog.flushImmediates();
+    await ackSignal.take();
+    expect(disarmed).toBe(false);
+    expect(view.unanswered).toBe(0);
   });
 
   it("still kills a helper that stops answering, with or without a stall", async () => {
     for (const stall of [0, 200]) {
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-mute-"));
+      registerCleanup(() => NodeFS.rmSync(dir, { recursive: true, force: true }));
       const watchdog = createWatchdogClock();
       const ackSignal = createSignalQueue();
       let disarmed = false;
       let disarmedAt: number | null = null;
+      let expectingKill = false;
       const helper = new ScreenCaptureKeys(
         fakeHelper(dir, "(n) => n >= 6"),
         () => Date.now() + 900,
         (message) => {
           if (message.t === "toggle") ackSignal.push();
-          if (message.t === "disarmed" && !disarmed) {
-            disarmed = true;
-            disarmedAt = watchdog.now();
+          if (message.t === "disarmed") {
+            if (!expectingKill) {
+              ackSignal.fail(new Error("helper disarmed before mute check"));
+            }
+            if (!disarmed) {
+              disarmed = true;
+              disarmedAt = watchdog.now();
+            }
           }
         },
         watchdog.clock,
       );
+      registerCleanup(() => helper.stop());
       const view = helper as unknown as { unanswered: number };
       try {
         await reachFirstMissedAnswer(watchdog, ackSignal);
         expect(view.unanswered).toBe(1);
+        expectingKill = true;
         const pid = Number(NodeFS.readFileSync(NodePath.join(dir, "capture.pid"), "utf8"));
         const mute = watchdog.now();
         if (stall > 0) {
