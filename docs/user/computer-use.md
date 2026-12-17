@@ -373,6 +373,20 @@ It does not require a browser connection.
 Click the **square in the black circle** to stop, or press **Escape** twice.
 Changing provider settings ends a running session. Start it again to continue.
 
+### Show Persi Jarvis in screen recordings
+
+The pill, labels, highlights and your request text are hidden from screen
+recordings and screen sharing by default. To record a demo, open **More
+options** in **Settings → Models → Persi Jarvis** and turn on **Show Persi
+Jarvis in screen recordings**. When it is on, screen recorders, screenshots
+and the people you share your screen with see the pill, labels and your
+request text. The change applies at once, including during a session, and
+does not end the session. Turn it off to hide them again.
+
+This setting never changes what the model sees. The pictures Persi Jarvis
+sends to the model leave out its own windows whether the setting is on or
+off.
+
 ### How it acts
 
 Persi Jarvis follows a request after you finish speaking or submit a typed
@@ -493,6 +507,8 @@ asks you to agree.
 - Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
+  This includes the pill, labels and highlights, even when **Show Persi
+  Jarvis in screen recordings** is on.
 - Password fields. No picture is taken while the app in front holds secure
   keyboard entry, while a password field has keyboard focus, or while macOS
   cannot say which app holds it or what has keyboard focus. Password fields

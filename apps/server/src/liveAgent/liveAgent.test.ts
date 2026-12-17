@@ -1542,6 +1542,28 @@ it.effect("finding 10: names no session once a config change, a hold or revokeAl
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect(
+  "showing the overlays in recordings keeps the grant; any other field with it ends it",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      const before = (yield* json("PUT", LIVE_AGENT_ROUTES.config, READY)).body;
+      expect(before.showInRecordings).toBe(false);
+      const session = yield* startGrant(json);
+      const shown = (yield* json("PUT", LIVE_AGENT_ROUTES.config, { showInRecordings: true })).body;
+      expect(shown).toMatchObject({ showInRecordings: true, version: before.version });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.session).toBe(session);
+      const mixed = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        showInRecordings: false,
+        speak: true,
+      });
+      expect(mixed.body.version).toBe((before.version as number) + 1);
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.session).toBeNull();
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
 it.effect("finding 11: charges each Jev check to the session cap and sends none past it", () => {
   const h = harness({ decisionModel: { provider: "openrouter", apiKey: "jev-test-key" } });
   return Effect.gen(function* () {

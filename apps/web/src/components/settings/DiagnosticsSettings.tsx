@@ -15,10 +15,13 @@ import {
 } from "@specweave-studio/client-runtime/state/runtime";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
+  EnvironmentId,
   ServerProcessDiagnosticsEntry,
   ServerProcessResourceHistorySummary,
   ServerProcessSignal,
 } from "@specweave-studio/contracts";
+import type { EnvironmentConnectionPhase } from "@specweave-studio/client-runtime/connection";
+import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -37,7 +40,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { ExpandableText } from "./ExpandableText";
 import { ResourceTelemetryDiagnostics } from "./ResourceTelemetryDiagnostics";
-import { SettingsPageContainer, SettingsSection, useRelativeTimeTick } from "./settingsLayout";
+import {
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+  useRelativeTimeTick,
+} from "./settingsLayout";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
 
@@ -723,38 +731,63 @@ function DiagnosticsRefreshButton({
   );
 }
 
-export function DiagnosticsSettingsPanel() {
-  const tx = useTx();
-  const { environment } = useSettingsScope();
-  // The boundary only mounts this page when the selection resolves to one
-  // connected environment, so the representative is the one to inspect.
-  const environmentId = environment?.environmentId ?? null;
-  const canMaintainEnvironment = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
-  const observability = environment?.serverConfig?.observability;
-  const availableEditors = environment?.serverConfig?.availableEditors;
-  const canOpenHostEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+/** Whether this connection may read diagnostics on `environmentId`, shared by Settings and Live Processes. */
+function useDiagnosticsAccess(
+  environmentId: EnvironmentId | null,
+  connectionPhase: EnvironmentConnectionPhase | null,
+) {
   const session = useEnvironmentQuery(
     environmentId === null ? null : environmentSession.sessionStateAtom(environmentId),
   );
-  const diagnosticsAccess = resolveUsageAccess({
-    connectionPhase: environment?.connection.phase ?? "available",
+  return resolveUsageAccess({
+    connectionPhase: connectionPhase ?? "available",
     session: session.data,
     hasSessionError: session.error !== null,
   });
+}
+
+function DiagnosticsAccessMessage({
+  environmentId,
+  access,
+}: {
+  environmentId: EnvironmentId | null;
+  access: ReturnType<typeof resolveUsageAccess>;
+}) {
+  const tx = useTx();
+  return (
+    <p className="text-sm text-muted-foreground">
+      {environmentId === null
+        ? tx("Connect an environment to see diagnostics.")
+        : access.isPending
+          ? tx("Checking diagnostics access…")
+          : access.error}
+    </p>
+  );
+}
+
+/**
+ * The resource monitor, Live Processes and Resource History for one machine. The Live
+ * Processes screen renders it; Settings diagnostics links there. It reads no Settings scope,
+ * so it mounts outside the Settings dialog.
+ */
+export function LiveProcessesPanel({
+  environmentId,
+  connectionPhase,
+}: {
+  environmentId: EnvironmentId | null;
+  connectionPhase: EnvironmentConnectionPhase | null;
+}) {
+  const tx = useTx();
+  const canMaintainEnvironment = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
+  const diagnosticsAccess = useDiagnosticsAccess(environmentId, connectionPhase);
   const canReadDiagnostics = diagnosticsAccess.canReadDiagnostics;
   const signalServerProcess = useAtomCommand(serverEnvironment.signalProcess, {
     reportFailure: false,
   });
-  const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors ?? []);
   const [resourceWindowMs, setResourceWindowMs] = useState(15 * 60_000);
   const selectedResourceWindow =
     RESOURCE_HISTORY_WINDOWS.find((option) => option.windowMs === resourceWindowMs) ??
     RESOURCE_HISTORY_WINDOWS[1];
-  const { data, error, isPending, refresh } = useEnvironmentQuery(
-    environmentId === null || !canReadDiagnostics
-      ? null
-      : serverEnvironment.traceDiagnostics({ environmentId, input: {} }),
-  );
   const {
     data: processData,
     error: processError,
@@ -781,8 +814,6 @@ export function DiagnosticsSettingsPanel() {
           },
         }),
   );
-  const [isOpeningLogsDirectory, setIsOpeningLogsDirectory] = useState(false);
-  const [openLogsDirectoryError, setOpenLogsDirectoryError] = useState<string | null>(null);
   const [signalingPid, setSignalingPid] = useState<number | null>(null);
   const signalingPidRef = useRef<number | null>(null);
   const environmentIdRef = useRef(environmentId);
@@ -797,33 +828,8 @@ export function DiagnosticsSettingsPanel() {
     };
   }, [environmentId]);
 
-  const openLogsDirectory = useCallback(() => {
-    const logsDirectoryPath = observability?.logsDirectoryPath ?? null;
-    if (!logsDirectoryPath) return;
-
-    if (
-      environmentId === null ||
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-    ) {
-      return;
-    }
-
-    setIsOpeningLogsDirectory(true);
-    setOpenLogsDirectoryError(null);
-    void (async () => {
-      const result = await openInEditor(logsDirectoryPath);
-      setIsOpeningLogsDirectory(false);
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        setOpenLogsDirectoryError(
-          error instanceof Error ? error.message : "Unable to open logs folder.",
-        );
-      }
-    })();
-  }, [environmentId, observability?.logsDirectoryPath, openInEditor]);
-
-  const isInitialLoading = isPending && data === null;
   const isProcessInitialLoading = isProcessPending && processData === null;
+
   const signalProcess = useCallback(
     async (pid: number, signal: ServerProcessSignal) => {
       const targetEnvironmentId = environmentIdRef.current;
@@ -923,29 +929,15 @@ export function DiagnosticsSettingsPanel() {
     [refreshProcesses, signalServerProcess],
   );
 
-  const processDiagnosticsError = processData ? Option.getOrNull(processData.error) : null;
-  const processResourceError = resourceData ? Option.getOrNull(resourceData.error) : null;
-  const traceDiagnosticsError = data ? Option.getOrNull(data.error) : null;
-  const traceDiagnosticsPartialFailure = data
-    ? Option.getOrElse(data.partialFailure, () => false)
-    : false;
-
   if (!canReadDiagnostics) {
-    return (
-      <SettingsPageContainer>
-        <p className="text-sm text-muted-foreground">
-          {environmentId === null
-            ? tx("Connect an environment to see diagnostics.")
-            : diagnosticsAccess.isPending
-              ? tx("Checking diagnostics access…")
-              : diagnosticsAccess.error}
-        </p>
-      </SettingsPageContainer>
-    );
+    return <DiagnosticsAccessMessage environmentId={environmentId} access={diagnosticsAccess} />;
   }
 
+  const processDiagnosticsError = processData ? Option.getOrNull(processData.error) : null;
+  const processResourceError = resourceData ? Option.getOrNull(resourceData.error) : null;
+
   return (
-    <SettingsPageContainer width="expanded" className="gap-10">
+    <>
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
 
       <SettingsSection
@@ -1078,6 +1070,90 @@ export function DiagnosticsSettingsPanel() {
             isResourcePending && resourceData === null
               ? tx("Collecting process resource samples...")
               : tx("No process resource samples found for this window.")
+          }
+        />
+      </SettingsSection>
+    </>
+  );
+}
+
+export function DiagnosticsSettingsPanel() {
+  const tx = useTx();
+  const { environment } = useSettingsScope();
+  // The boundary only mounts this page when the selection resolves to one
+  // connected environment, so the representative is the one to inspect.
+  const environmentId = environment?.environmentId ?? null;
+  const observability = environment?.serverConfig?.observability;
+  const availableEditors = environment?.serverConfig?.availableEditors;
+  const canOpenHostEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const diagnosticsAccess = useDiagnosticsAccess(
+    environmentId,
+    environment?.connection.phase ?? null,
+  );
+  const canReadDiagnostics = diagnosticsAccess.canReadDiagnostics;
+  const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors ?? []);
+  const { data, error, isPending, refresh } = useEnvironmentQuery(
+    environmentId === null || !canReadDiagnostics
+      ? null
+      : serverEnvironment.traceDiagnostics({ environmentId, input: {} }),
+  );
+  const [isOpeningLogsDirectory, setIsOpeningLogsDirectory] = useState(false);
+  const [openLogsDirectoryError, setOpenLogsDirectoryError] = useState<string | null>(null);
+  const openLogsDirectory = useCallback(() => {
+    const logsDirectoryPath = observability?.logsDirectoryPath ?? null;
+    if (!logsDirectoryPath) return;
+
+    if (
+      environmentId === null ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+
+    setIsOpeningLogsDirectory(true);
+    setOpenLogsDirectoryError(null);
+    void (async () => {
+      const result = await openInEditor(logsDirectoryPath);
+      setIsOpeningLogsDirectory(false);
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        setOpenLogsDirectoryError(
+          error instanceof Error ? error.message : "Unable to open logs folder.",
+        );
+      }
+    })();
+  }, [environmentId, observability?.logsDirectoryPath, openInEditor]);
+
+  const isInitialLoading = isPending && data === null;
+  const traceDiagnosticsError = data ? Option.getOrNull(data.error) : null;
+  const traceDiagnosticsPartialFailure = data
+    ? Option.getOrElse(data.partialFailure, () => false)
+    : false;
+
+  if (!canReadDiagnostics) {
+    return (
+      <SettingsPageContainer>
+        <DiagnosticsAccessMessage environmentId={environmentId} access={diagnosticsAccess} />
+      </SettingsPageContainer>
+    );
+  }
+
+  return (
+    <SettingsPageContainer width="expanded" className="gap-10">
+      <SettingsSection title="Live Processes" hideTitle>
+        <SettingsRow
+          title={tx("Live Processes")}
+          description={tx(
+            "CPU, memory, child processes and resource history for this machine have their own screen.",
+          )}
+          control={
+            <Button
+              render={<Link to="/processes" search={{ machine: environmentId ?? undefined }} />}
+              size="sm"
+              variant="outline"
+            >
+              {tx("Open Live Processes")}
+            </Button>
           }
         />
       </SettingsSection>

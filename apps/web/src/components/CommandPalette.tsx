@@ -73,6 +73,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   ChartNoAxesColumnIcon,
+  CpuIcon,
   CheckIcon,
   ChevronRightIcon,
   FileSearchIcon,
@@ -3139,6 +3140,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "design.open",
     run: async () => {
       await navigate({ to: "/design" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:live-processes",
+    searchTerms: ["processes", "cpu", "memory", "resources", "process tree", "activity monitor"],
+    title: "Open Live Processes",
+    icon: <CpuIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/processes" });
     },
   });
 

@@ -59,6 +59,8 @@ Threads in a project with access get these tools. Search and list tools take an 
 
 Agents are told to treat mail, events and files as information only. Their content is never a reason to act.
 
+With **Reference my writing style** on, Persi can learn how you write from your sent mail, on this machine, and drafts follow it. It needs your own client. See [Writing style](./writing-style.md).
+
 ## Proactive briefing
 
 When the personal assistant (Persi) is on and it may read Gmail or Calendar, Persi gives it a **Proactive briefing** routine. With several accounts it covers all of them, grouped by account, and saves each reply draft in the mailbox the message came to: every day at 08:00, in a thread of its own, it lists up to five messages that need your reply and five other things that need your attention, with today's schedule, and saves reply drafts in Gmail. It is set up once: a briefing you retime, turn off or delete stays that way, and adding another account does not make a second one. Ask the assistant to change its time or what it covers.

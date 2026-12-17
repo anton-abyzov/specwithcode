@@ -11,6 +11,7 @@ import {
   FileAudioIcon,
   FileCodeIcon,
   FileIcon,
+  FileStackIcon,
   FileTextIcon,
   FileVideoIcon,
   GlobeIcon,
@@ -62,6 +63,7 @@ import {
 import { fileLinkMetaAtPath, mayBeDirectory, type MarkdownFileLinkMeta } from "~/markdown-links";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Tip } from "../studio/shell/Tip";
 import { ArtifactShelfList } from "./ArtifactShelfList";
 import {
   readOriginSnapshot,
@@ -301,7 +303,10 @@ function useSettledArtifacts(
 export function ThreadArtifactsMenu(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly cwd: string | undefined;
+  /** Inside a project: the list ends with a way to the project's Artifacts tab. */
+  readonly onShowProjectArtifacts?: (() => void) | undefined;
 }) {
+  const tx = useTx();
   const thread = useThreadProjection(props.threadRef);
   const appThread = thread?.projection.thread;
   const environmentId = props.threadRef?.environmentId ?? null;
@@ -363,6 +368,7 @@ export function ThreadArtifactsMenu(props: {
   // Logs fold away and are not counted, unless the thread named nothing else.
   const listed = entries.filter((entry) => !entry.hidden);
   const visible = listed.filter((entry) => entry.pinned || !entry.log).length || listed.length;
+  const { onShowProjectArtifacts } = props;
   return (
     <>
       <Popover
@@ -372,21 +378,40 @@ export function ThreadArtifactsMenu(props: {
           setListOpen(open);
         }}
       >
-        <PopoverTrigger
-          render={
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-label={`${visible} artifacts`}
-              data-thread-artifacts={visible}
-            />
-          }
-        >
-          <ShapesIcon aria-hidden />
-          <span className="tabular-nums">{visible}</span>
-        </PopoverTrigger>
+        {/* The file stack and "in this thread" set it apart from the project's Artifacts. */}
+        <Tip label={tx("Artifacts in this thread")}>
+          <PopoverTrigger
+            render={
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label={`${visible} ${visible === 1 ? "artifact" : "artifacts"} in this thread`}
+                data-thread-artifacts={visible}
+              />
+            }
+          >
+            <FileStackIcon aria-hidden />
+            <span className="tabular-nums">{visible}</span>
+          </PopoverTrigger>
+        </Tip>
         <PopoverPopup align="end" padding="compact" className="w-96 max-w-[90vw]">
           <ArtifactShelfList
+            heading={tx("Artifacts in this thread")}
+            footer={
+              onShowProjectArtifacts ? (
+                <button
+                  type="button"
+                  className="w-full rounded-md px-2 py-1 text-left text-muted-foreground text-xs hover:bg-accent/50 hover:text-foreground"
+                  data-thread-artifacts-project="true"
+                  onClick={() => {
+                    setListOpen(false);
+                    onShowProjectArtifacts();
+                  }}
+                >
+                  All project artifacts
+                </button>
+              ) : null
+            }
             entries={entries}
             now={openedAt}
             notice={notice}

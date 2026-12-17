@@ -15,6 +15,9 @@ import * as Effect from "effect/Effect";
 import type { EffectiveWorkGrant } from "../fleet/workGrantPolicy.ts";
 import * as PersonalDataAccess from "./PersonalDataAccess.ts";
 
+/** Reads the owner's learned writing style (1903). */
+export const WRITING_STYLE_READ_TOOL = "studio_writing_style_read";
+
 /** Gmail drafts and sends are mail too. */
 export function personalDataSourceOfTool(tool: string): PersonalDataSource | undefined {
   if (tool.startsWith("studio_google_gmail_")) return "gmail";
@@ -23,6 +26,8 @@ export function personalDataSourceOfTool(tool: string): PersonalDataSource | und
   // Like `studio_google_status`, Slack's status reads no messages: it reports the
   // missing machine grant itself (`SlackAccountService.projectAccess`).
   if (tool.startsWith("studio_slack_") && tool !== "studio_slack_status") return "slack";
+  // The writing style is learned from sent mail (and Slack), so it is never ungated.
+  if (tool === WRITING_STYLE_READ_TOOL) return "gmail";
   return undefined;
 }
 
@@ -37,6 +42,14 @@ export const PERSONAL_DATA_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "studio_google_gmail_send_draft",
   "studio_slack_propose_send",
   "studio_slack_send_message",
+]);
+
+/**
+ * Reads of data derived from the owner's messages that no grant opens to
+ * another person's machine: only this machine and the owner's own machines.
+ */
+export const PERSONAL_DATA_OWNER_ONLY_READ_TOOLS: ReadonlySet<string> = new Set([
+  WRITING_STYLE_READ_TOOL,
 ]);
 
 /**
@@ -67,7 +80,8 @@ export const allowedPersonalDataSources = Effect.fn("personalData.allowedSources
 /**
  * Passes for the owner's own threads (no work grant) and the owner's own
  * machines; otherwise the calling machine must hold the source (read-only;
- * draft and send tools are never granted to non-own machines). A refusal
+ * draft and send tools and the writing style are never granted to non-own
+ * machines). A refusal
  * is left as a request in the owner's Settings.
  */
 export const requirePersonalData = Effect.fn("personalData.require")(function* (
@@ -88,6 +102,13 @@ export const requirePersonalData = Effect.fn("personalData.require")(function* (
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message: `Drafts, approved sends and messages written as the owner are only allowed on this machine or the owner's own machines. Other machines can only be granted read-only access, under ${PERSONAL_DATA_SOURCE_SETTINGS[source]}.`,
+    });
+  }
+  if (PERSONAL_DATA_OWNER_ONLY_READ_TOOLS.has(tool)) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message:
+        "The owner's writing style is only shared with this machine and the owner's own machines. No grant opens it to another machine.",
     });
   }
   if (yield* access.check(machine)) return;

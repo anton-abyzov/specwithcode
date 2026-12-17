@@ -252,11 +252,15 @@ function pipeRig() {
   return { socket, written, events, closes, actOpen, pipe };
 }
 
-const helloReply = (id: number, permissions: LiveAgentPermissions = granted): HelperReply => ({
+const helloReply = (
+  id: number,
+  permissions: LiveAgentPermissions = granted,
+  capabilities: readonly LiveAgentCapability[] = ["capture"],
+): HelperReply => ({
   id,
   op: "hello",
   version: LIVE_AGENT_PROTOCOL_VERSION,
-  capabilities: ["capture"],
+  capabilities,
   permissions,
 });
 
@@ -445,6 +449,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   folders: () => ({ error: "unsupported" }),
   facts: () => ({ error: "unsupported" }),
   hitTest: () => ({ error: "unsupported" }),
+  recordable: (body) => ({ on: body.op === "recordable" && body.on }),
 };
 
 function loopRig(
@@ -4809,7 +4814,10 @@ function helperWire(
       for (const line of String(chunk).split("\n").filter(Boolean)) {
         const request = parseHelperRequest(line)!;
         received.push(request);
-        if (request.op === "hello") reply(helloReply(request.id, permissions));
+        if (request.op === "hello")
+          reply(helloReply(request.id, permissions, ["capture", "recordable"]));
+        if (request.op === "recordable")
+          reply({ id: request.id, op: "recordable", on: request.on });
         // A request the person makes as the panel appears can share a read with the reply.
         if (request.op === "start")
           reply(
@@ -5295,6 +5303,52 @@ describe("a session on this Mac", () => {
     expect(wire.ops().at(-1)).toBe("cancel");
     expect(server.startSession).not.toHaveBeenCalled();
     cancel.resolve();
+  });
+
+  it("shows or hides the open overlays in recordings at once and keeps the session running", async () => {
+    const sessions = await started();
+    // Off by default: the helper keeps its overlays hidden and is never asked.
+    expect(wire.ops()).not.toContain("recordable");
+    sessions.configSaved({ ...config, showInRecordings: true });
+    await flush();
+    sessions.configSaved({ ...config, showInRecordings: false });
+    await flush();
+    const asked = wire.received.filter((request) => request.op === "recordable");
+    expect(asked.map((request) => request.op === "recordable" && request.on)).toEqual([
+      true,
+      false,
+    ]);
+    expect(sessions.running).toBe(true);
+    expect(notify).not.toHaveBeenCalledWith(SETTINGS_CHANGED);
+    expect(server.endSession).not.toHaveBeenCalled();
+    // The same setting saved with any other change ends the session as before.
+    sessions.configSaved({ ...config, showInRecordings: true, speak: true });
+    await flush();
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+    expect(wire.ops().at(-1)).toBe("cancel");
+    cancel.resolve();
+  });
+
+  it("asks a new helper to show its overlays before anything appears when the setting is on", async () => {
+    server.getConfig.mockImplementation(
+      async () => ({ ok: true, value: { ...config, showInRecordings: true } }) as const,
+    );
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      expect(wire.ops()).toEqual(["hello", "recordable", "start"]);
+      sessions.stop();
+    } finally {
+      server.getConfig.mockImplementation(async () => ({ ok: true, value: config }) as const);
+      cancel.resolve();
+    }
   });
 
   it("ends a grant it was issued but could not keep (M-07)", async () => {

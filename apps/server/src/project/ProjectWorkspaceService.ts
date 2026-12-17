@@ -18,6 +18,7 @@ import {
   projectWorkerMachineOrder,
 } from "@specweave-studio/contracts";
 import {
+  boundProjectContext,
   contextDigest,
   projectContextSnapshot,
   type ProjectContextSnapshot,
@@ -54,6 +55,7 @@ import {
   type ProjectWorkspaceReadResult,
   type ThreadId,
 } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -75,7 +77,15 @@ import {
   addProjectLibraryArtifact,
   ProjectLibraryProblem,
   readProjectLibrary,
+  type ProjectOutputOwnership,
 } from "./ProjectLibrary.ts";
+import {
+  foreignIncrements,
+  readThreadClaims,
+  threadClaimsDir,
+  type IncrementOwner,
+} from "./ProjectOutputOwners.ts";
+import { sameRepositoryCheckout } from "./registeredCheckout.ts";
 import { readProjectReports } from "./ProjectReports.ts";
 import type { ProjectLibraryReport } from "@specweave-studio/contracts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -102,6 +112,7 @@ import {
 } from "./scratchProject.ts";
 import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WritingStyle from "../writingStyle/WritingStyleService.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import { peekProjectRepositories, warmProjectRepositories } from "./ProjectRepositoryDiscovery.ts";
@@ -115,6 +126,8 @@ import {
   ownersNamedIn,
   type HeldRepository,
 } from "./sharedRepositories.ts";
+
+const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -469,6 +482,8 @@ export function memoryIndexSection(
 }
 
 const isProjectWorkspaceError = Schema.is(ProjectWorkspaceError);
+/** The longest `writing_style` context section, in characters. */
+export const WRITING_STYLE_SECTION_LIMIT = 400;
 
 const make = Effect.gen(function* () {
   const admission = yield* ProjectAdmission.ProjectAdmission;
@@ -542,6 +557,24 @@ const make = Effect.gen(function* () {
       ? use(knowledge.value)
       : Effect.fail(new ProjectKnowledgeError({ projectId, code: "unavailable" }));
   const memoryHistory = yield* Effect.serviceOption(LinkedMemoryHistory.LinkedMemoryHistory);
+  // Reference my writing style (1903). Optional: a runtime without it sends no section.
+  const writingStyle = yield* Effect.serviceOption(WritingStyle.WritingStyleService);
+  /**
+   * The `writing_style` pointer, only while the style is on and saved and the
+   * project can draft as the owner (the service decides). Any failure means no
+   * section, never a failed snapshot.
+   */
+  const writingStyleSection = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      if (Option.isNone(writingStyle)) return null;
+      const pointer = yield* writingStyle.value.contextPointer(projectId);
+      return pointer === null ? null : boundProjectContext(pointer, WRITING_STYLE_SECTION_LIMIT);
+    }).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        () => Effect.succeed(null),
+      ),
+    );
   /** Memory files are knowledge too; a write is indexed before the next turn's context. */
   const knowledgeChanged = (projectId: ProjectId) =>
     Option.isSome(knowledge) ? knowledge.value.markDirty(projectId) : Effect.void;
@@ -1034,6 +1067,8 @@ const make = Effect.gen(function* () {
               settings.logicalProject?.id ?? null,
               heldRepositories(discovery),
             );
+      // The writing style pointer reaches a project that can draft as the owner, bare or not.
+      const styleLine = yield* writingStyleSection(projectId);
       // A folder of separate clones is context of its own: its agents need the list.
       // So is a repository another project also uses (1721).
       if (
@@ -1049,11 +1084,13 @@ const make = Effect.gen(function* () {
         settings.coordinatorThreadId !== threadId &&
         discovery?.separateClones !== true
       ) {
-        // A worker in a bare project still learns which machine it runs on.
+        // A worker in a bare project still learns which machine it runs on, and
+        // where the owner's writing style is when the project can draft as them.
         const here = yield* ownLabel;
-        return here === undefined
-          ? []
-          : projectContextSnapshot([["role", workerMachineLine(here)]]);
+        return projectContextSnapshot([
+          ...(here === undefined ? [] : [["role", workerMachineLine(here)] as const]),
+          ...(styleLine === null ? [] : [["writing_style", styleLine] as const]),
+        ]);
       }
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const usesWorktrees = Option.isNone(serverSettings)
@@ -1083,6 +1120,9 @@ const make = Effect.gen(function* () {
       }).split("\nGoal:\n")[0]!;
       const shared = projectContextSnapshot([
         ["role", role],
+        // Right after the role, so a long goal or instructions never truncate it. At most
+        // 400 characters: a pointer to the tool, never the guide itself.
+        ...(styleLine === null ? [] : [["writing_style", styleLine] as const]),
         ["goal", settings.goal],
         [
           "instructions",
@@ -1192,14 +1232,80 @@ const make = Effect.gen(function* () {
           ),
         ),
     });
+  /**
+   * Who else works in a project's folder (1905): the other active projects' folders, which
+   * the office scan does not enter, and the increments only their threads claimed, whose
+   * files the Library lists apart. Any failure leaves every file with this project.
+   */
+  const libraryOwnership = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const active = yield* projects.list();
+      const activeById = new Map<string, ProjectStore.ProjectRow>(
+        active.map((row) => [row.projectId, row]),
+      );
+      const titles = new Map(active.map((row) => [row.projectId, row.title] as const));
+      const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+      const owners = (incrementIds: ReadonlySet<string>, realRoot: string) =>
+        Effect.gen(function* () {
+          const claims = (yield* Effect.tryPromise(() =>
+            readThreadClaims(threadClaimsDir()),
+          )).filter((claim) => incrementIds.has(claim.incrementId));
+          if (claims.length === 0) return new Map<string, IncrementOwner>();
+          const threadIds = [...new Set(claims.map((claim) => claim.threadId))];
+          const rows = yield* sql<{ readonly threadId: string; readonly projectId: string }>`
+            SELECT thread_id AS "threadId", project_id AS "projectId"
+            FROM orchestration_v2_projection_threads
+            WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
+          `;
+          const projectOf = new Map<string, ProjectId>();
+          for (const row of rows) {
+            const project = activeById.get(row.projectId);
+            if (project !== undefined) projectOf.set(row.threadId, project.projectId);
+          }
+          return yield* Effect.tryPromise(() =>
+            foreignIncrements({
+              realRoot,
+              incrementIds,
+              claims,
+              projectOf,
+              projectId,
+              titles,
+              sameCheckout: (root) => sameRepositoryCheckout(root, [realRoot]),
+            }),
+          );
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("project output owners could not be read", { projectId, cause }).pipe(
+              Effect.as<ReadonlyMap<string, IncrementOwner>>(new Map()),
+            ),
+          ),
+        );
+      return {
+        skipRoots: active.flatMap((row) =>
+          row.projectId === projectId || row.workspaceRoot === null ? [] : [row.workspaceRoot],
+        ),
+        foreignIncrements: (incrementIds, realRoot) => runPromise(owners(incrementIds, realRoot)),
+      } satisfies ProjectOutputOwnership;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("other projects could not be read for the Library", {
+          projectId,
+          cause,
+        }).pipe(Effect.as<ProjectOutputOwnership>({})),
+      ),
+    );
   const readLibrary = ({ projectId }: { projectId: ProjectId }) =>
     requireProject(projectId).pipe(
       Effect.flatMap(libraryProject),
       Effect.flatMap((project) =>
-        Effect.tryPromise({
-          try: () => readProjectLibrary(project.workspaceRoot),
-          catch: libraryFailure(projectId),
-        }),
+        libraryOwnership(projectId).pipe(
+          Effect.flatMap((ownership) =>
+            Effect.tryPromise({
+              try: () => readProjectLibrary(project.workspaceRoot, ownership),
+              catch: libraryFailure(projectId),
+            }),
+          ),
+        ),
       ),
       Effect.flatMap((snapshot) =>
         libraryReports(projectId).pipe(
@@ -1212,10 +1318,14 @@ const make = Effect.gen(function* () {
     requireProject(input.projectId).pipe(
       Effect.flatMap(libraryProject),
       Effect.flatMap((project) =>
-        Effect.tryPromise({
-          try: () => addProjectLibraryArtifact(project.workspaceRoot, input),
-          catch: libraryFailure(input.projectId),
-        }),
+        libraryOwnership(input.projectId).pipe(
+          Effect.flatMap((ownership) =>
+            Effect.tryPromise({
+              try: () => addProjectLibraryArtifact(project.workspaceRoot, input, ownership),
+              catch: libraryFailure(input.projectId),
+            }),
+          ),
+        ),
       ),
       Effect.mapError(libraryFailure(input.projectId)),
     );

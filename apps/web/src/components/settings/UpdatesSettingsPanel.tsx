@@ -736,6 +736,21 @@ export function UpdatesSettingsPanel() {
               </Button>
             }
           />
+          <SettingsRow
+            {...searchableSetting("live-processes")}
+            description={tx(
+              "CPU, memory, child processes and resource history, on their own screen.",
+            )}
+            control={
+              <Button
+                render={<Link to="/processes" search={{ machine: environmentId ?? undefined }} />}
+                size="sm"
+                variant="outline"
+              >
+                {tx("Open Live Processes")}
+              </Button>
+            }
+          />
         </SettingsSection>
       </SettingsPageContainer>
     </SettingsCompactDescriptions>

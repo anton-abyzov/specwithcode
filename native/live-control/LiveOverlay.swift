@@ -1,5 +1,28 @@
 import AppKit
 
+/// Whether the helper's overlay windows show in screen recordings and screen sharing. Off (the
+/// default, and the only state outside Persi Jarvis) is `.none`. On, after the person turns on
+/// "Show Persi Jarvis in screen recordings", is `.readOnly`. Every overlay registers here when it
+/// is made, so a change reaches open windows at once and windows made later. The helper's own
+/// looks never depend on it: `AgentCaptureRule` never opts this process in.
+@MainActor
+enum OverlaySharing {
+  private(set) static var shown = false
+  private static let windows = NSHashTable<NSWindow>.weakObjects()
+
+  static func type(shown: Bool) -> NSWindow.SharingType { shown ? .readOnly : .none }
+
+  static func register(_ window: NSWindow) {
+    windows.add(window)
+    window.sharingType = type(shown: shown)
+  }
+
+  static func set(shown: Bool) {
+    self.shown = shown
+    for window in windows.allObjects { window.sharingType = type(shown: shown) }
+  }
+}
+
 /// AX and AppKit both use points. The primary screen is the origin even when
 /// the current key window is on a different display.
 enum LiveLayout {
@@ -173,7 +196,7 @@ final class LiveOverlay: NSPanel {
     isReleasedWhenClosed = false
     animationBehavior = .none
     level = .floating
-    sharingType = .none
+    OverlaySharing.register(self)
     collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
     let ring = LiveRing()
     ring.setAccessibilityElement(false)

@@ -25,20 +25,25 @@ struct WatchLiveView: View {
           }
           Button("End conversation", role: .destructive) { run.end(.user) }
         } else {
-          Button("Start live voice") { run.start() }.buttonStyle(.borderedProminent)
+          Button("Start live voice") {
+            run.sceneChanged(phase, dimmed: dimmed)
+            started = true
+            _ = run.start(explicit: true)
+          }.buttonStyle(.borderedProminent)
         }
       }
     }
     .navigationTitle("Live with Persi")
     .task {
+      run.sceneChanged(phase, dimmed: dimmed)
       guard startsAtOnce, !started else { return }
-      started = true
-      run.start()
+      if run.start() { started = true }
     }
     .onDisappear { run.end(.leftScreen) }
     // Audio can keep running after the companion stops accepting messages.
     .onChange(of: phase, initial: true) { _, value in
       run.sceneChanged(value, dimmed: dimmed)
+      if startsAtOnce, !started, value == .active, run.start() { started = true }
     }
     .onChange(of: dimmed) { _, value in run.sceneChanged(phase, dimmed: value) }
     // The system posts this on its own thread; the closure runs on the main actor.
@@ -66,10 +71,13 @@ private final class WatchLiveRun {
   private var wentDark = false
 
   private var active = true
+  private var dimmed = false
+  private var lastScene: (ScenePhase, Bool)?
   private var pausedInBackground = false
 
-  func start() {
-    guard active, !busy else { return }
+  @discardableResult
+  func start(explicit: Bool = false) -> Bool {
+    guard (active || explicit), !busy else { return false }
     let id = UUID()
     attempt = id
     let trace = WatchTraceRecorder(check: false)
@@ -97,7 +105,7 @@ private final class WatchLiveRun {
         let channel = WatchLiveChannel { try await connection.exchange($0) }
         WatchLiveConnection.active = channel
         channel.record = trace.add
-        channel.sceneChanged(active: active)
+        channel.sceneChanged(active: active, dimmed: dimmed)
         channel.onRecoveryChange = { [weak self, weak audio] recovering in
           guard let self, self.attempt == id, self.busy else { return }
           if recovering {
@@ -155,6 +163,7 @@ private final class WatchLiveRun {
         }
       }
     }
+    return true
   }
 
   /// The person tapped to stop Persi's answer; the conversation goes on.
@@ -186,11 +195,16 @@ private final class WatchLiveRun {
   }
 
   func sceneChanged(_ phase: ScenePhase, dimmed: Bool) {
-    // A dimmed screen is not a lowered wrist: talking into the Watch tilts it
-    // and dims the display. Only the scene phase pauses the link.
+    // A dimmed screen is not a lowered wrist for link recovery: talking into
+    // the Watch tilts it and dims the display, so only scenePhase pauses
+    // recovery probes. Dimming still starts quiet-call battery conservation
+    // (3-minute quiet cutoff and slower idle polling) in WatchLiveChannel (1907).
+    let changed = lastScene?.0 != phase || lastScene?.1 != dimmed
+    lastScene = (phase, dimmed)
     active = phase == .active
-    trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2)
-    channel?.sceneChanged(active: active)
+    self.dimmed = dimmed
+    if changed { trace?.add(.scene, active ? 1 : phase == .background ? 0 : 2) }
+    channel?.sceneChanged(active: active, dimmed: dimmed)
     guard busy else { return }
     if phase == .background, turn?.isRunning != true {
       finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.")

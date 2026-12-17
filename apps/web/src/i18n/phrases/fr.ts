@@ -18,6 +18,7 @@ import { skillInstallScopeFr } from "./skillInstallScope/fr";
 import { accountConnectorsFr } from "./accountConnectors/fr";
 import { mcpSignInFr } from "./mcpSignIn/fr";
 import { slackFr } from "./slack/fr";
+import { writingStyleFr } from "./writingStyle/fr";
 import { deviceStepsFr } from "./deviceSteps/fr";
 import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
@@ -39,6 +40,7 @@ export const fr: PhraseCatalog = {
   ...accountConnectorsFr,
   ...mcpSignInFr,
   ...slackFr,
+  ...writingStyleFr,
   ...deviceStepsFr,
   ...previewUnreachableFr,
   ...guidedAddFr,
@@ -6130,10 +6132,10 @@ export const fr: PhraseCatalog = {
     "Avant de livrer, ouvrez la carte terminée et lisez les résultats des tests et les remarques de revue.",
   Artifacts: "Artefacts",
   "Create an artifact": "Créer un artefact",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Les artefacts sont des livrables du projet, comme des rapports, des feuilles de calcul, des documents et des tableaux blancs. Demandez à un agent d’en créer un ou choisissez Nouveau dans Artefacts.",
   "Open it from Artifacts": "Ouvrir depuis Artefacts",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Sélectionnez le fichier dans les artefacts du projet ou ouvrez-le depuis la carte partagée par l’agent dans le fil.",
   "Edit where supported": "Modifier dans l’éditeur",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

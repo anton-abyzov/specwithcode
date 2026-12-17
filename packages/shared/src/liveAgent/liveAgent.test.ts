@@ -37,6 +37,7 @@ import {
   inkToWire,
   isAllowedBaseUrl,
   isCompatibleHello,
+  isDisplayOnlyPatch,
   isVisitUrl,
   narrowerMode,
   parseConfig,
@@ -58,6 +59,7 @@ import {
   permissionsReady,
   requiredPermissions,
   riskConfirmFor,
+  showsInRecordings,
   toSayText,
   type AgentCommand,
   type HelperReply,
@@ -1080,6 +1082,16 @@ describe("server routes", () => {
         expect(parse(row.body) !== null, `${route}: ${row.name}`).toBe(row.valid);
     }
     expect(parseConfig(LIVE_AGENT_DEFAULT_CONFIG)).not.toBeNull();
+  });
+
+  it("reads the recordings setting as optional and off, and only it alone as display-only", () => {
+    const { showInRecordings: _absent, ...older } = LIVE_AGENT_DEFAULT_CONFIG;
+    expect(showsInRecordings(parseConfig(older))).toBe(false);
+    expect(parseConfig({ ...older, showInRecordings: "true" })).toBeNull();
+    expect(showsInRecordings(parseConfig({ ...older, showInRecordings: true }))).toBe(true);
+    expect(isDisplayOnlyPatch({ showInRecordings: true })).toBe(true);
+    expect(isDisplayOnlyPatch({ showInRecordings: true, speak: false })).toBe(false);
+    expect(isDisplayOnlyPatch({ consent: null })).toBe(false);
   });
 
   it("asks for consent again when a recipient is new or the text changed", () => {

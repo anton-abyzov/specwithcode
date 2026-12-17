@@ -18,6 +18,7 @@ import { skillInstallScopeDe } from "./skillInstallScope/de";
 import { accountConnectorsDe } from "./accountConnectors/de";
 import { mcpSignInDe } from "./mcpSignIn/de";
 import { slackDe } from "./slack/de";
+import { writingStyleDe } from "./writingStyle/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
@@ -39,6 +40,7 @@ export const de: PhraseCatalog = {
   ...accountConnectorsDe,
   ...mcpSignInDe,
   ...slackDe,
+  ...writingStyleDe,
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,
@@ -6118,10 +6120,10 @@ export const de: PhraseCatalog = {
     "Öffne vor der Veröffentlichung die fertige Karte und lies die Testergebnisse und etwaige Review-Befunde.",
   Artifacts: "Artefakte",
   "Create an artifact": "Artefakt erstellen",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Artefakte sind Projektergebnisse wie Berichte, Tabellen, Dokumente und Whiteboards. Bitte einen Agenten darum oder wähle „Neu“ unter „Artefakte“.",
   "Open it from Artifacts": "Unter „Artefakte“ öffnen",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Wähle die Datei unter „Artefakte“ im Projekt oder öffne sie über die Karte, die der Agent im Thread geteilt hat.",
   "Edit where supported": "Im Editor bearbeiten",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

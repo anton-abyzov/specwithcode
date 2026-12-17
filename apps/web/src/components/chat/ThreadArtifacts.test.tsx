@@ -115,6 +115,11 @@ vi.mock("../ui/popover", () => ({
   ),
   PopoverPopup: (props: { children: unknown }) => <div>{props.children as never}</div>,
 }));
+vi.mock("../studio/shell/Tip", () => ({
+  Tip: (props: { label: string; children: unknown }) => (
+    <span data-tip={props.label}>{props.children as never}</span>
+  ),
+}));
 vi.mock("../ui/input", () => ({
   Input: (props: Record<string, unknown>) => <input {...props} />,
 }));
@@ -333,6 +338,41 @@ it("groups by type, lists no pull request, and folds a missing file into Older",
       .findAll((node) => node.type === "button" && node.props["data-artifact-aged"])
       .map((node) => node.props["data-artifact-aged"]),
   ).toEqual(["missing"]);
+});
+
+it("names the chip and its list for this thread, and leads on to the project's artifacts", async () => {
+  await render();
+  const trigger = renderer!.root.findByProps({ "data-menu-trigger": "true" });
+  expect(trigger.parent!.props.render.props["aria-label"]).toBe("6 artifacts in this thread");
+  expect(trigger.parent!.parent!.props["data-tip"]).toBe("Artifacts in this thread");
+  expect(renderer!.root.findByProps({ "data-artifact-shelf-heading": "true" }).children).toEqual([
+    "Artifacts in this thread",
+  ]);
+  // Outside a project, as in the chat header, the list has no way on.
+  expect(renderer!.root.findAllByProps({ "data-thread-artifacts-project": "true" })).toHaveLength(
+    0,
+  );
+  const onShowProjectArtifacts = vi.fn();
+  await act(async () =>
+    renderer!.update(
+      <ThreadArtifactsMenu
+        threadRef={threadRef}
+        cwd={CWD}
+        onShowProjectArtifacts={onShowProjectArtifacts}
+      />,
+    ),
+  );
+  await act(async () => renderer!.root.findByProps({ "data-open-list": "true" }).props.onClick());
+  const popover = () =>
+    renderer!.root.find((node) => typeof node.props.onOpenChange === "function");
+  expect(popover().props.open).toBe(true);
+  const all = renderer!.root.find(
+    (node) => node.type === "button" && node.props["data-thread-artifacts-project"] === "true",
+  );
+  expect(all.children).toEqual(["All project artifacts"]);
+  await act(async () => all.props.onClick());
+  expect(onShowProjectArtifacts).toHaveBeenCalledOnce();
+  expect(popover().props.open).toBe(false);
 });
 
 it("pins to the top and hides from the list, and remembers both", async () => {

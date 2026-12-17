@@ -49,3 +49,15 @@ export interface WorkerAsk {
 export function workersNeedYouText(count: number): string {
   return count === 1 ? "1 thread needs you" : `${count} threads need you`;
 }
+
+/**
+ * Whether the coordinator header shows its Artifacts button. The Overview tab bar carries
+ * the Artifacts tab and its count, so the button shows only while that bar is not on screen:
+ * the panel is closed, or a thread fills it with its own header.
+ */
+export function headerArtifactsButtonShown(state: {
+  readonly paneOpen: boolean;
+  readonly threadSelected: boolean;
+}): boolean {
+  return !state.paneOpen || state.threadSelected;
+}

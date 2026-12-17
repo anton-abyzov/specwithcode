@@ -22,6 +22,7 @@ import { SlackToolkit } from "./toolkits/slack/tools.ts";
 import { SpecweaveToolkit } from "./toolkits/specweave/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
+import { WritingStyleToolkit } from "./toolkits/writingStyle/tools.ts";
 import {
   STUDIO_READ_ONLY_TOOLS,
   THREAD_CONTENT_TOOLS,
@@ -50,6 +51,7 @@ const TOOLS = [
   GoogleToolkit,
   SlackToolkit,
   SpecweaveToolkit,
+  WritingStyleToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools));
 
 // Annotated as a write only because reading a finished result acknowledges its delivery.
@@ -82,6 +84,14 @@ describe("STUDIO_READ_ONLY_TOOLS", () => {
       slack.filter((name) => STUDIO_READ_ONLY_TOOLS.has(name)),
       ["studio_slack_status"],
     );
+  });
+
+  it("takes the writing style read, which holds a guide and sanitized examples only (1903)", () => {
+    assert.deepEqual(
+      Object.values(WritingStyleToolkit.tools).map((tool) => tool.name),
+      ["studio_writing_style_read"],
+    );
+    assert.isTrue(STUDIO_READ_ONLY_TOOLS.has("studio_writing_style_read"));
   });
 
   it("keeps the SpecWeave ledger writes behind approval, and has no done, verify or pickup tool (1497)", () => {

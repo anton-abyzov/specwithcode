@@ -12,6 +12,7 @@ import {
   consentCovers,
   isAllowedBaseUrl,
   parseConfigPatch,
+  showsInRecordings,
   STEP_TIME_PHRASE,
   stepSeconds,
   type LiveAgentConfig,
@@ -993,6 +994,21 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
               disabled={busy}
               aria-label={tx("Speak replies")}
               onCheckedChange={(speak) => void save({ speak })}
+            />
+          }
+        />
+        <SettingsRow
+          id="live-agent-recordings"
+          title={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
+          description={tx(
+            "Off by default. When on, the pill, labels and your request text are visible to screen recordings and screen sharing.",
+          )}
+          control={
+            <Switch
+              checked={showsInRecordings(config)}
+              disabled={busy}
+              aria-label={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
+              onCheckedChange={(showInRecordings) => void save({ showInRecordings })}
             />
           }
         />

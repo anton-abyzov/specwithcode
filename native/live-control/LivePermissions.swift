@@ -208,7 +208,7 @@ private final class ChecklistPanel: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = true
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
     title = AgentNames.name
