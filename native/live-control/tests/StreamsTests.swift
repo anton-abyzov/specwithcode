@@ -1006,6 +1006,7 @@ func wiring(_ dir: String) throws {
   }
   let capture = try read("LiveCapture.swift")
   let agent = try read("LiveAgent.swift")
+  let elements = try read("LiveElements.swift")
   let streams = try read("LiveCaptureStreams.swift")
   for (name, text) in [("LiveCapture.swift", capture), ("LiveAgent.swift", agent)] {
     try check(!text.contains(".stopCapture(") && !text.contains(".startCapture("),
@@ -1027,6 +1028,17 @@ func wiring(_ dir: String) throws {
     throw Failure(description: "emergencyExit does not drain capture")
   }
   try check(send.lowerBound < begin.lowerBound, "the stop event waits on capture")
+  // A browser switched to full accessibility is switched back on a signal or a closed pipe too,
+  // after input is released and while capture stops, bounded inside the capture budget.
+  guard let restore = emergency.range(of: "AgentWebAccess.restoreSwitched()"),
+        let exit = emergency.range(of: "CaptureExit.exit(") else {
+    throw Failure(description: "emergencyExit leaves a browser's accessibility switch on")
+  }
+  try check(begin.lowerBound < restore.lowerBound && restore.lowerBound < exit.lowerBound
+              && emergency.contains("restored.wait(timeout:"),
+            "the browser restore runs before capture stops or is not bounded")
+  let webAccess = try body(elements, "static func restoreSwitched() {")
+  try check(webAccess.contains("AXUIElementSetMessagingTimeout("), "a hung browser can hold the exit")
   for line in agent.split(separator: "\n") where line.contains("CaptureExit.exit(") {
     try check(!line.contains("DispatchQueue.main"), "the capture drain runs on the main queue")
   }

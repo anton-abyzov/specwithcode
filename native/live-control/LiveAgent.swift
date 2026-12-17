@@ -1709,8 +1709,16 @@ enum LiveAgentEntry {
     let record = first && channel != nil ? AgentWire.encode(stop) : nil
     // Queued first, so the stop event never waits on capture; capture stops during the flush.
     if let channel, let record { channel.send(record) }
-    CaptureExit.begin(now: asked)
+    let until = CaptureExit.begin(now: asked)
+    // A browser this helper switched to full accessibility is switched back while the pipe
+    // flushes and capture stops, each bounded so a hung browser cannot hold the exit.
+    let restored = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInteractive).async {
+      AgentWebAccess.restoreSwitched()
+      restored.signal()
+    }
     if let channel, record != nil { channel.flush(timeout: 0.3) }
+    _ = restored.wait(timeout: .now() + max(0, min(0.6, until.timeIntervalSinceNow - 0.2)))
     CaptureExit.exit(0, now: asked)
   }
 
@@ -1741,7 +1749,10 @@ enum LiveAgentEntry {
       withExtendedLifetime(controller) { app.run() }
     }
     // Drain off the main queue: a stream may answer there.
-    DispatchQueue.global(qos: .userInteractive).async { CaptureExit.exit(0) }
+    DispatchQueue.global(qos: .userInteractive).async {
+      AgentWebAccess.restoreSwitched()
+      CaptureExit.exit(0)
+    }
     dispatchMain()
   }
 }

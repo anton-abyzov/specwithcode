@@ -671,6 +671,43 @@ final class AgentWebAccess {
   static let warmUp: TimeInterval = 2.3
   private var turnedOn: [pid_t: TimeInterval] = [:]
 
+  /// Every browser this helper switched on, by pid and bundle path, for the exit paths that run
+  /// off the main thread (a signal, the liveness pipe closing). Under `lock`.
+  private static let lock = NSLock()
+  private static var switched: [pid_t: String] = [:]
+  /// How long one browser may take to answer the switch back on an exit; a hung browser must not
+  /// push the exit past its capture budget.
+  static let exitTimeout: Float = 0.2
+
+  static func record(_ pid: pid_t, bundle: URL?) {
+    lock.lock()
+    switched[pid] = bundle?.standardizedFileURL.path ?? ""
+    lock.unlock()
+  }
+
+  /// Takes the recorded browsers; each is restored at most once, by whichever path runs first.
+  static func take() -> [pid_t: String] {
+    lock.lock()
+    defer { lock.unlock() }
+    let all = switched
+    switched = [:]
+    return all
+  }
+
+  /// The exit paths' restore: any thread, each browser bounded by `exitTimeout`. A pid now owned
+  /// by another app is left alone.
+  static func restoreSwitched() {
+    for (pid, path) in take() {
+      guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+            (app.bundleURL?.standardizedFileURL.path ?? "") == path else { continue }
+      let element = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(element, exitTimeout)
+      if value(element) == true {
+        _ = AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanFalse)
+      }
+    }
+  }
+
   /// Seconds to wait before the browser's page can be read; 0 when it is ready or not a browser.
   func prepare(_ app: NSRunningApplication?, now: TimeInterval) -> TimeInterval {
     guard let app, !app.isTerminated, Self.isChromium(bundle: app.bundleURL, executable: app.executableURL)
@@ -683,17 +720,13 @@ final class AgentWebAccess {
     _ = AXUIElementSetAttributeValue(element, Self.attribute as CFString, kCFBooleanTrue)
     guard Self.value(element) == true else { return 0 }
     turnedOn[pid] = now
+    Self.record(pid, bundle: app.bundleURL)
     return Self.warmUp
   }
 
   /// Puts back what this helper changed, for browsers that still run.
   func restore() {
-    for pid in turnedOn.keys where NSRunningApplication(processIdentifier: pid) != nil {
-      let element = AXUIElementCreateApplication(pid)
-      if Self.value(element) == true {
-        _ = AXUIElementSetAttributeValue(element, Self.attribute as CFString, kCFBooleanFalse)
-      }
-    }
+    Self.restoreSwitched()
     turnedOn = [:]
   }
 
