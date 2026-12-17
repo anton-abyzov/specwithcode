@@ -32,9 +32,11 @@ import {
   consentCovers,
   isCompatibleHello,
   narrowerMode,
+  onlyDisplayChanged,
   permissionsReady,
   possibleModes,
   requiredPermissions,
+  showsInRecordings,
   type HelperEvent,
   type PracticeSignal,
   type LiveAgentBridgeError,
@@ -198,6 +200,10 @@ interface Live {
   permissions: LiveAgentPermissions | null;
   /** What the helper said it offers in `hello`; capability-gated requests need it. */
   capabilities: readonly LiveAgentCapability[];
+  /** Whether the overlays should show in screen recordings, from the latest saved settings. */
+  recordable: boolean;
+  /** What the helper was last asked to use; it starts hidden. */
+  shared: boolean;
   /** Wakes the checklist wait on every permissions or mode event. */
   changed: (() => void) | null;
   state: LiveAgentState;
@@ -244,7 +250,16 @@ export class LiveAgentSessions {
     const live = this.#live;
     if (!live) return;
     live.grants.recheckSoon();
-    if (config === null || live.probe) return;
+    if (config === null) return;
+    // Open overlays follow the recordings setting at once, in a session or a probe.
+    live.recordable = showsInRecordings(config);
+    void this.#share(live);
+    if (live.probe) return;
+    // A display-only save keeps the version, and with it the grant: the session goes on.
+    if (live.config !== null && onlyDisplayChanged(live.config, config)) {
+      live.config = config;
+      return;
+    }
     this.#deps.notify(SETTINGS_CHANGED);
     this.stop();
   }
@@ -288,6 +303,7 @@ export class LiveAgentSessions {
     if (!status.ok) return refuse(status.error);
     if (!status.value.ready) return refuse(refusalFor(status.value.reason));
     live.config = config.value;
+    live.recordable = showsInRecordings(config.value);
     // The product always acts; a request to show or point makes the planner point instead.
     live.mode = "act";
     const opened = await this.#open(live);
@@ -399,11 +415,11 @@ export class LiveAgentSessions {
     live: Live,
     ask: PermissionAction | null,
   ): Promise<LiveAgentBridgeResult<LiveAgentPermissionReport>> {
-    // Practice has no screen recipient, planner, grant, or desktop session.
-    if (ask?.action !== "voiceCheck") {
-      const config = await this.#deps.server.getConfig(live.controller.signal);
-      live.mode = config.ok ? config.value.mode : "guide";
-    }
+    // Practice has no screen recipient, planner, grant, or desktop session: it reads only whether
+    // its overlays show in screen recordings.
+    const config = await this.#deps.server.getConfig(live.controller.signal);
+    if (ask?.action !== "voiceCheck") live.mode = config.ok ? config.value.mode : "guide";
+    live.recordable = config.ok && showsInRecordings(config.value);
     const opened = await this.#open(live);
     if (opened !== null) {
       if (this.#live === live) this.#live = null;
@@ -493,6 +509,8 @@ export class LiveAgentSessions {
       reconciling: false,
       permissions: null,
       capabilities: [],
+      recordable: false,
+      shared: false,
       changed: null,
       state: "idle",
       halted: false,
@@ -628,7 +646,24 @@ export class LiveAgentSessions {
     if (!reply || "error" in reply || !isCompatibleHello(reply) || live.halted) return false;
     live.permissions = reply.permissions;
     live.capabilities = reply.capabilities;
-    return true;
+    // Before anything shows: the helper's overlays start hidden from recordings.
+    await this.#share(live);
+    return !live.halted;
+  }
+
+  /**
+   * Asks the helper to show or hide its overlay windows in screen recordings and sharing, when the
+   * latest setting differs from what it uses. Never touches what the helper captures.
+   */
+  async #share(live: Live): Promise<void> {
+    const pipe = live.pipe;
+    if (!pipe || live.halted || !live.capabilities.includes("recordable")) return;
+    const on = live.recordable;
+    if (live.shared === on) return;
+    live.shared = on;
+    const reply = await pipe.request({ op: "recordable", on }).catch(() => null);
+    // Not applied: the next change or start asks again.
+    if ((!reply || "error" in reply || reply.on !== on) && live.shared === on) live.shared = !on;
   }
 
   #event(live: Live, event: HelperEvent): void {

@@ -1134,7 +1134,7 @@ private final class CompanionSurface: NSPanel {
     isOpaque = false
     backgroundColor = .clear
     hasShadow = !clickThrough
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
     title = AgentNames.name

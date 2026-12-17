@@ -47,7 +47,7 @@ enum AgentWire {
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
-                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet"]
+                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet", "recordable"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -59,7 +59,7 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -1004,6 +1004,8 @@ struct AgentRequest {
     case folders(query: String, limit: Int)
     case facts
     case hitTest(obs: String, x: Int, y: Int)
+    /// Show the overlay windows to screen recordings and sharing (`true`) or hide them (`false`).
+    case recordable(on: Bool)
   }
 
   let id: Int
@@ -1028,6 +1030,7 @@ struct AgentRequest {
     case .folders: return "folders"
     case .facts: return "facts"
     case .hitTest: return "hitTest"
+    case .recordable: return "recordable"
     }
   }
 
@@ -1107,6 +1110,7 @@ struct AgentRequest {
       result["obs"] = obs
       result["x"] = x
       result["y"] = y
+    case .recordable(let on): result["on"] = on
     }
     return result
   }
@@ -1242,6 +1246,9 @@ struct AgentRequest {
     case "facts":
       guard J.keys(v, ["id", "op"]) else { return nil }
       return make(.facts)
+    case "recordable":
+      guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
+      return make(.recordable(on: on))
     case "hitTest":
       guard J.keys(v, ["id", "op", "obs", "x", "y"]), let obs = obsID(v["obs"]), let x = coord(v["x"]),
             let y = coord(v["y"]) else { return nil }
@@ -1387,6 +1394,7 @@ enum AgentMessages {
       return answer == "send" ? J.prose(v["text"], AgentWire.maxHandoffText) != nil
         : J.text(v["text"], AgentWire.maxHandoffText, allowEmpty: true) != nil
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
+    case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
       return J.keys(v, ["id", "op", "stopped", "released"], ["held"]) && J.bool(v["stopped"]) != nil
@@ -3008,6 +3016,13 @@ final class AgentController {
   private func handle(_ request: AgentRequest) {
     let id = request.id
     let op = request.op
+    // Display only, so it also applies during a voice check and before start: every overlay
+    // window, open or made later, follows it. Capture never depends on it (`AgentCaptureRule`).
+    if case .recordable(let on) = request.body, phase != .hello {
+      OverlaySharing.set(shown: on)
+      reply(id, op, ["on": on])
+      return
+    }
     // A voice check is mutually exclusive with all session operations, including start.
     if practice != nil && op != "cancel" {
       if op != "state" { fail(id, op, "busy") }
@@ -3384,6 +3399,7 @@ final class AgentController {
     if LiveAgentSpeech.available { capabilities.append("speech") }
     capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "facts", "waitTarget"]
     if LiveAgentSpeech.available { capabilities += ["micWatch", "quiet"] }
+    capabilities.append("recordable")
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     capabilities += AgentWire.gestureCapabilities
