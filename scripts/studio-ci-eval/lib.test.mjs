@@ -36,7 +36,7 @@ const rows = [
   run("Checks", "b", "cancelled", 1, 3),
   run("Desktop", "b", "success", 1, 8),
   // Red pushes; a timeout is a failure.
-  run("Checks", "c", "failure", 2, 6),
+  run("Checks", "c", "failure", 2, 6, { run_attempt: 2 }),
   run("Checks", "t", "timed_out", 2, 62),
   // Green push, 20 minutes.
   run("Checks", "d", "success", 10, 30),
@@ -105,7 +105,8 @@ test("removing empty runs moves only the empty-run metrics", () => {
   const verdicts = Object.fromEntries(compare(before, after).rows.map((row) => [row.metric, row.verdict]));
   assert.equal(verdicts.emptyRunsPerPush, "better");
   assert.equal(verdicts.startupFailureRate, "better");
-  assert.equal(verdicts.prRerunRate, "same");
+  assert.equal(before.metrics.prRerunRate, 0.125);
+  assert.equal(after.metrics.prRerunRate, before.metrics.prRerunRate);
   assert.equal(verdicts.prFailureRate, "same");
   assert.equal(after.cancelledShare, before.cancelledShare);
   assert.equal(compare(before, after).pass, true);
@@ -123,8 +124,9 @@ test("the headline moves only when both intervals exist and do not overlap", () 
   assert.ok(slow.mergeReadyInterval);
   assert.equal(headline(slow, window(10)).verdict, "better");
   assert.equal(headline(window(10), slow).verdict, "worse");
-  // One minute apart: more than 5%, yet inside each other's interval.
-  assert.equal(headline(slow, window(19)).verdict, "same");
+  // Two minutes apart is about 10%, past the tolerance, yet the intervals touch.
+  assert.equal(headline(slow, window(18)).verdict, "same");
+  assert.equal(headline(window(18), slow).verdict, "same");
   // Two green pushes say nothing, however fast they were.
   assert.equal(headline(slow, score(rows)).verdict, "no data");
   assert.equal(headline(score(rows), slow).verdict, "no data");
