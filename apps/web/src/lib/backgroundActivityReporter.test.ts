@@ -7,7 +7,9 @@ import { ClientActivityClientId } from "@specweave-studio/contracts";
 import { vi } from "vite-plus/test";
 
 import {
+  ACTIVITY_REPORT_REPEAT_MS,
   appClientId,
+  createActivityReportDeduper,
   backgroundActivityClientId,
   createActivityReport,
   hostEnvironmentIdOf,
@@ -252,5 +254,58 @@ describe("activity report presence", () => {
   it("reads every window of one app as that app", () => {
     expect(appClientId("stored-client")).toBe("stored-client");
     expect(appClientId("stored-client:3f0c")).toBe("stored-client");
+  });
+});
+
+describe("activity report repeats", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubPage(focused: boolean) {
+    vi.stubGlobal("window", {
+      localStorage: { getItem: () => "stored-client", setItem: () => undefined },
+    });
+    vi.stubGlobal("document", { visibilityState: "visible", hasFocus: () => focused });
+  }
+
+  const machines = Array.from({ length: 6 }, (_, index) => EnvironmentId.make(`env-${index}`));
+
+  it("sends a burst of unchanged reports once per machine, and the renewal tick always", () => {
+    stubPage(true);
+    const deduper = createActivityReportDeduper();
+    let sends = 0;
+    // 20 triggers (focus, online, catalog and scope changes) over 9.5 s that
+    // change nothing the report says: 120 sends before 1902.
+    for (let trigger = 0; trigger < 20; trigger += 1) {
+      const at = 10_000 + trigger * 500;
+      for (const environmentId of machines) {
+        const report = createActivityReport(environmentId, 10_000, at);
+        if (!deduper.shouldSend(environmentId, report, at)) continue;
+        sends += 1;
+        deduper.accepted(environmentId, report, at);
+      }
+    }
+    expect(sends).toBe(machines.length);
+    // The 25 s tick renews the 45 s lease whatever it says.
+    const tick = 10_000 + 25_000;
+    expect(deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, tick), tick)).toBe(true);
+    expect(ACTIVITY_REPORT_REPEAT_MS).toBeLessThan(25_000);
+  });
+
+  it("sends at once when the report changes, and again after a failed send", () => {
+    stubPage(true);
+    const deduper = createActivityReportDeduper();
+    const focused = createActivityReport(machines[0]!, 10_000, 10_000);
+    deduper.accepted(machines[0]!, focused, 10_000);
+    stubPage(false);
+    expect(deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_100), 10_100)).toBe(
+      true,
+    );
+    deduper.forget(machines[0]!);
+    stubPage(true);
+    expect(deduper.shouldSend(machines[0]!, createActivityReport(machines[0]!, 10_000, 10_200), 10_200)).toBe(
+      true,
+    );
   });
 });

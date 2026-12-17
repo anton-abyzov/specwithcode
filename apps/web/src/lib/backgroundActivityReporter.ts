@@ -191,6 +191,63 @@ export function createActivityReport(
   };
 }
 
+/**
+ * How long a report identical to the last one sent to a machine is not sent
+ * again. Well under the 25 s renewal tick, so the tick always renews the
+ * 45 s lease; it only drops repeats from a burst (a window losing and
+ * regaining focus, a scope dropped and taken again) (1902).
+ */
+export const ACTIVITY_REPORT_REPEAT_MS = 10_000;
+/** The longest a report waits for the page to go idle after a focus change. */
+export const ACTIVITY_REPORT_IDLE_TIMEOUT_MS = 1_000;
+
+/** Everything a report says except when it was made. */
+export function activityReportFingerprint(report: ClientActivityReportInput): string {
+  const { observedAt: _observedAt, ...said } = report;
+  return JSON.stringify(said);
+}
+
+/** Remembers what each machine last accepted, so an identical report can wait for the tick. */
+export function createActivityReportDeduper(repeatMs: number = ACTIVITY_REPORT_REPEAT_MS) {
+  const accepted = new Map<EnvironmentId, { readonly fingerprint: string; readonly atMs: number }>();
+  return {
+    shouldSend(
+      environmentId: EnvironmentId,
+      report: ClientActivityReportInput,
+      nowMs: number,
+    ): boolean {
+      const last = accepted.get(environmentId);
+      return (
+        last === undefined ||
+        nowMs - last.atMs >= repeatMs ||
+        nowMs < last.atMs ||
+        last.fingerprint !== activityReportFingerprint(report)
+      );
+    },
+    accepted(environmentId: EnvironmentId, report: ClientActivityReportInput, nowMs: number): void {
+      accepted.set(environmentId, {
+        fingerprint: activityReportFingerprint(report),
+        atMs: nowMs,
+      });
+    },
+    forget(environmentId: EnvironmentId): void {
+      accepted.delete(environmentId);
+    },
+  };
+}
+
+/**
+ * Resumes once the page has a free moment, or after `timeoutMs`, so a report
+ * does not take the main thread in the frames a window comes back.
+ */
+function untilIdle(timeoutMs: number): Effect.Effect<void> {
+  if (typeof requestIdleCallback !== "function") return Effect.yieldNow;
+  return Effect.callback<void>((resume) => {
+    const handle = requestIdleCallback(() => resume(Effect.void), { timeout: timeoutMs });
+    return Effect.sync(() => cancelIdleCallback(handle));
+  });
+}
+
 function scopeForSubscription(
   observation: EnvironmentRpcSubscriptionObservation,
 ): BackgroundScope | null {
@@ -291,25 +348,27 @@ export const layer = Layer.effectDiscard(
     };
     const passiveListenerOptions = { passive: true } as const;
 
+    const deduper = createActivityReportDeduper();
     const report = Effect.gen(function* () {
+      yield* untilIdle(ACTIVITY_REPORT_IDLE_TIMEOUT_MS);
       const observedAtMs = yield* Clock.currentTimeMillis;
       const entries = yield* SubscriptionRef.get(registry.entries);
       const hostEnvironmentId = hostEnvironmentIdOf(entries);
       yield* Effect.forEach(
         entries.keys(),
-        (environmentId) =>
-          registry
-            .run(
-              environmentId,
-              request(
-                WS_METHODS.serverReportClientActivity,
-                createActivityReport(environmentId, lastInteractionAtMs, observedAtMs, {
-                  lastUserInteractionAtMs,
-                  hostEnvironmentId,
-                }),
-              ),
-            )
-            .pipe(Effect.ignore),
+        (environmentId) => {
+          const input = createActivityReport(environmentId, lastInteractionAtMs, observedAtMs, {
+            lastUserInteractionAtMs,
+            hostEnvironmentId,
+          });
+          if (!deduper.shouldSend(environmentId, input, observedAtMs)) return Effect.void;
+          return registry.run(environmentId, request(WS_METHODS.serverReportClientActivity, input)).pipe(
+            // Only a report the machine took counts; a failed one goes again next time.
+            Effect.tap(() => Effect.sync(() => deduper.accepted(environmentId, input, observedAtMs))),
+            Effect.tapError(() => Effect.sync(() => deduper.forget(environmentId))),
+            Effect.ignore,
+          );
+        },
         { concurrency: "unbounded", discard: true },
       );
     }).pipe(Effect.withSpan("web.backgroundActivity.report"));
