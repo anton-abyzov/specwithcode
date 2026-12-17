@@ -16,32 +16,46 @@ function whenPageIdle(run: () => void): void {
 }
 
 /**
- * Returns a trigger that runs `run` once the page is idle, merging triggers
- * that arrive while one waits and dropping those within `minIntervalMs` of the
- * last run. A send never waits on this: it asks the host itself
+ * Returns a trigger that runs `run` once the page is idle. Triggers that
+ * arrive while one waits join it. Triggers within `minIntervalMs` of the last
+ * run fold into one trailing run at the end of the interval, so a draft sent
+ * from another window just before a quick return is still noticed. A send
+ * never waits on this: it asks the host itself
  * (`durableThreadDraftSentElsewhere`), and an edit made while a check runs wins.
  */
 export function createOpenComposerRecheck(options: {
   readonly run: () => void;
   readonly now?: () => number;
   readonly whenIdle?: (run: () => void) => void;
+  readonly schedule?: (run: () => void, delayMs: number) => void;
   readonly minIntervalMs?: number;
-}): () => boolean {
+}): () => void {
   const now = options.now ?? Date.now;
   const whenIdle = options.whenIdle ?? whenPageIdle;
+  const schedule =
+    options.schedule ??
+    ((run: () => void, delayMs: number) => {
+      setTimeout(run, delayMs);
+    });
   const minIntervalMs = options.minIntervalMs ?? OPEN_COMPOSER_RECHECK_MS;
   let lastRunAt: number | null = null;
   let waiting = false;
-  return () => {
-    if (waiting) return false;
-    const at = now();
-    if (lastRunAt !== null && at >= lastRunAt && at - lastRunAt < minIntervalMs) return false;
+  const runWhenIdle = () => {
     waiting = true;
     whenIdle(() => {
       waiting = false;
       lastRunAt = now();
       options.run();
     });
-    return true;
+  };
+  return () => {
+    if (waiting) return;
+    const at = now();
+    if (lastRunAt !== null && at >= lastRunAt && at - lastRunAt < minIntervalMs) {
+      waiting = true;
+      schedule(runWhenIdle, lastRunAt + minIntervalMs - at);
+      return;
+    }
+    runWhenIdle();
   };
 }
