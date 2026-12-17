@@ -879,8 +879,8 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   private var stream: SCStream?
   /// The display, the exclusions the filter was built under and the processes it opted in.
   private var streaming: (display: AgentDisplayMap, exclusions: AgentExclusions, included: Set<pid_t>)?
-  /// The preparation in flight: its generation and everyone waiting on it.
-  private var preparing: (generation: Int, callbacks: [(Bool) -> Void])?
+  /// The preparation in flight: its generation, its display and everyone waiting on it.
+  private var preparing: (generation: Int, display: UInt32, callbacks: [(Bool) -> Void])?
   /// A stop or an invalidation ends every callback of the older generation.
   private var gate = CaptureGate()
   /// The filter the current stream was built with; a frame is used only under the current one.
@@ -1086,9 +1086,14 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     guard let display, !gate.stopped else { completion(false); return }
     leaseUntil = now + 12
     if var pending = preparing {
-      pending.callbacks.append(completion)
-      preparing = pending
-      return
+      if pending.display == display.displayID {
+        pending.callbacks.append(completion)
+        preparing = pending
+        return
+      }
+      // Another display: the older preparation's callers get false and look again, and this one
+      // starts fresh. Joining it would answer true for a stream of the wrong display.
+      invalidate()
     }
     if let streaming, streaming.display == display, filterStillValid(exclusions), stream != nil,
        includes(NSWorkspace.shared.frontmostApplication?.processIdentifier) {
@@ -1114,7 +1119,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     #endif
     let wanted = exclusions
     let generation = gate.begin()
-    preparing = (generation, [completion])
+    preparing = (generation, display.displayID, [completion])
     // A preparation that has not settled by its deadline fails, never hangs its callers.
     DispatchQueue.main.asyncAfter(deadline: .now() + min(within, Self.prepareDeadline)) { [weak self] in
       guard let self, self.preparing?.generation == generation else { return }
