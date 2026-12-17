@@ -71,6 +71,12 @@ export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState):
 }
 
 export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
+  if (state.errorContext === "download" && state.availableVersion) {
+    return `Download failed for ${state.availableVersion}. Click to retry.`;
+  }
+  if (state.errorContext === "install" && state.downloadedVersion) {
+    return `Install failed for ${state.downloadedVersion}. Click to retry.`;
+  }
   if (state.status === "available") {
     return `Update ${state.availableVersion ?? "available"} ready to download`;
   }
@@ -81,12 +87,6 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} downloaded. Click to restart and install.`;
   }
   if (state.status === "error") {
-    if (state.errorContext === "download" && state.availableVersion) {
-      return `Download failed for ${state.availableVersion}. Click to retry.`;
-    }
-    if (state.errorContext === "install" && state.downloadedVersion) {
-      return `Install failed for ${state.downloadedVersion}. Click to retry.`;
-    }
     if (state.downloadedVersion) {
       return `Update ${state.downloadedVersion} downloaded. Click to restart and install.`;
     }
@@ -101,6 +101,9 @@ function describeDesktopUpdateDownload(state: DesktopUpdateState): string {
     typeof state.downloadPercent === "number" ? ` (${Math.floor(state.downloadPercent)}%)` : "";
   return `Downloading update${version}${progress}`;
 }
+
+const DOWNLOAD_FOLLOW_UP =
+  "You can keep working. Restart to update appears at the bottom of the sidebar when the download finishes.";
 
 export interface DesktopUpdateBusyNotice {
   readonly title: string;
@@ -124,8 +127,7 @@ export function getDesktopUpdateBusyNotice(
   if (state.status === "downloading") {
     return {
       title: describeDesktopUpdateDownload(state),
-      description:
-        "You can keep working. Restart to update appears at the bottom of the sidebar when the download finishes.",
+      description: DOWNLOAD_FOLLOW_UP,
     };
   }
   if (pendingAction === "download") {
@@ -144,6 +146,79 @@ export function getDesktopUpdateBusyNotice(
     title: "Checking for updates",
     description: "The result appears in a moment.",
   };
+}
+
+export interface DesktopUpdateCheckNotice {
+  readonly type: "success" | "info" | "error";
+  readonly title: string;
+  readonly description: string;
+}
+
+/**
+ * What a manual check found, for the toast that answers the press. Null while
+ * the updater is still checking (the state event that follows carries the
+ * answer) and for a state that says nothing yet. A found release is named, so
+ * it is never silent until its download ends.
+ */
+export function getDesktopUpdateCheckNotice(
+  state: DesktopUpdateState,
+): DesktopUpdateCheckNotice | null {
+  const reason = state.message?.trim();
+  if (state.errorContext === "download") {
+    return {
+      type: "error",
+      title: `Could not download update${state.availableVersion ? ` ${state.availableVersion}` : ""}`,
+      description: `${reason ? `${reason} ` : ""}Press the update button to retry.`,
+    };
+  }
+  if (state.errorContext === "install") {
+    return {
+      type: "error",
+      title: `Could not install update${state.downloadedVersion ? ` ${state.downloadedVersion}` : ""}`,
+      description: `${reason ? `${reason} ` : ""}Press the update button to retry.`,
+    };
+  }
+  const found = state.availableVersion;
+  switch (state.status) {
+    case "checking":
+    case "idle":
+      return null;
+    case "up-to-date":
+      return {
+        type: "success",
+        title: "No newer update available",
+        description: `Persi ${state.currentVersion} is installed.`,
+      };
+    case "available":
+      return {
+        type: "info",
+        title: found ? `Update ${found} found` : "Update available",
+        description:
+          "If the download doesn’t start automatically, click the update button again to download it.",
+      };
+    case "downloading":
+      return {
+        type: "info",
+        title: describeDesktopUpdateDownload(state),
+        description: DOWNLOAD_FOLLOW_UP,
+      };
+    case "downloaded":
+      // DesktopUpdateDownloadedToast announces this once per version.
+      return null;
+    case "disabled":
+      return {
+        type: "info",
+        title: "Automatic updates are off",
+        description: state.message ?? "This build does not update itself.",
+      };
+    case "error": {
+      return {
+        type: "error",
+        title: "Could not check for updates",
+        description: reason || "Update check failed.",
+      };
+    }
+  }
 }
 
 export function getDesktopUpdateInstallConfirmationMessage(
