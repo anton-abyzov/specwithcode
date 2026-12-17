@@ -440,6 +440,12 @@ final class WatchStore {
     }
   }
 
+  private func canStartListening(_ session: WatchSessionModel, turn: Int) -> Bool {
+    self.session === session && session.listenTurn == turn
+      && session.state.phase != .listening && session.state.phase != .needsYou
+      && !session.isSending && session.state.conversation?.approval == nil
+  }
+
   private func startListening(_ session: WatchSessionModel) async {
     // One opening at a time: a second tap while the first waits for the microphone does nothing.
     guard session.state.phase != .listening, session.state.phase != .needsYou, !session.isSending, !opensMicrophone else { return }
@@ -451,19 +457,27 @@ final class WatchStore {
     let opened = await recorder.start {
       // Asked while the microphone is still closed. The permission question took
       // time: the wrist may be down, the chat closed, or a request on screen (1883).
-      let wanted = await self.comesToFront() && self.session === session && session.listenTurn == turn
-        && session.state.phase != .needsYou && !session.isSending
+      let wanted: Bool
+      if self.canStartListening(session, turn: turn) {
+        let inFront = await self.comesToFront()
+        wanted = inFront && self.canStartListening(session, turn: turn)
+      } else {
+        wanted = false
+      }
       refused = !wanted
       return wanted
     }
     if refused { return }
-    guard self.session === session, session.listenTurn == turn, session.state.conversation?.approval == nil else {
+    guard canStartListening(session, turn: turn) else {
       if self.session !== session || session.listenTurn == turn { recorder.cancel() }
       return
     }
     guard opened else {
       // No microphone here: the watch's own dictation takes over for this chat.
+      // When permission was refused, `wanted` did not run, so wait for the
+      // foreground before presenting Watch dictation (1907).
       recorder.cancel()
+      guard await comesToFront(), canStartListening(session, turn: turn) else { return }
       session.usesDictation = true
       session.listenRequests += 1
       return
