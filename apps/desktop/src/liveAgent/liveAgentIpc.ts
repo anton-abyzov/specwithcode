@@ -1,0 +1,363 @@
+// @effect-diagnostics globalTimers:off -- The first shortcut sync waits for this Mac's service outside any fiber.
+/**
+ * Ask Persi in the desktop's main process: the one session owner, the settings bridge for the
+ * renderer, and the global shortcut.
+ *
+ * - The bridge exists on macOS only. Each call answers only the main window or a project window
+ *   (never an installed page or a screen viewer) and goes main -> this Mac's server with the
+ *   owner proof; the renderer never holds a key, a token or the proof.
+ * - The shortcut is registered under its own owner while the feature is on and released when it
+ *   is off. A press while a session runs brings it forward; it never starts a second one.
+ */
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Optional local audio, only in a development home.
+import { open as openFile, constants } from "node:fs/promises";
+import {
+  LIVE_AGENT_SAMPLE_LIMIT,
+  parseVoiceSample,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Electron from "electron";
+import { DesktopWindow } from "../window/DesktopWindow.ts";
+
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import type {
+  LiveAgentBridgeError,
+  LiveAgentStartRefusal,
+} from "@specweave-studio/shared/liveAgent/protocol";
+
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { makeLocalPlace } from "../app/DesktopLooseFileGrant.ts";
+import { DesktopLocalEnvironmentAuth } from "../backend/DesktopLocalEnvironmentAuth.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import {
+  LIVE_AGENT_GET_CONFIG_CHANNEL,
+  LIVE_AGENT_PERMISSION_ACTION_CHANNEL,
+  LIVE_AGENT_PERMISSIONS_CHANNEL,
+  LIVE_AGENT_PLAN_CHOICE_CHANNEL,
+  LIVE_AGENT_PLAN_STATUS_CHANNEL,
+  LIVE_AGENT_SAVE_CONFIG_CHANNEL,
+  LIVE_AGENT_START_CHANNEL,
+  LIVE_AGENT_STATUS_CHANNEL,
+  LIVE_AGENT_VISION_MODELS_CHANNEL,
+} from "../ipc/channels.ts";
+import * as DesktopIpc from "../ipc/DesktopIpc.ts";
+import { MacPermissions } from "../permissions/MacPermissions.ts";
+import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
+import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
+import { LiveAgentServer } from "./LiveAgentServer.ts";
+import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
+import { LIVE_AGENT_SHORTCUT_OWNER, makeLiveAgentShortcut } from "./liveAgentShortcut.ts";
+
+/** The local timing log, beside the app's other logs. Numbers and verbs only. */
+export const LIVE_AGENT_TIMING_FILE = "live-agent-timings.jsonl";
+export { LIVE_AGENT_SHORTCUT_OWNER };
+
+/** What the menu, the shortcut and the settings page say when start is refused. */
+export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBridgeError): string {
+  switch (error) {
+    case "disabled":
+      return `Turn on ${LIVE_AGENT_NAME} in Settings first.`;
+    case "not_configured":
+    case "not_found":
+      return `Choose a model for ${LIVE_AGENT_NAME} in Settings first.`;
+    case "consent_required":
+      return "Confirm who receives the screen in Settings first.";
+    case "permissions":
+      return "Allow the permissions Persi asks for, then try again.";
+    case "locked":
+      return "Unlock this Mac and try again.";
+    case "remote_control":
+      return "Another of your devices controls this Mac. End that first.";
+    case "remote_view":
+      return "Another of your devices is viewing this Mac. End that view first.";
+    case "showing_remote":
+      return "This Mac shows another machine's screen. Close that view first.";
+    case "voice_check_open":
+      return `Click the square to finish the voice check, then start ${LIVE_AGENT_NAME}.`;
+    case "gate_busy":
+      return "Stop Live Control, the project call or the running computer action first.";
+    case "not_macos":
+      return `${LIVE_AGENT_NAME} works on macOS only.`;
+    case "rules_hold":
+      return "Your team rules hold this right now.";
+    case "budget":
+      return "The spending cap is reached.";
+    case "shortcut_taken":
+      return "That shortcut is already used by another feature or app. Choose another.";
+    default:
+      return "Couldn’t reach this Mac’s Persi service. Try again.";
+  }
+}
+
+export class DesktopLiveAgent extends Context.Service<
+  DesktopLiveAgent,
+  {
+    /** File menu and shortcut: a running session comes forward; a refusal is shown. */
+    readonly open: (setup?: () => void) => void;
+    readonly start: () => Promise<StartResult>;
+  }
+>()("@specweave-studio/desktop/liveAgent/liveAgentIpc/DesktopLiveAgent") {}
+
+const forbidden = { ok: false as const, error: "forbidden" as const };
+
+/** Private pre-recorded practice reply. Neither a packaged asset nor a renderer path.
+ * No network fallback if playback fails, and no key in the demonstration profile. */
+async function readRehearsal(path: string): Promise<string | null> {
+  const file = await openFile(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size < 4 || info.size > (LIVE_AGENT_SAMPLE_LIMIT * 3) / 4)
+      return null;
+    const buffer = Buffer.alloc(info.size);
+    if ((await file.read(buffer)).bytesRead !== info.size) return null;
+    return parseVoiceSample(buffer.toString("base64"));
+  } finally {
+    await file.close();
+  }
+}
+
+/** @public Service construction is part of the canonical Effect module API. */
+export const make = Effect.gen(function* () {
+  const desktop = yield* DesktopWindow;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const ipc = yield* DesktopIpc.DesktopIpc;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const dialog = yield* ElectronDialog.ElectronDialog;
+  const place = yield* makeLocalPlace;
+  const local = yield* DesktopLocalEnvironmentAuth;
+  const run = Effect.runPromiseWith(yield* Effect.context<never>());
+
+  const server = new LiveAgentServer({
+    place: () => run(place.pipe(Effect.orElseSucceed(() => null))),
+    token: () => run(local.getBearerToken.pipe(Effect.orElseSucceed(() => ""))),
+  });
+  const notify = (message: string) =>
+    void run(
+      dialog
+        .showMessageBox({ type: "info", title: LIVE_AGENT_NAME, message, buttons: ["OK"] })
+        .pipe(Effect.ignore),
+    );
+  const rehearsal =
+    environment.isDevelopment && !environment.isPackaged && environment.platform === "darwin"
+      ? yield* Effect.promise(() =>
+          readRehearsal(environment.path.join(environment.baseDir, "hands-rehearsal.mp3")).catch(
+            () => null,
+          ),
+        )
+      : null;
+  const sessions = new LiveAgentSessions({
+    ...(rehearsal ? { rehearsal } : {}),
+    host: environment,
+    hostGranted: (name) =>
+      name === "screen"
+        ? Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
+        : Electron.systemPreferences.isTrustedAccessibilityClient(false),
+    server,
+    notify,
+    record: timingLog(environment.path.join(environment.logDir, LIVE_AGENT_TIMING_FILE)),
+  });
+
+  // Never start on the transient enabled state between a write and a shortcut rollback.
+  const start = (): Promise<StartResult> =>
+    settings.saving() ? Promise.resolve({ ok: false, error: "unavailable" }) : sessions.start();
+  const open = (setup?: () => void) => {
+    if (sessions.focus()) return;
+    void start().then(
+      (result) => {
+        if (result.ok) return;
+        if (setup && ["disabled", "consent_required", "not_configured"].includes(result.error)) {
+          setup();
+          return;
+        }
+        notify(startRefusalMessage(result.error));
+      },
+      () => notify(startRefusalMessage("unavailable")),
+    );
+  };
+
+  const shortcut = makeLiveAgentShortcut(
+    appGlobalShortcuts,
+    () =>
+      open(() => {
+        void run(
+          desktop
+            .dispatchMenuAction("open-live-agent-settings", { reveal: true })
+            .pipe(Effect.ignore),
+        );
+      }),
+    environment.platform,
+  );
+  const settings = makeLiveAgentSettingsBridge(server, shortcut, (config) =>
+    sessions.configSaved(config),
+  );
+
+  if (environment.platform === "darwin") {
+    const macPermissions = yield* MacPermissions;
+    /** Only the app's own windows: an installed page or a screen viewer gets nothing. */
+    const fromAppWindow = (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) =>
+      Effect.map(electronWindow.appWindows, (windows) =>
+        event === undefined
+          ? undefined
+          : windows.find(
+              (window) => !window.isDestroyed() && window.webContents.id === event.sender.id,
+            ),
+      );
+    // Every payload is checked here by the shared parsers, so the IPC schema passes it through.
+    const method = (
+      channel: string,
+      call: (input: unknown, owner: Electron.BrowserWindow) => Promise<unknown>,
+    ) =>
+      ipc.handle(
+        DesktopIpc.makeIpcMethod({
+          channel,
+          payload: Schema.Unknown,
+          result: Schema.Unknown,
+          handler: (input, event) =>
+            Effect.flatMap(fromAppWindow(event), (owner): Effect.Effect<unknown> =>
+              owner
+                ? Effect.promise(() =>
+                    call(input, owner).catch(() => ({ ok: false as const, error: "unavailable" })),
+                  )
+                : Effect.succeed(forbidden),
+            ),
+        }),
+      );
+    yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
+    yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
+    yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
+    yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
+    yield* method(LIVE_AGENT_PLAN_STATUS_CHANNEL, (recheck) => server.planStatus(recheck === true));
+    yield* method(LIVE_AGENT_PLAN_CHOICE_CHANNEL, (choice) => server.planChoose(choice));
+    const readPermissions = () => sessions.permissions();
+    yield* method(LIVE_AGENT_PERMISSIONS_CHANNEL, readPermissions);
+    // Either setup surface may close during helper startup or a voice download. Its
+    // cancellation is confined to this invocation in this window, never a live session.
+    const checks = new Map<Electron.WebContents, { id: string; controller: AbortController }>();
+    yield* method(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, async (input, owner) => {
+      const ask =
+        typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+      if (
+        ask.inline !== undefined ||
+        ask.practiceId !== undefined ||
+        ask.action === "cancelVoiceCheck" ||
+        ask.action === "voiceCheck" ||
+        ask.action === "elevenLabsCheck" ||
+        ask.action === "rehearsalCheck"
+      ) {
+        const id = ask.practiceId;
+        const sender = owner.webContents;
+        if (ask.name !== "microphone" || typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id))
+          return { ok: false, error: "bad_request" };
+        const inline = ask.inline;
+        if (
+          inline !== undefined &&
+          inline !== "reply" &&
+          !(inline === "silent" && ask.action === "voiceCheck")
+        )
+          return { ok: false, error: "bad_request" };
+        const current = checks.get(sender);
+        if (ask.action === "cancelVoiceCheck") {
+          if (current?.id === id) current.controller.abort();
+          return { ok: true, value: null };
+        }
+        if (
+          ask.action !== "voiceCheck" &&
+          ask.action !== "elevenLabsCheck" &&
+          ask.action !== "rehearsalCheck"
+        )
+          return { ok: false, error: "bad_request" };
+        // An aborted probe is already stopping. Sessions waits for its helper
+        // to exit before starting the next one, even after a window reload.
+        if (current && !current.controller.signal.aborted) return { ok: false, error: "busy" };
+        const controller = new AbortController();
+        checks.set(sender, { id, controller });
+        const stop = () => controller.abort();
+        sender.once("destroyed", stop);
+        sender.once("render-process-gone", stop);
+        sender.once("did-navigate", stop);
+        try {
+          const publish = (...payload: (number | string)[]) => {
+            if (sender.isDestroyed()) return stop();
+            if (!controller.signal.aborted) {
+              try {
+                sender.send(LIVE_AGENT_PERMISSION_ACTION_CHANNEL, id, ...payload);
+              } catch {
+                stop();
+              }
+            }
+          };
+          return await sessions.permissionAction(ask.name, ask.action, {
+            signal: controller.signal,
+            onReady: () => publish(),
+            ...(inline ? { inline, onSignal: publish } : {}),
+          });
+        } finally {
+          if (checks.get(sender)?.controller === controller) checks.delete(sender);
+          sender.removeListener("destroyed", stop);
+          sender.removeListener("render-process-gone", stop);
+          sender.removeListener("did-navigate", stop);
+        }
+      }
+      const name = ask.name;
+      if (ask.action === "openPane" && (name === "screen" || name === "accessibility")) {
+        const fresh = await readPermissions();
+        if (
+          !fresh.ok ||
+          owner.isDestroyed() ||
+          !["missing", "denied", "relaunch"].includes(fresh.value.permissions[name])
+        )
+          return fresh;
+      }
+      const result = await sessions.permissionAction(name, ask.action);
+      // The native checklist opens the pane. Only the running bundle may be
+      // dragged from the companion card. Never accept a renderer-supplied path.
+      if (
+        result.ok &&
+        ask.action === "openPane" &&
+        !owner.isDestroyed() &&
+        (name === "screen" || name === "accessibility") &&
+        ["missing", "denied"].includes(result.value.permissions[name])
+      ) {
+        const pane = name === "screen" ? "screen-recording" : "accessibility";
+        // Only poll Electron's non-prompting status while the app is in the
+        // background. On return, setup verifies the native helper before advancing.
+        await run(macPermissions.showHelper(pane, owner, undefined, undefined, true));
+      }
+      return result;
+    });
+    yield* method(LIVE_AGENT_START_CHANNEL, start);
+
+    // The shortcut needs the app ready and this Mac's service up; try a few times.
+    let tries = 0;
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const first = async () => {
+      if (cancelled) return;
+      const config = await settings.getConfig();
+      if (cancelled) return;
+      if (config.ok && (!config.value.enabled || !appGlobalShortcuts().isRecordingSuppressed()))
+        return;
+      if (++tries < 8) retry = setTimeout(() => void first(), 15_000);
+    };
+    void Electron.app.whenReady().then(first);
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        cancelled = true;
+        clearTimeout(retry);
+        sessions.stop();
+        settings.close();
+      }),
+    );
+  }
+
+  return DesktopLiveAgent.of({ open, start });
+});
+
+export const layer = Layer.effect(DesktopLiveAgent, make);

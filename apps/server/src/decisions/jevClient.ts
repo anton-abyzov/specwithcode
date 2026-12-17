@@ -78,7 +78,13 @@ export function scrubDecisionRequest(request: DecisionRequest, apiKey: string): 
 export async function requestJevDecision(
   config: JevConfig,
   request: DecisionRequest,
-  options: { readonly signal: AbortSignal; readonly timeoutMs: number; readonly bounded?: boolean },
+  options: {
+    readonly signal: AbortSignal;
+    readonly timeoutMs: number;
+    readonly bounded?: boolean;
+    /** Told the cost in US dollars an answer reports in `usage.cost` (OpenRouter does). */
+    readonly onCost?: (usd: number) => void;
+  },
   send: typeof fetch = fetch,
 ): Promise<DecisionResponse> {
   const label = JEV_PROVIDER_LABELS[config.provider];
@@ -129,5 +135,21 @@ export async function requestJevDecision(
   }
   const parsed = parseDecisionResponse(body);
   if (parsed === null) throw new Error("Jev returned an answer this version cannot read.");
+  const cost = reportedCost(body);
+  if (cost !== null) options.onCost?.(cost);
   return parsed;
+}
+
+/**
+ * The cost an answer reports in `usage.cost`, in US dollars, or null when it reports none. With
+ * the person's own upstream key (`is_byok`), the reported cost may leave out what that key is
+ * billed, so it counts as none and the caller charges its worst case.
+ */
+export function reportedCost(body: unknown): number | null {
+  if (body === null || typeof body !== "object") return null;
+  const usage = (body as { usage?: unknown }).usage;
+  if (usage === null || typeof usage !== "object") return null;
+  if ((usage as { is_byok?: unknown }).is_byok !== false && "is_byok" in usage) return null;
+  const cost = (usage as { cost?: unknown }).cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null;
 }

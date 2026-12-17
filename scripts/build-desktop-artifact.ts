@@ -52,7 +52,7 @@ import {
   selectCliRuntimeExternalDependencies,
 } from "./lib/cli-external-packages.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
-import { macVoicePrograms } from "./lib/mac-live-control.ts";
+import { MAC_LIVE_CONTROL_NAME, macVoicePrograms } from "./lib/mac-live-control.ts";
 import {
   MAC_SCREEN_CONTROL_EXTRA_RESOURCES,
   MAC_SCREEN_CONTROL_FILE_EXCLUSIONS,
@@ -1200,14 +1200,16 @@ export const POSIX_CLI_SHIM_EXTRA_RESOURCES = [
 export const WINDOWS_CLI_SHIM_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/cli", to: "cli", filter: ["specwithcode.cmd", "persi.cmd"] },
 ] as const;
-// On-device speech for voice calls and the separate Live Control app, macOS only.
+// Copy only production binaries. A development tool left in the staging
+// directory must never become part of a release.
+export const MAC_VOICE_HELPER_EXECUTABLE_NAME = "studio-voice";
 export const MAC_VOICE_EXTRA_RESOURCES = [
   {
     from: "apps/desktop/prod-resources/voice",
     to: "voice",
+    filter: [MAC_VOICE_HELPER_EXECUTABLE_NAME, MAC_LIVE_CONTROL_NAME],
   },
 ] as const;
-export const MAC_VOICE_HELPER_EXECUTABLE_NAME = "studio-voice";
 // Speech recognition for the Linux app: whisper.cpp at a pinned commit. Piper and
 // the models are downloaded by the app after the user's consent, not bundled.
 export const LINUX_VOICE_EXTRA_RESOURCES = [

@@ -306,12 +306,19 @@ const PHASE_3_TEXT: readonly string[] = [
   'Move "${props.title}"',
 ];
 
+/**
+ * Ask Persi (increment 1884): it asks before submitting a sign-in, not before every sign-in,
+ * since opening a sign-in page runs without asking.
+ */
+const ASK_PERSI_TEXT: readonly string[] = ["signs in or types a password"];
+
 /** Retired words that were plain text in a component, matched anywhere in the source. */
 export const RETIRED_TEXT: readonly string[] = [
   ...PHASE_1_TEXT,
   ...PHASE_2_TEXT,
   ...PHASE_3_TEXT,
   ...EQUAL_COORDINATORS_TEXT,
+  ...ASK_PERSI_TEXT,
 ];
 
 /** Phase 1: role words. "Main machine" is a settings label of its own (D-20). */

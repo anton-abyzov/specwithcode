@@ -237,6 +237,21 @@ describe("searchSettings", () => {
     ).toContain("slack-project-access");
   });
 
+  it("finds the Persi Jarvis section by name, its old name and what it does", () => {
+    for (const query of [
+      "persi jarvis",
+      "jarvis",
+      "ask persi",
+      "voice screen agent",
+      "spend cap",
+    ]) {
+      expect(
+        searchSettings(query, SETTINGS_SEARCH_ITEMS).map((i) => i.id),
+        query,
+      ).toContain("live-agent");
+    }
+  });
+
   it("keeps catalog result ids unique", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);

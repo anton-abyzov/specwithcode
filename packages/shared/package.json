@@ -372,6 +372,71 @@
       "types": "./src/liveSelection.ts",
       "import": "./src/liveSelection.ts"
     },
+    "./liveAgent/names": {
+      "types": "./src/liveAgent/names.ts",
+      "import": "./src/liveAgent/names.ts"
+    },
+    "./liveAgent/quickAnswers": {
+      "types": "./src/liveAgent/quickAnswers.ts",
+      "import": "./src/liveAgent/quickAnswers.ts"
+    },
+    "./liveAgent/protocol": {
+      "types": "./src/liveAgent/protocol.ts",
+      "import": "./src/liveAgent/protocol.ts"
+    },
+    "./liveAgent/planStatus": {
+      "types": "./src/liveAgent/planStatus.ts",
+      "import": "./src/liveAgent/planStatus.ts"
+    },
+    "./liveAgent/commandLines": {
+      "types": "./src/liveAgent/commandLines.ts",
+      "import": "./src/liveAgent/commandLines.ts"
+    },
+    "./liveAgent/instantCommands": {
+      "types": "./src/liveAgent/instantCommands.ts",
+      "import": "./src/liveAgent/instantCommands.ts"
+    },
+    "./liveAgent/safetyRules": {
+      "types": "./src/liveAgent/safetyRules.ts",
+      "import": "./src/liveAgent/safetyRules.ts"
+    },
+    "./liveAgent/voiceIntent": {
+      "types": "./src/liveAgent/voiceIntent.ts",
+      "import": "./src/liveAgent/voiceIntent.ts"
+    },
+    "./liveAgent/clocks": {
+      "types": "./src/liveAgent/clocks.ts",
+      "import": "./src/liveAgent/clocks.ts"
+    },
+    "./liveAgent/limits": {
+      "types": "./src/liveAgent/limits.ts",
+      "import": "./src/liveAgent/limits.ts"
+    },
+    "./liveAgent/strokes": {
+      "types": "./src/liveAgent/strokes.ts",
+      "import": "./src/liveAgent/strokes.ts"
+    },
+    "./liveAgent/handwriting": {
+      "types": "./src/liveAgent/handwriting.ts",
+      "import": "./src/liveAgent/handwriting.ts"
+    },
+    "./liveAgent/windowSlots": {
+      "types": "./src/liveAgent/windowSlots.ts",
+      "import": "./src/liveAgent/windowSlots.ts"
+    },
+    "./liveAgent/appNames": {
+      "types": "./src/liveAgent/appNames.ts",
+      "import": "./src/liveAgent/appNames.ts"
+    },
+    "./liveAgent/openRequests": {
+      "types": "./src/liveAgent/openRequests.ts",
+      "import": "./src/liveAgent/openRequests.ts"
+    },
+    "./liveAgent/progress": {
+      "types": "./src/liveAgent/progress.ts",
+      "import": "./src/liveAgent/progress.ts"
+    },
+    "./liveAgent/fixtures.json": "./src/liveAgent/fixtures.json",
     "./decisionModel": {
       "types": "./src/decisionModel.ts",
       "import": "./src/decisionModel.ts"

@@ -32,7 +32,14 @@ export const SCREEN_VIEWER_WINDOW_LIMIT = 8;
 const MACOS_HEADER_HEIGHT = 44;
 const MACOS_WINDOW_BUTTON_RADIUS = 7;
 
-export type ScreenViewerOpenResult = "opened" | "focused" | "invalid" | "limit" | "failed";
+export type ScreenViewerOpenResult =
+  | "opened"
+  | "focused"
+  | "invalid"
+  | "limit"
+  | "failed"
+  /** Something that must have this screen alone (Ask Persi) holds it. */
+  | "busy";
 
 export interface ScreenViewerWindowsDeps {
   readonly desktopUrl: string;
@@ -49,6 +56,8 @@ export interface ScreenViewerWindowsDeps {
   readonly register: (window: Electron.BrowserWindow) => void;
   readonly reveal: (window: Electron.BrowserWindow) => void;
   readonly openExternal: (url: string) => void;
+  /** True while no viewer window may open here (Ask Persi captures this screen). */
+  readonly blocked?: () => boolean;
 }
 
 export class ScreenViewerWindows {
@@ -129,10 +138,14 @@ export class ScreenViewerWindows {
       [...this.windows.keys()].filter((id) => this.live(id) !== undefined).length +
       this.opening.size;
     if (openCount >= SCREEN_VIEWER_WINDOW_LIMIT) return "limit";
+    if (this.deps.blocked?.()) return "busy";
     this.opening.add(environmentId);
+    // Counted as viewing from now: an agent start meanwhile is refused, never raced (H-11).
+    const opened = this.deps.registry.beginOpening();
     try {
       return await this.create(environmentId, name, openCount);
     } finally {
+      opened();
       this.opening.delete(environmentId);
     }
   }
@@ -190,6 +203,11 @@ export class ScreenViewerWindows {
       },
     });
     if (window === null) return "failed";
+    // Ask Persi took this screen while the window was being made: it never shows (H-11).
+    if (this.deps.blocked?.()) {
+      window.destroy();
+      return "busy";
+    }
     // Another window began viewing this machine while this one was being made: that one wins.
     const holder = this.deps.registry.ownerOf(environmentId);
     if (holder !== undefined && this.revealOwner(holder)) {

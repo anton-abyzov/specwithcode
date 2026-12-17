@@ -50,6 +50,8 @@ export const askDecisionModel = Effect.fn("decisions.ask")(function* (
     readonly liveProvider?: JevConfig["provider"];
     /** The settings service a long-lived caller captured; else the current context's. */
     readonly settings?: Option.Option<ServerSettings.ServerSettingsService["Service"]>;
+    /** Told the cost in US dollars the answer reports, when it reports one. */
+    readonly onCost?: (usd: number) => void;
   },
 ) {
   const service =
@@ -101,7 +103,12 @@ export const askDecisionModel = Effect.fn("decisions.ask")(function* (
       requestJevDecision(
         config,
         request,
-        { signal, timeoutMs: options.timeoutMs, bounded: options.liveProvider !== undefined },
+        {
+          signal,
+          timeoutMs: options.timeoutMs,
+          bounded: options.liveProvider !== undefined,
+          ...(options.onCost === undefined ? {} : { onCost: options.onCost }),
+        },
         options.send ?? fetch,
       ),
     catch: (cause) =>

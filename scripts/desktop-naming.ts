@@ -22,6 +22,8 @@
  * This module only computes names; it does not read the build environment.
  */
 
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+
 export type DesktopNamingPlatform = "mac" | "win" | "linux";
 export type DesktopNamingChannel = "latest" | "nightly";
 
@@ -72,9 +74,9 @@ export function resolveLinuxDesktopEntryName(channel: DesktopNamingChannel): str
 
 /** The prompts macOS shows when the app first asks for a privacy permission. */
 export const MAC_USAGE_DESCRIPTIONS = {
-  NSScreenCaptureUsageDescription: `${DESKTOP_PRODUCT_NAME} captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.`,
-  NSMicrophoneUsageDescription: `${DESKTOP_PRODUCT_NAME} listens when you start a voice call with the coordinator or turn on the microphone for Live Control. Audio is transcribed on this Mac.`,
-  NSSpeechRecognitionUsageDescription: `${DESKTOP_PRODUCT_NAME} transcribes voice calls and Live Control commands on this Mac.`,
+  NSScreenCaptureUsageDescription: `${DESKTOP_PRODUCT_NAME} captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on. While a ${LIVE_AGENT_NAME} session is on, it views the screen and sends a picture of it with each request to the model you chose.`,
+  NSMicrophoneUsageDescription: `${DESKTOP_PRODUCT_NAME} listens when you start a voice call with the coordinator, turn on the microphone for Live Control, or start a ${LIVE_AGENT_NAME} session. Speech is recognized on this Mac. For ${LIVE_AGENT_NAME}, only the recognized text of a request goes to the model you chose.`,
+  NSSpeechRecognitionUsageDescription: `${DESKTOP_PRODUCT_NAME} recognizes speech on this Mac for voice calls, Live Control commands and ${LIVE_AGENT_NAME}. For ${LIVE_AGENT_NAME}, the recognized text of a request goes to the model you chose.`,
 } as const;
 
 /**

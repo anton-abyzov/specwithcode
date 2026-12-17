@@ -10,7 +10,7 @@ export function openRepository() {
   void ensureLocalApi().shell.openExternal(SPECWITHCODE_REPO_URL);
 }
 
-/** Settings > App > General > About: always shown. */
+/** Opens the repository page; the star itself stays the visitor's own click on GitHub. */
 export function StarOnGitHubButton() {
   const tx = useTx();
   return (

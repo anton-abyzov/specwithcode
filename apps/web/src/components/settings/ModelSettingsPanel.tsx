@@ -5,6 +5,8 @@ import {
 } from "@specweave-studio/contracts";
 import { useState } from "react";
 
+import { isThisMachineTarget } from "../../connection/desktopLocal";
+import { isElectron } from "../../env";
 import { useEnvironmentScope, useEnvironmentSessionState } from "../../state/session";
 import { resolveRemoteOperateAccess } from "./ProviderSettingsPanel.logic";
 import { useTx } from "../../i18n";
@@ -14,6 +16,7 @@ import { AdversarialReviewSettings } from "./AdversarialReviewSettings";
 import { AdvisorSettings } from "./AdvisorSettings";
 import { DecisionModelSettings } from "./DecisionModelSettings";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { LiveAgentSettings } from "./LiveAgentSettings";
 import { ModelLanesSettings } from "./ModelLanesSettings";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { ReplaceModelControls } from "./ReplaceModelDialog";
@@ -55,6 +58,11 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
     }) === "denied";
   // The per-provider grid is derived from the tracks; it shows only for a saved override.
   const hasTierOverride = Object.keys(useScopedSettings().modelTiers ?? {}).length > 0;
+  // Ask Persi belongs to the Mac this desktop window runs on, never to a remote machine.
+  const onThisMac =
+    isElectron &&
+    environment.entry.target._tag === "PrimaryConnectionTarget" &&
+    isThisMachineTarget(environment.entry);
   return (
     <SettingsPageContainer width="wide" className="gap-8">
       <SettingsSection
@@ -105,6 +113,8 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         <ProviderLimitSettings part="policy" />
         <ModelLanesSettings part="quota" />
       </SettingsSection>
+
+      <LiveAgentSettings onThisMac={onThisMac} />
 
       <FoldedSettingsSection
         id="model-advanced"

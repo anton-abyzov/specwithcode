@@ -3,6 +3,7 @@
 // unprovided at `runServer`, which it does not for the same graph in this order.
 import * as LooseFileGrantHttp from "./project/LooseFileGrantHttp.ts";
 import * as LiveSelectionHttp from "./decisions/LiveSelectionHttp.ts";
+import * as LiveAgentHttp from "./liveAgent/LiveAgentHttp.ts";
 // Slack (1769) for the same reason: imported further down, the checker reports
 // `ProjectActionRequests` and `ProjectService` as unprovided at `runServer`.
 import * as SlackAccountService from "./integrations/slack/SlackAccountService.ts";
@@ -1339,6 +1340,8 @@ const layerMakeRoutes = Layer.mergeAll(
       ScreenShareHttp.routeLayer,
       LooseFileGrantHttp.routeLayer,
       LiveSelectionHttp.routeLayer.pipe(Layer.provide(layerServerSettings)),
+      // Ask Persi (1884): config, session grant, turn stream, decide and hand-off.
+      LiveAgentHttp.layer.pipe(Layer.provide(layerServerSettings)),
     ),
     BrowserExtension.routeLayer,
     ServerHttp.layerStaticAndDevRoute,

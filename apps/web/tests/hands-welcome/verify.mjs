@@ -1,0 +1,836 @@
+// Headless screenshots and text checks of the Persi Jarvis first-run window (1884): welcome, model
+// (with every ChatGPT plan status), access (0 to 3 of 3 allowed), voice and review. Run after:
+//   node node_modules/vite-plus/bin/vp build --config apps/web/tests/hands-welcome/vite.config.ts --outDir /absolute/site
+//   node apps/web/tests/hands-welcome/verify.mjs /absolute/site /absolute/owned/report-dir
+// Set STUDIO_TEST_CHROMIUM (or STUDIO_CHROME) to a headless Chromium. Exits non-zero when a page
+// misses an expected text, shows a retired one, or scrolls at 960 by 700. It runs in light, dark
+// and light with reduced motion, at 390, 960 and 1440 wide, shoots the sidebar button, the
+// chevron's flight into the window, the voice practice and the permission ticks, walks the setup
+// by keyboard only, and writes the frame times of the opening and of the hero's recognition moment
+// to frames.json.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeModule from "node:module";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+const { chromium } = process.env.STUDIO_PLAYWRIGHT_MODULE
+  ? await import(NodeURL.pathToFileURL(process.env.STUDIO_PLAYWRIGHT_MODULE).href)
+  : NodeModule.createRequire(NodePath.resolve("apps/server/package.json"))("playwright-core");
+const site = NodePath.resolve(process.argv[2] ?? "");
+const output = NodePath.resolve(process.argv[3] ?? "");
+if (!process.argv[2] || !process.argv[3]) throw new Error("usage: verify.mjs <site> <report-dir>");
+await NodeFSP.mkdir(output, { recursive: true });
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".woff2": "font/woff2",
+  ".webp": "image/webp",
+};
+const server = NodeHttp.createServer(async (req, res) => {
+  try {
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    const file = NodePath.resolve(site, `.${pathname === "/" ? "/index.html" : pathname}`);
+    if (!file.startsWith(site + NodePath.sep)) return void res.writeHead(403).end();
+    const body = await NodeFSP.readFile(file);
+    res.writeHead(200, { "Content-Type": MIME[NodePath.extname(file)] ?? "text/html" }).end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const executablePath = process.env.STUDIO_TEST_CHROMIUM ?? process.env.STUDIO_CHROME;
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
+});
+// Headless Chromium draws in software, where every backdrop blur is redrawn each frame. Frame
+// times are also taken with the GPU, closer to the Mac app; this one is only for timing.
+const gpu = await chromium
+  .launch({
+    headless: true,
+    ...(executablePath ? { executablePath } : {}),
+    args: ["--use-angle=metal", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"],
+  })
+  .catch(() => null);
+
+const RETIRED = [
+  "Vision model",
+  "Action checks",
+  "Recipients",
+  "The checker receives",
+  "Manage OpenAI key",
+  "Guide",
+  "Dry run",
+  "Not available in this version",
+  // Words a first-time Mac user does not know.
+  /planner|recipient|decider|endpoint|vision model/i,
+  // Persi's Settings, not macOS System Settings: this window links nowhere else. The one place
+  // named is where Codex is installed, as a path to follow.
+  /(?<!System )Settings(?! > Providers)/,
+];
+const SIZES = [
+  [390, 844],
+  [960, 700],
+  [1440, 900],
+];
+const PLAN_STATES = {
+  ready: ["Codex is signed in with ChatGPT", "No API key is needed"],
+  codex_missing: ["Codex is not installed", "Settings > Providers > Codex"],
+  signed_out: ["Not signed in", "codex login", "Sign in with ChatGPT"],
+  api_key: ["Signed in with an API key", "bills per use", "codex login"],
+  untested_version: ["Untested Codex version", "0.177.3 has not been tested"],
+  no_model: ["Model not offered", "does not offer GPT-6.1 Terra"],
+  limit_reached: ["Limit reached", "Steps are refused until it resets at"],
+  check_failed: ["Couldn’t check", "Check again"],
+};
+const START = /^(Continue|Agree and start|Start Persi Jarvis)$/;
+const failures = [];
+const notes = [];
+const timings = [];
+const stats = (frames) => {
+  const sorted = [...frames].sort((a, b) => a - b);
+  const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
+  return {
+    frames: sorted.length,
+    medianMs: +at(0.5).toFixed(2),
+    p95Ms: +at(0.95).toFixed(2),
+    maxMs: +(sorted.at(-1) ?? 0).toFixed(2),
+  };
+};
+// HANDS_ONLY=light,960 runs a single pass and size while working on the window.
+const only = (process.env.HANDS_ONLY ?? "").split(",").filter(Boolean);
+for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.includes(p))) {
+  const theme = pass === "dark" ? "dark" : "light";
+  const reduced = pass === "reduced";
+  for (const [width, height] of SIZES.filter(([w]) => !only[1] || only.includes(String(w)))) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      colorScheme: theme,
+      reducedMotion: reduced ? "reduce" : "no-preference",
+    });
+    page.on("pageerror", (error) => failures.push(`${pass} ${width}: ${error.message}`));
+    const dialog = page.locator("[data-slot=dialog-popup]");
+    const shot = async (name, expect = [], refuse = []) => {
+      await page.waitForTimeout(350);
+      const where = `${name} ${pass} ${width}`;
+      const text = await dialog.innerText();
+      for (const want of expect)
+        if (!text.includes(want)) failures.push(`${where}: missing "${want}"`);
+      for (const word of [...RETIRED, ...refuse])
+        if (typeof word === "string" ? text.includes(word) : word.test(text))
+          failures.push(`${where}: shows "${word}"`);
+      // A disabled way forward always has its reason on screen.
+      const blocked = await dialog.evaluate(
+        (el, start) =>
+          [...el.querySelectorAll("button:disabled")].some((b) =>
+            new RegExp(start).test(b.textContent.trim()),
+          ) && ![...el.querySelectorAll("[role=alert]")].some((a) => a.textContent.trim()),
+        START.source,
+      );
+      if (blocked) failures.push(`${where}: the way forward is disabled with no reason shown`);
+      // A key is never asked for twice on one page.
+      const keys = await dialog.locator("input[type=password]").count();
+      if (keys > 1) failures.push(`${where}: ${keys} key fields`);
+      // Only the page body scrolls. The window itself never does, and Back and the way forward
+      // stay on screen at every size.
+      const layout = await dialog.evaluate((el) => {
+        const body = el.querySelector("[data-slot=hands-body]");
+        const footer = el.querySelector("[data-slot=hands-footer]");
+        const box = footer?.getBoundingClientRect();
+        return {
+          window: el.scrollHeight - el.clientHeight,
+          body: body ? body.scrollHeight - body.clientHeight : 0,
+          footerShown: !footer || (box.top >= 0 && box.bottom <= window.innerHeight + 0.5),
+        };
+      });
+      if (layout.window > 1)
+        failures.push(`${where}x${height}: the window scrolls ${layout.window}px`);
+      if (!layout.footerShown) failures.push(`${where}x${height}: the footer is off screen`);
+      if (layout.body > 1)
+        (width === 960 ? failures : notes).push(
+          `${where}x${height}: body scrolls ${layout.body}px`,
+        );
+      await page.screenshot({ path: NodePath.join(output, `${name}-${pass}-${width}.png`) });
+    };
+    // A frame of an animation, taken at once.
+    const still = (name, clip) =>
+      page.screenshot({ path: NodePath.join(output, `${name}-${pass}-${width}.png`), clip });
+
+    const button = (name) => dialog.getByRole("button", { name, exact: true });
+    const radio = (name) => dialog.getByRole("radio", { name: new RegExp(`^${name}`) });
+    const open = async (state, extra = "") => {
+      await page.goto(`${origin}/?state=${state}&theme=${theme}${extra}`);
+      await dialog.waitFor();
+      // The dialog moves focus to its first control once its entrance ends; wait for that, or a
+      // Tab pressed before it is undone.
+      await page.waitForTimeout(400);
+    };
+    // A finished setup with access allowed opens on its summary.
+    const toReview = async () => {
+      await button("Continue").click();
+      await dialog.getByText("Ready when you are").waitFor();
+    };
+    const changeModel = async () => {
+      await dialog.getByRole("button", { name: "Change" }).nth(0).click();
+      await dialog.getByText("Choose a model").waitFor();
+    };
+    const count = async (where, want) => {
+      const got = await dialog
+        .locator("[data-count]")
+        .getAttribute("data-count")
+        .catch(() => null);
+      if (got !== String(want))
+        failures.push(`${where} ${pass} ${width}: count ${got}, not ${want}`);
+    };
+    // Keyboard only: Tab until the named control has focus, then press Enter.
+    // The star link clears the title and the close button, and opens the repository page.
+    const starLink = async (where) => {
+      // Hidden on a phone width, where it would sit on the hero.
+      if (width < 640) {
+        if (await dialog.getByRole("button", { name: "Star on GitHub" }).isVisible())
+          failures.push(`star ${pass} ${width}: shown on a narrow window on ${where}`);
+        return;
+      }
+      const star = await dialog.getByRole("button", { name: "Star on GitHub" }).boundingBox();
+      for (const other of [
+        dialog.getByRole("heading").first(),
+        dialog.getByRole("button", { name: "Close", exact: true }),
+      ]) {
+        // The heading's box spans the row, so measure its words.
+        const box = await other.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return { x, y, width, height };
+        });
+        if (
+          !star ||
+          (star.x < box.x + box.width &&
+            box.x < star.x + star.width &&
+            star.y < box.y + box.height &&
+            box.y < star.y + star.height)
+        )
+          failures.push(`star ${pass} ${width}: overlaps on ${where}`);
+      }
+      await dialog.getByRole("button", { name: "Star on GitHub" }).click();
+      const opened = await page.evaluate(() => {
+        const url = document.documentElement.dataset.opened;
+        delete document.documentElement.dataset.opened;
+        return url;
+      });
+      if (opened !== "https://github.com/anton-abyzov/persi")
+        failures.push(`star ${pass} ${width}: opened ${opened} on ${where}`);
+    };
+    const tabTo = async (name) => {
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press("Tab");
+        const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+        // A moment for the page to settle, so a busy machine does not drop the next key.
+        if (focused?.startsWith(name)) return true;
+      }
+      failures.push(`keyboard ${pass} ${width}: Tab never reaches "${name}"`);
+      return false;
+    };
+
+    // The sidebar button, its chevron leaning toward the pointer, and the flight into the window.
+    const sidebarButton = page.getByRole("button", { name: "Open Persi Jarvis" });
+    const fromSidebar = async () => {
+      await page.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
+      await sidebarButton.waitFor();
+      await page.waitForTimeout(150);
+    };
+    // Timing first, with no screenshot in the way: the opening, then the recognition moment.
+    for (const [renderer, engine] of [
+      ["software", browser],
+      ["gpu", gpu],
+    ]) {
+      if (!engine) continue;
+      const timed =
+        engine === browser
+          ? page
+          : await engine.newPage({
+              viewport: { width, height },
+              colorScheme: theme,
+              reducedMotion: reduced ? "reduce" : "no-preference",
+            });
+      const frames = () =>
+        timed.evaluate(() => {
+          const list = [];
+          let last = performance.now();
+          window.__frames = list;
+          window.__recording = true;
+          const loop = (time) => {
+            list.push(time - last);
+            last = time;
+            if (window.__recording) requestAnimationFrame(loop);
+          };
+          requestAnimationFrame(loop);
+        });
+      const stop = () =>
+        timed.evaluate(() => {
+          window.__recording = false;
+          return window.__frames.slice(1);
+        });
+      await timed.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
+      await timed.getByRole("button", { name: "Open Persi Jarvis" }).waitFor();
+      await timed.waitForTimeout(150);
+      await frames();
+      await timed.getByRole("button", { name: "Open Persi Jarvis" }).click();
+      await timed.waitForTimeout(1400);
+      timings.push({ renderer, pass, width, moment: "opening", ...stats(await stop()) });
+      await timed.getByRole("button", { name: "Try the mic" }).click();
+      await timed.waitForTimeout(80);
+      await frames();
+      await timed.evaluate(() => window.__practice.speak());
+      await timed.waitForTimeout(2000);
+      timings.push({ renderer, pass, width, moment: "hero", ...stats(await stop()) });
+      if (timed !== page) await timed.close();
+    }
+
+    // The button up close, at three times the size, at rest and with the pointer on it.
+    const zoom = await browser.newPage({
+      viewport: { width, height },
+      colorScheme: theme,
+      reducedMotion: reduced ? "reduce" : "no-preference",
+      deviceScaleFactor: 3,
+    });
+    await zoom.goto(`${origin}/?state=fresh&theme=${theme}&sidebar=1`);
+    const zoomed = zoom.getByRole("button", { name: "Open Persi Jarvis" });
+    await zoomed.waitFor();
+    const zbox = await zoomed.boundingBox();
+    const area = { x: zbox.x - 200, y: zbox.y - 50, width: 420, height: 92 };
+    await zoom.waitForTimeout(150);
+    await zoom.screenshot({
+      path: NodePath.join(output, `00-sidebar-idle-${pass}-${width}.png`),
+      clip: area,
+    });
+    // From above right, onto the button's upper right: the chevron leans that way.
+    await zoom.mouse.move(zbox.x + zbox.width + 12, zbox.y - 12, { steps: 4 });
+    await zoom.mouse.move(zbox.x + zbox.width * 0.82, zbox.y + zbox.height * 0.22, { steps: 3 });
+    await zoom.waitForTimeout(900);
+    await zoom.screenshot({
+      path: NodePath.join(output, `00-sidebar-hover-${pass}-${width}.png`),
+      clip: area,
+    });
+    const lean = await zoom.evaluate(() =>
+      [...document.querySelectorAll("aside [data-chevron]")]
+        .map((g) => g.getAttribute("transform") ?? "")
+        .join(" "),
+    );
+    if (!/translate\((?!0\.0 0\.0)/.test(lean))
+      failures.push(`hover ${pass} ${width}: no lean (${lean})`);
+    await zoom.close();
+
+    await fromSidebar();
+    const box = await sidebarButton.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    const flyer = page.locator(".z-\\[102\\] > div").nth(1);
+    await page.waitForTimeout(70);
+    await still("00-opening-flight-a");
+    const flying = await flyer.evaluate((el) => +getComputedStyle(el).opacity).catch(() => 0);
+    // Below 640 wide the app draws the sidebar as a phone sheet, where no flight starts.
+    const phone = width < 640;
+    if (reduced && flying > 0) failures.push(`opening ${pass} ${width}: the chevron flies`);
+    if (!reduced && !flying && !phone) failures.push(`opening ${pass} ${width}: no flight`);
+    if (phone) notes.push(`opening ${pass} ${width}: flight not checked on a phone width`);
+    await page.waitForTimeout(110);
+    await still("00-opening-flight-b");
+    await dialog.waitFor();
+    await shot(
+      "00-opening-landed",
+      ["Welcome to Persi Jarvis", "Try the mic", "“Can you hear me?”"],
+      ["Hello Persi"],
+    );
+    const hidden = await page.evaluate(
+      () => getComputedStyle(document.querySelector("aside [data-chevron]")).opacity,
+    );
+    if (!reduced && !phone && hidden !== "0")
+      failures.push(`opening ${pass} ${width}: the sidebar keeps its chevron`);
+    // The voice practice: the level, the words arriving, the signature and the moment after.
+    await page.getByRole("button", { name: "Try the mic" }).click();
+    const spoken = page.evaluate(() => window.__practice.speak());
+    await page.waitForTimeout(950);
+    await still("01a-listening");
+    await spoken;
+    await page.waitForTimeout(reduced ? 60 : 420);
+    await still("01b-signing");
+    if (reduced) {
+      const line = await dialog.evaluate((el) => {
+        const path = el.querySelector("svg path[stroke-linecap=round][stroke-width='2.6']");
+        return { opacity: path?.style.opacity, offset: path?.style.strokeDashoffset };
+      });
+      if (line.opacity !== "1" || line.offset !== "0")
+        failures.push(`heard ${pass} ${width}: the signature is not whole at once`);
+    }
+    await page.waitForTimeout(reduced ? 300 : 650);
+    await still("01c-heard-moment");
+    if (reduced && (await dialog.locator(".z-20.rounded-dialog").count()))
+      failures.push(`heard ${pass} ${width}: a wave of light runs with reduced motion`);
+    await shot(
+      "01d-heard",
+      ["Persi Jarvis can hear you", "Later, press Control + Option + H", "Heard you", "Try again"],
+      ["I can hear you"],
+    );
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await still("01e-closed-chevron-home");
+    if (await dialog.count())
+      failures.push(`close ${pass} ${width}: Escape leaves the window open`);
+    // Access: Act, See and Hear tick as macOS grants each one; allowed rows stay.
+    await open("configured", "&perm=0");
+    await button("Continue").click();
+    await dialog.getByText("Allow access on this Mac").waitFor();
+    await shot(
+      "02a-access-0-of-3",
+      [
+        "0 of 3 allowed",
+        "Act",
+        "See",
+        "Hear",
+        "Device Control and Data Access",
+        "Screen Recording",
+        "Microphone and Speech Recognition",
+        "Optional",
+        "Check again",
+      ],
+      ["Accessibility"],
+    );
+    await count("access 0", 0);
+    await starLink("the access page");
+    await button("Allow").first().click();
+    await page.waitForTimeout(130);
+    await still("02b-access-ticking");
+    await shot("02c-access-1-of-3", ["1 of 3 allowed", "Allowed"]);
+    await count("access 1", 1);
+    await button("Allow").first().click();
+    await dialog.getByText("Act and See are allowed").waitFor();
+    await shot("02d-access-2-of-3", [
+      "2 of 3 allowed",
+      "Hear is optional",
+      "Continue without Hear",
+    ]);
+    await count("access 2", 2);
+    // Hear is two macOS prompts, Microphone then Speech Recognition, from the same row.
+    await button("Allow").click();
+    await shot("02d2-access-hear-half", ["2 of 3 allowed", "Allow"]);
+    await button("Allow").click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await shot("02e-access-ready", ["3 of 3 allowed", "All set on this Mac", "Continue"]);
+    await count("access 3", 3);
+    if ((await dialog.locator("[data-granted]").count()) !== 3)
+      failures.push(`access ${pass} ${width}: allowed rows are not all listed`);
+    // Opened at 1 and 2 of 3, as a person may come back to it.
+    for (const [n, title] of [
+      [1, "Allow access on this Mac"],
+      [2, "Act and See are allowed"],
+    ]) {
+      await open("configured", `&perm=${n}`);
+      await button("Continue").click();
+      // With Act and See allowed a finished setup opens on its summary; Back leads to access.
+      if (n === 2) {
+        await dialog.getByText("Ready when you are").waitFor();
+        await button("Back").click();
+        await dialog.getByText("Talk to Persi Jarvis").waitFor();
+        await button("Back").click();
+      }
+      await dialog.getByText(title).waitFor();
+      await shot(`02f-access-opened-${n}-of-3`, [`${n} of 3 allowed`]);
+    }
+    // Turned off before: the row opens System Settings, then ticks once it is on.
+    await open("configured", "&perm=1&deny=screen");
+    await button("Continue").click();
+    await dialog.getByText("Allow access on this Mac").waitFor();
+    await shot("02g-access-denied", [
+      "Open System Settings",
+      "macOS blocked this. Switch on",
+      "in Screen Recording",
+      "1 of 3 allowed, one blocked",
+    ]);
+    if ((await dialog.locator("[data-denied]").count()) !== 1)
+      failures.push(`access ${pass} ${width}: the blocked row has no warning tone`);
+    // An older macOS names the Act list Accessibility.
+    await open("configured", "&perm=0&list=accessibility");
+    await button("Continue").click();
+    await dialog.getByText("Allow access on this Mac").waitFor();
+    await shot("02i-access-older-macos", ["Accessibility"], ["Device Control and Data Access"]);
+    await open("configured", "&perm=1&deny=screen");
+    await button("Continue").click();
+    await dialog.getByText("Allow access on this Mac").waitFor();
+    await button("Open System Settings").click();
+    await dialog.getByText("2 of 3 allowed").waitFor();
+    // Access lost after setup: the summary is skipped for access.
+    await open("revoked");
+    await button("Continue").click();
+    await dialog.getByText("Allow access on this Mac").waitFor();
+    await shot("02h-access-after-setup", ["Screen Recording"]);
+
+    // A first setup: no key yet.
+    await open("fresh");
+    await shot("01-welcome", ["Welcome to Persi Jarvis", "Try the mic"]);
+    await starLink("the first page");
+    await button("Turn on Persi Jarvis").click();
+    await dialog.getByText("Choose a model").waitFor();
+    // With nothing connected the plan comes first; the key path is one click away.
+    await dialog.getByText("Connect a model first").waitFor();
+    await radio("GPT-6.1 Terra").click();
+    await shot("05-model-no-key", [
+      "Your ChatGPT plan",
+      "Uses Codex, signed in with ChatGPT",
+      "GPT-6.1 Terra",
+      "Recommended",
+      "GPT-6.3 Astra",
+      "OpenAI API key",
+    ]);
+    await button("Continue").click();
+    await shot("06-model-key-missing", ["Paste your OpenAI API key to continue."]);
+    await starLink("the model page");
+    await radio("Your own server").click();
+    await shot("07-model-own-server", ["Server address", "Model name"]);
+    await radio("GPT-6.1 Terra").click();
+    await dialog.getByPlaceholder("Paste your OpenAI API key").fill("sk-fixture-not-real");
+    await button("Continue").click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await shot("08-access-after-model", ["3 of 3 allowed"]);
+    await button("Continue").click();
+    await dialog.getByText("Talk to Persi Jarvis").waitFor();
+    await shot(
+      "09-voice",
+      [
+        "Talk shortcut",
+        "Control + Option + H",
+        "Speech to text",
+        "On this Mac",
+        "In use",
+        "Default",
+        "Also speak replies",
+        "Off by default",
+        "Back",
+        "Continue",
+      ],
+      ["Download", "Cloud", "cloud", "Skip"],
+    );
+    await starLink("the voice step");
+    if ((await dialog.locator("[data-speech-model]").count()) !== 1)
+      failures.push(`voice ${pass} ${width}: a model that cannot be used is listed`);
+    if (
+      (await dialog
+        .getByRole("switch", { name: "Also speak replies" })
+        .getAttribute("aria-checked")) === "true"
+    )
+      failures.push(`voice ${pass} ${width}: spoken replies are on by default`);
+    // Change the shortcut in place: the keys follow.
+    await button("Change").click();
+    await shot("09b-voice-recording", ["Press your shortcut…"]);
+    await page.keyboard.down("Control");
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("KeyK");
+    await page.keyboard.up("Alt");
+    await page.keyboard.up("Control");
+    await dialog.getByText("Control + Option + K").first().waitFor();
+    await shot("09c-voice-new-shortcut", ["Control + Option + K"]);
+    await button("Continue").click();
+    await dialog.getByText("Ready when you are").waitFor();
+    await shot("10-review", [
+      "GPT-6.1 Terra",
+      "OpenAI Decisions (GPT-6 Luna)",
+      "Uses the same OpenAI key",
+      "sends OpenAI a screen picture",
+      "the pointer and earlier steps",
+      "only the text is sent",
+      "Billed to your OpenAI API account",
+      "types a password or submits a sign-in",
+      "Agree and start",
+    ]);
+    await starLink("the summary");
+    await button("More options").click();
+    await shot("11-review-more", [
+      "Speak replies",
+      "Off by default",
+      "Spending limit",
+      "Voice options",
+    ]);
+    // Close, Escape and Done on an inner page all return to the summary; the window stays open.
+    const closeInner = async (how, act) => {
+      await act();
+      await page.waitForTimeout(250);
+      if (!(await dialog.count()) || !(await dialog.getByText("Ready when you are").count()))
+        failures.push(`inner page ${pass} ${width}: ${how} does not return to the summary`);
+    };
+    const closeButton = dialog.getByRole("button", { name: "Close", exact: true });
+    await closeInner("Close on More options", () => closeButton.click());
+    await button("More options").click();
+    await closeInner("Escape on More options", () => page.keyboard.press("Escape"));
+    await changeModel();
+    await closeInner("Close on the model page", () => closeButton.click());
+    await button("More options").click();
+    await closeInner("Done", () => button("Done").click());
+    await dialog.getByRole("button", { name: "Change" }).nth(1).click();
+    await shot("12-safety-check", ["Built-in rules only", "Same model", "GPT-6 Luna takes"]);
+    await radio("Jev").click();
+    await shot("13-safety-check-jev-no-provider", ["Choose where Jev runs"]);
+    await dialog.getByRole("radio", { name: "OpenRouter", exact: true }).click();
+    await shot("14-safety-check-jev-no-key", ["Get a key at"]);
+    await dialog.getByLabel("OpenRouter API key").fill("sk-or-fixture-not-real");
+    await button("Save").click();
+    await shot("15-safety-check-jev-saved", ["Saved. Jev uses your OpenRouter key."]);
+    await button("Done").click();
+    await shot("16-review-jev", [
+      "OpenRouter gets each step and your request",
+      "Jev checks bill your OpenRouter key",
+    ]);
+    // Voice options: the same character, asking "Can you hear me?" for a sample reply.
+    await button("More options").click();
+    await button("Voice options").click();
+    await dialog.getByText("Hear a sample reply").waitFor();
+    await shot("17-sample", ["Hear a sample reply", "“Can you hear me?”", "Try Mac voice"]);
+
+    // A saved OpenAI key and Terra; then a saved Astra choice.
+    await open("configured");
+    await toReview();
+    await changeModel();
+    await shot("18-model-saved-key", ["Your OpenAI key and this model are saved.", "Saved"]);
+    await open("astra");
+    await toReview();
+    await shot("19-review-astra", ["GPT-6.3 Astra"]);
+    await changeModel();
+    await shot("20-model-saved-astra", [
+      "Saved",
+      "Recommended",
+      "Your OpenAI key and this model are saved.",
+    ]);
+    // Back from the summary walks the steps in order.
+    await open("configured");
+    await toReview();
+    await button("Back").click();
+    await dialog.getByText("Talk to Persi Jarvis").waitFor();
+    await button("Back").click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await button("Back").click();
+    await dialog.getByText("Choose a model").waitFor();
+
+    // Your own server, with OpenAI Decisions: the check needs its own OpenAI key.
+    await open("custom");
+    await toReview();
+    await shot("21-review-own-server-decisions", [
+      "llm.example.com",
+      "doesn’t run on OpenAI",
+      "Safety checks bill your OpenAI account",
+    ]);
+    await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
+    await button("Save").click();
+    await shot(
+      "22-review-own-server-check-key-saved",
+      ["Uses its own OpenAI key", "OpenAI gets each step"],
+      ["doesn’t run on OpenAI"],
+    );
+    await changeModel();
+    await shot("23-model-saved-server", ["Server address", "Saved"]);
+    await open("local");
+    await toReview();
+    await shot("24-review-local-server", [
+      "stay on your server",
+      "Free. Your server runs on this Mac.",
+    ]);
+
+    // Jev chosen in a saved setup, without and then with its key.
+    await open("jev");
+    await toReview();
+    await shot("25-review-jev-no-provider", ["Jev"]);
+    await open("jev", "&jev=openrouter-key");
+    await toReview();
+    await shot("26-review-jev-key", ["OpenRouter gets each step", "Agree and start"]);
+
+    // The first shortcut belongs to another app.
+    await open("taken");
+    await button("Turn on Persi Jarvis").click();
+    await shot("27-shortcut-taken", ["Control + Option + H is taken", "Choose my own"]);
+    await button("Control + Option + K").click();
+    await dialog.getByText("Choose a model").waitFor();
+
+    // The ChatGPT plan: every status the check can report, each with its next step.
+    for (const [state, expect] of Object.entries(PLAN_STATES)) {
+      await open("fresh", `&plan=${state}`);
+      await button("Turn on Persi Jarvis").click();
+      await dialog.getByText("Choose a model").waitFor();
+      await radio("Your ChatGPT plan").click();
+      await dialog.locator(`[data-plan-state=${state}]`).waitFor();
+      await shot(
+        `30-plan-${state}`,
+        ["Your ChatGPT plan", "covers planning only", "OpenAI, through Codex", ...expect],
+        ["OpenAI API key"],
+      );
+      const disabled = await button("Continue").isDisabled();
+      const usable = state === "ready" || state === "limit_reached";
+      if (disabled === usable)
+        failures.push(`plan ${state} ${pass} ${width}: Continue is ${disabled ? "off" : "on"}`);
+    }
+    // The plan's model and speed: Terra first and recommended, the cost of Faster said plainly.
+    await open("fresh", "&plan=ready");
+    await button("Turn on Persi Jarvis").click();
+    await dialog.getByText("Choose a model").waitFor();
+    await radio("Your ChatGPT plan").click();
+    await dialog.locator("[data-plan-state=ready]").waitFor();
+    await shot("35a-plan-chosen-summary", ["Model and speed: GPT-6.1 Terra, Standard"]);
+    await dialog.locator("[data-plan-choice-open]").click();
+    const choice = dialog.locator("[data-plan-choice]");
+    await choice.waitFor();
+    await shot("35-plan-choice", [
+      "Recommended",
+      "Speed",
+      "Standard",
+      "Faster",
+      "Each step also readies the next one",
+      "each step uses more of your plan",
+      "agree again",
+      "Not tested with Persi Jarvis yet.",
+    ]);
+    const firstModel = await choice.getByRole("radio").first().innerText();
+    if (!/Terra/.test(firstModel) || !/Recommended/.test(firstModel))
+      failures.push(`plan choice ${pass} ${width}: Terra is not first and recommended`);
+    if ((await choice.getByRole("radio", { name: /Luna/ }).count()) !== 0)
+      failures.push(`plan choice ${pass} ${width}: a left-out model is offered`);
+    await choice.getByRole("radio", { name: /^GPT-6.3 Astra/ }).click();
+    await choice.getByRole("radio", { name: /^Faster/ }).click();
+    await shot("36-plan-choice-astra-faster", [
+      "GPT-6.3 Astra has no faster tier on your plan, so its steps run at Standard.",
+    ]);
+    if (
+      (await choice.getByRole("radio", { name: /^GPT-6.3 Astra/ }).getAttribute("aria-checked")) !==
+      "true"
+    )
+      failures.push(`plan choice ${pass} ${width}: Astra is not chosen`);
+    await button("Done").click();
+    await dialog.getByText("Model and speed: GPT-6.3 Astra, Faster").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("Talk to Persi Jarvis").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("Ready when you are").waitFor();
+    await shot("37-review-plan-new-model", ["Your ChatGPT plan", "Agree and start"]);
+
+    // Check again picks up a sign-in made in Terminal.
+    await open("fresh", "&plan=signed_out&planfix=1");
+    await button("Turn on Persi Jarvis").click();
+    await radio("Your ChatGPT plan").click();
+    await dialog.locator("[data-plan-state=signed_out]").waitFor();
+    await dialog.getByRole("button", { name: "Check again" }).click();
+    await dialog.locator("[data-plan-state=ready]").waitFor();
+    await shot("31-plan-checked-again", ["Codex is signed in with ChatGPT"]);
+    await button("Continue").click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("Talk to Persi Jarvis").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("Ready when you are").waitFor();
+    await shot(
+      "32-review-plan",
+      ["Your ChatGPT plan", "Codex limits", "OpenAI’s terms", "Same model"],
+      ["Stops at"],
+    );
+    // A plan saved at its limit: the summary says when steps can run, not "ready".
+    await open("fresh", "&plan=limit_reached");
+    await button("Turn on Persi Jarvis").click();
+    await radio("Your ChatGPT plan").click();
+    await dialog.locator("[data-plan-state=limit_reached]").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("All set on this Mac").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("Talk to Persi Jarvis").waitFor();
+    await button("Continue").click();
+    await dialog.getByText("Ready after").waitFor();
+    await shot(
+      "34-review-plan-limit",
+      ["Ready after", "Limit reached", "Steps are refused until", "never bought credits"],
+      ["Ready when you are"],
+    );
+    // A saved plan comes back saved, with its status.
+    await open("plan");
+    await toReview();
+    await changeModel();
+    await dialog.locator("[data-plan-state=ready]").waitFor();
+    await shot("33-model-plan-saved", ["Your ChatGPT plan", "Saved"], ["OpenAI API key"]);
+
+    // Keyboard only, from the first page to the last.
+    await open("fresh");
+    // Enter on the first button reads the settings again until they have loaded.
+    await dialog
+      .getByRole("button", { name: "Try the mic" })
+      .and(page.locator(":enabled"))
+      .waitFor();
+    if (await tabTo("Turn on Persi Jarvis")) {
+      await page.keyboard.press("Enter");
+      await dialog.getByText("Choose a model").waitFor();
+      if (await tabTo("GPT-6.3 Astra")) {
+        await page.keyboard.press("Enter");
+        // Checked at once: a pick lost to a late focus move would only show on the last page.
+        if ((await radio("GPT-6.3 Astra").getAttribute("aria-checked")) !== "true")
+          failures.push(`keyboard ${pass} ${width}: Enter did not choose GPT-6.3 Astra`);
+      }
+      let typed = false;
+      for (let i = 0; i < 20 && !typed; i++) {
+        await page.keyboard.press("Tab");
+        typed = await page.evaluate(() => document.activeElement?.type === "password");
+      }
+      if (!typed) failures.push(`keyboard ${pass} ${width}: Tab never reaches the key field`);
+      await page.keyboard.type("sk-fixture-not-real");
+      await shot("40-keyboard-model", ["GPT-6.3 Astra"]);
+      if (await tabTo("Continue")) {
+        await page.keyboard.press("Enter");
+        await dialog.getByText("All set on this Mac").waitFor();
+        await shot("41-keyboard-access");
+        if (await tabTo("Continue")) {
+          await page.keyboard.press("Enter");
+          await dialog.getByText("Talk to Persi Jarvis").waitFor();
+          await shot("42-keyboard-voice");
+          if (await tabTo("Continue")) {
+            await page.keyboard.press("Enter");
+            await dialog.getByText("Ready when you are").waitFor();
+            await tabTo("Agree and start");
+            await shot("43-keyboard-review", ["GPT-6.3 Astra"]);
+          }
+        }
+      }
+    }
+    // Keyboard only on access: every Allow is reachable and each grant ticks.
+    await open("configured", "&perm=0");
+    if (await tabTo("Continue")) {
+      await page.keyboard.press("Enter");
+      await dialog.getByText("Allow access on this Mac").waitFor();
+      for (let n = 0; n < 4; n++) {
+        if (!(await tabTo("Allow"))) break;
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(200);
+      }
+    }
+    await shot("44-keyboard-access-ready", ["3 of 3 allowed"]);
+    // The model list the voice step is built for, with every download state.
+    await page.goto(`${origin}/?view=speech&theme=${theme}`);
+    await page.getByText("Speech to text").first().waitFor();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: NodePath.join(output, `50-speech-states-${pass}-${width}.png`) });
+    await page.close();
+  }
+}
+await browser.close();
+await gpu?.close();
+server.close();
+await NodeFSP.writeFile(NodePath.join(output, "frames.json"), JSON.stringify(timings, null, 2));
+for (const t of timings)
+  console.log(
+    `frames ${t.renderer} ${t.pass} ${t.width} ${t.moment}: median ${t.medianMs} ms, p95 ${t.p95Ms} ms, max ${t.maxMs} ms (${t.frames})`,
+  );
+await NodeFSP.writeFile(
+  NodePath.join(output, "result.txt"),
+  [...failures.map((f) => `fail: ${f}`), ...notes.map((n) => `note: ${n}`), "end"].join("\n"),
+);
+for (const note of notes) console.log(`note: ${note}`);
+if (failures.length) {
+  for (const failure of failures) console.error(`fail: ${failure}`);
+  process.exit(1);
+}
+console.log(`ok: screenshots in ${output}`);

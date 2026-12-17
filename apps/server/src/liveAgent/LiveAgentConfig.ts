@@ -1,0 +1,461 @@
+/**
+ * Persi Jarvis settings: their own private file, never part of the generic server settings, and
+ * changed only through the owner-proved desktop route. The API key lives in the server secret
+ * store under its own name, bound to the provider and origin it was saved for, and never leaves
+ * the server: reads say only `hasKey`. No environment variable and never the voice key is used.
+ *
+ * Every saved change bumps `version`, which a session grant pins, so a change ends running grants.
+ * Changing the provider, endpoint, model or decision model clears consent: the recipients change.
+ * Changing the provider, endpoint or model also clears the prices: they were the old model's.
+ *
+ * The OpenAI Decisions check has its own key, bound to OpenAI, so a non-OpenAI planner and the
+ * Decisions check can both have a key.
+ *
+ * The safety check follows the planner until someone picks one: OpenAI Decisions for an OpenAI
+ * planner when the team rules allow its model, else Same model (`defaultDecider`). The file marks
+ * a picked check (`deciderChosen`), and a save never changes a picked one. A file written before
+ * the mark counts as picked, so no check a person saved before is changed.
+ *
+ * The product always acts: a file that names Guide or Dry run loads as Act, and a save never
+ * stores another mode. Until the first saved change, reads of such a file carry `modeChanged`, so
+ * the settings page tells the person their earlier mode is gone. Speech is off by default: a file written before `SPEECH_DEFAULT` loads with
+ * `speak: false` once, and every save after that keeps the person's own choice.
+ *
+ * The invariant, enforced in one place (`keyIn`): a key is handed out only from the slot the
+ * published config file names, and only when that slot's record carries the id the file names
+ * for it. Each kind of key has two slots. A save writes a new key into the slot the published file
+ * does not name, under a new id, and only then publishes the file that names it; the old slot is
+ * cleared after. So a save that fails, or a service that stops at any point of it, leaves the
+ * published file naming the old slot, whose record is untouched: a restart never pairs the old
+ * settings with a replacement key. A file that names no slot (or a damaged one) hands out no key
+ * until the key is saved again. The file and both key reads take one lock, and a key is handed out
+ * only for the config version published now, so a turn that passed its check on the old version
+ * never gets a key saved after it.
+ */
+import {
+  LIVE_AGENT_DEFAULT_CONFIG,
+  defaultDecider,
+  parseConfig,
+  type LiveAgentConfig,
+  type LiveAgentConfigPatch,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import { LIVE_AGENT_PLAN_DEFAULT_MODEL } from "@specweave-studio/shared/liveAgent/planStatus";
+import * as Context from "effect/Context";
+import * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+
+/** The planner's key slots: `<name>.a` and `<name>.b`. */
+export const LIVE_AGENT_KEY_SECRET = "live-agent-api-key";
+/** The OpenAI key used only for OpenAI Decisions checks, bound to `OPENAI_ORIGIN`. */
+export const LIVE_AGENT_DECISIONS_KEY_SECRET = "live-agent-decisions-api-key";
+
+export type KeySlot = "a" | "b";
+/** Which slot holds a key kind's current record, and the id that record must carry. */
+export interface KeyRef {
+  readonly slot: KeySlot;
+  readonly id: string;
+}
+export interface KeyRefs {
+  readonly api: KeyRef | null;
+  readonly decisions: KeyRef | null;
+}
+const NO_KEYS: KeyRefs = { api: null, decisions: null };
+const KIND_SECRET = { api: LIVE_AGENT_KEY_SECRET, decisions: LIVE_AGENT_DECISIONS_KEY_SECRET };
+type KeyKind = keyof KeyRefs;
+
+/** The secret name of one key slot. */
+export const keySlotName = (kind: KeyKind, slot: KeySlot) => `${KIND_SECRET[kind]}.${slot}`;
+export const LIVE_AGENT_CONFIG_FILE = "live-agent.json";
+/**
+ * Written with every saved file. A file without it predates spoken replies being off by default
+ * (and consent version 2), so it loads with `speak: false`; a later save keeps any choice.
+ */
+export const SPEECH_DEFAULT = 2;
+export const OPENAI_ORIGIN = "https://api.openai.com";
+
+export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigError>()(
+  "LiveAgentConfigError",
+  {
+    /** `invalid`: the patch does not fit the provider; `persist`: the file or key could not be written. */
+    reason: Schema.Literals(["invalid", "persist"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason === "invalid"
+      ? `The ${LIVE_AGENT_NAME} settings change does not fit the provider.`
+      : `Could not save the ${LIVE_AGENT_NAME} settings.`;
+  }
+}
+
+type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey">;
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** A server on this Mac: it needs no key and costs nothing. */
+export function isLoopbackEndpoint(baseUrl: string): boolean {
+  try {
+    return LOOPBACK.has(new URL(baseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Where the key may be sent; null when the provider uses no key. */
+export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
+  if (config.provider === "openai") return OPENAI_ORIGIN;
+  if (config.provider !== "openai-compatible" || config.baseUrl === "") return null;
+  try {
+    return new URL(config.baseUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
+interface BoundKey {
+  readonly provider: string;
+  readonly origin: string;
+  readonly key: string;
+  readonly id: string;
+}
+
+const readBound = (bytes: Uint8Array): BoundKey | null => {
+  try {
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (
+      value !== null &&
+      typeof value === "object" &&
+      typeof (value as BoundKey).provider === "string" &&
+      typeof (value as BoundKey).origin === "string" &&
+      typeof (value as BoundKey).key === "string" &&
+      (value as BoundKey).key !== "" &&
+      typeof (value as BoundKey).id === "string" &&
+      (value as BoundKey).id !== ""
+    )
+      return value as BoundKey;
+  } catch {
+    // A damaged entry is no key.
+  }
+  return null;
+};
+
+interface Published {
+  readonly stored: Stored;
+  readonly refs: KeyRefs;
+  /** Whether a person picked the safety check; false means it follows `defaultDecider`. */
+  readonly deciderChosen: boolean;
+  /** The file named Guide or Dry run and no change was saved since. */
+  readonly modeChanged: boolean;
+}
+
+/** What a save knows beyond the patch. */
+export interface SaveContext {
+  /** Whether the team rules allow the OpenAI Decisions model now. Absent: they do not. */
+  readonly decisionsAllowed?: boolean;
+}
+
+const SLOT_ID = /^[A-Za-z0-9-]{1,64}$/;
+const parseRef = (value: unknown): KeyRef | null => {
+  if (value === null || typeof value !== "object") return null;
+  const { slot, id } = value as { slot?: unknown; id?: unknown };
+  return (slot === "a" || slot === "b") && typeof id === "string" && SLOT_ID.test(id)
+    ? { slot, id }
+    : null;
+};
+
+/**
+ * The published config and its key references in a file's text, or null when the file is missing
+ * or damaged. Missing or damaged references name no key.
+ */
+function parsePublished(text: string): Published | null {
+  try {
+    const { keyRefs, speechDefault, deciderChosen, ...fields } = JSON.parse(text) as Record<
+      string,
+      unknown
+    >;
+    const parsed = parseConfig({ ...fields, hasKey: false });
+    if (parsed === null) return null;
+    const { hasKey: _hasKey, hasDecisionsKey: _hasDecisionsKey, ...saved } = parsed;
+    const stored: Stored = {
+      ...saved,
+      mode: "act",
+      ...(speechDefault === SPEECH_DEFAULT ? {} : { speak: false }),
+    };
+    const refs = keyRefs as { api?: unknown; decisions?: unknown } | null | undefined;
+    return {
+      stored,
+      refs: {
+        api: parseRef(refs?.api ?? null),
+        decisions: parseRef(refs?.decisions ?? null),
+      },
+      // A file from before the mark counts as picked: its check is never changed.
+      deciderChosen: deciderChosen !== false,
+      // Read before `mode` is replaced. The file keeps the old mode until the next save, so this
+      // holds across restarts and ends with the first saved change.
+      modeChanged: saved.mode !== "act",
+    };
+  } catch {
+    return null;
+  }
+}
+
+const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+const CONSENT_FIELDS = ["provider", "baseUrl", "model", "decider"] as const;
+/** The prices belong to this provider, endpoint and model; any other one needs its own. */
+const PRICE_FIELDS = ["provider", "baseUrl", "model"] as const;
+
+/**
+ * The config after a patch, or null when the patch cannot apply. Pure. With `followDefault` (no
+ * check was ever picked and the patch picks none), the check follows `defaultDecider`.
+ */
+export function applyPatch(
+  current: Stored,
+  patch: LiveAgentConfigPatch,
+  followDefault: { readonly decisionsAllowed: boolean } | null = null,
+): Stored | null {
+  const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
+  // No client chooses another mode: an older settings page may still send one.
+  // Moving to the plan without naming a model names the plan default, never Codex's own default
+  // or a model chosen for another provider.
+  const toPlan =
+    fields.provider === "codex-plan" &&
+    current.provider !== "codex-plan" &&
+    fields.model === undefined;
+  const next: Stored = {
+    ...current,
+    ...fields,
+    ...(toPlan ? { model: LIVE_AGENT_PLAN_DEFAULT_MODEL } : {}),
+    mode: "act",
+    version: current.version + 1,
+  };
+  const decided =
+    followDefault !== null && patch.decider === undefined
+      ? { ...next, decider: defaultDecider(next, followDefault.decisionsAllowed) }
+      : next;
+  const withUrl =
+    decided.provider === "openai-compatible" ? decided : { ...decided, baseUrl: "" as const };
+  const changed = CONSENT_FIELDS.some((field) => withUrl[field] !== current[field]);
+  const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
+  if (patch.apiKey !== undefined && patch.apiKey !== "" && keyOrigin(withUrl) === null) return null;
+  const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
+  return changed && patch.consent === undefined ? { ...priced, consent: null } : priced;
+}
+
+export class LiveAgentConfigStore extends Context.Service<
+  LiveAgentConfigStore,
+  {
+    /** The redacted config: `hasKey` instead of the key. */
+    readonly read: Effect.Effect<LiveAgentConfig>;
+    readonly save: (
+      patch: LiveAgentConfigPatch,
+      context?: SaveContext,
+    ) => Effect.Effect<LiveAgentConfig, LiveAgentConfigError>;
+    /** The key bound to this config's provider and origin, or null. Only adapters read it. */
+    readonly apiKey: (config: LiveAgentConfig) => Effect.Effect<Redacted.Redacted<string> | null>;
+    /**
+     * The OpenAI key for OpenAI Decisions: its own slot, else the planner's key when the planner
+     * is OpenAI itself. Never another endpoint's key. Only the decision adapter reads it.
+     */
+    readonly decisionsKey: (
+      config: LiveAgentConfig,
+    ) => Effect.Effect<Redacted.Redacted<string> | null>;
+  }
+>()("specweave-studio/liveAgent/LiveAgentConfig/LiveAgentConfigStore") {}
+
+const make = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const crypto = yield* Crypto.Crypto;
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
+  const lock = yield* Semaphore.make(1);
+  let cached: Published | null = null;
+
+  const load = Effect.gen(function* () {
+    if (cached !== null) return cached;
+    const text = yield* fs.readFileString(file).pipe(Effect.option);
+    // A missing or damaged file reads as the default: off, and no key.
+    const published = (Option.isSome(text) ? parsePublished(text.value) : null) ?? {
+      stored: LIVE_AGENT_DEFAULT_CONFIG,
+      refs: NO_KEYS,
+      deciderChosen: false,
+      modeChanged: false,
+    };
+    cached = published;
+    return published;
+  });
+
+  /**
+   * The one key read: the record in the slot `ref` names, carrying `ref`'s id, saved for this
+   * provider and origin. Anything else (no reference, an unreadable slot, another id, another
+   * binding) is no key.
+   */
+  const keyIn = (
+    kind: KeyKind,
+    ref: KeyRef | null,
+    config: Pick<LiveAgentConfig, "provider" | "baseUrl">,
+  ) =>
+    ref === null
+      ? Effect.succeed(null)
+      : secrets.get(keySlotName(kind, ref.slot)).pipe(
+          Effect.map((bytes) => {
+            if (Option.isNone(bytes)) return null;
+            const bound = readBound(bytes.value);
+            const origin = keyOrigin(config);
+            return bound !== null &&
+              bound.id === ref.id &&
+              origin !== null &&
+              bound.provider === config.provider &&
+              bound.origin === origin
+              ? bound.key
+              : null;
+          }),
+          Effect.orElseSucceed(() => null),
+        );
+
+  const OPENAI_ONLY = { provider: "openai", baseUrl: "" } as const;
+  const planKey = (published: Published) => keyIn("api", published.refs.api, published.stored);
+  const ownDecisionsKey = (published: Published) =>
+    keyIn("decisions", published.refs.decisions, OPENAI_ONLY);
+  const decisionsKeyFor = (published: Published) =>
+    Effect.flatMap(ownDecisionsKey(published), (own) =>
+      own !== null || published.stored.provider !== "openai"
+        ? Effect.succeed(own)
+        : planKey(published),
+    );
+
+  const redact = (published: Published) =>
+    Effect.gen(function* () {
+      const key = yield* planKey(published);
+      const decisions = yield* ownDecisionsKey(published);
+      return {
+        ...published.stored,
+        hasKey: key !== null,
+        hasDecisionsKey: decisions !== null,
+        ...(published.modeChanged ? { modeChanged: true } : {}),
+      } satisfies LiveAgentConfig;
+    });
+
+  const persist = (published: Published) =>
+    Effect.gen(function* () {
+      yield* fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 });
+      const temp = `${file}.${yield* crypto.randomUUIDv4}.tmp`;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* fs.open(temp, { flag: "wx", mode: 0o600 });
+          yield* handle.writeAll(
+            encode({
+              ...published.stored,
+              keyRefs: published.refs,
+              speechDefault: SPEECH_DEFAULT,
+              deciderChosen: published.deciderChosen,
+            }),
+          );
+          yield* handle.sync;
+        }),
+      );
+      yield* fs.chmod(temp, 0o600);
+      yield* fs.rename(temp, file).pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
+    });
+
+  const otherSlot = (ref: KeyRef | null): KeySlot => (ref?.slot === "a" ? "b" : "a");
+  /** Best effort: a slot left behind is named by no published file, so it is never read. */
+  const clear = (name: string) => secrets.remove(name).pipe(Effect.ignore);
+
+  const save = (patch: LiveAgentConfigPatch, context: SaveContext = {}) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* load;
+          const next = applyPatch(
+            current.stored,
+            patch,
+            current.deciderChosen ? null : { decisionsAllowed: context.decisionsAllowed === true },
+          );
+          if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
+          const writes: Array<{ readonly kind: KeyKind; readonly value: string }> = [];
+          if (patch.apiKey !== undefined) writes.push({ kind: "api", value: patch.apiKey });
+          if (patch.decisionsApiKey !== undefined)
+            writes.push({ kind: "decisions", value: patch.decisionsApiKey });
+          let refs: KeyRefs = current.refs;
+          /** Slots written for this save, cleared again when it is not published. */
+          const staged: string[] = [];
+          const failed = (cause: unknown) =>
+            Effect.andThen(
+              Effect.forEach(staged, clear, { discard: true }),
+              new LiveAgentConfigError({ reason: "persist", cause }),
+            );
+          for (const { kind, value } of writes) {
+            if (value === "") {
+              refs = { ...refs, [kind]: null };
+              continue;
+            }
+            // Never the slot the published file names: it stays valid until publication.
+            const ref: KeyRef = {
+              slot: otherSlot(current.refs[kind]),
+              id: yield* crypto.randomUUIDv4.pipe(Effect.orDie),
+            };
+            const bound =
+              kind === "api"
+                ? { provider: next.provider, origin: keyOrigin(next), key: value, id: ref.id }
+                : { provider: "openai", origin: OPENAI_ORIGIN, key: value, id: ref.id };
+            const name = keySlotName(kind, ref.slot);
+            staged.push(name);
+            yield* secrets.set(name, encode(bound)).pipe(Effect.catch((cause) => failed(cause)));
+            refs = { ...refs, [kind]: ref };
+          }
+          const published: Published = {
+            stored: next,
+            refs,
+            deciderChosen: current.deciderChosen || patch.decider !== undefined,
+            // A saved change came from the settings page, where the note was shown.
+            modeChanged: false,
+          };
+          yield* persist(published).pipe(Effect.catch((cause) => failed(cause)));
+          cached = published;
+          // Published: the slots the file no longer names are cleared.
+          for (const { kind } of writes)
+            for (const slot of ["a", "b"] as const)
+              if (refs[kind]?.slot !== slot) yield* clear(keySlotName(kind, slot));
+          return yield* redact(published);
+        }),
+      )
+      .pipe(Effect.uninterruptible);
+
+  /** The key for `config` only while it is the published version. */
+  const published = (
+    config: LiveAgentConfig,
+    read: (published: Published) => Effect.Effect<string | null>,
+  ) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* load;
+        if (current.stored.version !== config.version) return null;
+        const key = yield* read(current);
+        return key === null ? null : Redacted.make(key);
+      }),
+    );
+
+  return LiveAgentConfigStore.of({
+    read: lock.withPermits(1)(Effect.flatMap(load, redact)),
+    save,
+    // The key of the published config itself, so the provider, origin and version agree.
+    apiKey: (config) => published(config, planKey),
+    decisionsKey: (config) => published(config, decisionsKeyFor),
+  });
+});
+
+export const layer = Layer.effect(LiveAgentConfigStore, make);

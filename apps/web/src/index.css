@@ -2228,6 +2228,12 @@ video.artifact-viewer-media {
   animation: sidebar-drag-label-reveal 200ms step-end;
 }
 
+@keyframes hands-opening {
+  50% {
+    transform: scaleY(0.6);
+  }
+}
+
 @keyframes sidebar-drag-label-reveal {
   from {
     visibility: hidden;

@@ -13,10 +13,23 @@
 
 <p align="center">Persi runs the coding agents you already use, Claude Code, Codex and Copilot, as one team on your own machines. Every project gets a coordinator: it hands out the work, can have a different model family review the result, and, with SpecWeave set up in the project, keeps the plan and the proof of done as files in your repository. The same app briefs you each morning on the mail that needs a reply and on your day, and sends only the replies you approve.</p>
 
+<table align="center">
+<tr>
+<td width="112" align="center" valign="middle">
+<a href="docs/user/computer-use.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-jarvis-mark-dark.png" /><img src="assets/readme/persi-jarvis-mark-light.png" width="96" alt="Persi Jarvis mark: a speech bubble holding a pointer" /></picture></a>
+</td>
+<td valign="middle">
+<b>New on Mac: Persi Jarvis. Talk to your Mac. Jarvis does it.</b><br/>
+Say what you want, or type it. Persi Jarvis opens apps, switches between them, makes a window bigger and puts it back, and points at what you ask about. Move the mouse and it waits for you. Steps that send, pay or delete wait for your click on the pill. Screen pictures go only to the AI provider you chose. macOS 14 or later, spoken requests in English, off until you turn it on.<br/>
+<a href="docs/user/computer-use.md">See how Persi Jarvis works</a>
+</td>
+</tr>
+</table>
+
 <p align="center"><sub>From the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>. Website: <a href="https://persi.dev/">persi.dev</a>.</sub></p>
 
 <p align="center">
-  <a href="https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
+  <a href="https://github.com/anton-abyzov/persi/releases/latest/download/Persi-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
   <a href="https://github.com/anton-abyzov/persi/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-0078D4?logo=windows&logoColor=white&style=for-the-badge" /></a>
   <a href="https://github.com/anton-abyzov/persi/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-FCC624?logo=linux&logoColor=black&style=for-the-badge" /></a>
 </p>
@@ -48,6 +61,14 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 ## What it does
 
 <table>
+<tr>
+<td colspan="2">
+<h3>Persi Jarvis: talk to your Mac</h3>
+<p>Press the talk shortcut (Control+Option+H) and say what you want, or type it. Persi Jarvis looks at the screen, opens and switches apps, makes a window bigger and puts it back, and points at the control you ask about with a label. Opening and switching apps runs on the Mac with no model call.</p>
+<p>You stay in control: move the mouse, click or type and it pauses; press Esc twice or say "stop" to end it. It never types in a terminal and never acts in Persi itself. Your voice is recognized on the Mac. Each request sends a picture of the display under the pointer, your words as text and the names of the controls on screen to the model you chose: your ChatGPT plan through the Codex app, an OpenAI API key, or your own OpenAI-compatible server. As an optional safety check, Jev on OpenRouter gets each click, typing or key press step and your request. Clicks, typing and scrolling are not yet reliable in testing, so check the result.</p>
+<p><a href="docs/user/computer-use.md">Docs</a></p>
+</td>
+</tr>
 <tr>
 <td colspan="2">
 <h3>A personal assistant in the same app</h3>
@@ -210,7 +231,7 @@ Persi is developed in Persi. Between November 7 and December 4, 2026: 1,171 pull
 
 ## Install
 
-1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.dmg) and drag the app to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
+1. **Mac.** Download [Persi-arm64.dmg](https://github.com/anton-abyzov/persi/releases/latest/download/Persi-arm64.dmg) and drag the app to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
 2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/persi/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
 3. **An agent.** Install and sign in to at least one coding agent, for example Claude Code or Codex. You also need git.
 
