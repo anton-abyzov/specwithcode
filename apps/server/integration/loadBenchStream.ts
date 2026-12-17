@@ -160,8 +160,29 @@ class StreamingThread {
   }
 
   finish(): Promise<void> {
+    // A fresh tick: event ids carry it, and reusing the last one fails the write.
+    this.tick++;
     const at = now();
     const events: DomainEvent[] = [];
+    if (this.tool !== null) {
+      // Complete the tool call in flight, as a provider does before ending the turn.
+      const tool = this.tool;
+      this.tool = null;
+      events.push(
+        heavyToolItemEvents({
+          threadId: this.threadId,
+          runId: this.run.id,
+          nodeId: this.run.rootNodeId,
+          key: this.key,
+          index: tool.index,
+          ordinal: tool.ordinal,
+          churn: TOOL_CHURN,
+          startedAt: tool.startedAt,
+          completedAt: at,
+          eventIdPrefix: `${this.key}:t${this.tick}`,
+        }).at(-1)!,
+      );
+    }
     if (this.text.length > 0) events.push(...this.answer(true));
     events.push({
       ...this.common(at),

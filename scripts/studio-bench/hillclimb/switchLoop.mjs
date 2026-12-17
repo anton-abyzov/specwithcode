@@ -15,10 +15,15 @@
 //   focus_ms                pointerdown until the composer editor is document.activeElement
 //                           (focusin time); focus_miss_count when it is not within 1.5 s
 //                           of the content frame
-//   first_key_ms            keydown timeStamp of one character typed right after the
-//                           switch until the frame after the editor shows it (rAF, then a
-//                           message-channel task)
-//   typing_p90_ms           p90 of that latency over 30 characters typed at 10/s
+//   first_key_ms            one key pressed the moment the composer takes focus after a
+//                           switch (16 switches back to threads loaded earlier, 4 of them
+//                           the big thread, so the key can meet the data commit): keydown
+//                           timeStamp until the frame after the editor shows the
+//                           character (rAF, then a message-channel task).
+//                           first_key_lost_count: switches where focus never came, so no
+//                           key could be typed; first_key_slow_share: keys over 16.7 ms
+//   typing_p90_ms           p90 of that latency over 5 x 30 characters typed at 10/s,
+//                           starting the moment the composer takes focus
 //   window_refocus_ms       visibilitychange to visible plus window focus, until the main
 //                           thread is free (end of the last long task within 1 s, else two
 //                           frames)
@@ -177,6 +182,8 @@ export function switchInstrumentation() {
     };
     document.addEventListener("focusin", onFocusIn, true);
     const started = performance.now();
+    let focusLanded;
+    state.focusPromise = new Promise((resolve) => (focusLanded = resolve));
     state.done = new Promise((resolve) => {
       const frame = () => {
         const now = performance.now();
@@ -187,7 +194,10 @@ export function switchInstrumentation() {
           }
           if (state.focused === null) {
             const active = document.activeElement;
-            if (isComposer(active) && active.isContentEditable) state.focused = state.focusIn ?? now;
+            if (isComposer(active) && active.isContentEditable) {
+              state.focused = state.focusIn ?? now;
+              focusLanded(true);
+            }
           }
         }
         const settled =
@@ -195,6 +205,7 @@ export function switchInstrumentation() {
         if (settled || now - started > timeoutMs) {
           document.removeEventListener("focusin", onFocusIn, true);
           commits.disconnect();
+          focusLanded(false);
           resolve({
             down: state.down,
             committed: state.committed,
@@ -238,16 +249,21 @@ function rowLocator(page, title) {
  * One sidebar switch. Returns {switch_ms, focus_ms, focus_miss} measured in the page.
  * The row needle is `<threadId>:`, which every row id of the thread carries.
  */
-async function switchTo(page, thread, { timeoutMs = 20_000 } = {}) {
+async function switchTo(page, thread, { timeoutMs = 20_000, onFocus = null } = {}) {
   await page.evaluate(
     ({ id, needle, timeoutMs }) => window.__sw.armSwitch({ id, needle, timeoutMs }),
     { id: thread.id, needle: `${thread.id}:`, timeoutMs },
   );
   await rowLocator(page, thread.title).click({ timeout: timeoutMs });
+  // Typing starts the moment the composer takes focus, as a person typing on arrival.
+  let typed = null;
+  if (onFocus && (await page.evaluate(() => window.__sw.current.focusPromise)))
+    typed = await onFocus();
   const result = await page.evaluate(() => window.__sw.current.done);
   if (result.down === null || result.painted === null)
     throw new Error(`switch to ${thread.title} did not render (${JSON.stringify(result)})`);
   return {
+    typed,
     switch_ms: result.painted - result.down,
     commit_ms: result.committed - result.down,
     focus_ms: result.focused === null ? null : result.focused - result.down,
@@ -256,20 +272,25 @@ async function switchTo(page, thread, { timeoutMs = 20_000 } = {}) {
   };
 }
 
-/** Types `text` into the composer (clicking it first after a focus miss) and clears it. */
-async function typeAndClear(page, text, { delay = 0 } = {}) {
-  const editor = page.getByTestId("composer-editor").first();
+/** Types `text` where focus is (the composer, called once it has focus); returns the keys' start index. */
+async function typeNow(page, text, { delay = 0 } = {}) {
+  const from = await page.evaluate(() => window.__sw.keys.length);
+  if (delay > 0) await page.keyboard.type(text, { delay });
+  else await page.keyboard.press(text);
+  return from;
+}
+
+/** Latencies of the keys typed since `from`, then clears the composer. */
+async function collectAndClear(page, from) {
+  await sleep(250);
+  const keys = await page.evaluate((from) => window.__sw.keys.slice(from), from);
   const focused = await page.evaluate(
     () => document.activeElement?.getAttribute?.("data-testid") === "composer-editor",
   );
-  if (!focused) await editor.click();
-  const from = await page.evaluate(() => window.__sw.keys.length);
-  if (delay > 0) await page.keyboard.type(text, { delay });
-  else await page.keyboard.type(text);
-  await sleep(250);
-  const keys = await page.evaluate((from) => window.__sw.keys.slice(from), from);
-  await page.keyboard.press("Meta+A");
-  await page.keyboard.press("Backspace");
+  if (focused) {
+    await page.keyboard.press("Meta+A");
+    await page.keyboard.press("Backspace");
+  }
   return keys
     .filter((key) => key.inComposer && key.painted !== null)
     .map((key) => key.painted - key.down);
@@ -296,14 +317,15 @@ async function refocus(page, { evict }) {
 }
 
 /**
- * Mean of the middle 80%. Switch times are frame-quantized (16.7 ms), so a loop's
+ * Mean of the middle 80% (at least the extremes from 5 values). Switch times are frame-quantized (16.7 ms), so a loop's
  * median jumps between two frame counts from sample to sample; the trimmed mean
  * moves smoothly with the share of switches that make the earlier frame.
  */
-function trimmedMean(values, trim = 0.1) {
+export function trimmedMean(values, trim = 0.1) {
   const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
   if (sorted.length === 0) return null;
-  const cut = Math.floor(sorted.length * trim);
+  // From 5 values on, the extremes always go.
+  const cut = sorted.length >= 5 ? Math.max(1, Math.floor(sorted.length * trim)) : 0;
   const kept = sorted.slice(cut, sorted.length - cut);
   return kept.reduce((sum, value) => sum + value, 0) / kept.length;
 }
@@ -336,17 +358,19 @@ export function navigationPlan(fixture, streamingThreads) {
     title: fixture.bigThreadTitle,
   };
   // Fillers push the big thread out of the 3 retained snapshots between opens.
-  const fillers = [...(fixture.longThreads ?? []).slice(0, 3), ...cold.slice(0, 6)];
+  const fillers = cold.slice(0, 12);
   return { cold, warm, back, big, fillers };
 }
 
-/** The streaming threads: recent, visible in the sidebar, interleaved with navigated ones. */
+/**
+ * The streaming threads: the long threads first (5,000-10,000 items, so every streamed
+ * event re-projects a heavy shell, as on the owner's machine), then recent small ones.
+ * All of them head the sidebar and none is navigated.
+ */
 export function streamingPlan(fixture, count) {
-  const recent = fixture.recentThreads ?? [];
-  const picked = [];
-  for (let index = 1; picked.length < count && index < recent.length; index += 4)
-    picked.push(recent[index]);
-  return picked;
+  const long = fixture.longThreads ?? [];
+  const recent = (fixture.recentThreads ?? []).slice(-Math.max(0, count - long.length));
+  return [...long, ...recent].slice(0, count);
 }
 
 /**
@@ -425,8 +449,13 @@ export async function measurePhase({
   const firstKey = [];
   let focusMisses = 0;
   let switches = 0;
-  const record = async (thread, bucket, { key = true, commitBucket = null, label = "" } = {}) => {
-    const result = await switchTo(page, thread);
+  let current = null;
+  let lostKeys = 0;
+  const record = async (thread, bucket, { commitBucket = null, label = "", onFocus = null } = {}) => {
+    // Clicking the open thread is not a switch: focus would stay on the row.
+    if (thread.id === current) throw new Error(`harness clicked the open thread ${thread.title}`);
+    const result = await switchTo(page, thread, { onFocus });
+    current = thread.id;
     switches++;
     if (bucket) bucket.push(result.switch_ms);
     if (bucket && commitBucket) commitBucket.push(result.commit_ms);
@@ -435,7 +464,10 @@ export async function measurePhase({
       focusMisses++;
       misses.push(`${label}: ${thread.title} (focus on ${result.active})`);
     }
-    if (key) firstKey.push(...(await typeAndClear(page, "k")));
+    if (onFocus) {
+      if (result.typed === null) lostKeys++;
+      else result.keys = await collectAndClear(page, result.typed);
+    }
     await settle(page);
     return result;
   };
@@ -455,16 +487,29 @@ export async function measurePhase({
     });
   // Big thread, reopened after three other threads each time.
   for (let round = 0; round < 4; round++) {
-    await record(plan.big, big, { key: false, commitBucket: commits.big, label: "big" });
+    await record(plan.big, big, { commitBucket: commits.big, label: "big" });
     for (const filler of plan.fillers.slice(round * 3, round * 3 + 3))
-      await record(filler, null, { key: false, label: "filler" });
+      await record(filler, null, { label: "filler" });
   }
-  // Typing right after a switch: 30 characters at about 10 per second, 5 times.
+  // First key: pressed the moment focus lands, on 16 switches to threads opened before
+  // (out of the retained snapshots, so their data commit can follow the focus).
+  const keyRound = [...plan.cold.slice(0, 12)];
+  for (let index = 0; index < 16; index++) {
+    const thread = index % 4 === 3 ? plan.big : keyRound[(index - Math.floor(index / 4)) % 12];
+    const result = await record(thread, null, {
+      label: "first-key",
+      onFocus: () => typeNow(page, "k"),
+    });
+    if (result.keys) firstKey.push(...result.keys);
+  }
+  // Typing on arrival: 30 characters at about 10 per second, 5 times.
   const typed = [];
   for (let round = 0; round < 5; round++) {
-    await record(plan.back[round % 2], null, { key: false, label: "typing" });
-    typed.push(...(await typeAndClear(page, "the quick brown fox jumps over", { delay: 100 })));
-    await settle(page);
+    const result = await record(plan.back[round % 2], null, {
+      label: "typing",
+      onFocus: () => typeNow(page, "the quick brown fox jumps over", { delay: 100 }),
+    });
+    if (result.keys) typed.push(...result.keys);
   }
   // Window refocus, plain and after a simulated 2-minute hide.
   const refocusMs = [];
@@ -477,13 +522,13 @@ export async function measurePhase({
   }
   for (let round = 0; round < 5; round++) {
     // Leave on A, having come from B: B is a remembered timeline until the eviction.
-    await record(plan.back[1], null, { key: false, label: "hide-prepare" });
-    await record(plan.back[0], null, { key: false, label: "hide-prepare" });
+    if (current !== plan.back[1].id) await record(plan.back[1], null, { label: "hide-prepare" });
+    await record(plan.back[0], null, { label: "hide-prepare" });
     const shown = await refocus(page, { evict: true });
     refocusEvictedMs.push(shown.ms);
     firedTimers += shown.fired;
     await settle(page);
-    afterHide.push((await record(plan.back[1], null, { key: false, label: "after-hide" })).switch_ms);
+    afterHide.push((await record(plan.back[1], null, { label: "after-hide" })).switch_ms);
   }
 
   traffic.counting = false;
@@ -507,6 +552,16 @@ export async function measurePhase({
   const heap = await cdp.send("Runtime.getHeapUsage");
   const streamResult = stream ? await stream.stop() : null;
   await page.close();
+  // The load must be what was asked for, or the phase means nothing.
+  if (streamResult) {
+    const expected = Number(rate);
+    if (
+      streamResult.error ||
+      streamResult.failures > 0 ||
+      !(streamResult.writesPerSecondPerThread >= 0.9 * expected)
+    )
+      throw new Error(`streaming load off target: ${JSON.stringify(streamResult)}`);
+  }
 
   const minutes = seconds / 60;
   const coldStat = stat(cold);
@@ -552,6 +607,10 @@ export async function measurePhase({
     first_key_ms: keyStat.p50,
     first_key_p90_ms: keyStat.p90,
     first_key_n: keyStat.n,
+    first_key_lost_count: lostKeys,
+    first_key_slow_share: firstKey.length
+      ? firstKey.filter((value) => value > 16.7).length / firstKey.length
+      : null,
     keydown_event_timing_max_ms: renderer.keydownEventTimingMax,
     typing_p90_ms: typingStat.p90,
     typing_n: typingStat.n,

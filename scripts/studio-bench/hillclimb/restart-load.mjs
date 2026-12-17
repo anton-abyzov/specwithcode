@@ -25,8 +25,8 @@
 // window refocus (also after a simulated 2-minute hide), renderer long tasks and heap,
 // server event-loop delay and SQL time, websocket traffic. Definitions are in
 // switchLoop.mjs and in summary.json. With --switch-loop the older cold deep link,
-// restore and draft checks run only with --legacy. Use --scale heavy for the
-// owner-shaped fixture.
+// restore and draft checks run only with --legacy. --scale heavy (the owner-shaped
+// fixture) implies --switch-loop, and there --writer-load means the streaming phase.
 // Results: <out>/samples.jsonl (one row per sample and build) and <out>/summary.json
 // with medians and paired deltas against the first build (95% bootstrap interval).
 // The browser is always headless. The builds must share this checkout's lockfile.
@@ -94,6 +94,13 @@ function parseArgs(argv) {
   }
   if (options.builds.length < 1) throw new Error("Pass at least one --build name=path");
   if (!options.out) throw new Error("Pass --out <directory outside the repository>");
+  // The heavy fixture exists for the switch loop; there --writer-load means the
+  // streaming phase (the cross-process writer would only block the server's own writes).
+  if (options.scale === "heavy") options.switchLoop = true;
+  if (options.switchLoop && options.writerLoad) {
+    options.writerLoad = false;
+    if (!options.phases.includes("streaming")) options.phases.push("streaming");
+  }
   if (options.phases.some((phase) => phase !== "idle" && phase !== "streaming"))
     throw new Error("--phases takes idle and/or streaming");
   if (options.streamingThreads < 1) options.phases = options.phases.filter((p) => p !== "streaming");
@@ -476,6 +483,7 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
       const plan = navigationPlan(fixture, streamingThreads);
       // Alternate the phase order by sample so neither phase always gets a cold server.
       const phases = index % 2 === 0 ? options.phases : [...options.phases].reverse();
+      row.phase_order = phases.join(",");
       for (const phase of phases) {
         const context = await newContext(browser, origin, session);
         try {
@@ -554,6 +562,8 @@ const PHASE_METRICS = [
   "focus_miss_count",
   "first_key_ms",
   "first_key_p90_ms",
+  "first_key_slow_share",
+  "first_key_lost_count",
   "typing_p90_ms",
   "window_refocus_ms",
   "window_refocus_evicted_ms",
