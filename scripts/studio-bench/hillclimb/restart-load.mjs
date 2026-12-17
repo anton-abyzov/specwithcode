@@ -202,9 +202,9 @@ async function measureRestore(page, timeoutMs) {
       const before = scroller.scrollTop;
       const max = scroller.scrollHeight - scroller.clientHeight;
       const screens = 2 * scroller.clientHeight;
-      // Toward whichever end of the loaded window has more room, up to two screens.
-      scroller.scrollTop =
-        before >= max - before ? Math.max(0, before - screens) : Math.min(max, before + screens);
+      // Only move up. Scrolling down to the live edge saves a follow-end
+      // position, which is not a mid-history reading position on reload.
+      scroller.scrollTop = Math.max(0, before - screens);
       return { moved: Math.abs(before - scroller.scrollTop), height: scroller.scrollHeight, max };
     }, TIMELINE);
   let { moved, height } = await scrollAway();
@@ -216,11 +216,25 @@ async function measureRestore(page, timeoutMs) {
     if ((await earlier.count()) > 0) {
       await earlier.click();
       await sleep(1500);
+      // Prepending can leave the viewport at either edge. Establish a
+      // measured tail first so the following upward movement is real.
+      await page.evaluate(async (selector) => {
+        const scroller = document.querySelector(selector);
+        scroller.scrollTop = scroller.scrollHeight;
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      }, TIMELINE);
       result.restore_mode = "earlier-page";
       ({ moved, height } = await scrollAway());
     }
   }
   await sleep(800);
+  const away = await page.evaluate((selector) => {
+    const scroller = document.querySelector(selector);
+    return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  }, TIMELINE);
+  result.anchor_from_end_px = away;
+  if (away < 300) return { ...result, restore_error: "reading position too close to live edge" };
   const anchor = await page.evaluate(readAnchor, TIMELINE);
   if (!anchor) return { ...result, restore_error: "no anchor row" };
   if (anchor.id === landing?.id || moved < 300)
