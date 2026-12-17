@@ -422,14 +422,14 @@ export function RoutePanel({
         </p>
         <p>
           {router
-            ? tx("OpenRouter bills each use, including the picture check.")
+            ? tx("OpenRouter bills per use.")
             : local
               ? tx("Local models are free to use.")
               : route.local
                 ? tx(
                     "Enter 0 for both prices if the server is free. It may bill for forwarded requests.",
                   )
-                : tx("The provider bills each use, including the picture check.")}
+                : tx("The provider bills per use.")}
         </p>
       </div>
       <div className="grid min-w-0 gap-x-4 gap-y-2 sm:grid-cols-2">
@@ -573,7 +573,7 @@ export function RoutePanel({
         <span className="text-xs text-muted-foreground">
           {route.local
             ? tx("Uses a test picture, never your screen.")
-            : tx("Billed by the provider. Uses a test picture, never your screen.")}
+            : tx("Paid check. Uses a test picture, never your screen.")}
         </span>
       </div>
       <p
