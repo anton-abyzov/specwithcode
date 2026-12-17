@@ -15,6 +15,7 @@ import {
   type LiveAgentPlanStatus,
   type LiveAgentPlanTier,
 } from "@specweave-studio/shared/liveAgent/planStatus";
+import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -25,7 +26,7 @@ import type { CodexPlanClient, CodexPlanModel } from "./adapters/codexPlan.ts";
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
-/** The saved speed tier, in its own small file next to the Ask Persi settings. */
+/** The saved speed tier, in its own small file next to the Persi Jarvis settings. */
 export const LIVE_AGENT_PLAN_CHOICE_FILE = "live-agent-plan-choice.json";
 
 /** The saved tier; a missing or damaged file reads as the default, never as Faster. */
@@ -42,17 +43,21 @@ export const readPlanTier = (fs: FileSystem.FileSystem, path: Path.Path, stateDi
       : LIVE_AGENT_PLAN_DEFAULT_TIER;
   }).pipe(Effect.orElseSucceed(() => LIVE_AGENT_PLAN_DEFAULT_TIER));
 
-/** Saves the tier: written to a private temporary file, then moved into place. */
+/**
+ * Saves the tier: written to a private temporary file of its own, then moved into place, so two
+ * saves at once never move each other's file.
+ */
 export const writePlanTier = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
+  crypto: Crypto.Crypto,
   stateDir: string,
   tier: LiveAgentPlanTier,
 ) =>
   Effect.gen(function* () {
     const file = path.join(stateDir, LIVE_AGENT_PLAN_CHOICE_FILE);
-    const temp = `${file}.tmp`;
-    yield* fs.makeDirectory(stateDir, { recursive: true });
+    const temp = `${file}.${yield* crypto.randomUUIDv4}.tmp`;
+    yield* fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 });
     yield* fs.writeFileString(temp, `{"tier":"${tier}"}\n`, { mode: 0o600 });
     yield* fs.rename(temp, file).pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
   });

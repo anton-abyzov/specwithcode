@@ -977,7 +977,7 @@ const make = Effect.gen(function* () {
         }
       }
       if (choice.tier !== undefined)
-        yield* writePlanTier(fs, path, stateDir, choice.tier).pipe(Effect.orDie);
+        yield* writePlanTier(fs, path, crypto, stateDir, choice.tier).pipe(Effect.orDie);
       return yield* planStatus(false);
     });
 
