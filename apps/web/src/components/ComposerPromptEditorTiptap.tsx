@@ -91,7 +91,8 @@ import type { ComposerDraftContextRecords } from "./composerContextPresentation"
 export interface ComposerPromptEditorHandle {
   focus: () => void;
   focusAt: (cursor: number) => void;
-  focusAtEnd: () => void;
+  /** True when the editor took focus; false while it is not ready. */
+  focusAtEnd: () => boolean;
   readSelectionRange: () => { start: number; end: number };
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
   readSnapshot: () => {
@@ -1229,19 +1230,20 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
   }, [cursor, editor, richText, skillLabelFor, value]);
 
   const focusAt = useCallback(
-    (nextCursor: number) => {
-      if (!editor || editor.isDestroyed) return;
+    (nextCursor: number): boolean => {
+      if (!editor || editor.isDestroyed) return false;
       editor.view.dom.focus({ preventScroll: true });
+      const focused = document.activeElement === editor.view.dom;
       // A newer prompt is waiting to be applied (a chip was just inserted
       // through the store). Reporting the editor's stale text now would
       // overwrite that prompt; the pending rewrite places the caret instead.
-      if (snapshotRef.current.value !== latestValueRef.current) return;
+      if (snapshotRef.current.value !== latestValueRef.current) return focused;
       const boundedCursor = clampCollapsedComposerCursor(snapshotRef.current.value, nextCursor);
       const map = serializeEditorDoc(editor.state.doc);
       const flat = collapsedToFlat(map, boundedCursor);
       editor.commands.setTextSelection(flatToPm(map, flat));
       scrollTiptapCaretIntoView(editor);
-      if (boundedCursor === snapshotRef.current.cursor) return;
+      if (boundedCursor === snapshotRef.current.cursor) return focused;
       snapshotRef.current = {
         value: snapshotRef.current.value,
         cursor: boundedCursor,
@@ -1259,6 +1261,7 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
         false,
         snapshotRef.current.contextIds,
       );
+      return focused;
     },
     [editor],
   );
@@ -1270,14 +1273,13 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
         focusAt(snapshotRef.current.cursor);
       },
       focusAt,
-      focusAtEnd: () => {
+      focusAtEnd: () =>
         focusAt(
           collapseExpandedComposerCursor(
             snapshotRef.current.value,
             snapshotRef.current.value.length,
           ),
-        );
-      },
+        ),
       readSelectionRange: () => {
         readSnapshot();
         return selectionRangeRef.current;

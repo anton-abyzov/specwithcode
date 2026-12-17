@@ -1563,7 +1563,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
 // --------------------------------------------------------------------------
 
 export interface ChatComposerHandle {
-  focusAtEnd: () => void;
+  /** True when the composer took focus; false while its editor is not ready. */
+  focusAtEnd: () => boolean;
   focusAt: (cursor: number) => void;
   /** Expand the desktop composer at the timeline end without taking focus. */
   restoreAfterTimelineReachedEnd: () => void;
@@ -7049,9 +7050,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useImperativeHandle(
     composerRef,
     () => ({
-      focusAtEnd: () => {
-        composerEditorRef.current?.focusAtEnd();
-      },
+      focusAtEnd: () => composerEditorRef.current?.focusAtEnd() === true,
       focusAt: (cursor: number) => {
         composerEditorRef.current?.focusAt(cursor);
       },

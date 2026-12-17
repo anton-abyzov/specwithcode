@@ -648,6 +648,7 @@ import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
 import { isTimelineScrollTarget } from "./chat/timelineScrollTarget";
+import { startSwitchComposerFocus } from "./chat/switchComposerFocus";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { fallbackModelState } from "./chat/ModelStateTag";
 import { DraftMachinePicker } from "./chat/DraftMachinePicker";
@@ -6135,9 +6136,10 @@ function useChatViewActions(
     ],
   );
 
-  const focusComposer = useCallback(() => {
-    composerRef.current?.focusAtEnd();
-  }, [composerRef]);
+  const focusComposer = useCallback(
+    (): boolean => composerRef.current?.focusAtEnd() === true,
+    [composerRef],
+  );
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
   const onInterrupt = useCallback(async () => {
@@ -8605,14 +8607,27 @@ function useChatViewActions(
   // The viewer overlay's copy of the thread leaves focus with the viewer, so
   // its keys (arrows, zoom) work on open; a click puts it in the composer.
   const inViewerOverlay = useContext(InViewerOverlay);
-  useEffect(() => {
+  // Focus lands in the commit that shows the thread, so keys typed right after
+  // the click reach the composer; a not-yet-ready editor gets a few frames.
+  // Never from a dialog, menu, search field or anything else that takes typing.
+  useLayoutEffect(() => {
     if (!activeThread?.id || terminalUiState.terminalOpen || inViewerOverlay) return;
-    const frame = window.requestAnimationFrame(() => {
-      focusComposer();
+    return startSwitchComposerFocus({
+      focus: focusComposer,
+      // The composer's own editor (keyboard switch while typing) still moves its caret to the end.
+      canTakeFocus: () => {
+        const active = document.activeElement;
+        return (
+          shouldRefocusComposerOnWindowFocus(active) ||
+          (active instanceof HTMLElement &&
+            active.isContentEditable &&
+            active.closest('[data-chat-composer-overlay="true"]') !== null)
+        );
+      },
+      requestFrame: (callback) => window.requestAnimationFrame(callback),
+      cancelFrame: (frame) => window.cancelAnimationFrame(frame),
+      pointerTarget: document,
     });
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
   }, [activeThread?.id, focusComposer, inViewerOverlay, terminalUiState.terminalOpen]);
 
   // Tabbing back into the app lands focus wherever it last was, often the right panel or the
