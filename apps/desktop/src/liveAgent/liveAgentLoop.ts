@@ -3846,7 +3846,20 @@ export class LiveAgentLoop {
     let again: AgentCommand;
     let found: ScreenElement | null = null;
     if (scroll) {
-      if (fresh.frame.width !== was.frame.width || fresh.frame.height !== was.frame.height)
+      // The scroll's point is in the window: both looks must show the same window at the same
+      // frame, on a display image of the same size. No window, or no frame, is no retry.
+      const before = was.window?.frame;
+      const after = fresh.window?.frame;
+      if (
+        fresh.frame.width !== was.frame.width ||
+        fresh.frame.height !== was.frame.height ||
+        !before ||
+        !after ||
+        before.x !== after.x ||
+        before.y !== after.y ||
+        before.w !== after.w ||
+        before.h !== after.h
+      )
         return false;
       again = command;
     } else {

@@ -4657,12 +4657,14 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
       body.op === "act" && body.command.verb === "scroll" ? [body.obs] : [],
     );
 
+  const page = { id: 21, title: "Results", frame: { x: 0, y: 40, w: 1280, h: 760 } };
+
   it("scrolls once more on a new look after a stale refusal (t95 run 2 scroll_down_2)", async () => {
     let looks = 0;
     let acts = 0;
     const r = loopRig("act", {
       answers: {
-        observe: () => frameBody({ obs: `obs-${++looks}` }),
+        observe: () => frameBody({ obs: `obs-${++looks}`, window: page }),
         act: () => (++acts === 1 ? { outcome: "stale_target", t: 15 } : { outcome: "done", t: 20 }),
       },
     });
@@ -4676,7 +4678,10 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
 
   it("retries a stale scroll only once, and never in another window", async () => {
     const always = loopRig("act", {
-      answers: { act: () => ({ outcome: "stale_target", t: 30 }) },
+      answers: {
+        observe: () => frameBody({ window: page }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
     });
     always.typed("scroll down");
     await vi.waitFor(() => expect(always.rows).toHaveLength(1));
@@ -4693,6 +4698,30 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
     moved.typed("scroll down");
     await vi.waitFor(() => expect(moved.rows).toHaveLength(1));
     expect(scrolls(moved)).toHaveLength(1);
+  });
+
+  it("never retries a stale scroll without a window, or in a window that moved or resized (review neon-45, L6)", async () => {
+    const windows = [
+      [null, null],
+      [
+        { id: 21, title: "Results" },
+        { id: 21, title: "Results" },
+      ],
+      [page, { ...page, frame: { ...page.frame, x: 200 } }],
+      [page, { ...page, frame: { ...page.frame, h: 500 } }],
+    ] as const;
+    for (const [first, second] of windows) {
+      let looks = 0;
+      const r = loopRig("act", {
+        answers: {
+          observe: () => frameBody({ window: ++looks === 1 ? first : second }),
+          act: () => ({ outcome: "stale_target", t: 30 }),
+        },
+      });
+      r.typed("scroll down");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(scrolls(r)).toHaveLength(1);
+    }
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
