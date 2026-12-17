@@ -59,16 +59,25 @@ public final class WatchLiveChannel: LiveRelayChannel {
   private var recovering: Bool { recoveryDeadline != nil }
   private var linkRevision = 0
   private var sceneActive = true
+  private var screenDimmed = false
+  /// Either leaving the active scene or dimming Always-On Display starts
+  /// quiet-call battery conservation without pausing active link recovery (1907).
+  private var conserving: Bool { !sceneActive || screenDimmed }
   private var reachable: Bool?
   private var canProbe: Bool { sceneActive && reachable != false }
   private var retry: Task<Void, Never>?
-  public func sceneChanged(active: Bool) {
-    guard !closed, sceneActive != active else { return }
-    linkRevision += 1
+  public func sceneChanged(active: Bool, dimmed: Bool = false) {
+    guard !closed, sceneActive != active || screenDimmed != dimmed else { return }
+    let wasConserving = conserving
+    let activeChanged = sceneActive != active
+    if activeChanged { linkRevision += 1 }
     sceneActive = active
-    wristDown = active ? nil : .now
-    if active { pace?.cancel() }
-    if canProbe { retry?.cancel() }
+    screenDimmed = dimmed
+    if conserving != wasConserving {
+      wristDown = conserving ? .now : nil
+      if !conserving { pace?.cancel() }
+    }
+    if activeChanged, canProbe { retry?.cancel() }
   }
   public var record: ((WatchLiveTrace.Kind, Int) -> Void)?
 
@@ -86,9 +95,10 @@ public final class WatchLiveChannel: LiveRelayChannel {
   /// Recovery includes the original exchange and fits inside the phone's
   /// 12-second silence limit. A start is never retried.
   ///
-  /// With the wrist down and nothing said for ten seconds the link is asked
-  /// twice a second, not ten times: each exchange wakes both radios (1883).
-  /// Speech ends that wait at once, so only an answer can start 0.4 s later.
+  /// With the wrist down or screen dimmed and nothing said for ten seconds the
+  /// link is asked twice a second, not ten times: each exchange wakes both
+  /// radios (1883, 1907). Speech ends that wait at once, so only an answer can
+  /// start 0.4 s later.
   static func interval(base: Duration, idle: Duration, active: Bool = true) -> Duration {
     guard base == .milliseconds(60) else { return base }
     if !active, idle >= .seconds(10) { return .milliseconds(500) }
@@ -105,8 +115,9 @@ public final class WatchLiveChannel: LiveRelayChannel {
   }
 
   /// Background audio keeps the microphone, the processor and both radios
-  /// awake while a conversation runs. With the wrist down and no words either
-  /// way for this long nobody is in it, whatever the room sounds like (1883).
+  /// awake while a conversation runs. With the wrist down or screen dimmed and
+  /// no words either way for this long nobody is in it, whatever the room
+  /// sounds like (1883, 1907).
   private let wristDownLimit: Duration
   private var wristDown: ContinuousClock.Instant?
   private var lastWords = ContinuousClock.now
@@ -173,7 +184,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           if !batch.isEmpty || !messages.isEmpty || !queue.isEmpty { lastTraffic = .now }
           // Downlink arrives only in a reply. Bound the extra wait to 40 ms
           // until a companion can signal when the first audio is ready.
-          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic, active: sceneActive)
+          let interval = Self.interval(base: pollInterval, idle: began - lastTraffic, active: !conserving)
           delay = max(.milliseconds(10), interval - elapsed)
           for event in messages {
             guard !closed else { return }

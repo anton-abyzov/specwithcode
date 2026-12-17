@@ -61,7 +61,63 @@ private actor HeldWatchExchange {
     #expect(await phone.ended)
   }
 
-  /// 1883: the slower wrist-down link never delays what the person says.
+  /// 1907: a dimmed Always-On Display still enforces the quiet cutoff even when
+  /// watchOS keeps scenePhase active, and going inactive after dimming does not
+  /// reset the cutoff timer.
+  @Test func dimmedScreenEnforcesQuietCutoffWithoutResettingOnInactive() async throws {
+    let phone = RoomPhone()
+    let channel = WatchLiveChannel(pollInterval: .milliseconds(5), wristDownLimit: .milliseconds(300)) { await phone.exchange($0) }
+    var got: [LiveDownlink] = []
+    _ = try await channel.open(.init(turnId: "watch-dimmed", surface: .watch)) { got.append($0) }
+    let noise = Task { while !Task.isCancelled { channel.send(.audio(seq: 0, pcm: Data([9, 9]))); try? await Task.sleep(for: .milliseconds(5)) } }
+    defer { noise.cancel(); channel.cancel() }
+    // Dimming starts conservation even while sceneActive stays true.
+    channel.sceneChanged(active: true, dimmed: true)
+    try await Task.sleep(for: .milliseconds(160))
+    // Brightening clears the timer.
+    channel.sceneChanged(active: true, dimmed: false)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(!channel.endedWristDown)
+    // Dimming then transitioning to inactive preserves the original start time.
+    let dimmedAt = ContinuousClock.now
+    channel.sceneChanged(active: true, dimmed: true)
+    try await Task.sleep(for: .milliseconds(180))
+    channel.sceneChanged(active: false, dimmed: true)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !channel.endedWristDown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    let elapsed = ContinuousClock.now - dimmedAt
+    #expect(channel.endedWristDown)
+    #expect(elapsed < .milliseconds(450), "Transitioning dimmed->inactive must not reset the quiet cutoff")
+    #expect(got == [.ended(reason: nil)])
+    while await !phone.ended, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await phone.ended)
+  }
+
+  /// 1907: tilting the Watch while talking dims the display without pausing
+  /// link-loss recovery probes while scenePhase stays active.
+  @Test func dimmedActiveSceneKeepsLinkRecoveryRunning() async throws {
+    let phone = RecoveryProbe()
+    let channel = WatchLiveChannel(recoveryLimit: .seconds(3), exchange: phone.exchange)
+    var changes: [Bool] = []
+    var ended = false
+    channel.onRecoveryChange = { changes.append($0) }
+    _ = try await channel.open(.init(turnId: "watch-dimmed-recovery", surface: .watch)) {
+      if case .ended = $0 { ended = true }
+    }
+    defer { channel.cancel() }
+    // Dimmed while scene stays active: probes must still fire on outage.
+    channel.sceneChanged(active: true, dimmed: true)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await phone.pending == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    try #require(await phone.pending != nil)
+    await phone.reply(.messages([]))
+    while changes.count < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(changes == [true, false])
+    #expect(!ended)
+  }
+
+  /// 1883, 1907: the slower wrist-down or dimmed link never delays speech,
+  /// interrupts, raising the wrist, or brightening the display.
   @Test func speechEndsASlowWaitAtOnce() async throws {
     let phone = RoomPhone()
     let channel = WatchLiveChannel(pollInterval: .seconds(30)) { await phone.exchange($0) }
@@ -72,7 +128,11 @@ private actor HeldWatchExchange {
     let deadline = ContinuousClock.now + .seconds(5)
     while await phone.frames == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await phone.frames == 1)
-    for wake in [{ channel.send(.interrupt) }, { channel.sceneChanged(active: false); channel.sceneChanged(active: true) }] {
+    for wake in [
+      { channel.send(.interrupt) },
+      { channel.sceneChanged(active: false); channel.sceneChanged(active: true) },
+      { channel.sceneChanged(active: true, dimmed: true); channel.sceneChanged(active: true, dimmed: false) },
+    ] {
       try await Task.sleep(for: .milliseconds(50))
       let before = await phone.exchanges
       wake()
