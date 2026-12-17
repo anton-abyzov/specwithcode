@@ -67,6 +67,8 @@ export interface ShellSnapshotReadCounts {
 
 interface Entry {
   readonly generation: number;
+  /** Write transactions finished when the read started (see `committed`). */
+  readonly commits: number;
   readonly readAtMs: number;
   /** When the full read this snapshot was refreshed from (or itself) started. */
   readonly fullReadAtMs: number;
@@ -83,6 +85,7 @@ type Decision<E> =
       readonly _tag: "Lead";
       readonly flight: Deferred.Deferred<OrchestrationV2ThreadShellSnapshot, E>;
       readonly generation: number;
+      readonly commits: number;
       readonly base: Entry | undefined;
     };
 
@@ -123,7 +126,10 @@ const unsettledView = (snapshot: OrchestrationV2ThreadShellSnapshot) => {
  * every thread in that location and drop settled threads in memory, so
  * sweeps that want only unsettled threads reuse the same scan as the rest.
  * `invalidate` counts a projection write: a snapshot read before it is
- * reused only within the caller's age. Past that age, `refresh` (when given)
+ * reused only within the caller's age. A write counts while its transaction
+ * is still open, so `committed` must follow every write transaction: a read
+ * that started before the commit saw the database without the write, and is
+ * then reused only within the caller's age too. Past that age, `refresh` (when given)
  * brings the previous snapshot up to date instead of reading every thread
  * again; exact reads always read in full.
  */
@@ -133,6 +139,7 @@ export const make = <E>(
 ) =>
   Effect.sync(() => {
     let generation = 0;
+    let commits = 0;
     let fullReads = 0;
     let refreshedReads = 0;
     const entries = new Map<string, Entry>();
@@ -188,6 +195,7 @@ export const make = <E>(
       key: string,
       options: ShellSnapshotReadOptions,
       startedGeneration: number,
+      startedCommits: number,
       base?: Entry,
     ) =>
       Effect.gen(function* () {
@@ -202,6 +210,7 @@ export const make = <E>(
         if (previous === undefined || previous.readAtMs <= startedAtMs) {
           entries.set(key, {
             generation: startedGeneration,
+            commits: startedCommits,
             readAtMs: startedAtMs,
             fullReadAtMs: full || base === undefined ? startedAtMs : base.fullReadAtMs,
             snapshot,
@@ -232,6 +241,7 @@ export const make = <E>(
                   ageMs >= 0 &&
                   (ageMs < maxAgeMs ||
                     (entry.generation === generation &&
+                      entry.commits === commits &&
                       ageMs < UNCHANGED_SHELL_SNAPSHOT_MAX_AGE_MS))
                 ) {
                   return { _tag: "Cached", snapshot: entry.snapshot };
@@ -241,7 +251,7 @@ export const make = <E>(
               if (running !== undefined) return { _tag: "Join", flight: running };
               const flight = Deferred.makeUnsafe<OrchestrationV2ThreadShellSnapshot, E>();
               flights.set(key, flight);
-              return { _tag: "Lead", flight, generation, base: entry };
+              return { _tag: "Lead", flight, generation, commits, base: entry };
             });
             switch (decision._tag) {
               case "Cached":
@@ -260,7 +270,13 @@ export const make = <E>(
                 );
               case "Lead":
                 return yield* restore(
-                  readAndStore(key, readOptions, decision.generation, decision.base),
+                  readAndStore(
+                    key,
+                    readOptions,
+                    decision.generation,
+                    decision.commits,
+                    decision.base,
+                  ),
                 ).pipe(
                   Effect.onExit((exit) =>
                     Effect.suspend(() => {
@@ -281,7 +297,12 @@ export const make = <E>(
         const maxAgeMs = options?.maxAgeMs;
         if (maxAgeMs === undefined) {
           // An exact read still refreshes the shared copy for the sweeps.
-          return yield* readAndStore(keyOf(options), readOptionsOf(options), generation);
+          return yield* readAndStore(
+            keyOf(options),
+            readOptionsOf(options),
+            generation,
+            commits,
+          );
         }
         const readOptions = options?.location === undefined ? {} : { location: options.location };
         const key = keyOf(readOptions);
@@ -296,13 +317,22 @@ export const make = <E>(
       generation += 1;
     });
 
-    /** Projection writes counted so far in this process. */
-    const writeCount = Effect.sync(() => generation);
+    /** A write transaction committed or rolled back: call after it ends. */
+    const committed = Effect.sync(() => {
+      commits += 1;
+    });
+
+    /**
+     * Changes with every projection write and every write transaction's
+     * end, so a value taken while a write was uncommitted differs from one
+     * taken after.
+     */
+    const writeCount = Effect.sync(() => generation + commits);
 
     const readCounts = Effect.sync((): ShellSnapshotReadCounts => ({
       full: fullReads,
       refreshed: refreshedReads,
     }));
 
-    return { get, invalidate, writeCount, readCounts };
+    return { get, invalidate, committed, writeCount, readCounts };
   });

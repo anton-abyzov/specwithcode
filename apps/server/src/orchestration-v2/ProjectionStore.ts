@@ -495,6 +495,14 @@ export interface ProjectionStoreV2Shape {
    */
   readonly invalidateShellSnapshots?: Effect.Effect<void>;
   /**
+   * Call after every write transaction that may have applied events ends
+   * (committed or not). `apply` counts its write before the commit, so a
+   * sweep read on another connection in between sees the database without
+   * it; this marks such a read as older than the database. Test doubles may
+   * leave it out.
+   */
+  readonly shellWritesCommitted?: Effect.Effect<void>;
+  /**
    * How the sweep snapshots of this process were read: in full, or brought
    * up to date from the previous one. Test doubles may leave it out.
    */
@@ -7906,7 +7914,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       );
 
     return {
-      // Counted after the write, so a snapshot read during it is not trusted as current.
+      // Counted after the write, so a snapshot read during it is not trusted as
+      // current; the writer's `shellWritesCommitted` covers a read that starts
+      // between this and the commit.
       apply: (event) => apply(event).pipe(Effect.ensuring(shellSnapshots.invalidate)),
       // Exact full reads also seed the sweep cache. Never publish a partial
       // inventory there, even if a sweep follows immediately.
@@ -7918,6 +7928,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       },
       writeCount: shellSnapshots.writeCount,
       invalidateShellSnapshots: shellSnapshots.invalidate,
+      shellWritesCommitted: shellSnapshots.committed,
       shellSnapshotReadCounts: Effect.map(shellSnapshots.readCounts, (counts) => ({
         ...counts,
         drifted: shellRefreshDrifted,

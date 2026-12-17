@@ -24,7 +24,9 @@ import {
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -32,6 +34,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as EventSink from "./EventSink.ts";
+import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "./ShellSnapshotCache.ts";
 
@@ -659,3 +663,62 @@ it.effect("the refresh check finds and replaces a shell changed outside the log"
     assert.equal((yield* store.shellSnapshotReadCounts!).drifted, 1);
   }).pipe(Effect.scoped, Effect.provide(fileLayer())),
 );
+
+it.effect("a sweep read while an event sink write is uncommitted is not kept as current", () => {
+  let gate: Effect.Effect<void> = Effect.void;
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "shell-refresh-commit-"));
+  const layerStores = Layer.mergeAll(ProjectionStore.layer, EventStore.layer).pipe(
+    Layer.provideMerge(
+      SqlitePersistence.layerFromPath(NodePath.join(dir, "state.sqlite")).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  );
+  // The sink's projection applies wait on the gate, inside its transaction.
+  const layerGatedStore = Layer.effect(
+    ProjectionStore.ProjectionStoreV2,
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      return {
+        ...store,
+        apply: (event: OrchestrationV2DomainEvent) =>
+          store.apply(event).pipe(Effect.andThen(Effect.suspend(() => gate))),
+      };
+    }),
+  );
+  const layerTest = Layer.mergeAll(
+    layerStores,
+    EventSink.layer.pipe(Layer.provide(layerGatedStore), Layer.provide(layerStores)),
+  );
+  return Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const id = ThreadId.make("thread:shell-refresh:uncommitted");
+    yield* sink.write({ events: [threadEvent("thread.created", threadPayload(id))] });
+    yield* store.getShellSnapshot({ location: "active", ...sweep });
+
+    const applied = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    gate = Effect.andThen(Deferred.succeed(applied, undefined), Deferred.await(release));
+    const writer = yield* Effect.forkChild(
+      sink.write({
+        events: [
+          threadEvent("thread.metadata-updated", threadPayload(id, { title: "Committed" })),
+        ],
+      }),
+    );
+    yield* Deferred.await(applied);
+    // Past the sweep age, while the write is applied but not committed: this
+    // read sees the database as it was before the write.
+    yield* TestClock.adjust(SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS + 1_000);
+    const during = yield* store.getShellSnapshot({ location: "active", ...sweep });
+    assert.equal(shellOf(during, id)?.title, `Thread ${id}`);
+    gate = Effect.void;
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(writer);
+
+    yield* TestClock.adjust(SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS + 1_000);
+    const swept = yield* store.getShellSnapshot({ location: "active", ...sweep });
+    assert.equal(shellOf(swept, id)?.title, "Committed");
+  }).pipe(Effect.scoped, Effect.provide(layerTest));
+});
