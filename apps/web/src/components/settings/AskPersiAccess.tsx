@@ -103,19 +103,21 @@ export function accessSummary(report: LiveAgentPermissionReport | null) {
     };
   };
   const groups = ACCESS_GROUPS.map(group);
+  const denied = (g: ReturnType<typeof group>) => !g.granted && g.pending?.state === "denied";
   // Input Monitoring is shown only when it is needed and Accessibility cannot cover it.
   const stopNeeded =
     !!report &&
     report.required.includes("inputMonitoring") &&
     !allowed(report.permissions.inputMonitoring) &&
     (!report.required.includes("accessibility") || allowed(report.permissions.accessibility));
+  const stop = stopNeeded ? group(STOP_GROUP) : null;
   return {
     read: !!report,
     groups,
-    stop: stopNeeded ? group(STOP_GROUP) : null,
+    stop,
     allowed: groups.filter((g) => g.granted).length,
-    /** macOS turned one of them down: the count says so in a warning tone. */
-    blocked: groups.some((g) => !g.granted && g.pending?.state === "denied"),
+    /** How many macOS turned down, the Stop keys row included: the count says so in a warning tone. */
+    blocked: groups.filter(denied).length + (stop !== null && denied(stop) ? 1 : 0),
     total: groups.length,
     /** What starting needs is allowed, as macOS reported it. */
     ready: !!report?.ready,
@@ -316,21 +318,27 @@ export function AccessCount({ summary }: { summary: ReturnType<typeof accessSumm
         "rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums",
         summary.all
           ? "bg-success/12 text-success-foreground"
-          : summary.blocked
+          : summary.blocked > 0
             ? "bg-warning/10 text-warning-foreground"
             : "bg-muted text-muted-foreground",
       )}
     >
       {summary.read
-        ? summary.blocked
-          ? tx("{count} of {total} allowed, one blocked", {
+        ? summary.blocked > 1
+          ? tx("{count} of {total} allowed, {blocked} blocked", {
               count: String(summary.allowed),
               total: String(summary.total),
+              blocked: String(summary.blocked),
             })
-          : tx("{count} of {total} allowed", {
-              count: String(summary.allowed),
-              total: String(summary.total),
-            })
+          : summary.blocked === 1
+            ? tx("{count} of {total} allowed, one blocked", {
+                count: String(summary.allowed),
+                total: String(summary.total),
+              })
+            : tx("{count} of {total} allowed", {
+                count: String(summary.allowed),
+                total: String(summary.total),
+              })
         : tx("Not checked yet")}
     </span>
   );

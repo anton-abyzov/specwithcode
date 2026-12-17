@@ -54,7 +54,8 @@ import {
   useVoicePractice,
 } from "./liveAgentBridge";
 import { InfoTip } from "./AskPersiInfoTip";
-import { DECIDER_MEASURED } from "./liveAgentDeciderText";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -242,6 +243,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   >("idle");
   const voicePractice = useVoicePractice(bridge);
   const plan = usePlanStatus(bridge, config?.provider === "codex-plan");
+  // Jev's provider, key and model live in the generic settings on this Mac. A change there (the
+  // Decision model section on this page) changes the recipients, the consent and whether Start
+  // can work, so this page reads its status again.
+  const jev = usePrimarySettings((settings) => settings.decisionModel);
+  const jevKey = `${jev.provider}\u0000${jev.apiKey.length > 0}\u0000${jev.model}`;
+  const jevSeen = useRef(jevKey);
   // Set after the plan's model changed here: the consent row says why it asks again.
   const [modelChanged, setModelChanged] = useState(false);
   const practiceOpen = useRef(false);
@@ -293,6 +300,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
     // oxlint-disable-next-line react/set-state-in-effect -- state changes only after the bridge answers.
     void load();
   }, [load]);
+  useEffect(() => {
+    if (jevSeen.current === jevKey) return;
+    jevSeen.current = jevKey;
+    // oxlint-disable-next-line react/set-state-in-effect -- state changes only after the bridge answers.
+    void load();
+  }, [jevKey, load]);
   // The launcher's tooltip names the shortcut this page last read.
   const shortcutEnabled = config?.enabled;
   const shortcutKeys = config?.shortcut;
@@ -325,14 +338,18 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
     if (choice.model === current.model || choice.tier === current.tier) return;
     setBusy(true);
     setError(null);
-    const result = await savePlanChoice(bridge, choice);
-    if (!alive.current) return;
-    setBusy(false);
-    if (!result.ok) return setError(errorText(result.error));
-    plan.accept(result.value);
-    if (choice.model !== undefined) {
-      setModelChanged(true);
-      await load();
+    try {
+      const result = await savePlanChoice(bridge, choice);
+      if (!alive.current) return;
+      if (!result.ok) return setError(errorText(result.error));
+      plan.accept(result.value);
+      if (choice.model !== undefined) {
+        setModelChanged(true);
+        // Start and Agree stay off until the page shows what the new model needs.
+        await load();
+      }
+    } finally {
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -458,11 +475,16 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
               })
             : txRef.current("{name} started.", { name: LIVE_AGENT_NAME }),
         );
-      } else setError(errorText(result.error));
+      } else {
+        setError(errorText(result.error));
+        // A refused start (consent, a missing key, the rules) may mean this page is out of date:
+        // show what holds now.
+        await load();
+      }
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [bridge, errorText]);
+  }, [bridge, errorText, load]);
 
   if (config === null) {
     return (
@@ -874,6 +896,24 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           onChange={(decider) => void save({ decider })}
         />
 
+        {suggestsJev(config, jev) ? (
+          <SettingsRow
+            id="live-agent-jev-suggested"
+            title={tx("Suggested safety check")}
+            description={tx(JEV_SUGGESTED)}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void save({ decider: "jev" })}
+              >
+                {tx("Use Jev")}
+              </Button>
+            }
+          />
+        ) : null}
+
         {/* Shown whenever the slot holds a key, in every mode: a saved key is used first, so it
           must stay visible and removable even when the planner's own OpenAI key could serve. */}
         {(config.decider === "openai-decisions" && config.provider !== "openai") ||
@@ -917,7 +957,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         <TextRow
           id="live-agent-shortcut"
           title={tx("Shortcut")}
-          description={tx("Starts {name} from any app. The default is Control+Alt+H.", {
+          description={tx("Starts {name} from any app. The default is Control+Option+H.", {
             name: LIVE_AGENT_NAME,
           })}
           key={config.shortcut}

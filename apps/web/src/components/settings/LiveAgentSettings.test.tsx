@@ -76,6 +76,19 @@ vi.mock("../ui/radio-group", () => ({
 }));
 // The info buttons are Base UI tooltips, which need a DOM this renderer does not have.
 vi.mock("./AskPersiInfoTip", () => ({ InfoTip: () => null }));
+/** Jev's settings on this Mac, as the Decision model section saves them. */
+const jevSettings = vi.hoisted(() => ({
+  value: { provider: "off", apiKey: "", model: "" } as {
+    provider: string;
+    apiKey: string;
+    model: string;
+  },
+}));
+vi.mock("../../hooks/useSettings", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  usePrimarySettings: (select: (settings: unknown) => unknown) =>
+    select({ decisionModel: jevSettings.value }),
+}));
 
 import { LiveAgentSettings } from "./LiveAgentSettings";
 import { liveAgentErrorText, type HandsBridge } from "./liveAgentBridge";
@@ -169,7 +182,10 @@ const click = (label: string) => act(async () => button(label).props.onClick());
 
 describe("LiveAgentSettings", () => {
   beforeEach(() => setBridge(undefined));
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    jevSettings.value = { provider: "off", apiKey: "", model: "" };
+  });
 
   it("offers a local voice check before setup without changing settings or starting a session", async () => {
     const bridge = fakeBridge({ ...LIVE_AGENT_DEFAULT_CONFIG, enabled: false });
@@ -312,8 +328,8 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain("Your team's rules hold");
     expect(text()).not.toContain("No matching presets");
     expect(bridge.saveConfig).not.toHaveBeenCalled();
-    // The safety check row says which check is fastest and safest by measurement.
-    expect(text()).toContain("OpenAI Decisions is the fastest and safest check at about 0.2 s");
+    // The safety check row says what each check measured.
+    expect(text()).toContain("Jev on OpenRouter takes about 0.1 s per checked step");
     const checks = hosts(
       (node) => node.props.role === "radiogroup" && node.props["aria-label"] === "Safety check",
     )[0]!;
@@ -321,6 +337,38 @@ describe("LiveAgentSettings", () => {
     expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
     expect(text()).not.toContain("Your team's rules hold");
     expect(visionModels).toHaveBeenCalledOnce();
+  });
+
+  it("reads its status again when Jev changes elsewhere on the page, and after a refused start", async () => {
+    const bridge = fakeBridge({ ...configured, decider: "jev" });
+    setBridge(bridge);
+    await render();
+    const reads = bridge.status.mock.calls.length;
+    // A key added in the Decision model section moves the recipients and the consent.
+    jevSettings.value = { provider: "openrouter", apiKey: "saved", model: "" };
+    await act(async () => renderer.update(<LiveAgentSettings onThisMac />));
+    expect(bridge.status.mock.calls.length).toBeGreaterThan(reads);
+    const before = bridge.status.mock.calls.length;
+    bridge.start.mockResolvedValueOnce({ ok: false, error: "consent_required" } as never);
+    await click("Start");
+    expect(bridge.status.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("suggests Jev with its measured sentence only where there is no OpenAI key, never choosing it", async () => {
+    jevSettings.value = { provider: "openrouter", apiKey: "saved", model: "" };
+    const plan = fakeBridge({ ...configured, provider: "codex-plan", hasKey: false });
+    setBridge(plan);
+    await render();
+    expect(text()).toContain("stopped 32 of 33 risky test steps");
+    expect(plan.saveConfig).not.toHaveBeenCalled();
+    await click("Use Jev");
+    expect(plan.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "jev" });
+    expect(text()).not.toContain("Suggested here");
+    act(() => renderer.unmount());
+    // With an OpenAI key, OpenAI Decisions stays the default and nothing is suggested.
+    setBridge(fakeBridge({ ...configured, decider: "openai-decisions" }));
+    await render();
+    expect(text()).not.toContain("Suggested here");
   });
 
   it("uses Finder for Input Monitoring without promising a drag card", async () => {

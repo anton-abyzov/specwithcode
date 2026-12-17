@@ -19,12 +19,20 @@ vi.mock("../../i18n", () => ({
   useTx: () => (s: string, values: Record<string, string>) =>
     s.replace(/\{(\w+)\}/g, (_, name) => values?.[name] ?? ""),
 }));
+/** Jev's settings on this Mac, as the Decision model section saves them. */
+const jevSettings = vi.hoisted(() => ({
+  value: { provider: "off", apiKey: "", model: "" } as {
+    provider: string;
+    apiKey: string;
+    model: string;
+  },
+}));
 vi.mock("../../hooks/useSettings", () => ({
-  usePrimarySettings: () => ({
-    provider: "elevenlabs",
-    elevenLabsApiKey: "saved",
-    elevenLabsVoiceId: "sample",
-  }),
+  usePrimarySettings: (select: (settings: unknown) => unknown) =>
+    select({
+      voice: { provider: "elevenlabs", elevenLabsApiKey: "saved", elevenLabsVoiceId: "sample" },
+      decisionModel: jevSettings.value,
+    }),
 }));
 vi.mock("../../state/environments", () => ({ usePrimaryEnvironment: () => null }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
@@ -58,6 +66,7 @@ let tree: ReactTestRenderer;
 afterEach(() => {
   act(() => tree.unmount());
   vi.unstubAllGlobals();
+  jevSettings.value = { provider: "off", apiKey: "", model: "" };
 });
 const ok = <T,>(value: T) => ({ ok: true as const, value });
 async function mount(
@@ -785,8 +794,8 @@ it("names the safety check in plain words, changes it in place and blocks a miss
   );
   expect(text()).not.toMatch(/planner|Vision model|Recipients|Manage OpenAI key/);
   await act(async () => buttons("Change")[1]!.props.onClick());
-  // The editor says which check is fastest and safest by measurement.
-  expect(text()).toContain("OpenAI Decisions is the fastest and safest check at about 0.2 s");
+  // The editor says what each check measured.
+  expect(text()).toContain("OpenAI Decisions about 0.2 s");
   const status = await bridge.status();
   if (!status.ok) throw Error();
   bridge.status.mockResolvedValueOnce(
@@ -1076,4 +1085,64 @@ it("saves spoken replies from the voice step on Continue, its one way on", async
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ speak: true });
   expect(text()).toContain("Ready when you are");
   expect(bridge.permissionAction).not.toHaveBeenCalled();
+});
+
+/** A saved ChatGPT plan setup with consent: a returning person goes straight to the summary. */
+const onPlan = {
+  enabled: true,
+  provider: "codex-plan" as const,
+  model: "gpt-6.1-terra",
+  hasKey: false,
+  prices: null,
+  decider: "planner" as const,
+  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+};
+const planReading = (state: string, resetsAtMs: number | null = null) => ({
+  state,
+  sentence: "",
+  next: "",
+  action: state === "ready" ? "none" : "wait",
+  model: "gpt-6.1-terra",
+  effort: "low",
+  version: "0.177.3",
+  resetsAtMs,
+  checkedAtMs: 1,
+  tier: "standard",
+  models: [],
+});
+
+it("checks a saved plan on the summary, so a reached limit never reads as ready", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planReading("limit_reached")));
+  const { click } = await mount(onPlan, true, {}, { planStatus });
+  await click("Continue");
+  await act(async () => {});
+  expect(planStatus).toHaveBeenCalledWith(false);
+  expect(text()).toContain("Ready when your plan resets");
+  expect(text()).not.toContain("Ready when you are");
+  expect(text()).toContain("Limit reached");
+});
+
+it("suggests Jev on the summary when it is set up and there is no OpenAI key, and never picks it", async () => {
+  jevSettings.value = { provider: "openrouter", apiKey: "saved", model: "" };
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planReading("ready")));
+  const { bridge, click } = await mount(onPlan, true, {}, { planStatus });
+  await click("Continue");
+  expect(text()).toContain("stopped 32 of 33 risky test steps");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await click("Use Jev");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ decider: "jev" });
+});
+
+it("counts every permission macOS turned down, never just one", async () => {
+  const { bridge, click, report } = await mount(chosen, false);
+  bridge.permissions.mockResolvedValue(
+    ok({
+      ...report,
+      ready: false,
+      permissions: { ...report.permissions, screen: "denied", accessibility: "denied" },
+    }),
+  );
+  await click("Continue");
+  expect(text()).toContain("1 of 3 allowed, 2 blocked");
+  expect(text()).not.toContain("one blocked");
 });

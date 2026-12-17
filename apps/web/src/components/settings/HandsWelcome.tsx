@@ -82,7 +82,7 @@ import { macShortcut } from "./HandsArtwork";
 import { holdAppShortcuts } from "./appShortcutHold";
 import { shortcutParts } from "./HandsKeyboard";
 import { statusReasonText } from "./LiveAgentSettings";
-import { DECIDER_MEASURED } from "./liveAgentDeciderText";
+import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import {
   HANDS_WELCOME_CLOSED,
   readLiveAgentBridge,
@@ -445,6 +445,9 @@ export function HandsSteps({
   // Voice step: spoken replies are saved on Continue, the one way on from this page.
   const [speakDraft, setSpeakDraft] = useState(false);
   const voice = usePrimarySettings((settings) => settings.voice);
+  // Jev's provider and key, saved in the generic settings on this Mac: they decide whether Jev is
+  // suggested. Nothing here changes a saved check.
+  const jevSettings = usePrimarySettings((settings) => settings.decisionModel);
   const paid =
     voice.provider === "elevenlabs" && !!voice.elevenLabsApiKey && !!voice.elevenLabsVoiceId;
   const lock = useRef(false);
@@ -457,7 +460,14 @@ export function HandsSteps({
   // run is shown too. A build without the check never names it.
   const planWorks = config?.provider === "codex-plan" && status?.reason !== "codex_unavailable";
   const planOffered = !!bridge.planStatus || planWorks;
-  const plan = usePlanStatus(bridge, page === "model" && choice === PLAN && !!bridge.planStatus);
+  // The plan is checked on the model page, and on the summary for a saved plan, so a returning
+  // person with a reached limit is told when steps can run instead of "Ready when you are".
+  const plan = usePlanStatus(
+    bridge,
+    ((page === "model" && choice === PLAN) ||
+      (page === "review" && config?.provider === "codex-plan")) &&
+      !!bridge.planStatus,
+  );
   // The plan's steps stay listed once they were needed on this visit, so they can tick to done.
   const planLast =
     plan.check.kind === "read"
@@ -1621,6 +1631,9 @@ export function HandsSteps({
   const recipients = status?.recipients ?? [];
   const planner = config ? plannerRecipient(config) : "";
   const checkers = recipients.filter((name) => name !== planner);
+  // The company Jev runs on, by its own name: never the model's company or server.
+  const jevRecipient = checkers.find((name) => name === "OpenRouter" || name === "TypeSafe");
+  const jevSuggested = !!config && suggestsJev(config, jevSettings);
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
@@ -1677,6 +1690,7 @@ export function HandsSteps({
   const deciderEditor = config && (
     <div className="grid w-full gap-3 text-left">
       <p className="text-xs text-muted-foreground">{tx(DECIDER_MEASURED)}</p>
+      {jevSuggested && <p className="text-sm">{tx(JEV_SUGGESTED)}</p>}
       <div role="radiogroup" aria-label={tx("Safety check")} className="grid gap-2">
         {DECIDER_ORDER.map((decider) => (
           <ChoiceCard
@@ -1724,8 +1738,8 @@ export function HandsSteps({
       <span role="alert">
         {tx("Choose where Jev runs and add its key, or pick another safety check.")}
       </span>
-    ) : config.decider === "jev" && checkers[0] ? (
-      tx("A very fast, low-cost check through {provider}.", { provider: checkers[0] })
+    ) : config.decider === "jev" && jevRecipient ? (
+      tx("A very fast, low-cost check through {provider}.", { provider: jevRecipient })
     ) : (
       deciderLine(config.decider, config, tx)
     )
@@ -1867,6 +1881,23 @@ export function HandsSteps({
           >
             {needsCheckKey && checkKeyField}
             {needsJev && jevConnection(false)}
+            {jevSuggested && (
+              <div className="grid justify-items-start gap-1.5">
+                <p className="text-sm text-muted-foreground">{tx(JEV_SUGGESTED)}</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await read({ decider: "jev" });
+                    })
+                  }
+                >
+                  {tx("Use Jev")}
+                </Button>
+              </div>
+            )}
           </SummaryRow>
           <SummaryRow
             label={tx("What leaves this Mac")}
@@ -1912,8 +1943,8 @@ export function HandsSteps({
                     ? " " + tx("Safety checks bill your OpenAI account.")
                     : config.decider === "jev"
                       ? " " +
-                        (checkers[0]
-                          ? tx("Jev checks bill your {provider} key.", { provider: checkers[0] })
+                        (jevRecipient
+                          ? tx("Jev checks bill your {provider} key.", { provider: jevRecipient })
                           : tx("Jev checks bill the key you add for Jev."))
                       : "") +
                   (free || config.provider === "codex-plan"
