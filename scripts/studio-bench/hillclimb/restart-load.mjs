@@ -155,6 +155,14 @@ async function newContext(browser, origin, session) {
   return context;
 }
 
+// The English overview groups thousands. Matching just the last run of
+// digits turns "3,209 chats" into 209 and invalidates the large fixture.
+function readHomeCount(text) {
+  const match = document.body.innerText.match(new RegExp(`([\\d,]+)${text}`));
+  if (!match || !/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(match[1])) return null;
+  return Number(match[1].replaceAll(",", ""));
+}
+
 const TIMELINE = ".messages-timeline-scroll";
 
 /** The timeline row nearest the top of its viewport (by row id), and its offset. */
@@ -401,10 +409,7 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
       await page.goto(origin + "/", { waitUntil: "commit", timeout: timeoutMs });
       row.home_fmc_ms = await waitMark(page, "home", timeoutMs);
       row.home_tti_ms = await waitInteractive(page, row.home_fmc_ms);
-      row.home_chats = await page.evaluate((text) => {
-        const match = document.body.innerText.match(new RegExp(`(\\d+)${text}`));
-        return match ? Number(match[1]) : null;
-      }, homeText);
+      row.home_chats = await page.evaluate(readHomeCount, homeText);
       if (options.navigation) await measureNavigation(page, fixture, row, timeoutMs);
       // Warm deep link: the same window, its cache now filled.
       await page.addInitScript(
