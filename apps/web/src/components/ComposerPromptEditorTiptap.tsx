@@ -1290,9 +1290,12 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
         if (document.activeElement === dom) return true;
         dom.focus({ preventScroll: true });
         if (document.activeElement !== dom) return false;
-        // ProseMirror restores its own selection on focus: the caret the
-        // controlled update placed. Only bring it into view.
-        scrollTiptapCaretIntoView(editor);
+        // An empty paragraph has no off-screen caret. Avoid a second
+        // transaction and layout measurement on the ordinary empty switch.
+        const { doc } = editor.state;
+        if (doc.childCount !== 1 || doc.firstChild?.content.size !== 0) {
+          scrollTiptapCaretIntoView(editor);
+        }
         return true;
       },
       readSelectionRange: () => {
