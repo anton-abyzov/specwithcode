@@ -2970,7 +2970,7 @@ export class LiveAgentLoop {
     if (this.#mode === "guide" && (turn.drew || turn.said)) {
       // A step that was only shown or said is not done: `done` in Guide still waits for the
       // person, and the lesson moves on only on evidence at the step's target (M2).
-      this.#keepStep(task, turn);
+      this.#keepStep(task, obs, turn.step);
       return this.#awaitLesson(task, turn, obs, turn.step, gen);
     }
     if (!turn.acted && !turn.asked && task.verbs.length === 0 && task.steps.length === 0) {
@@ -3796,14 +3796,14 @@ export class LiveAgentLoop {
   // ---------------------------------------------------------------------------------------------
   // Guide lessons: "repeat" and "back" show a kept step again, with no model call
 
-  #keepStep(task: Task, turn: Turn): void {
-    if (turn.step.length === 0) return;
+  #keepStep(task: Task, obs: ObserveFrame, lines: readonly LessonLine[]): void {
+    if (lines.length === 0) return;
     // A step after "back" replaces the ones that came after it.
     this.#lesson = this.#lesson.slice(0, this.#lessonAt + 1);
     this.#lesson.push({
       request: task.text,
-      lines: [...turn.step],
-      view: viewOf(turn.obs),
+      lines: [...lines],
+      view: viewOf(obs),
     });
     if (this.#lesson.length > LESSON_MAX_STEPS)
       this.#lesson.splice(0, this.#lesson.length - LESSON_MAX_STEPS);
