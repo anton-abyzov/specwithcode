@@ -801,11 +801,31 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     if (await tabTo("Continue")) {
       await page.keyboard.press("Enter");
       await dialog.getByText("Allow access on this Mac").waitFor();
-      for (let n = 0; n < 4; n++) {
-        if (!(await tabTo("Allow"))) break;
+      // Four grants: Act, See, then Microphone and Speech Recognition for Hear. A press can be
+      // dropped while the page is busy, for example reading access again on window focus, so
+      // press Allow again until all three are allowed. More than one dropped press fails.
+      const grant = async () => {
+        const before = await dialog.innerText();
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(200);
+        return page
+          .waitForFunction(
+            (was) => document.querySelector("[data-slot=dialog-popup]")?.innerText !== was,
+            before,
+            { timeout: 3_000 },
+          )
+          .then(() => page.waitForTimeout(200))
+          .then(
+            () => true,
+            () => false,
+          );
+      };
+      let dropped = 0;
+      for (let n = 0; n < 8 && !(await dialog.innerText()).includes("3 of 3 allowed"); n++) {
+        if (!(await tabTo("Allow"))) break;
+        if (!(await grant())) dropped++;
       }
+      if (dropped > 1)
+        failures.push(`keyboard ${pass} ${width}: ${dropped} Allow presses changed nothing`);
     }
     await shot("44-keyboard-access-ready", ["3 of 3 allowed"]);
     // The model list the voice step is built for, with every download state.

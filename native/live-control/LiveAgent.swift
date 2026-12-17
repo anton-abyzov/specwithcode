@@ -1352,8 +1352,14 @@ enum AgentMessages {
     case "observe": return observe(v)
     case "act":
       // `postT` and `ackT`: when the first event posted and when the tap saw the last one pass.
-      return J.keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened"])
+      return J.keys(v, ["id", "op", "outcome", "t"],
+                    ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened", "holder"])
         && J.oneOf(AgentWire.actOutcomes, v["outcome"]) != nil
+        // `holder`: the app holding secure input, named only on that refusal.
+        && J.optional(v["holder"], {
+          J.label($0, 100) != nil && v["outcome"] as? String == "refused"
+            && v["reason"] as? String == AgentRules.heldInput
+        })
         && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["reason"], { reason($0) })
         && J.optional(v["effectT"], { J.num($0, 0, AgentWire.maxT) != nil })
         && J.optional(v["focusedTarget"], { J.bool($0) == true && v["outcome"] as? String == "done" })
@@ -2478,6 +2484,19 @@ enum AgentRules {
     }
   }
 
+  /// The refusal reason for a step that needs the keyboard while another app holds secure input.
+  static let heldInput = "secure_input_held"
+
+  /// Steps refused while a background app holds secure input: keys and text can be routed to the
+  /// holder, and a drag or a stroke may carry modifier keys. Looks, window steps, opening apps,
+  /// clicks, scrolls and pointing may run.
+  static func refusedUnderHeldInput(_ command: AgentCommand) -> Bool {
+    switch command {
+    case .type, .press, .typeElement, .drag, .draw: return true
+    default: return false
+    }
+  }
+
   /// The withheld reason for a frame, checked in this order.
   static func withheld(stopped: Bool, screen: Bool, secureInput: Bool, unlocked: Bool, hostFront: Bool,
                        deniedFront: Bool) -> String? {
@@ -3197,21 +3216,25 @@ final class AgentController {
       fail(id, "hitTest", "bad_request")
       return
     }
-    if IsSecureEventInputEnabled() {
+    let hold = SecureInputHold.now()
+    if hold.blocksLook {
       reply(id, "hitTest", ["withheld": "secure_input"])
       return
     }
     pending[id] = Pending(op: "hitTest") { [weak self] in self?.fail(id, "hitTest", "stopped") }
     let point = observation.map.quartz(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5))
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let reading = LiveInput.hitReading(at: point, AgentAX(budget: 0.5))
+      // A background app holding secure input: its window at the point is never read.
+      let holderOnTop = hold.holder.map { SecureInputHold.holderOwns(point, holder: $0) } ?? false
+      let reading = holderOnTop ? nil : LiveInput.hitReading(at: point, AgentAX(budget: 0.5))
       // Nothing readable through this helper's own panels: name the window below.
       let below = reading == nil ? AgentHitBelow.owner(at: point) : nil
       let pid = reading.flatMap { $0.pid == getpid() ? nil : $0.pid } ?? below?.pid
-      let blocked = pid.flatMap { NSRunningApplication(processIdentifier: $0) }.map {
-        AgentExclusions.isProtected($0) || AgentExclusions.isHost(pid: $0.processIdentifier,
-                                                                  bundle: $0.bundleIdentifier ?? "", url: $0.bundleURL)
-      } ?? false
+      let blocked = holderOnTop || pid.map { hold.holder != nil && hold.blocks($0) } == true
+        || pid.flatMap { NSRunningApplication(processIdentifier: $0) }.map {
+          AgentExclusions.isProtected($0) || AgentExclusions.isHost(pid: $0.processIdentifier,
+                                                                    bundle: $0.bundleIdentifier ?? "", url: $0.bundleURL)
+        } ?? false
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
         let hit = reading.map {
@@ -3580,7 +3603,7 @@ final class AgentController {
       && bundle != "com.apple.loginwindow"
     return AgentRules.withheld(stopped: phase == .stopped || AgentStopLatch.shared.tripped,
                                screen: !checkScreen || permissions.snapshot()[.screen] == .granted,
-                               secureInput: IsSecureEventInputEnabled(), unlocked: unlocked,
+                               secureInput: SecureInputHold.now().blocksLook, unlocked: unlocked,
                                hostFront: host ?? false,
                                deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
   }
@@ -3897,7 +3920,16 @@ final class AgentController {
     if !admission.simulate && !takeover.running { return refuse("no_tap") }
     if !observation.permitsOnDisplay(command) { return refuse("unknown_target") }
     if takeover.paused { return refuse("paused") }
-    if IsSecureEventInputEnabled() { return refuse("secure_input") }
+    // Secure input held by the front app, a secure field or an unknown holder refuses every step.
+    // Held by another app in the background, only keys, text and gestures are refused.
+    let hold = SecureInputHold.now()
+    if hold.blocksLook { return refuse("secure_input") }
+    if hold != .off && AgentRules.refusedUnderHeldInput(command) {
+      var body: AgentJSONObject = ["outcome": "refused", "reason": AgentRules.heldInput, "t": t()]
+      if let name = hold.holderName { body["holder"] = name }
+      reply(id, "act", body)
+      return
+    }
     guard let front = NSWorkspace.shared.frontmostApplication else { return refuse("no_front_app") }
     let bundle = front.bundleIdentifier ?? ""
     if AgentExclusions.isHost(pid: front.processIdentifier, bundle: bundle, url: front.bundleURL) {
@@ -4010,6 +4042,9 @@ final class AgentController {
         }
         var body: AgentJSONObject = ["outcome": outcome, "t": t()]
         if let reason { body["reason"] = reason }
+        if outcome == "refused", reason == AgentRules.heldInput, let name = SecureInputHold.now().holderName {
+          body["holder"] = name
+        }
         if let posted = times.posted { body["postT"] = (posted * 10_000).rounded() / 10 }
         if let effect = times.effect { body["effectT"] = (effect * 10_000).rounded() / 10 }
         if times.focusedTarget && outcome == "done" { body["focusedTarget"] = true }

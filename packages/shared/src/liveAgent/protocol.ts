@@ -622,6 +622,12 @@ export interface FocusedElement {
   readonly isSecure: boolean;
 }
 
+/**
+ * The act refusal for keys, text or a gesture while another app in the background holds secure
+ * keyboard entry. The reply names that app in `holder`.
+ */
+export const SECURE_INPUT_HELD_REASON = "secure_input_held";
+
 /** Why no frame was returned. */
 export const LIVE_AGENT_WITHHELD = [
   "secure_input",
@@ -916,6 +922,11 @@ export type HelperReply =
       {
         readonly outcome: ActOutcome;
         readonly reason?: string;
+        /**
+         * Only with reason `secure_input_held`: the name of the app in the background that holds
+         * secure keyboard entry, as macOS shows it. Untrusted text.
+         */
+        readonly holder?: string;
         readonly t: number;
         /** Optional: when the first event or AX write of this act posted, on the helper's clock. */
         readonly postT?: number;
@@ -1891,11 +1902,16 @@ function readReply(v: Rec): HelperReply | null {
           keys(
             v,
             ["id", "op", "outcome", "t"],
-            ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened"],
+            ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened", "holder"],
           ) &&
           oneOf(ACT_OUTCOMES, v.outcome) &&
           num(v.t, 0, MAX_T) &&
           optional(v.reason, reason) &&
+          optional(
+            v.holder,
+            (x) =>
+              label(x, 100) && v.outcome === "refused" && v.reason === SECURE_INPUT_HELD_REASON,
+          ) &&
           optional(v.effectT, (x) => num(x, 0, MAX_T)) &&
           optional(v.focusedTarget, (x) => x === true && v.outcome === "done") &&
           optional(

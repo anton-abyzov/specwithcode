@@ -111,7 +111,18 @@ struct AgentExclusions: Equatable {
       (pid: app.processIdentifier, bundle: app.bundleIdentifier ?? "",
        path: app.bundleURL?.standardizedFileURL.path ?? app.executableURL?.standardizedFileURL.path)
     }
-    return make(apps: apps, own: [getpid(), getppid()], root: host?.standardizedFileURL.path)
+    var exclusions = make(apps: apps, own: [getpid(), getppid()], root: host?.standardizedFileURL.path)
+    // An app in the background holding secure input is excluded like a protected app while it
+    // holds it. The front app holding it withholds every frame instead.
+    if let holder = SecureInputHold.holderNow(),
+       holder != NSWorkspace.shared.frontmostApplication?.processIdentifier {
+      exclusions = exclusions.adding(holder)
+    }
+    return exclusions
+  }
+
+  func adding(_ pid: pid_t) -> AgentExclusions {
+    AgentExclusions(pids: pids.union([pid]), hostRoot: hostRoot, deniedRoots: deniedRoots)
   }
 
   static func make(apps: [(pid: pid_t, bundle: String, path: String?)], own: Set<pid_t>, root: String?,
@@ -995,11 +1006,19 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// The running exclusions now; a test replaces it.
   var exclusionsNow: () -> AgentExclusions = AgentExclusions.current
 
+  /// Whether secure input withholds samples of a filter that opted in `included`: always when it
+  /// blocks looking, and while a background holder's windows could be in the image.
+  static func secureWithholds(_ hold: SecureInputHold, included: Set<pid_t>?) -> Bool {
+    if hold.blocksLook { return true }
+    guard let holder = hold.holder else { return false }
+    return included?.contains(holder) ?? true
+  }
+
   /// Reads the facts a sample depends on, bracketed on the host clock.
   private func readFacts(_ display: AgentDisplayMap) -> CaptureFacts {
     let start = mach_absolute_time()
     let view = windowStateNow(display)
-    let secure = IsSecureEventInputEnabled()
+    let secure = Self.secureWithholds(SecureInputHold.now(), included: streaming?.included)
     return CaptureFacts(start: start, end: mach_absolute_time(), secure: secure, epoch: 0, view: view)
   }
 

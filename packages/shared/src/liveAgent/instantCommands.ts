@@ -970,13 +970,17 @@ function countedKeys(lower: string): string[] | null {
 
 /**
  * Web browsers by bundle id, the same list the safety rules keep. Browser shortcuts mean
- * something else, or nothing, in other apps.
+ * something else, or nothing, in other apps. t106: Chrome Beta, Dev and Chrome for Testing take
+ * the same shortcuts as Chrome.
  */
 const BROWSER_BUNDLE_IDS: ReadonlySet<string> = new Set([
   "com.apple.safari",
   "com.apple.safaritechnologypreview",
   "com.google.chrome",
+  "com.google.chrome.beta",
+  "com.google.chrome.dev",
   "com.google.chrome.canary",
+  "com.google.chrome.for.testing",
   "org.chromium.chromium",
   "org.mozilla.firefox",
   "org.mozilla.firefoxdeveloperedition",

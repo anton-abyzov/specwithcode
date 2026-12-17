@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
 import { LIVE_AGENT_MAX_RECORD_BYTES } from "@specweave-studio/shared/liveAgent/limits";
-import { notDoneText } from "@specweave-studio/shared/liveAgent/progress";
+import { notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PROTOCOL_VERSION,
@@ -57,9 +57,12 @@ const {
   OPEN_PEEK_MS,
   SCROLL_END_TEXT,
   UNSURE_TEXT,
+  UNSURE_STOP_TEXT,
+  CONFIRM_TIMEOUT_TEXT,
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
   WITHHELD_TEXT,
+  heldInputText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { makeLiveAgentShortcut, shortcutAfter } = await import("./liveAgentShortcut.ts");
@@ -3861,6 +3864,38 @@ describe("pauses, memory and plans that do nothing", () => {
     expect(pointed.rows[0]).toMatchObject({ noAction: "pointed" });
   });
 
+  it("names the background app that holds the keyboard and ends the request when typing is refused", async () => {
+    const r = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ focused: textFocus("Message", "AXTextArea") }),
+        act: (body) =>
+          (body as { command: { verb: string } }).command.verb === "type"
+            ? { outcome: "refused", reason: "secure_input_held", holder: "Persi", t: 20 }
+            : { outcome: "done", t: 20 },
+      },
+      turns: [stream('click 600 600\ntype "hello"\n'), stream('type "hello"\ndone\n')],
+    });
+    r.typed("write hello in the note");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.rows[0]).toMatchObject({ outcome: "refused" });
+    expect(says(r)).toEqual([
+      "Persi is holding the keyboard for a password, so I can't type. Close its password field or quit it, then ask again.",
+    ]);
+  });
+
+  it("says the held-keyboard line in plain words for every step and an unnamed app", () => {
+    expect(heldInputText("1Password", "press")).toBe(
+      "1Password is holding the keyboard for a password, so I can't type. Close its password field or quit it, then ask again.",
+    );
+    expect(heldInputText(undefined, "typeElement")).toMatch(/^Another app is holding the keyboard/);
+    expect(heldInputText("  \u0007 ", "type")).toMatch(/^Another app is holding/);
+    expect(heldInputText("Notes", "drag")).toContain("so I can't drag.");
+    expect(heldInputText("Notes", "click")).toContain("so I can't do that.");
+    expect(refusalCode("secure_input_held")).toBe("secure_input_held");
+    expect(refusalCode("secure_input")).toBe("secure_field");
+  });
+
   it("looks once more when secure typing may pass in a moment, and says what to do when it stays", async () => {
     let looks = 0;
     const r = loopRig("act", {
@@ -4478,6 +4513,147 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(keeper.sync({ enabled: true, shortcut: "Control+Alt+H" })).toBe(true);
     expect(registry.ownerOf("Control+Alt+H")).toBe("live-agent");
     expect(live.has("Control+Alt+H")).toBe(true);
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
+// t106: tabs and page steps from the t95 live rows
+
+describe("t106: stale steps, unanswered pills and unknown effects", () => {
+  const tab = { n: 3, role: "AXRadioButton", name: "Expense form", x: 600, y: 80, w: 120, h: 30 };
+  const says = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+  const pressed = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) =>
+      body.op === "act" && body.command.verb === "pressElement" ? [body.command.n] : [],
+    );
+
+  it("reads the screen again and presses the same control once more after a stale refusal", async () => {
+    let looks = 0;
+    let acts = 0;
+    const r = loopRig("act", {
+      answers: {
+        // The control comes back under a new number on the new look.
+        observe: () =>
+          frameBody({ obs: `obs-${++looks}`, elements: [looks === 1 ? tab : { ...tab, n: 7 }] }),
+        act: () => (++acts === 1 ? { outcome: "stale_target", t: 15 } : { outcome: "done", t: 20 }),
+      },
+    });
+    r.typed("click Expense form");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(pressed(r)).toEqual([3, 7]);
+    expect(r.rows[0]?.outcome).toBe("done");
+    expect(says(r).join(" ")).not.toMatch(/didn't do that/);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+
+  it("retries a stale step only once, and never onto a control it cannot name alone", async () => {
+    const always = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ elements: [tab] }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    always.typed("click Expense form");
+    await vi.waitFor(() => expect(always.rows).toHaveLength(1));
+    expect(pressed(always)).toEqual([3, 3]);
+    expect(always.rows[0]?.outcome).not.toBe("done");
+    expect(says(always)).toHaveLength(1);
+    let looks = 0;
+    const twins = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            elements:
+              ++looks === 1
+                ? [tab]
+                : [
+                    { ...tab, n: 4 },
+                    { ...tab, n: 5, x: 760 },
+                  ],
+          }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    twins.typed("click Expense form");
+    await vi.waitFor(() => expect(twins.rows).toHaveLength(1));
+    expect(pressed(twins)).toEqual([3]);
+    // Two of them on the first look and one left on the new look: the one left may be the other.
+    let views = 0;
+    const gone = loopRig("act", {
+      turns: [stream("press #3\n")],
+      answers: {
+        observe: () =>
+          frameBody({
+            elements: ++views === 1 ? [tab, { ...tab, n: 8, x: 900 }] : [{ ...tab, n: 8, x: 900 }],
+          }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    gone.typed("go to the expense form tab");
+    await vi.waitFor(() => expect(gone.rows).toHaveLength(1));
+    expect(pressed(gone)).toEqual([3]);
+  });
+
+  it("asks again on the new look when the retried step needs approval", async () => {
+    const send = { ...tab, role: "AXButton", name: "Send" };
+    let acts = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ elements: [send] }),
+        act: () => (++acts === 1 ? { outcome: "stale_target", t: 15 } : { outcome: "done", t: 20 }),
+      },
+    });
+    r.typed("click Send");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The approval was for the first look: the retry asks for its own.
+    expect(r.count("confirm")).toBe(2);
+    expect(pressed(r)).toEqual([3, 3]);
+  });
+
+  it("says why it stopped when a pill gets no answer, and stays quiet on a plain decline", async () => {
+    const timeout = loopRig("act", { answers: { confirm: () => ({ answer: "timeout" }) } });
+    timeout.typed("press command q");
+    await vi.waitFor(() => expect(timeout.rows).toHaveLength(1));
+    expect(timeout.count("act")).toBe(0);
+    expect(says(timeout)).toEqual([CONFIRM_TIMEOUT_TEXT]);
+    const cancel = loopRig("act", { answers: { confirm: () => ({ answer: "cancel" }) } });
+    cancel.typed("press command q");
+    await vi.waitFor(() => expect(cancel.rows).toHaveLength(1));
+    expect(says(cancel)).toEqual([]);
+  });
+
+  it("ends the t95 named-tab request without claiming nothing changed after an unknown key", async () => {
+    // t95 go_to_named_tab: stale, stale, then a key whose effect is unknown, and the request
+    // stops as stalled. The first stale press is now read again and tried once more.
+    const r = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ elements: [tab] }),
+        act: (body) =>
+          body.op === "act" && body.command.verb === "press"
+            ? { outcome: "unknown_effect", t: 30 }
+            : { outcome: "stale_target", t: 15 },
+      },
+      turns: [
+        stream("press #3\n"),
+        stream("press #3\n"),
+        stream("press cmd+4\n"),
+        stream("done\n"),
+      ],
+    });
+    r.typed("go to the Expense report tab");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(pressed(r)).toEqual([3, 3, 3]);
+    expect(says(r)).toEqual([UNSURE_STOP_TEXT]);
+    expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+  });
+
+  it("never says a tab key failed when its effect is only unknown", async () => {
+    const r = loopRig("act", { answers: { act: () => ({ outcome: "unknown_effect", t: 30 }) } });
+    r.typed("next tab");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(says(r)).toEqual([UNSURE_TEXT]);
+    expect(r.rows[0]?.outcome).toBe("unverified");
   });
 });
 
