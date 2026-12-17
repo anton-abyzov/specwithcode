@@ -142,6 +142,7 @@ esac
           FAKE_DRAFT: "false",
           FAKE_RELEASE_ERROR: "",
           FAKE_RUNS: "[]",
+          GITHUB_OUTPUT: "",
           ...env,
         },
       });
@@ -217,6 +218,41 @@ esac
       expect(step({ FAKE_RELEASE_ERROR: "HTTP 403: API rate limit exceeded" })).toEqual({
         status: 1,
         dispatched: false,
+      });
+    });
+
+    it("records published=true in GITHUB_OUTPUT only when the release is published", () => {
+      const checkOutput = (env: Record<string, string>) => {
+        const outDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "windows-linux-out-"));
+        const outFile = NodePath.join(outDir, "github_output");
+        NodeFS.writeFileSync(outFile, "");
+        try {
+          const res = step({ ...env, GITHUB_OUTPUT: outFile });
+          return { ...res, output: NodeFS.readFileSync(outFile, "utf8").trim() };
+        } finally {
+          NodeFS.rmSync(outDir, { recursive: true, force: true });
+        }
+      };
+      expect(checkOutput({})).toEqual({
+        status: 0,
+        dispatched: true,
+        output: "published=true",
+      });
+      const same = runs(["Release Windows and Linux 1.0.265", ""]);
+      expect(checkOutput({ FAKE_RUNS: same })).toEqual({
+        status: 0,
+        dispatched: false,
+        output: "published=true",
+      });
+      expect(checkOutput({ FAKE_DRAFT: "true" })).toEqual({
+        status: 0,
+        dispatched: false,
+        output: "",
+      });
+      expect(checkOutput({ FAKE_RELEASE_ERROR: "release not found" })).toEqual({
+        status: 0,
+        dispatched: false,
+        output: "",
       });
     });
 

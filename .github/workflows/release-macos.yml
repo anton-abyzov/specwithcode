@@ -372,7 +372,9 @@ jobs:
             echo "v$VERSION is not published; nothing to build for Windows and Linux"
             exit 0
           fi
-          echo "published=true" >> "$GITHUB_OUTPUT"
+          if [ -n "${GITHUB_OUTPUT:-}" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
           # Match this version's own run by title (release-windows-linux.yml's run-name), not by
           # time: release runs overlap, and a build dispatched for another version while this one
           # ran made 1.0.265 skip its own. With RELEASE_WINDOWS_LINUX_ON_PUBLISH on, the release
