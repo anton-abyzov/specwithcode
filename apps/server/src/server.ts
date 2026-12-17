@@ -279,6 +279,10 @@ import * as NativeTelemetryClient from "./resourceTelemetry/NativeTelemetryClien
 import * as ResourceAttribution from "./resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceMonitorBinary from "./resourceTelemetry/ResourceMonitorBinary.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
+import * as MachineResourceActions from "./resourceTelemetry/MachineResourceActions.ts";
+import * as MachineResources from "./resourceTelemetry/MachineResources.ts";
+import * as ProcessOwners from "./resourceTelemetry/ProcessOwners.ts";
+import * as ThreadOwnerIndex from "./resourceTelemetry/ThreadOwnerIndex.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -430,6 +434,15 @@ const layerResourceDiagnostics = Layer.mergeAll(
   layerResourceTelemetry,
   ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
+);
+
+// Machine resource leaderboard (1904). The thread index reads threads and project titles, so
+// it is built here, where both exist; the service also needs the preview browsers' owners,
+// which `ServerBrowser.layer` provides further down the route graph.
+const layerMachineResources = MachineResourceActions.layer.pipe(
+  Layer.provideMerge(MachineResources.layer),
+  Layer.provide(ThreadOwnerIndex.layer.pipe(Layer.provide(ThreadManagementService.layer))),
+  Layer.provide(ProcessRunner.layer),
 );
 
 const layerRelayClient = Layer.unwrap(
@@ -1376,10 +1389,13 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   // Artifact snapshots (1747) share the step: the HTML render service under both needs the
   // preview browser provided below.
+  // The machine resource leaderboard shares the step: it reads the preview browsers' owners
+  // from the browser provided below.
   Layer.provide(
-    Layer.merge(
+    Layer.mergeAll(
       DesignRpc.layerWsHandlers,
       SnapshotService.layer.pipe(Layer.provide(HtmlRender.layer)),
+      layerMachineResources,
     ),
   ),
   // Design-system proposals made over MCP are the ones Settings reviews over WebSocket.
@@ -1874,6 +1890,10 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       // Provider runtimes run below the server and are reaped with their sessions.
       Layer.provide(ProviderProcessSupervisor.layer),
+      // One owner registry for the whole server (1904): agent sessions, terminals, preview
+      // browsers and HTML renders register here, and the leaderboard reads it. A spawn site
+      // that misses it records into a silent default, so it stays at the bottom of the graph.
+      Layer.provide(ProcessOwners.layer),
       // PR reads, Git operations, and WebSocket discovery share one process limiter.
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(layerPlatformServices),

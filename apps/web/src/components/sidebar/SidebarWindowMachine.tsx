@@ -1,4 +1,5 @@
 import { useTx } from "../../i18n";
+import { useMachineResourcesHot } from "../../lib/machineResourcesState";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
 import { machineColorProps, useMachineIdentity } from "../../studio/machineIdentity";
 import { windowMachinePillWords } from "../../studio/machineLabels";
@@ -18,6 +19,8 @@ export function SidebarWindowMachine() {
   const environment = useEnvironment(environmentId);
   const name = useWindowMachineName();
   const identity = useMachineIdentity(environmentId, environment?.label);
+  // One owner is taking over this machine: the chip turns amber (1904 D-01).
+  const hot = useMachineResourcesHot(environmentId);
   if (environmentId === null || name === null) return null;
   const words = windowMachinePillWords(name);
   const tip = tx(words.tip.text, words.tip.values);
@@ -26,6 +29,7 @@ export function SidebarWindowMachine() {
       <span
         className="machine-chip relative z-10 inline-flex h-6 min-w-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 text-2xs text-muted-foreground"
         data-window-machine=""
+        data-machine-hot={hot ? "" : undefined}
         {...machineColorProps(identity)}
       >
         <EnvironmentMachineIcon

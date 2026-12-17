@@ -30,6 +30,8 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
+import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
 const isServerEnvironmentIdPersistenceError = Schema.is(
@@ -362,6 +364,74 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
         const disabled = yield* serverEnvironment.getDescriptor;
         expect(disabled.capabilities.agentActivityPublishing).toBe(false);
       }).pipe(Effect.provide(layerTest));
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "on with a running monitor",
+      enabled: true,
+      status: "healthy" as const,
+      expected: true,
+    },
+    {
+      name: "on while the monitor starts",
+      enabled: true,
+      status: "starting" as const,
+      expected: true,
+    },
+    { name: "off in Settings", enabled: false, status: "healthy" as const, expected: undefined },
+    {
+      name: "on with a stopped monitor",
+      enabled: true,
+      status: "stopped" as const,
+      expected: undefined,
+    },
+  ])(
+    "advertises the machine resource leaderboard only when $name allows it (1904 AC-08)",
+    ({ enabled, status, expected }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "studio-server-environment-machine-resources-",
+        });
+        const descriptor = yield* Effect.gen(function* () {
+          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+          return yield* serverEnvironment.getDescriptor;
+        }).pipe(
+          Effect.provide(
+            layerServerEnvironment(baseDir).pipe(
+              Layer.provide(ServerSettings.layerTest({ machineResourcesEnabled: enabled })),
+              Layer.provide(
+                NativeTelemetryClient.layerTest({
+                  health: Effect.succeed({
+                    status,
+                    hello: Option.none(),
+                    lastSampleAt: Option.none(),
+                    lastError: Option.none(),
+                    restartCount: 0,
+                    sampleIntervalMs: 5_000,
+                  }),
+                }),
+              ),
+            ),
+          ),
+        );
+        expect(descriptor.capabilities.machineResources).toBe(expected);
+      }),
+  );
+
+  it.effect("leaves the machine resource leaderboard out when built without its services", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-server-environment-machine-resources-",
+      });
+      const descriptor = yield* Effect.gen(function* () {
+        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+        return yield* serverEnvironment.getDescriptor;
+      }).pipe(Effect.provide(layerServerEnvironment(baseDir)));
+      expect(descriptor.capabilities.machineResources).toBeUndefined();
     }),
   );
 

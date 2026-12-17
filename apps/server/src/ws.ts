@@ -183,6 +183,7 @@ import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
 import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
+import * as MachineResourcesRpc from "./resourceTelemetry/MachineResourcesRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AccessRequests from "./access/AccessRequests.ts";
 import {
@@ -3953,17 +3954,8 @@ const layerWsRpc = (
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
     Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
-    // 1904 stubs: MachineResources replaces both in the next stage.
-    Layer.merge(
-      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverSubscribeMachineResources, () =>
-        Stream.die(new Error("server.subscribeMachineResources is not implemented yet")),
-      ),
-    ),
-    Layer.merge(
-      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverRunMachineResourceAction, () =>
-        Effect.succeed({ ok: false, message: "Machine resource actions are not implemented yet." }),
-      ),
-    ),
+    // Machine resource leaderboard (1904): the stream and the owner actions.
+    Layer.merge(MachineResourcesRpc.layerRpcHandlers),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,

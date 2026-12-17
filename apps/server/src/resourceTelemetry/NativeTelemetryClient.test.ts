@@ -1,6 +1,6 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { HostPowerSnapshot } from "@specweave-studio/contracts";
@@ -206,11 +206,13 @@ describe("commitCollectionControlUpdate", () => {
 // A stand-in sidecar: a node script that speaks the NDJSON protocol on stdio.
 // It answers machineSample with a machineSnapshot on `replyVersion`, so the
 // real client is exercised end to end over a child process.
-const fakeSidecarDir = mkdtempSync(join(tmpdir(), "native-telemetry-fake-sidecar-"));
-afterAll(() => rmSync(fakeSidecarDir, { recursive: true, force: true }));
+const fakeSidecarDir = NodeFS.mkdtempSync(
+  NodePath.join(NodeOS.tmpdir(), "native-telemetry-fake-sidecar-"),
+);
+afterAll(() => NodeFS.rmSync(fakeSidecarDir, { recursive: true, force: true }));
 
 function writeFakeSidecar(name: string, replyVersion: number): string {
-  const path = join(fakeSidecarDir, name);
+  const path = NodePath.join(fakeSidecarDir, name);
   const hello = {
     version: RESOURCE_MONITOR_PROTOCOL_VERSION,
     type: "hello",
@@ -228,7 +230,7 @@ function writeFakeSidecar(name: string, replyVersion: number): string {
       processTree: true,
     },
   };
-  writeFileSync(
+  NodeFS.writeFileSync(
     path,
     `#!${process.execPath}
 const hello = ${JSON.stringify(hello)};
@@ -256,7 +258,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 });
 `,
   );
-  chmodSync(path, 0o755);
+  NodeFS.chmodSync(path, 0o755);
   return path;
 }
 

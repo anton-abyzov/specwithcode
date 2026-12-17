@@ -1,0 +1,652 @@
+/**
+ * The pure half of the machine resource leaderboard (increment 1904): from one whole-machine
+ * sample and the previous one, CPU in cores and memory per process and per owner, the
+ * `system` residual, the hot owner, and the summary and snapshot frames.
+ *
+ * `MachineResources` runs it on every sample; tests and the live check call it directly.
+ * Nothing here reads a clock, a file or a service.
+ */
+import {
+  MACHINE_RESOURCE_PROCESS_LIMIT,
+  MACHINE_RESOURCE_TOP_OWNER_LIMIT,
+  MachineResourcesSummaryFrame,
+  type MachineProcessRow,
+  type MachineResourceAction,
+  type MachineResourceOwner,
+  type MachineResourceOwnerFlag,
+  type MachineResourceOwnerKind,
+  type MachineResourceProcess,
+  type MachineResourceProcessRole,
+  type MachineResourceSummary,
+  type MachineResourceTotals,
+  type MachineResourcesFrame,
+  type MachineResourcesDetail,
+  type ProjectId,
+  type ResourceMonitorMachineSnapshotEvent,
+  type ResourceMonitorMemoryMetric,
+  type ThreadId,
+} from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+
+import type { PreviewRoot } from "../preview/PreviewProcessOwners.ts";
+import {
+  attributeProcesses,
+  type AttributionContext,
+  type ProcessOwnerAssignment,
+} from "./ProcessOwners.ts";
+
+/** An owner is hot above this share of the machine's cores... */
+const MACHINE_RESOURCES_HOT_SHARE = 0.25;
+/** ...in every sample for at least this long (D-05). */
+export const MACHINE_RESOURCES_HOT_HOLD_MS = 15_000;
+/** The summary frame's size bound as JSON (AC-13). */
+export const MACHINE_RESOURCES_SUMMARY_MAX_BYTES = 4_096;
+/** Labels longer than this are cut. */
+const MACHINE_RESOURCES_LABEL_MAX = 80;
+/** Unreadable processes named by `ps` that are listed under the system owner. */
+const MACHINE_RESOURCES_NAMED_SYSTEM_LIMIT = 10;
+
+const DETAIL_MAX = 160;
+const PREVIEW_ROLES = new Set<MachineResourceProcessRole>(["preview-browser", "preview-tab"]);
+/** A preview owner with no viewer above this many cores while its thread is idle is flagged. */
+const HIDDEN_PREVIEW_MIN_CORES = 1;
+
+const SYSTEM_OWNER_ID = "system";
+
+function systemOwnerLabel(platform: NodeJS.Platform): string {
+  if (platform === "darwin") return "macOS and other users";
+  if (platform === "win32") return "Windows and other users";
+  return "System and other users";
+}
+
+export function memoryMetricFor(platform: NodeJS.Platform): ResourceMonitorMemoryMetric {
+  if (platform === "darwin") return "footprint";
+  if (platform === "win32") return "private";
+  return "resident";
+}
+
+const truncate = (value: string, max: number) =>
+  value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+
+/** A thread the index does not know: a short form of its id. */
+const shortThreadLabel = (threadId: string) =>
+  `Thread ${threadId.length <= 12 ? threadId : `…${threadId.slice(-8)}`}`;
+
+// ---------------------------------------------------------------------------
+// State carried from one sample to the next
+
+interface TrackedProcess {
+  readonly pid: number;
+  /** "pid:startTimeMs" of the parent at last sight, when it was in the sample. */
+  readonly parentKey: string | undefined;
+  readonly cpuTimeMs: number;
+  readonly childCpuTimeMs: number;
+  /**
+   * CPU this process's subtree has had counted so far: its own deltas, the child time
+   * credited for it, and what its exited children had counted (AC-05).
+   */
+  readonly countedMs: number;
+  /** Counted CPU of exited children that has not yet shown up in `childCpuTimeMs`. */
+  readonly pendingChildMs: number;
+}
+
+export interface MachineResourcesState {
+  readonly sampledAtMs: number | undefined;
+  readonly processes: ReadonlyMap<string, TrackedProcess>;
+  /** When each owner went above the hot threshold and stayed there. */
+  readonly hotSinceMs: ReadonlyMap<string, number>;
+}
+
+export const emptyMachineResourcesState: MachineResourcesState = {
+  sampledAtMs: undefined,
+  processes: new Map(),
+  hotSinceMs: new Map(),
+};
+
+const processKey = (row: Pick<MachineProcessRow, "pid" | "startTimeMs">) =>
+  `${row.pid}:${row.startTimeMs}`;
+
+// ---------------------------------------------------------------------------
+// Inputs and the computed model
+
+/** One line of `ps -axo pid=,pcpu=,rss=,comm=`. */
+export interface NamedSystemProcess {
+  readonly pid: number;
+  /** ps %CPU: 100 is one core. */
+  readonly cpuPercent: number;
+  readonly residentBytes: number;
+  readonly command: string;
+}
+
+export interface MachineResourcesContext extends AttributionContext {
+  readonly previewRoots: ReadonlyArray<PreviewRoot>;
+  readonly platform: NodeJS.Platform;
+  readonly intervalMs: number;
+  /** The last `ps` reading, by pid; only unreadable processes are taken from it. */
+  readonly namedSystem?: ReadonlyMap<number, NamedSystemProcess>;
+}
+
+export interface PreviewTabInfo {
+  readonly threadId: string;
+  readonly tabId: string;
+  readonly paused: boolean;
+  readonly hasViewer: boolean;
+}
+
+export interface MachineResourcesModel {
+  readonly readAtMs: number;
+  readonly intervalMs: number;
+  readonly memoryMetric: ResourceMonitorMemoryMetric;
+  /** False on a lease's first sample: CPU covers no interval yet and reads 0. */
+  readonly hasInterval: boolean;
+  readonly totals: MachineResourceTotals;
+  /** Every owner, most CPU first; the system owner is always present. */
+  readonly owners: ReadonlyArray<MachineResourceOwner>;
+  /** Every listed process, most CPU first, then most memory. */
+  readonly processes: ReadonlyArray<MachineResourceProcess>;
+  readonly hotOwnerId: string | undefined;
+  /** Preview tabs behind each owner's preview actions. */
+  readonly ownerTabs: ReadonlyMap<string, ReadonlyArray<PreviewTabInfo>>;
+  /** Terminal ids behind each owner's "close-terminal". */
+  readonly ownerTerminals: ReadonlyMap<string, ReadonlyArray<string>>;
+}
+
+interface OwnerAccumulator {
+  readonly assignment: ProcessOwnerAssignment;
+  cpuMs: number;
+  previewCpuMs: number;
+  memoryBytes: number;
+  processCount: number;
+  readonly terminalIds: Set<string>;
+}
+
+const byCpuThenMemory = (
+  left: { readonly cpuCores: number; readonly memoryBytes: number },
+  right: { readonly cpuCores: number; readonly memoryBytes: number },
+) => right.cpuCores - left.cpuCores || right.memoryBytes - left.memoryBytes;
+
+/** Tabs per thread across every preview browser, and per shared browser owner. */
+function previewTabsByOwner(roots: ReadonlyArray<PreviewRoot>) {
+  const byThread = new Map<string, Array<PreviewTabInfo>>();
+  const byShared = new Map<string, ReadonlyArray<PreviewTabInfo>>();
+  for (const root of roots) {
+    const tabs = root.tabs.map((tab) => ({
+      threadId: tab.threadId,
+      tabId: tab.tabId,
+      paused: tab.paused,
+      hasViewer: tab.hasViewer,
+    }));
+    for (const tab of tabs) {
+      const list = byThread.get(tab.threadId) ?? [];
+      list.push(tab);
+      byThread.set(tab.threadId, list);
+    }
+    if (root.owner._tag === "shared" && root.rootPid !== undefined) {
+      byShared.set(sharedPreviewOwnerId(root.rootPid), tabs);
+    }
+  }
+  return { byThread, byShared };
+}
+
+/** Stable across samples, so an action's re-check finds the same owner. */
+export const sharedPreviewOwnerId = (rootPid: number) => `preview-shared:${rootPid}`;
+
+function previewActions(tabs: ReadonlyArray<PreviewTabInfo>): ReadonlyArray<MachineResourceAction> {
+  if (tabs.length === 0) return [];
+  return [
+    "close-preview",
+    ...(tabs.some((tab) => !tab.paused) ? (["pause-preview"] as const) : []),
+    ...(tabs.some((tab) => tab.paused) ? (["resume-preview"] as const) : []),
+  ];
+}
+
+function previewFlags(
+  tabs: ReadonlyArray<PreviewTabInfo>,
+  previewCores: number,
+  working: boolean,
+): ReadonlyArray<MachineResourceOwnerFlag> {
+  const flags: Array<MachineResourceOwnerFlag> = [];
+  if (tabs.some((tab) => tab.paused)) flags.push("paused-preview");
+  if (tabs.some((tab) => !tab.hasViewer) && previewCores > HIDDEN_PREVIEW_MIN_CORES && !working) {
+    flags.push("hidden-preview");
+  }
+  return flags;
+}
+
+// ---------------------------------------------------------------------------
+// One sample
+
+/**
+ * Folds one sample into the state and returns the owners. `sample.processes` must carry their
+ * merged meta. CPU per process is the rise of its CPU time since the last sample of the same
+ * pid and start time (first sight counts 0). AC-05: the rise of a process's reaped-children
+ * time, minus what its exited children already had counted, is credited to its owner.
+ */
+export function advanceMachineResources(
+  state: MachineResourcesState,
+  sample: ResourceMonitorMachineSnapshotEvent,
+  context: MachineResourcesContext,
+): { readonly state: MachineResourcesState; readonly model: MachineResourcesModel } {
+  const nowMs = sample.sampledAtUnixMs;
+  const elapsedMs = state.sampledAtMs === undefined ? 0 : Math.max(0, nowMs - state.sampledAtMs);
+  const hasInterval = elapsedMs > 0;
+  const cores = (ms: number) => (hasInterval ? ms / elapsedMs : 0);
+  const cpuCount = Math.max(1, sample.host.cpuCount);
+
+  const assignments = attributeProcesses(sample.processes, context);
+  const rowsByPid = new Map(sample.processes.map((row) => [row.pid, row]));
+  const liveKeys = new Set(sample.processes.map(processKey));
+
+  // Exited processes hand their counted CPU to the nearest live ancestor, whose child time
+  // will include it once it reaps them.
+  const exitedPool = new Map<string, number>();
+  for (const [key, tracked] of state.processes) {
+    if (liveKeys.has(key) || tracked.countedMs <= 0) continue;
+    let parentKey = tracked.parentKey;
+    const seen = new Set<string>([key]);
+    while (parentKey !== undefined && !liveKeys.has(parentKey) && !seen.has(parentKey)) {
+      seen.add(parentKey);
+      parentKey = state.processes.get(parentKey)?.parentKey;
+    }
+    if (parentKey !== undefined && liveKeys.has(parentKey)) {
+      exitedPool.set(parentKey, (exitedPool.get(parentKey) ?? 0) + tracked.countedMs);
+    }
+  }
+
+  // CPU a process used before the window began is outside every interval: count it as
+  // already counted, so it is not credited again when the process exits and is reaped. A process
+  // born since the last sample starts at 0, so its CPU before first sight is credited.
+  const windowStartMs = state.sampledAtMs;
+  const firstSightMs = (row: MachineProcessRow) =>
+    windowStartMs === undefined || row.startTimeMs < windowStartMs
+      ? row.cpuTimeMs + row.childCpuTimeMs
+      : 0;
+
+  const tracked = new Map<string, TrackedProcess>();
+  const owners = new Map<string, OwnerAccumulator>();
+  const processes: Array<MachineResourceProcess> = [];
+  let readableMemoryBytes = 0;
+
+  const ownerOf = (assignment: ProcessOwnerAssignment) => {
+    let owner = owners.get(assignment.ownerId);
+    if (owner === undefined) {
+      owner = {
+        assignment,
+        cpuMs: 0,
+        previewCpuMs: 0,
+        memoryBytes: 0,
+        processCount: 0,
+        terminalIds: new Set(),
+      };
+      owners.set(assignment.ownerId, owner);
+    }
+    return owner;
+  };
+
+  for (const row of sample.processes) {
+    if (!row.readable) continue;
+    const assignment = assignments.get(row.pid);
+    if (assignment === undefined) continue;
+    const key = processKey(row);
+    const previous = state.processes.get(key);
+    const ownMs = previous === undefined ? 0 : Math.max(0, row.cpuTimeMs - previous.cpuTimeMs);
+    const childRiseMs =
+      previous === undefined ? 0 : Math.max(0, row.childCpuTimeMs - previous.childCpuTimeMs);
+    const exitedMs = exitedPool.get(key) ?? 0;
+    let pendingMs = (previous?.pendingChildMs ?? 0) + exitedMs;
+    const creditMs = Math.max(0, childRiseMs - pendingMs);
+    pendingMs = Math.max(0, pendingMs - childRiseMs);
+    const parent = row.ppid > 1 ? rowsByPid.get(row.ppid) : undefined;
+    tracked.set(key, {
+      pid: row.pid,
+      parentKey:
+        parent !== undefined && parent.startTimeMs <= row.startTimeMs
+          ? processKey(parent)
+          : undefined,
+      cpuTimeMs: row.cpuTimeMs,
+      childCpuTimeMs: row.childCpuTimeMs,
+      countedMs: (previous?.countedMs ?? firstSightMs(row)) + ownMs + creditMs + exitedMs,
+      pendingChildMs: pendingMs,
+    });
+
+    const owner = ownerOf(assignment);
+    owner.cpuMs += ownMs + creditMs;
+    if (PREVIEW_ROLES.has(assignment.role)) owner.previewCpuMs += ownMs + creditMs;
+    owner.memoryBytes += row.memoryBytes;
+    owner.processCount += 1;
+    readableMemoryBytes += row.memoryBytes;
+    const terminalId =
+      assignment.terminalId !== undefined && assignment.terminalId.length <= 128
+        ? assignment.terminalId
+        : undefined;
+    if (terminalId !== undefined) owner.terminalIds.add(terminalId);
+
+    const command = row.meta?.command;
+    processes.push({
+      pid: row.pid,
+      startTimeMs: row.startTimeMs,
+      ppid: row.ppid,
+      ownerId: assignment.ownerId,
+      name: row.name.length > 0 ? row.name : `pid ${row.pid}`,
+      ...(command === undefined || command.length === 0
+        ? {}
+        : { detail: truncate(command, DETAIL_MAX) }),
+      role: assignment.role,
+      cpuCores: cores(ownMs),
+      memoryBytes: row.memoryBytes,
+      ...(terminalId === undefined ? {} : { terminalId }),
+      ...(assignment.previewTabId === undefined ? {} : { previewTabId: assignment.previewTabId }),
+    });
+  }
+
+  // The system owner: what the host reports beyond every readable row.
+  const othersCores = [...owners.values()].reduce((sum, owner) => sum + cores(owner.cpuMs), 0);
+  const hostBusyCores =
+    hasInterval && sample.host.cpuUtilization !== null
+      ? sample.host.cpuUtilization * cpuCount
+      : undefined;
+  const systemCores = hostBusyCores === undefined ? 0 : Math.max(0, hostBusyCores - othersCores);
+  const memoryUsedBytes = Math.max(
+    0,
+    sample.host.totalMemoryBytes - sample.host.availableMemoryBytes,
+  );
+  const systemMemoryBytes = Math.max(0, memoryUsedBytes - readableMemoryBytes);
+
+  // Name the largest unreadable processes from the last `ps`; totals stay the residual.
+  if (context.namedSystem !== undefined && context.namedSystem.size > 0) {
+    const named: Array<MachineResourceProcess> = [];
+    for (const row of sample.processes) {
+      if (row.readable) continue;
+      const reading = context.namedSystem.get(row.pid);
+      if (reading === undefined) continue;
+      const name = reading.command.split("/").pop() ?? reading.command;
+      named.push({
+        pid: row.pid,
+        startTimeMs: row.startTimeMs,
+        ppid: row.ppid,
+        ownerId: SYSTEM_OWNER_ID,
+        name: name.length > 0 ? truncate(name, DETAIL_MAX) : row.name,
+        ...(reading.command.length > 0 ? { detail: truncate(reading.command, DETAIL_MAX) } : {}),
+        role: "other",
+        cpuCores: Math.max(0, reading.cpuPercent / 100),
+        memoryBytes: Math.max(0, Math.round(reading.residentBytes)),
+      });
+    }
+    processes.push(
+      ...named.toSorted(byCpuThenMemory).slice(0, MACHINE_RESOURCES_NAMED_SYSTEM_LIMIT),
+    );
+  }
+
+  const tabs = previewTabsByOwner(context.previewRoots);
+  const ownerTabs = new Map<string, ReadonlyArray<PreviewTabInfo>>();
+  const ownerTerminals = new Map<string, ReadonlyArray<string>>();
+  const ownerList: Array<MachineResourceOwner> = [];
+
+  for (const [ownerId, owner] of owners) {
+    const assignment = owner.assignment;
+    const cpuCores = cores(owner.cpuMs);
+    const base = {
+      id: ownerId,
+      cpuCores,
+      memoryBytes: owner.memoryBytes,
+      processCount: owner.processCount,
+    };
+    if (owner.terminalIds.size > 0) ownerTerminals.set(ownerId, [...owner.terminalIds]);
+    if (assignment.kind === "thread" && assignment.sharedThreadIds !== undefined) {
+      const sharedTabs = tabs.byShared.get(ownerId) ?? [];
+      ownerTabs.set(ownerId, sharedTabs);
+      const titles = assignment.sharedThreadIds.map(
+        (threadId) => context.threads.get(threadId)?.title || shortThreadLabel(threadId),
+      );
+      ownerList.push({
+        ...base,
+        kind: "thread",
+        label: truncate(assignment.label, MACHINE_RESOURCES_LABEL_MAX),
+        detail: truncate(`Tabs of ${titles.join(", ")}`, DETAIL_MAX),
+        shared: true,
+        sharedThreadIds: assignment.sharedThreadIds as ReadonlyArray<ThreadId>,
+        flags: previewFlags(sharedTabs, cores(owner.previewCpuMs), false),
+        actions: previewActions(sharedTabs),
+      });
+      continue;
+    }
+    if (assignment.kind === "thread" && assignment.threadId !== undefined) {
+      const threadId = assignment.threadId;
+      const info = context.threads.get(threadId);
+      const working = info?.working ?? false;
+      const threadTabs = tabs.byThread.get(threadId) ?? [];
+      ownerTabs.set(ownerId, threadTabs);
+      const actions: Array<MachineResourceAction> = [];
+      if (info !== undefined) actions.push("open-thread");
+      if (working) actions.push("stop-thread");
+      actions.push(...previewActions(threadTabs));
+      if (owner.terminalIds.size > 0) actions.push("close-terminal");
+      ownerList.push({
+        ...base,
+        kind: "thread",
+        label: truncate(
+          info?.title && info.title.length > 0 ? info.title : shortThreadLabel(threadId),
+          MACHINE_RESOURCES_LABEL_MAX,
+        ),
+        threadId: threadId as ThreadId,
+        ...(info === undefined ? {} : { projectId: info.projectId as ProjectId }),
+        ...(info?.projectTitle === undefined
+          ? {}
+          : { projectTitle: truncate(info.projectTitle, MACHINE_RESOURCES_LABEL_MAX) }),
+        threadWorking: working,
+        flags: previewFlags(threadTabs, cores(owner.previewCpuMs), working),
+        actions,
+      });
+      continue;
+    }
+    const kind: MachineResourceOwnerKind = assignment.kind;
+    if (kind === "system") continue;
+    ownerList.push({
+      ...base,
+      kind,
+      label: truncate(assignment.label, MACHINE_RESOURCES_LABEL_MAX),
+      flags: [],
+      actions: [],
+    });
+  }
+
+  const systemOwner = owners.get(SYSTEM_OWNER_ID);
+  ownerList.push({
+    id: SYSTEM_OWNER_ID,
+    kind: "system",
+    label: systemOwnerLabel(context.platform),
+    cpuCores: systemCores + (systemOwner === undefined ? 0 : cores(systemOwner.cpuMs)),
+    memoryBytes: systemMemoryBytes + (systemOwner?.memoryBytes ?? 0),
+    processCount: sample.unreadableProcessCount + (systemOwner?.processCount ?? 0),
+    flags: [],
+    actions: [],
+  });
+  ownerList.sort(byCpuThenMemory);
+
+  const byKind = {
+    thread: { cpuCores: 0, memoryBytes: 0 },
+    persi: { cpuCores: 0, memoryBytes: 0 },
+    app: { cpuCores: 0, memoryBytes: 0 },
+    system: { cpuCores: 0, memoryBytes: 0 },
+  };
+  for (const owner of ownerList) {
+    byKind[owner.kind].cpuCores += owner.cpuCores;
+    byKind[owner.kind].memoryBytes += owner.memoryBytes;
+  }
+  const ownedCores = ownerList.reduce((sum, owner) => sum + owner.cpuCores, 0);
+
+  // Hot: above the share in every sample for the hold time.
+  const hotSinceMs = new Map<string, number>();
+  let hotOwnerId: string | undefined;
+  let hotCores = 0;
+  if (hasInterval) {
+    const threshold = MACHINE_RESOURCES_HOT_SHARE * cpuCount;
+    for (const owner of ownerList) {
+      if (owner.cpuCores <= threshold) continue;
+      const since = state.hotSinceMs.get(owner.id) ?? nowMs;
+      hotSinceMs.set(owner.id, since);
+      if (nowMs - since >= MACHINE_RESOURCES_HOT_HOLD_MS && owner.cpuCores > hotCores) {
+        hotOwnerId = owner.id;
+        hotCores = owner.cpuCores;
+      }
+    }
+  }
+
+  return {
+    state: { sampledAtMs: nowMs, processes: tracked, hotSinceMs },
+    model: {
+      readAtMs: nowMs,
+      intervalMs: context.intervalMs,
+      memoryMetric: sample.memoryMetric,
+      hasInterval,
+      totals: {
+        cpuCount: sample.host.cpuCount,
+        cpuCoresBusy: Math.min(cpuCount, Math.max(hostBusyCores ?? 0, ownedCores)),
+        memoryTotalBytes: sample.host.totalMemoryBytes,
+        memoryUsedBytes,
+        byKind,
+      },
+      owners: ownerList,
+      processes: processes.toSorted(byCpuThenMemory),
+      hotOwnerId,
+      ownerTabs,
+      ownerTerminals,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Frames
+
+/** What the service last published: a computed sample or a plain reason it has none. */
+export type MachineResourcesReading =
+  | { readonly status: "ok"; readonly model: MachineResourcesModel }
+  | {
+      readonly status: "unavailable";
+      readonly reason: string;
+      readonly readAtMs: number;
+      readonly intervalMs: number;
+      readonly memoryMetric: ResourceMonitorMemoryMetric;
+    };
+
+const emptyTotals: MachineResourceTotals = {
+  cpuCount: 0,
+  cpuCoresBusy: 0,
+  memoryTotalBytes: 0,
+  memoryUsedBytes: 0,
+  byKind: {
+    thread: { cpuCores: 0, memoryBytes: 0 },
+    persi: { cpuCores: 0, memoryBytes: 0 },
+    app: { cpuCores: 0, memoryBytes: 0 },
+    system: { cpuCores: 0, memoryBytes: 0 },
+  },
+};
+
+const encodeSummaryFrame = Schema.encodeSync(Schema.toCodecJson(MachineResourcesSummaryFrame));
+const utf8 = new TextEncoder();
+
+/** Bytes of the frame as the socket sends it. */
+export const summaryFrameBytes = (frame: { readonly summary: MachineResourceSummary }) =>
+  utf8.encode(JSON.stringify(encodeSummaryFrame(frame))).byteLength;
+
+/** The summary keeps what the pill needs: no detail, at most five shared thread ids. */
+const compactOwner = (owner: MachineResourceOwner): MachineResourceOwner => {
+  const { detail: _detail, sharedThreadIds, ...rest } = owner;
+  return sharedThreadIds === undefined
+    ? rest
+    : { ...rest, sharedThreadIds: sharedThreadIds.slice(0, 5) };
+};
+
+function summaryOf(reading: MachineResourcesReading): MachineResourceSummary {
+  if (reading.status === "unavailable") {
+    return {
+      readAt: DateTime.makeUnsafe(reading.readAtMs),
+      intervalMs: reading.intervalMs,
+      memoryMetric: reading.memoryMetric,
+      status: "unavailable",
+      reason: reading.reason,
+      totals: emptyTotals,
+      topOwners: [],
+    };
+  }
+  const { model } = reading;
+  const top = model.owners.slice(0, MACHINE_RESOURCE_TOP_OWNER_LIMIT);
+  const hot =
+    model.hotOwnerId === undefined
+      ? undefined
+      : model.owners.find((owner) => owner.id === model.hotOwnerId);
+  if (hot !== undefined && !top.includes(hot)) top.push(hot);
+  return {
+    readAt: DateTime.makeUnsafe(model.readAtMs),
+    intervalMs: model.intervalMs,
+    memoryMetric: model.memoryMetric,
+    status: "ok",
+    totals: model.totals,
+    topOwners: top.map(compactOwner),
+    ...(model.hotOwnerId === undefined ? {} : { hotOwnerId: model.hotOwnerId }),
+  };
+}
+
+/**
+ * Totals, the top five owners and the hot one, under 4 KB as JSON: owners past the hot one
+ * are dropped from the end until it fits.
+ */
+export function summaryFrame(reading: MachineResourcesReading): {
+  readonly summary: MachineResourceSummary;
+} {
+  let summary = summaryOf(reading);
+  while (summaryFrameBytes({ summary }) > MACHINE_RESOURCES_SUMMARY_MAX_BYTES) {
+    const dropIndex = summary.topOwners.findLastIndex((owner) => owner.id !== summary.hotOwnerId);
+    if (dropIndex >= 0) {
+      summary = { ...summary, topOwners: summary.topOwners.toSpliced(dropIndex, 1) };
+      continue;
+    }
+    // Only the hot owner is left and it is still too large: keep the totals and its id.
+    const { hotOwnerId: _hot, ...rest } = summary;
+    summary = { ...rest, topOwners: [] };
+    break;
+  }
+  return { summary };
+}
+
+/** Every owner and up to 200 processes; the rest stay counted in their owner. */
+function snapshotFrame(reading: MachineResourcesReading): MachineResourcesFrame {
+  const summary = summaryOf(reading);
+  return {
+    snapshot: {
+      ...summary,
+      topOwners: summary.topOwners,
+      owners: reading.status === "ok" ? reading.model.owners : [],
+      processes:
+        reading.status === "ok"
+          ? reading.model.processes.slice(0, MACHINE_RESOURCE_PROCESS_LIMIT)
+          : [],
+    },
+  };
+}
+
+export const frameFor = (
+  detail: MachineResourcesDetail,
+  reading: MachineResourcesReading,
+): MachineResourcesFrame => (detail === "full" ? snapshotFrame(reading) : summaryFrame(reading));
+
+/** Parses `ps -axo pid=,pcpu=,rss=,comm=` (rss in KiB). */
+export function parsePsOutput(stdout: string): ReadonlyMap<number, NamedSystemProcess> {
+  const result = new Map<number, NamedSystemProcess>();
+  for (const line of stdout.split("\n")) {
+    const match = /^\s*(\d+)\s+([\d.]+)\s+(\d+)\s+(.*?)\s*$/.exec(line);
+    if (match === null) continue;
+    const pid = Number(match[1]);
+    const cpuPercent = Number(match[2]);
+    const residentKiB = Number(match[3]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || !Number.isFinite(cpuPercent)) continue;
+    result.set(pid, {
+      pid,
+      cpuPercent,
+      residentBytes: Number.isFinite(residentKiB) ? residentKiB * 1024 : 0,
+      command: match[4] ?? "",
+    });
+  }
+  return result;
+}

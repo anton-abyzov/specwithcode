@@ -45,6 +45,7 @@ import * as HeadlessChrome from "./headlessChrome.ts";
 import { inlineArtifactLibraries, SPECWITHCODE_ARTIFACT_LIBRARIES } from "./localArtifactLibs.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
+import * as ProcessOwners from "../resourceTelemetry/ProcessOwners.ts";
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * MIB;
@@ -499,8 +500,9 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  // Never installs the browser: html_render must not depend on it.
-  const measure = (html: string) =>
+  // Never installs the browser: html_render must not depend on it. `owner` is the thread the
+  // measuring browser counts toward on the machine resource leaderboard.
+  const measure = (html: string, owner: ProcessOwners.RegisteredProcessOwner) =>
     Effect.gen(function* () {
       const executable = yield* previewBrowser.installed;
       if (Option.isNone(executable)) return undefined;
@@ -511,7 +513,10 @@ const make = Effect.gen(function* () {
           html,
           widths: HTML_RENDER_MEASURE_WIDTHS,
           urlFragment: MEASURE_FRAGMENT,
-        }).pipe(Effect.provideContext(services)),
+        }).pipe(
+          Effect.provideService(ProcessOwners.CurrentProcessOwner, owner),
+          Effect.provideContext(services),
+        ),
       ).pipe(
         Effect.timeoutOrElse({
           duration: MEASURE_TIMEOUT,
@@ -674,7 +679,16 @@ const make = Effect.gen(function* () {
     }
     const heights = yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
-      Effect.andThen(stage ? Effect.succeed(undefined) : measure(html)),
+      Effect.andThen(
+        stage
+          ? Effect.succeed(undefined)
+          : measure(html, {
+              kind: "thread",
+              threadId: input.threadId,
+              role: "helper",
+              detail: "HTML render",
+            }),
+      ),
       // Only the returned reference lets thread deletion find the page, so a
       // publish that fails or is interrupted before returning removes it.
       Effect.onError(() => fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore)),

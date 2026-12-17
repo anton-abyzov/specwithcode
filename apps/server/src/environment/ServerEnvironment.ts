@@ -31,6 +31,8 @@ import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 import { readServerReleaseSourceCommit } from "./ServerReleaseManifest.ts";
@@ -277,6 +279,26 @@ const makeIdentity = Effect.gen(function* () {
   });
 });
 
+/**
+ * Whether this server serves the machine resource leaderboard: its setting is on and the
+ * resource monitor has not stopped or given up. "starting" counts, so a descriptor read at boot
+ * still offers it; the stream itself reports a plain reason if the monitor never comes up.
+ */
+const readMachineResourcesActive = (
+  settings: Option.Option<ServerSettings.ServerSettingsService["Service"]>,
+  telemetry: Option.Option<NativeTelemetryClient.NativeTelemetryClient["Service"]>,
+) =>
+  Effect.gen(function* () {
+    if (Option.isNone(settings) || Option.isNone(telemetry)) return false;
+    const enabled = yield* settings.value.getSettings.pipe(
+      Effect.map((current) => current.machineResourcesEnabled),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!enabled) return false;
+    const health = yield* telemetry.value.health;
+    return health.status !== "unavailable" && health.status !== "stopped";
+  });
+
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -447,17 +469,27 @@ export const make = Effect.gen(function* () {
   const agentActivityPublishingActive = yield* makeCachedAgentActivityPublishing(
     readAgentActivityPublishingActive(secrets),
   );
+  // The machine resource leaderboard (1904) follows its setting and the resource monitor:
+  // read on each descriptor, from services this layer may be built without.
+  const machineResourcesActive = readMachineResourcesActive(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+    yield* Effect.serviceOption(NativeTelemetryClient.NativeTelemetryClient),
+  );
 
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
-    getDescriptor: agentActivityPublishingActive.pipe(
-      Effect.flatMap((agentActivityPublishing) =>
+    getDescriptor: Effect.all([agentActivityPublishingActive, machineResourcesActive]).pipe(
+      Effect.flatMap(([agentActivityPublishing, machineResources]) =>
         currentTeamRules.pipe(
           Effect.map((state) => {
             const teamRules = teamRulesPeerRules(state);
             return {
               ...descriptor,
-              capabilities: { ...descriptor.capabilities, agentActivityPublishing },
+              capabilities: {
+                ...descriptor.capabilities,
+                agentActivityPublishing,
+                ...(machineResources ? { machineResources: true } : {}),
+              },
               ...(teamRules === undefined ? {} : { teamRules }),
             };
           }),

@@ -1,0 +1,314 @@
+import { describe, expect, it } from "@effect/vitest";
+import type {
+  MachineProcessRow,
+  ResourceMonitorMachineSnapshotEvent,
+} from "@specweave-studio/contracts";
+
+import {
+  advanceMachineResources,
+  emptyMachineResourcesState,
+  MACHINE_RESOURCES_HOT_HOLD_MS,
+  MACHINE_RESOURCES_SUMMARY_MAX_BYTES,
+  type MachineResourcesContext,
+  type MachineResourcesModel,
+  type MachineResourcesState,
+  parsePsOutput,
+  summaryFrame,
+  summaryFrameBytes,
+} from "./MachineResourceModel.ts";
+import type { ThreadOwnerInfo } from "./ThreadOwnerIndex.ts";
+
+const SERVER = 100;
+const PARENT = 200;
+const CHILD = 300;
+const T0 = 1_000_000;
+const INTERVAL = 5_000;
+
+const row = (
+  pid: number,
+  ppid: number,
+  cpuTimeMs: number,
+  options: {
+    readonly childCpuTimeMs?: number;
+    readonly start?: number;
+    readonly memory?: number;
+  } = {},
+): MachineProcessRow => ({
+  pid,
+  ppid,
+  startTimeMs: options.start ?? T0 - 60_000 + pid,
+  name: `proc-${pid}`,
+  readable: true,
+  cpuTimeMs,
+  childCpuTimeMs: options.childCpuTimeMs ?? 0,
+  memoryBytes: options.memory ?? 1_000,
+});
+
+const sample = (
+  atMs: number,
+  processes: ReadonlyArray<MachineProcessRow>,
+  host: { readonly utilization?: number | null; readonly cpuCount?: number } = {},
+): ResourceMonitorMachineSnapshotEvent => ({
+  version: 4,
+  type: "machineSnapshot",
+  requestId: `r-${atMs}`,
+  sampledAtUnixMs: atMs,
+  collectionDurationMicros: 1,
+  memoryMetric: "footprint",
+  host: {
+    cpuCount: host.cpuCount ?? 8,
+    cpuUtilization: host.utilization === undefined ? null : host.utilization,
+    totalMemoryBytes: 16_000_000,
+    availableMemoryBytes: 10_000_000,
+  },
+  unreadableProcessCount: 0,
+  processes,
+});
+
+const thread = (threadId: string, working = false): ThreadOwnerInfo => ({
+  threadId,
+  title: `Thread ${threadId}`,
+  projectId: "project-1",
+  worktreePath: null,
+  working,
+});
+
+const context = (overrides: Partial<MachineResourcesContext> = {}): MachineResourcesContext => ({
+  roots: [
+    {
+      key: "agent",
+      pid: PARENT,
+      registeredAtMs: T0,
+      owner: { kind: "thread", threadId: "t-1", role: "agent" },
+    },
+  ],
+  threads: new Map([["t-1", thread("t-1")]]),
+  persi: { serverPid: SERVER },
+  previewRoots: [],
+  platform: "darwin",
+  intervalMs: INTERVAL,
+  ...overrides,
+});
+
+/** Runs samples in order; returns each model. */
+function replay(
+  samples: ReadonlyArray<ResourceMonitorMachineSnapshotEvent>,
+  ctx = context(),
+): ReadonlyArray<MachineResourcesModel> {
+  let state: MachineResourcesState = emptyMachineResourcesState;
+  return samples.map((entry) => {
+    const next = advanceMachineResources(state, entry, ctx);
+    state = next.state;
+    return next.model;
+  });
+}
+
+const ownerCpuMs = (models: ReadonlyArray<MachineResourcesModel>, ownerId: string) =>
+  models.reduce((sum, model, index) => {
+    if (index === 0) return sum;
+    const elapsed = model.readAtMs - models[index - 1]!.readAtMs;
+    const owner = model.owners.find((candidate) => candidate.id === ownerId);
+    return sum + (owner?.cpuCores ?? 0) * elapsed;
+  }, 0);
+
+describe("child CPU credit (AC-05)", () => {
+  it("puts at least 90% of a 0.5 s child that lived inside one 5 s interval on its parent's owner", () => {
+    const models = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 1_000)]),
+      // The child started and was reaped between the samples; only the parent's child time rose.
+      sample(T0 + INTERVAL, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 1_000, { childCpuTimeMs: 500 }),
+      ]),
+    ]);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeGreaterThanOrEqual(450);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeLessThanOrEqual(500);
+  });
+
+  it("adds no more than 10% over the true CPU of a busy child that spans three samples, even reaped late", () => {
+    const childStart = T0 + 1_000;
+    const child = (cpuTimeMs: number) => row(CHILD, PARENT, cpuTimeMs, { start: childStart });
+    // The child runs one full core from T0+1 s to T0+17 s: 16 s of CPU in all. It is first
+    // seen with 4 s already used, and its parent reaps it one sample after it exits.
+    const trueChildMs = 16_000;
+    const models = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 0)]),
+      sample(T0 + 5_000, [row(SERVER, 1, 0), row(PARENT, SERVER, 0), child(4_000)]),
+      sample(T0 + 10_000, [row(SERVER, 1, 0), row(PARENT, SERVER, 0), child(9_000)]),
+      sample(T0 + 15_000, [row(SERVER, 1, 0), row(PARENT, SERVER, 0), child(14_000)]),
+      sample(T0 + 20_000, [row(SERVER, 1, 0), row(PARENT, SERVER, 0)]),
+      sample(T0 + 25_000, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 0, { childCpuTimeMs: trueChildMs }),
+      ]),
+    ]);
+    const counted = ownerCpuMs(models, "thread:t-1");
+    expect(counted).toBeLessThanOrEqual(trueChildMs * 1.1);
+    // The part before first sight and after the last sample comes back through the credit.
+    expect(counted).toBeGreaterThanOrEqual(trueChildMs * 0.9);
+  });
+});
+
+describe("child CPU from before sampling began", () => {
+  it("credits only what a child used after the first sample, not its whole life, when it exits", () => {
+    const longRunning = row(CHILD, PARENT, 100_000, { start: T0 - 30_000 });
+    const models = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 0), longRunning]),
+      // It used 0.5 s more, then exited; the parent reaped its 100.5 s.
+      sample(T0 + INTERVAL, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 0, { childCpuTimeMs: 100_500 }),
+      ]),
+    ]);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeCloseTo(500, 6);
+  });
+});
+
+describe("owners and the system residual (AC-06)", () => {
+  it("gives the system owner what the host reports beyond readable rows, never below zero", () => {
+    const [, model] = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 0, { memory: 2_000_000 })], {
+        utilization: null,
+      }),
+      sample(
+        T0 + INTERVAL,
+        [row(SERVER, 1, 0), row(PARENT, SERVER, 5_000, { memory: 2_000_000 })],
+        { utilization: 0.5 },
+      ),
+    ]);
+    const system = model!.owners.find((owner) => owner.id === "system")!;
+    // Host busy 4 cores (0.5 of 8), readable rows 1 core.
+    expect(system.cpuCores).toBeCloseTo(3, 6);
+    // Used 6 MB, readable rows 2.001 MB.
+    expect(system.memoryBytes).toBe(6_000_000 - 2_001_000);
+    expect(model!.totals.cpuCoresBusy).toBeCloseTo(4, 6);
+    expect(model!.totals.byKind.thread.cpuCores).toBeCloseTo(1, 6);
+  });
+
+  it("names a hot owner only after it stays above a quarter of the cores for 15 s", () => {
+    const busy = (index: number) => [row(SERVER, 1, 0), row(PARENT, SERVER, index * 3 * INTERVAL)];
+    const samples = Array.from({ length: 5 }, (_, index) =>
+      sample(T0 + index * INTERVAL, busy(index), { utilization: 3 / 8 }),
+    );
+    const models = replay(samples);
+    // 3 of 8 cores from the second sample (T0+5 s) on; 15 s later is the fifth.
+    expect(models.map((model) => model.hotOwnerId)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "thread:t-1",
+    ]);
+    expect(models[4]!.readAtMs - models[1]!.readAtMs).toBe(MACHINE_RESOURCES_HOT_HOLD_MS);
+  });
+
+  it("offers thread actions only for what the thread has, and none for app or Persi owners", () => {
+    const ctx = context({
+      threads: new Map([["t-1", thread("t-1", true)]]),
+      roots: [
+        ...context().roots,
+        {
+          key: "term",
+          pid: CHILD,
+          registeredAtMs: T0,
+          owner: { kind: "thread", threadId: "t-1", role: "terminal", terminalId: "term-1" },
+        },
+      ],
+      previewRoots: [
+        {
+          rootPid: 400,
+          owner: { _tag: "thread", threadId: "t-1" },
+          threadIds: ["t-1"],
+          shares: [{ threadId: "t-1", share: 1 }],
+          tabs: [
+            {
+              threadId: "t-1",
+              tabId: "tab-1",
+              title: "",
+              url: "",
+              paused: true,
+              lastUsedAt: 0,
+              hasViewer: false,
+            },
+          ],
+        },
+      ],
+    });
+    const [model] = replay(
+      [
+        sample(T0, [
+          row(SERVER, 1, 0),
+          row(PARENT, SERVER, 0),
+          row(CHILD, SERVER, 0),
+          row(500, 1, 0),
+        ]),
+      ],
+      ctx,
+    );
+    const owner = model!.owners.find((candidate) => candidate.id === "thread:t-1")!;
+    expect(owner.actions).toEqual([
+      "open-thread",
+      "stop-thread",
+      "close-preview",
+      "resume-preview",
+      "close-terminal",
+    ]);
+    expect(owner.flags).toEqual(["paused-preview"]);
+    expect(model!.ownerTerminals.get("thread:t-1")).toEqual(["term-1"]);
+    for (const other of model!.owners.filter((candidate) => candidate.kind !== "thread")) {
+      expect(other.actions).toEqual([]);
+    }
+  });
+});
+
+describe("summary frame size (AC-13)", () => {
+  it("stays under 4 KB with long titles and long thread ids, and keeps the hot owner", () => {
+    const longId = (index: number) => `${"x".repeat(400)}-${index}`;
+    const threads = new Map(
+      Array.from({ length: 8 }, (_, index) => [
+        longId(index),
+        { ...thread(longId(index)), title: "T".repeat(500), projectTitle: "P".repeat(500) },
+      ]),
+    );
+    const roots = Array.from({ length: 8 }, (_, index) => ({
+      key: `agent-${index}`,
+      pid: 1_000 + index,
+      registeredAtMs: T0,
+      owner: { kind: "thread" as const, threadId: longId(index), role: "agent" as const },
+    }));
+    const processes = (step: number) => [
+      row(SERVER, 1, 0),
+      // Owner 7 is the busiest, so it is hot after 15 s.
+      ...roots.map((root, index) =>
+        row(root.pid, SERVER, step * INTERVAL * (index === 7 ? 4 : 0.1)),
+      ),
+    ];
+    const models = replay(
+      Array.from({ length: 5 }, (_, step) =>
+        sample(T0 + step * INTERVAL, processes(step), { utilization: 0.9 }),
+      ),
+      context({ roots, threads }),
+    );
+    const last = models.at(-1)!;
+    expect(last.hotOwnerId).toBe(`thread:${longId(7)}`);
+    const frame = summaryFrame({ status: "ok", model: last });
+    expect(summaryFrameBytes(frame)).toBeLessThanOrEqual(MACHINE_RESOURCES_SUMMARY_MAX_BYTES);
+    expect(frame.summary.hotOwnerId).toBe(`thread:${longId(7)}`);
+    expect(frame.summary.topOwners.map((owner) => owner.id)).toContain(`thread:${longId(7)}`);
+    for (const owner of frame.summary.topOwners) expect(owner.label.length).toBeLessThanOrEqual(80);
+  });
+});
+
+describe("ps naming (AC-06)", () => {
+  it("parses ps lines, keeping commands with spaces", () => {
+    const rows = parsePsOutput("  12  3.5  2048 /usr/sbin/a b\n  13 0.0 0 kernel_task\nbad\n");
+    expect(rows.get(12)).toEqual({
+      pid: 12,
+      cpuPercent: 3.5,
+      residentBytes: 2048 * 1024,
+      command: "/usr/sbin/a b",
+    });
+    expect(rows.get(13)?.command).toBe("kernel_task");
+    expect(rows.size).toBe(2);
+  });
+});

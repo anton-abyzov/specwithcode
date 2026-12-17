@@ -1316,3 +1316,62 @@ describe("loose-file grant authorization (1728)", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("machine resource action authorization (1904 AC-12)", () => {
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<
+        keyof typeof RPC_REQUIRED_SCOPES,
+        typeof WS_METHODS.serverRunMachineResourceAction
+      > => tag !== WS_METHODS.serverRunMachineResourceAction,
+    ),
+  );
+  const run = (principal: Parameters<typeof RpcAuthorization.layer>[1]) =>
+    Effect.gen(function* () {
+      const handled: Array<string> = [];
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.serverRunMachineResourceAction, (input) =>
+              Effect.sync(() => {
+                handled.push(input.ownerId);
+                return { ok: true };
+              }),
+            ),
+            RpcAuthorization.layer([AuthEnvironmentMaintainScope], principal),
+          ),
+        ),
+      );
+      const result = yield* client[WS_METHODS.serverRunMachineResourceAction]({
+        ownerId: "thread:t-1",
+        action: "stop-thread",
+      }).pipe(Effect.result);
+      return { handled, result };
+    }).pipe(Effect.scoped);
+
+  it.effect("refuses another machine's key with environment:maintain before the handler runs", () =>
+    Effect.gen(function* () {
+      const { handled, result } = yield* run({
+        kind: "coordinator",
+        environmentId: EnvironmentId.make("env-m4"),
+      });
+      expect(handled).toEqual([]);
+      expect(result).toMatchObject({
+        failure: {
+          _tag: "EnvironmentAuthorizationError",
+          message:
+            "Only a person using this machine can close, pause or stop its work from the leaderboard.",
+        },
+      });
+    }),
+  );
+
+  it.effect("lets a person's session with environment:maintain reach the handler", () =>
+    Effect.gen(function* () {
+      const { handled } = yield* run(undefined);
+      expect(handled).toEqual(["thread:t-1"]);
+    }),
+  );
+});

@@ -103,6 +103,8 @@ import {
   CopyReviewRow,
 } from "./OverviewRows";
 import { useProviderEntriesByEnvironment } from "./shell/ModelBadge";
+import { MachineResourcePill } from "../machineResources/MachineResourcePill";
+import { MachineResourceLeaderboard } from "../machineResources/MachineResourceLeaderboard";
 import "./overview.css";
 import {
   copyActivityText,
@@ -720,6 +722,7 @@ export function StudioOverview() {
     <SidebarInset className="studio-desk h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="studio-topbar">
         <span className="studio-topbar-title">{tx("Overview")}</span>
+        <MachineResourcePill placement="overview" />
         <Link to="/settings/connections" className="studio-text-link studio-topbar-link no-drag">
           {tx("Connections")} <ArrowRightIcon aria-hidden="true" />
         </Link>
@@ -1301,6 +1304,7 @@ export function StudioOverview() {
             </aside>
           </div>
 
+          <MachineResourceLeaderboard />
           <CapacityFleet
             environments={namedEnvironments}
             fullNames={new Map(environments.map((e) => [e.environmentId, e.label]))}
