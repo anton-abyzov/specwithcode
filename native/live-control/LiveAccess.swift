@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import IOKit
 import Security
 
 /// All coordinates are display points from the top left of the primary screen.
@@ -253,8 +254,347 @@ struct LiveSurface {
   }
 }
 
-private func readableDesktop() -> Bool {
-  guard !IsSecureEventInputEnabled(),
+/// Secure keyboard entry (`EnableSecureEventInput`) is one switch for the whole login session,
+/// whichever app turned it on. Today's reading of it: who holds it, and what that allows.
+///
+/// The holder is the session's `kCGSSessionSecureInputPID`, read with the public
+/// `CGSessionCopyCurrentDictionary` and, when that dictionary leaves it out, from the same session
+/// entry under the IORegistry root's `IOConsoleUsers` (public IOKit calls, the source `ioreg`
+/// prints). Neither key is documented, so a missing or unreadable one counts as unknown.
+enum SecureInputHold: Equatable {
+  case off
+  /// The front app holds it, a secure field has focus, the holder is part of the front app, or the
+  /// holder cannot be read or is not an ordinary app: nothing is read, captured or posted.
+  case blocking
+  /// A different ordinary app in the background holds it. Looks, window steps, opening apps,
+  /// pointer clicks and scrolls in the front app, pointing and highlighting may run. Keys, text
+  /// and paste never do: under secure input they can be routed to the holder. The holder's
+  /// windows are never captured and its elements are never read.
+  case background(pid: pid_t, name: String)
+
+  /// Nothing is read or captured, and no pointer or window step runs.
+  var blocksLook: Bool { self == .blocking }
+  /// No key, text or paste may post.
+  var blocksKeys: Bool { self != .off }
+  /// The background holder, whose windows and elements are off limits while it holds.
+  var holder: pid_t? {
+    if case .background(let pid, _) = self { return pid }
+    return nil
+  }
+  /// The holder's display name, or nil.
+  var holderName: String? {
+    if case .background(_, let name) = self, !name.isEmpty { return name }
+    return nil
+  }
+  /// Reading or acting on `pid` is refused now.
+  func blocks(_ pid: pid_t?) -> Bool {
+    switch self {
+    case .off: return false
+    case .blocking: return true
+    case .background(let holder, _): return pid == nil || pid == holder
+    }
+  }
+
+  /// The holder as an app: an ordinary (Dock) app, its cleaned name, and whether it belongs to
+  /// the front app (the same bundle, or a process inside it).
+  struct App: Equatable {
+    let regular: Bool
+    let name: String
+    let partOfFront: Bool
+  }
+
+  /// The system's keyboard focus as read now.
+  enum Focus: Equatable {
+    /// Nothing has keyboard focus, or the caller did not need it.
+    case none
+    case element(pid: pid_t, secure: Bool)
+    /// A read that failed or timed out: it may hide a secure field or the holder's panel.
+    case unknown
+  }
+
+  /// The one rule, from facts read now.
+  static func decide(enabled: Bool, holder: pid_t?, front: pid_t?, app: App?, focus: Focus) -> SecureInputHold {
+    guard enabled else { return .off }
+    guard let holder, holder > 0, let front, front > 0, holder != front else { return .blocking }
+    guard let app, app.regular, !app.partOfFront else { return .blocking }
+    // A secure field has focus, or the holder has keyboard focus (a panel that takes keys
+    // without coming forward): this is the case secure input exists for. A focus that could not
+    // be read may be either.
+    switch focus {
+    case .none: break
+    case .unknown: return .blocking
+    case .element(let pid, let secure): if secure || pid == holder { return .blocking }
+    }
+    return .background(pid: holder, name: app.name)
+  }
+
+  /// Whether `holder` owns the window that takes a pointer event at `point`. Front to back,
+  /// skipping `helper`'s own windows: a holder window at any layer counts, and the first other
+  /// layer 0 window holding the point ends the search unless it is fully transparent (an
+  /// invisible window may let the event through to the holder below). Rows without a readable
+  /// owner or bounds are skipped. Pure.
+  static func holderAt(_ rows: [[String: Any]], point: CGPoint, holder: pid_t, helper: pid_t) -> Bool {
+    for row in rows {
+      guard let pid = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pid != helper,
+            let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point) else { continue }
+      if pid == holder { return true }
+      let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+      if (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0, alpha > 0 { return false }
+    }
+    return false
+  }
+
+  /// `holderAt` on the window server's list now; an unreadable list counts as the holder.
+  static func holderOwns(_ point: CGPoint, holder: pid_t) -> Bool {
+    guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] else { return true }
+    return holderAt(rows, point: point, holder: holder, helper: getpid())
+  }
+
+  /// Who holds secure input and which app is in front, read cheaply: one call while secure input
+  /// is off, the session dictionary and the front pid while it is on. No window list.
+  struct Holding: Equatable {
+    let enabled: Bool
+    let holder: pid_t?
+    let front: pid_t?
+
+    static func now() -> Holding {
+      guard IsSecureEventInputEnabled() else { return Holding(enabled: false, holder: nil, front: nil) }
+      return Holding(enabled: true, holder: holderNow(),
+                     front: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+    }
+  }
+
+  /// Read just before a pointer button goes down or a wheel step posts, outside the input
+  /// ledger's lock, so it makes no Accessibility read and never holds up a stop: the holder and
+  /// the front app are read again and the window at `point` must not be the holder's. The
+  /// keyboard focus was read just before. The answer holds only while `Holding.now()` still
+  /// equals the returned `holding`; the ledger compares that under its lock before posting.
+  static func pointerCheck(at point: CGPoint) -> (blocked: Bool, holding: Holding) {
+    let holding = Holding.now()
+    guard holding.enabled else { return (false, holding) }
+    let hold = read(focus: false)
+    switch hold {
+    // Switched off while it was read: the comparison under the lock decides.
+    case .off: return (false, holding)
+    case .blocking: return (true, holding)
+    case .background(let holder, _):
+      // The holder read with the window list must be the one compared later.
+      return (holder != holding.holder || holderOwns(point, holder: holder), holding)
+    }
+  }
+
+  /// Whether a pointer check read with `before` still stands now. Pure.
+  static func pointerCheckStands(before: Holding, now: Holding) -> Bool { before == now }
+
+  static let holderKey = "kCGSSessionSecureInputPID"
+
+  /// The holder from the current session dictionary, else from the `IOConsoleUsers` entry of the
+  /// same session (same audit session, or same user on the console when no audit id is given).
+  static func holderPid(session: [String: Any]?, consoleUsers: [[String: Any]]?) -> pid_t? {
+    func pid(_ entry: [String: Any]) -> pid_t? {
+      guard let number = entry[holderKey] as? NSNumber, number.int64Value > 0,
+            number.int64Value <= Int64(Int32.max) else { return nil }
+      return pid_t(number.int64Value)
+    }
+    if let session, let found = pid(session) { return found }
+    let audit = (session?["kCGSSessionAuditIDKey"] as? NSNumber)?.int64Value
+    let user = (session?["kCGSSessionUserIDKey"] as? NSNumber)?.int64Value ?? Int64(getuid())
+    let entries = (consoleUsers ?? []).filter { entry in
+      if let audit, let id = (entry["kCGSSessionAuditIDKey"] as? NSNumber)?.int64Value { return id == audit }
+      return (entry["kCGSSessionUserIDKey"] as? NSNumber)?.int64Value == user
+        && (entry["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == true
+    }
+    // Two matching sessions that disagree are unknown.
+    let pids = Set(entries.compactMap(pid))
+    return pids.count == 1 ? pids.first : nil
+  }
+
+  /// A name for one spoken line that passes the wire's `label(x, 100)`: control and format
+  /// characters dropped, line and paragraph separators and other breaks become one space, runs of
+  /// spaces collapse, and at most 60 UTF-16 units, cut between whole characters.
+  static func cleanName(_ raw: String?) -> String {
+    var scalars = String.UnicodeScalarView()
+    var space = true
+    for scalar in (raw ?? "").unicodeScalars {
+      switch scalar.properties.generalCategory {
+      case .control, .format, .surrogate, .privateUse, .unassigned: continue
+      case .lineSeparator, .paragraphSeparator:
+        if !space { scalars.append(" ") }
+        space = true
+        continue
+      default: break
+      }
+      if scalar.properties.isWhitespace {
+        if !space { scalars.append(" ") }
+        space = true
+        continue
+      }
+      scalars.append(scalar)
+      space = false
+    }
+    let text = String(scalars).trimmingCharacters(in: .whitespaces)
+    var count = 0
+    var result = ""
+    for character in text {
+      let size = String(character).utf16.count
+      if count + size > 60 { break }
+      count += size
+      result.append(character)
+    }
+    return result.trimmingCharacters(in: .whitespaces)
+  }
+
+  /// Whether `path` (an executable or bundle) is the front app's bundle or inside it.
+  static func inside(_ path: String?, bundle: String?) -> Bool {
+    guard let path, let bundle, !bundle.isEmpty else { return false }
+    let root = bundle.hasSuffix("/") ? bundle : bundle + "/"
+    return path == bundle || path.hasPrefix(root)
+  }
+
+  /// The outermost `.app` around `path`, lower case, or nil.
+  static func outerApp(_ path: String?) -> String? {
+    guard let path else { return nil }
+    let parts = URL(fileURLWithPath: path).standardizedFileURL.pathComponents
+    guard let index = parts.firstIndex(where: { $0.lowercased().hasSuffix(".app") }) else { return nil }
+    return NSString.path(withComponents: Array(parts[...index])).lowercased()
+  }
+
+  /// Whether the holder belongs to the front app, read both ways so the answer only ever refuses
+  /// more: the same bundle id in any case, either one inside the other's bundle, or both inside
+  /// the same outermost app. Paths are a bundle then an executable. Pure.
+  static func partOfFront(holderBundleID: String?, holderPaths: [String?], frontBundleID: String?,
+                          frontPaths: [String?]) -> Bool {
+    if let holderID = holderBundleID?.lowercased(), let frontID = frontBundleID?.lowercased(), !holderID.isEmpty,
+       holderID == frontID { return true }
+    let holder = holderPaths.compactMap { $0?.lowercased() }
+    let front = frontPaths.compactMap { $0?.lowercased() }
+    let holderBundle = holderPaths.first.flatMap { $0?.lowercased() }
+    let frontBundle = frontPaths.first.flatMap { $0?.lowercased() }
+    if holder.contains(where: { inside($0, bundle: frontBundle) }) { return true }
+    if front.contains(where: { inside($0, bundle: holderBundle) }) { return true }
+    let holderOuter = Set(holder.compactMap(outerApp))
+    return front.contains { outerApp($0).map(holderOuter.contains) ?? false }
+  }
+
+  /// Whether one element's facts name a secure field, as `LiveElements.isSecure` reads them. Pure.
+  static func secureFacts(role: String, subrole: String?) -> Bool {
+    subrole == kAXSecureTextFieldSubrole || role.range(of: "secure", options: .caseInsensitive) != nil
+      || subrole?.range(of: "secure", options: .caseInsensitive) != nil
+  }
+
+  /// One attribute as read: a string, known absent, or unreadable.
+  enum Read: Equatable {
+    case value(String)
+    case absent
+    case failed
+  }
+
+  /// Whether one element on the focus path counts as secure: a secure role or subrole, or a role
+  /// or subrole that could not be read. Pure.
+  static func secureStep(role: Read, subrole: Read) -> Bool {
+    guard case .value(let role) = role else { return true }
+    switch subrole {
+    case .failed: return true
+    case .absent: return secureFacts(role: role, subrole: nil)
+    case .value(let value): return secureFacts(role: role, subrole: value)
+    }
+  }
+
+  /// The holder's pid while secure input is on, or nil when it is off or unknown.
+  static func holderNow() -> pid_t? {
+    guard IsSecureEventInputEnabled() else { return nil }
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    var users: [[String: Any]]?
+    if session?[holderKey] == nil {
+      let root = IORegistryGetRootEntry(kIOMainPortDefault)
+      if root != 0 {
+        users = IORegistryEntryCreateCFProperty(root, "IOConsoleUsers" as CFString, kCFAllocatorDefault, 0)?
+          .takeRetainedValue() as? [[String: Any]]
+        IOObjectRelease(root)
+      }
+    }
+    return holderPid(session: session, consoleUsers: users)
+  }
+
+  /// Read now. Off costs one call; the rest is read only while secure input is on.
+  static func now() -> SecureInputHold { read(focus: true) }
+
+  private static func read(focus readFocus: Bool) -> SecureInputHold {
+    guard IsSecureEventInputEnabled() else { return .off }
+    let holder = holderNow()
+    let front = NSWorkspace.shared.frontmostApplication
+    let app = holder.flatMap { NSRunningApplication(processIdentifier: $0) }.flatMap { running -> App? in
+      guard !running.isTerminated else { return nil }
+      let part = partOfFront(
+        holderBundleID: running.bundleIdentifier,
+        holderPaths: [running.bundleURL?.standardizedFileURL.path, running.executableURL?.standardizedFileURL.path],
+        frontBundleID: front?.bundleIdentifier,
+        frontPaths: [front?.bundleURL?.standardizedFileURL.path, front?.executableURL?.standardizedFileURL.path])
+      return App(regular: running.activationPolicy == .regular, name: cleanName(running.localizedName),
+                 partOfFront: part)
+    }
+    // Only needed when everything else allows the background case.
+    var focus = Focus.none
+    if readFocus, let holder, let pid = front?.processIdentifier, holder != pid, app?.regular == true,
+       app?.partOfFront == false {
+      focus = focusNow()
+    }
+    // Read once more: it may have switched off while the rest was read.
+    guard IsSecureEventInputEnabled() else { return .off }
+    return decide(enabled: true, holder: holder, front: front?.processIdentifier, app: app, focus: focus)
+  }
+
+  /// The system's keyboard focus: its process and whether it is a secure field or inside one.
+  /// Only "no value" counts as no focus; any other failed read is unknown. The focused element and
+  /// every ancestor to its window are read (role and subrole, as `LiveElements.isSecure` and
+  /// `insideSecure` read them), within 0.3 s in all; a path that cannot be read to the end counts
+  /// as secure.
+  private static func focusNow() -> Focus {
+    let until = ProcessInfo.processInfo.systemUptime + 0.3
+    let system = AXUIElementCreateSystemWide()
+    _ = AXUIElementSetMessagingTimeout(system, 0.1)
+    var value: CFTypeRef?
+    let found = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
+    if found == .noValue { return .none }
+    guard found == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return .unknown }
+    let element = value as! AXUIElement
+    _ = AXUIElementSetMessagingTimeout(element, 0.1)
+    var pid: pid_t = 0
+    guard AXUIElementGetPid(element, &pid) == .success, pid > 0 else { return .unknown }
+    func string(_ item: AXUIElement, _ key: String) -> Read {
+      guard ProcessInfo.processInfo.systemUptime < until else { return .failed }
+      var raw: CFTypeRef?
+      let error = AXUIElementCopyAttributeValue(item, key as CFString, &raw)
+      if error == .noValue || error == .attributeUnsupported { return .absent }
+      guard error == .success, let text = raw as? String else { return .failed }
+      return .value(text)
+    }
+    var item = element
+    for _ in 0..<64 {
+      _ = AXUIElementSetMessagingTimeout(item, 0.1)
+      let role = string(item, kAXRoleAttribute)
+      if secureStep(role: role, subrole: string(item, kAXSubroleAttribute)) { return .element(pid: pid, secure: true) }
+      if role == .value(kAXWindowRole as String) || role == .value(kAXApplicationRole as String) {
+        return .element(pid: pid, secure: false)
+      }
+      var parent: CFTypeRef?
+      guard ProcessInfo.processInfo.systemUptime < until,
+            AXUIElementCopyAttributeValue(item, kAXParentAttribute as CFString, &parent) == .success,
+            let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+      item = parent as! AXUIElement
+    }
+    // The path to the window could not be read to the end: it may hide a secure field.
+    return .element(pid: pid, secure: true)
+  }
+}
+
+/// `pid`: the app about to be read or acted on; nil for the whole desktop. With a background
+/// holder the desktop stays readable, but the holder itself never is.
+private func readableDesktop(_ pid: pid_t? = nil) -> Bool {
+  let hold = SecureInputHold.now()
+  guard !hold.blocksLook, pid.map({ !hold.blocks($0) }) ?? true,
     NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.ScreenSaver.Engine").isEmpty,
     let session = CGSessionCopyCurrentDictionary() as? [String: Any],
     session["kCGSSessionOnConsoleKey"] as? Bool == true,
@@ -357,7 +697,7 @@ private struct Focus {
   init(pid: pid_t, candidates: [LiveWindow], budget: TimeInterval) throws {
     let read = AXRead(until: ProcessInfo.processInfo.systemUptime + budget)
     guard AXIsProcessTrusted() else { throw LiveAccessError.permission }
-    guard readableDesktop() else { throw LiveAccessError.unavailable }
+    guard readableDesktop(pid) else { throw LiveAccessError.unavailable }
     guard let running = trustedApp(pid), let bundle = running.bundleIdentifier,
       NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     else { throw LiveAccessError.changed }
@@ -503,8 +843,9 @@ final class LiveAccess {
 
   static func windows() -> [LiveWindow] {
     guard readableDesktop() else { return [] }
+    let hold = SecureInputHold.now()
     return LiveSurface.visible().compactMap { surface in
-      guard surface.layer == 0, let app = trustedApp(surface.pid),
+      guard surface.layer == 0, !hold.blocks(surface.pid), let app = trustedApp(surface.pid),
         let name = app.localizedName else { return nil }
       return LiveWindow(pid: surface.pid, id: surface.id, app: name, title: surface.title, frame: surface.frame)
     }
@@ -527,7 +868,7 @@ final class LiveAccess {
   // Only the user-facing window picker and Show action call this. Raising a
   // matching window is a request. The caller must verify the resulting focus.
   func raiseWindow(_ window: LiveWindow) {
-    guard bounded, AXIsProcessTrusted(), readableDesktop(), trustedApp(window.pid) != nil else { return }
+    guard bounded, AXIsProcessTrusted(), readableDesktop(window.pid), trustedApp(window.pid) != nil else { return }
     let read = AXRead(until: ProcessInfo.processInfo.systemUptime + 0.20)
     let app = AXUIElementCreateApplication(window.pid)
     let surfaces = LiveSurface.visible()
@@ -600,7 +941,7 @@ final class LiveAccess {
       let role = fresh.read.attribute(control.element, kAXRoleAttribute) as? String,
       let live = Control(control.element, role: role, window: selected.window, focus: fresh, id: control.target.id),
       live.target == control.target, live.identifier == control.identifier, live.subrole == control.subrole,
-      readableDesktop(), NSWorkspace.shared.frontmostApplication?.processIdentifier == selected.window.pid,
+      readableDesktop(selected.window.pid), NSWorkspace.shared.frontmostApplication?.processIdentifier == selected.window.pid,
       fresh.read.attribute(fresh.application, kAXFrontmostAttribute) as? Bool == true,
       let currentWindow = fresh.read.related(fresh.application, kAXFocusedWindowAttribute),
       CFEqual(currentWindow, fresh.window), fresh.read.clearWindow(currentWindow) != nil,

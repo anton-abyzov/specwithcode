@@ -486,9 +486,14 @@ asks you to agree.
 - Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
-- Password fields. No picture is taken while secure input is on, and
-  password fields never appear in the list of controls. A field whose
-  surroundings cannot be read is treated as a password field.
+- Password fields. No picture is taken while the app in front holds secure
+  keyboard entry, while a password field has keyboard focus, or while macOS
+  cannot say which app holds it or what has keyboard focus. Password fields
+  never appear in the list of controls. A field whose surroundings cannot be
+  read is treated as a password field.
+- The windows of an app in the background that holds secure keyboard entry,
+  for as long as it holds it. They are left out of the picture, and their
+  controls are not read.
 - Anything while the Mac is locked.
 
 No picture, audio or transcript is written to disk or to a log.
@@ -510,7 +515,11 @@ request asks for it, closing a tab or window, quitting the app in front
 from a link run without a pill. Pressing a sign-in button or a sign-in link
 from a filled form field, "Sign in with" another account, or Return in a
 sign-in form always asks, and a control that also sends, pays or deletes asks
-whatever the request says. Only a click
+whatever the request says. Switching to a browser tab whose title only
+contains a word like "post" ("Launch blog post") runs without a pill; a tab,
+button or link named for the act itself ("Post", "Send message") still asks.
+When the risk check is on, it also scores a step tried again on a new look and
+each piece of handwriting, and a step it could not score asks. Only a click
 on the pill's button approves it. Speech, a model and the Return key cannot.
 The pill names the step, its target, the app and the exact text to type. For
 a click it names the button and the count, such as "Right-click twice"; for a
@@ -520,8 +529,15 @@ cancels after 8 seconds or when you press Esc, and a click after the countdown
 does not count. One approval covers one step on one target.
 
 Persi Jarvis never types or presses keys in a terminal, never types a
-dangerous shell command, and never acts in Persi, in a password field or
-while secure input is on. If the target changed after the pointer arrived,
+dangerous shell command, and never acts in Persi or in a password field.
+While secure keyboard entry is on it never types, presses keys, pastes, drags
+or draws, because macOS may send those keys to the app that holds it. When
+that app is in the background, Persi Jarvis can still look, point, click,
+scroll, move windows and open apps in the app in front, and it says which app
+holds the keyboard: "Safari is holding the keyboard for a password, so I can't
+type. Close its password field or quit it, then ask again." When the app in
+front holds it, or macOS cannot say which app does or what has keyboard
+focus, nothing runs. If the target changed after the pointer arrived,
 the step is refused. It never types into a button or another control that
 does not take text, and a key press is refused if keyboard focus moved while
 it planned. A click on an icon or label is judged as a click on the control

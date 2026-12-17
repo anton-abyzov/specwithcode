@@ -42,6 +42,18 @@ describe("instant grammar: spoken requests that need no model", () => {
     for (const [text, want] of Object.entries(cases)) expect(lines(text), text).toEqual(want);
   });
 
+  it("runs browser shortcuts in Chrome Beta, Dev and Chrome for Testing (t106)", () => {
+    for (const bundleId of [
+      "com.google.chrome.beta",
+      "com.google.chrome.dev",
+      "com.google.chrome.for.testing",
+    ]) {
+      const ctx = { ...base, app: { name: "Chrome", bundleId } };
+      expect(lines("open a new tab", ctx), bundleId).toEqual(["press cmd+t"]);
+      expect(lines("close this tab", ctx), bundleId).toEqual(["press cmd+w"]);
+    }
+  });
+
   it("keeps browser shortcuts out of other apps and unknown fronts", () => {
     for (const text of [
       "new tab",
