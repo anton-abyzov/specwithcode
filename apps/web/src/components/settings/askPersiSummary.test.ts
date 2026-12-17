@@ -78,7 +78,15 @@ it("combines shared destinations but separates a paid check from the plan", () =
   expect(split.destinations).toEqual(["OpenAI", "TypeSafe"]);
   expect(split.leaves).toContain("as text");
   expect(split.leaves.length).toBeLessThan(200);
-  expect(summary({ ...ollama, decider: "jev" }).leaves).not.toContain("nothing");
+  for (const route of [ollama, { provider: "codex-plan" }] as const) {
+    const pending = summary({ ...route, decider: "jev" });
+    expect(pending.leaves).toContain("until setup is finished");
+    expect(pending.cost).toContain("Jev");
+    expect(pending.cost).toContain("$8");
+  }
+  const incomplete = summary({ ...ollama, baseUrl: "", decider: "planner" });
+  expect(incomplete.model).toContain("Choose a server");
+  expect(incomplete.cost).not.toContain("Billed by");
 });
 
 it("keeps the data disclosure short for each route, safety check and reply mode", () => {

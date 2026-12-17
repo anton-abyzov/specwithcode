@@ -233,6 +233,17 @@ it("rehearses the saved sample without a paid synthesis, desktop session or cons
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
+it("keeps an invalid spending limit visible after leaving options and rechecking access", async () => {
+  const { bridge, click, dismiss, toReview } = await mount(chosen);
+  await toReview();
+  await click("More options");
+  const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit.props.onChange({ target: { value: "9999" } }));
+  await dismiss();
+  expect(text()).toContain("Enter a limit from");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+});
+
 it("never plays a voice on the way through setup and keeps spoken replies off until switched on", async () => {
   const { bridge, click, toReview } = await mount(chosen);
   await toReview();
@@ -920,6 +931,7 @@ it("rechecks on review entry after a failed voice read, then queues focus while 
   await act(async () => delayed.resolve(ok(report)));
   expect(bridge.permissions).toHaveBeenCalledTimes(4);
   expect(text()).toContain("Couldn’t check access");
+  expect(tree.root.findAllByProps({ role: "alert" })).toHaveLength(1);
   expect(start()).toBe(true);
   expect(text()).not.toContain("Open System Settings");
   await click("Check again");
