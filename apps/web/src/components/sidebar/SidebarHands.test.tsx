@@ -25,7 +25,15 @@ vi.mock("../../state/environments", () => ({
 }));
 vi.mock("../../i18n", () => ({ useTx: () => (s: string) => s }));
 vi.mock("../ui/popover", () => ({
-  Popover: ({ open, children }: { open: boolean; children: unknown }) => (open ? children : null),
+  Popover: ({
+    open,
+    children,
+    onOpenChange,
+  }: {
+    open: boolean;
+    children: unknown;
+    onOpenChange: (open: boolean, details: { reason?: string }) => void;
+  }) => (open ? <section onOpenChange={onOpenChange}>{children as never}</section> : null),
   PopoverPopup: ({ children, ...props }: Record<string, unknown>) => (
     <div data-first-call={props["data-first-call"] as string}>{children as never}</div>
   ),
@@ -156,6 +164,28 @@ it("shows the first-call hint from a local flag alone, and never again once dism
   expect(guide("hint")).toHaveLength(0);
   act(() => tree.unmount());
   await mount(storage);
+  expect(guide("hint")).toHaveLength(0);
+});
+
+it("closes the hint on a click elsewhere, and shows it on one launch only even when left alone", async () => {
+  const storage = new Map<string, string>();
+  await mount(storage);
+  expect(guide("hint")).toHaveLength(1);
+  const popover = () =>
+    tree.root.find(
+      (el) =>
+        el.type === "section" &&
+        el.findAll((c) => c.props["data-first-call"] === "hint").length > 0,
+    );
+  act(() => popover().props.onOpenChange(false, { reason: "outside-press" }));
+  expect(guide("hint")).toHaveLength(0);
+  // Left alone on the next launch it still never returns: it showed once.
+  act(() => tree.unmount());
+  const fresh = new Map<string, string>();
+  await mount(fresh);
+  expect(guide("hint")).toHaveLength(1);
+  act(() => tree.unmount());
+  await mount(fresh);
   expect(guide("hint")).toHaveLength(0);
 });
 

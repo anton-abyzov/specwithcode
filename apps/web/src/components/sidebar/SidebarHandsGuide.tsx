@@ -9,8 +9,8 @@ import { Popover, PopoverPopup } from "../ui/popover";
 type Anchor = RefObject<HTMLElement | null>;
 
 /**
- * Only Escape and the popup's own buttons close a guide. A click elsewhere, or a click the session
- * makes on the screen, leaves it open: the person may still be reading it.
+ * Only Escape and the popup's own buttons close the coach. A click elsewhere, or a click the
+ * session makes on the screen, leaves it open: the person may still be reading it.
  */
 function closeOnEscape(onClose: () => void) {
   return (open: boolean, details: { reason?: string }) => {
@@ -18,7 +18,10 @@ function closeOnEscape(onClose: () => void) {
   };
 }
 
-/** The first hint beside the launcher, for someone who has never called it. */
+/**
+ * The first hint beside the launcher, for someone who has never called it. It never blocks: a click
+ * anywhere else or Escape closes it, like its own button.
+ */
 export function FirstCallHint({
   anchor,
   open,
@@ -31,7 +34,7 @@ export function FirstCallHint({
   const tx = useTx();
   const title = useId();
   return (
-    <Popover open={open} onOpenChange={closeOnEscape(onDismiss)}>
+    <Popover open={open} onOpenChange={(next) => (next ? undefined : onDismiss())}>
       <PopoverPopup
         data-first-call="hint"
         anchor={anchor}

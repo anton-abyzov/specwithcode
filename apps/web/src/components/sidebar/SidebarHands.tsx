@@ -107,12 +107,19 @@ export function SidebarHands() {
   const describedBy = useId();
   // The first-call guide reads one local flag; it never asks the Mac or a model anything.
   const [guide, setGuide] = useState(readGuideStage);
+  // The hint shows on one launch only, for someone who has never called it: it is marked seen as
+  // soon as it shows, so a hint left alone never comes back. It closes on any click elsewhere.
+  const [hint, setHint] = useState(() => readGuideStage() === "new");
   const [coaching, setCoaching] = useState(false);
   const [shortcut, setShortcut] = useState(knownLiveAgentShortcut);
   const shortcutAsked = useRef(false);
   function moveGuide(stage: "hinted" | "done") {
     writeGuideStage(stage);
     setGuide(readGuideStage());
+  }
+  function dismissHint() {
+    setHint(false);
+    moveGuide("hinted");
   }
   function started() {
     if (readGuideStage() !== "done") setCoaching(true);
@@ -121,7 +128,10 @@ export function SidebarHands() {
   // another way (the menu, Settings) answers the hint, which would otherwise sit above it.
   useEffect(() => {
     if (typeof window.addEventListener !== "function") return;
-    const welcomed = () => moveGuide("hinted");
+    const welcomed = () => {
+      setHint(false);
+      moveGuide("hinted");
+    };
     window.addEventListener(LIVE_AGENT_STARTED, started);
     window.addEventListener(HANDS_WELCOME, welcomed);
     return () => {
@@ -129,6 +139,10 @@ export function SidebarHands() {
       window.removeEventListener(HANDS_WELCOME, welcomed);
     };
   }, []);
+  const hintShown = hint && !!bridge && here && !isMobile;
+  useEffect(() => {
+    if (hintShown) writeGuideStage("hinted");
+  }, [hintShown]);
   useEffect(() => {
     if (!opening) return;
     const timer = setTimeout(() => setShowProgress(true), 150);
@@ -196,7 +210,7 @@ export function SidebarHands() {
     if (starting.current) return;
     starting.current = true;
     setOpening(true);
-    if (guide === "new") moveGuide("hinted");
+    if (guide === "new" || hint) dismissHint();
     try {
       const result = await bridge.start();
       if (result.ok) return started();
@@ -289,8 +303,8 @@ export function SidebarHands() {
       {!isMobile && (
         <FirstCallHint
           anchor={button}
-          open={guide === "new" && !opening && !coaching}
-          onDismiss={() => moveGuide("hinted")}
+          open={hint && !opening && !coaching}
+          onDismiss={dismissHint}
         />
       )}
       <FirstCallCoach
