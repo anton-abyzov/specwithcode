@@ -301,7 +301,10 @@ export const make = Effect.gen(function* () {
     if (Result.isFailure(sampled)) return yield* unavailable(plainSidecarReason(sampled.failure));
     const raw: ResourceMonitorMachineSnapshotEvent = sampled.success;
     const rows = ProcessOwners.mergeProcessMeta(metaCache, raw.processes);
-    yield* registry.reconcile(rows, raw.sampledAtUnixMs);
+    // The native timestamp is taken at the end of collection. A PTY registered after
+    // enumeration started can be absent from this table even though it is still alive.
+    const startedAtMs = raw.sampledAtUnixMs - Math.ceil(raw.collectionDurationMicros / 1_000);
+    yield* registry.reconcile(rows, startedAtMs - 1);
 
     const previewRoots = yield* preview.previewRoots.pipe(
       Effect.timeoutOption(PREVIEW_ROOTS_TIMEOUT),

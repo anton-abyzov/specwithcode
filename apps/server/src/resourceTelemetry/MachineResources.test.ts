@@ -246,6 +246,34 @@ const summaryOf = (frame: MachineResourcesFrame | undefined): MachineResourceSum
 };
 
 describe("MachineResources leases (AC-08)", () => {
+  it.effect(
+    "keeps a terminal registered while the sidecar was collecting the process table",
+    () => {
+      const rows = [...smallScript.rows];
+      const { layer } = harness({ script: { ...smallScript, rows } });
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(2_000);
+        const registry = yield* ProcessOwners.ProcessOwnerRegistry;
+        // Registration and delivery can share the same millisecond even though the process
+        // table was read first. The new shell only appears in the following sample.
+        yield* registry.registerRoot({
+          pid: 502,
+          owner: ProcessOwners.terminalProcessOwner("new-thread", "new-terminal"),
+        });
+        const full = yield* hold("full");
+        rows.push([502, 1, 2_000, 0, 1_000_000, "/bin/zsh", null]);
+        yield* advance(1_000);
+        expect(
+          snapshotOf(full.frames.at(-1)).processes.find((row) => row.pid === 502),
+        ).toMatchObject({
+          ownerId: "thread:new-thread",
+          terminalId: "new-terminal",
+        });
+        yield* Fiber.interrupt(full.fiber);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("retains minute peaks across leases and drops readings after an hour", () => {
     const { layer } = harness();
     return Effect.gen(function* () {
