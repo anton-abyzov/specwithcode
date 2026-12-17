@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -138,7 +138,8 @@ describe("foreignIncrements", () => {
         asked.push(real);
         inFlight += 1;
         most = Math.max(most, inFlight);
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // Both checks start before either finishes: one turn of the queue is enough to see it.
+        await Promise.resolve();
         inFlight -= 1;
         return real === a;
       },
