@@ -6,6 +6,7 @@ import {
   describeDesktopUpdateStatus,
   getDesktopUpdateActionError,
   getDesktopUpdateBusyNotice,
+  getDesktopUpdateCheckNotice,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateReleaseUrl,
   isDesktopUpdateButtonDisabled,
@@ -293,5 +294,56 @@ describe("getDesktopUpdateBusyNotice", () => {
         null,
       ).title,
     ).toBe("Downloading update 1.0.36 (64%)");
+  });
+});
+
+describe("getDesktopUpdateCheckNotice", () => {
+  it("waits for the state event while the updater is still checking", () => {
+    expect(getDesktopUpdateCheckNotice({ ...baseState, status: "checking" })).toBeNull();
+  });
+
+  it("names a found release whether or not its download has started", () => {
+    expect(
+      getDesktopUpdateCheckNotice({ ...baseState, status: "available", availableVersion: "1.3.0" }),
+    ).toMatchObject({ type: "info", title: "Update 1.3.0 found" });
+    expect(
+      getDesktopUpdateCheckNotice({
+        ...baseState,
+        status: "downloading",
+        availableVersion: "1.3.0",
+        downloadPercent: 20.4,
+      }),
+    ).toMatchObject({ type: "info", title: "Downloading update 1.3.0 (20%)" });
+    expect(
+      getDesktopUpdateCheckNotice({
+        ...baseState,
+        status: "downloaded",
+        availableVersion: "1.3.0",
+        downloadedVersion: "1.3.0",
+      }),
+    ).toBeNull();
+  });
+
+  it("tells a failed download from a failed check", () => {
+    expect(
+      getDesktopUpdateCheckNotice({
+        ...baseState,
+        status: "error",
+        errorContext: "download",
+        availableVersion: "1.3.0",
+        message: "The download was interrupted.",
+      }),
+    ).toEqual({
+      type: "error",
+      title: "Could not download update 1.3.0",
+      description: "The download was interrupted. Press the update button to retry.",
+    });
+    expect(
+      getDesktopUpdateCheckNotice({ ...baseState, status: "error", errorContext: "check" }),
+    ).toEqual({
+      type: "error",
+      title: "Could not check for updates",
+      description: "Update check failed.",
+    });
   });
 });

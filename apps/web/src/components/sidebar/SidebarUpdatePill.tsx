@@ -14,6 +14,7 @@ import {
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
   getDesktopUpdateBusyNotice,
+  getDesktopUpdateCheckNotice,
   getDesktopUpdateButtonTooltip,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -113,29 +114,28 @@ export function SidebarUpdatePill() {
   return isElectron ? <SidebarUpdateControl /> : null;
 }
 
-function showManualUpdateCheckResult(state: DesktopUpdateState): boolean {
-  if (state.status === "checking") return false;
-  if (state.status === "up-to-date") {
+/** The toast a check press opens at once, so the press never looks ignored while the feed answers. */
+function showManualUpdateCheckStarted(): string {
+  return toastManager.add(
+    stackedThreadToast({
+      type: "loading",
+      title: "Checking for updates",
+      description: "The result appears here in a moment.",
+      timeout: 0,
+      data: { hideCopyButton: true },
+    }),
+  );
+}
+
+function showManualUpdateCheckResult(state: DesktopUpdateState): void {
+  const notice = getDesktopUpdateCheckNotice(state);
+  if (notice)
     toastManager.add(
       stackedThreadToast({
-        type: "success",
-        title: "No newer update available",
-        description: `Persi ${state.currentVersion} is installed.`,
+        ...notice,
+        ...(state.status === "downloading" ? { timeout: 4000 } : {}),
       }),
     );
-  } else if (
-    state.status === "error" &&
-    (state.errorContext === null || state.errorContext === "check")
-  ) {
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: "Could not check for updates",
-        description: state.message ?? "Update check failed.",
-      }),
-    );
-  }
-  return true;
 }
 
 function SidebarUpdateControl() {
@@ -143,6 +143,14 @@ function SidebarUpdateControl() {
   const [pendingAction, setPendingAction] = useState<"check" | "download" | null>(null);
   const isActionPending = pendingAction !== null;
   const busyNoticeToastId = useRef<string | null>(null);
+  // The "Checking for updates" toast of the press in flight; every outcome closes it.
+  const checkStartedToastId = useRef<string | null>(null);
+  const closeCheckStartedToast = useCallback(() => {
+    if (checkStartedToastId.current === null) return;
+    toastManager.close(checkStartedToastId.current);
+    checkStartedToastId.current = null;
+  }, []);
+  useEffect(() => closeCheckStartedToast, [closeCheckStartedToast]);
   const [pendingManualCheck, setPendingManualCheck] = useState<{
     checkedAt: string | null;
   } | null>(null);
@@ -160,14 +168,16 @@ function SidebarUpdateControl() {
     if (
       pendingManualCheck &&
       state &&
+      state.status !== "checking" &&
       (pendingManualCheck.checkedAt === null ||
         (state.checkedAt !== null &&
-          Date.parse(state.checkedAt) >= Date.parse(pendingManualCheck.checkedAt))) &&
-      showManualUpdateCheckResult(state)
+          Date.parse(state.checkedAt) >= Date.parse(pendingManualCheck.checkedAt)))
     ) {
+      closeCheckStartedToast();
+      showManualUpdateCheckResult(state);
       setPendingManualCheck(null);
     }
-  }, [pendingManualCheck, state]);
+  }, [closeCheckStartedToast, pendingManualCheck, state]);
 
   useEffect(() => {
     if (prefersReducedMotion) {
@@ -230,6 +240,7 @@ function SidebarUpdateControl() {
   const handleAction = useCallback(async () => {
     const bridge = window.desktopBridge;
     if (!bridge) return;
+    if (checkStartedToastId.current !== null) return;
     if (!state || isInteractionDisabled) {
       // Say why nothing starts; one notice at a time however often it is pressed.
       const notice = getDesktopUpdateBusyNotice(state, pendingAction);
@@ -300,35 +311,48 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
-    void bridge
-      .checkForUpdate()
-      .then((result) => {
-        if (result.checked) {
-          if (!showManualUpdateCheckResult(result.state)) {
-            setPendingManualCheck({ checkedAt: result.state.checkedAt });
-          }
+    // Before the bridge call: the feed takes about a second, a found release far longer.
+    checkStartedToastId.current = showManualUpdateCheckStarted();
+    try {
+      const result = await bridge.checkForUpdate();
+      if (result.checked) {
+        if (result.state.status === "checking") {
+          setPendingManualCheck({ checkedAt: result.state.checkedAt });
           return;
         }
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not check for updates",
-            description:
-              result.state.message ?? "Automatic updates are not available in this build.",
-          }),
-        );
-      })
-      .catch((error) => {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not check for updates",
-            description: error instanceof Error ? error.message : "Update check failed.",
-          }),
-        );
-      })
-      .finally(() => setPendingAction(null));
-  }, [action, isInteractionDisabled, pendingAction, prefersReducedMotion, runLive, state]);
+        closeCheckStartedToast();
+        showManualUpdateCheckResult(result.state);
+        return;
+      }
+      closeCheckStartedToast();
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not check for updates",
+          description: result.state.message ?? "Automatic updates are not available in this build.",
+        }),
+      );
+    } catch (error) {
+      closeCheckStartedToast();
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not check for updates",
+          description: error instanceof Error ? error.message : "Update check failed.",
+        }),
+      );
+    } finally {
+      setPendingAction(null);
+    }
+  }, [
+    action,
+    closeCheckStartedToast,
+    isInteractionDisabled,
+    pendingAction,
+    prefersReducedMotion,
+    runLive,
+    state,
+  ]);
 
   const handleCheckAnimationIteration = useCallback(() => {
     setIsCheckAnimationLatched(
