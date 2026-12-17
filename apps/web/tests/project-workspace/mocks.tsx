@@ -72,7 +72,7 @@ import {
   knowledgeServerConfig,
   knowledgeStatus,
 } from "./knowledge-fixture";
-import { artifactsLibrary } from "./artifacts-fixture";
+import { artifactFileContents, artifactsLibrary } from "./artifacts-fixture";
 let shells = recovery
   ? [
       shell("coord", "Project coordinator", {
@@ -1532,7 +1532,12 @@ window.__recoveryAssets = [];
 window.__recoveryReleases = [];
 window.__recoveryPendingReads = [];
 export const assetEnvironment = { createUrl: "recoveryAsset" };
-export const useAtomQueryRunner = () => async (target) => {
+export const useAtomQueryRunner = (query) => async (target) => {
+  if (query === projectEnvironment.readFile)
+    return {
+      _tag: "Success",
+      value: { contents: artifactFileContents(target.input.relativePath) },
+    };
   window.__recoveryAssets.push(target);
   if (recovery === "missing" && target.input.resource.attachmentId === "captured-notes")
     return { _tag: "Failure" };
@@ -1571,6 +1576,7 @@ export const getUploadedAttachments = ({ images }) =>
         sizeBytes: image.sizeBytes,
       }));
 export const releaseDraftAttachment = (attachment) => window.__recoveryReleases.push(attachment.id);
+export * from "./upload-queue-stubs";
 export const projectFaviconUrlAtom = () => Atom.make(null);
 export const EMPTY_SERVER_PROVIDERS = [];
 

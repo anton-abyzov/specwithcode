@@ -76,3 +76,12 @@ export const artifactsLibrary: ProjectLibrarySnapshot | undefined = artifactsFix
       ],
     }
   : undefined;
+
+/** What the shelf's previews read for a file of the Library: a short page per format. */
+export const artifactFileContents = (relativePath: string): string => {
+  const name = relativePath.split("/").pop() ?? relativePath;
+  if (name.endsWith(".html"))
+    return `<!DOCTYPE html><html><body><h1>${name}</h1><p>Synthetic page.</p></body></html>`;
+  if (name.endsWith(".md")) return `# ${name}\n\nSynthetic notes for the fixture.\n`;
+  return `${name}: synthetic contents\n`;
+};
