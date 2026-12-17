@@ -91,8 +91,13 @@ import type { ComposerDraftContextRecords } from "./composerContextPresentation"
 export interface ComposerPromptEditorHandle {
   focus: () => void;
   focusAt: (cursor: number) => void;
-  /** True when the editor took focus; false while it is not ready. */
-  focusAtEnd: () => boolean;
+  focusAtEnd: () => void;
+  /**
+   * Focuses the editor and leaves its caret and the draft as they are: true
+   * once it holds focus. While it cannot take focus (not ready, inert or
+   * hidden) it changes nothing and returns false.
+   */
+  takeFocus: () => boolean;
   readSelectionRange: () => { start: number; end: number };
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
   readSnapshot: () => {
@@ -1230,20 +1235,19 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
   }, [cursor, editor, richText, skillLabelFor, value]);
 
   const focusAt = useCallback(
-    (nextCursor: number): boolean => {
-      if (!editor || editor.isDestroyed) return false;
+    (nextCursor: number) => {
+      if (!editor || editor.isDestroyed) return;
       editor.view.dom.focus({ preventScroll: true });
-      const focused = document.activeElement === editor.view.dom;
       // A newer prompt is waiting to be applied (a chip was just inserted
       // through the store). Reporting the editor's stale text now would
       // overwrite that prompt; the pending rewrite places the caret instead.
-      if (snapshotRef.current.value !== latestValueRef.current) return focused;
+      if (snapshotRef.current.value !== latestValueRef.current) return;
       const boundedCursor = clampCollapsedComposerCursor(snapshotRef.current.value, nextCursor);
       const map = serializeEditorDoc(editor.state.doc);
       const flat = collapsedToFlat(map, boundedCursor);
       editor.commands.setTextSelection(flatToPm(map, flat));
       scrollTiptapCaretIntoView(editor);
-      if (boundedCursor === snapshotRef.current.cursor) return focused;
+      if (boundedCursor === snapshotRef.current.cursor) return;
       snapshotRef.current = {
         value: snapshotRef.current.value,
         cursor: boundedCursor,
@@ -1261,7 +1265,6 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
         false,
         snapshotRef.current.contextIds,
       );
-      return focused;
     },
     [editor],
   );
@@ -1273,13 +1276,25 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
         focusAt(snapshotRef.current.cursor);
       },
       focusAt,
-      focusAtEnd: () =>
+      focusAtEnd: () => {
         focusAt(
           collapseExpandedComposerCursor(
             snapshotRef.current.value,
             snapshotRef.current.value.length,
           ),
-        ),
+        );
+      },
+      takeFocus: () => {
+        if (!editor || editor.isDestroyed) return false;
+        const dom = editor.view.dom;
+        if (document.activeElement === dom) return true;
+        dom.focus({ preventScroll: true });
+        if (document.activeElement !== dom) return false;
+        // ProseMirror restores its own selection on focus: the caret the
+        // controlled update placed. Only bring it into view.
+        scrollTiptapCaretIntoView(editor);
+        return true;
+      },
       readSelectionRange: () => {
         readSnapshot();
         return selectionRangeRef.current;

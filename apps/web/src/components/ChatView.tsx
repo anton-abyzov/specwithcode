@@ -5996,6 +5996,7 @@ function useChatViewActions(
     storeSplitTerminalVertical,
     supportsProviderSwitchingViaHandoff,
     supportsPullRequests,
+    suspendChatInput,
     switchGitRevision,
     terminalUiState,
     threadDetailLoading,
@@ -6136,10 +6137,9 @@ function useChatViewActions(
     ],
   );
 
-  const focusComposer = useCallback(
-    (): boolean => composerRef.current?.focusAtEnd() === true,
-    [composerRef],
-  );
+  const focusComposer = useCallback(() => {
+    composerRef.current?.focusAtEnd();
+  }, [composerRef]);
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
   const onInterrupt = useCallback(async () => {
@@ -8609,32 +8609,32 @@ function useChatViewActions(
   const inViewerOverlay = useContext(InViewerOverlay);
   // Focus lands in the commit that shows the thread, so keys typed right after
   // the click reach the composer; a not-yet-ready editor gets a few frames.
-  // Never from a dialog, menu, search field or anything else that takes typing.
+  // Only a thread switch starts it: a layout change (the composer remounting,
+  // the terminal closing) never moves focus or the caret of a draft in
+  // progress. Never from a dialog, menu, search field or anything else that
+  // takes typing, never into a thread that leaves its input alone (review,
+  // transcript, behind the viewer overlay), and it ends at the first input
+  // from the person. It writes nothing: the composer places the new thread's
+  // caret itself.
+  const canTakeSwitchFocus = useEffectEvent(
+    () =>
+      !terminalUiState.terminalOpen &&
+      !inViewerOverlay &&
+      !suspendChatInput &&
+      shouldRefocusComposerOnWindowFocus(document.activeElement),
+  );
+  const takeSwitchFocus = useEffectEvent(() => composerRef.current?.takeFocus() === true);
+  const activeThreadIdForFocus = activeThread?.id;
   useLayoutEffect(() => {
-    if (!activeThread?.id || terminalUiState.terminalOpen || inViewerOverlay) return;
+    if (!activeThreadIdForFocus) return;
     return startSwitchComposerFocus({
-      focus: focusComposer,
-      // This view's own editor (keyboard switch while typing) still moves its caret to the end.
-      canTakeFocus: () => {
-        const active = document.activeElement;
-        return (
-          shouldRefocusComposerOnWindowFocus(active) ||
-          (active instanceof HTMLElement &&
-            active.isContentEditable &&
-            composerOverlayElement?.contains(active) === true)
-        );
-      },
+      focus: () => takeSwitchFocus(),
+      canTakeFocus: () => canTakeSwitchFocus(),
       requestFrame: (callback) => window.requestAnimationFrame(callback),
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
-      pointerTarget: document,
+      eventTarget: document,
     });
-  }, [
-    activeThread?.id,
-    composerOverlayElement,
-    focusComposer,
-    inViewerOverlay,
-    terminalUiState.terminalOpen,
-  ]);
+  }, [activeThreadIdForFocus, composerRef]);
 
   // Tabbing back into the app lands focus wherever it last was, often the right panel or the
   // body. Put it in the composer unless something that takes typing already holds it. The

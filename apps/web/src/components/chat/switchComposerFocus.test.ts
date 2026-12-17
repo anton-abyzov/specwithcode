@@ -27,7 +27,7 @@ describe("startSwitchComposerFocus", () => {
     startSwitchComposerFocus({
       focus: () => ++focused > 0,
       canTakeFocus: () => true,
-      pointerTarget: new EventTarget(),
+      eventTarget: new EventTarget(),
       ...scheduler,
     });
     expect(focused).toBe(1);
@@ -41,7 +41,7 @@ describe("startSwitchComposerFocus", () => {
     startSwitchComposerFocus({
       focus: () => (calls++, ready),
       canTakeFocus: () => true,
-      pointerTarget: new EventTarget(),
+      eventTarget: new EventTarget(),
       ...scheduler,
     });
     scheduler.run();
@@ -54,30 +54,65 @@ describe("startSwitchComposerFocus", () => {
     startSwitchComposerFocus({
       focus: () => (calls++, false),
       canTakeFocus: () => true,
-      pointerTarget: new EventTarget(),
+      eventTarget: new EventTarget(),
       ...scheduler,
     });
     for (let index = 0; index < SWITCH_FOCUS_MAX_FRAMES + 5; index += 1) scheduler.run();
     expect(calls).toBe(SWITCH_FOCUS_MAX_FRAMES + 1);
   });
 
-  it("never takes focus from another owner, and stops when the person presses elsewhere", () => {
+  it("gives up at once when another owner holds focus, even if it lets go a frame later", () => {
     const scheduler = frames();
-    const pointerTarget = new EventTarget();
     let otherOwner = true;
     let focused = 0;
     startSwitchComposerFocus({
       focus: () => ++focused > 0,
       canTakeFocus: () => !otherOwner,
-      pointerTarget,
+      eventTarget: new EventTarget(),
       ...scheduler,
     });
-    scheduler.run();
-    expect(focused).toBe(0);
-    pointerTarget.dispatchEvent(new Event("pointerdown"));
+    // A popup that closes right after the switch hands focus back to whatever it came from.
     otherOwner = false;
     scheduler.run();
     expect(focused).toBe(0);
     expect(scheduler.pending()).toBe(0);
+  });
+
+  it.each(["pointerdown", "keydown", "wheel", "touchstart", "focusin"])(
+    "stops retrying on %s from the person or another owner",
+    (type) => {
+      const scheduler = frames();
+      const eventTarget = new EventTarget();
+      let calls = 0;
+      startSwitchComposerFocus({
+        focus: () => (calls++, false),
+        canTakeFocus: () => true,
+        eventTarget,
+        ...scheduler,
+      });
+      eventTarget.dispatchEvent(new Event(type));
+      scheduler.run();
+      expect(calls).toBe(1);
+      expect(scheduler.pending()).toBe(0);
+    },
+  );
+
+  it("is not stopped by the focusin its own focus call raises", () => {
+    const scheduler = frames();
+    const eventTarget = new EventTarget();
+    let calls = 0;
+    startSwitchComposerFocus({
+      // The first call moves focus (focusin) but the editor is not the one that got it yet.
+      focus: () => {
+        calls += 1;
+        eventTarget.dispatchEvent(new Event("focusin"));
+        return calls > 1;
+      },
+      canTakeFocus: () => true,
+      eventTarget,
+      ...scheduler,
+    });
+    scheduler.run();
+    expect(calls).toBe(2);
   });
 });
