@@ -668,6 +668,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["logs traces processes resource history failures spans cpu memory"],
   },
   {
+    id: "live-processes",
+    title: "Live Processes",
+    to: "/settings/updates",
+    searchTerms: [
+      "processes cpu memory ram child process tree resource monitor resource history activity monitor kill",
+    ],
+  },
+  {
     id: "open-source-licenses",
     title: "Open source licenses",
     to: "/settings/general",

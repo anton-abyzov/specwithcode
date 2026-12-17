@@ -1,5 +1,5 @@
 /**
- * The sidebar header: one row holding search, project scope and new thread.
+ * The sidebar header: one row holding search, Live Processes, project scope and new thread.
  *
  * Search owns the row's text and spans it. Project scope collapses to an icon
  * that sits with new-project and new-thread as a segmented group at the end.
@@ -10,7 +10,8 @@
  * of the sidebar's scope logic. `searchFieldRef` lands on the search field so
  * the picker's popup can anchor to that width rather than to its 28px trigger.
  */
-import { FolderPlusIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { CpuIcon, FolderPlusIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -21,7 +22,7 @@ import {
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+import { SidebarInput, SidebarMenuButton, useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export interface SidebarThreadHeaderProps {
@@ -132,6 +133,7 @@ export function SidebarThreadHeader({
           hover states, and a background well reads far louder on themed
           palettes than on the base light and dark ones. */}
         <div className="flex shrink-0 items-center">
+          <SidebarLiveProcessesButton />
           {hasProjects ? (
             // The guided tour points here while a search hides the Projects tab.
             <div className="flex items-center" data-guided-tour="projects-tools">
@@ -165,6 +167,38 @@ export function SidebarThreadHeader({
       </div>
       {searchStatus}
     </div>
+  );
+}
+
+/** Opens the Live Processes screen in one click; active while it is open. */
+function SidebarLiveProcessesButton() {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const isActive = useLocation({ select: (location) => location.pathname === "/processes" });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <SidebarMenuButton
+            size="icon"
+            isActive={isActive}
+            aria-label="Live Processes"
+            aria-current={isActive ? "page" : undefined}
+            className="relative size-7 shrink-0"
+            render={<Link to="/processes" />}
+            onClick={() => {
+              if (isMobile) setOpenMobile(false);
+            }}
+          />
+        }
+      >
+        <CpuIcon />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        />
+      </TooltipTrigger>
+      <TooltipPopup side="top">Live Processes</TooltipPopup>
+    </Tooltip>
   );
 }
 
