@@ -739,7 +739,7 @@ export function UpdatesSettingsPanel() {
           <SettingsRow
             {...searchableSetting("live-processes")}
             description={tx(
-              "CPU, memory, child processes and resource history for this machine, on their own screen.",
+              "CPU, memory, child processes and resource history, on their own screen.",
             )}
             control={
               <Button

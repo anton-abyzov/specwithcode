@@ -6,6 +6,7 @@ import { useTx } from "../../i18n";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { LiveProcessesPanel } from "../settings/DiagnosticsSettings";
 import { useNamedEnvironments } from "../settings/useNamedEnvironments";
+import { resolveLiveProcessesMachine } from "./liveProcessesMachine";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
@@ -24,16 +25,16 @@ export function LiveProcessesPage() {
   const navigate = useNavigate({ from: "/processes" });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useNamedEnvironments();
-  const connected = environments.filter(
-    (environment) =>
-      environment.connection.phase === "connected" && environment.serverConfig !== null,
+  const { environment, picker, unknown } = resolveLiveProcessesMachine(
+    environments,
+    machine,
+    primaryEnvironmentId,
   );
-  const selectedId = machine ?? primaryEnvironmentId;
-  const environment =
-    environments.find((candidate) => candidate.environmentId === selectedId) ?? null;
   const machineItems = Object.fromEntries(
-    connected.map((candidate) => [candidate.environmentId, candidate.label]),
+    picker.map((candidate) => [candidate.environmentId, candidate.label]),
   );
+  // Shown when there is a choice, or when the shown machine is offline or unknown.
+  const showPicker = picker.length > 1 || (picker.length > 0 && (environment === null || unknown));
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none isolate">
@@ -44,9 +45,9 @@ export function LiveProcessesPage() {
               <h1>{tx("Live Processes")}</h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          {connected.length > 1 && environment !== null ? (
+          {showPicker ? (
             <Select
-              value={environment.environmentId}
+              value={environment?.environmentId ?? null}
               items={machineItems}
               onValueChange={(value) => {
                 if (typeof value !== "string") return;
@@ -58,10 +59,10 @@ export function LiveProcessesPage() {
                 aria-label={tx("Machine")}
                 className="ml-auto w-auto min-w-0 max-w-56"
               >
-                <SelectValue />
+                <SelectValue placeholder={tx("Choose a machine")} />
               </SelectTrigger>
               <SelectPopup>
-                {connected.map((candidate) => (
+                {picker.map((candidate) => (
                   <SelectItem key={candidate.environmentId} value={candidate.environmentId}>
                     {candidate.label}
                   </SelectItem>
@@ -72,7 +73,7 @@ export function LiveProcessesPage() {
         </WorkspacePageHeader>
         <ScrollArea className="min-h-0 flex-1">
           <WorkspacePageContainer width="expanded" className="gap-10">
-            {environment === null && machine !== undefined ? (
+            {unknown ? (
               <p className="text-sm text-muted-foreground">
                 {tx("This machine is not connected to this window.")}
               </p>
