@@ -220,15 +220,19 @@ extension AgentTests {
                   live: @escaping () -> Bool = { true }, at: @escaping (Int) -> Void = { _ in },
                   configure: (inout AgentGestureRun.Hooks) -> Void = { _ in }) -> (result: (String, String?), count: Int) {
     var clock: TimeInterval = 0
-    var index = 0
+    var posted = 0
+    var called = -1
     var hooks = AgentGestureRun.Hooks()
     hooks.now = { clock }
+    hooks.posted = { _, _ in posted += 1 }
     // `at` runs where the run waits before each event, outside the ledger's lock, as a stop,
-    // a takeover or an exit on another thread would.
+    // a takeover or an exit on another thread would. A long wait is several slices; `at` runs
+    // once per event, at its first slice.
     hooks.sleep = { seconds in
       if seconds > 0 { clock += seconds }
-      at(index)
-      index += 1
+      guard called < posted else { return }
+      called = posted
+      at(posted)
     }
     hooks.live = live
     configure(&hooks)
@@ -369,6 +373,34 @@ extension AgentTests {
         expect(followLedger.storedUps(.button(.left)).first?.location == tenth, "the stored up follows the pen")
       }
     })
+    // A 2 s hold waits in short slices and reads `live` after each: a stop 0.5 s into the hold
+    // lets go within one slice, with nothing held, and no single sleep is longer than a slice.
+    let holding = AgentDrag(x1: 100, y1: 100, x2: 600, y2: 400, via: [], button: .left, holdMs: 2000, ms: nil,
+                            mods: [], expect: nil)
+    let held = Recorder()
+    let heldLedger = held.ledger()
+    var holdClock: TimeInterval = 0
+    var longest: TimeInterval = 0
+    var downAt: TimeInterval?
+    var stoppedAt: TimeInterval?
+    let holdRun = run(true, AgentGesture.dragPlan(holding), heldLedger, live: {
+      if let downAt, holdClock >= downAt + 0.5 { return false }
+      return true
+    }, configure: { hooks in
+      hooks.now = { holdClock }
+      hooks.sleep = { seconds in
+        longest = max(longest, seconds)
+        if seconds > 0 { holdClock += seconds }
+      }
+      hooks.posted = { _, kind in if kind == .down { downAt = holdClock } }
+    })
+    stoppedAt = holdClock
+    expect(holdRun.result == ("unknown_effect", "released_mid_drag") && heldLedger.holding.isEmpty
+      && held.ups == [CGPoint(x: 100, y: 100)], "a stop during a long hold lets go at the start")
+    expect(longest <= AgentGestureRun.sleepSlice + 1e-9, "no sleep is longer than one slice")
+    expect(downAt.flatMap { down in stoppedAt.map { $0 - down < 0.5 + AgentGestureRun.sleepSlice + 1e-6 } } == true,
+           "the hold reacts to the stop within one slice")
+
     // A whole drawing presses and lets go once per stroke.
     let whole = Recorder()
     let wholeLedger = whole.ledger()

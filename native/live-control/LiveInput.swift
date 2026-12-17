@@ -442,6 +442,9 @@ struct AgentGestureRun {
   private(set) var count = 0
 
   static let steadyEvery = 6
+  /// The longest single sleep between two events. A hold of up to 3 s waits in slices this long
+  /// and reads `live` after each, so Stop, a cancel or secure input lets go within one slice.
+  static let sleepSlice: TimeInterval = 0.02
   static let midDrag = "released_mid_drag"
   static let dropChanged = "drop_target_changed"
 
@@ -524,6 +527,17 @@ struct AgentGestureRun {
     return true
   }
 
+  /// Waits until `target` on the hooks' clock in slices of at most `sleepSlice`. False as soon as
+  /// `live` turns false, so the caller lets go at once.
+  private func wait(until target: TimeInterval) -> Bool {
+    while true {
+      let left = target - hooks.now()
+      if left <= 0 { return true }
+      hooks.sleep(min(left, Self.sleepSlice))
+      if !hooks.live() { return false }
+    }
+  }
+
   /// Posts the plan. Outcomes: done; refused before any button went down; stopped with nothing
   /// held; or unknown_effect `released_mid_drag` / `drop_target_changed` after letting go.
   mutating func run() -> (String, String?) {
@@ -534,8 +548,7 @@ struct AgentGestureRun {
     var anyDown = false
     var began = hooks.now()
     for (index, event) in plan.events.enumerated() {
-      hooks.sleep(began + event.t / 1000 - hooks.now())
-      guard hooks.live() else { return down ? abort() : ("stopped", nil) }
+      guard wait(until: began + event.t / 1000), hooks.live() else { return down ? abort() : ("stopped", nil) }
       if down, index % Self.steadyEvery == 0, !hooks.steady() { return abort() }
       switch event.kind {
       case .move:
