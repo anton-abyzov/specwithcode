@@ -953,7 +953,11 @@ it.effect("a long quota wait can reuse the working model once in the same adviso
     const runs = (yield* orchestrator.getThreadProjection(child)).runs;
     assert.equal(runs.length, 2);
     assert.equal(runs[1]!.modelSelection.model, modelSelection.model);
-    yield* failAttempt(child, task.id, "spent");
-    assert.equal((yield* orchestrator.getThreadProjection(child)).runs.length, 2);
+    yield* failAttempt(child, task.id, "working-spent");
+    const resumed = (yield* orchestrator.getThreadProjection(child)).runs;
+    assert.equal(resumed.length, 3);
+    assert.equal(resumed[2]!.providerInstanceId, nextSelection.instanceId);
+    yield* failAttempt(child, task.id, "order-spent");
+    assert.equal((yield* orchestrator.getThreadProjection(child)).runs.length, 3);
   }).pipe(Effect.provide(withFallback), Effect.provideService(AdvisorLimits, new Map())),
 );

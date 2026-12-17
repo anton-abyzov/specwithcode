@@ -607,6 +607,35 @@ describe("long advisor quota waits", () => {
     ).toEqual(thread);
   });
 
+  it("retains the normal order when the track and working selection are unavailable", () => {
+    const result = resolveAdvisor({
+      ...input,
+      lanes: { complex: [model, other], routine: [thread] },
+      excludedModels: [thread],
+    });
+    expect(result.advisor).toMatchObject(other);
+    expect(result.skipped[0]).toEqual({ selection: model, reason: "limited" });
+  });
+
+  it("does not use cached quota for a disqualified source", () => {
+    const request = { ...input, lanes: { complex: [model, other], routine: [thread] } };
+    for (const changes of [
+      { excludedModels: [model] },
+      { providers: [codex, muse] },
+      { providers: [{ ...claude, enabled: false }, codex, muse] },
+      { providers: [{ ...claude, auth: { status: "unauthenticated" as const } }, codex, muse] },
+      { providers: [{ ...claude, auth: { ...claude.auth, type: "apiKey" } }, codex, muse] },
+    ])
+      expect(resolveAdvisor({ ...request, ...changes }).advisor).toMatchObject(other);
+  });
+
+  it("keeps the chosen model on a healthy second account before falling back", () => {
+    const backup = provider("claude_2", "claudeAgent", [model.model], 10);
+    expect(resolveAdvisor({ ...input, providers: [...providers, backup] }).advisor).toMatchObject(
+      sel("claude_2", model.model),
+    );
+  });
+
   it("keeps normal routing for unknown or short resets, opt-out and Review", () => {
     for (const confirmedResets of [new Map(), new Map([[key, now + 1_800_000]])])
       expect(resolveAdvisor({ ...input, confirmedResets }).advisor).toBeNull();
