@@ -520,8 +520,9 @@ node scripts/studio-projects/release-flags.mjs 1.0.37   # --latest --prerelease=
 A plain `1.0.x` gets `--latest --prerelease=false`, so `releases/latest` and the
 `releases/latest/download/SpecWithCode-arm64.dmg` link in the README and on the website resolve to
 it. From 1.1.0 a plain version gets `--prerelease --latest=false`: it stays a prerelease until its
-Windows and Linux files are attached, then `scripts/release/release_train.py` promotes the same
-release to Latest ([release channel](./release-train.md)). A suffixed version gets `--prerelease --latest=false`. Drafts are ignored by every updater.
+macOS files are published, then `scripts/release/release_train.py` promotes the same release to
+Latest with Windows and Linux pending until their files are attached
+([release channel](./release-train.md)). A suffixed version gets `--prerelease --latest=false`. Drafts are ignored by every updater.
 Signed builds that update through electron-updater never see pre-releases.
 
 ### npm

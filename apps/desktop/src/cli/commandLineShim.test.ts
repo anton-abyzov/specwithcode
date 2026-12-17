@@ -178,20 +178,18 @@ describe.skipIf(IS_WINDOWS)("AppImage launcher", () => {
 
   it("mounts, runs the shim inside with every argument and returns its exit code", () => {
     const { launcher } = fakeAppImage('echo "$MOUNTED"\nexec sleep 30');
-    const started = Date.now();
+    // Waiting on the mount would hit the 20 s spawn timeout and leave no exit status.
     const result = runLauncher(launcher, ["fleet", "a b", ""]);
     expect(result.status).toBe(7);
     expect(result.stdout).toBe("fleet|a b||");
-    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("gives up on a mount that never answers, with the FUSE hint", () => {
     const { launcher } = fakeAppImage("exec sleep 30");
-    const started = Date.now();
+    // Never giving up would hit the 20 s spawn timeout and leave no exit status.
     const result = runLauncher(launcher, ["--version"]);
     expect(result.status).toBe(127);
     expect(result.stderr).toContain("AppImages need FUSE");
-    expect(Date.now() - started).toBeLessThan(10_000);
   });
 });
 
@@ -205,17 +203,15 @@ describe.skipIf(IS_WINDOWS)("running programs", () => {
   })!;
 
   it("answers when the program exits even if something it started holds the output open", async () => {
-    const started = Date.now();
+    // Waiting for the open output would end at the time limit with null, not this result.
     const result = await host.run("/bin/sh", ["-c", "printf hi; sleep 30 &"], {
       timeoutMs: 10_000,
     });
     expect(result).toMatchObject({ code: 0, stdout: "hi" });
-    expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   it("stops at the time limit", async () => {
-    const started = Date.now();
+    // Ignoring the limit would wait out the 30 s sleep, past the project test timeout.
     expect(await host.run("/bin/sh", ["-c", "sleep 30"], { timeoutMs: 300 })).toBeNull();
-    expect(Date.now() - started).toBeLessThan(5_000);
   });
 });

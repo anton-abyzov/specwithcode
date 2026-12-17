@@ -16,15 +16,16 @@ import {
 import type { ElectronUpdaterFeedUrl } from "../electron/ElectronUpdater.ts";
 
 /**
- * Windows and Linux apps are attached to a release after release.sh has published it (it dispatches
- * release-windows-linux.yml, which also runs a daily catch-up), so GitHub's Latest release often
- * has no latest.yml or latest-linux.yml yet. electron-updater's github provider reads only the
- * Latest release, so every check then fails ("Cannot find latest-linux.yml") and the app stays
- * where it is until a release that has its feed is Latest again. This finds the newest release that
- * does carry this platform's manifest and points the updater at that release instead.
+ * Each platform is released on its own (docs/studio/release-train.md): a build becomes GitHub's
+ * Latest release once its macOS files are complete, and the Windows and Linux apps are attached
+ * 20 to 60 minutes later, or never when that attach fails. electron-updater's github provider reads
+ * only the Latest release, so a check there would fail ("Cannot find latest-linux.yml") while this
+ * platform is pending. This finds the newest stable release that does carry this platform's
+ * manifest and points the updater at that release instead. The same holds on macOS, for a Latest
+ * release that lacks latest-mac.yml.
  */
 
-/** electron-builder's manifest for a channel on Windows or Linux; null on macOS. */
+/** electron-builder's manifest for a channel on this platform; null on an unknown one. */
 export function platformManifestName(
   platform: string,
   arch: string,
@@ -34,6 +35,7 @@ export function platformManifestName(
   if (platform === "win32") return `${base}.yml`;
   if (platform === "linux")
     return arch === "arm64" ? `${base}-linux-arm64.yml` : `${base}-linux.yml`;
+  if (platform === "darwin") return macUpdateManifestName(base);
   return null;
 }
 
@@ -120,8 +122,9 @@ export async function resolveUpdateFeed(input: {
     fallbackTag: null,
   };
   // There is one channel: electron-builder's `latest` manifests on a release that is not a
-  // prerelease. A build stays a prerelease until every platform's files are attached
-  // (docs/studio/release-train.md), and selectFeedRelease never picks one.
+  // prerelease. A build stays a prerelease until its macOS files are complete
+  // (docs/studio/release-train.md), and selectFeedRelease never picks one. On macOS the generic
+  // feed also suits the swap updater, which reads the owner and repository back from its URL.
   const manifestName = platformManifestName(input.platform, input.arch, "latest");
   if (manifestName === null) return github;
   const anonymous: GitHubFeed = { owner, repo, token: null };

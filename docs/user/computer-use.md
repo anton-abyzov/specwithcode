@@ -174,7 +174,8 @@ model, access, voice and the summary. Nothing opens Settings.
    model goes straight to the summary, or to access when macOS took some away.
 2. Choose a model.
    - **Your ChatGPT plan** needs no API key. It plans through Codex, signed in
-     with ChatGPT, and uses your plan's Codex limits, never bought credits.
+     with ChatGPT, and uses your ChatGPT plan allowance, shared by ChatGPT
+     and Codex, never bought credits.
      While the limit is reached, steps are refused until it resets, and the
      summary says when. The page checks the
      plan at once and says what is true now and what to do next: install Codex
@@ -195,8 +196,14 @@ model, access, voice and the summary. Nothing opens Settings.
      to agree again to who receives your screen. **Standard** uses your plan
      at its normal rate, and each step also readies the next one, about one
      more turn of your plan. **Faster** answers sooner, but each step uses
-     more of your plan. A model without a faster tier runs at Standard, and
-     the page says so. Both are saved with **Continue**.
+     more of your plan. **Ultrafast** answers fastest and uses your plan
+     fastest. Only some models offer it, and the list marks them. In
+     December 2026 that was GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra and
+     GPT-6 Astra; GPT-6.1 Terra and GPT-6.3 Astra offer Faster only. A
+     model without Ultrafast runs at Faster, and one without a faster tier
+     runs at Standard. The page says which speed the steps run at. No
+     speed ever buys credits: a step is refused once the plan allowance is
+     used up. Both are saved with **Continue**.
    - **GPT-6.1 Terra** is recommended: fast and best for most tasks. **GPT-6.3
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
@@ -303,7 +310,7 @@ Open **Settings → Models → Persi Jarvis** on this Mac to change an existing 
      local or cloud metadata address is refused before the key or screen is
      sent.
    - **Your ChatGPT plan (signed-in Codex app)**: no API key; it uses your
-     plan's Codex limits. Choosing it shows the same plan status as setup,
+     ChatGPT plan allowance, shared by ChatGPT and Codex. Choosing it shows the same plan status as setup,
      with **Check again**, and the same model and speed choice, saved at
      once. A model change ends any session and asks you to agree again. On a Persi build that cannot check the plan, it is
      listed only when it is already the saved choice.
@@ -365,6 +372,20 @@ It does not require a browser connection.
 
 Click the **square in the black circle** to stop, or press **Escape** twice.
 Changing provider settings ends a running session. Start it again to continue.
+
+### Show Persi Jarvis in screen recordings
+
+The pill, labels, highlights and your request text are hidden from screen
+recordings and screen sharing by default. To record a demo, open **More
+options** in **Settings → Models → Persi Jarvis** and turn on **Show Persi
+Jarvis in screen recordings**. When it is on, screen recorders, screenshots
+and the people you share your screen with see the pill, labels and your
+request text. The change applies at once, including during a session, and
+does not end the session. Turn it off to hide them again.
+
+This setting never changes what the model sees. The pictures Persi Jarvis
+sends to the model leave out its own windows whether the setting is on or
+off.
 
 ### How it acts
 
@@ -486,9 +507,16 @@ asks you to agree.
 - Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
-- Password fields. No picture is taken while secure input is on, and
-  password fields never appear in the list of controls. A field whose
-  surroundings cannot be read is treated as a password field.
+  This includes the pill, labels and highlights, even when **Show Persi
+  Jarvis in screen recordings** is on.
+- Password fields. No picture is taken while the app in front holds secure
+  keyboard entry, while a password field has keyboard focus, or while macOS
+  cannot say which app holds it or what has keyboard focus. Password fields
+  never appear in the list of controls. A field whose surroundings cannot be
+  read is treated as a password field.
+- The windows of an app in the background that holds secure keyboard entry,
+  for as long as it holds it. They are left out of the picture, and their
+  controls are not read.
 - Anything while the Mac is locked.
 
 No picture, audio or transcript is written to disk or to a log.
@@ -510,7 +538,11 @@ request asks for it, closing a tab or window, quitting the app in front
 from a link run without a pill. Pressing a sign-in button or a sign-in link
 from a filled form field, "Sign in with" another account, or Return in a
 sign-in form always asks, and a control that also sends, pays or deletes asks
-whatever the request says. Only a click
+whatever the request says. Switching to a browser tab whose title only
+contains a word like "post" ("Launch blog post") runs without a pill; a tab,
+button or link named for the act itself ("Post", "Send message") still asks.
+When the risk check is on, it also scores a step tried again on a new look and
+each piece of handwriting, and a step it could not score asks. Only a click
 on the pill's button approves it. Speech, a model and the Return key cannot.
 The pill names the step, its target, the app and the exact text to type. For
 a click it names the button and the count, such as "Right-click twice"; for a
@@ -520,8 +552,15 @@ cancels after 8 seconds or when you press Esc, and a click after the countdown
 does not count. One approval covers one step on one target.
 
 Persi Jarvis never types or presses keys in a terminal, never types a
-dangerous shell command, and never acts in Persi, in a password field or
-while secure input is on. If the target changed after the pointer arrived,
+dangerous shell command, and never acts in Persi or in a password field.
+While secure keyboard entry is on it never types, presses keys, pastes, drags
+or draws, because macOS may send those keys to the app that holds it. When
+that app is in the background, Persi Jarvis can still look, point, click,
+scroll, move windows and open apps in the app in front, and it says which app
+holds the keyboard: "Safari is holding the keyboard for a password, so I can't
+type. Close its password field or quit it, then ask again." When the app in
+front holds it, or macOS cannot say which app does or what has keyboard
+focus, nothing runs. If the target changed after the pointer arrived,
 the step is refused. It never types into a button or another control that
 does not take text, and a key press is refused if keyboard focus moved while
 it planned. A click on an icon or label is judged as a click on the control

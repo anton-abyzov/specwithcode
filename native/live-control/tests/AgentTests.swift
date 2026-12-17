@@ -94,6 +94,7 @@ struct AgentTests {
       takeover()
       speech()
       capture()
+      recordings()
       secureNames()
       typing(folder)
       ink()
@@ -1261,6 +1262,54 @@ struct AgentTests {
     expect(stopping == 1 && inner == 1, "a stop from a callback answers every other waiter once")
     capture.flush()
     expect(outer == 1 && inner == 1 && stopping == 1 && flushed == 1 && change == 1, "nothing answers twice")
+  }
+
+  /// "Show Persi Jarvis in screen recordings": the setting picks the overlays' sharing type, for
+  /// open windows and later ones, and the helper's own looks leave its overlays out either way.
+  @MainActor static func recordings() {
+    expect(OverlaySharing.type(shown: false) == .none, "off hides the overlays from recordings")
+    expect(OverlaySharing.type(shown: true) == .readOnly, "on shows them to recordings, read only")
+    let panel = { NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                          defer: true) }
+    let open = panel()
+    OverlaySharing.register(open)
+    expect(!OverlaySharing.shown && open.sharingType == .none, "an overlay starts hidden from recordings")
+    OverlaySharing.set(shown: true)
+    expect(open.sharingType == .readOnly, "turning it on reaches an open overlay without a restart")
+    let later = panel()
+    OverlaySharing.register(later)
+    expect(later.sharingType == .readOnly, "an overlay made after the change follows it")
+    OverlaySharing.set(shown: false)
+    expect(open.sharingType == .none && later.sharingType == .none, "turning it off hides every overlay again")
+
+    let anyone: (pid_t) -> Bool = { _ in true }
+    for shown in [false, true] {
+      OverlaySharing.set(shown: shown)
+      let state = shown ? "on" : "off"
+      expect(!AgentCaptureRule.admits(pid: getpid(), bundle: "", open: anyone),
+             "the helper's own overlays are never in a look, setting \(state)")
+      expect(!AgentCaptureRule.admits(pid: 7, bundle: "x", own: 7, parent: 8, open: anyone)
+        && !AgentCaptureRule.admits(pid: 8, bundle: "x", own: 7, parent: 8, open: anyone),
+             "the helper and Persi are left out even when the exclusions miss them, setting \(state)")
+      expect(AgentCaptureRule.admits(pid: 40, bundle: "com.apple.Notes", own: 7, parent: 8, open: anyone),
+             "another app is still in the look, setting \(state)")
+      expect(!AgentCaptureRule.admits(pid: 41, bundle: "com.1password.1password", own: 7, parent: 8, open: anyone)
+        && !AgentCaptureRule.admits(pid: 40, bundle: "com.apple.Notes", own: 7, parent: 8, open: { _ in false }),
+             "protected and excluded apps stay out, setting \(state)")
+    }
+    OverlaySharing.set(shown: false)
+    // The one filter every look and wait uses is built from the rule, and nothing that captures,
+    // hit-tests or takes over reads a window's sharing type.
+    let sources = "native/live-control/"
+    let capture = (try? String(contentsOfFile: sources + "LiveCapture.swift", encoding: .utf8)) ?? ""
+    expect(capture.contains("AgentCaptureRule.admits(pid: app.processID"), "the capture filter uses the rule")
+    expect(capture.components(separatedBy: "SCContentFilter(").count == 2, "there is one capture filter")
+    for name in ["LiveCapture.swift", "LiveCaptureStreams.swift", "LiveTakeover.swift", "LiveAccess.swift",
+                 "LiveElements.swift", "LiveInput.swift", "LiveAgent.swift"] {
+      let text = (try? String(contentsOfFile: sources + name, encoding: .utf8)) ?? "sharingType"
+      expect(!text.contains("sharingType") && !text.contains("kCGWindowSharingState"),
+             "\(name) never decides by a window's sharing type")
+    }
   }
 
   static func capture() {
@@ -2483,6 +2532,232 @@ struct AgentTests {
     close(pair[0])
   }
 
+  // MARK: Secure input
+
+  /// Who holds secure keyboard entry decides what may run: t95 refused 21 of 24 requests because a
+  /// background app held it while no password field was in front.
+  static func secureInputHolder() {
+    let app = SecureInputHold.App(regular: true, name: "Persi", partOfFront: false)
+    let plain = SecureInputHold.Focus.element(pid: 10, secure: false)
+    expect(SecureInputHold.decide(enabled: false, holder: 20, front: 10, app: app, focus: plain) == .off,
+           "off allows everything")
+    // Holder in front: today's full refusal.
+    let front = SecureInputHold.decide(enabled: true, holder: 10, front: 10, app: app, focus: plain)
+    expect(front == .blocking && front.blocksLook && front.blocksKeys, "the front app holding it refuses all")
+    expect(SecureInputHold.decide(enabled: true, holder: 20, front: 10,
+                                  app: .init(regular: true, name: "Chrome Helper", partOfFront: true), focus: plain)
+      == .blocking, "a process of the front app counts as the front app")
+    // Holder in the background: look and point, never keys.
+    let background = SecureInputHold.decide(enabled: true, holder: 20, front: 10, app: app, focus: plain)
+    expect(background == .background(pid: 20, name: "Persi"), "a background holder")
+    expect(!background.blocksLook && background.blocksKeys, "looks run, keys never")
+    expect(background.blocks(20) && !background.blocks(10) && background.blocks(nil), "the holder itself is off limits")
+    expect(background.holderName == "Persi" && background.holder == 20, "the holder is named")
+    expect(SecureInputHold.decide(enabled: true, holder: 20, front: 10, app: app, focus: .none) == background,
+           "no keyboard focus does not block a background holder")
+    // A focus read that failed may hide a secure field or the holder's own panel.
+    expect(SecureInputHold.decide(enabled: true, holder: 20, front: 10, app: app, focus: .unknown) == .blocking,
+           "an unreadable focus refuses all")
+    // Holder unknown: full refusal.
+    for (holder, front, holderApp) in [(nil, 10, app), (0, 10, app), (20, nil, app), (20, 10, nil),
+                                       (20, 10, .init(regular: false, name: "SecurityAgent", partOfFront: false))]
+      as [(pid_t?, pid_t?, SecureInputHold.App?)] {
+      expect(SecureInputHold.decide(enabled: true, holder: holder, front: front, app: holderApp, focus: plain)
+        == .blocking, "an unknown or unusual holder refuses all")
+    }
+    // A secure field has focus, or the holder has keyboard focus: full refusal.
+    expect(SecureInputHold.decide(enabled: true, holder: 20, front: 10, app: app, focus: .element(pid: 10, secure: true)) == .blocking,
+           "a focused secure field refuses all")
+    expect(SecureInputHold.decide(enabled: true, holder: 20, front: 10, app: app, focus: .element(pid: 20, secure: false)) == .blocking,
+           "a holder panel with keyboard focus refuses all")
+    expect(!SecureInputHold.off.blocksKeys && !SecureInputHold.off.blocks(20), "off blocks nothing")
+
+    // The window that takes a pointer event: the holder's at any layer, until another layer 0 window.
+    func row(_ pid: pid_t, layer: Int, _ rect: CGRect) -> [String: Any] {
+      [kCGWindowOwnerPID as String: NSNumber(value: pid), kCGWindowLayer as String: NSNumber(value: layer),
+       kCGWindowBounds as String: rect.dictionaryRepresentation as NSDictionary]
+    }
+    let whole = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let at = CGPoint(x: 50, y: 50)
+    expect(SecureInputHold.holderAt([row(20, layer: 0, whole)], point: at, holder: 20, helper: 99),
+           "the holder's window under the pointer")
+    expect(SecureInputHold.holderAt([row(20, layer: 3, whole), row(10, layer: 0, whole)], point: at, holder: 20, helper: 99),
+           "a holder panel above the front window")
+    expect(SecureInputHold.holderAt([row(99, layer: 0, whole), row(20, layer: 0, whole)], point: at, holder: 20, helper: 99),
+           "the helper's own window is looked through")
+    expect(SecureInputHold.holderAt([row(30, layer: 25, whole), row(20, layer: 0, whole)], point: at, holder: 20, helper: 99),
+           "another app's overlay is looked through")
+    expect(!SecureInputHold.holderAt([row(10, layer: 0, whole), row(20, layer: 0, whole)], point: at, holder: 20, helper: 99),
+           "the holder behind the front window")
+    expect(!SecureInputHold.holderAt([row(20, layer: 0, CGRect(x: 200, y: 0, width: 10, height: 10)), row(10, layer: 0, whole)],
+                                     point: at, holder: 20, helper: 99), "the holder elsewhere on screen")
+
+    // The holder is read from the session, else from its IOConsoleUsers entry.
+    let key = SecureInputHold.holderKey
+    expect(SecureInputHold.holderPid(session: [key: NSNumber(value: 501)], consoleUsers: nil) == 501, "session pid")
+    let session: [String: Any] = ["kCGSSessionAuditIDKey": NSNumber(value: 7), "kCGSSessionUserIDKey": NSNumber(value: 501)]
+    let users: [[String: Any]] = [
+      ["kCGSSessionAuditIDKey": NSNumber(value: 8), key: NSNumber(value: 99)],
+      ["kCGSSessionAuditIDKey": NSNumber(value: 7), key: NSNumber(value: 42)],
+    ]
+    expect(SecureInputHold.holderPid(session: session, consoleUsers: users) == 42, "the same audit session's entry")
+    expect(SecureInputHold.holderPid(session: session, consoleUsers: [users[0]]) == nil, "another session is unknown")
+    expect(SecureInputHold.holderPid(session: [key: NSNumber(value: 0)], consoleUsers: nil) == nil, "pid 0 is unknown")
+    expect(SecureInputHold.holderPid(session: nil, consoleUsers: nil) == nil, "nothing read is unknown")
+    let noAudit: [String: Any] = ["kCGSSessionUserIDKey": NSNumber(value: 501)]
+    expect(SecureInputHold.holderPid(session: noAudit, consoleUsers: [
+      ["kCGSSessionUserIDKey": NSNumber(value: 501), "kCGSSessionOnConsoleKey": NSNumber(value: true), key: NSNumber(value: 5)],
+      ["kCGSSessionUserIDKey": NSNumber(value: 501), "kCGSSessionOnConsoleKey": NSNumber(value: true), key: NSNumber(value: 6)],
+    ]) == nil, "two console entries that disagree are unknown")
+    expect(SecureInputHold.cleanName("  Pass\u{7}word\n ") == "Password", "a clean name")
+    expect(SecureInputHold.inside("/A/B.app/Contents/MacOS/x", bundle: "/A/B.app")
+      && !SecureInputHold.inside("/A/B.apps/x", bundle: "/A/B.app"), "inside a bundle")
+
+    // Capture: a background holder's windows are excluded; a filter that opted it in withholds.
+    expect(LiveCapture.secureWithholds(.blocking, included: []), "blocking withholds every sample")
+    expect(!LiveCapture.secureWithholds(background, included: [10, 30]), "a filter without the holder is fine")
+    expect(LiveCapture.secureWithholds(background, included: [10, 20]), "a filter with the holder withholds")
+    expect(LiveCapture.secureWithholds(background, included: nil), "no filter yet withholds")
+    expect(!LiveCapture.secureWithholds(.off, included: [20]), "off never withholds")
+    let excluded = AgentExclusions(pids: [1], hostRoot: nil).adding(20)
+    expect(excluded.pids == [1, 20] && !LiveCapture.stillValid(included: [10, 20], under: excluded),
+           "a running filter that opted the holder in ends")
+
+    // Which steps a background holder refuses: keys, text and gestures.
+    for command: AgentCommand in [.type("x"), .press(["return"]), .typeElement(1, "x")] {
+      expect(AgentRules.refusedUnderHeldInput(command), "refused under a held keyboard: " + command.verb)
+    }
+    for command: AgentCommand in [.click(x: 1, y: 1, button: .left, count: 1), .scroll(x: 1, y: 1, dx: 0, dy: 3),
+                                  .move(x: 1, y: 1), .open("Notes"), .window(.full), .pressElement(1), .focusElement(1)] {
+      expect(!AgentRules.refusedUnderHeldInput(command), "allowed under a held keyboard: " + command.verb)
+    }
+    secureInputHolderRound4(background)
+    let held = "{\"id\":5,\"op\":\"act\",\"outcome\":\"refused\",\"reason\":\"secure_input_held\",\"holder\":\"Persi\",\"t\":2}"
+    let other = "{\"id\":5,\"op\":\"act\",\"outcome\":\"done\",\"holder\":\"Persi\",\"t\":2}"
+    expect(object(held).map(AgentMessages.reply) == true, "the held refusal names its app")
+    expect(object(other).map(AgentMessages.reply) == false, "a holder only on that refusal")
+  }
+
+  /// Review gemini-4-neon-43: H2, H3, H4 and the medium secure-input findings.
+  static func secureInputHolderRound4(_ background: SecureInputHold) {
+    // H2: an element of the background holder is refused before any Accessibility read, and a
+    // point is checked against the window server before any hit test there.
+    expect(AgentRules.elementHoldRefusal(background, pid: 20) == AgentRules.heldInput, "the holder's element is refused")
+    expect(AgentRules.elementHoldRefusal(background, pid: 10) == nil, "the front app's element is fine")
+    expect(AgentRules.elementHoldRefusal(.blocking, pid: 10) == "secure_input", "blocking refuses every element")
+    expect(AgentRules.elementHoldRefusal(.off, pid: 20) == nil, "off refuses nothing")
+    var asked: [pid_t] = []
+    expect(AgentRules.pointHoldRefusal(background) { asked.append($0); return true } == AgentRules.heldInput
+      && asked == [20], "a point over the holder's window is refused, asked of the holder")
+    expect(AgentRules.pointHoldRefusal(background) { _ in false } == nil, "a point over the front app is fine")
+    asked = []
+    expect(AgentRules.pointHoldRefusal(.off) { asked.append($0); return true } == nil && asked.isEmpty,
+           "off reads no window list")
+    expect(AgentRules.pointHoldRefusal(.blocking) { _ in false } == "secure_input", "blocking refuses every point")
+
+    // H3: the focus is secure by role as well as subrole, and an unreadable step counts as secure.
+    expect(SecureInputHold.secureStep(role: .value("AXSecureTextField"), subrole: .absent),
+           "a secure role without a subrole is secure")
+    expect(SecureInputHold.secureStep(role: .value("AXTextField"), subrole: .value(kAXSecureTextFieldSubrole)),
+           "the secure subrole is secure")
+    expect(!SecureInputHold.secureStep(role: .value("AXTextField"), subrole: .absent), "a plain field is not")
+    expect(SecureInputHold.secureStep(role: .failed, subrole: .absent)
+      && SecureInputHold.secureStep(role: .absent, subrole: .absent)
+      && SecureInputHold.secureStep(role: .value("AXTextField"), subrole: .failed), "an unreadable step is secure")
+    for (role, subrole) in [("AXSecureTextField", nil), ("AXTextField", "AXSecureTextField"), ("AXTextField", nil),
+                            ("AXGroup", "AXSecureSomething"), ("AXWindow", "AXStandardWindow")] as [(String, String?)] {
+      expect(SecureInputHold.secureFacts(role: role, subrole: subrole) == LiveElements.isSecure(role: role, subrole: subrole),
+             "focus agrees with LiveElements.isSecure: \(role)")
+    }
+
+    // H4: a wheel step carries the point it is meant for, not the cursor's old location.
+    let target = CGPoint(x: 1234, y: 567)
+    expect(LiveInput.wheel(at: target, dx: 0, dy: 40, source: nil)?.location == target, "a wheel step is at its point")
+
+    // The ledger's comparison: any change of the holder, the switch or the front app refuses.
+    let before = SecureInputHold.Holding(enabled: true, holder: 20, front: 10)
+    expect(SecureInputHold.pointerCheckStands(before: before, now: before), "nothing changed")
+    for now in [SecureInputHold.Holding(enabled: true, holder: 21, front: 10),
+                SecureInputHold.Holding(enabled: true, holder: 20, front: 20),
+                SecureInputHold.Holding(enabled: false, holder: nil, front: nil),
+                SecureInputHold.Holding(enabled: true, holder: nil, front: 10)] {
+      expect(!SecureInputHold.pointerCheckStands(before: before, now: now), "a changed holding refuses")
+    }
+
+    // M: a fully transparent layer 0 window does not hide the holder below it.
+    func row(_ pid: pid_t, alpha: Double) -> [String: Any] {
+      [kCGWindowOwnerPID as String: NSNumber(value: pid), kCGWindowLayer as String: NSNumber(value: 0),
+       kCGWindowAlpha as String: NSNumber(value: alpha),
+       kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 100, height: 100).dictionaryRepresentation as NSDictionary]
+    }
+    let at = CGPoint(x: 50, y: 50)
+    expect(SecureInputHold.holderAt([row(10, alpha: 0), row(20, alpha: 1)], point: at, holder: 20, helper: 99),
+           "an invisible window above the holder is looked through")
+    expect(!SecureInputHold.holderAt([row(10, alpha: 0.5), row(20, alpha: 1)], point: at, holder: 20, helper: 99),
+           "a visible window above the holder still hides it")
+
+    // M: the holder's app, both ways and in any case.
+    let holderPaths = ["/Applications/Holder.app", "/Applications/Holder.app/Contents/MacOS/Holder"]
+    expect(SecureInputHold.partOfFront(holderBundleID: "com.Example.Holder", holderPaths: holderPaths,
+                                       frontBundleID: "com.example.holder", frontPaths: ["/Other.app", nil]),
+           "the same bundle id in another case")
+    expect(SecureInputHold.partOfFront(holderBundleID: "com.example.holder", holderPaths: holderPaths,
+                                       frontBundleID: "com.example.sub",
+                                       frontPaths: ["/Applications/Holder.app/Contents/Library/Sub.app", nil]),
+           "a front app inside the holder's bundle")
+    expect(SecureInputHold.partOfFront(holderBundleID: "com.example.a", holderPaths: [
+      "/Applications/Suite.app/Contents/Helpers/A.app", nil,
+    ], frontBundleID: "com.example.b", frontPaths: ["/Applications/Suite.app/Contents/Helpers/B.app", nil]),
+           "two apps inside one outer app")
+    expect(SecureInputHold.partOfFront(holderBundleID: "com.example.helper",
+                                       holderPaths: ["/applications/holder.app/Contents/Helper.app", nil],
+                                       frontBundleID: "com.example.holder", frontPaths: holderPaths),
+           "paths compared in any case")
+    expect(!SecureInputHold.partOfFront(holderBundleID: "com.example.holder", holderPaths: holderPaths,
+                                        frontBundleID: "com.example.other",
+                                        frontPaths: ["/Applications/Other.app", "/Applications/Other.app/Contents/MacOS/Other"]),
+           "another app is not part of the front")
+
+    // M: capture excludes every process of the holder's app, and later ones by its bundle.
+    let apps: [(pid: pid_t, bundle: String, path: String?)] = [
+      (30, "com.example.holder", "/Applications/Holder.app"),
+      (31, "com.example.holder.helper", "/Applications/Holder.app/Contents/Frameworks/Helper.app"),
+      (32, "COM.EXAMPLE.HOLDER", "/opt/holder/agent"),
+      (40, "com.example.other", "/Applications/Other.app"),
+    ]
+    let base = AgentExclusions(pids: [1], hostRoot: nil)
+    let held = base.holding(30, bundle: "com.example.holder", path: "/Applications/Holder.app", apps: apps)
+    expect(held.pids == [1, 30, 31, 32] && held.heldPids == [30, 31, 32], "the holder's helpers are excluded with it")
+    expect(!LiveCapture.stillValid(included: [10, 31], under: held), "a filter with a holder helper ends")
+    expect(held.excludes(pid: 77, bundle: "com.example.xpc",
+                         url: URL(fileURLWithPath: "/Applications/Holder.app/Contents/XPCServices/X.xpc")),
+           "a holder process that starts later is excluded")
+    expect(!held.excludes(pid: 40, bundle: "com.example.other", url: URL(fileURLWithPath: "/Applications/Other.app")),
+           "another app stays in")
+
+    // M: a former holder now in front is rebuilt, not called a protected app; a protected app still is.
+    expect(LiveCapture.frontWithheld(pid: 30, bundle: "com.example.holder",
+                                     url: URL(fileURLWithPath: "/Applications/Holder.app"), wanted: held) == nil,
+           "a stale holder exclusion is not a permanent reason")
+    let denied = AgentExclusions.make(apps: [(50, "com.1password.1password", "/Applications/1Password.app")],
+                                      own: [], root: nil, bundleID: { _ in nil })
+      .holding(30, bundle: "com.example.holder", path: "/Applications/Holder.app", apps: apps)
+    expect(LiveCapture.frontWithheld(pid: 50, bundle: "com.1password.1password",
+                                     url: URL(fileURLWithPath: "/Applications/1Password.app"), wanted: denied)
+      == "denied_app", "a protected app stays withheld")
+    expect(LiveCapture.frontWithheld(pid: 51, bundle: "com.example.login",
+                                     url: URL(fileURLWithPath: "/Applications/1Password.app/Contents/Library/L.app"),
+                                     wanted: denied) == "denied_app", "a protected app's helper stays withheld")
+
+    // M: the holder's name passes the wire's label(x, 100) rule.
+    for raw in ["Pass\u{2028}word\u{2029}", String(repeating: "\u{1F600}", count: 60), "A\u{200B}B", "\u{1}x\u{85}y"] {
+      let name = SecureInputHold.cleanName(raw)
+      expect(!name.isEmpty && AgentJSON.label(name, 100) != nil && name.utf16.count <= 60,
+             "a holder name the wire accepts: \(name.unicodeScalars.map { String($0.value, radix: 16) })")
+    }
+    expect(SecureInputHold.cleanName("Pass\u{2028}word") == "Pass word", "a line separator becomes a space")
+  }
+
   // MARK: Rules
 
   static func rules() {
@@ -2503,6 +2778,7 @@ struct AgentTests {
                                deniedFront: true) == "denied_app", "then a denylisted app")
     expect(AgentRules.withheld(stopped: true, screen: false, secureInput: true, unlocked: false, hostFront: true,
                                deniedFront: true) == "stopped", "a stopped session sends nothing")
+    secureInputHolder()
     expect(AgentMode.effective(current: .act, chosen: .guide) == .guide, "a narrower choice applies at once")
     expect(AgentMode.effective(current: .guide, chosen: .act) == .guide, "a wider choice waits for the desktop")
     expect(AgentMode.effective(current: .act, chosen: .dryRun) == .dryRun, "Dry run is narrower than Act")

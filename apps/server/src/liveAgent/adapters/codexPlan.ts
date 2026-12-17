@@ -51,8 +51,9 @@
  * `REFUSAL_HOLD_MS` passes when no reset time is known. Without it each step re-read 99%, sent the
  * screen again, was refused again, and the setup went back to `ready`.
  *
- * Every thread and turn names its model, the service tier (`default`, or `priority` when Faster is
- * chosen and the model offers it) and, when the model lists reasoning efforts, the lowest one, so
+ * Every thread and turn names its model, the service tier (`default`; `priority` when Faster is
+ * chosen and the model offers it; `ultrafast` when Ultrafast is chosen and the model offers it,
+ * else `priority`, else `default`; see `resolvePlanTier`) and, when the model lists reasoning efforts, the lowest one, so
  * the person's own Codex defaults (another model, a higher effort, a tier) never apply to a screen
  * step. A model that lists no effort gets none named. A thread that reports another effort than the
  * one named is refused. Only a ChatGPT sign-in may plan: an API key or a cloud account bills per
@@ -72,6 +73,7 @@ import * as NodeReadline from "node:readline";
 import { parseCommandLine } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
   planModelLeftOut,
+  planTierRuns,
   type LiveAgentPlanState,
   type LiveAgentPlanTier,
   type LiveAgentPlanTurn,
@@ -220,6 +222,7 @@ export const WARMUP_TEXT = "Connection check. Reply with the single word: ready"
 /** The tier Codex is asked for on a turn. `default` is standard speed. */
 const STANDARD_TIER = "default";
 const PRIORITY_TIER = "priority";
+const ULTRAFAST_TIER = "ultrafast";
 /** Warm-ups a session may run ahead of its requests: the first warm thread and one spare. */
 export const MAX_UNUSED_WARMUPS = 2;
 /** Warm-ups that fail in a row before a session stops warming. */
@@ -249,6 +252,32 @@ export interface CodexPlanModel {
   readonly effort: string | null;
   /** Whether it offers the priority tier. */
   readonly priority: boolean;
+  /** Whether it offers the ultrafast tier. */
+  readonly ultrafast: boolean;
+}
+
+/**
+ * The service tier sent for a chosen tier on a model, and the tier that then runs. Ultrafast steps
+ * down to priority, then default, on a model without it; Faster steps down to default. Used by
+ * both the turn and its header, so the header always names what ran.
+ */
+export function resolvePlanTier(
+  chosen: LiveAgentPlanTier | undefined,
+  model: Pick<CodexPlanModel, "priority" | "ultrafast">,
+): {
+  readonly wire: typeof STANDARD_TIER | typeof PRIORITY_TIER | typeof ULTRAFAST_TIER;
+  readonly ran: LiveAgentPlanTier;
+} {
+  const ran = planTierRuns(chosen ?? "standard", {
+    faster: model.priority,
+    ultrafast: model.ultrafast,
+  });
+  const wire = {
+    standard: STANDARD_TIER,
+    faster: PRIORITY_TIER,
+    ultrafast: ULTRAFAST_TIER,
+  } as const;
+  return { wire: wire[ran], ran };
 }
 
 /** The plan check: never a credential, an email or a plan name, only what the setup shows. */
@@ -405,8 +434,8 @@ export class CodexPlanClient {
   }
 
   /**
-   * The model, effort and tier a turn on this model runs on, once the model is checked. `faster`
-   * on a model without a priority tier runs at standard and says so.
+   * The model, effort and tier a turn on this model runs on, once the model is checked. A chosen
+   * tier the model lacks steps down (`resolvePlanTier`) and the tier that runs is named.
    */
   turnFacts(model: string, tier: LiveAgentPlanTier): LiveAgentPlanTurn | null {
     const info = this.models.get(model);
@@ -414,7 +443,7 @@ export class CodexPlanClient {
     return {
       model,
       effort: info.effort,
-      tier: tier === "faster" && info.priority ? "faster" : "standard",
+      tier: resolvePlanTier(tier, info).ran,
     };
   }
 
@@ -1114,7 +1143,7 @@ export class CodexPlanClient {
       // Named on every thread and turn, so the person's own Codex default never applies.
       const info = await this.modelReady(call.model, signal);
       const effort = info.effort;
-      const tier = options.tier === "faster" && info.priority ? PRIORITY_TIER : STANDARD_TIER;
+      const tier = resolvePlanTier(options.tier, info).wire;
       if (signal.aborted) throw new CodexRefused("provider_unavailable");
       await this.admitLimit(signal);
       if (signal.aborted) throw new CodexRefused("provider_unavailable");
@@ -1452,6 +1481,7 @@ function modelOf(entry: Rec | null): CodexPlanModel | null {
     label,
     effort,
     priority: tiers.some((tier) => tier?.id === PRIORITY_TIER),
+    ultrafast: tiers.some((tier) => tier?.id === ULTRAFAST_TIER),
   };
 }
 
@@ -1465,13 +1495,13 @@ export function lowestEffort(supported: unknown): string | null | undefined {
 }
 
 /**
- * Whether the plan's Codex limit is reached and when it resets, from an `account/rateLimits/read`
- * reply or an `account/rateLimits/updated` notification. The Codex bucket wins over the summary.
- * Bought credits never lift it: a spent plan with credits left is reached, since a step would
+ * Whether the plan's limit is reached and when it resets, from an `account/rateLimits/read`
+ * reply or an `account/rateLimits/updated` notification. The Codex bucket wins over the summary;
+ * a snapshot for another bucket is no reading of the plan limit (`codexSnapshot`). Bought credits never lift it: a spent plan with credits left is reached, since a step would
  * then be paid for from the credits.
  */
 export function limitOf(value: Rec): CodexPlanLimit | null {
-  const snapshot = rec(rec(value.rateLimitsByLimitId)?.codex) ?? rec(value.rateLimits);
+  const snapshot = codexSnapshot(value);
   if (snapshot === null) return null;
   const windows = [rec(snapshot.primary), rec(snapshot.secondary)].filter(
     (window): window is Rec => window !== null,
@@ -1501,7 +1531,7 @@ export function limitOf(value: Rec): CodexPlanLimit | null {
 export function fullestWindow(
   value: Rec,
 ): { readonly usedPercent: number; readonly resetsAtMs: number | null } | null {
-  const snapshot = rec(rec(value.rateLimitsByLimitId)?.codex) ?? rec(value.rateLimits);
+  const snapshot = codexSnapshot(value);
   let best: { usedPercent: number; resetsAtMs: number | null } | null = null;
   for (const window of [rec(snapshot?.primary), rec(snapshot?.secondary)]) {
     if (window === null || typeof window.usedPercent !== "number") continue;
@@ -1516,6 +1546,19 @@ export function fullestWindow(
       best = { usedPercent: window.usedPercent, resetsAtMs };
   }
   return best;
+}
+
+/**
+ * The Codex bucket of a limit reading, else the summary, unless the summary names another bucket
+ * (`limitId` set and not `codex`): that one says nothing about the plan limit, so it is null.
+ */
+function codexSnapshot(value: Rec): Rec | null {
+  const codex = rec(rec(value.rateLimitsByLimitId)?.codex);
+  if (codex !== null) return codex;
+  const summary = rec(value.rateLimits);
+  if (summary === null) return null;
+  const id = summary.limitId;
+  return id === undefined || id === null || id === "codex" ? summary : null;
 }
 
 /** The version in an `initialize` user agent, or null. */

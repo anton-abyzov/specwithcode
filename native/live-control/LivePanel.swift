@@ -106,7 +106,7 @@ final class LivePanel: NSPanel {
     level = .floating
     isOpaque = false
     backgroundColor = .clear
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.fullScreenAuxiliary, .transient, .moveToActiveSpace]
     title = "Persi Live Control"

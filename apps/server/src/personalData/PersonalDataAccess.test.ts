@@ -341,6 +341,38 @@ it.effect("Slack reads follow the machine's grant, and other machines never send
   ),
 );
 
+it.effect("the writing style is gated and never opens to another person's machine", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      assert.equal(personalDataSourceOfTool("studio_writing_style_read"), "gmail");
+      const service = yield* PersonalDataAccess.PersonalDataAccess;
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "gmail", change: "allow" },
+        "m4",
+      );
+      yield* service.set(
+        { environmentId: m4.environmentId, source: "slack", change: "allow" },
+        "m4",
+      );
+      // A Gmail and Slack read grant opens Gmail, never the style learned from it.
+      yield* requirePersonalData(teamGrant(m4), "studio_google_gmail_read");
+      const refused = yield* requirePersonalData(teamGrant(m4), "studio_writing_style_read").pipe(
+        Effect.flip,
+      );
+      assert.equal(refused.code, "capability_denied");
+      assert.include(refused.message, "writing style");
+      // The owner's own machine reads it.
+      yield* requirePersonalData(
+        {
+          grant: { coordinatorEnvironmentId: m1.environmentId, kind: "own" },
+          coordinatorLabel: "m1",
+        },
+        "studio_writing_style_read",
+      );
+    }).pipe(Effect.provide(PersonalDataAccess.layer)),
+  ),
+);
+
 it("maps each Google tool to its source", () => {
   assert.equal(personalDataSourceOfTool("studio_google_gmail_send_draft"), "gmail");
   assert.equal(personalDataSourceOfTool("studio_google_calendar_events"), "calendar");

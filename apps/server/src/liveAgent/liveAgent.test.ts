@@ -1542,6 +1542,28 @@ it.effect("finding 10: names no session once a config change, a hold or revokeAl
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect(
+  "showing the overlays in recordings keeps the grant; any other field with it ends it",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      const before = (yield* json("PUT", LIVE_AGENT_ROUTES.config, READY)).body;
+      expect(before.showInRecordings).toBe(false);
+      const session = yield* startGrant(json);
+      const shown = (yield* json("PUT", LIVE_AGENT_ROUTES.config, { showInRecordings: true })).body;
+      expect(shown).toMatchObject({ showInRecordings: true, version: before.version });
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.session).toBe(session);
+      const mixed = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        showInRecordings: false,
+        speak: true,
+      });
+      expect(mixed.body.version).toBe((before.version as number) + 1);
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.session).toBeNull();
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
 it.effect("finding 11: charges each Jev check to the session cap and sends none past it", () => {
   const h = harness({ decisionModel: { provider: "openrouter", apiKey: "jev-test-key" } });
   return Effect.gen(function* () {
@@ -3335,6 +3357,11 @@ it.effect(
       const faster = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: "faster" });
       expect(parsePlanStatus(faster.body)?.tier).toBe("faster");
       expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("faster");
+      // Ultrafast is saved and read back from the file too; the stub's models list no tier.
+      expect(first!.models.map((model) => model.ultrafast)).toEqual([false, false]);
+      const ultrafast = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: "ultrafast" });
+      expect(parsePlanStatus(ultrafast.body)?.tier).toBe("ultrafast");
+      expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("ultrafast");
       const unknown = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { model: "gpt-unlisted" });
       expect(unknown.status).toBe(400);
       expect(
@@ -3353,6 +3380,7 @@ it.effect(
       expect(parsePlanTurnHeader(response.headers.get(LIVE_AGENT_PLAN_TURN_HEADER))).toEqual({
         model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
         effort: "none",
+        // Ultrafast on a model with no faster tier runs, and is named, at Standard.
         tier: "standard",
       });
       expect(yield* Effect.promise(() => response.text())).toContain('"reason":"stop"');

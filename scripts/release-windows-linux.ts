@@ -225,7 +225,8 @@ export function versionFreeAssets(prefix: AssetPrefix = ASSET_PREFIX): string[] 
 export const VERSION_FREE_ASSETS: ReadonlyArray<string> = versionFreeAssets();
 
 /**
- * The Windows CLI installer, attached so `irm .../releases/latest/download/install.ps1 | iex`
+ * The Windows CLI installer, attached so `irm https://persi.dev/download/install.ps1 | iex` (which
+ * serves the newest release that has it) and `irm .../releases/latest/download/install.ps1 | iex`
  * works. release.sh attaches install.sh the same way.
  */
 export const INSTALL_PS1 = "install.ps1";

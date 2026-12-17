@@ -5,7 +5,7 @@
  * "again". A match becomes ordinary command lines, which still go through the line parser, the
  * safety gate and the mode. The whole request must match: anything extra goes to the planner.
  */
-import { APP_ALIASES, compactName } from "./appNames.ts";
+import { APP_ALIASES, BROWSER_BUNDLE_IDS, compactName } from "./appNames.ts";
 import { LIVE_AGENT_MAX_SCROLL_PX } from "./limits.ts";
 import { LIVE_AGENT_SPOKEN_FIRST, LIVE_AGENT_SPOKEN_SECOND } from "./names.ts";
 import { isVisitUrl, type AgentCommand, type WindowAction } from "./protocol.ts";
@@ -968,28 +968,7 @@ function countedKeys(lower: string): string[] | null {
   return Array.from({ length: count }, () => `press ${chord}`);
 }
 
-/**
- * Web browsers by bundle id, the same list the safety rules keep. Browser shortcuts mean
- * something else, or nothing, in other apps.
- */
-const BROWSER_BUNDLE_IDS: ReadonlySet<string> = new Set([
-  "com.apple.safari",
-  "com.apple.safaritechnologypreview",
-  "com.google.chrome",
-  "com.google.chrome.canary",
-  "org.chromium.chromium",
-  "org.mozilla.firefox",
-  "org.mozilla.firefoxdeveloperedition",
-  "company.thebrowser.browser",
-  "company.thebrowser.dia",
-  "com.brave.browser",
-  "com.microsoft.edgemac",
-  "com.operasoftware.opera",
-  "com.vivaldi.vivaldi",
-  "com.kagi.kagimacos",
-  "app.zen-browser.zen",
-]);
-
+/** Browser shortcuts mean something else, or nothing, in other apps. */
 const isBrowser = (app: InstantContext["app"]): boolean =>
   !!app && BROWSER_BUNDLE_IDS.has(app.bundleId.toLowerCase());
 

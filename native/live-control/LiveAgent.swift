@@ -47,7 +47,7 @@ enum AgentWire {
   static let inkShapes = ["point", "highlight", "circle", "arrow", "clear"]
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
-                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet"]
+                             "handoff", "apps", "folders", "facts", "waitTarget", "micWatch", "quiet", "recordable"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -59,7 +59,7 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -1004,6 +1004,8 @@ struct AgentRequest {
     case folders(query: String, limit: Int)
     case facts
     case hitTest(obs: String, x: Int, y: Int)
+    /// Show the overlay windows to screen recordings and sharing (`true`) or hide them (`false`).
+    case recordable(on: Bool)
   }
 
   let id: Int
@@ -1028,6 +1030,7 @@ struct AgentRequest {
     case .folders: return "folders"
     case .facts: return "facts"
     case .hitTest: return "hitTest"
+    case .recordable: return "recordable"
     }
   }
 
@@ -1107,6 +1110,7 @@ struct AgentRequest {
       result["obs"] = obs
       result["x"] = x
       result["y"] = y
+    case .recordable(let on): result["on"] = on
     }
     return result
   }
@@ -1242,6 +1246,9 @@ struct AgentRequest {
     case "facts":
       guard J.keys(v, ["id", "op"]) else { return nil }
       return make(.facts)
+    case "recordable":
+      guard J.keys(v, ["id", "op", "on"]), let on = J.bool(v["on"]) else { return nil }
+      return make(.recordable(on: on))
     case "hitTest":
       guard J.keys(v, ["id", "op", "obs", "x", "y"]), let obs = obsID(v["obs"]), let x = coord(v["x"]),
             let y = coord(v["y"]) else { return nil }
@@ -1352,8 +1359,14 @@ enum AgentMessages {
     case "observe": return observe(v)
     case "act":
       // `postT` and `ackT`: when the first event posted and when the tap saw the last one pass.
-      return J.keys(v, ["id", "op", "outcome", "t"], ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened"])
+      return J.keys(v, ["id", "op", "outcome", "t"],
+                    ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened", "holder"])
         && J.oneOf(AgentWire.actOutcomes, v["outcome"]) != nil
+        // `holder`: the app holding secure input, named only on that refusal.
+        && J.optional(v["holder"], {
+          J.label($0, 100) != nil && v["outcome"] as? String == "refused"
+            && v["reason"] as? String == AgentRules.heldInput
+        })
         && J.num(v["t"], 0, AgentWire.maxT) != nil && J.optional(v["reason"], { reason($0) })
         && J.optional(v["effectT"], { J.num($0, 0, AgentWire.maxT) != nil })
         && J.optional(v["focusedTarget"], { J.bool($0) == true && v["outcome"] as? String == "done" })
@@ -1381,6 +1394,7 @@ enum AgentMessages {
       return answer == "send" ? J.prose(v["text"], AgentWire.maxHandoffText) != nil
         : J.text(v["text"], AgentWire.maxHandoffText, allowEmpty: true) != nil
     case "say": return J.keys(v, ["id", "op", "spoken", "t"]) && J.bool(v["spoken"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
+    case "recordable": return J.keys(v, ["id", "op", "on"]) && J.bool(v["on"]) != nil
     case "cancel":
       // `held`: what may still be down when `released` is false, as a stop event names it.
       return J.keys(v, ["id", "op", "stopped", "released"], ["held"]) && J.bool(v["stopped"]) != nil
@@ -2478,6 +2492,37 @@ enum AgentRules {
     }
   }
 
+  /// The refusal reason for a step that needs the keyboard while another app holds secure input.
+  static let heldInput = "secure_input_held"
+
+  /// Why an observed element of `pid`, or a window of it, may not be read or acted on under
+  /// secure input now, or nil. Checked before any Accessibility read of it: a background
+  /// holder's elements and windows are never read, pressed, focused, moved or resized.
+  static func elementHoldRefusal(_ hold: SecureInputHold, pid: pid_t) -> String? {
+    if hold.blocksLook { return "secure_input" }
+    if hold.holder != nil && hold.blocks(pid) { return heldInput }
+    return nil
+  }
+
+  /// Why a point may not be hit-tested or acted on under secure input now, or nil. `holderOwns`
+  /// reads the window server only (no Accessibility) and runs only for a background holder, so
+  /// it comes before any hit test at the point.
+  static func pointHoldRefusal(_ hold: SecureInputHold, holderOwns: (pid_t) -> Bool) -> String? {
+    if hold.blocksLook { return "secure_input" }
+    if let holder = hold.holder, holderOwns(holder) { return heldInput }
+    return nil
+  }
+
+  /// Steps refused while a background app holds secure input: keys and text can be routed to the
+  /// holder, and a drag or a stroke may carry modifier keys. Looks, window steps, opening apps,
+  /// clicks, scrolls and pointing may run.
+  static func refusedUnderHeldInput(_ command: AgentCommand) -> Bool {
+    switch command {
+    case .type, .press, .typeElement, .drag, .draw: return true
+    default: return false
+    }
+  }
+
   /// The withheld reason for a frame, checked in this order.
   static func withheld(stopped: Bool, screen: Bool, secureInput: Bool, unlocked: Bool, hostFront: Bool,
                        deniedFront: Bool) -> String? {
@@ -2971,6 +3016,13 @@ final class AgentController {
   private func handle(_ request: AgentRequest) {
     let id = request.id
     let op = request.op
+    // Display only, so it also applies during a voice check and before start: every overlay
+    // window, open or made later, follows it. Capture never depends on it (`AgentCaptureRule`).
+    if case .recordable(let on) = request.body, phase != .hello {
+      OverlaySharing.set(shown: on)
+      reply(id, op, ["on": on])
+      return
+    }
     // A voice check is mutually exclusive with all session operations, including start.
     if practice != nil && op != "cancel" {
       if op != "state" { fail(id, op, "busy") }
@@ -3197,21 +3249,25 @@ final class AgentController {
       fail(id, "hitTest", "bad_request")
       return
     }
-    if IsSecureEventInputEnabled() {
+    let hold = SecureInputHold.now()
+    if hold.blocksLook {
       reply(id, "hitTest", ["withheld": "secure_input"])
       return
     }
     pending[id] = Pending(op: "hitTest") { [weak self] in self?.fail(id, "hitTest", "stopped") }
     let point = observation.map.quartz(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5))
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let reading = LiveInput.hitReading(at: point, AgentAX(budget: 0.5))
+      // A background app holding secure input: its window at the point is never read.
+      let holderOnTop = hold.holder.map { SecureInputHold.holderOwns(point, holder: $0) } ?? false
+      let reading = holderOnTop ? nil : LiveInput.hitReading(at: point, AgentAX(budget: 0.5))
       // Nothing readable through this helper's own panels: name the window below.
       let below = reading == nil ? AgentHitBelow.owner(at: point) : nil
       let pid = reading.flatMap { $0.pid == getpid() ? nil : $0.pid } ?? below?.pid
-      let blocked = pid.flatMap { NSRunningApplication(processIdentifier: $0) }.map {
-        AgentExclusions.isProtected($0) || AgentExclusions.isHost(pid: $0.processIdentifier,
-                                                                  bundle: $0.bundleIdentifier ?? "", url: $0.bundleURL)
-      } ?? false
+      let blocked = holderOnTop || pid.map { hold.holder != nil && hold.blocks($0) } == true
+        || pid.flatMap { NSRunningApplication(processIdentifier: $0) }.map {
+          AgentExclusions.isProtected($0) || AgentExclusions.isHost(pid: $0.processIdentifier,
+                                                                    bundle: $0.bundleIdentifier ?? "", url: $0.bundleURL)
+        } ?? false
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
         let hit = reading.map {
@@ -3343,6 +3399,7 @@ final class AgentController {
     if LiveAgentSpeech.available { capabilities.append("speech") }
     capabilities += ["voice", "takeover", "companion", "handoff", "apps", "folders", "facts", "waitTarget"]
     if LiveAgentSpeech.available { capabilities += ["micWatch", "quiet"] }
+    capabilities.append("recordable")
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     capabilities += AgentWire.gestureCapabilities
@@ -3580,7 +3637,7 @@ final class AgentController {
       && bundle != "com.apple.loginwindow"
     return AgentRules.withheld(stopped: phase == .stopped || AgentStopLatch.shared.tripped,
                                screen: !checkScreen || permissions.snapshot()[.screen] == .granted,
-                               secureInput: IsSecureEventInputEnabled(), unlocked: unlocked,
+                               secureInput: SecureInputHold.now().blocksLook, unlocked: unlocked,
                                hostFront: host ?? false,
                                deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
   }
@@ -3897,7 +3954,16 @@ final class AgentController {
     if !admission.simulate && !takeover.running { return refuse("no_tap") }
     if !observation.permitsOnDisplay(command) { return refuse("unknown_target") }
     if takeover.paused { return refuse("paused") }
-    if IsSecureEventInputEnabled() { return refuse("secure_input") }
+    // Secure input held by the front app, a secure field or an unknown holder refuses every step.
+    // Held by another app in the background, only keys, text and gestures are refused.
+    let hold = SecureInputHold.now()
+    if hold.blocksLook { return refuse("secure_input") }
+    if hold != .off && AgentRules.refusedUnderHeldInput(command) {
+      var body: AgentJSONObject = ["outcome": "refused", "reason": AgentRules.heldInput, "t": t()]
+      if let name = hold.holderName { body["holder"] = name }
+      reply(id, "act", body)
+      return
+    }
     guard let front = NSWorkspace.shared.frontmostApplication else { return refuse("no_front_app") }
     let bundle = front.bundleIdentifier ?? ""
     if AgentExclusions.isHost(pid: front.processIdentifier, bundle: bundle, url: front.bundleURL) {
@@ -4010,6 +4076,9 @@ final class AgentController {
         }
         var body: AgentJSONObject = ["outcome": outcome, "t": t()]
         if let reason { body["reason"] = reason }
+        if outcome == "refused", reason == AgentRules.heldInput, let name = SecureInputHold.now().holderName {
+          body["holder"] = name
+        }
         if let posted = times.posted { body["postT"] = (posted * 10_000).rounded() / 10 }
         if let effect = times.effect { body["effectT"] = (effect * 10_000).rounded() / 10 }
         if times.focusedTarget && outcome == "done" { body["focusedTarget"] = true }

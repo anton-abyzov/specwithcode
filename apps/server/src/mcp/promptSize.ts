@@ -51,6 +51,7 @@ import * as slack from "./toolkits/slack/tools.ts";
 import * as specweave from "./toolkits/specweave/tools.ts";
 import * as thread from "./toolkits/thread/tools.ts";
 import * as worktree from "./toolkits/worktree/tools.ts";
+import * as writingStyle from "./toolkits/writingStyle/tools.ts";
 
 /** One entry per toolkit module registered by McpHttpServer. Add a new toolkit here so its size is counted. */
 export const TOOLKIT_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
@@ -86,6 +87,7 @@ export const TOOLKIT_MODULES: Readonly<Record<string, Record<string, unknown>>> 
   specweave,
   thread,
   worktree,
+  writingStyle,
 };
 
 export interface ToolSize {

@@ -140,6 +140,7 @@ import * as TelegramBotApi from "./channels/TelegramBotApi.ts";
 import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
+import * as WritingStyleService from "./writingStyle/WritingStyleService.ts";
 import * as GoogleApi from "./integrations/google/GoogleApi.ts";
 import * as GoogleOAuthRoute from "./integrations/google/googleOAuthRoute.ts";
 import * as GoogleSendApproval from "./mcp/toolkits/google/sendApproval.ts";
@@ -818,6 +819,17 @@ const layerCoordinatorLease = CoordinatorLease.layer.pipe(
   Layer.provide(Layer.merge(RemoteWorkers.layerFleetWorkers, ProjectionStoreV2.layer)),
 );
 
+// One instance each: the integrations below and the writing style learner share them.
+const layerGoogleAccount = GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer));
+const layerSlackAccount = SlackAccountService.layer.pipe(Layer.provide(SlackApi.layer));
+// Reference my writing style (1903): learns from sent Gmail and the owner's Slack messages.
+// Google and Slack are merged too; settings and projects are the same layer values as below,
+// so each is built once (layers are shared by value).
+const layerWritingStyle = WritingStyleService.layer.pipe(
+  Layer.provideMerge(Layer.merge(layerGoogleAccount, layerSlackAccount)),
+  Layer.provide(Layer.merge(layerServerSettings, ProjectStore.layer)),
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   // Coordinator workers on the owner's other machines: grants, follower and their renewal.
@@ -1103,7 +1115,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       { discard: true },
     ),
   ).pipe(
-    Layer.provideMerge(GoogleAccountService.layer.pipe(Layer.provide(GoogleApi.layer))),
+    Layer.provideMerge(layerGoogleAccount),
     Layer.provide(ThreadManagementService.layer),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerEventSink),
@@ -1116,10 +1128,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.effectDiscard(SlackSendCards.startSendApprovalCleanup),
   ).pipe(
     Layer.provideMerge(SlackSendApproval.layer),
-    Layer.provideMerge(SlackAccountService.layer.pipe(Layer.provide(SlackApi.layer))),
+    Layer.provideMerge(layerSlackAccount),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerEventSink),
   ),
+  // Its RPC handlers are registered here, not in ws.ts, for the same reason as Slack's.
+  WritingStyleService.layerRpcHandlers,
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
   ProviderUsageLimitsIngestion.layer,
@@ -1230,6 +1244,9 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   // Finds a repository a project declares on this machine, for launches and thread adds.
   Layer.provideMerge(layerDeclaredRepositories),
+  // Built before layerDeclaredRepositories, which builds the one shared ProjectWorkspaceService:
+  // that service looks for the writing style once, when it is built, for its project context.
+  Layer.provideMerge(layerWritingStyle),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(layerServerEnvironment),
   // Who may run work here, from other machines: read by /mcp sign-in, the

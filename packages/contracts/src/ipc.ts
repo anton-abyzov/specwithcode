@@ -1282,7 +1282,7 @@ export interface DesktopLiveAgentBridge {
   readonly planStatus?: (recheck: boolean) => Promise<DesktopLiveAgentResult>;
   /** Saves the plan's speed tier, model, or both, and answers the plan status. */
   readonly planChoose?: (choice: {
-    readonly tier?: "standard" | "faster";
+    readonly tier?: "standard" | "faster" | "ultrafast";
     readonly model?: string;
   }) => Promise<DesktopLiveAgentResult>;
   readonly permissions: () => Promise<DesktopLiveAgentResult>;

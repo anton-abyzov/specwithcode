@@ -245,18 +245,29 @@ const GENERIC_KINDS: Readonly<Record<string, "browser" | "editor">> = {
   ide: "editor",
 };
 
-/** Browsers by bundle id, lower case. */
+/**
+ * Web browsers by bundle id, lower case. The one list: the safety rules, the browser shortcuts
+ * and "the browser" all read it, so a browser added here gets every browser-only rule at once.
+ */
 export const BROWSER_BUNDLE_IDS: ReadonlySet<string> = new Set([
   "com.apple.safari",
   "com.apple.safaritechnologypreview",
   "com.google.chrome",
+  "com.google.chrome.beta",
+  "com.google.chrome.dev",
   "com.google.chrome.canary",
+  "com.google.chrome.for.testing",
+  "org.chromium.chromium",
   "org.mozilla.firefox",
-  "com.microsoft.edgemac",
-  "com.brave.browser",
+  "org.mozilla.firefoxdeveloperedition",
   "company.thebrowser.browser",
+  "company.thebrowser.dia",
+  "com.brave.browser",
+  "com.microsoft.edgemac",
   "com.operasoftware.opera",
   "com.vivaldi.vivaldi",
+  "com.kagi.kagimacos",
+  "app.zen-browser.zen",
 ]);
 
 /** The generic kind a query names ("the browser", "my code editor"), or null. */

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { BROWSER_BUNDLE_IDS } from "./appNames.ts";
 import { ACTION_OUTCOMES, ActionClocks, summarise } from "./clocks.ts";
 import {
   LineParser,
@@ -36,6 +37,7 @@ import {
   inkToWire,
   isAllowedBaseUrl,
   isCompatibleHello,
+  isDisplayOnlyPatch,
   isVisitUrl,
   narrowerMode,
   parseConfig,
@@ -57,6 +59,7 @@ import {
   permissionsReady,
   requiredPermissions,
   riskConfirmFor,
+  showsInRecordings,
   toSayText,
   type AgentCommand,
   type HelperReply,
@@ -1079,6 +1082,16 @@ describe("server routes", () => {
         expect(parse(row.body) !== null, `${route}: ${row.name}`).toBe(row.valid);
     }
     expect(parseConfig(LIVE_AGENT_DEFAULT_CONFIG)).not.toBeNull();
+  });
+
+  it("reads the recordings setting as optional and off, and only it alone as display-only", () => {
+    const { showInRecordings: _absent, ...older } = LIVE_AGENT_DEFAULT_CONFIG;
+    expect(showsInRecordings(parseConfig(older))).toBe(false);
+    expect(parseConfig({ ...older, showInRecordings: "true" })).toBeNull();
+    expect(showsInRecordings(parseConfig({ ...older, showInRecordings: true }))).toBe(true);
+    expect(isDisplayOnlyPatch({ showInRecordings: true })).toBe(true);
+    expect(isDisplayOnlyPatch({ showInRecordings: true, speak: false })).toBe(false);
+    expect(isDisplayOnlyPatch({ consent: null })).toBe(false);
   });
 
   it("asks for consent again when a recipient is new or the text changed", () => {
@@ -2249,5 +2262,91 @@ describe("pauses, memory and wasted plans", () => {
       "open the mail",
     ])
       expect(parseTurnRequest({ ...turn, recent })).toBeNull();
+  });
+});
+
+describe("review neon-43 fixes in the shared rules", () => {
+  const page = (bundleId: string, over: Partial<SafetyContext> = {}): SafetyContext => ({
+    task: "look at this page",
+    app: { name: "Browser", bundleId },
+    target: null,
+    focused: null,
+    typedSinceFocus: false,
+    speculative: false,
+    windowFrame: { x: 0, y: 0, w: 1280, h: 800 },
+    ...over,
+  });
+  const draw = {
+    verb: "draw",
+    strokes: [
+      [
+        { x: 100, y: 20 },
+        { x: 300, y: 20 },
+      ],
+    ],
+    speed: 900,
+    source: "path",
+  } as const;
+
+  it("keeps every browser-only rule for Chrome Beta, Dev and Chrome for Testing", () => {
+    for (const bundleId of [
+      "com.google.Chrome",
+      "com.google.Chrome.beta",
+      "com.google.Chrome.dev",
+      "com.google.Chrome.for.testing",
+    ]) {
+      // One list: the safety rules, the browser shortcuts and "the browser" read the same ids.
+      expect(BROWSER_BUNDLE_IDS.has(bundleId.toLowerCase()), bundleId).toBe(true);
+      // A drawing across the tab strip loads what it carries: never drawn in any of them.
+      expect(
+        assessCommand(draw, page(bundleId, { area: [{ role: "AXTabGroup", name: "Tabs" }] })),
+        bundleId,
+      ).toMatchObject({ verdict: "deny", reason: "never drops onto the address bar or tabs" });
+    }
+  });
+
+  it("never asks to send when a click only switches to a tab whose title holds a send word", () => {
+    const press = { verb: "pressElement", n: 1 } as const;
+    const focus = { verb: "focusElement", n: 1 } as const;
+    const chrome = "com.google.Chrome.beta";
+    for (const role of ["AXRadioButton", "AXTab"]) {
+      const target = { role, name: "Launch blog post" };
+      expect(assessCommand(press, page(chrome, { target })).verdict, role).toBe("allow");
+      expect(assessCommand(focus, page(chrome, { target })).verdict, role).toBe("allow");
+    }
+    // An AXTab is a tab in any app; a radio button outside a browser may be anything.
+    const textEdit = "com.apple.TextEdit";
+    expect(
+      assessCommand(press, page(textEdit, { target: { role: "AXTab", name: "Blog post" } }))
+        .verdict,
+    ).toBe("allow");
+    expect(
+      assessCommand(press, page(textEdit, { target: { role: "AXRadioButton", name: "Blog post" } }))
+        .verdict,
+    ).toBe("confirm");
+  });
+
+  it("still asks for buttons, links and tabs that name the act itself", () => {
+    const press = { verb: "pressElement", n: 1 } as const;
+    const chrome = "com.google.Chrome";
+    for (const role of ["AXButton", "AXLink"])
+      for (const name of ["Post", "Send", "Delete", "Pay", "Sign in", "Launch blog post"])
+        expect(
+          assessCommand(press, page(chrome, { target: { role, name } })).verdict,
+          `${role} ${name}`,
+        ).toBe("confirm");
+    // A tab named by the act, or one whose title names another kind, still asks.
+    for (const name of ["Post", "Send message", "Publish now", "Delete account", "Checkout"])
+      expect(
+        assessCommand(press, page(chrome, { target: { role: "AXRadioButton", name } })).verdict,
+        name,
+      ).toBe("confirm");
+    // A Send control reachable around a tab still asks.
+    expect(
+      assessCommand(press, {
+        ...page(chrome, { target: { role: "AXRadioButton", name: "Launch blog post" } }),
+        reachable: [{ role: "AXButton", name: "Post" }],
+      }).verdict,
+    ).toBe("confirm");
   });
 });

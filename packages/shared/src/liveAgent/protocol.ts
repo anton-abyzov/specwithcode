@@ -532,6 +532,11 @@ export const LIVE_AGENT_CAPABILITIES = [
   "micWatch",
   /** Sends `quiet` events at the first quiet after speech (fix 4). */
   "quiet",
+  /**
+   * Answers `recordable`: whether its overlay windows show in screen recordings and sharing.
+   * Without it the desktop never sends the op, and the overlays stay hidden from recordings.
+   */
+  "recordable",
 ] as const;
 /**
  * Capabilities of the t83 gestures, kept in their own list until the helper lane joins the two:
@@ -621,6 +626,12 @@ export interface FocusedElement {
   readonly isTextField: boolean;
   readonly isSecure: boolean;
 }
+
+/**
+ * The act refusal for keys, text or a gesture while another app in the background holds secure
+ * keyboard entry. The reply names that app in `holder`.
+ */
+export const SECURE_INPUT_HELD_REASON = "secure_input_held";
 
 /** Why no frame was returned. */
 export const LIVE_AGENT_WITHHELD = [
@@ -811,7 +822,14 @@ export type HelperRequest =
    * Capability `hitTest`: what is at one point of a look, before a drag drops there. Posts
    * nothing. Helper ink and stage panels are skipped.
    */
-  | Req<"hitTest", { readonly obs: string; readonly x: number; readonly y: number }>;
+  | Req<"hitTest", { readonly obs: string; readonly x: number; readonly y: number }>
+  /**
+   * Capability `recordable`: `on` shows every overlay window (the pill, labels, ink, the request
+   * text) to screen recordings and screen sharing, at once and for windows made later; `off`
+   * hides them again, as before this op existed. The helper's own looks never contain its
+   * overlays either way: its capture opts in other processes only.
+   */
+  | Req<"recordable", { readonly on: boolean }>;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -835,6 +853,7 @@ export const LIVE_AGENT_HELPER_OPS = [
   "apps",
   "folders",
   "facts",
+  "recordable",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -916,6 +935,11 @@ export type HelperReply =
       {
         readonly outcome: ActOutcome;
         readonly reason?: string;
+        /**
+         * Only with reason `secure_input_held`: the name of the app in the background that holds
+         * secure keyboard entry, as macOS shows it. Untrusted text.
+         */
+        readonly holder?: string;
         readonly t: number;
         /** Optional: when the first event or AX write of this act posted, on the helper's clock. */
         readonly postT?: number;
@@ -979,6 +1003,8 @@ export type HelperReply =
       }
     >
   | Req<"hitTest", { readonly withheld: WithheldReason }>
+  /** `on`: what the overlay windows use now. */
+  | Req<"recordable", { readonly on: boolean }>
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
 // No transcripts or audio cross the practice boundary.
@@ -1635,6 +1661,8 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "facts":
         return keys(v, ["id", "op"]);
+      case "recordable":
+        return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "act":
         return (
           keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]) &&
@@ -1891,11 +1919,16 @@ function readReply(v: Rec): HelperReply | null {
           keys(
             v,
             ["id", "op", "outcome", "t"],
-            ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened"],
+            ["reason", "postT", "ackT", "effectT", "focusedTarget", "opened", "holder"],
           ) &&
           oneOf(ACT_OUTCOMES, v.outcome) &&
           num(v.t, 0, MAX_T) &&
           optional(v.reason, reason) &&
+          optional(
+            v.holder,
+            (x) =>
+              label(x, 100) && v.outcome === "refused" && v.reason === SECURE_INPUT_HELD_REASON,
+          ) &&
           optional(v.effectT, (x) => num(x, 0, MAX_T)) &&
           optional(v.focusedTarget, (x) => x === true && v.outcome === "done") &&
           optional(
@@ -1937,6 +1970,8 @@ function readReply(v: Rec): HelperReply | null {
         );
       case "say":
         return keys(v, ["id", "op", "spoken", "t"]) && bool(v.spoken) && num(v.t, 0, MAX_T);
+      case "recordable":
+        return keys(v, ["id", "op", "on"]) && bool(v.on);
       case "cancel":
         return (
           keys(v, ["id", "op", "stopped", "released"], ["held"]) &&
@@ -2339,6 +2374,11 @@ export interface LiveAgentConfig {
   readonly decider: LiveAgentDecider;
   readonly mode: LiveAgentMode;
   readonly speak: boolean;
+  /**
+   * Show the pill, labels, ink and request text in screen recordings and screen sharing. Off by
+   * default. Optional on the wire; absent means off. It never changes what the model sees.
+   */
+  readonly showInRecordings?: boolean;
   readonly capUsd: number;
   readonly confirmSeconds: number;
   readonly shortcut: string;
@@ -2358,6 +2398,7 @@ export type LiveAgentConfigPatch = {
   readonly decider?: LiveAgentDecider;
   readonly mode?: LiveAgentMode;
   readonly speak?: boolean;
+  readonly showInRecordings?: boolean;
   readonly capUsd?: number;
   readonly confirmSeconds?: number;
   readonly shortcut?: string;
@@ -2381,6 +2422,7 @@ export const LIVE_AGENT_DEFAULT_CONFIG: LiveAgentConfig = {
   decider: "openai-decisions",
   mode: "act",
   speak: false,
+  showInRecordings: false,
   capUsd: LIVE_AGENT_CAP_USD.default,
   confirmSeconds: LIVE_AGENT_CONFIRM_SECONDS.default,
   shortcut: LIVE_AGENT_DEFAULT_SHORTCUT,
@@ -2569,15 +2611,37 @@ const CONFIG_CHECKS = {
 
 const CONFIG_FIELDS = Object.keys(CONFIG_CHECKS) as (keyof typeof CONFIG_CHECKS)[];
 
+/**
+ * Settings that change only how the overlays look to others, never what is sent, to whom, or what
+ * a grant covers. Optional on the wire: a file saved before one existed still reads.
+ */
+const DISPLAY_CHECKS = {
+  showInRecordings: bool,
+} as const satisfies Record<string, (value: unknown) => boolean>;
+
+const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHECKS)[];
+
+const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
+  Object.hasOwn(CONFIG_CHECKS, field)
+    ? CONFIG_CHECKS[field as keyof typeof CONFIG_CHECKS]
+    : Object.hasOwn(DISPLAY_CHECKS, field)
+      ? DISPLAY_CHECKS[field as keyof typeof DISPLAY_CHECKS]
+      : undefined;
+
 export function parseConfig(value: unknown): LiveAgentConfig | null {
   if (
     !isRecord(value) ||
-    !keys(value, ["version", "hasKey", ...CONFIG_FIELDS], ["hasDecisionsKey", "modeChanged"])
+    !keys(
+      value,
+      ["version", "hasKey", ...CONFIG_FIELDS],
+      ["hasDecisionsKey", "modeChanged", ...DISPLAY_FIELDS],
+    )
   )
     return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
   if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
   if (value.modeChanged !== undefined && !bool(value.modeChanged)) return null;
+  if (!DISPLAY_FIELDS.every((field) => optional(value[field], DISPLAY_CHECKS[field]))) return null;
   return CONFIG_FIELDS.every((field) => CONFIG_CHECKS[field](value[field]))
     ? (value as unknown as LiveAgentConfig)
     : null;
@@ -2586,14 +2650,45 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
 /** A PUT body: at least one known field; `version` and `hasKey` are the server's to set. */
 export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
   if (!isRecord(value) || Object.keys(value).length === 0) return null;
-  if (!keys(value, [], [...CONFIG_FIELDS, "apiKey", "decisionsApiKey"])) return null;
+  if (!keys(value, [], [...CONFIG_FIELDS, ...DISPLAY_FIELDS, "apiKey", "decisionsApiKey"]))
+    return null;
   for (const [field, item] of Object.entries(value)) {
     if (field === "apiKey" || field === "decisionsApiKey") {
       if (typeof item !== "string" || !API_KEY.test(item)) return null;
-    } else if (!CONFIG_CHECKS[field as keyof typeof CONFIG_CHECKS](item)) return null;
+    } else if (!fieldCheck(field)?.(item)) return null;
   }
   return value as LiveAgentConfigPatch;
 }
+
+/**
+ * A patch that changes only display settings: it keeps the config version, so running grants and
+ * a running session go on, and the desktop applies it to the helper's windows at once.
+ */
+export function isDisplayOnlyPatch(patch: LiveAgentConfigPatch): boolean {
+  const fields = Object.keys(patch);
+  return fields.length > 0 && fields.every((field) => (DISPLAY_FIELDS as string[]).includes(field));
+}
+
+/**
+ * Whether a saved config differs from the one a session runs with in display settings alone (or
+ * not at all), at the same version: the grant still holds, so the session goes on. Anything else,
+ * or a value that cannot be compared, is a real change.
+ */
+export function onlyDisplayChanged(before: LiveAgentConfig, after: LiveAgentConfig): boolean {
+  if (before.version !== after.version) return false;
+  const ignored = new Set<string>([...DISPLAY_FIELDS, "modeChanged"]);
+  const fields = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...fields].every(
+    (field) =>
+      ignored.has(field) ||
+      JSON.stringify(before[field as keyof LiveAgentConfig]) ===
+        JSON.stringify(after[field as keyof LiveAgentConfig]),
+  );
+}
+
+/** Whether the overlays show in screen recordings and screen sharing; absent means off. */
+export const showsInRecordings = (config: Pick<LiveAgentConfig, "showInRecordings"> | null) =>
+  config?.showInRecordings === true;
 
 /** The consent on file names every current recipient and is for the current text. */
 export function consentCovers(config: LiveAgentConfig, recipients: readonly string[]): boolean {
@@ -3013,14 +3108,19 @@ export interface LiveAgentDecideRequest {
 /** Every verb `needsRiskScore` sends: a line the check refuses could never be scored. */
 const SCORED_LINE = /^(?:click|double|type|press|drag|draw) /;
 
+/** Whether `parseDecideRequest` accepts this line as its `command`: the shape and the length. */
+export function isDecideCommandLine(line: string): boolean {
+  return label(line, LIVE_AGENT_MAX_COMMAND_LINE) && SCORED_LINE.test(line);
+}
+
 export function parseDecideRequest(value: unknown): LiveAgentDecideRequest | null {
   if (!isRecord(value) || !keys(value, ["session", "command", "target", "app", "task"]))
     return null;
   const { target } = value;
   return typeof value.session === "string" &&
     SESSION_ID.test(value.session) &&
-    label(value.command, LIVE_AGENT_MAX_COMMAND_LINE) &&
-    SCORED_LINE.test(value.command) &&
+    typeof value.command === "string" &&
+    isDecideCommandLine(value.command) &&
     (target === null ||
       (isRecord(target) &&
         keys(target, ["role", "name"]) &&

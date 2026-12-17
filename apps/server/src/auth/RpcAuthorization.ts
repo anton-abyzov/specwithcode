@@ -232,6 +232,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.personalDataStatus]: AuthSettingsWriteScope,
   [WS_METHODS.personalDataSetAccess]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkPreview]: AuthSettingsWriteScope,
+  // Writing style (1903): guides and examples derived from the owner's mail and Slack.
+  [WS_METHODS.writingStyleStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleLearn]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.writingStyleDelete]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkLeave]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkSetRoutineOwner]: AuthSettingsWriteScope,
   [WS_METHODS.serverCleanOldAppVersions]: AuthSettingsWriteScope,
@@ -459,6 +464,11 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.slackSetProjectAccess,
   WS_METHODS.slackDisconnect,
   WS_METHODS.slackRemove,
+  // The writing style learned from the owner's mail and Slack (1903).
+  WS_METHODS.writingStyleStatus,
+  WS_METHODS.writingStyleLearn,
+  WS_METHODS.writingStyleUpdate,
+  WS_METHODS.writingStyleDelete,
 ];
 
 /**

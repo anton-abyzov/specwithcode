@@ -12,6 +12,7 @@ import {
   consentCovers,
   isAllowedBaseUrl,
   parseConfigPatch,
+  showsInRecordings,
   STEP_TIME_PHRASE,
   stepSeconds,
   type LiveAgentConfig,
@@ -79,7 +80,7 @@ const PROVIDERS: ReadonlyArray<{
   {
     value: "codex-plan",
     label: "Your ChatGPT plan (signed-in Codex app)",
-    hint: "No API key. Uses your ChatGPT plan’s Codex limits. OpenAI’s terms and your plan’s data settings apply.",
+    hint: "No API key. Uses your ChatGPT plan allowance, shared by ChatGPT and Codex. OpenAI’s terms and your plan’s data settings apply.",
   },
 ];
 
@@ -993,6 +994,21 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
               disabled={busy}
               aria-label={tx("Speak replies")}
               onCheckedChange={(speak) => void save({ speak })}
+            />
+          }
+        />
+        <SettingsRow
+          id="live-agent-recordings"
+          title={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
+          description={tx(
+            "Off by default. When on, the pill, labels and your request text are visible to screen recordings and screen sharing.",
+          )}
+          control={
+            <Switch
+              checked={showsInRecordings(config)}
+              disabled={busy}
+              aria-label={tx("Show {name} in screen recordings", { name: LIVE_AGENT_NAME })}
+              onCheckedChange={(showInRecordings) => void save({ showInRecordings })}
             />
           }
         />

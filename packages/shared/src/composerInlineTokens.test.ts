@@ -128,6 +128,7 @@ describe("collectComposerInlineTokens", () => {
     // whitespace: this input took seconds.
     const started = performance.now();
     expect(collectComposerInlineTokens(" [[".repeat(40_000))).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // Catastrophic-only: bounded takes about 30 ms, unbounded about 3.5 s on a fast machine.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });

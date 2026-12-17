@@ -133,7 +133,7 @@ private final class HUDSurface: NSPanel {
     isOpaque = false
     hasShadow = true
     level = .statusBar
-    sharingType = .none
+    OverlaySharing.register(self)
     animationBehavior = .none
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
     title = "Persi Live Control"

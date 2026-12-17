@@ -50,8 +50,8 @@ export function planFailureText(status: LiveAgentPlanStatus, timeZone?: string):
       return null;
     case "limit_reached":
       return status.resetsAtMs === null
-        ? "Your ChatGPT plan's Codex limit is reached. Use an OpenAI key or your own server until it resets."
-        : `Your ChatGPT plan's Codex limit is reached until ${spokenReset(status.resetsAtMs, timeZone)}. Use an OpenAI key or your own server until then.`;
+        ? "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached. Use an OpenAI key or your own server until it resets."
+        : `Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached until ${spokenReset(status.resetsAtMs, timeZone)}. Use an OpenAI key or your own server until then.`;
     default:
       return `${status.sentence} ${status.next}`;
   }

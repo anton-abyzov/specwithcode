@@ -25,30 +25,55 @@ needed.
 Nothing ever installs an older build. A machine that ran Insiders can hold a build newer than
 Latest; it stays on that build and updates again when Latest passes it.
 
+## Each platform on its own
+
+Decision, December 17, 2026: a build reaches each platform as soon as that platform's files are
+attached and checked. macOS does not wait for Windows or Linux. A platform still building, or one
+whose attach failed, is **pending** for that build: the release notes say so, and that platform's
+installs and download buttons keep the newest build that has its files.
+
+| Platform      | Reads                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| macOS app     | GitHub's Latest release (`latest-mac.yml`); from 1.3.1 the newest stable release that has it |
+| Windows app   | The newest stable release with `latest.yml` (`apps/desktop/src/updates/platformFeed.ts`)     |
+| Linux app     | The newest stable release with `latest-linux.yml` or `latest-linux-arm64.yml` (same file)    |
+| Website       | `persi.dev/download/<file>`: the newest published release that has that file                 |
+| `install.ps1` | The newest stable release with the Windows zip                                               |
+| `install.sh`  | Latest; the Linux CLI archives come with the macOS build, so Latest always has them          |
+
+Signing, notarization, app verification and checksum checks still gate each platform. Independence
+never skips one.
+
 ## How a build becomes Latest
 
 1. Release macOS publishes the build as a GitHub **prerelease** that is not Latest
-   (`scripts/studio-projects/release-flags.mjs`). The Windows and Linux apps are attached 20 to 60
-   minutes later, and a Mac-only Latest would make the website's
-   `releases/latest/download/SpecWithCode-x64.exe` links answer 404. Every client passes a
-   prerelease by, so nobody sees the build yet.
-2. Release Windows and Linux attaches its files. Its last step starts
-   [`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml).
-3. Release train promotes the newest build that
+   (`scripts/studio-projects/release-flags.mjs`), after signing, notarization and the built-app
+   check. Its last step starts Release Windows and Linux.
+2. Release train promotes the newest build that
    - is above the current Latest release and at or above 1.1.0,
-   - carries all four update manifests (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`,
-     `latest-linux-arm64.yml`), each fully uploaded,
-   - has a Windows and Linux attach that checks out: every asset uploaded, each digest matching
+   - carries `latest-mac.yml`, fully uploaded,
+   - has either no Windows and Linux files yet (`release-state` exits 3: they are pending) or a
+     Windows and Linux attach that checks out: every asset uploaded, each digest matching
      `SHA256SUMS-windows-linux`, the feeds naming this version (`release-state` in
-     `scripts/release-windows-linux.ts`). An attach whose verification failed, or a `replace=true`
-     repair still uploading, fails this check. That build is passed over with a warning naming
-     the repair, and the next newest build that checks out is promoted instead, and
+     `scripts/release-windows-linux.ts`). An attach whose verification failed, a half-finished
+     upload, or a `replace=true` repair still uploading, fails this check. That build is passed
+     over with a warning naming the repair, and the next newest build that checks out is promoted
+     instead, and
    - is not held. Just before the edit the files are checked again, the release is read once more,
      and it must still be unheld and hold the very assets that check saw (same ids and digests).
      A GitHub read error fails the run instead of passing the build over; the next run tries again.
 
-   It promotes the same release: no rebuild, not a prerelease, Latest. The notes list the builds it
-   includes when it passes over some. Then it asks `release-npm.yml` for the oldest promoted build
+   It promotes the same release: no rebuild, not a prerelease, Latest. The notes start with
+   `Available on macOS; Windows and Linux are pending.` (with a `<!-- release-train: pending: ... -->`
+   marker) or `Available on macOS, Windows and Linux`, and list the builds it includes when it
+   passes over some.
+
+3. Release Windows and Linux attaches its files to the release, Latest or not, and starts
+   [`.github/workflows/release-train.yml`](../../.github/workflows/release-train.yml). Every train
+   run looks at the 10 newest promoted builds with the pending marker. Once a build's Windows and
+   Linux files check out, it rewrites that line to `Available on macOS, Windows and Linux (Windows
+   and Linux since <date>).` A failed attach stays pending and every run names the repair.
+4. Each train run then asks `release-npm.yml` for the oldest promoted build
    npm does not have yet (`release_train.py npm-next`), unless a Release npm run is under way. Every
    run does this, so a failed dispatch or publish is retried within the hour, and two promotions
    during one npm run are both published, oldest first. A version whose real (not dry-run) Release
@@ -103,7 +128,8 @@ python3 -B scripts/release/release_train.py unhold --repo anton-abyzov/persi --v
 python3 -B scripts/release/release_train.py status --repo anton-abyzov/persi
 ```
 
-`hold` works only before promotion, which is a window of 20 to 60 minutes. The attach job and the
+`hold` works only before promotion, which now comes minutes after Release macOS publishes the
+build: hold early, or hold the next build instead. The attach job and the
 train both read the notes again right before they write them, so a hold written meanwhile is kept.
 GitHub has no compare-and-set on a release, so a hold that lands in the second between that read and
 the write can still be lost: check `status` after holding. For the same reason, hold a build
@@ -118,7 +144,7 @@ higher version. Request one.
   the version and cuts one build at a time on the release Mac. Nobody coordinates builds.
 - **Latest:** only the Release train workflow. No machine or session edits a release to Latest by
   hand. `release-flags.mjs` publishes every 1.1+ build as a prerelease, and only
-  `release_train.py` turns a complete one into Latest.
+  `release_train.py` turns one with complete macOS files into Latest.
 
 ## Versions
 
@@ -127,7 +153,8 @@ higher version. Request one.
 - **Numbers.** One series: 1.1.0, 1.1.1, 1.1.2 and so on, one per build. Latest can skip a number
   when a build was held or a newer one was complete first. The minor goes up for a release worth
   announcing, by dispatching Release macOS with that version once (1.2.0).
-- **Website.** The download page shows GitHub's Latest release.
+- **Website.** The download page shows GitHub's Latest release; each button goes through
+  `persi.dev/download/<file>` to the newest release that has that file.
 - **npm.** `specwithcode` on npm follows Latest: Release train asks `release-npm.yml` for each
   promoted version. `release-npm.yml` leaves a prerelease alone and skips a version already on npm.
 - **Installers.** `install.sh` reads the Latest release; `install.ps1` and the CLI's own update

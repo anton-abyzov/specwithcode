@@ -60,6 +60,7 @@ import {
   formatCommand,
   formatPlace,
   parseCommandLine,
+  quoteText,
   type LineResult,
   type ParsedLine,
   type PlaceAsk,
@@ -102,6 +103,7 @@ import {
   LIVE_AGENT_MAX_TRANSCRIPTS,
   LIVE_AGENT_CONFIRM_TEXT_MAX,
   decisionScore,
+  isDecideCommandLine,
   riskConfirmFor,
   inkToWire,
   toSayText,
@@ -131,6 +133,7 @@ import {
   type ScreenElement,
   type WindowAction,
   type WithheldReason,
+  SECURE_INPUT_HELD_REASON,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   actionPrompt,
@@ -218,6 +221,12 @@ export const RECHECK_AFTER_MS = 300;
 export const CONFIRM_SLACK_MS = 500;
 /** Said when a request ends without proof that its last step worked. */
 export const UNSURE_TEXT = "I could not confirm that it worked. Check the screen.";
+/** A pill that timed out before any step of the request was done. */
+export const CONFIRM_TIMEOUT_TEXT =
+  "No approval came in time, so I didn't do that. Ask again when you're ready.";
+/** A request that stopped after a step whose effect is unknown: never "Nothing changed yet". */
+export const UNSURE_STOP_TEXT =
+  "I'm not sure the last step happened, so I stopped. Check the screen and ask again.";
 /**
  * t98: a scroll after one that moved showed no change, so the rest that way are skipped. t101: it
  * says only what was seen; another panel under the pointer or a page still loading also looks
@@ -484,6 +493,8 @@ interface Task {
   audioEndAt: number | null;
   /** An effect was uncertain: no more input runs for this request, only looking and speaking. */
   inputClosed: boolean;
+  /** t106: a step refused as stale was read again and tried once; a second stale one is not. */
+  staleRetried: boolean;
   /** t98: the ways (`scrollWay`: axis and sign) a scroll of this request was seen to move. */
   scrolled: number[];
   /**
@@ -603,6 +614,22 @@ export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
   no_frame: "I couldn't get a picture of the screen just now. Ask me again in a moment.",
   stopped: "Stopped.",
 };
+
+/**
+ * What the person hears when an app in the background holds secure keyboard entry (a password
+ * field it keeps focused). Looking and clicking still work, but keys, text and gestures could
+ * reach that app, so the step is refused and the app is named. `holder` is untrusted.
+ */
+export function heldInputText(holder: string | undefined, verb: AgentCommand["verb"]): string {
+  const name = holder === undefined ? "" : spokenName(holder);
+  const what =
+    verb === "type" || verb === "press" || verb === "typeElement"
+      ? "type"
+      : verb === "drag" || verb === "draw"
+        ? verb
+        : "do that";
+  return `${name || "Another app"} is holding the keyboard for a password, so I can't ${what}. Close its password field or quit it, then ask again.`;
+}
 
 /**
  * Said when Persi comes forward after the first look of a request. Only the request's first look
@@ -1037,6 +1064,39 @@ function madeLine(
   canonical: string,
 ): Extract<ParsedLine, { kind: "command" }> {
   return { kind: "command", command, canonical, written: canonical, line: canonical };
+}
+
+/**
+ * The line the risk check is asked about, or null when no line it accepts names the step. A made
+ * line (a part of handwriting) is named by its own command. A drawing whose points run past the
+ * check's line limit (a long curve) is named by its kind, size and place instead; any other step
+ * past the limit gets no line, so it has no score and a step the score counts for asks.
+ */
+export function decideLine(
+  line: Extract<ParsedLine, { kind: "command" }>,
+  scored?: string,
+): string | null {
+  if (scored !== undefined) return isDecideCommandLine(scored) ? scored : null;
+  if (isDecideCommandLine(line.canonical)) return line.canonical;
+  const own = formatCommand(line.command);
+  if (isDecideCommandLine(own)) return own;
+  if (line.command.verb !== "draw") return null;
+  const points = line.command.strokes.flat();
+  if (points.length === 0) return null;
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    x = Math.min(x, p.x);
+    y = Math.min(y, p.y);
+    right = Math.max(right, p.x);
+    bottom = Math.max(bottom, p.y);
+  }
+  const summary = [
+    `draw ${line.command.source === "handwrite" ? "handwriting" : "path"}`,
+    `of ${line.command.strokes.length} strokes and ${points.length} points`,
+    `inside ${x} ${y} ${right - x} ${bottom - y}`,
+    `speed ${line.command.speed}`,
+  ].join(" ");
+  return isDecideCommandLine(summary) ? summary : null;
 }
 
 /** Why a request ended, from its outcome, when nothing more precise was recorded. */
@@ -1744,6 +1804,7 @@ export class LiveAgentLoop {
       typedSoFar: "",
       audioEndAt: bound === null ? audioEndAt : null,
       inputClosed: false,
+      staleRetried: false,
       scrolled: [],
       steps: [],
       inFlight: 0,
@@ -2106,7 +2167,11 @@ export class LiveAgentLoop {
     if (this.#dropSpeculative(task)) return;
     task.ended = reason;
     const blocker = task.refusals.length > 0 ? task.refusals[task.refusals.length - 1]! : null;
-    this.#say(stopText({ reason, proven: task.proven, blocker })).catch(() => undefined);
+    // t106: after a step whose effect is unknown, "Nothing changed yet" may be untrue.
+    const unsure = task.steps.includes("unknown") && task.proven.length === 0;
+    this.#say(unsure ? UNSURE_STOP_TEXT : stopText({ reason, proven: task.proven, blocker })).catch(
+      () => undefined,
+    );
     this.#finish(task, "budget");
   }
 
@@ -2444,7 +2509,10 @@ export class LiveAgentLoop {
               ? "I couldn’t open that. Check the screen and ask again."
               : notRun(task)
                 ? notDoneText(task.refusals.at(-1) ?? "stale_target")
-                : "I couldn’t complete that step in the window in front.";
+                : task.steps.includes("unknown")
+                  ? // t106: the key went out and its effect is unknown, so never "couldn't".
+                    UNSURE_TEXT
+                  : "I couldn’t complete that step in the window in front.";
         await this.#say(text, gen).catch(() => null);
         if (this.#stale(gen) || task.finished) return;
       }
@@ -3096,18 +3164,25 @@ export class LiveAgentLoop {
     turn.chain = turn.chain.then(() => this.#process(task, turn, item, gen));
   }
 
-  /** The risk score for a line, or null when no check is on or the line needs none. */
+  /**
+   * The risk score for a line, or null when no check is on or the line needs none. `scored` names
+   * the step for the check when its own line cannot (a part of handwriting). A step whose line the
+   * check would refuse is never sent: it has no score, so a step the score counts for asks.
+   */
   #decide(
     task: Task,
     turn: Turn,
     line: Extract<ParsedLine, { kind: "command" }>,
     target: SafetyTarget | null,
+    scored?: string,
   ): Promise<number | null> | null {
     const grant = this.#deps.grants.grant;
     if (!grant || grant.decider === "off" || !needsRiskScore(line.command)) return null;
+    const command = decideLine(line, scored);
+    if (command === null) return Promise.resolve(null);
     const request: LiveAgentDecideRequest = {
       session: grant.session,
-      command: line.canonical,
+      command,
       target: target ? { role: target.role, name: target.name } : null,
       app: turn.obs.app.name,
       task: task.text,
@@ -3256,11 +3331,19 @@ export class LiveAgentLoop {
   ): Promise<void> {
     task.committed = true;
     const parts = line.commands.length;
+    // A model's handwriting is scored once, by its words and box: every part is the same
+    // request, so each part waits on that one answer, and a missing answer asks as on any draw.
+    const first = line.commands[0];
+    const scored = `draw handwriting ${quoteText(line.text)} inside ${line.box.x} ${line.box.y} ${line.box.w} ${line.box.h}`;
+    const decision =
+      first && turn.planned
+        ? this.#decide(task, turn, madeLine(first, line.canonical), null, scored)
+        : null;
     for (const [i, command] of line.commands.entries()) {
       if (this.#stale(gen) || turn.halted || task.finished) return;
       const part = madeLine(command, line.canonical);
       this.#shownAs.set(part, { line, part: i + 1, of: parts });
-      await this.#command(task, turn, part, null, simulated, gen);
+      await this.#command(task, turn, part, decision, simulated, gen);
       // A part that did not finish ends the writing: the rest would not line up.
       if (task.inputClosed || task.steps.at(-1) === "refused" || task.steps.at(-1) === "failed")
         return;
@@ -3725,6 +3808,73 @@ export class LiveAgentLoop {
     turn.abort.abort();
   }
 
+  /**
+   * t106: a press, focus or click the helper refused as stale posted nothing. Once per request
+   * the screen is read again and, when the same app and window show exactly one control of the
+   * same role and name on both looks, the same step runs on that look through the whole path again: the
+   * rules, any pill, the flight and the helper's own checks. True when the retry ran, whatever it
+   * came to; false leaves the stale step to end the turn as before (a new plan, or the ending).
+   */
+  async #retryStale(
+    task: Task,
+    turn: Turn,
+    line: Extract<ParsedLine, { kind: "command" }>,
+    element: ScreenElement | null,
+    gen: number,
+  ): Promise<boolean> {
+    const command = line.command;
+    const pointer =
+      command.verb === "pressElement" ||
+      command.verb === "focusElement" ||
+      (command.verb === "click" && command.button === "left");
+    const name = element?.name.trim();
+    if (task.staleRetried || task.inputClosed || !pointer || !element || !name) return false;
+    task.staleRetried = true;
+    const fresh = await this.#observe(task, gen);
+    if (!fresh) return this.#stale(gen) || task.finished;
+    const was = turn.obs;
+    if (
+      fresh.app.pid !== was.app.pid ||
+      fresh.app.bundleId !== was.app.bundleId ||
+      (fresh.window?.id ?? null) !== (was.window?.id ?? null)
+    )
+      return false;
+    const twin = (item: ScreenElement) => item.role === element.role && item.name.trim() === name;
+    // One such control on both looks: when the old look had two, the one left may be the other.
+    const same = fresh.elements.filter(twin);
+    if (same.length !== 1 || was.elements.filter(twin).length !== 1) return false;
+    const found = same[0]!;
+    const again: AgentCommand =
+      command.verb === "click"
+        ? { ...command, ...centre(found, fresh.frame) }
+        : { ...command, n: found.n };
+    const canonical = formatCommand(again);
+    const retry: Turn = { ...this.#newTurn(fresh), planned: turn.planned, acted: turn.acted };
+    const retried: Extract<ParsedLine, { kind: "command" }> = {
+      ...line,
+      command: again,
+      canonical,
+      line: canonical,
+    };
+    // The retry is scored on the new look as a first attempt is (H1): the first look's score,
+    // like its approval, never carries over.
+    const decision = retry.planned
+      ? this.#decide(task, retry, retried, { role: found.role, name: found.name })
+      : null;
+    await this.#process(task, retry, { line: retried, decision }, gen);
+    if (this.#stale(gen) || task.finished) return true;
+    turn.acted ||= retry.acted;
+    turn.said ||= retry.said;
+    turn.held.push(...retry.held.splice(0));
+    if (retry.halted || turn.planned) {
+      // The rest of a plan was made on the old look: the next turn plans on the new one. A
+      // failed retry already said why in its own halt.
+      turn.halted = true;
+      turn.abort.abort();
+    }
+    return true;
+  }
+
   /** Starts the pointer's flight to a step's target; the answer says when it landed. */
   #fly(
     task: Task,
@@ -4088,8 +4238,12 @@ export class LiveAgentLoop {
     // nothing (AC-16).
     const counts = scoreCounts(command, context);
     // Only a model turn is scored: an instant command never calls a model (H4, AC-16).
+    // A pointer step that reached here with no score started (a retry on a new look, a part of
+    // handwriting) is scored now, exactly as a first attempt is: no path skips the check.
     if (keyed && turn.planned && assessment.verdict === "allow")
       decision = this.#decide(task, turn, line, turn.focus ?? context.target);
+    else if (decision === null && turn.planned && assessment.verdict === "allow")
+      decision = this.#decide(task, turn, line, context.target);
     if (real && target && decision && assessment.verdict === "allow") {
       // Fix 2: a step the local rules allow starts its flight while the risk check answers, so
       // the check costs no visible time. The person and the grant are checked first, as before
@@ -4225,6 +4379,20 @@ export class LiveAgentLoop {
       const late = this.#deps.now() - asked > this.#deps.confirmSeconds * 1_000 + CONFIRM_SLACK_MS;
       if (!answer || "error" in answer || answer.answer !== "approve" || late) {
         this.#history(task, line, "cancelled", late ? "the approval came too late" : undefined);
+        // t106: a pill nobody answered, or a request that already did part of its steps, never
+        // ends in silence. A step the person turned down on its own, or a stop, needs no words.
+        const unanswered =
+          late || (!!answer && !("error" in answer) && answer.answer === "timeout");
+        const declined = !!answer && !("error" in answer) && answer.answer === "cancel";
+        if (unanswered || (declined && task.proven.length > 0)) {
+          const text = unanswered
+            ? task.proven.length > 0
+              ? `No approval came in time. ${partialText(task.proven)}`
+              : CONFIRM_TIMEOUT_TEXT
+            : partialText(task.proven);
+          await this.#say(text, gen).catch(() => null);
+          if (this.#stale(gen) || task.finished) return;
+        }
         return this.#finish(task, "stopped");
       }
     }
@@ -4526,6 +4694,13 @@ export class LiveAgentLoop {
         if (reply.reason !== undefined && yours(reply.reason) !== null)
           return this.#yours(task, turn, line, reply.reason, gen, "refused");
         this.#history(task, line, "refused", reply.reason);
+        if (reply.reason === SECURE_INPUT_HELD_REASON) {
+          // Another plan would only try the keyboard again; the holder has to let go first.
+          task.steps.push("refused");
+          await this.#say(heldInputText(reply.holder, command.verb), gen).catch(() => null);
+          if (!this.#stale(gen)) this.#finish(task, "refused");
+          return;
+        }
         if (reply.reason !== undefined && FINAL_REFUSALS.has(reply.reason)) {
           task.steps.push("refused");
           await this.#say(finalRefusalText(reply.reason), gen).catch(() => null);
@@ -4543,6 +4718,10 @@ export class LiveAgentLoop {
         break;
       case "stale_target":
         this.#history(task, line, "stale_target");
+        // t106: nothing was posted. The same step is tried once more on a new look before the
+        // turn ends; every rule and pill runs again for it.
+        if (real && (await this.#retryStale(task, turn, line, target?.element ?? null, gen)))
+          return;
         this.#feedback(task, "The target changed before the step. Look again.");
         break;
       case "unknown_effect":
