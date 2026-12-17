@@ -163,7 +163,9 @@ export function previewEnvironment(env) {
     !NodePath.isAbsolute(env.STUDIO_HOME) ||
     !/^\d+$/.test(env.STUDIO_PORT ?? "")
   ) {
-    throw new Error("Hands preview needs a local dev server and a dedicated data directory.");
+    throw new Error(
+      "The Persi Jarvis preview needs a local dev server and a dedicated data directory.",
+    );
   }
   return {
     VITE_DEV_SERVER_URL: url.href,
