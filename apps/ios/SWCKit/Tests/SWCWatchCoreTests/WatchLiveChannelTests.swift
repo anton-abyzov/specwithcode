@@ -163,6 +163,104 @@ private actor HeldWatchExchange {
       while await phone.ends == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
       #expect(await phone.ends >= 1)
     }
+
+    // Case 3: lost interrupt advances generation; an overdue recovery reply
+    // carrying only stale audio must not reopen capture.
+    do {
+      actor LostInterruptProbe {
+        var polls = 0
+        var ends = 0
+        var pending: CheckedContinuation<WatchLiveAnswer, Never>?
+        func exchange(_ packet: WatchLivePacket) async throws -> WatchLiveAnswer {
+          switch packet {
+          case .start: return .started(.init(sessionId: "watch-lost-interrupt", secondsLeft: 30))
+          case .end:
+            ends += 1
+            return .messages([])
+          case let .exchange(_, frames):
+            polls += 1
+            #expect(frames == [.interrupt])
+            if polls == 1 { throw WatchLiveStall.link(domain: "WCErrorDomain", code: 7007) }
+            return await withCheckedContinuation { pending = $0 }
+          }
+        }
+        func reply(_ answer: WatchLiveAnswer) {
+          pending?.resume(returning: answer)
+          pending = nil
+        }
+      }
+      let phone = LostInterruptProbe()
+      let channel = WatchLiveChannel(recoveryLimit: .seconds(3), wristDownLimit: .milliseconds(450), exchange: phone.exchange)
+      var changes: [Bool] = []
+      var got: [LiveDownlink] = []
+      channel.onRecoveryChange = { changes.append($0) }
+      _ = try await channel.open(.init(turnId: "watch-dimmed-stale-audio", surface: .watch)) { got.append($0) }
+      defer { channel.cancel() }
+      let dimmedAt = ContinuousClock.now
+      channel.sceneChanged(active: true, dimmed: true)
+      channel.send(.interrupt)
+      let deadline = ContinuousClock.now + .seconds(3)
+      while await phone.pending == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      try #require(await phone.pending != nil)
+      while ContinuousClock.now - dimmedAt < .milliseconds(520) { try await Task.sleep(for: .milliseconds(10)) }
+      await phone.reply(.messages([.audio(pcm: Data([1, 2]))]))
+      while !channel.endedWristDown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(channel.endedWristDown)
+      #expect(changes == [true])
+      #expect(got == [.ended(reason: nil)])
+      while await phone.ends == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(await phone.ends >= 1)
+    }
+
+    // Case 4: final recovery probe discarded by a dimmed->inactive transition
+    // after the quiet cutoff ends cleanly as quiet cutoff, not phoneUnreachable.
+    do {
+      actor FinalProbePhone {
+        var exchanges = 0
+        var pending: CheckedContinuation<WatchLiveAnswer, Never>?
+        var ends = 0
+        func exchange(_ packet: WatchLivePacket) async throws -> WatchLiveAnswer {
+          switch packet {
+          case .start: return .started(.init(sessionId: "watch-final-probe", secondsLeft: 30))
+          case .end:
+            ends += 1
+            return .messages([])
+          case .exchange:
+            exchanges += 1
+            if exchanges <= 5 {
+              throw WatchLiveStall.link(domain: "WCErrorDomain", code: 7007)
+            }
+            return await withCheckedContinuation { pending = $0 }
+          }
+        }
+        func reply(_ answer: WatchLiveAnswer) {
+          pending?.resume(returning: answer)
+          pending = nil
+        }
+      }
+      let phone = FinalProbePhone()
+      let channel = WatchLiveChannel(recoveryLimit: .seconds(15), wristDownLimit: .milliseconds(9000), exchange: phone.exchange)
+      var changes: [Bool] = []
+      var got: [LiveDownlink] = []
+      channel.onRecoveryChange = { changes.append($0) }
+      _ = try await channel.open(.init(turnId: "watch-dimmed-final-probe", surface: .watch)) { got.append($0) }
+      defer { channel.cancel() }
+      let dimmedAt = ContinuousClock.now
+      channel.sceneChanged(active: true, dimmed: true)
+      let deadline = ContinuousClock.now + .seconds(12)
+      while await phone.pending == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+      try #require(await phone.pending != nil)
+      // Go inactive so linkRevision advances and the final probe is discarded.
+      channel.sceneChanged(active: false, dimmed: true)
+      while ContinuousClock.now - dimmedAt < .milliseconds(9100) { try await Task.sleep(for: .milliseconds(20)) }
+      await phone.reply(.messages([]))
+      while !channel.endedWristDown, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(channel.endedWristDown)
+      #expect(changes == [true])
+      #expect(got == [.ended(reason: nil)])
+      while await phone.ends == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(await phone.ends >= 1)
+    }
   }
 
   /// 1907: a dimmed active display slows quiet polling to 500 ms after the

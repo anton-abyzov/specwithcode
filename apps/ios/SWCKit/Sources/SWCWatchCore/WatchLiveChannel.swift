@@ -187,7 +187,7 @@ public final class WatchLiveChannel: LiveRelayChannel {
           let batch = Array(queue.prefix(VoiceMethod.sendMax))
           queue.removeFirst(batch.count)
           let sent = generation
-          let result = try await exchangeOnce(batch)
+          let result = try await exchangeOnce(batch, sent: sent)
           guard !closed else { return }
           let elapsed = ContinuousClock.now - began
           record?(.exchangeMS, WatchLiveTrace.milliseconds(elapsed))
@@ -255,7 +255,14 @@ public final class WatchLiveChannel: LiveRelayChannel {
     retry = nil
   }
 
-  private func exchangeOnce(_ batch: [LiveUplink]) async throws -> WatchLiveAnswer {
+  private func hasDeliverableEvents(_ messages: [LiveDownlink], sent: Int) -> Bool {
+    messages.contains { event in
+      if case .audio = event, generation != sent { return false }
+      return true
+    }
+  }
+
+  private func exchangeOnce(_ batch: [LiveUplink], sent: Int) async throws -> WatchLiveAnswer {
     let limit = ContinuousClock.now + recoveryLimit
     var failure: any Error = LiveUnavailable.phoneUnreachable
     var interrupt = batch.contains(.interrupt)
@@ -277,7 +284,10 @@ public final class WatchLiveChannel: LiveRelayChannel {
 
     // No timer polls during an inactive outage. Either callback can arrive
     // first. A wake is only permission to check the original session.
-    guard let deadline = recoveryDeadline else { throw failure }
+    guard let deadline = recoveryDeadline else {
+      if !closed, quietCutoffReached() { throw QuietCutoffReached() }
+      throw failure
+    }
     let backoff = [300, 600, 1200, 2400, 4200]
     for delay in backoff {
       guard !closed, deadline > .now else { break }
@@ -297,31 +307,36 @@ public final class WatchLiveChannel: LiveRelayChannel {
       if quietCutoffReached() { throw QuietCutoffReached() }
       let remaining = deadline - ContinuousClock.now
       guard !closed, remaining > .zero else { break }
+      // Never replay speech. Only a lost stop-output control is idempotent.
+      let revision = linkRevision
+      let packet = WatchLivePacket.exchange(id, interrupt ? [.interrupt] : [])
+      let answer: WatchLiveAnswer
       do {
-        // Never replay speech. Only a lost stop-output control is idempotent.
-        let revision = linkRevision
-        let packet = WatchLivePacket.exchange(id, interrupt ? [.interrupt] : [])
-        let answer = try await bounded(packet, limit: min(remaining, .milliseconds(1500)))
-        guard !closed, ContinuousClock.now < deadline else { break }
-        guard answer.canContinue else { return answer }
-        interrupt = false
-        guard canProbe, revision == linkRevision else { continue }
-        // Do not reopen capture if the quiet cutoff elapsed while recovering
-        // and the companion had no words or audio waiting (1907).
-        if case let .messages(messages) = answer, messages.isEmpty, quietCutoffReached() {
-          throw QuietCutoffReached()
-        }
-        recoveryDeadline = nil
-        record?(.recovered, 1)
-        onRecoveryChange?(false)
-        return answer
+        answer = try await bounded(packet, limit: min(remaining, .milliseconds(1500)))
       } catch {
         record?(.probe, Self.code(error))
         if quietCutoffReached() { throw QuietCutoffReached() }
         guard transient(error) else { throw error }
         failure = error
+        continue
       }
+      guard !closed, ContinuousClock.now < deadline else { break }
+      guard answer.canContinue else { return answer }
+      interrupt = false
+      guard canProbe, revision == linkRevision else { continue }
+      // Do not reopen capture if the quiet cutoff elapsed while recovering
+      // and the companion had no deliverable words or audio waiting (1907).
+      if case let .messages(messages) = answer,
+         !hasDeliverableEvents(messages, sent: sent),
+         quietCutoffReached() {
+        throw QuietCutoffReached()
+      }
+      recoveryDeadline = nil
+      record?(.recovered, 1)
+      onRecoveryChange?(false)
+      return answer
     }
+    if !closed, quietCutoffReached() { throw QuietCutoffReached() }
     throw failure
   }
 
