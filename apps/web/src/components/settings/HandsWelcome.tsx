@@ -756,16 +756,19 @@ export function HandsSteps({
     // Reserve a single continuation synchronously, before React updates the footer.
     lock.current = true;
     setBusy(true);
-    practiceTicket.current++;
+    const ticket = ++practiceTicket.current;
     voicePractice.stop();
-    setPhase(null);
+    setPhase("stopping");
     setSaid("");
     setPlaying(false);
     try {
       await task;
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) {
+        if (practiceTicket.current === ticket) setPhase(null);
+        setBusy(false);
+      }
     }
     if (active.current) then?.();
     if (active.current && recheckQueued.current) recheckSoon();

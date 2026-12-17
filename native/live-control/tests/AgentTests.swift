@@ -1920,6 +1920,14 @@ struct AgentTests {
       && VoiceCheckHearing.failure(LiveAgentSpeech.noInput) == "noMicrophone"
       && VoiceCheckHearing.failure(LiveAgentSpeech.noStart) == "noMicrophone"
       && VoiceCheckHearing.failure("anything else") == "unavailable", "each failure has its own signal")
+    expect(LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: false)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1101, available: true)
+      && LiveAgentSpeech.recognizerUnavailable(domain: "SFSpeechErrorDomain", code: 1, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 1110, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 203, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: "kAFAssistantErrorDomain", code: 216, available: true)
+      && !LiveAgentSpeech.recognizerUnavailable(domain: NSCocoaErrorDomain, code: NSUserCancelledError, available: true),
+      "recognizer drop and service errors stay distinct from ordinary no-speech and cancellation")
     expect(VoiceCheckHearing.quiet < VoiceCheckHearing.longest, "silence is reported sooner than a long sentence is cut")
     for signal in VoiceCheckHearing.signals { expect(AgentMessages.event(["event":"practice", "signal":signal]), "practice signal \(signal)") }
     expect(AgentVoiceCheck.answer("Find thirty minutes for us").contains("Nothing was scheduled"), "calendar practice is simulated")

@@ -48,7 +48,14 @@ describe("the welcome voice check", () => {
     ]);
     for (const scene of ["day", "sunset", "night"] as const)
       expect(hearingOutcome(scene)).toBe("words");
-    for (const phase of [null, "preparing", "listening", "recognizing", "playbackFailed"] as const)
+    for (const phase of [
+      null,
+      "preparing",
+      "stopping",
+      "listening",
+      "recognizing",
+      "playbackFailed",
+    ] as const)
       expect(hearingOutcome(phase)).toBeNull();
     // A phase added to the wire without a decision here would silently read as "still running".
     const decided = new Set<string>([...ENDINGS, "day", "sunset", "night"]);
@@ -77,8 +84,12 @@ describe("the welcome voice check", () => {
   it("says the microphone is off only for a result the helper reports after releasing it", () => {
     for (const phase of ["heard", "missed", "silence"] as const)
       expect(copy(phase).hint).toContain("off again");
-    for (const phase of [null, "preparing", "listening", "recognizing"] as const)
+    for (const phase of [null, "preparing", "stopping", "listening", "recognizing"] as const)
       expect(copy(phase).hint).not.toContain("off again");
+    // While cancelling, never claim the microphone is already off.
+    expect(copy("stopping").title).toBe("Cancelling voice check…");
+    expect(copy("stopping").hint).not.toContain("stays off");
+    expect(copy("stopping").hint).not.toContain("off again");
   });
 
   it("explains before the check what turning the feature on adds, and names the shortcut", () => {
@@ -117,7 +128,14 @@ describe("the welcome voice check", () => {
     expect(text("heard", "open Safari")).toContain("You said");
     expect(text("heard", "open Safari")).toContain("“open Safari”");
     expect(text("recognizing", "open")).toContain("“open…");
-    for (const phase of [null, "preparing", "missed", "silence", "unavailable"] as const)
+    for (const phase of [
+      null,
+      "preparing",
+      "stopping",
+      "missed",
+      "silence",
+      "unavailable",
+    ] as const)
       expect(text(phase, "open Safari")).toBe("null");
     expect(text("heard", "")).toBe("null");
   });

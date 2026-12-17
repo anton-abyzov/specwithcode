@@ -4,7 +4,7 @@ import type { PracticePhase } from "@specweave-studio/shared/liveAgent/protocol"
 import { useTx } from "../../i18n";
 
 /** Where the welcome window's voice check stands: a signal from the helper, or our own. */
-export type HearingPhase = PracticePhase | "preparing" | null;
+export type HearingPhase = PracticePhase | "preparing" | "stopping" | null;
 
 /**
  * How one voice check ended. `words`: speech was recognized. `noWords`: sound, but no words came
@@ -71,30 +71,33 @@ export function hearingCheckCopy(
   const title =
     phase === "preparing"
       ? tx("Getting ready…")
-      : listening
-        ? tx("Listening…")
-        : outcome === "words"
-          ? tx("{name} can hear you", { name })
-          : outcome === "noWords"
-            ? tx("{name} heard sound, but no words", { name })
-            : outcome === "silence"
-              ? tx("No sound came through")
-              : outcome === "noPermission"
-                ? tx("Voice is not allowed yet")
-                : outcome === "noRecognizer"
-                  ? tx("Speech recognition isn’t ready on this Mac")
-                  : outcome === "noMicrophone"
-                    ? tx("No microphone found")
-                    : outcome === "unavailable"
-                      ? tx("Speech is unavailable")
-                      : at.page === "sample"
-                        ? tx("Hear a sample reply")
-                        : tx("Welcome to {name}", { name });
+      : phase === "stopping"
+        ? tx("Cancelling voice check…")
+        : listening
+          ? tx("Listening…")
+          : outcome === "words"
+            ? tx("{name} can hear you", { name })
+            : outcome === "noWords"
+              ? tx("{name} heard sound, but no words", { name })
+              : outcome === "silence"
+                ? tx("No sound came through")
+                : outcome === "noPermission"
+                  ? tx("Voice is not allowed yet")
+                  : outcome === "noRecognizer"
+                    ? tx("Speech recognition isn’t ready on this Mac")
+                    : outcome === "noMicrophone"
+                      ? tx("No microphone found")
+                      : outcome === "unavailable"
+                        ? tx("Speech is unavailable")
+                        : at.page === "sample"
+                          ? tx("Hear a sample reply")
+                          : tx("Welcome to {name}", { name });
   if (phase === "preparing")
     return {
       title,
       hint: tx("Starting the microphone on this Mac. Select Cancel voice check to cancel."),
     };
+  if (phase === "stopping") return { title, hint: tx("Waiting for the microphone to turn off.") };
   if (listening)
     return {
       title,

@@ -504,6 +504,9 @@ final class LiveAgentSpeech {
   /// Fix 11: false when no microphone buffer came for 2 s while listening, true when they return.
   var onMic: ((Bool) -> Void)?
   var onNoSpeech: (() -> Void)?
+  /// Inline voice checks report a mid-check recognizer drop immediately as noRecognizer instead of
+  /// letting an empty final read as sound without words.
+  var reportRecognizerFailure = false
   private var lastMeter: Double = 0
   // Speech queue.
   private var mic = MicWatch()
@@ -549,12 +552,27 @@ final class LiveAgentSpeech {
   /// When each ended utterance's sound stopped, until its final goes out.
   private var spokeUntil: [Int: Double] = [:]
   private var taskRecognizer: SFSpeechRecognizer?
+  private var reportedRecognizerFailure = false
 
   /// Why listening could not start. The voice check gives each its own signal.
   static let noAccess = "Check mic and speech access"
   static let noRecognizer = "Speech unavailable"
   static let noInput = "No microphone input"
   static let noStart = "Mic could not start"
+
+  /// Whether a recognition task failure means the on-device recognizer itself dropped out or
+  /// failed, rather than ordinary no-speech/noise or cancellation. Pure.
+  static func recognizerUnavailable(domain: String, code: Int, available: Bool) -> Bool {
+    if !available { return true }
+    // kAFAssistantErrorDomain: 1110 = no speech detected, 203 = retry/empty, 216/301 = cancelled.
+    if domain == "kAFAssistantErrorDomain" {
+      if code == 1110 || code == 203 || code == 216 || code == 301 { return false }
+      return true
+    }
+    if domain == NSCocoaErrorDomain && code == NSUserCancelledError { return false }
+    if domain == "SFSpeechErrorDomain" { return true }
+    return false
+  }
 
   static var authorized: Bool {
     #if LIVE_SPEECH_FIXTURE
@@ -633,6 +651,7 @@ final class LiveAgentSpeech {
     guard !running else { return }
     running = true
     recovery = MicRecovery()
+    queue.async { [weak self] in self?.reportedRecognizerFailure = false }
     #if LIVE_SPEECH_FIXTURE
     if let clip = Self.fixtureAudio {
       recognizer = Self.makeRecognizer()
@@ -836,6 +855,7 @@ final class LiveAgentSpeech {
     queue.async { [weak self] in
       self?.cancelAll()
       self?.audioGeneration = next
+      self?.reportedRecognizerFailure = false
       // A deliberate stop owes no warning; listening again starts the clock again.
       self?.mic.reset(at: nil)
     }
@@ -967,8 +987,19 @@ final class LiveAgentSpeech {
     }
   }
 
+  private func reportRecognizerDrop() {
+    guard reportRecognizerFailure, !reportedRecognizerFailure else { return }
+    reportedRecognizerFailure = true
+    let source = audioGeneration
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.running, self.engineGeneration == source else { return }
+      self.onFailure?(Self.noRecognizer)
+    }
+  }
+
   private func startSegment(_ generation: Int) {
     guard let recognizer = taskRecognizer, recognizer.isAvailable else {
+      reportRecognizerDrop()
       apply(log.failed(generation))
       return
     }
@@ -997,7 +1028,11 @@ final class LiveAgentSpeech {
       return
     }
     if let error {
-      Self.trace.notice("recognizer error=\((error as NSError).code)")
+      let ns = error as NSError
+      Self.trace.notice("recognizer error=\(ns.code)")
+      if Self.recognizerUnavailable(domain: ns.domain, code: ns.code, available: taskRecognizer?.isAvailable == true) {
+        reportRecognizerDrop()
+      }
       apply(log.failed(generation))
       segments[generation]?.task?.cancel()
       segments[generation] = nil

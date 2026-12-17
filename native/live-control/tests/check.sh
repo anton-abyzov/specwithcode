@@ -94,7 +94,7 @@ case "${1:-all}" in
     ' "$clips"
     "${compiler[@]}" -target "$agent_host" -D LIVE_SPEECH_FIXTURE -parse-as-library "${panel[@]}" "${agent[@]}" \
       "$src/tests/VoiceCheckAudio.swift" -o "$out"
-    "$out" "heard=$clips/words.aiff" "heard=$clips/open-safari.aiff" "silence=$clips/silence.wav" "${PERSI_VOICECHECK_NOISE:-missed}=$clips/noise.wav"
+    "$out" "heard:can you hear me=$clips/words.aiff" "heard:open safari=$clips/open-safari.aiff" "silence=$clips/silence.wav" "${PERSI_VOICECHECK_NOISE:-missed}=$clips/noise.wav"
     [[ -n ${2:-} ]] || rm -rf "$clips"
     ;;
   bench)

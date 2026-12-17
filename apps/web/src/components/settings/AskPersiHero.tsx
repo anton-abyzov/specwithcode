@@ -509,18 +509,23 @@ export function AskPersiHero({
     };
   }, [compact]);
 
-  const label = playing
-    ? tx("End playback")
-    : active
-      ? tx("Cancel voice check")
-      : hearingOutcome(phase)
-        ? tx("Try again")
-        : tx("Try the mic");
+  const label =
+    phase === "stopping"
+      ? tx("Cancelling…")
+      : playing
+        ? tx("End playback")
+        : active
+          ? tx("Cancel voice check")
+          : hearingOutcome(phase)
+            ? tx("Try again")
+            : tx("Try the mic");
   const ink = "var(--ask-ink)";
   return (
     <div
       ref={root}
-      data-moment={heard ? "heard" : listening ? "listening" : active ? "busy" : "rest"}
+      data-moment={
+        heard ? "heard" : listening ? "listening" : active || phase === "stopping" ? "busy" : "rest"
+      }
       className={cn(
         "relative isolate w-full shrink-0 overflow-hidden",
         "[--ask-ink:#2C1170] [--ask-echo:#6D4FB5] [--ask-orbit:#6D4FB5] dark:[--ask-ink:#F4F0FF] dark:[--ask-echo:#A88CF6] dark:[--ask-orbit:#A88CF6]",
@@ -641,7 +646,7 @@ export function AskPersiHero({
             disabled={busy && !active}
             className="relative flex h-10 min-w-40 items-center justify-center gap-2.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-md outline-offset-4 hover:bg-primary/90 disabled:opacity-60 motion-safe:transition-[transform,background-color] motion-safe:active:scale-95"
           >
-            {phase === "preparing" ? (
+            {phase === "preparing" || phase === "stopping" ? (
               <LoaderCircleIcon className="size-4.5 motion-safe:animate-spin" />
             ) : active ? (
               <SquareIcon className="size-3.5 fill-current" />

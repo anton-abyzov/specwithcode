@@ -281,7 +281,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
                     (typeof signal === "string" &&
                       signal.startsWith("said:") &&
                       signal.length <= 605 &&
-                      !/[\u0000-\u001f\u007f]/.test(signal)))
+                      !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(signal)))
               )
                 practice.onSignal?.(signal);
             };

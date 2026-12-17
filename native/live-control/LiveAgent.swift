@@ -2624,6 +2624,7 @@ final class AgentVoiceCheck {
       return
     }
     let input = LiveAgentSpeech()
+    input.reportRecognizerFailure = true
     mic = input
     hearing = VoiceCheckHearing()
     let began = now

@@ -7,6 +7,13 @@ import Foundation
 /// would receive. Needs an already authorized on-device recognizer.
 @main
 struct VoiceCheckAudio {
+  /// Normalized words for matching known generated clips regardless of case or punctuation.
+  static func normalize(_ text: String) -> String {
+    text.lowercased()
+      .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+      .joined(separator: " ")
+  }
+
   /// `quiet` seconds of digital silence, then the clip, as 1024-frame buffers like the tap's.
   static func buffers(_ path: String, lead: Double = 0.4) throws -> [AVAudioPCMBuffer] {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
@@ -51,11 +58,14 @@ struct VoiceCheckAudio {
   }
 
   @MainActor static func main() async throws {
-    // Each argument is `expected-outcome=path`. The outcome is asserted, the words are printed.
+    // Each argument is `expected-outcome[:expected-words]=path`. Both outcome and words are asserted.
     var failed = false
     for argument in CommandLine.arguments.dropFirst() {
       let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
       precondition(parts.count == 2)
+      let spec = parts[0].split(separator: ":", maxSplits: 1).map(String.init)
+      let wantOutcome = spec[0]
+      let wantWords = spec.count > 1 ? spec[1] : nil
       let start = ProcessInfo.processInfo.systemUptime
       let signals = try await run(parts[1])
       let seconds = String(format: "%.1f", ProcessInfo.processInfo.systemUptime - start)
@@ -64,13 +74,21 @@ struct VoiceCheckAudio {
       let name = URL(fileURLWithPath: parts[1]).deletingPathExtension().lastPathComponent
       print("\(name): outcome \(outcome)\(said.map { ", you said \"\($0)\"" } ?? ", no words") • \(seconds) s")
       print("  signals: \(signals.joined(separator: " → "))")
-      if outcome != parts[0] {
+      if outcome != wantOutcome {
         failed = true
-        print("  expected \(parts[0])")
+        print("  expected outcome \(wantOutcome)")
       }
-      if parts[0] != "heard" && said != nil {
+      if wantOutcome != "heard" && said != nil {
         failed = true
         print("  words reported without a heard outcome")
+      }
+      if let wantWords {
+        let got = said.map(normalize) ?? ""
+        let want = normalize(wantWords)
+        if got != want {
+          failed = true
+          print("  expected words \"\(want)\", got \"\(got)\"")
+        }
       }
     }
     print("No audio input opened, no window shown, no event sent, nothing run.")

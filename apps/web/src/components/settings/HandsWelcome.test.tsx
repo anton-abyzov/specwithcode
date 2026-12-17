@@ -534,6 +534,31 @@ it("only marks the practice as heard on a spoken final, never on readiness, nois
   expect(moment()).toBe("heard");
 });
 
+it("keeps a neutral cancelling state until a cancelled welcome voice check settles", async () => {
+  const { bridge, click, report } = await mount();
+  const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissionAction.mockReturnValueOnce(pending.promise);
+  await click("Try the mic");
+  const ticket = bridge.permissionAction.mock.calls[0]![2]!;
+  act(() => {
+    ticket.onSignal?.("listening");
+    ticket.onSignal?.("said:Hello");
+  });
+  expect(text()).toContain("“Hello…");
+  await click("Cancel voice check");
+  expect(bridge.cancelVoiceCheck).toHaveBeenCalledExactlyOnceWith(ticket.id);
+  // While the helper is still tearing down, never claim the microphone is already off.
+  expect(text()).toContain("Cancelling voice check…");
+  expect(text()).not.toContain("You said");
+  expect(text()).not.toContain("stays off");
+  expect(text()).not.toContain("off again");
+  await act(async () => {
+    pending.resolve(ok(report));
+  });
+  expect(text()).toContain("The microphone stays off until then");
+  expect(text()).not.toContain("Cancelling voice check…");
+});
+
 it("can continue setup during a sample without reviving a cancelled response", async () => {
   const { bridge, click, report, buttons } = await mount();
   const pending = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
