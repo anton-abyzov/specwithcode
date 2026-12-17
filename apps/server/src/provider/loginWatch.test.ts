@@ -157,7 +157,6 @@ describe("watchLoginChanges", () => {
           onChange: Queue.offer(changes, undefined).pipe(Effect.asVoid),
           debounce: "30 millis",
         });
-        yield* Effect.sleep("100 millis");
 
         // The CLI rewrites the file all the time for the same account.
         yield* fs.writeFileString(
@@ -281,7 +280,6 @@ describe("watchMarkChanges", () => {
           onChange: Queue.offer(changes, undefined).pipe(Effect.asVoid),
           debounce: "30 millis",
         });
-        yield* Effect.sleep("100 millis");
 
         // Bookkeeping for the same account and unrelated files in the home folder.
         yield* fs.writeFileString(
@@ -314,6 +312,42 @@ describe("watchMarkChanges", () => {
         yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
         yield* Effect.sleep("200 millis");
         assert.strictEqual(yield* Queue.size(changes), 0);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("catches nested missing folders created step-by-step right after startup", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const configDir = path.join(home, ".config");
+        const profiles = path.join(configDir, "anthropic");
+        const configs = path.join(profiles, "configs");
+        const readMark = anthropicProfileMark(profiles).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+        );
+        const changes = yield* Queue.unbounded<void>();
+        yield* watchMarkChanges({
+          watches: [{ directory: profiles }, { directory: configs }],
+          readMark,
+          onChange: Queue.offer(changes, undefined).pipe(Effect.asVoid),
+          debounce: "30 millis",
+        });
+
+        // Create each nested directory separately immediately after watchMarkChanges returns.
+        yield* fs.makeDirectory(configDir);
+        yield* fs.makeDirectory(profiles);
+        yield* fs.makeDirectory(configs);
+        yield* fs.writeFileString(path.join(profiles, "active_config"), "default");
+        yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
+        yield* Queue.clear(changes);
+
+        // A later edit inside the newly watched folder still notifies.
+        yield* fs.remove(path.join(profiles, "active_config"));
+        yield* Queue.take(changes).pipe(Effect.timeout(WATCH_EVENT_WAIT));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );
