@@ -173,29 +173,44 @@ struct GuideClick {
 
 /// Keyboard events a listen-only tap received, split by tag. `own` carries one of this helper's
 /// stamps, `unstamped` this helper's tag with sequence 0 (the source's own user data, as if the
-/// stamp set on the event was lost on the way), `person` no tag. Counts only, never a key.
+/// stamp set on the event was lost on the way), `person` no tag. The unstamped ones are also
+/// counted by event type, so a live run shows which of this helper's events lose their stamp.
+/// Counts only, never a key.
 struct AgentTapKeys: Equatable {
   private(set) var own: UInt64 = 0
   private(set) var unstamped: UInt64 = 0
   private(set) var person: UInt64 = 0
+  private(set) var unstampedDown: UInt64 = 0
+  private(set) var unstampedUp: UInt64 = 0
+  private(set) var unstampedFlags: UInt64 = 0
 
   var all: UInt64 { own &+ unstamped &+ person }
   /// This helper's own keyboard events only. The person's keys also count as their input, so they
   /// never prove one of this helper's keys arrived.
   var helper: UInt64 { own &+ unstamped }
 
-  mutating func count(tag: Int64) {
+  mutating func count(tag: Int64, type: CGEventType) {
     if !LiveInput.isTagged(tag) {
       person &+= 1
     } else if UInt32(truncatingIfNeeded: tag) == 0 {
       unstamped &+= 1
+      switch type {
+      case .keyDown: unstampedDown &+= 1
+      case .keyUp: unstampedUp &+= 1
+      case .flagsChanged: unstampedFlags &+= 1
+      default: break
+      }
     } else {
       own &+= 1
     }
   }
 
-  /// One stderr field set: `keys=<all> own=<n> unstamped=<n> person=<n>`.
-  var log: String { "keys=\(all) own=\(own) unstamped=\(unstamped) person=\(person)" }
+  /// One stderr field set: `keys=<all> own=<n> unstamped=<n> person=<n>
+  /// unstamped_types=keyDown:<n>,keyUp:<n>,flagsChanged:<n>`.
+  var log: String {
+    "keys=\(all) own=\(own) unstamped=\(unstamped) person=\(person) "
+      + "unstamped_types=keyDown:\(unstampedDown),keyUp:\(unstampedUp),flagsChanged:\(unstampedFlags)"
+  }
 }
 
 /// One stderr line when the tap starts, so a live run shows what the tap can hear. Codes only.
@@ -404,7 +419,7 @@ final class LiveTakeover {
     }
     let tag = event.getIntegerValueField(.eventSourceUserData)
     if type == .keyDown || type == .keyUp || type == .flagsChanged {
-      locked { keys.count(tag: tag) }
+      locked { keys.count(tag: tag, type: type) }
     }
     if LiveInput.isTagged(tag) {
       let location = event.location

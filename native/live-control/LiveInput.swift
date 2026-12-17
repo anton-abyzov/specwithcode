@@ -479,7 +479,8 @@ struct AgentGestureRun {
     let event = hooks.make(type, hooks.point(x, y), LiveInput.cgButton(button))
     if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
     if !flags.isEmpty { event?.flags = flags }
-    event?.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(0))
+    // No tag here: `hooks.tag` stamps an event before it posts, and the field keeps only its first
+    // value. A stored up the ledger posts on a stop gets the bare tag there.
     return event
   }
 
@@ -505,7 +506,6 @@ struct AgentGestureRun {
       held.insert(modifier.flag)
       down.flags = held
       up.flags = []
-      up.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(0))
       out.append((modifier.code, down, up))
     }
     return out
@@ -693,7 +693,12 @@ final class AgentInputLedger {
     var kept: [(entry: Entry, ups: [CGEvent])] = []
     for item in held.reversed() {
       if !item.ups.isEmpty {
-        item.ups.forEach(poster)
+        // A stored up may have been built untagged, to be stamped at its turn: tag it now, so the
+        // tap never takes this helper's release for the person's input. A stamp it has stays.
+        for up in item.ups {
+          LiveInput.tagIfUntagged(up)
+          poster(up)
+        }
       } else if let event = release(item.entry) { poster(event) } else { kept.append(item) }
     }
     held = kept.reversed()
@@ -874,6 +879,82 @@ final class LiveInput {
   static let magic: Int64 = 0x5045_5253
   static func isTagged(_ value: Int64) -> Bool { value >> 32 == magic }
   static func tag(_ sequence: UInt32) -> Int64 { magic << 32 | Int64(sequence) }
+
+  /// Sets an event's stamp; true when the event now carries it. A CGEvent keeps the first value
+  /// set on `eventSourceUserData`: a later set is ignored (macOS 27.3; t95 run 4). An up built
+  /// with the bare tag before its down posted therefore went out unstamped however it was stamped
+  /// at posting, so no key press, click or gesture was ever acknowledged by its last event. Only
+  /// `stamp` and `tagIfUntagged` set the field on an event this helper posts in order.
+  @discardableResult static func stamp(_ event: CGEvent, _ sequence: UInt32) -> Bool {
+    event.setIntegerValueField(.eventSourceUserData, value: tag(sequence))
+    return event.getIntegerValueField(.eventSourceUserData) == tag(sequence)
+  }
+
+  /// The bare tag on an event that carries no tag yet (one built without a tagged source), so a
+  /// release the ledger posts is never taken for the person's input. A stamp stays.
+  static func tagIfUntagged(_ event: CGEvent) {
+    if !isTagged(event.getIntegerValueField(.eventSourceUserData)) { stamp(event, 0) }
+  }
+
+  /// A key press's events in posting order: each modifier's down, the key's down and up, then each
+  /// modifier's up, the last held lifted first. None carries a stamp yet: `send` sets each as it
+  /// posts. Every up is built before the first down posts; a release before its turn carries the
+  /// source's bare tag.
+  struct PressEvents {
+    let modifiers: [(code: CGKeyCode, down: CGEvent, up: CGEvent)]
+    let keyDown: CGEvent
+    let keyUp: CGEvent
+
+    var posting: [CGEvent] { modifiers.map(\.down) + [keyDown, keyUp] + modifiers.reversed().map(\.up) }
+  }
+
+  static func pressEvents(_ stroke: AgentKeys.Stroke, source: () -> CGEventSource?) -> PressEvents? {
+    var flags: CGEventFlags = []
+    var downs: [(code: CGKeyCode, down: CGEvent, up: CGEvent)] = []
+    for code in stroke.modifiers {
+      if let flag = AgentKeys.modifiers.values.first(where: { $0.code == code })?.flag { flags.insert(flag) }
+      guard let down = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: true),
+            let up = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: false) else { return nil }
+      down.flags = flags
+      downs.append((code, down, up))
+    }
+    // Each modifier's up carries the flags still held after it lifts.
+    var lifting = flags
+    for index in downs.indices.reversed() {
+      if let flag = AgentKeys.modifiers.values.first(where: { $0.code == downs[index].code })?.flag {
+        lifting.remove(flag)
+      }
+      downs[index].up.flags = lifting
+    }
+    guard let keyDown = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: true),
+          let keyUp = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: false) else {
+      return nil
+    }
+    keyDown.flags = stroke.flags
+    keyUp.flags = stroke.flags
+    return PressEvents(modifiers: downs, keyDown: keyDown, keyUp: keyUp)
+  }
+
+  /// One run of typed text as a down and an up, neither stamped yet.
+  static func typedRunEvents(_ units: [UniChar], source: () -> CGEventSource?) -> (down: CGEvent, up: CGEvent)? {
+    guard let down = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: true),
+          let up = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: false) else { return nil }
+    down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+    up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+    return (down, up)
+  }
+
+  /// One click's down and up at `point`, neither stamped yet.
+  static func clickEvents(_ point: CGPoint, _ button: AgentButton, index: Int,
+                          source: () -> CGEventSource?) -> (down: CGEvent, up: CGEvent)? {
+    guard let down = CGEvent(mouseEventSource: source(), mouseType: downType(button), mouseCursorPosition: point,
+                             mouseButton: cgButton(button)),
+          let up = CGEvent(mouseEventSource: source(), mouseType: upType(button), mouseCursorPosition: point,
+                           mouseButton: cgButton(button)) else { return nil }
+    down.setIntegerValueField(.mouseEventClickState, value: Int64(index))
+    up.setIntegerValueField(.mouseEventClickState, value: Int64(index))
+    return (down, up)
+  }
 
   let queue = DispatchQueue(label: "persi.agent.input", qos: .userInteractive)
   var acknowledged: () -> UInt32 = { 0 }
@@ -1717,15 +1798,19 @@ final class LiveInput {
         return gestureHit(point, draw: true, observation).refusal == nil ? nil : AgentGestureRun.dropChanged
       }
     }
+    // `posted` follows the `tag` of the same event. The stamp it records is the one meant, never
+    // what the event reads back: a bare tag reads as 0 and would make any `seen` acknowledge.
+    var meant: UInt32 = 0
     hooks.tag = { [self] event in
       let stamp = locked { () -> UInt32 in
         sequence &+= 1
         return sequence
       }
-      event.setIntegerValueField(.eventSourceUserData, value: Self.tag(stamp))
+      meant = stamp
+      Self.stamp(event, stamp)
     }
-    hooks.posted = { [self] event, kind in
-      let stamp = UInt32(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUserData))
+    hooks.posted = { [self] _, kind in
+      let stamp = meant
       locked {
         let time = now
         if times.posted == nil { times.posted = time }
@@ -2246,7 +2331,10 @@ final class LiveInput {
     if down != nil && upEvent == nil { return false }
     sequence &+= 1
     let stamp = sequence
-    event.setIntegerValueField(.eventSourceUserData, value: Self.tag(stamp))
+    // An event that cannot carry its stamp would never be acknowledged: new input does not post.
+    // An up that lets go of what this act pressed still goes, and `last` keeps the stamp it should
+    // have carried, so the act is never confirmed by the tap.
+    if !Self.stamp(event, stamp) && up == nil { return false }
     // Keys under any secure input. A button down or a wheel step once the holder is unknown or in
     // front, or owns the window at the pointer: read at the moment of posting, so a password
     // prompt or holder window that came forward after the last check gets nothing.
@@ -2432,14 +2520,8 @@ final class LiveInput {
     for index in 1...count {
       guard live(token) else { return .stopped }
       guard recheck() else { return .changed }
-      let down = CGEvent(mouseEventSource: source(), mouseType: Self.downType(button), mouseCursorPosition: point,
-                         mouseButton: Self.cgButton(button))
-      let up = CGEvent(mouseEventSource: source(), mouseType: Self.upType(button), mouseCursorPosition: point,
-                       mouseButton: Self.cgButton(button))
-      guard let down, let up else { return .failed }
-      down.setIntegerValueField(.mouseEventClickState, value: Int64(index))
-      up.setIntegerValueField(.mouseEventClickState, value: Int64(index))
-      up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+      guard let pair = Self.clickEvents(point, button, index: index, source: source) else { return .failed }
+      let (down, up) = pair
       guard send(down, token, down: .button(button), releasing: up) else { return .stopped }
       usleep(25_000)
       guard send(up, token, up: .button(button)) else { return .stopped }
@@ -2481,31 +2563,10 @@ final class LiveInput {
 
   /// Every up is built before the first down posts; `before` runs just before the main key.
   private func press(_ stroke: AgentKeys.Stroke, _ token: Int, before: () -> Bool = { true }) -> Posted {
-    var flags: CGEventFlags = []
-    var downs: [(code: CGKeyCode, down: CGEvent, up: CGEvent)] = []
-    for code in stroke.modifiers {
-      if let flag = AgentKeys.modifiers.values.first(where: { $0.code == code })?.flag { flags.insert(flag) }
-      guard let down = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: true),
-            let up = CGEvent(keyboardEventSource: source(), virtualKey: code, keyDown: false) else { return .failed }
-      down.flags = flags
-      downs.append((code, down, up))
-    }
-    // Each modifier's up carries the flags still held after it lifts.
-    var lifting = flags
-    for index in downs.indices.reversed() {
-      if let flag = AgentKeys.modifiers.values.first(where: { $0.code == downs[index].code })?.flag {
-        lifting.remove(flag)
-      }
-      downs[index].up.flags = lifting
-      downs[index].up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
-    }
-    guard let keyDown = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: true),
-          let keyUp = CGEvent(keyboardEventSource: source(), virtualKey: stroke.code, keyDown: false) else {
-      return .failed
-    }
-    keyDown.flags = stroke.flags
-    keyUp.flags = stroke.flags
-    keyUp.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+    guard let events = Self.pressEvents(stroke, source: source) else { return .failed }
+    let downs = events.modifiers
+    let keyDown = events.keyDown
+    let keyUp = events.keyUp
     // On an abort the caller releases the ledger, which holds every modifier pressed here.
     var pressed = 0
     for item in downs {
@@ -2585,11 +2646,8 @@ final class LiveInput {
       let units = Array(piece.utf16)
       guard !units.isEmpty else { return .ok }
       guard ready() else { return .changed }
-      guard let down = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: true),
-            let up = CGEvent(keyboardEventSource: source(), virtualKey: 0, keyDown: false) else { return .failed }
-      down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-      up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-      up.setIntegerValueField(.eventSourceUserData, value: Self.tag(0))
+      guard let pair = Self.typedRunEvents(units, source: source) else { return .failed }
+      let (down, up) = pair
       // The deadline is read last, right before the run posts: past it, nothing more is typed.
       if overdue() { return .late }
       guard send(down, token, down: .key(0), releasing: up) else { return .stopped }

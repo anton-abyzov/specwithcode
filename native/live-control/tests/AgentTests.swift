@@ -3354,11 +3354,13 @@ struct AgentTests {
              "never under secure input, for its holder, Persi, a protected app or another app")
       // The tap counts keyboard events by tag: the helper's stamps, its bare tag, and the person's.
       var keys = AgentTapKeys()
-      keys.count(tag: LiveInput.tag(4))
-      keys.count(tag: LiveInput.tag(0))
-      keys.count(tag: 0)
-      expect(keys.all == 3 && keys.helper == 2 && keys.log == "keys=3 own=1 unstamped=1 person=1",
-             "tap key counts by tag; the person's key never stands in for the helper's")
+      keys.count(tag: LiveInput.tag(4), type: .keyDown)
+      keys.count(tag: LiveInput.tag(0), type: .keyUp)
+      keys.count(tag: LiveInput.tag(0), type: .flagsChanged)
+      keys.count(tag: 0, type: .keyDown)
+      expect(keys.all == 4 && keys.helper == 3
+        && keys.log == "keys=4 own=1 unstamped=2 person=1 unstamped_types=keyDown:0,keyUp:1,flagsChanged:1",
+             "tap key counts by tag, unstamped ones by type; the person's key never stands in for the helper's")
       let line = AgentTapReport.start(mask: LiveTakeover.mask, accessibility: true, listen: false, secureInput: true,
                                       hold: "blocking")
       expect(line.contains("keyDown=1 keyUp=1 flags=1 scroll=1") && line.contains("ax=1 listen=0 secure=1 hold=blocking"),

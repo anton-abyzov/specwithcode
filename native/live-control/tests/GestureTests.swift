@@ -16,6 +16,125 @@ extension AgentTests {
     windowPlaces()
     gestureRules()
     gestureInk()
+    ownStamps()
+  }
+
+  // MARK: Own stamps
+
+  /// t95 run 4: the tap heard every key, but each up arrived with the bare tag. A CGEvent keeps the
+  /// first value set on `eventSourceUserData`, and every up was given the bare tag when it was
+  /// built, so its stamp at posting was lost and no press, click or gesture was acknowledged by
+  /// its last event. Each event below is stamped in posting order, as `send` and the gesture's
+  /// `tag` hook do, and fed to the takeover tap's own path.
+  static func ownStamps() {
+    let source = { () -> CGEventSource? in
+      let source = CGEventSource(stateID: .privateState)
+      source?.userData = LiveInput.tag(0)
+      return source
+    }
+    func heard(_ events: [CGEvent], from first: UInt32) -> (tap: LiveTakeover, stamps: [UInt32], took: Bool) {
+      let tap = LiveTakeover()
+      var released = false
+      tap.releaseHeld = { released = true }
+      var took = true
+      var stamps: [UInt32] = []
+      for (offset, event) in events.enumerated() {
+        took = LiveInput.stamp(event, first + UInt32(offset)) && took
+        stamps.append(UInt32(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUserData)))
+        tap.handleForTest(event.type, event)
+      }
+      return (tap, stamps, took && !released && !tap.paused)
+    }
+
+    // cmd+down and Return, the two presses of t95 run 4 (key_ack seen=2 last=4, seen=5 last=6).
+    let layout: AgentKeys.Layout = [:]
+    guard let chord = AgentKeys.chord(["cmd", "down"], layout: layout),
+          let press = LiveInput.pressEvents(chord, source: source),
+          let returnPress = LiveInput.pressEvents(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), source: source)
+    else { return expect(false, "press events build") }
+    expect(press.posting.count == 4 && press.posting.first?.type == .flagsChanged && press.posting[2].type == .keyUp,
+           "cmd+down posts the modifier, the key's down and up, then lets the modifier go")
+    let chordHeard = heard(press.posting, from: 1)
+    expect(chordHeard.took && chordHeard.stamps == [1, 2, 3, 4], "every event of a chord carries its own stamp")
+    expect(chordHeard.tap.acknowledged == 4 && chordHeard.tap.keyEvents.own == 4
+      && chordHeard.tap.keyEvents.unstamped == 0, "the tap acknowledges a chord by its last up")
+    let returnHeard = heard(returnPress.posting, from: 5)
+    expect(returnHeard.took && returnHeard.tap.acknowledged == 6 && returnHeard.tap.keyEvents.unstamped == 0,
+           "the tap acknowledges a key by its up")
+    let shifted = AgentKeys.Stroke(code: 0, flags: [.maskShift, .maskAlternate], modifiers: [56, 58])
+    guard let both = LiveInput.pressEvents(shifted, source: source) else { return expect(false, "two modifiers build") }
+    expect(both.modifiers[0].down.flags.contains(.maskShift) && both.modifiers[1].up.flags.contains(.maskShift)
+      && !both.modifiers[1].up.flags.contains(.maskAlternate) && both.modifiers[0].up.flags.isEmpty,
+           "each modifier's up keeps the flags still held after it")
+    expect(heard(both.posting, from: 1).tap.acknowledged == 6, "a two modifier press is acknowledged by its last up")
+
+    // A typed run and a click end with an up as well.
+    guard let typed = LiveInput.typedRunEvents(Array("hi".utf16), source: source),
+          let click = LiveInput.clickEvents(CGPoint(x: 10, y: 10), .left, index: 2, source: source)
+    else { return expect(false, "typed run and click build") }
+    let typedHeard = heard([typed.down, typed.up], from: 7)
+    expect(typedHeard.took && typedHeard.tap.acknowledged == 8 && typedHeard.tap.keyEvents.own == 2,
+           "the tap acknowledges a typed run by its up")
+    let clickHeard = heard([click.down, click.up], from: 9)
+    expect(clickHeard.took && clickHeard.tap.acknowledged == 10
+      && click.up.getIntegerValueField(.mouseEventClickState) == 2, "the tap acknowledges a click by its up")
+
+    // A gesture's events, its held modifier's down and up included, each carry their own stamp.
+    var tags: [Int64] = []
+    let ledger = AgentInputLedger(latch: AgentStopLatch(), poster: { tags.append($0.getIntegerValueField(.eventSourceUserData)) },
+                                  release: { _ in nil })
+    var next: UInt32 = 0
+    var recorded: [UInt32] = []
+    let plan = AgentGesture.dragPlan(stopDrag)
+    let drag = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
+      hooks.tag = { event in
+        next += 1
+        LiveInput.stamp(event, next)
+      }
+      hooks.posted = { event, _ in recorded.append(UInt32(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUserData))) }
+    })
+    let stamps = tags.map { UInt32(truncatingIfNeeded: $0) }
+    expect(drag.result.0 == "done" && tags.count == plan.events.count + 2 && tags.allSatisfy(LiveInput.isTagged)
+      && stamps == Array(1...UInt32(tags.count)) && recorded.last == UInt32(plan.events.count + 1),
+           "every gesture event carries its own stamp, its up last before the modifier's")
+
+    // A stop lets go through the stored ups, built untagged so each can take its stamp: the ledger
+    // tags each with the bare tag, so the tap never takes the release for the person's input.
+    var released: [CGEvent] = []
+    let latch = AgentStopLatch()
+    let stopLedger = AgentInputLedger(latch: latch, poster: { released.append($0) }, release: { _ in nil })
+    let stopped = run(true, plan, stopLedger, mods: ["shift"], live: { !latch.tripped }, at: { index in
+      if index == 10 {
+        latch.trip("stop_button")
+        released = []
+        _ = stopLedger.releaseAll()
+      }
+    }, configure: { hooks in
+      hooks.tag = { event in
+        next += 1
+        LiveInput.stamp(event, next)
+      }
+    })
+    let tap = LiveTakeover()
+    var tookOver = false
+    tap.releaseHeld = { tookOver = true }
+    tap.setWorking(true)
+    for event in released { tap.handleForTest(event.type, event) }
+    expect(stopped.result.1 == "released_mid_drag" && released.count == 5
+      && released.allSatisfy { LiveInput.isTagged($0.getIntegerValueField(.eventSourceUserData)) }
+      && !tookOver && tap.inputs.all == 0, "a stop's releases carry this helper's tag and are never the person's")
+    // A stored up that already carries its stamp keeps it when released.
+    let stamped = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)!
+    LiveInput.stamp(stamped, 42)
+    LiveInput.tagIfUntagged(stamped)
+    expect(stamped.getIntegerValueField(.eventSourceUserData) == LiveInput.tag(42), "a release keeps its stamp")
+    // The person's key is still the person's: untagged, it counts as their input.
+    let person = LiveTakeover()
+    person.releaseHeld = {}
+    person.setWorking(true)
+    person.handleForTest(.keyDown, CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!)
+    expect(person.keyEvents.person == 1 && person.keyEvents.helper == 0 && person.inputs.all == 1,
+           "an untagged key is the person's input")
   }
 
   // MARK: Wire
