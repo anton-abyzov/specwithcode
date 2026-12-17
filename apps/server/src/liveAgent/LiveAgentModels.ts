@@ -14,6 +14,15 @@
  */
 import { ProviderInstanceId } from "@specweave-studio/contracts";
 import { LIVE_AGENT_MAX_FRAME_EDGE } from "@specweave-studio/shared/liveAgent/limits";
+import {
+  compatibleRouteId,
+  isLocalBaseUrl,
+  isOllamaCloudModel,
+  visionCheckFor,
+  visionCodeIsVerdict,
+  type LiveAgentRouteCheckRequest,
+  type LiveAgentRouteCheckResult,
+} from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_PLAN_DEFAULT_MODEL,
@@ -50,6 +59,8 @@ import {
 import { untrustedBlock } from "@specweave-studio/shared/liveAgent/safetyRules";
 import {
   teamRulesHoldRefusal,
+  teamRulesModelAllowed,
+  teamRulesProviderAllowed,
   teamRulesSelectionRefusal,
   teamRulesToolRefusal,
   type TeamRulesState,
@@ -63,6 +74,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Random from "effect/Random";
+import * as Redacted from "effect/Redacted";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
@@ -105,7 +119,9 @@ import {
   readPlanTier,
   writePlanTier,
 } from "./LiveAgentPlan.ts";
+import { checkConnection, checkVision } from "./LiveAgentRouteCheck.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
+import { VISION_PROBES } from "./visionProbes.ts";
 
 /** A grant ends after this long without a request. */
 export const LIVE_AGENT_GRANT_IDLE_MS = 10 * 60_000;
@@ -168,10 +184,7 @@ export function plannerDriver(config: Pick<LiveAgentConfig, "provider">): string
 }
 
 export function isLocal(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): boolean {
-  return (
-    config.provider === "openai-compatible" &&
-    LiveAgentConfigLayer.isLoopbackEndpoint(config.baseUrl)
-  );
+  return config.provider === "openai-compatible" && isLocalBaseUrl(config.baseUrl);
 }
 
 function plannerRecipient(config: LiveAgentConfig): string {
@@ -202,6 +215,14 @@ export function configReason(
   if (config.provider === "codex-plan")
     return codexAvailable ? decisionPriceReason(config) : "codex_unavailable";
   if (config.provider === "openai-compatible" && config.baseUrl === "") return "no_base_url";
+  if (visionCheckFor(config)?.ok === false) return "vision_failed";
+  // The local Ollama choice cannot give consent to a cloud model via the same loopback API.
+  if (
+    config.provider === "openai-compatible" &&
+    compatibleRouteId(config.baseUrl) === "ollama" &&
+    isOllamaCloudModel(config.model)
+  )
+    return "vision_failed";
   // A server on this Mac needs no key, but it may still bill (a local proxy): its prices are
   // entered like any other, and 0 and 0 is the explicit choice of a free server.
   if (!isLocal(config) && !config.hasKey) return "no_key";
@@ -462,6 +483,9 @@ export class LiveAgentModels extends Context.Service<
   LiveAgentModels,
   {
     readonly status: Effect.Effect<LiveAgentStatus>;
+    readonly routeCheck: (
+      request: LiveAgentRouteCheckRequest,
+    ) => Effect.Effect<LiveAgentRouteCheckResult | LiveAgentRouteError>;
     readonly visionModels: (
       version: number,
     ) => Effect.Effect<readonly string[] | LiveAgentRouteError>;
@@ -702,6 +726,73 @@ const make = Effect.gen(function* () {
   const revokeAll = Effect.suspend(() =>
     Effect.forEach([...grants.values()], endState, { discard: true }),
   );
+
+  // Listing models needs the provider but no model choice yet. Filter the answer through the
+  // current model allowlist. Neither check invokes a decider or sees a frame from this Mac.
+  const checkPermit = yield* Semaphore.make(1);
+  const routeCheck = (request: LiveAgentRouteCheckRequest) =>
+    Effect.gen(function* (): Effect.fn.Return<LiveAgentRouteCheckResult | LiveAgentRouteError> {
+      const { model, baseUrl, apiKey } = request;
+      const refused = (rules: TeamRulesState) =>
+        teamRulesHoldRefusal(rules) !== null ||
+        teamRulesToolRefusal(rules, "computerUse") !== null ||
+        !teamRulesProviderAllowed(rules, "openai-compatible") ||
+        (model !== "" && !teamRulesModelAllowed(rules, model));
+      if (refused(yield* teamRules.current)) return "rules_hold";
+      if (yield* updateHold.isHeld) return "busy";
+      const config = yield* store.read;
+      const key =
+        apiKey !== undefined
+          ? Redacted.make(apiKey)
+          : config.provider === "openai-compatible" && config.baseUrl === baseUrl
+            ? yield* store.apiKey(config)
+            : null;
+      const reach = checkedFetch(isLocalBaseUrl(baseUrl), resolve, connect);
+      if (request.check === "connection") {
+        const result = yield* Effect.tryPromise((signal) =>
+          checkConnection(request, key, reach, signal),
+        ).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.orElseSucceed(
+            () => ({ check: "connection", code: "timeout", models: [] }) as const,
+          ),
+        );
+        const rules = yield* teamRules.current;
+        if (refused(rules)) return "rules_hold";
+        if ((yield* store.read).version !== config.version || (yield* updateHold.isHeld))
+          return "busy";
+        return {
+          ...result,
+          models: result.models.filter(({ id }) => teamRulesModelAllowed(rules, id)),
+        };
+      }
+
+      const probe =
+        VISION_PROBES[yield* Random.nextIntBetween(0, VISION_PROBES.length, { halfOpen: true })]!;
+      const started = yield* Clock.currentTimeMillis;
+      const code = yield* Effect.tryPromise((signal) =>
+        checkVision(request, key, reach, signal, probe),
+      ).pipe(
+        Effect.timeout(PLANNER_DEADLINE_MS),
+        Effect.orElseSucceed(() => "timeout" as const),
+      );
+      const atMs = yield* Clock.currentTimeMillis;
+      const result = { check: "vision", code, ms: Math.max(0, atMs - started) } as const;
+      if (refused(yield* teamRules.current)) return "rules_hold";
+      if (yield* updateHold.isHeld) return "busy";
+      if (!visionCodeIsVerdict(code)) return result;
+      const saved = { baseUrl, model, ok: code === "ok", atMs };
+      const state = yield* store
+        .recordVision(config.version, saved)
+        .pipe(Effect.orElseSucceed(() => "error" as const));
+      if (state === "error") return "internal";
+      if (state === "stale") return "busy";
+      if (state === "active" && !saved.ok) yield* revokeAll;
+      return { ...result, saved };
+    }).pipe(
+      checkPermit.withPermitsIfAvailable(1),
+      Effect.map(Option.getOrElse(() => "busy" as const)),
+    );
 
   const start = (mode: LiveAgentMode, previous?: string) =>
     Effect.gen(function* () {
@@ -1213,6 +1304,7 @@ const make = Effect.gen(function* () {
     start,
     end,
     revokeAll,
+    routeCheck,
     visionModels,
     check,
     turn,
