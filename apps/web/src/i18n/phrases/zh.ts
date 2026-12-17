@@ -4951,8 +4951,11 @@ export const zh: PhraseCatalog = {
     "会话可以请更强的模型审查自己的思路，然后继续工作。每次咨询都会消耗顾问模型的用量。",
   advisor: "顾问",
   "Advisor model": "顾问模型",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Claude 自带的顾问可以与会话使用同一个模型。摘要总是发给另一个模型，即顺序中的下一个。",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "摘要通常会发给其他模型。Claude 内置的顾问可以使用当前会话的模型。",
+  "Fallback for long quota waits": "配额重置等待时间过长时切换模型",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "如果顾问的配额还需超过 30 分钟才能重置，则将摘要发送给当前会话所在轨道上其他系列的模型。如果没有可用的模型，则尝试使用当前会话的模型。",
   "advisor model": "顾问模型",
   "Use the default advisor order": "使用默认的顾问顺序",
   "The Complex track": "Complex 轨道",

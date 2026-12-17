@@ -5143,8 +5143,11 @@ export const ja: PhraseCatalog = {
     "スレッドはより強いモデルに進め方の確認を頼み、そのまま作業を続けられます。相談のたびにアドバイザーモデルの使用量を消費します。",
   advisor: "アドバイザー",
   "Advisor model": "アドバイザーモデル",
-  "Claude's own advisor can be the thread's own model. A brief always goes to another model, the next one in the order.":
-    "Claude 自身のアドバイザーは、スレッドと同じモデルの場合があります。要約は常に別のモデル、つまり順序の次のモデルに送られます。",
+  "Briefs normally go to a different model. Claude’s built-in advisor can use the thread’s model.":
+    "通常、要約は別のモデルに送られます。Claude の内蔵アドバイザーはスレッドと同じモデルを使用できます。",
+  "Fallback for long quota waits": "利用枠のリセットまで長く待つ場合の代替モデル",
+  "If the advisor’s quota resets in more than 30 minutes, send the brief to another model family on this thread’s track. If none is available, try the thread’s model.":
+    "アドバイザーの利用枠がリセットされるまで 30 分を超える場合は、このスレッドと同じトラックにある別のファミリーのモデルに要約を送ります。利用できるモデルがなければ、スレッドのモデルを試します。",
   "advisor model": "アドバイザーモデル",
   "Use the default advisor order": "既定のアドバイザー順序を使う",
   "The Complex track": "Complex トラック",
