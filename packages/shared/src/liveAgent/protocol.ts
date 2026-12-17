@@ -24,6 +24,7 @@ import {
 } from "./appNames.ts";
 import { checkStrokes, gestureMs, StrokeError } from "./strokes.ts";
 import { handwriteAt } from "./handwriting.ts";
+import type { LiveAgentRouteCheckRequest, LiveAgentRouteCheckResult } from "./modelRoutes.ts";
 import {
   checkPlacement,
   isPercentSlot,
@@ -2172,6 +2173,11 @@ export const LIVE_AGENT_ROUTES = {
   voiceSample: `${LIVE_AGENT_ROUTE_PREFIX}/voice-sample`,
   /** POST the saved version on an explicit click. No inference or grants. */
   visionModels: `${LIVE_AGENT_ROUTE_PREFIX}/vision-models`,
+  /**
+   * POST a `LiveAgentRouteCheckRequest` on an explicit click: the connection or the vision check
+   * of an OpenAI-compatible address. Answers a `LiveAgentRouteCheckResult`. No grant, no screen.
+   */
+  routeCheck: `${LIVE_AGENT_ROUTE_PREFIX}/route-check`,
   /** POST `{action: "start", mode}` answers a grant; POST `{action: "end", session}`. */
   session: `${LIVE_AGENT_ROUTE_PREFIX}/session`,
   /** POST a turn request; answers NDJSON stream chunks. */
@@ -2421,6 +2427,20 @@ export interface LiveAgentConfig {
   readonly confirmSeconds: number;
   readonly shortcut: string;
   readonly consent: LiveAgentConsent | null;
+  /**
+   * The last vision check the server ran for an OpenAI-compatible address and model. Written only
+   * by the server, never by a patch; it speaks only for that exact address and model
+   * (`visionCheckFor`). Optional on the wire; absent means none was run.
+   */
+  readonly visionCheck?: LiveAgentVisionCheck;
+}
+
+/** Whether the model at an address read the test picture, and when that was checked. */
+export interface LiveAgentVisionCheck {
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly ok: boolean;
+  readonly atMs: number;
 }
 
 /** What PUT takes. `apiKey` is write-only: a string sets it, an empty string clears it. */
@@ -2631,6 +2651,17 @@ const consent = (value: unknown): value is LiveAgentConsent | null =>
     (value.recipients as unknown[]).length > 0 &&
     int(value.version, 1, MAX_ID));
 
+const visionCheck = (value: unknown): value is LiveAgentVisionCheck =>
+  isRecord(value) &&
+  keys(value, ["baseUrl", "model", "ok", "atMs"]) &&
+  typeof value.baseUrl === "string" &&
+  isAllowedBaseUrl(value.baseUrl) &&
+  typeof value.model === "string" &&
+  value.model !== "" &&
+  MODEL.test(value.model) &&
+  bool(value.ok) &&
+  int(value.atMs, 0, Number.MAX_SAFE_INTEGER);
+
 const CONFIG_CHECKS = {
   enabled: bool,
   provider: (v: unknown) => oneOf(LIVE_AGENT_PROVIDERS, v),
@@ -2672,10 +2703,11 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
     !keys(
       value,
       ["version", "hasKey", ...CONFIG_FIELDS],
-      ["hasDecisionsKey", "modeChanged", ...DISPLAY_FIELDS],
+      ["hasDecisionsKey", "modeChanged", "visionCheck", ...DISPLAY_FIELDS],
     )
   )
     return null;
+  if (value.visionCheck !== undefined && !visionCheck(value.visionCheck)) return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
   if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
   if (value.modeChanged !== undefined && !bool(value.modeChanged)) return null;
@@ -3293,6 +3325,8 @@ export const LIVE_AGENT_STATUS_REASONS = [
   "no_base_url",
   "no_price",
   "no_decision_price",
+  /** The saved server's model did not read the test picture: it cannot plan from the screen. */
+  "vision_failed",
   "no_decision_key",
   "consent_required",
   "rules_hold",
@@ -3424,6 +3458,10 @@ export interface LiveAgentStartResult {
 /** What the desktop preload exposes to the settings UI. Only the desktop app on this Mac has it. */
 export interface LiveAgentBridge {
   visionModels?(version: number): Promise<LiveAgentBridgeResult<readonly string[]>>;
+  /** The connection or vision check of an OpenAI-compatible address. Absent on older desktops. */
+  routeCheck?(
+    request: LiveAgentRouteCheckRequest,
+  ): Promise<LiveAgentBridgeResult<LiveAgentRouteCheckResult>>;
   /** Local registration state is never written to the server. */
   getConfig(): Promise<LiveAgentBridgeResult<LiveAgentConfig & { readonly shortcutTaken?: true }>>;
   saveConfig(patch: LiveAgentConfigPatch): Promise<LiveAgentBridgeResult<LiveAgentConfig>>;
