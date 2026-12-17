@@ -81,6 +81,7 @@ describe("ThreadOwnerIndex", () => {
         const { reads, titles, sources } = counting(() => threads);
         const index = yield* makeWithSources(sources);
         yield* index.refresh;
+        const cached = yield* index.get;
         yield* TestClock.adjust("9 seconds");
         yield* index.refresh;
         assert.deepStrictEqual(reads, { threads: 1, projects: 1 });
@@ -88,6 +89,7 @@ describe("ThreadOwnerIndex", () => {
         yield* TestClock.adjust("1 second");
         yield* index.refresh;
         assert.deepStrictEqual(reads, { threads: 2, projects: 1 });
+        assert.strictEqual(yield* index.get, cached);
 
         threads = [shell("thread-a", "project-1"), shell("thread-b", "project-2")];
         yield* TestClock.adjust("10 seconds");

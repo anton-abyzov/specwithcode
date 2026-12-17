@@ -80,8 +80,10 @@ const shortThreadLabel = (threadId: string) =>
 
 interface TrackedProcess {
   readonly pid: number;
-  /** "pid:startTimeMs" of the parent at last sight, when it was in the sample. */
-  readonly parentKey: string | undefined;
+  readonly startTimeMs: number;
+  /** Parent in this same sampled table. Walk the old table when a subtree exits. */
+  readonly parentPid: number | undefined;
+  readonly ownMs: number;
   readonly cpuTimeMs: number;
   readonly childCpuTimeMs: number;
   /**
@@ -95,7 +97,7 @@ interface TrackedProcess {
 
 export interface MachineResourcesState {
   readonly sampledAtMs: number | undefined;
-  readonly processes: ReadonlyMap<string, TrackedProcess>;
+  readonly processes: ReadonlyMap<number, TrackedProcess>;
   /** When each owner went above the hot threshold and stayed there. */
   readonly hotSinceMs: ReadonlyMap<string, number>;
 }
@@ -160,8 +162,13 @@ interface OwnerAccumulator {
   previewCpuMs: number;
   memoryBytes: number;
   processCount: number;
-  readonly terminalIds: Set<string>;
+  terminalIds?: Set<string>;
 }
+
+const safeTerminalId = (assignment: ProcessOwnerAssignment) =>
+  assignment.terminalId !== undefined && assignment.terminalId.length <= 128
+    ? assignment.terminalId
+    : undefined;
 
 const byCpuThenMemory = (
   left: { readonly cpuCores: number; readonly memoryBytes: number },
@@ -249,6 +256,9 @@ export function advanceMachineResources(
   state: MachineResourcesState,
   sample: ResourceMonitorMachineSnapshotEvent,
   context: MachineResourcesContext,
+  rowsByPid: ReadonlyMap<number, MachineProcessRow> = new Map(
+    sample.processes.map((row) => [row.pid, row]),
+  ),
 ): { readonly state: MachineResourcesState; readonly model: MachineResourcesModel } {
   const nowMs = sample.sampledAtUnixMs;
   const elapsedMs = state.sampledAtMs === undefined ? 0 : Math.max(0, nowMs - state.sampledAtMs);
@@ -256,23 +266,28 @@ export function advanceMachineResources(
   const cores = (ms: number) => (hasInterval ? ms / elapsedMs : 0);
   const cpuCount = Math.max(1, sample.host.cpuCount);
 
-  const assignments = attributeProcesses(sample.processes, context);
-  const rowsByPid = new Map(sample.processes.map((row) => [row.pid, row]));
-  const liveKeys = new Set(sample.processes.map(processKey));
+  const assignments = attributeProcesses(sample.processes, context, rowsByPid);
 
-  // Exited processes hand their counted CPU to the nearest live ancestor, whose child time
-  // will include it once it reaps them.
-  const exitedPool = new Map<string, number>();
-  for (const [key, tracked] of state.processes) {
-    if (liveKeys.has(key) || tracked.countedMs <= 0) continue;
-    let parentKey = tracked.parentKey;
-    const seen = new Set<string>([key]);
-    while (parentKey !== undefined && !liveKeys.has(parentKey) && !seen.has(parentKey)) {
-      seen.add(parentKey);
-      parentKey = state.processes.get(parentKey)?.parentKey;
-    }
-    if (parentKey !== undefined && liveKeys.has(parentKey)) {
-      exitedPool.set(parentKey, (exitedPool.get(parentKey) ?? 0) + tracked.countedMs);
+  // Compare the start time at every hop. A reused PID is neither a surviving child
+  // nor the ancestor that reaped it. Follow links in the old table, never the new tree.
+  const exitedPool = new Map<number, number>();
+  for (const previous of state.processes.values()) {
+    if (
+      previous.countedMs <= 0 ||
+      rowsByPid.get(previous.pid)?.startTimeMs === previous.startTimeMs
+    )
+      continue;
+    let parentPid = previous.parentPid;
+    const seen = new Set<number>([previous.pid]);
+    while (parentPid !== undefined && !seen.has(parentPid)) {
+      const parent = state.processes.get(parentPid);
+      if (parent === undefined) break;
+      if (rowsByPid.get(parentPid)?.startTimeMs === parent.startTimeMs) {
+        exitedPool.set(parentPid, (exitedPool.get(parentPid) ?? 0) + previous.countedMs);
+        break;
+      }
+      seen.add(parentPid);
+      parentPid = parent.parentPid;
     }
   }
 
@@ -285,9 +300,9 @@ export function advanceMachineResources(
       ? row.cpuTimeMs + row.childCpuTimeMs
       : 0;
 
-  const tracked = new Map<string, TrackedProcess>();
+  const tracked = new Map<number, TrackedProcess>();
   const owners = new Map<string, OwnerAccumulator>();
-  const processes: Array<MachineResourceProcess> = [];
+  let detailRows: ReadonlyArray<MachineResourceProcess> | undefined;
   let readableMemoryBytes = 0;
 
   const ownerOf = (assignment: ProcessOwnerAssignment) => {
@@ -299,7 +314,6 @@ export function advanceMachineResources(
         previewCpuMs: 0,
         memoryBytes: 0,
         processCount: 0,
-        terminalIds: new Set(),
       };
       owners.set(assignment.ownerId, owner);
     }
@@ -310,22 +324,22 @@ export function advanceMachineResources(
     if (!row.readable) continue;
     const assignment = assignments.get(row.pid);
     if (assignment === undefined) continue;
-    const key = processKey(row);
-    const previous = state.processes.get(key);
+    const last = state.processes.get(row.pid);
+    const previous = last?.startTimeMs === row.startTimeMs ? last : undefined;
     const ownMs = previous === undefined ? 0 : Math.max(0, row.cpuTimeMs - previous.cpuTimeMs);
     const childRiseMs =
       previous === undefined ? 0 : Math.max(0, row.childCpuTimeMs - previous.childCpuTimeMs);
-    const exitedMs = exitedPool.get(key) ?? 0;
+    const exitedMs = exitedPool.get(row.pid) ?? 0;
     let pendingMs = (previous?.pendingChildMs ?? 0) + exitedMs;
     const creditMs = Math.max(0, childRiseMs - pendingMs);
     pendingMs = Math.max(0, pendingMs - childRiseMs);
     const parent = row.ppid > 1 ? rowsByPid.get(row.ppid) : undefined;
-    tracked.set(key, {
+    tracked.set(row.pid, {
       pid: row.pid,
-      parentKey:
-        parent !== undefined && parent.startTimeMs <= row.startTimeMs
-          ? processKey(parent)
-          : undefined,
+      startTimeMs: row.startTimeMs,
+      parentPid:
+        parent !== undefined && parent.startTimeMs <= row.startTimeMs ? parent.pid : undefined,
+      ownMs,
       cpuTimeMs: row.cpuTimeMs,
       childCpuTimeMs: row.childCpuTimeMs,
       countedMs: (previous?.countedMs ?? firstSightMs(row)) + ownMs + creditMs + exitedMs,
@@ -338,39 +352,8 @@ export function advanceMachineResources(
     owner.memoryBytes += row.memoryBytes;
     owner.processCount += 1;
     readableMemoryBytes += row.memoryBytes;
-    const terminalId =
-      assignment.terminalId !== undefined && assignment.terminalId.length <= 128
-        ? assignment.terminalId
-        : undefined;
-    if (terminalId !== undefined) owner.terminalIds.add(terminalId);
-
-    // Raw command arguments can include private prompts, URLs and credentials. Only use
-    // known role labels outside the collector. The thread marker and cwd stay local too.
-    const detail =
-      assignment.role === "preview-browser"
-        ? row.meta?.command?.includes("--type=gpu-process")
-          ? "Preview GPU"
-          : row.meta?.command?.includes("--type=renderer")
-            ? "Preview renderer"
-            : "Preview browser"
-        : assignment.role === "agent"
-          ? "Agent session"
-          : assignment.role === "terminal"
-            ? "Terminal"
-            : undefined;
-    processes.push({
-      pid: row.pid,
-      startTimeMs: row.startTimeMs,
-      ppid: row.ppid,
-      ownerId: assignment.ownerId,
-      name: row.name.length > 0 ? row.name : `pid ${row.pid}`,
-      ...(detail === undefined ? {} : { detail }),
-      role: assignment.role,
-      cpuCores: cores(ownMs),
-      memoryBytes: row.memoryBytes,
-      ...(terminalId === undefined ? {} : { terminalId }),
-      ...(assignment.previewTabId === undefined ? {} : { previewTabId: assignment.previewTabId }),
-    });
+    const terminalId = safeTerminalId(assignment);
+    if (terminalId !== undefined) (owner.terminalIds ??= new Set()).add(terminalId);
   }
 
   // The system owner: what the host reports beyond every readable row.
@@ -386,30 +369,72 @@ export function advanceMachineResources(
   );
   const systemMemoryBytes = Math.max(0, memoryUsedBytes - readableMemoryBytes);
 
-  // Name the largest unreadable processes from the last `ps`; totals stay the residual.
-  if (context.namedSystem !== undefined && context.namedSystem.size > 0) {
-    const named: Array<MachineResourceProcess> = [];
+  // Keep the raw reading available for a subscriber that opens Overview between
+  // ticks. Summary clients never build or sort process rows. Full clients share one list.
+  const processDetails = (): ReadonlyArray<MachineResourceProcess> => {
+    const processes: MachineResourceProcess[] = [];
     for (const row of sample.processes) {
-      if (row.readable) continue;
-      const reading = context.namedSystem.get(row.pid);
-      if (reading === undefined) continue;
-      const name = reading.command.split("/").pop() ?? reading.command;
-      named.push({
+      const entry = tracked.get(row.pid);
+      if (!entry) continue;
+      const assignment = assignments.get(row.pid);
+      if (!assignment) continue;
+      const terminalId = safeTerminalId(assignment);
+      // Raw command arguments can include private prompts, URLs and credentials. Only use
+      // known role labels outside the collector. The thread marker and cwd stay local too.
+      const detail =
+        assignment.role === "preview-browser"
+          ? row.meta?.command?.includes("--type=gpu-process")
+            ? "Preview GPU"
+            : row.meta?.command?.includes("--type=renderer")
+              ? "Preview renderer"
+              : "Preview browser"
+          : assignment.role === "agent"
+            ? "Agent session"
+            : assignment.role === "terminal"
+              ? "Terminal"
+              : undefined;
+      processes.push({
         pid: row.pid,
         startTimeMs: row.startTimeMs,
         ppid: row.ppid,
-        ownerId: SYSTEM_OWNER_ID,
-        name: name.length > 0 ? truncate(name, DETAIL_MAX) : row.name,
-        detail: "System estimate · RSS",
-        role: "other",
-        cpuCores: Math.max(0, reading.cpuPercent / 100),
-        memoryBytes: Math.max(0, Math.round(reading.residentBytes)),
+        ownerId: assignment.ownerId,
+        name: row.name.length > 0 ? row.name : `pid ${row.pid}`,
+        ...(detail === undefined ? {} : { detail }),
+        role: assignment.role,
+        cpuCores: cores(entry.ownMs),
+        memoryBytes: row.memoryBytes,
+        ...(terminalId === undefined ? {} : { terminalId }),
+        ...(assignment.previewTabId === undefined ? {} : { previewTabId: assignment.previewTabId }),
       });
     }
-    processes.push(
-      ...named.toSorted(byCpuThenMemory).slice(0, MACHINE_RESOURCES_NAMED_SYSTEM_LIMIT),
-    );
-  }
+
+    // Name the largest unreadable processes from the last `ps`; totals stay the residual.
+    if (context.namedSystem !== undefined && context.namedSystem.size > 0) {
+      const named: Array<MachineResourceProcess> = [];
+      for (const row of sample.processes) {
+        if (row.readable) continue;
+        const reading = context.namedSystem.get(row.pid);
+        if (reading === undefined) continue;
+        const name = reading.command.split("/").pop() ?? reading.command;
+        named.push({
+          pid: row.pid,
+          startTimeMs: row.startTimeMs,
+          ppid: row.ppid,
+          ownerId: SYSTEM_OWNER_ID,
+          name: name.length > 0 ? truncate(name, DETAIL_MAX) : row.name,
+          detail: "System estimate · RSS",
+          role: "other",
+          cpuCores: Math.max(0, reading.cpuPercent / 100),
+          memoryBytes: Math.max(0, Math.round(reading.residentBytes)),
+        });
+      }
+      processes.push(
+        ...named.toSorted(byCpuThenMemory).slice(0, MACHINE_RESOURCES_NAMED_SYSTEM_LIMIT),
+      );
+    }
+
+    return processes.sort(byCpuThenMemory);
+  };
 
   const tabs = previewTabsByOwner(context.previewRoots);
   const ownerTabs = new Map<string, ReadonlyArray<PreviewTabInfo>>();
@@ -490,7 +515,7 @@ export function advanceMachineResources(
       memoryBytes: owner.memoryBytes,
       processCount: owner.processCount,
     };
-    if (owner.terminalIds.size > 0) ownerTerminals.set(ownerId, [...owner.terminalIds]);
+    if (owner.terminalIds !== undefined) ownerTerminals.set(ownerId, [...owner.terminalIds]);
     if (assignment.kind === "thread" && assignment.sharedThreadIds !== undefined) {
       // Close and Pause live on each thread's own owner; the shared browser has none.
       const sharedTabs = tabs.byShared.get(ownerId) ?? [];
@@ -515,7 +540,12 @@ export function advanceMachineResources(
     }
     if (assignment.kind === "thread" && assignment.threadId !== undefined) {
       ownerList.push(
-        threadOwner(base, assignment.threadId, cores(owner.previewCpuMs), owner.terminalIds.size),
+        threadOwner(
+          base,
+          assignment.threadId,
+          cores(owner.previewCpuMs),
+          owner.terminalIds?.size ?? 0,
+        ),
       );
       continue;
     }
@@ -610,7 +640,9 @@ export function advanceMachineResources(
         byKind,
       },
       owners: ownerList,
-      processes: processes.toSorted(byCpuThenMemory),
+      get processes() {
+        return (detailRows ??= processDetails());
+      },
       hotOwnerId,
       ownerTabs,
       ownerTerminals,

@@ -300,11 +300,12 @@ export const make = Effect.gen(function* () {
     const sampled = yield* Effect.result(client.machineSample);
     if (Result.isFailure(sampled)) return yield* unavailable(plainSidecarReason(sampled.failure));
     const raw: ResourceMonitorMachineSnapshotEvent = sampled.success;
-    const rows = ProcessOwners.mergeProcessMeta(metaCache, raw.processes);
+    const rowsByPid = ProcessOwners.mergeProcessMeta(metaCache, raw.processes);
+    metaCache = rowsByPid;
     // The native timestamp is taken at the end of collection. A PTY registered after
     // enumeration started can be absent from this table even though it is still alive.
     const startedAtMs = raw.sampledAtUnixMs - Math.ceil(raw.collectionDurationMicros / 1_000);
-    yield* registry.reconcile(rows, startedAtMs - 1);
+    yield* registry.reconcile(rowsByPid, startedAtMs - 1);
 
     const previewRoots = yield* preview.previewRoots.pipe(
       Effect.timeoutOption(PREVIEW_ROOTS_TIMEOUT),
@@ -322,7 +323,7 @@ export const make = Effect.gen(function* () {
 
     const next = advanceMachineResources(
       accounting,
-      { ...raw, processes: rows },
+      { ...raw, processes: Array.from(rowsByPid.values()) },
       {
         roots,
         threads,
@@ -336,6 +337,7 @@ export const make = Effect.gen(function* () {
         intervalMs: yield* intervalMs,
         ...(namedSystem === undefined ? {} : { namedSystem }),
       },
+      rowsByPid,
     );
     accounting = next.state;
     return { status: "ok", model: next.model } satisfies MachineResourcesReading;

@@ -2,8 +2,8 @@
  * Thread id to title, project, worktree and working state, for every active thread of every
  * project on this machine. The machine resource leaderboard reads it on each sample, so it is
  * kept in memory: `refresh` reads the shared shell snapshot (the one background sweeps already
- * cache, so a refresh usually costs no query) at most every 10 s, and project titles on the
- * same throttle. Nothing runs on its own: the caller refreshes only while someone watches.
+ * cache, so a refresh usually costs no query) at most every 10 s, and project titles about
+ * once a minute. Nothing runs on its own: the caller refreshes only while someone watches.
  */
 import type {
   OrchestrationProjectShell,
@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 
 import { SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS } from "../orchestration-v2/ShellSnapshotCache.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../project/ProjectService.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 
 export interface ThreadOwnerInfo {
   readonly threadId: string;
@@ -86,6 +86,7 @@ export class ThreadOwnerIndex extends Context.Service<
 export const makeWithSources = (sources: ThreadOwnerSources) =>
   Effect.sync(() => {
     let index: ReadonlyMap<string, ThreadOwnerInfo> = new Map();
+    let indexedThreads: ReadonlyArray<ThreadShellFields> | undefined;
     let projectTitles: ReadonlyMap<string, string> = new Map();
     // Project ids the last project read did not list (deleted or archived projects), so
     // they do not cause a read on every refresh.
@@ -99,6 +100,13 @@ export const makeWithSources = (sources: ThreadOwnerSources) =>
       lastReadAtMs = now;
       const threads = yield* sources.readThreads;
       if (threads === undefined) return;
+      // The shell cache returns the same immutable array while the projection is unchanged.
+      if (
+        threads === indexedThreads &&
+        projectsReadAtMs !== undefined &&
+        now - projectsReadAtMs < PROJECT_REFRESH_MS
+      )
+        return;
       const newProject = threads.some(
         (thread) => !projectTitles.has(thread.projectId) && !unlistedProjects.has(thread.projectId),
       );
@@ -119,6 +127,7 @@ export const makeWithSources = (sources: ThreadOwnerSources) =>
         }
       }
       index = buildThreadOwnerIndex(threads, projectTitles);
+      indexedThreads = threads;
     });
 
     return ThreadOwnerIndex.of({ refresh, get: Effect.sync(() => index) });
@@ -128,7 +137,8 @@ export const layer = Layer.effect(
   ThreadOwnerIndex,
   Effect.gen(function* () {
     const threads = yield* Effect.serviceOption(ThreadManagementService);
-    const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+    // Reading project titles must not trigger repository enrichment or spawn git.
+    const projects = yield* ProjectStoreV2;
     return yield* makeWithSources({
       readThreads: Option.isNone(threads)
         ? Effect.succeed(undefined)
@@ -138,9 +148,7 @@ export const layer = Layer.effect(
               Effect.map((snapshot) => snapshot.threads),
               Effect.catchCause(() => Effect.succeed(undefined)),
             ),
-      readProjects: Option.isNone(projects)
-        ? Effect.succeed(undefined)
-        : projects.value.listShells().pipe(Effect.catchCause(() => Effect.succeed(undefined))),
+      readProjects: projects.listShells().pipe(Effect.catchCause(() => Effect.succeed(undefined))),
     });
   }),
 );

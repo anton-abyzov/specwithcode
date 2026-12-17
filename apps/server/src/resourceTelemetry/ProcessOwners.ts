@@ -15,7 +15,6 @@
  * nothing; the server provides `layer`.
  */
 import type {
-  MachineProcessMeta,
   MachineProcessRow,
   MachineResourceOwnerKind,
   MachineResourceProcessRole,
@@ -125,7 +124,7 @@ export interface ProcessOwnerRegistryShape {
    * is gone or was replaced. Only roots registered before `sampledAtMs` are judged.
    */
   readonly reconcile: (
-    rows: ReadonlyArray<Pick<MachineProcessRow, "pid" | "startTimeMs">>,
+    rows: ReadonlyMap<number, Pick<MachineProcessRow, "pid" | "startTimeMs">>,
     sampledAtMs: number,
   ) => Effect.Effect<void>;
 }
@@ -196,9 +195,8 @@ const make = Effect.sync((): ProcessOwnerRegistryShape => {
         previewRoots = roots.filter((root) => validPid(root.pid)).map((root) => toRoot(root, now));
       }),
     roots: Effect.sync(() => [...registered.values(), ...previewRoots]),
-    reconcile: (rows, sampledAtMs) =>
+    reconcile: (byPid, sampledAtMs) =>
       Effect.sync(() => {
-        const byPid = new Map(rows.map((row) => [row.pid, row]));
         for (const [key, root] of registered) {
           if (root.registeredAtMs !== undefined && root.registeredAtMs > sampledAtMs) continue;
           const row = byPid.get(root.pid);
@@ -238,32 +236,38 @@ export const CurrentProcessOwner = Context.Reference<RegisteredProcessOwner | un
 // ---------------------------------------------------------------------------
 // Meta cache: the sidecar sends a process's meta only the first time it reports it.
 
-export type ProcessMetaCache = Map<string, MachineProcessMeta>;
-
-const metaKey = (row: Pick<MachineProcessRow, "pid" | "startTimeMs">) =>
-  `${row.pid}:${row.startTimeMs}`;
+export type ProcessMetaCache = ReadonlyMap<number, MachineProcessRow>;
 
 /**
- * Stores meta the rows carry, fills it in for rows that come without it, and forgets
- * processes no longer in the sample. Returns the rows with their meta.
+ * Build a single PID index for metadata, registered roots, attribution and CPU accounting.
+ * Replacing the previous table forgets exited processes. Never carry metadata across PID reuse.
  */
 export function mergeProcessMeta(
-  cache: ProcessMetaCache,
+  previous: ProcessMetaCache,
   rows: ReadonlyArray<MachineProcessRow>,
-): ReadonlyArray<MachineProcessRow> {
-  const live = new Set<string>();
-  const merged = rows.map((row) => {
-    const key = metaKey(row);
-    live.add(key);
-    if (row.meta !== undefined) {
-      cache.set(key, row.meta);
-      return row;
+): ProcessMetaCache {
+  const next = new Map<number, MachineProcessRow>();
+  for (const row of rows) {
+    const last = previous.get(row.pid);
+    if (
+      row.meta !== undefined ||
+      last?.meta === undefined ||
+      row.startTimeMs !== last.startTimeMs ||
+      row.readable !== last.readable ||
+      row.uid !== last.uid ||
+      row.name !== last.name
+    ) {
+      next.set(row.pid, row);
+      continue;
     }
-    const meta = cache.get(key);
-    return meta === undefined ? row : { ...row, meta };
-  });
-  for (const key of cache.keys()) if (!live.has(key)) cache.delete(key);
-  return merged;
+    const unchanged =
+      row.ppid === last.ppid &&
+      row.cpuTimeMs === last.cpuTimeMs &&
+      row.childCpuTimeMs === last.childCpuTimeMs &&
+      row.memoryBytes === last.memoryBytes;
+    next.set(row.pid, unchanged ? last : { ...row, meta: last.meta });
+  }
+  return next;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,8 +328,7 @@ export const threadOwnerId = (threadId: string) => `thread:${threadId}`;
 
 /** The Codex app-server serves every Codex thread of a project from one process. */
 function isSharedProviderRow(row: AttributionRow): boolean {
-  const command = row.meta?.command ?? "";
-  return /(^|\/)codex$/.test(row.name) && /\bapp-server\b/.test(command);
+  return /(^|\/)codex$/.test(row.name) && /\bapp-server\b/.test(row.meta?.command ?? "");
 }
 
 /** "Google Chrome" for any process inside Google Chrome.app, helpers included. */
@@ -392,8 +395,8 @@ const INHERITED_ROLES = new Set<MachineResourceProcessRole>(["preview-browser", 
 export function attributeProcesses(
   rows: ReadonlyArray<AttributionRow>,
   context: AttributionContext,
+  byPid: ReadonlyMap<number, AttributionRow> = new Map(rows.map((row) => [row.pid, row])),
 ): ReadonlyMap<number, ProcessOwnerAssignment> {
-  const byPid = new Map(rows.map((row) => [row.pid, row]));
   const rootsByPid = new Map<number, ProcessOwnerRoot>();
   for (const root of context.roots) rootsByPid.set(root.pid, root);
   const worktrees = worktreeIndex(context.threads);

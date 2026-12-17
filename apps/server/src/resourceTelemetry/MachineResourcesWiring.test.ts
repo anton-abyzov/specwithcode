@@ -33,9 +33,9 @@ describe("machine resource wiring in server.ts (1904)", () => {
 
   it("builds the thread index with its thread source and serves the leaderboard above the preview browser", () => {
     const machineResources = block(server, "const layerMachineResources =", ");\n");
-    expect(machineResources).toContain(
-      "ThreadOwnerIndex.layer.pipe(Layer.provide(ThreadManagementService.layer))",
-    );
+    expect(machineResources).toContain("ThreadOwnerIndex.layer.pipe(");
+    expect(machineResources).toContain("Layer.provide(ThreadManagementService.layer)");
+    expect(machineResources).toContain("Layer.provide(ProjectStore.layer)");
     expect(machineResources).toContain("Layer.provideMerge(MachineResources.layer)");
     // A second desktop telemetry receiver would open a second reader on its fd.
     expect(machineResources).not.toContain("DesktopTelemetryReceiver");

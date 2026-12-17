@@ -10,7 +10,6 @@ import {
   type AttributionContext,
   attributeProcesses,
   mergeProcessMeta,
-  type ProcessMetaCache,
   ProcessOwnerRegistry,
   type ProcessOwnerRoot,
   layer as processOwnerRegistryLayer,
@@ -320,7 +319,13 @@ describe("pid reuse", () => {
         assert.strictEqual(owners.get(1100)?.ownerId, "persi");
         assert.strictEqual(owners.get(1101)?.ownerId, "thread:thread-a");
 
-        yield* registry.reconcile([reused, original], T0 + 20_000);
+        yield* registry.reconcile(
+          new Map([
+            [reused.pid, reused],
+            [original.pid, original],
+          ]),
+          T0 + 20_000,
+        );
         const roots = yield* registry.roots;
         assert.deepStrictEqual(
           roots.map((root) => [root.pid, root.startTimeMs]),
@@ -359,13 +364,18 @@ describe("pid reuse", () => {
 });
 
 describe("mergeProcessMeta", () => {
-  it("fills in meta the sidecar sent only once and forgets exited processes", () => {
-    const cache: ProcessMetaCache = new Map();
-    mergeProcessMeta(cache, [row(10, 1, { meta: { threadId: "thread-a" } })]);
-    const [second] = mergeProcessMeta(cache, [row(10, 1)]);
-    assert.strictEqual(second?.meta?.threadId, "thread-a");
-    mergeProcessMeta(cache, []);
-    assert.strictEqual(cache.size, 0);
+  it("reuses unchanged rows and forgets metadata when the process exits or its PID is reused", () => {
+    const first = row(10, 1, { start: T0, meta: { threadId: "first" } });
+    const cache = mergeProcessMeta(new Map(), [first]);
+    const idle = mergeProcessMeta(cache, [row(10, 1, { start: T0 })]);
+    assert.strictEqual(idle.get(10), first);
+    const busy = mergeProcessMeta(idle, [{ ...row(10, 1, { start: T0 }), cpuTimeMs: 55 }]);
+    assert.strictEqual(busy.get(10)?.cpuTimeMs, 55);
+    assert.strictEqual(busy.get(10)?.meta?.threadId, "first");
+    assert.strictEqual(idle.get(10)?.cpuTimeMs, first.cpuTimeMs);
+    const replacement = row(10, 1, { start: T0 + 100 });
+    assert.strictEqual(mergeProcessMeta(busy, [replacement]).get(10)?.meta, undefined);
+    assert.strictEqual(mergeProcessMeta(busy, []).size, 0);
   });
 });
 

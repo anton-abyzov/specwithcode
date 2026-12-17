@@ -129,6 +129,29 @@ describe("child CPU credit (AC-05)", () => {
     expect(ownerCpuMs(models, "thread:t-1")).toBeLessThanOrEqual(500);
   });
 
+  it("does not assign an exited subtree's CPU to a new process with the same PID", () => {
+    const grandchild = CHILD + 1;
+    const models = replay([
+      sample(T0, [
+        row(PARENT, SERVER, 0),
+        row(CHILD, PARENT, 1_000),
+        row(grandchild, CHILD, 2_000),
+      ]),
+      // Both descendants exited. The parent reaped their old 3 s plus 0.5 s of new work.
+      sample(T0 + INTERVAL, [
+        row(PARENT, SERVER, 0, { childCpuTimeMs: 3_500 }),
+        row(CHILD, 1, 50, { start: T0 + 10 }),
+      ]),
+      // The replacement can earn credit for its own reaped child independently.
+      sample(T0 + 2 * INTERVAL, [
+        row(PARENT, SERVER, 0, { childCpuTimeMs: 3_500 }),
+        row(CHILD, 1, 50, { start: T0 + 10, childCpuTimeMs: 400 }),
+      ]),
+    ]);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeCloseTo(500, 6);
+    expect(ownerCpuMs(models, "app:proc-300")).toBeCloseTo(400, 6);
+  });
+
   it("adds no more than 10% over the true CPU of a busy child that spans three samples, even reaped late", () => {
     const childStart = T0 + 1_000;
     const child = (cpuTimeMs: number) => row(CHILD, PARENT, cpuTimeMs, { start: childStart });
@@ -409,6 +432,35 @@ describe("shared preview browser (AC-04, AC-15)", () => {
     );
     expect(last!.owners.find((owner) => owner.id === "preview-shared:400")!.flags).toEqual([]);
   });
+});
+
+it("does not inspect preview arguments until a full view needs the process list", () => {
+  let reads = 0;
+  const preview = {
+    ...row(PARENT, SERVER, 50),
+    meta: {
+      get command() {
+        reads += 1;
+        return "browser --type=gpu-process";
+      },
+    },
+  };
+  const ctx = context({
+    roots: [
+      {
+        key: "preview",
+        pid: PARENT,
+        owner: { kind: "thread", threadId: "t-1", role: "preview-browser" },
+      },
+    ],
+  });
+  const result = advanceMachineResources(emptyMachineResourcesState, sample(T0, [preview]), ctx);
+  summaryFrame({ status: "ok", model: result.model });
+  expect(reads).toBe(0);
+  const rows = result.model.processes;
+  expect(rows[0]?.detail).toBe("Preview GPU");
+  expect(result.model.processes).toBe(rows);
+  expect(reads).toBe(1);
 });
 
 describe("summary frame size (AC-13)", () => {

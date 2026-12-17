@@ -442,7 +442,12 @@ const layerResourceDiagnostics = Layer.mergeAll(
 // which `ServerBrowser.layer` provides further down the route graph.
 const layerMachineResources = MachineResourceActions.layer.pipe(
   Layer.provideMerge(MachineResources.layer),
-  Layer.provide(ThreadOwnerIndex.layer.pipe(Layer.provide(ThreadManagementService.layer))),
+  Layer.provide(
+    ThreadOwnerIndex.layer.pipe(
+      Layer.provide(ThreadManagementService.layer),
+      Layer.provide(ProjectStore.layer),
+    ),
+  ),
   Layer.provide(ProcessRunner.layer),
 );
 

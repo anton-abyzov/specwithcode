@@ -246,6 +246,21 @@ const summaryOf = (frame: MachineResourcesFrame | undefined): MachineResourceSum
 };
 
 describe("MachineResources leases (AC-08)", () => {
+  it.effect("serves the current process tree immediately when the top bar opens Overview", () => {
+    const { sidecar, layer } = harness();
+    return Effect.gen(function* () {
+      const pill = yield* hold("summary");
+      yield* advance(1000);
+      const full = yield* hold("full");
+      const snapshot = snapshotOf(full.frames[0]);
+      expect(snapshot.processes.map((p) => p.pid)).toEqual([500, 501]);
+      expect(snapshot.totals).toEqual(summaryOf(pill.frames[0]).totals);
+      expect(sidecar.calls).toHaveLength(2);
+      yield* Fiber.interrupt(full.fiber);
+      yield* Fiber.interrupt(pill.fiber);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "keeps a terminal registered while the sidecar was collecting the process table",
     () => {
