@@ -1774,8 +1774,16 @@ final class LiveInput {
   /// An app by exact name first, then by the name a person says, from the app index. Only one
   /// clear winner opens; a tie answers `app_ambiguous`, nothing found `app_not_found`.
   static func resolveSpoken(_ raw: String) -> (url: URL?, reason: String?) {
-    if let url = resolveApp(raw) { return (url, nil) }
     let index = AgentAppIndex.shared.snapshot()
+    // A spoken name uses the same exact-name tie rules as the desktop.
+    if index.built && !raw.contains("/") && !raw.contains(".") {
+      switch AgentAppNames.match(raw, index.entries) {
+      case .one(let entry, .exact): return AgentAppIndex.resolve(raw, in: [entry])
+      case .choose(_, .exact): return (nil, "app_ambiguous")
+      default: break
+      }
+    }
+    if let url = resolveApp(raw) { return (url, nil) }
     guard index.built else { return (nil, "app_not_found") }
     return AgentAppIndex.resolve(raw, in: index.entries)
   }
@@ -2426,11 +2434,14 @@ final class LiveInput {
     if base.lowercased().hasSuffix(".app") { base = String(base.dropLast(4)) }
     let wanted = base.lowercased()
     if wanted == "finder" { return installedBundle(base, folders: []) }
-    if let running = workspace.runningApplications.first(where: { $0.localizedName?.lowercased() == wanted }),
-       let url = running.bundleURL { return url }
-    let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
-                   NSHomeDirectory() + "/Applications"]
-    return installedBundle(base, folders: folders)
+    // Before the index is ready, a running Windows launcher is a last resort.
+    let running = workspace.runningApplications.filter { $0.localizedName?.lowercased() == wanted }
+    for app in running {
+      if let url = app.bundleURL, AgentAppEntry.place(path: url.path, bundleId: app.bundleIdentifier ?? "") != .proxy {
+        return url
+      }
+    }
+    return installedBundle(base, folders: AgentAppIndex.folders) ?? running.compactMap(\.bundleURL).first
   }
 
   static func installedBundle(_ base: String, folders: [String],
@@ -2447,14 +2458,24 @@ final class LiveInput {
     let wanted = base.lowercased() + ".app"
     // Finder is the only exception. Don't scan the other CoreServices agents.
     if wanted == "finder.app" { return bundle(coreServices, "Finder.app") }
+    var proxy: URL?
     for folder in folders {
-      if let exact = bundle(folder, base + ".app") { return exact }
-      guard let items = try? fm.contentsOfDirectory(atPath: folder),
-            let match = items.first(where: { $0.lowercased() == wanted }),
-            let url = bundle(folder, match) else { continue }
-      return url
+      let candidate: URL
+      if let direct = bundle(folder, base + ".app") {
+        candidate = direct
+      } else {
+        guard let items = try? fm.contentsOfDirectory(atPath: folder),
+              let match = items.first(where: { $0.lowercased() == wanted }),
+              let url = bundle(folder, match) else { continue }
+        candidate = url
+      }
+      let id = Bundle(url: candidate)?.bundleIdentifier ?? ""
+      if AgentAppEntry.place(path: candidate.resolvingSymlinksInPath().path, bundleId: id) != .proxy {
+        return candidate
+      }
+      if proxy == nil { proxy = candidate }
     }
-    return nil
+    return proxy
   }
 }
 
@@ -2471,8 +2492,45 @@ struct AgentAppEntry: Equatable {
   var names: [String]
   var running: Bool
   var url: URL?
+  /// Where the bundle lives, as a class; the path never crosses the pipe. Mirror of `AppPlace`.
+  var place: Place = .other
 
-  var json: AgentJSONObject { ["bundleId": bundleId, "names": names, "running": running] }
+  enum Place: String, CaseIterable {
+    case system, applications, home, other, proxy
+  }
+
+  var json: AgentJSONObject {
+    ["bundleId": bundleId, "names": names, "running": running, "place": place.rawValue]
+  }
+
+  /// Lower case bundle id prefixes of virtual-machine and Windows-layer shims. Mirror of appNames.ts.
+  static let proxyPrefixes = ["com.parallels.winapp.", "com.parallels.vm.", "com.vmware.proxyapp.",
+                              "com.codeweavers.crossoverhelper."]
+
+  /// The class of an app at `path`. A shim opens an app inside a virtual machine or a Windows
+  /// layer: Parallels and VMware put them in a folder named like "Applications (Parallels)", and
+  /// each tool gives them its own bundle id prefix. Pure.
+  static func place(path: String?, bundleId: String, home: String = NSHomeDirectory()) -> Place {
+    let id = bundleId.lowercased()
+    if proxyPrefixes.contains(where: { id.hasPrefix($0) }) { return .proxy }
+    guard let path else { return .other }
+    let parts = path.split(separator: "/").map(String.init)
+    let proxyFolder = parts.dropLast().contains { part in
+      let lower = part.lowercased()
+      return ["applications (parallels)", "applications (vmware fusion)", "applications (crossover)"].contains(lower)
+    }
+    if proxyFolder { return .proxy }
+    let folder = (path as NSString).deletingLastPathComponent
+    if folder == "/System/Applications" || folder == "/System/Applications/Utilities"
+      || folder.hasPrefix("/System/Applications/") { return .system }
+    if folder == "/Applications" || folder.hasPrefix("/Applications/") {
+      return .applications
+    }
+    if folder.hasPrefix("/System/Library/CoreServices") { return .system }
+    let homeApps = (home as NSString).appendingPathComponent("Applications")
+    if folder == homeApps || folder.hasPrefix(homeApps + "/") { return .home }
+    return .other
+  }
 }
 
 /// Mirror of `appNames.ts`: tiers exact, alias, initials, all words, spelling. Pure.
@@ -2523,6 +2581,7 @@ enum AgentAppNames {
     "appstore": ["com.apple.AppStore"],
     "ical": ["com.apple.iCal"],
     "calendar": ["com.apple.iCal"],
+    "applecalendar": ["com.apple.iCal"],
     "addressbook": ["com.apple.AddressBook"],
     "contacts": ["com.apple.AddressBook"],
     "mail": ["com.apple.mail"],
@@ -2707,6 +2766,35 @@ enum AgentAppNames {
     let names: [String]
     let bundleId: String?
     let order: Int
+    /// `rank(of:)`; nil for folders.
+    var rank: Int? = nil
+  }
+
+  static let proxyRank = 5
+
+  /// Mirror of `appRank` in appNames.ts: a running Mac app, an Apple system app, /Applications,
+  /// ~/Applications, anywhere else, and a virtual-machine shim last, running or not.
+  static func rank(of entry: AgentAppEntry) -> Int {
+    if entry.place == .proxy || AgentAppEntry.place(path: nil, bundleId: entry.bundleId) == .proxy { return proxyRank }
+    if entry.running { return 0 }
+    switch entry.place {
+    case .system: return 1
+    case .applications: return 2
+    case .home: return 3
+    case .other: return entry.url == nil && entry.bundleId.lowercased().hasPrefix("com.apple.") ? 1 : 4
+    case .proxy: return proxyRank
+    }
+  }
+
+  /// Mirror of `byRank`: an exact name or an alias keeps only the best rank; every tier drops a
+  /// shim while a real Mac app is left.
+  static func byRank<T>(_ tier: Tier, _ distinct: [Candidate<T>]) -> [Candidate<T>] {
+    guard distinct.count > 1, distinct.contains(where: { $0.rank != nil }) else { return distinct }
+    let real = distinct.filter { $0.rank != proxyRank }
+    let pool = real.isEmpty ? distinct : real
+    guard tier == .exact || tier == .alias else { return pool }
+    let best = pool.map { $0.rank ?? proxyRank }.min() ?? proxyRank
+    return pool.filter { ($0.rank ?? proxyRank) == best }
   }
 
   static func allWords(_ query: [String], _ name: [String]) -> Bool {
@@ -2734,7 +2822,7 @@ enum AgentAppNames {
       var seen = Set<String>()
       let all = hits.sorted { $0.order < $1.order }.filter { seen.insert($0.key).inserted }
       let plain = all.filter { !installerWords.contains(words($0.names.first ?? "").first ?? "") }
-      let distinct = plain.isEmpty ? all : plain
+      let distinct = byRank(tier, plain.isEmpty ? all : plain)
       guard let first = distinct.first else { return nil }
       if distinct.count == 1 { return .one(first.entry, tier) }
       return .choose(distinct.prefix(maxChoices).map(\.entry), tier)
@@ -2820,11 +2908,12 @@ enum AgentAppNames {
     return .none(Array(nearest))
   }
 
-  /// `matchApp`: running apps first among equals, then index order.
+  /// `matchApp`: the best rank among equals (a shim never ties with a Mac app), then index order.
   static func match(_ raw: String, _ index: [AgentAppEntry], strict: Bool = false) -> Match<AgentAppEntry> {
     let candidates = index.enumerated().compactMap { i, entry -> Candidate<AgentAppEntry>? in
-      entry.names.isEmpty ? nil : Candidate(entry: entry, key: entry.bundleId.lowercased(), names: entry.names,
-                                            bundleId: entry.bundleId, order: (entry.running ? 0 : 1) * 1_000_000 + i)
+      let rank = Self.rank(of: entry)
+      return entry.names.isEmpty ? nil : Candidate(entry: entry, key: entry.bundleId.lowercased(), names: entry.names,
+                                                   bundleId: entry.bundleId, order: rank * 1_000_000 + i, rank: rank)
     }
     return rank(raw, candidates, folder: false, aliases: aliases, strict: strict)
   }
@@ -2968,7 +3057,7 @@ final class AgentAppIndex {
   static let shared = AgentAppIndex()
 
   static var folders: [String] {
-    ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
+    ["/System/Applications", "/System/Applications/Utilities", "/Applications", "/Applications/Utilities",
      NSHomeDirectory() + "/Applications"]
   }
 
@@ -3039,8 +3128,9 @@ final class AgentAppIndex {
       if first { DispatchQueue.main.async(execute: done) }
     }
     waiters.append(once)
+    let needsBuild = !building
     lock.unlock()
-    if !building { rebuild() }
+    if needsBuild { rebuild() }
     DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { once() }
   }
 
@@ -3139,7 +3229,8 @@ final class AgentAppIndex {
     let list = names([file, localized["CFBundleDisplayName"] as? String, info["CFBundleDisplayName"] as? String,
                       localized["CFBundleName"] as? String, info["CFBundleName"] as? String,
                       FileManager.default.displayName(atPath: url.path)])
-    return list.isEmpty ? nil : AgentAppEntry(bundleId: id, names: list, running: false, url: url)
+    return list.isEmpty ? nil : AgentAppEntry(bundleId: id, names: list, running: false, url: url,
+                                              place: AgentAppEntry.place(path: url.path, bundleId: id))
   }
 
   /// App bundles directly in `folder` and one level below in plain folders (a suite folder).
@@ -3218,7 +3309,8 @@ final class AgentAppIndex {
         let named = names([app.url?.deletingPathExtension().lastPathComponent, app.name])
         guard !named.isEmpty else { continue }
         position[key] = list.count
-        list.append(AgentAppEntry(bundleId: app.bundleId, names: named, running: true, url: app.url))
+        list.append(AgentAppEntry(bundleId: app.bundleId, names: named, running: true, url: app.url,
+                                  place: AgentAppEntry.place(path: app.url?.path, bundleId: app.bundleId)))
       }
     }
     return list

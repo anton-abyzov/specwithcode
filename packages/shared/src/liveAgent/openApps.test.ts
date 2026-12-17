@@ -102,6 +102,41 @@ describe("finding an app by the name people use", () => {
     expect(opened(query)).toBe(bundleId);
   });
 
+  it("prefers a Mac app over a matching virtual-machine shortcut without hiding unique shortcuts", () => {
+    const apple = { ...app("com.apple.iCal", ["Calendar"]), place: "system" } as const;
+    const proxy = app("com.parallels.winapp.calendar", ["Calendar"], true);
+    const byFolder = {
+      ...app("org.windows.calendar", ["Calendar"], true),
+      place: "proxy",
+    } as const;
+    for (const shortcut of [proxy, byFolder]) {
+      for (const entries of [
+        [shortcut, apple],
+        [apple, shortcut],
+      ]) {
+        expect(matchApp("Apple Calendar", entries)).toMatchObject({ kind: "one", entry: apple });
+        expect(matchApp("Calendar", entries)).toMatchObject({
+          kind: "one",
+          entry: apple,
+          tier: "exact",
+        });
+      }
+      expect(matchApp("Calendar", [shortcut])).toMatchObject({ kind: "one", entry: shortcut });
+    }
+    const active = app("org.local.calendar", ["Calendar"], true);
+    expect(matchApp("Calendar", [apple, active])).toMatchObject({ kind: "one", entry: active });
+    const tie = matchApp("Calendar", [
+      active,
+      proxy,
+      app("org.other.calendar", ["Calendar"], true),
+    ]);
+    expect(tie.kind).toBe("choose");
+    if (tie.kind === "choose") {
+      expect(tie.entries).toHaveLength(2);
+      expect(nameReply("app", "Calendar", tie)).toContain("first or second");
+    }
+  });
+
   it("asks once, by name, when two apps fit as well", () => {
     const index = [
       ...INDEX,

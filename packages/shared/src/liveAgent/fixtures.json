@@ -1,6 +1,6 @@
 {
   "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline. The Next lists hold additions behind new hello capabilities (contract t80); the helper lane moves them into the main lists when the Swift wire reads them. The Gestures lists hold the t83 drag, draw, ink text and path, place and hitTest shapes; the helper lane moves them into the main lists when the Swift wire reads them, and gesturePlans holds the event plans both sides must agree on.",
-  "protocolVersion": 5,
+  "protocolVersion": 6,
   "credentialLabels": {
     "confirm": [
       "One‑time code",
@@ -235,7 +235,7 @@
     },
     {
       "name": "hello",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"mode\":\"guide\"}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"guide\"}",
       "valid": true
     },
     {
@@ -632,7 +632,7 @@
   "helperMessages": [
     {
       "name": "hello reply",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"ink\",\"speech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     },
     {
@@ -1002,7 +1002,7 @@
     },
     {
       "name": "unknown capability",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"drive\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
       "type": null
     },
     {
@@ -1057,7 +1057,7 @@
     },
     {
       "name": "hello with recordable",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"recordable\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
       "type": "reply"
     }
   ],
@@ -2608,7 +2608,7 @@
   "helperMessagesGestures": [
     {
       "name": "hello with gesture capabilities",
-      "line": "{\"id\":1,\"op\":\"hello\",\"version\":5,\"capabilities\":[\"capture\",\"ink\",\"input\",\"drag\",\"draw\",\"inkText\",\"inkPath\",\"inkStay\",\"place\",\"hitTest\",\"windowFrame\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"ink\",\"input\",\"drag\",\"draw\",\"inkText\",\"inkPath\",\"inkStay\",\"place\",\"hitTest\",\"windowFrame\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"granted\"}}",
       "type": "reply"
     },
     {

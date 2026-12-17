@@ -18,7 +18,7 @@ enum AgentNames {
 // MARK: - Contract mirror
 
 enum AgentWire {
-  static let version = 5
+  static let version = 6
   static let maxRecordBytes = 4 * 1024 * 1024
   static let maxFrameEdge = 1280
   static let maxFrameBase64 = maxRecordBytes - 64 * 1024
@@ -1428,7 +1428,8 @@ enum AgentMessages {
   }
 
   static func appEntry(_ raw: Any) -> Bool {
-    guard let app = raw as? AgentJSONObject, J.keys(app, ["bundleId", "names", "running"]),
+    guard let app = raw as? AgentJSONObject, J.keys(app, ["bundleId", "names", "running"], ["place"]),
+          app["place"] == nil || J.oneOf(AgentAppEntry.Place.allCases.map(\.rawValue), app["place"]) != nil,
           let id = J.label(app["bundleId"], 255), AgentAppIndex.validBundleID(id),
           let names = app["names"] as? [Any], (1...AgentAppNames.maxNames).contains(names.count),
           J.bool(app["running"]) != nil else { return false }
@@ -2846,6 +2847,7 @@ final class AgentController {
       self.companion.setMicSilent(!flowing)
       self.emit(["event": "mic", "state": flowing ? "flowing" : "silent"])
     }
+    speech.onNoSpeech = { [weak self] in self?.companion.noSpeechYet() }
     speech.onLevel = { [weak self] db in self?.companion.setInputLevel(db) }
     speech.onFailure = { [weak self] reason in
       guard let self, self.phase == .running else { return }
@@ -2879,6 +2881,8 @@ final class AgentController {
       self.lastRequest = self.now
       self.checkPermissions()
       guard self.phase == .running, !self.listeningEnabled else { return }
+      // Only the activating panel click may be cleared. A newer input always wins.
+      self.takeover.finishDictation()
       self.voiceRequested = true
       if LiveAgentSpeech.available {
         self.enableVoice()
@@ -2886,7 +2890,7 @@ final class AgentController {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
         self.voiceRequested = false
-        self.companion.voiceUnavailable()
+        self.companion.voiceUnavailable(LiveAgentSpeech.unavailableReason)
       }
     }
     companion.onTyped = { [weak self] text, hasReply in self?.typed(text, hasReply: hasReply) }
@@ -3448,7 +3452,7 @@ final class AgentController {
       permissions.hideChecklist()
       if LiveAgentSpeech.available { enableVoice() } else {
         voiceRequested = false
-        companion.voiceUnavailable()
+        companion.voiceUnavailable(LiveAgentSpeech.unavailableReason)
       }
     }
   }
@@ -3582,6 +3586,9 @@ final class AgentController {
       fail(id, "start", "no_permission")
       return
     }
+    // After consent and takeover checks, overlap the first local app index
+    // with capture preparation. Dispatch still waits for a running session.
+    AgentAppIndex.shared.start()
     prepareStart(id, recipients: recipients, retries: 1)
   }
 
@@ -3614,8 +3621,6 @@ final class AgentController {
       self.phase = .running
       self.lastRequest = self.now
       self.warmWebAccess()
-      // Built in the background now, so the first spoken app name finds it ready.
-      AgentAppIndex.shared.start()
       self.permissions.hideChecklist()
       self.input.refreshKeyboardLayout()
       self.companion.show(mode: self.mode, possible: AgentPermissionReport.possibleModes(self.lastPermissions),
@@ -4353,6 +4358,7 @@ final class AgentController {
 
   private func mute(_ on: Bool) {
     guard phase == .running else { return }
+    if !on { takeover.finishDictation() }
     companion.setMuted(on)
     emit(["event": "mute", "on": on])
     speech.setMuted(on)

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Darwin
 
 /// Agent mode, offline: the wire mirror against the shared fixtures, coordinate maps, the luma
@@ -407,6 +408,23 @@ struct AgentTests {
       case .none: return "none"
       }
     }
+    let calendar = app("com.apple.iCal", ["Calendar"], false)
+    let windows = app("com.parallels.winapp.calendar", ["Calendar"], true)
+    let proxy = AgentAppEntry.place(path: "/Users/test/Applications (Parallels)/Win/Calendar.app", bundleId: "vm.test")
+    expect(proxy == .proxy, "a Windows shortcut can also be identified by its folder")
+    expect(opened("Calendar", [windows, calendar]) == calendar.bundleId &&
+           opened("calendar", [calendar, windows]) == calendar.bundleId &&
+           opened("Apple Calendar", [windows, calendar]) == calendar.bundleId,
+           "running Windows Calendar never beats Mac Calendar")
+    expect(opened("Calendar", [windows]) == windows.bundleId, "a unique Windows app is still selectable")
+    expect(opened("Calendar", [app("org.one", ["Calendar"], false), app("org.two", ["Calendar"], false)]) == "choose",
+           "a genuine equal-rank tie must still ask")
+    expect(opened("Calendar", [app("org.active", ["Calendar"], true), calendar]) == "org.active",
+           "a running Mac app wins a name tie")
+    expect(AgentMessages.appEntry(windows.json), "place survives app entry validation")
+    var invalid = windows.json
+    invalid["place"] = "/Applications/example.app"
+    expect(!AgentMessages.appEntry(invalid), "a folder path cannot cross as a place")
     for (query, id) in [
       ("Visual Studio Code", "com.microsoft.VSCode"), ("visual studio code", "com.microsoft.VSCode"),
       ("Code", "com.microsoft.VSCode"), ("VS Code", "com.microsoft.VSCode"), ("VSCode", "com.microsoft.VSCode"),
@@ -626,6 +644,15 @@ struct AgentTests {
       expect(resolve("Dock") == nil && resolve("../CoreServices/Dock") == nil, "other system agents are not scanned")
       expect(resolve("paper") != nil && resolve("Sketch") != nil, "user apps accept mixed case and links")
       expect(resolve("Pap") == nil && resolve("Incomplete") == nil, "no prefixes or incomplete bundles")
+      let proxy = root.appendingPathComponent("Applications (Parallels)")
+      let wrapper = proxy.appendingPathComponent("Paper.app/Contents")
+      try fm.createDirectory(at: wrapper, withIntermediateDirectories: true)
+      try Data().write(to: wrapper.appendingPathComponent("Info.plist"))
+      expect(AgentAppIndex.folders.first == "/System/Applications", "lookup starts with system apps")
+      expect(LiveInput.installedBundle("Paper", folders: [proxy.path, apps.path])?.path == apps.path + "/Paper.app",
+             "a proxy in the first folder never hides a native app in the next")
+      expect(LiveInput.installedBundle("Paper", folders: [proxy.path])?.path == proxy.path + "/Paper.app",
+             "a unique proxy still resolves before the index is ready")
     } catch { expect(false, "could not prepare temporary app directories: \(error)") }
   }
 
@@ -1880,6 +1907,65 @@ struct AgentTests {
     expect(AgentVoiceCheck.answer("Did you hear LinkedIn?").contains("LinkedIn") &&
            !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
     expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")
+    var immediate = SpeechEndpoint()
+    for i in 0..<14 { _ = immediate.feed(i % 3 == 0 ? -28 : -19, at: Double(i) * 0.02) }
+    expect(immediate.speaking && immediate.floor < -50, "speech on the first buffer is not the room noise")
+    // Equal 100 ms averages can hide several syllables. A steady signal
+    // with the same average must still be classified as background noise.
+    for rate in [24_000, 48_000] {
+      let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1)!
+      let frames = AVAudioFrameCount(rate / 10)
+      let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+      pcm.frameLength = frames
+      var startup = SpeechEndpoint()
+      for changing in [false, true] {
+        startup.reset()
+        for i in 0..<Int(frames) {
+          pcm.floatChannelData![0][i] = changing ? (i < Int(frames) / 2 ? 0.1 : 0.02) : sqrt(0.0052)
+        }
+        for i in 0..<5 {
+          _ = startup.feed(LiveAgentSpeech.level(pcm), at: Double(i) / 10) { LiveAgentSpeech.onsetSlices(pcm) }
+        }
+        expect(startup.speaking == changing, "recognize the changing sound inside a long audio buffer")
+      }
+      // The first rise is at 200 ms. The first dip can be in the next
+      // callback or in the very last buffer before the noise decision.
+      for dip in [3, 5] {
+        startup.reset()
+        var scans: [Int] = []
+        var events: [SpeechEndpoint.Event] = []
+        for tick in 0...6 {
+          for i in 0..<Int(frames) {
+            let early = i < Int(frames) / 2
+            let value: Float
+            switch tick {
+            case 0, 1: value = 0
+            case 2: value = early ? 0 : 0.1
+            case dip: value = early ? 0.1 : 0.02
+            default: value = sqrt(0.0052)
+            }
+            pcm.floatChannelData![0][i] = value
+          }
+          let event = startup.feed(LiveAgentSpeech.level(pcm), at: Double(tick) / 10) {
+            scans.append(tick)
+            return LiveAgentSpeech.onsetSlices(pcm)
+          }
+          if let event { events.append(event) }
+        }
+        expect(events == [.start(at: 0.2)] && startup.floor < -50, "keep a delayed first syllable across calibration")
+        expect(scans == Array(2...dip), "scan only pending startup buffers, once each")
+      }
+    }
+    for pop in [false, true] {
+      var noise = SpeechEndpoint()
+      _ = noise.feed(-80, at: 0)
+      if pop { _ = noise.feed(-15, at: 0.05) }
+      _ = noise.feed(-80, at: 0.1)
+      for tick in 2...6 {
+        _ = noise.feed(-42, at: Double(tick) / 10) { tick == 2 ? [-140, -42] : [-42, -42] }
+      }
+      expect(!noise.speaking && noise.floor == -42, "a previous pop cannot turn steady room noise into speech")
+    }
     var endpoint = SpeechEndpoint()
     var t = 0.0
     var events: [SpeechEndpoint.Event] = []
@@ -1962,6 +2048,40 @@ struct AgentTests {
     expect(wobbleEnds == 0 && wobble.speaking, "a level that swings 10 dB is speech, not a fan")
 
     // Fix 11: no buffer for 2 s while listening is reported once, and again when they return.
+    expect(MicRecovery.valid(rate: 24000, channels: 1) && MicRecovery.valid(rate: 48000, channels: 2)
+      && !MicRecovery.valid(rate: 0, channels: 1) && !MicRecovery.valid(rate: 48000, channels: 0)
+      && !MicRecovery.valid(rate: .nan, channels: 1), "native mic format changes and invalid routes")
+    let intFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000,
+                                  channels: 1, interleaved: false)!
+    let integer = AVAudioPCMBuffer(pcmFormat: intFormat, frameCapacity: 8)!
+    integer.frameLength = 8
+    let stereo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                               channels: 2, interleaved: true)!
+    let empty = AVAudioPCMBuffer(pcmFormat: stereo, frameCapacity: 8)!
+    for unusable in [integer, empty] {
+      expect(LiveAgentSpeech.copy(unusable) == nil && LiveAgentSpeech.level(unusable) == -100 &&
+             LiveAgentSpeech.onsetSlices(unusable).isEmpty, "reject invalid PCM before accessing samples")
+    }
+    empty.frameLength = 8
+    for i in 0..<16 { empty.floatChannelData![0][i] = Float(i) / 16 }
+    let copied = LiveAgentSpeech.copy(empty)
+    withExtendedLifetime(copied) {
+      expect(copied?.floatChannelData?[0][15] == Float(15) / 16, "a valid interleaved tap copies both channels")
+    }
+    expect(LiveAgentSpeech.level(empty, frames: 0..<9) == -100, "a slice cannot read past the last sample")
+    var recovery = MicRecovery()
+    expect(recovery.retry(authorized: false) == nil, "no retry after permission loss")
+    for delay in [0.2, 0.5, 1.0] {
+      expect(recovery.retry(authorized: true) == delay, "bounded route backoff")
+      expect(recovery.received(at: 0), "first buffer marks listening")
+      expect(!recovery.received(at: 1), "one second of audio does not reset a flapping route")
+    }
+    expect(recovery.retry(authorized: true) == nil, "a fourth route failure stops")
+    var stable = MicRecovery()
+    _ = stable.retry(authorized: true)
+    _ = stable.received(at: 0)
+    _ = stable.received(at: 5)
+    expect(stable.retry(authorized: true) == 0.2, "sustained audio restores retry budget")
     var mic = MicWatch()
     mic.reset(at: 0)
     expect(!mic.tick(at: 1.9), "under 2 s is not silence")
@@ -2082,13 +2202,22 @@ struct AgentTests {
     expect(turns.finish(b.token) && turns.current == nil, "its own finish ends speaking")
     expect(!turns.finish(b.token), "once")
 
+    var ramp = SpeechEndpoint()
+    for i in 0..<40 {
+      let level = min(Float(-40), -65 + Float(i) * 4)
+      expect(ramp.feed(level, at: Double(i) * 0.02) == nil, "a mic warming up into room noise does not start a command")
+    }
+
     var noisy = SpeechEndpoint()
     var time = 0.0
     while time < 2 {
-      _ = noisy.feed(-40, at: time)
+      let hum: Float = Int(time * 50) % 2 == 0 ? -40 : -42
+      expect(noisy.feed(hum, at: time) == nil, "ambient noise must never start a command")
       time += 0.02
     }
     expect(noisy.threshold > -30 && !noisy.speaking, "the threshold adapts to a loud room")
+    for i in 0..<10 { _ = noisy.feed(-19, at: time + Double(i) * 0.02) }
+    expect(noisy.speaking, "the next request still starts above a loud room")
 
     // A mic gate can close during calibration, then leave a fan above the old
     // absolute threshold after the speaker stops. Do not join two requests.
