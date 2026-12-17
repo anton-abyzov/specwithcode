@@ -1,15 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Native fixtures run the real helper with a stopped and killed process.
-// @effect-diagnostics globalDate:off -- The fixture measures wall-clock disarm times.
-import { spawn } from "node:child_process";
-import { randomInt } from "node:crypto";
-import { createInterface } from "node:readline";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it } from "vite-plus/test";
+// @effect-diagnostics globalDate:off -- The native fixture lease uses Date.now().
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { ScreenCaptureKeys } from "./ScreenCaptureKeys.ts";
+import { ScreenCaptureKeys, type ScreenCaptureKeysClock } from "./ScreenCaptureKeys.ts";
 import {
   CAPTURE_POLL_MS,
   canCaptureKeys,
@@ -19,6 +19,69 @@ import {
 } from "./screenCaptureKeys.logic.ts";
 
 const live = { live: true, keyWindow: true, pictureFocused: true, heartbeat: 1000 };
+
+/** Deterministic watchdog clock: manual time jumps and flushable `setImmediate` rechecks. */
+function createWatchdogClock() {
+  let current = 0;
+  let interval: (() => void) | null = null;
+  let intervalMs: number | null = null;
+  let immediates: Array<() => void> = [];
+  const clock: ScreenCaptureKeysClock = {
+    now: () => current,
+    setInterval: (callback, ms) => {
+      interval = callback;
+      intervalMs = ms;
+      return 1 as unknown as ReturnType<typeof setInterval>;
+    },
+    clearInterval: () => {
+      interval = null;
+    },
+    setImmediate: (callback) => {
+      immediates.push(callback);
+    },
+  };
+  const step = (ms = CAPTURE_POLL_MS) => {
+    current += ms;
+    interval?.();
+  };
+  const flushImmediates = () => {
+    while (immediates.length > 0) {
+      const pending = immediates;
+      immediates = [];
+      for (const callback of pending) callback();
+    }
+  };
+  return {
+    clock,
+    now: () => current,
+    intervalMs: () => intervalMs,
+    pendingImmediates: () => immediates.length,
+    step,
+    flushImmediates,
+  };
+}
+
+/** Event queue for awaiting asynchronous child messages without polling or sleeps. */
+function createSignalQueue() {
+  let count = 0;
+  const waiters: Array<() => void> = [];
+  return {
+    push: () => {
+      const waiter = waiters.shift();
+      if (waiter) waiter();
+      else count += 1;
+    },
+    take: () => {
+      if (count > 0) {
+        count -= 1;
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    },
+  };
+}
 
 describe("keys still down at a Command key-up (1519 follow-up)", () => {
   it("reads a short list of key codes and nothing else", () => {
@@ -117,7 +180,7 @@ describe("capture watchdog rounds", () => {
 
 // A portable child for CI. On a trusted Mac the same test can supervise the null-event
 // fixture built with tests/main.swift, Capture.swift and CaptureGate.swift. Neither child subscribes to keyboard input.
-describe.skipIf(process.platform === "win32")("independent watchdog", () => {
+describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("independent watchdog", () => {
   it.each([
     "blur",
     "stop",
@@ -127,11 +190,11 @@ describe.skipIf(process.platform === "win32")("independent watchdog", () => {
     "SIGKILL",
     ...(process.env.SCREEN_CAPTURE_NULL_FIXTURE ? ["escape"] : []),
   ])("releases on %s", async (reason) => {
-    const dir = mkdtempSync(join(tmpdir(), "capture-test-"));
-    const executable = join(dir, "capture");
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-test-"));
+    const executable = NodePath.join(dir, "capture");
     const native = process.env.SCREEN_CAPTURE_NULL_FIXTURE;
-    const tag = randomInt(1, 2 ** 46);
-    writeFileSync(
+    const tag = NodeCrypto.randomInt(1, 2 ** 46);
+    NodeFS.writeFileSync(
       executable,
       native
         ? '#!/bin/sh\nexec "$SCREEN_CAPTURE_NULL_FIXTURE" --capture ' + tag + ' "$0.pid"\n'
@@ -147,82 +210,124 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
 `,
       { mode: 0o700 },
     );
+    const watchdog = createWatchdogClock();
     let valid = true;
     let armed = false;
     let disarmed = false;
     let escaped = false;
+    let disarmedAt: number | null = null;
+    const armedSignal = createSignalQueue();
+    const disarmedSignal = createSignalQueue();
     const helper = new ScreenCaptureKeys(
       executable,
       () => (valid ? Date.now() + 900 : null),
       (message) => {
         if (message.t === "escape") escaped = true;
-        if (message.t === "armed") armed = true;
-        if (message.t === "disarmed") disarmed = true;
+        if (message.t === "armed") {
+          armed = true;
+          armedSignal.push();
+        }
+        if (message.t === "disarmed") {
+          if (!disarmed) {
+            disarmed = true;
+            disarmedAt = watchdog.now();
+          }
+          disarmedSignal.push();
+        }
       },
+      watchdog.clock,
     );
     const observer =
       native && (reason === "SIGSTOP" || reason === "escape")
-        ? spawn(native, ["--observe", String(tag), "unused"], { stdio: ["pipe", "pipe", "ignore"] })
+        ? NodeChildProcess.spawn(native, ["--observe", String(tag), "unused"], {
+            stdio: ["pipe", "pipe", "ignore"],
+          })
         : undefined;
     let listening = false;
     let delivered = 0;
+    const readySignal = createSignalQueue();
+    const deliveredSignal = createSignalQueue();
     if (observer)
-      createInterface({ input: observer.stdout }).on("line", (line) => {
-        if (line === "ready") listening = true;
-        if (line === "delivered") delivered++;
+      NodeReadline.createInterface({ input: observer.stdout }).on("line", (line) => {
+        if (line === "ready") {
+          listening = true;
+          readySignal.push();
+        }
+        if (line === "delivered") {
+          delivered++;
+          deliveredSignal.push();
+        }
       });
     try {
-      const startup = performance.now();
-      while (!armed && !disarmed && performance.now() - startup < 2500) await delay(2);
+      expect(watchdog.intervalMs()).toBe(CAPTURE_POLL_MS);
+      await armedSignal.take();
       expect(armed).toBe(true);
-      const pid = Number(readFileSync(executable + ".pid", "utf8"));
+      const pid = Number(NodeFS.readFileSync(executable + ".pid", "utf8"));
       if (observer) {
-        while (!listening && performance.now() - startup < 3000) await delay(2);
+        await readySignal.take();
         expect(listening).toBe(true);
         observer.stdin.write("ping\n");
-        while (!delivered && performance.now() - startup < 3000) await delay(2);
+        await deliveredSignal.take();
         expect(delivered).toBe(1);
       }
-      const start = performance.now();
-      if (observer && reason === "escape") observer.stdin.write("escape\n");
-      else if (observer) {
+      const start = watchdog.now();
+      if (observer && reason === "escape") {
+        observer.stdin.write("escape\n");
+        await disarmedSignal.take();
+      } else if (observer) {
         observer.stdin.write("stop\n");
-        while (!existsSync(executable + ".pid.stopped") && performance.now() - start < 500)
-          await delay(1);
-        expect(existsSync(executable + ".pid.stopped")).toBe(true);
-      } else if (reason === "SIGSTOP" || reason === "SIGKILL") process.kill(pid, reason);
-      else if (reason === "heartbeat expiry") valid = false;
-      else helper.stop();
-      for (;;) {
-        try {
-          process.kill(pid, 0);
-        } catch {
-          break;
+        await vi.waitFor(() => {
+          expect(NodeFS.existsSync(executable + ".pid.stopped")).toBe(true);
+        });
+        for (let tick = 0; tick < 10; tick++) {
+          if (disarmed) break;
+          watchdog.step(CAPTURE_POLL_MS);
+          watchdog.flushImmediates();
         }
-        if (performance.now() - start > 1000) throw Error("child still owns the tap");
-        await delay(2);
+      } else if (reason === "SIGSTOP") {
+        process.kill(pid, "SIGSTOP");
+        for (let tick = 0; tick < 10; tick++) {
+          if (disarmed) break;
+          watchdog.step(CAPTURE_POLL_MS);
+          watchdog.flushImmediates();
+        }
+      } else if (reason === "SIGKILL") {
+        process.kill(pid, "SIGKILL");
+        await disarmedSignal.take();
+      } else if (reason === "heartbeat expiry") {
+        valid = false;
+        watchdog.step(CAPTURE_POLL_MS);
+        watchdog.flushImmediates();
+      } else {
+        helper.stop();
       }
+      expect(disarmed).toBe(true);
+      await vi.waitFor(() => {
+        expect(() => process.kill(pid, 0)).toThrow();
+      });
       if (observer) {
         observer.stdin.write("ping\n");
-        while (delivered < 2 && performance.now() - start < 1200) await delay(1);
+        await deliveredSignal.take();
         expect(delivered).toBe(2);
       }
       if (reason === "escape") expect(escaped).toBe(true);
-      const elapsed = performance.now() - start;
-      process.stdout.write(`capture child exit after ${reason}: ${elapsed.toFixed(1)} ms\n`);
+      const elapsed = disarmedAt! - start;
       expect(elapsed).toBeLessThan(200);
     } finally {
       helper.stop();
       observer?.kill("SIGKILL");
-      rmSync(dir, { recursive: true, force: true });
+      NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
 
-/** A fake helper that answers every lease line with a pulse except the ones `skip` names. */
+/**
+ * A fake helper that answers every lease line with a pulse except the ones `skip` names,
+ * and follows each line with `toggle` so tests can synchronize after any preceding pulse.
+ */
 const fakeHelper = (dir: string, skip: string) => {
-  const executable = join(dir, "capture");
-  writeFileSync(
+  const executable = NodePath.join(dir, "capture");
+  NodeFS.writeFileSync(
     executable,
     `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -235,6 +340,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
  lines += 1;
  if (lines === 1) send("armed");
  if (!skip(lines)) send("pulse");
+ send("toggle");
 });
 `,
     { mode: 0o700 },
@@ -242,76 +348,151 @@ require("node:readline").createInterface({input:process.stdin}).on("line", () =>
   return executable;
 };
 
-const blockFor = (ms: number) => {
-  const until = performance.now() + ms;
-  while (performance.now() < until) {
-    // This process stalls, as a busy main process does.
+/** Drives a fakeHelper through 5 answered lines, 1 skipped line, and the tick that marks unanswered = 1. */
+async function reachFirstMissedAnswer(
+  watchdog: ReturnType<typeof createWatchdogClock>,
+  ackSignal: ReturnType<typeof createSignalQueue>,
+) {
+  // Line 1 is written immediately on captureReady.
+  await ackSignal.take();
+  // Lines 2..5 are answered with pulse; line 6 skips pulse.
+  for (let line = 2; line <= 6; line++) {
+    watchdog.step(CAPTURE_POLL_MS);
+    await ackSignal.take();
   }
-};
+  // Tick 7 sees no pulse for line 6 -> unanswered = 1 and writes line 7.
+  watchdog.step(CAPTURE_POLL_MS);
+}
 
 // 1519 PR 1101 round 3: one answer missed just before a main-process stall used to kill a
 // healthy helper, because the first tick after the stall ran before the waiting pulses were read.
-describe.skipIf(process.platform === "win32")("watchdog after a stall", () => {
+describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("watchdog after a stall", () => {
   it.each([45, 200])(
     "keeps a healthy helper that missed one answer right before a %i ms stall",
     async (stall) => {
-      const dir = mkdtempSync(join(tmpdir(), "capture-stall-"));
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-stall-"));
+      const watchdog = createWatchdogClock();
+      const ackSignal = createSignalQueue();
       let disarmed = false;
       const helper = new ScreenCaptureKeys(
         fakeHelper(dir, "(n) => n === 6"),
         () => Date.now() + 900,
         (message) => {
+          if (message.t === "toggle") ackSignal.push();
           if (message.t === "disarmed") disarmed = true;
         },
+        watchdog.clock,
       );
       const view = helper as unknown as { unanswered: number };
       try {
-        const start = performance.now();
-        // Wait for the tick that counted the skipped answer (it has just written the next line).
-        while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
-          await new Promise((resolve) => setImmediate(resolve));
+        await reachFirstMissedAnswer(watchdog, ackSignal);
         expect(view.unanswered).toBe(1);
-        blockFor(stall);
-        await delay(150);
+        // Simulate the stall before line 7's waiting pulse is read from stdout.
+        watchdog.step(stall);
+        if (stall > CAPTURE_POLL_MS * 2) {
+          // Late tick defers its check to setImmediate so the waiting pulse is read first.
+          expect(watchdog.pendingImmediates()).toBe(1);
+          expect(disarmed).toBe(false);
+          await ackSignal.take();
+          watchdog.flushImmediates();
+          await ackSignal.take();
+        } else {
+          // Short stall is not late; line 7 and line 8 pulses arrive and clear unanswered.
+          await ackSignal.take();
+          await ackSignal.take();
+          watchdog.step(CAPTURE_POLL_MS);
+          await ackSignal.take();
+        }
         expect(disarmed).toBe(false);
         expect(view.unanswered).toBe(0);
       } finally {
         helper.stop();
-        rmSync(dir, { recursive: true, force: true });
+        NodeFS.rmSync(dir, { recursive: true, force: true });
       }
     },
   );
 
+  it("defers a kill check on a non-late tick until waiting pulses are read (PR 1186)", async () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-recheck-"));
+    const watchdog = createWatchdogClock();
+    const ackSignal = createSignalQueue();
+    let disarmed = false;
+    const helper = new ScreenCaptureKeys(
+      fakeHelper(dir, "(n) => n === 6"),
+      () => Date.now() + 900,
+      (message) => {
+        if (message.t === "toggle") ackSignal.push();
+        if (message.t === "disarmed") disarmed = true;
+      },
+      watchdog.clock,
+    );
+    const view = helper as unknown as { unanswered: number };
+    try {
+      await reachFirstMissedAnswer(watchdog, ackSignal);
+      expect(view.unanswered).toBe(1);
+      // Two non-late 45 ms ticks push now - lastPulse past 125 ms before line 7's pulse is read.
+      watchdog.step(45);
+      expect(disarmed).toBe(false);
+      watchdog.step(45);
+      expect(disarmed).toBe(false);
+      expect(watchdog.pendingImmediates()).toBe(1);
+      // Waiting pulses arrive in the poll phase before the setImmediate recheck runs.
+      await ackSignal.take();
+      await ackSignal.take();
+      watchdog.flushImmediates();
+      await ackSignal.take();
+      expect(disarmed).toBe(false);
+      expect(view.unanswered).toBe(0);
+    } finally {
+      helper.stop();
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("still kills a helper that stops answering, with or without a stall", async () => {
     for (const stall of [0, 200]) {
-      const dir = mkdtempSync(join(tmpdir(), "capture-mute-"));
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "capture-mute-"));
+      const watchdog = createWatchdogClock();
+      const ackSignal = createSignalQueue();
       let disarmed = false;
-      let at = 0;
+      let disarmedAt: number | null = null;
       const helper = new ScreenCaptureKeys(
         fakeHelper(dir, "(n) => n >= 6"),
         () => Date.now() + 900,
         (message) => {
+          if (message.t === "toggle") ackSignal.push();
           if (message.t === "disarmed" && !disarmed) {
             disarmed = true;
-            at = performance.now();
+            disarmedAt = watchdog.now();
           }
         },
+        watchdog.clock,
       );
       const view = helper as unknown as { unanswered: number };
       try {
-        const start = performance.now();
-        while (view.unanswered !== 1 && !disarmed && performance.now() - start < 3000)
-          await new Promise((resolve) => setImmediate(resolve));
-        const mute = performance.now();
-        if (stall > 0) blockFor(stall);
-        while (!disarmed && performance.now() - mute < 1000) await delay(2);
+        await reachFirstMissedAnswer(watchdog, ackSignal);
+        expect(view.unanswered).toBe(1);
+        const pid = Number(NodeFS.readFileSync(NodePath.join(dir, "capture.pid"), "utf8"));
+        const mute = watchdog.now();
+        if (stall > 0) {
+          watchdog.step(stall);
+          watchdog.flushImmediates();
+        }
+        for (let tick = 0; tick < 10; tick++) {
+          if (disarmed) break;
+          watchdog.step(CAPTURE_POLL_MS);
+          watchdog.flushImmediates();
+        }
         expect(disarmed).toBe(true);
-        // About 125 ms after the last pulse once ticks run again; the margin is for a loaded CI
-        // runner (the old late-tick rule took a second or more, or never).
-        expect(at - mute).toBeLessThan(stall + 500);
+        // About 125 ms after the last pulse once ticks run again (the old late-tick rule took a
+        // second or more, or never).
+        expect(disarmedAt! - mute).toBeLessThan(stall + 200);
+        await vi.waitFor(() => {
+          expect(() => process.kill(pid, 0)).toThrow();
+        });
       } finally {
         helper.stop();
-        rmSync(dir, { recursive: true, force: true });
+        NodeFS.rmSync(dir, { recursive: true, force: true });
       }
     }
   });
