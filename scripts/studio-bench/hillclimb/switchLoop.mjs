@@ -1,0 +1,540 @@
+// Navigation, focus and typing loops for restart-load.mjs: what the owner feels when
+// switching threads and windows, measured in the page (no round trip in the clock).
+//
+// Definitions (written into summary.json as `definitions`):
+//   thread_switch_cold_ms   trusted pointerdown on a sidebar row until the first frame that
+//                           shows a timeline row of that thread; the thread was never
+//                           opened in this window
+//   thread_switch_warm_ms   the same, cycling A,B,C: the thread was opened two switches ago,
+//                           so it is out of the 2 remembered timelines but in the 3
+//                           retained snapshots
+//   thread_return_ms        the same, alternating A,B: the thread was opened one switch
+//                           ago (remembered timeline)
+//   big_thread_open_ms      the same for the 30,000-item thread, reopened after 3 other
+//                           threads (first open cold, later ones from the client cache)
+//   focus_ms                pointerdown until the composer editor is document.activeElement
+//                           (focusin time); focus_miss_count when it is not within 1.5 s
+//                           of the content frame
+//   first_key_ms            keydown timeStamp of one character typed right after the
+//                           switch until the frame after the editor shows it (rAF, then a
+//                           message-channel task)
+//   typing_p90_ms           p90 of that latency over 30 characters typed at 10/s
+//   window_refocus_ms       visibilitychange to visible plus window focus, until the main
+//                           thread is free (end of the last long task within 1 s, else two
+//                           frames)
+//   window_refocus_evicted_ms  the same after a simulated 2-minute hide: the page's
+//                           1-2.5 minute timers are fired while hidden (the 2-minute timeline
+//                           eviction included); thread_switch_after_hide_ms is the switch back
+//                           to the previous thread right after
+//   longtask_ms_per_min / longtask_count_per_min  renderer long tasks over the phase
+//   heap_mb                 renderer JS heap after a forced GC at the end of the phase
+//   server_eld_p50/p99/max_ms  server event-loop delay during the phase (1 ms resolution)
+//   server_sql_statements / server_sql_ms  node:sqlite statements and their sync time
+//   shell_frames_per_s / ws_frames_per_s / ws_kb_per_s  websocket traffic into the page
+import { percentile, probe, sleep, startStreaming } from "./lib.mjs";
+
+export const DEFINITIONS_NOTE =
+  "See the header of scripts/studio-bench/hillclimb/switchLoop.mjs for each metric.";
+
+/** Init script: switch watcher, key latency, event timing, fake visibility, long timers. */
+export function switchInstrumentation() {
+  const sw = {
+    keys: [],
+    eventTimings: [],
+    hidden: false,
+    longTimers: new Map(),
+    shellRequestIds: new Set(),
+  };
+  window.__sw = sw;
+  const isComposer = (node) => node?.getAttribute?.("data-testid") === "composer-editor";
+
+  // Visibility under the harness's control: headless Chromium never hides a page.
+  try {
+    Object.defineProperty(Document.prototype, "visibilityState", {
+      configurable: true,
+      get: () => (sw.hidden ? "hidden" : "visible"),
+    });
+    Object.defineProperty(Document.prototype, "hidden", {
+      configurable: true,
+      get: () => sw.hidden,
+    });
+    const hasFocus = Document.prototype.hasFocus;
+    Document.prototype.hasFocus = function () {
+      return !sw.hidden && hasFocus.call(this);
+    };
+  } catch {}
+  sw.setHidden = (hidden) => {
+    sw.hidden = hidden;
+    if (hidden) window.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (!hidden) window.dispatchEvent(new Event("focus"));
+  };
+
+  // Timers of 1 to 2.5 minutes can be fired on demand: a simulated long hide.
+  const realSetTimeout = window.setTimeout;
+  const realClearTimeout = window.clearTimeout;
+  window.setTimeout = function (handler, delay, ...rest) {
+    if (typeof handler !== "function" || !(delay >= 60_000 && delay <= 150_000))
+      return realSetTimeout.call(window, handler, delay, ...rest);
+    const id = realSetTimeout.call(
+      window,
+      () => {
+        sw.longTimers.delete(id);
+        handler(...rest);
+      },
+      delay,
+    );
+    sw.longTimers.set(id, () => handler(...rest));
+    return id;
+  };
+  window.clearTimeout = function (id) {
+    sw.longTimers.delete(id);
+    return realClearTimeout.call(window, id);
+  };
+  sw.flushLongTimers = () => {
+    const due = [...sw.longTimers];
+    sw.longTimers.clear();
+    for (const [id, run] of due) {
+      realClearTimeout.call(window, id);
+      try {
+        run();
+      } catch {}
+    }
+    return due.length;
+  };
+
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries())
+        if (entry.name === "keydown" || entry.name === "pointerdown" || entry.name === "click")
+          sw.eventTimings.push({
+            name: entry.name,
+            start: entry.startTime,
+            duration: entry.duration,
+          });
+    }).observe({ type: "event", durationThreshold: 16, buffered: true });
+  } catch {}
+
+  // Key latency: keydown timeStamp until the frame after the character reaches the editor.
+  const afterNextPaint = (done) =>
+    requestAnimationFrame(() => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => done(performance.now());
+      channel.port2.postMessage(0);
+    });
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!event.isTrusted || event.key.length !== 1) return;
+      const target = document.activeElement;
+      const record = { key: event.key, down: event.timeStamp, inComposer: isComposer(target), painted: null };
+      sw.keys.push(record);
+      if (!record.inComposer) return;
+      let fired = false;
+      const observer = new MutationObserver(() => {
+        if (fired) return;
+        fired = true;
+        observer.disconnect();
+        afterNextPaint((at) => (record.painted = at));
+      });
+      observer.observe(target, { subtree: true, childList: true, characterData: true });
+      realSetTimeout.call(window, () => observer.disconnect(), 3_000);
+    },
+    true,
+  );
+
+  sw.armSwitch = ({ id, needle, timeoutMs }) => {
+    const state = { down: null, committed: null, painted: null, focused: null, focusIn: null };
+    sw.current = state;
+    const hasContent = () =>
+      location.pathname.endsWith("/" + id) &&
+      document
+        .querySelector(".messages-timeline-scroll")
+        ?.querySelector(`[data-timeline-row-id*="${needle}"]`) != null;
+    // Commit time: the first DOM change that shows the thread's rows. Not tied to frames,
+    // so it resolves differences smaller than a 16.7 ms frame.
+    const commits = new MutationObserver(() => {
+      if (state.down === null || state.committed !== null || !hasContent()) return;
+      state.committed = performance.now();
+      commits.disconnect();
+    });
+    commits.observe(document.body, { subtree: true, childList: true });
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event.isTrusted) state.down = event.timeStamp;
+      },
+      { capture: true, once: true },
+    );
+    const onFocusIn = (event) => {
+      if (state.down !== null && state.focusIn === null && isComposer(event.target))
+        state.focusIn = performance.now();
+    };
+    document.addEventListener("focusin", onFocusIn, true);
+    const started = performance.now();
+    state.done = new Promise((resolve) => {
+      const frame = () => {
+        const now = performance.now();
+        if (state.down !== null) {
+          if (state.painted === null && hasContent()) {
+            state.painted = now;
+            if (state.committed === null) state.committed = now;
+          }
+          if (state.focused === null) {
+            const active = document.activeElement;
+            if (isComposer(active) && active.isContentEditable) state.focused = state.focusIn ?? now;
+          }
+        }
+        const settled =
+          state.painted !== null && (state.focused !== null || now - state.painted > 1_500);
+        if (settled || now - started > timeoutMs) {
+          document.removeEventListener("focusin", onFocusIn, true);
+          commits.disconnect();
+          resolve({
+            down: state.down,
+            committed: state.committed,
+            painted: state.painted,
+            focused: state.focused,
+            active: document.activeElement?.getAttribute?.("data-testid") ??
+              document.activeElement?.tagName ??
+              null,
+          });
+          return;
+        }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+  };
+}
+
+/** Waits until no long task ran in the last `quietMs` (at least `minMs`, at most `maxMs`). */
+async function settle(page, { minMs = 300, quietMs = 250, maxMs = 3_000 } = {}) {
+  await page.evaluate(
+    async ({ minMs, quietMs, maxMs }) => {
+      const started = performance.now();
+      await new Promise((done) => setTimeout(done, minMs));
+      while (performance.now() - started < maxMs) {
+        const now = performance.now();
+        const last = window.__hc.longTasks.reduce((max, task) => Math.max(max, task.end), 0);
+        if (now - last >= quietMs) return;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+    },
+    { minMs, quietMs, maxMs },
+  );
+}
+
+function rowLocator(page, title) {
+  return page.locator(".sws-side-row-label").getByText(title, { exact: true }).first();
+}
+
+/**
+ * One sidebar switch. Returns {switch_ms, focus_ms, focus_miss} measured in the page.
+ * The row needle is `<threadId>:`, which every row id of the thread carries.
+ */
+async function switchTo(page, thread, { timeoutMs = 20_000 } = {}) {
+  await page.evaluate(
+    ({ id, needle, timeoutMs }) => window.__sw.armSwitch({ id, needle, timeoutMs }),
+    { id: thread.id, needle: `${thread.id}:`, timeoutMs },
+  );
+  await rowLocator(page, thread.title).click({ timeout: timeoutMs });
+  const result = await page.evaluate(() => window.__sw.current.done);
+  if (result.down === null || result.painted === null)
+    throw new Error(`switch to ${thread.title} did not render (${JSON.stringify(result)})`);
+  return {
+    switch_ms: result.painted - result.down,
+    commit_ms: result.committed - result.down,
+    focus_ms: result.focused === null ? null : result.focused - result.down,
+    focus_miss: result.focused === null,
+    active: result.active,
+  };
+}
+
+/** Types `text` into the composer (clicking it first after a focus miss) and clears it. */
+async function typeAndClear(page, text, { delay = 0 } = {}) {
+  const editor = page.getByTestId("composer-editor").first();
+  const focused = await page.evaluate(
+    () => document.activeElement?.getAttribute?.("data-testid") === "composer-editor",
+  );
+  if (!focused) await editor.click();
+  const from = await page.evaluate(() => window.__sw.keys.length);
+  if (delay > 0) await page.keyboard.type(text, { delay });
+  else await page.keyboard.type(text);
+  await sleep(250);
+  const keys = await page.evaluate((from) => window.__sw.keys.slice(from), from);
+  await page.keyboard.press("Meta+A");
+  await page.keyboard.press("Backspace");
+  return keys
+    .filter((key) => key.inComposer && key.painted !== null)
+    .map((key) => key.painted - key.down);
+}
+
+/** Visible again after a hide; returns ms until the main thread is free. */
+async function refocus(page, { evict }) {
+  await page.evaluate(() => window.__sw.setHidden(true));
+  await sleep(evict ? 1_500 : 1_000);
+  const fired = evict ? await page.evaluate(() => window.__sw.flushLongTimers()) : 0;
+  if (evict) await sleep(500);
+  const shown = await page.evaluate(async () => {
+    const at = performance.now();
+    window.__sw.setHidden(false);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const frames = performance.now();
+    await new Promise((done) => setTimeout(done, 1_000));
+    const tasks = window.__hc.longTasks.filter((task) => task.start >= at && task.start <= at + 1_000);
+    const end = Math.max(frames, ...tasks.map((task) => task.end));
+    return end - at;
+  });
+  return { ms: shown, fired };
+}
+
+const stat = (values) => ({
+  p50: percentile(values, 50),
+  p90: percentile(values, 90),
+  n: values.filter((value) => Number.isFinite(value)).length,
+});
+
+/**
+ * Thread pools for one phase, from the fixture's newest threads (they head the
+ * sidebar). Streaming threads are never navigated.
+ */
+export function navigationPlan(fixture, streamingThreads) {
+  const recent = fixture.recentThreads ?? [];
+  const streamingIds = new Set(streamingThreads.map((thread) => thread.id));
+  const pool = recent.filter((thread) => !streamingIds.has(thread.id));
+  const take = (count) => {
+    if (pool.length < count) throw new Error("fixture has too few recent threads for the plan");
+    return pool.splice(0, count);
+  };
+  const cold = take(12);
+  const warm = take(3);
+  const back = take(2);
+  const big = {
+    id: fixture.bigThreadId,
+    title: fixture.bigThreadTitle,
+  };
+  // Fillers push the big thread out of the 3 retained snapshots between opens.
+  const fillers = [...(fixture.longThreads ?? []).slice(0, 3), ...cold.slice(0, 6)];
+  return { cold, warm, back, big, fillers };
+}
+
+/** The streaming threads: recent, visible in the sidebar, interleaved with navigated ones. */
+export function streamingPlan(fixture, count) {
+  const recent = fixture.recentThreads ?? [];
+  const picked = [];
+  for (let index = 1; picked.length < count && index < recent.length; index += 4)
+    picked.push(recent[index]);
+  return picked;
+}
+
+/**
+ * One measured phase in a fresh window: loops of switches with focus and key latency,
+ * typing, window refocus, long tasks, heap, server loop delay and SQL, and websocket
+ * traffic. `streaming` starts the stream driver on the plan's streaming threads first.
+ */
+export async function measurePhase({
+  context,
+  origin,
+  fixture,
+  plan,
+  streamingThreads,
+  streaming,
+  probePort,
+  appRoot,
+  rate,
+  tag,
+  homeText,
+  waitMark,
+  waitInteractive,
+  timeoutMs,
+}) {
+  const page = await context.newPage();
+  const out = { page_errors: 0 };
+  page.on("pageerror", () => out.page_errors++);
+  // Websocket traffic: frames of the shell subscription are counted apart.
+  const traffic = { frames: 0, bytes: 0, shellFrames: 0, counting: false };
+  const shellIds = new Set();
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const text = typeof payload === "string" ? payload : payload.toString("utf8");
+      if (!text.includes("orchestration.subscribeShell")) return;
+      // Request ids are numbers or strings depending on the RPC serializer.
+      for (const match of text.matchAll(/"id":"?([\w-]+)"?,"tag":"orchestration\.subscribeShell"/g))
+        shellIds.add(match[1]);
+    });
+    socket.on("framereceived", ({ payload }) => {
+      if (!traffic.counting) return;
+      const text = typeof payload === "string" ? payload : payload.toString("utf8");
+      traffic.frames++;
+      traffic.bytes += text.length;
+      const id = /"requestId":"?([\w-]+)"?/.exec(text)?.[1];
+      if (id !== undefined && shellIds.has(id)) traffic.shellFrames++;
+    });
+  });
+  await page.addInitScript((text) => window.__hc.watch("home", text), homeText);
+  await page.goto(origin + "/", { waitUntil: "commit", timeout: timeoutMs });
+  await waitInteractive(page, await waitMark(page, "home", timeoutMs));
+
+  let stream = null;
+  if (streaming) {
+    stream = startStreaming({
+      appRoot,
+      probePort,
+      threadIds: streamingThreads.map((thread) => thread.id),
+      rate,
+      tag,
+    });
+    // Let the stream reach a steady state before measuring.
+    await sleep(3_000);
+  }
+  await settle(page);
+  await probe(probePort, "/reset", { method: "POST" });
+  const phaseStart = await page.evaluate(() => performance.now());
+  const wallStart = performance.now();
+  traffic.counting = true;
+
+  const cold = [];
+  const warm = [];
+  const back = [];
+  const big = [];
+  const commits = { cold: [], warm: [], back: [], big: [] };
+  const misses = [];
+  const focus = [];
+  const firstKey = [];
+  let focusMisses = 0;
+  let switches = 0;
+  const record = async (thread, bucket, { key = true, commitBucket = null } = {}) => {
+    const result = await switchTo(page, thread);
+    switches++;
+    if (bucket) bucket.push(result.switch_ms);
+    if (bucket && commitBucket) commitBucket.push(result.commit_ms);
+    if (result.focus_ms !== null) focus.push(result.focus_ms);
+    if (result.focus_miss) {
+      focusMisses++;
+      misses.push(`${thread.title} (focus on ${result.active})`);
+    }
+    if (key) firstKey.push(...(await typeAndClear(page, "k")));
+    await settle(page);
+    return result;
+  };
+
+  // Cold: never opened in this window.
+  for (const thread of plan.cold) await record(thread, cold, { commitBucket: commits.cold });
+  // Warm: A,B,C cycles; measured once each thread was opened before.
+  for (let round = 0; round < 4; round++)
+    for (const thread of plan.warm)
+      await record(thread, round === 0 ? null : warm, { commitBucket: commits.warm });
+  // Return: A,B alternation; measured from the third switch.
+  for (let index = 0; index < 12; index++)
+    await record(plan.back[index % 2], index < 2 ? null : back, { commitBucket: commits.back });
+  // Big thread, reopened after three other threads each time.
+  for (let round = 0; round < 4; round++) {
+    await record(plan.big, big, { key: false, commitBucket: commits.big });
+    for (const filler of plan.fillers.slice(round * 3, round * 3 + 3))
+      await record(filler, null, { key: false });
+  }
+  // Typing right after a switch: 30 characters at about 10 per second.
+  const typing = [];
+  for (let round = 0; round < 3; round++) {
+    await record(plan.back[round % 2], null, { key: false });
+    const latencies = await typeAndClear(page, "the quick brown fox jumps over", { delay: 100 });
+    typing.push(percentile(latencies, 90));
+    await settle(page);
+  }
+  // Window refocus, plain and after a simulated 2-minute hide.
+  const refocusMs = [];
+  const refocusEvictedMs = [];
+  const afterHide = [];
+  let firedTimers = 0;
+  for (let round = 0; round < 3; round++) {
+    refocusMs.push((await refocus(page, { evict: false })).ms);
+    await settle(page);
+  }
+  for (let round = 0; round < 3; round++) {
+    // Leave on A, having come from B: B is a remembered timeline until the eviction.
+    await record(plan.back[1], null, { key: false });
+    await record(plan.back[0], null, { key: false });
+    const shown = await refocus(page, { evict: true });
+    refocusEvictedMs.push(shown.ms);
+    firedTimers += shown.fired;
+    await settle(page);
+    afterHide.push((await record(plan.back[1], null, { key: false })).switch_ms);
+  }
+
+  traffic.counting = false;
+  const seconds = (performance.now() - wallStart) / 1000;
+  const server = await probe(probePort, "/stats");
+  const renderer = await page.evaluate((from) => {
+    const tasks = window.__hc.longTasks.filter((task) => task.start >= from);
+    return {
+      longTaskMs: tasks.reduce((sum, task) => sum + (task.end - task.start), 0),
+      longTasks: tasks.length,
+      keydownEventTimingMax: Math.max(
+        0,
+        ...window.__sw.eventTimings
+          .filter((entry) => entry.name === "keydown" && entry.start >= from)
+          .map((entry) => entry.duration),
+      ),
+    };
+  }, phaseStart);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("HeapProfiler.collectGarbage");
+  const heap = await cdp.send("Runtime.getHeapUsage");
+  const streamResult = stream ? await stream.stop() : null;
+  await page.close();
+
+  const minutes = seconds / 60;
+  const coldStat = stat(cold);
+  const warmStat = stat(warm);
+  const backStat = stat(back);
+  const bigStat = stat(big);
+  const focusStat = stat(focus);
+  const keyStat = stat(firstKey);
+  Object.assign(out, {
+    thread_switch_cold_ms: coldStat.p50,
+    thread_switch_cold_p90_ms: coldStat.p90,
+    thread_switch_warm_ms: warmStat.p50,
+    thread_switch_warm_p90_ms: warmStat.p90,
+    thread_return_ms: backStat.p50,
+    thread_return_p90_ms: backStat.p90,
+    big_thread_open_ms: bigStat.p50,
+    big_thread_open_p90_ms: bigStat.p90,
+    big_thread_first_open_ms: big[0] ?? null,
+    focus_ms: focusStat.p50,
+    focus_p90_ms: focusStat.p90,
+    focus_miss_count: focusMisses,
+    focus_misses: misses,
+    thread_switch_cold_commit_ms: stat(commits.cold).p50,
+    thread_switch_warm_commit_ms: stat(commits.warm).p50,
+    thread_return_commit_ms: stat(commits.back).p50,
+    big_thread_open_commit_ms: stat(commits.big).p50,
+    switches,
+    first_key_ms: keyStat.p50,
+    first_key_p90_ms: keyStat.p90,
+    first_key_n: keyStat.n,
+    keydown_event_timing_max_ms: renderer.keydownEventTimingMax,
+    typing_p90_ms: percentile(typing, 50),
+    window_refocus_ms: percentile(refocusMs, 50),
+    window_refocus_evicted_ms: percentile(refocusEvictedMs, 50),
+    thread_switch_after_hide_ms: percentile(afterHide, 50),
+    hidden_timers_fired: firedTimers,
+    longtask_ms_per_min: renderer.longTaskMs / minutes,
+    longtask_count_per_min: renderer.longTasks / minutes,
+    heap_mb: heap.usedSize / 2 ** 20,
+    server_eld_p50_ms: server.eventLoop.p50,
+    server_eld_p99_ms: server.eventLoop.p99,
+    server_eld_max_ms: server.eventLoop.max,
+    server_sql_statements: server.sql.statements,
+    server_sql_ms: server.sql.ms,
+    server_sql_slow_count: server.sql.slow,
+    shell_frames_per_s: traffic.shellFrames / seconds,
+    ws_frames_per_s: traffic.frames / seconds,
+    ws_kb_per_s: traffic.bytes / 1024 / seconds,
+    phase_seconds: seconds,
+    stream: streamResult,
+    stream_writes_per_s_per_thread: streamResult?.writesPerSecondPerThread ?? null,
+  });
+  return out;
+}

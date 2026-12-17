@@ -6,6 +6,10 @@ import * as NodeModule from "node:module";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+export const SERVER_PROBE = NodePath.join(here, "serverProbe.mjs");
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export const log = (...parts) => console.error("[hillclimb]", ...parts);
@@ -36,6 +40,15 @@ export function loadPlaywright(root) {
   throw new Error("Playwright not found; set STUDIO_PLAYWRIGHT_MODULE");
 }
 
+/**
+ * Copies a seeded state directory. On APFS (macOS) every file is a copy-on-write
+ * clone, so a multi-gigabyte seed copies in milliseconds; elsewhere it falls back to
+ * a byte copy.
+ */
+export function copySeed(seedDir, baseDir) {
+  NodeFS.cpSync(seedDir, baseDir, { recursive: true, mode: NodeFS.constants.COPYFILE_FICLONE });
+}
+
 /** Seeds a fresh state directory with the measured checkout's own seeder. */
 export function seed(appRoot, baseDir, scale) {
   const seeder = NodePath.join(appRoot, "apps/server/integration/loadBenchSeed.ts");
@@ -64,13 +77,16 @@ for (const signal of ["SIGINT", "SIGTERM"])
  * spawn-to-ready times; ready means the environment descriptor answers 200, which
  * the server only does after command readiness.
  */
-export async function startServer({ entry, baseDir, port, extraEnv = {} }) {
+export async function startServer({ entry, baseDir, port, extraEnv = {}, probePort = null }) {
   const home = NodePath.join(baseDir, "home");
   NodeFS.mkdirSync(home, { recursive: true });
   const started = performance.now();
+  // The probe is preloaded into the server's main thread only (serverProbe.mjs).
+  const probe = probePort ? ["--import", NodeURL.pathToFileURL(SERVER_PROBE).href] : [];
   const child = NodeChildProcess.spawn(
     process.execPath,
     [
+      ...probe,
       entry,
       "serve",
       "--host",
@@ -92,6 +108,7 @@ export async function startServer({ entry, baseDir, port, extraEnv = {} }) {
         STUDIO_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false",
         STUDIO_DISABLE_AUTO_UPDATE: "true",
         STUDIO_TRACE_SAMPLE_RATE: "1",
+        ...(probePort ? { PERSI_BENCH_PROBE_PORT: String(probePort) } : {}),
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -126,7 +143,62 @@ export async function startServer({ entry, baseDir, port, extraEnv = {} }) {
     });
   });
   const readyMs = await waitReady(port, started, 600_000);
-  return { child, credential, tokenMs, readyMs };
+  return { child, credential, tokenMs, readyMs, probePort };
+}
+
+/** Calls the preloaded server probe (serverProbe.mjs). */
+export async function probe(port, path, init = {}) {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    ...init,
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(`probe ${path}: ${body.error ?? response.status}`);
+  return body;
+}
+
+/**
+ * Streams assistant and tool deltas into `threadIds` through the server's own event
+ * sink (apps/server/integration/loadBenchStream.ts of the measured checkout).
+ * Resolves `stop()` with the driver's achieved rates.
+ */
+export function startStreaming({ appRoot, probePort, threadIds, rate = 2.5, tag }) {
+  const driver = NodePath.join(appRoot, "apps/server/integration/loadBenchStream.ts");
+  const child = NodeChildProcess.spawn(
+    process.execPath,
+    [driver, "--port", String(probePort), "--threads", threadIds.join(","), "--rate", String(rate), "--tag", tag],
+    { cwd: NodePath.dirname(driver), stdio: ["ignore", "pipe", "pipe"] },
+  );
+  servers.add(child);
+  let output = "";
+  let errors = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  child.stderr.on("data", (chunk) => (errors = (errors + chunk).slice(-4000)));
+  const exited = new Promise((done) => child.once("exit", done));
+  return {
+    async stop() {
+      if (child.exitCode === null) child.kill("SIGTERM");
+      const timeout = sleep(20_000).then(() => "timeout");
+      if ((await Promise.race([exited, timeout])) === "timeout") child.kill("SIGKILL");
+      servers.delete(child);
+      const line = output.trim().split("\n").at(-1);
+      try {
+        return JSON.parse(line);
+      } catch {
+        return { error: `stream driver gave no result: ${errors.slice(-500)}` };
+      }
+    },
+  };
+}
+
+/** Linear-interpolated percentile (0-100) of the finite values, or null. */
+export function percentile(values, p) {
+  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const rank = (p / 100) * (sorted.length - 1);
+  const low = Math.floor(rank);
+  const high = Math.ceil(rank);
+  return sorted[low] + (sorted[high] - sorted[low]) * (rank - low);
 }
 
 async function waitReady(port, started, timeoutMs) {
