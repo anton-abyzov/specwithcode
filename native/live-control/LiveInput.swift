@@ -1292,7 +1292,20 @@ final class LiveInput {
       case .click(_, _, let button, let count):
         return outcome(click(point, button, count, token, recheck: recheck), token, changed: "target_changed")
       case .move: return move(point, token) ? confirmed() : stopped(token)
-      case .scroll(_, _, let dx, let dy): return scroll(point, dx, dy, token) ? confirmed() : stopped(token)
+      case .scroll(_, _, let dx, let dy):
+        // Steps after the first read the app and window under the pointer again, not the element:
+        // scrolling moves content under it by design.
+        let step = { [self] () -> String? in
+          let ax = AgentAX(budget: 0.1)
+          let hit = LiveElements.hit(at: point, ax)
+          let pid = hit.flatMap { AgentAX.pid($0) }
+          return AgentRules.scrollStepRefusal(hitPid: pid, hitWindow: hit.flatMap { LiveElements.windowID(of: $0, ax) },
+                                              host: pid.map { host($0) } ?? false,
+                                              frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                              observedPid: observation.pid, observedWindow: observation.window,
+                                              secure: IsSecureEventInputEnabled())
+        }
+        return outcome(scroll(point, dx, dy, token, step: step), token, changed: "target_changed")
       default: return ("refused", "bad_request")
       }
     case .type(let text):
@@ -2096,7 +2109,9 @@ final class LiveInput {
     sequence &+= 1
     let stamp = sequence
     event.setIntegerValueField(.eventSourceUserData, value: Self.tag(stamp))
+    // Keys, and scroll steps: a password prompt that appears mid-scroll ends it.
     let keyboard = event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged
+      || event.type == .scrollWheel
     touch()
     let posted: Bool
     if up != nil {
@@ -2161,8 +2176,9 @@ final class LiveInput {
     return .ok
   }
 
-  private func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int, _ token: Int) -> Bool {
-    guard move(point, token, positioning: true) else { return false }
+  /// `step` runs before every step after the first; a reason stops the scroll there.
+  private func scroll(_ point: CGPoint, _ dx: Int, _ dy: Int, _ token: Int, step check: () -> String?) -> Posted {
+    guard move(point, token, positioning: true) else { return .stopped }
     let steps = max(1, min(25, Int((Double(max(abs(dx), abs(dy))) / 240).rounded(.up))))
     var sentX = 0
     var sentY = 0
@@ -2171,12 +2187,16 @@ final class LiveInput {
       let y = dy * step / steps - sentY
       sentX += x
       sentY += y
+      if step > 1 {
+        guard live(token) else { return .stopped }
+        if check() != nil { return .changed }
+      }
       let event = CGEvent(scrollWheelEvent2Source: source(), units: .pixel, wheelCount: 2, wheel1: Int32(-y),
                           wheel2: Int32(-x), wheel3: 0)
-      guard send(event, token) else { return false }
+      guard send(event, token) else { return .stopped }
       usleep(12_000)
     }
-    return true
+    return .ok
   }
 
   /// Every up is built before the first down posts; `before` runs just before the main key.

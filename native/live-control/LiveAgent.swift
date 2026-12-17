@@ -1852,6 +1852,19 @@ enum AgentRules {
     return nil
   }
 
+  /// Why the next step of a multi-step scroll may not post, or nil: the pointer is still over the
+  /// observed app's window, that app is still in front, nothing of Persi is under it and secure
+  /// input is off. The element is not compared: scrolling moves content under the pointer.
+  static func scrollStepRefusal(hitPid: pid_t?, hitWindow: UInt32?, host: Bool, frontPid: pid_t?,
+                                observedPid: pid_t, observedWindow: UInt32?, secure: Bool) -> String? {
+    if secure { return "secure_input" }
+    guard let hitPid else { return "stale_target" }
+    if host { return "persi_target" }
+    guard hitPid == observedPid, frontPid == observedPid else { return "stale_target" }
+    if let observedWindow, hitWindow != observedWindow { return "stale_target" }
+    return nil
+  }
+
   /// File managers, as FILE_MANAGER_BUNDLE_IDS in safetyRules.ts: a drag there moves files.
   static let fileManagers: Set<String> = [
     "com.apple.finder", "com.cocoatech.pathfinder", "com.binarynights.forklift", "com.binarynights.forklift-site",

@@ -660,6 +660,18 @@ extension AgentTests {
     expect(AgentRules.terminalRefusal(.pressElement(2), bundle: "com.microsoft.VSCode",
                                       element: AgentPathLabel(role: "AXButton", name: "Run")) == nil,
            "an editor's own button")
+    // A multi-step scroll reads the app, window and secure input again before each later step.
+    let step = { (hitPid: pid_t?, window: UInt32?, front: pid_t?, secure: Bool, host: Bool) in
+      AgentRules.scrollStepRefusal(hitPid: hitPid, hitWindow: window, host: host, frontPid: front, observedPid: 40,
+                                   observedWindow: 7, secure: secure)
+    }
+    expect(step(40, 7, 40, false, false) == nil, "the same window keeps scrolling")
+    expect(step(40, 7, 40, true, false) == "secure_input", "a password prompt mid-scroll stops it")
+    expect(step(41, 9, 40, false, false) == "stale_target", "another app's window under the pointer stops it")
+    expect(step(40, 8, 40, false, false) == "stale_target", "another window of the app stops it")
+    expect(step(40, 7, 41, false, false) == "stale_target", "another app in front stops it")
+    expect(step(nil, nil, 40, false, false) == "stale_target", "nothing readable under the pointer stops it")
+    expect(step(40, 7, 40, false, true) == "persi_target", "Persi under the pointer stops it")
     expect(AgentRules.dropMatches(AgentDropExpect(bundleId: "com.apple.finder", role: "AXImage", name: "Archive"),
                                   bundleId: "com.apple.Finder", role: "AXImage", name: "Archive"), "the same drop")
     expect(!AgentRules.dropMatches(AgentDropExpect(bundleId: "com.apple.finder", role: "AXImage", name: "Archive"),
