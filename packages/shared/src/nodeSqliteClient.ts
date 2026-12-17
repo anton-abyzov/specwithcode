@@ -214,6 +214,9 @@ let traceHeaders: Int32Array | null = null;
 let traceText: Uint8Array | null = null;
 let traceNextId = 0;
 const traceIds = new WeakMap<NodeSqlite.StatementSync, number>();
+// Transaction controls and large-binding statements are prepared fresh on
+// every run; their text finds the slot it already has.
+const traceIdsBySql = new Map<string, number>();
 const traceEncoder = new TextEncoder();
 
 /**
@@ -244,6 +247,16 @@ const registerTracedStatement = (
   headers: Int32Array,
   text: Uint8Array,
 ): number => {
+  const sql = statement.sourceSQL;
+  const known = traceIdsBySql.get(sql);
+  if (
+    known !== undefined &&
+    headers[(known % SQL_TRACE_SLOT_COUNT) * SQL_TRACE_SLOT_INTS] === known
+  ) {
+    traceIds.set(statement, known);
+    return known;
+  }
+  if (traceIdsBySql.size >= 4 * SQL_TRACE_SLOT_COUNT) traceIdsBySql.clear();
   traceNextId = (traceNextId % 0x7ffffffe) + 1;
   const id = traceNextId;
   const header = (id % SQL_TRACE_SLOT_COUNT) * SQL_TRACE_SLOT_INTS;
@@ -252,12 +265,13 @@ const registerTracedStatement = (
   Atomics.store(headers, header, 0);
   const start = header * Int32Array.BYTES_PER_ELEMENT + 8;
   const { written } = traceEncoder.encodeInto(
-    truncateStatementSql(statement.sourceSQL),
+    truncateStatementSql(sql),
     text.subarray(start, start + SQL_TRACE_SLOT_BYTES - 8),
   );
   Atomics.store(headers, header + 1, written);
   Atomics.store(headers, header, id);
   traceIds.set(statement, id);
+  traceIdsBySql.set(sql, id);
   return id;
 };
 
