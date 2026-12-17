@@ -6105,10 +6105,10 @@ export const es: PhraseCatalog = {
     "Antes de publicar, abre la tarjeta terminada y lee los resultados de las pruebas y los comentarios de revisión.",
   Artifacts: "Artefactos",
   "Create an artifact": "Crea un artefacto",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Los artefactos son resultados del proyecto, como informes, hojas de cálculo, documentos y pizarras. Pídeselo a un agente o usa Nuevo en Artefactos.",
   "Open it from Artifacts": "Ábrelo desde Artefactos",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Selecciona el archivo en Artefactos del proyecto o ábrelo desde la tarjeta que comparte el agente en un hilo.",
   "Edit where supported": "Edita cuando sea posible",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

@@ -119,6 +119,8 @@ export function ProjectThreadHeader(props: {
   onToggleExpanded: () => void;
   onClose: () => void;
   onOpenPullRequest: (url: string) => void;
+  /** Opens the project's Artifacts tab from the end of this thread's artifact list. */
+  onShowProjectArtifacts?: () => void;
   /** Receives the slot where the embedded chat portals its terminal and details toggles. */
   toolsSlotRef?: (node: HTMLSpanElement | null) => void;
 }) {
@@ -320,6 +322,7 @@ export function ProjectThreadHeader(props: {
       <ThreadArtifactsMenu
         threadRef={threadRef}
         cwd={thread.worktreePath ?? props.projectCwd ?? undefined}
+        onShowProjectArtifacts={props.onShowProjectArtifacts}
       />
       <TimelineDetailMenu
         appearance="project"

@@ -6085,10 +6085,10 @@ export const ja: PhraseCatalog = {
     "リリース前に完了したカードを開き、テスト結果とレビューの指摘を読みます。",
   Artifacts: "成果物",
   "Create an artifact": "成果物を作成する",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "成果物にはレポート、表計算、文書、ホワイトボードなどがあります。エージェントに依頼するか、「成果物」で「新規」を選びます。",
   "Open it from Artifacts": "成果物から開く",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "プロジェクトの「成果物」でファイルを選びます。エージェントがスレッドに共有したカードからも開けます。",
   "Edit where supported": "対応するエディターで編集する",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":

@@ -591,6 +591,14 @@ export function ProjectArtifactsLibrary(props: {
   readonly onTypeChange: (type: ArtifactTypeFilter) => void;
   readonly recent: boolean;
   readonly onRecentChange: (recent: boolean) => void;
+  /** Files only other projects' threads worked on; on, they replace this project's list. */
+  readonly otherProjects?:
+    | {
+        readonly count: number;
+        readonly on: boolean;
+        readonly onChange: (on: boolean) => void;
+      }
+    | undefined;
   readonly view: "list" | "grid";
   readonly onViewChange: (view: "list" | "grid") => void;
   readonly onPin: (id: string, on: boolean) => void;
@@ -601,7 +609,7 @@ export function ProjectArtifactsLibrary(props: {
   /** Menu items only some artifacts have, such as a design's Copy to Playground. */
   readonly extraItems?: ((artifact: ProjectArtifact) => ReactNode) | undefined;
 }) {
-  const { open } = props;
+  const { open, otherProjects } = props;
   const [sort, setSort] = useState(DEFAULT_ARTIFACT_SORT);
   const columns = useArtifactColumnWidths();
   const tableRef = useRef<HTMLDivElement>(null);
@@ -689,12 +697,29 @@ export function ProjectArtifactsLibrary(props: {
             <span className="sws-artifacts-chip-count">{count}</span>
           </button>
         ))}
+        {otherProjects && otherProjects.count > 0 ? (
+          <>
+            <span className="sws-artifacts-chips-rule" aria-hidden />
+            <Tip label="Files in this folder that only other projects' threads worked on">
+              <button
+                type="button"
+                className="sws-artifacts-chip"
+                aria-pressed={otherProjects.on}
+                data-artifacts-others
+                onClick={() => otherProjects.onChange(!otherProjects.on)}
+              >
+                Other projects
+                <span className="sws-artifacts-chip-count">{otherProjects.count}</span>
+              </button>
+            </Tip>
+          </>
+        ) : null}
       </div>
       {visible.length === 0 ? (
         <p className="sws-empty" role="status">
           {!props.loaded
             ? "Loading artifacts…"
-            : props.query.trim() !== "" || props.type !== "all" || props.recent
+            : props.query.trim() !== "" || props.type !== "all" || props.recent || otherProjects?.on
               ? "Nothing matches. Clear the search or pick All."
               : "No artifacts yet. Reports, screenshots, pages and designs the threads produce show here."}
         </p>
@@ -766,6 +791,10 @@ export function ProjectArtifactsLibrary(props: {
                       ) : null}
                       {artifact.thread ? (
                         <span className="sws-artifact-row-thread">{artifact.thread.title}</span>
+                      ) : artifact.otherProject ? (
+                        <span className="sws-artifact-row-thread">
+                          {artifact.otherProject.title}
+                        </span>
                       ) : null}
                     </span>
                   </span>
@@ -788,6 +817,11 @@ export function ProjectArtifactsLibrary(props: {
                   ) : (
                     artifact.thread.title
                   )
+                ) : artifact.otherProject ? (
+                  // Another project's file: its project, not a thread to open from here.
+                  <span className="sws-artifact-project" data-artifact-project>
+                    {artifact.otherProject.title}
+                  </span>
                 ) : artifact.increment ? (
                   artifact.increment
                 ) : (

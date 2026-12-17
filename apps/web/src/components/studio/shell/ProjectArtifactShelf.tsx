@@ -670,8 +670,9 @@ export function ProjectArtifactShelf(props: {
   // Only logs or data: the shelf stays, with View all, so they are one click away.
   const scroll = (direction: 1 | -1) =>
     rowRef.current?.scrollBy({ left: direction * 360, behavior: "smooth" });
+  // A preview of the Artifacts tab, so no count of its own: View all and the tab carry it.
   return (
-    <section className="sws-artifact-shelf" aria-label="Artifacts">
+    <section className="sws-artifact-shelf" aria-label="Latest artifacts">
       <header className="sws-artifact-shelf-head">
         <h3>
           <button
@@ -681,8 +682,7 @@ export function ProjectArtifactShelf(props: {
             aria-controls="sws-artifact-row"
             onClick={() => setOpen(!open)}
           >
-            Artifacts
-            <span className="sws-artifact-shelf-count">{artifacts.length}</span>
+            Latest
             <ChevronDownIcon aria-hidden className="sws-artifact-shelf-chevron" />
           </button>
         </h3>

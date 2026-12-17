@@ -75,7 +75,15 @@ import {
   addProjectLibraryArtifact,
   ProjectLibraryProblem,
   readProjectLibrary,
+  type ProjectOutputOwnership,
 } from "./ProjectLibrary.ts";
+import {
+  foreignIncrements,
+  readThreadClaims,
+  threadClaimsDir,
+  type IncrementOwner,
+} from "./ProjectOutputOwners.ts";
+import { sameRepositoryCheckout } from "./registeredCheckout.ts";
 import { readProjectReports } from "./ProjectReports.ts";
 import type { ProjectLibraryReport } from "@specweave-studio/contracts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -115,6 +123,8 @@ import {
   ownersNamedIn,
   type HeldRepository,
 } from "./sharedRepositories.ts";
+
+const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -1192,14 +1202,80 @@ const make = Effect.gen(function* () {
           ),
         ),
     });
+  /**
+   * Who else works in a project's folder (1905): the other active projects' folders, which
+   * the office scan does not enter, and the increments only their threads claimed, whose
+   * files the Library lists apart. Any failure leaves every file with this project.
+   */
+  const libraryOwnership = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const active = yield* projects.list();
+      const activeById = new Map<string, ProjectStore.ProjectRow>(
+        active.map((row) => [row.projectId, row]),
+      );
+      const titles = new Map(active.map((row) => [row.projectId, row.title] as const));
+      const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+      const owners = (incrementIds: ReadonlySet<string>, realRoot: string) =>
+        Effect.gen(function* () {
+          const claims = (yield* Effect.tryPromise(() =>
+            readThreadClaims(threadClaimsDir()),
+          )).filter((claim) => incrementIds.has(claim.incrementId));
+          if (claims.length === 0) return new Map<string, IncrementOwner>();
+          const threadIds = [...new Set(claims.map((claim) => claim.threadId))];
+          const rows = yield* sql<{ readonly threadId: string; readonly projectId: string }>`
+            SELECT thread_id AS "threadId", project_id AS "projectId"
+            FROM orchestration_v2_projection_threads
+            WHERE thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
+          `;
+          const projectOf = new Map<string, ProjectId>();
+          for (const row of rows) {
+            const project = activeById.get(row.projectId);
+            if (project !== undefined) projectOf.set(row.threadId, project.projectId);
+          }
+          return yield* Effect.tryPromise(() =>
+            foreignIncrements({
+              realRoot,
+              incrementIds,
+              claims,
+              projectOf,
+              projectId,
+              titles,
+              sameCheckout: (root) => sameRepositoryCheckout(root, [realRoot]),
+            }),
+          );
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("project output owners could not be read", { projectId, cause }).pipe(
+              Effect.as<ReadonlyMap<string, IncrementOwner>>(new Map()),
+            ),
+          ),
+        );
+      return {
+        skipRoots: active.flatMap((row) =>
+          row.projectId === projectId || row.workspaceRoot === null ? [] : [row.workspaceRoot],
+        ),
+        foreignIncrements: (incrementIds, realRoot) => runPromise(owners(incrementIds, realRoot)),
+      } satisfies ProjectOutputOwnership;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("other projects could not be read for the Library", {
+          projectId,
+          cause,
+        }).pipe(Effect.as<ProjectOutputOwnership>({})),
+      ),
+    );
   const readLibrary = ({ projectId }: { projectId: ProjectId }) =>
     requireProject(projectId).pipe(
       Effect.flatMap(libraryProject),
       Effect.flatMap((project) =>
-        Effect.tryPromise({
-          try: () => readProjectLibrary(project.workspaceRoot),
-          catch: libraryFailure(projectId),
-        }),
+        libraryOwnership(projectId).pipe(
+          Effect.flatMap((ownership) =>
+            Effect.tryPromise({
+              try: () => readProjectLibrary(project.workspaceRoot, ownership),
+              catch: libraryFailure(projectId),
+            }),
+          ),
+        ),
       ),
       Effect.flatMap((snapshot) =>
         libraryReports(projectId).pipe(
