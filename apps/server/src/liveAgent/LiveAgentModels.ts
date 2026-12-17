@@ -424,6 +424,8 @@ interface GrantState {
    */
   turn: { readonly settle: Effect.Effect<void> } | null;
   revoked: boolean;
+  /** On the plan: the Codex home Settings named at start. Another home is another account. */
+  readonly codexHome: string | null;
 }
 
 export type GrantCheck =
@@ -557,9 +559,15 @@ const make = Effect.gen(function* () {
       return refused === null ? null : ("rules_hold" as const);
     });
 
+  /** The Codex home Settings name now; null for Codex's own default. */
+  const codexHomeNow = Effect.map(readSettings, (read) =>
+    Option.isSome(read) ? (read.value.providers.codex?.homePath ?? null) : null,
+  );
+
+  /** A Codex the plan may run: installed (or injected) and not turned off in Settings. */
   const codexAvailable = Effect.gen(function* () {
-    if (injectedCodex !== null) return true;
-    if (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)) return false;
+    if (injectedCodex === null && (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)))
+      return false;
     const read = yield* readSettings;
     return !(Option.isSome(read) && read.value.providers.codex?.enabled === false);
   });
@@ -645,6 +653,12 @@ const make = Effect.gen(function* () {
         return "grant_revoked" as const;
       // The key, model or rules of the chosen check changed in the generic settings.
       if ((yield* jevReason(grant)) !== null) return "grant_revoked" as const;
+      // Codex turned off, or its home moved to another account, ends a plan grant.
+      if (
+        grant.provider === "codex-plan" &&
+        (!(yield* codexAvailable) || (yield* codexHomeNow) !== state.codexHome)
+      )
+        return "grant_revoked" as const;
       return yield* policy(grant);
     });
 
@@ -740,10 +754,19 @@ const make = Effect.gen(function* () {
         grid: false,
         capUsd: config.capUsd,
       };
-      grants.set(grant.session, { grant, jev, lastUsedMs: now, turn: null, revoked: false });
-      // Ask Persi opened on the plan: start Codex, check the model and warm one thread now, so
-      // the first step does not wait. Nothing about the screen or a request is sent.
-      if (config.provider === "codex-plan") {
+      const codexHome = config.provider === "codex-plan" ? yield* codexHomeNow : null;
+      grants.set(grant.session, {
+        grant,
+        jev,
+        lastUsedMs: now,
+        turn: null,
+        revoked: false,
+        codexHome,
+      });
+      // Persi Jarvis opened on the plan: start Codex, check the model and warm one thread now, so
+      // the first step does not wait. Nothing about the screen or a request is sent. The warm-up
+      // is a plan turn, so the capacity gate must admit it like a step.
+      if (config.provider === "codex-plan" && (yield* planAdmission(config.model)) === null) {
         const client = yield* codexClient;
         if (client !== null)
           yield* Effect.forkDetach(
@@ -801,10 +824,16 @@ const make = Effect.gen(function* () {
   const codexClientOr = Effect.gen(function* () {
     let binaryPath: string | null = null;
     let home: string | undefined;
-    if (injectedCodex === null) {
-      if (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation))
-        return "codex_missing" as const;
-      if (!(yield* codexAvailable)) return "check_failed" as const;
+    if (injectedCodex === null && (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)))
+      return "codex_missing" as const;
+    if (!(yield* codexAvailable)) {
+      // Codex turned off: the running process and its warm threads go too.
+      codex?.close();
+      codex = null;
+      codexKey = null;
+      return "check_failed" as const;
+    }
+    if (injectedCodex === null && Option.isSome(installation)) {
       const binary = yield* installation.value.resolve().pipe(Effect.option);
       if (Option.isNone(binary)) return "codex_missing" as const;
       const resolveManaged = installation.value.resolveManaged;
@@ -847,6 +876,26 @@ const make = Effect.gen(function* () {
     return Effect.gen(function* () {
       model = planModel(yield* store.read);
       tier = yield* planTier;
+      // The rules (a hold, no computer use, Codex not allowed) or an update hold stop the check
+      // before Codex starts or OpenAI is asked anything. Only the planner counts here.
+      if (
+        rulesRefusal(yield* teamRules.current, { provider: "codex-plan", model, decider: "off" }) ||
+        (yield* updateHold.isHeld)
+      ) {
+        yield* Effect.logInfo("live-agent plan check held").pipe(
+          Effect.annotateLogs({ stage: "plan" }),
+        );
+        return planStatusOf({
+          state: "check_failed",
+          model,
+          effort: null,
+          version: null,
+          resetsAtMs: null,
+          checkedAtMs: yield* Clock.currentTimeMillis,
+          tier,
+          models: [],
+        });
+      }
       // Codex on, the binary and the home are read on every call, cached check or not.
       const client = yield* codexClientOr;
       const now = yield* Clock.currentTimeMillis;
@@ -936,39 +985,51 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const checked = yield* check(session);
       if (!checked.ok) return checked.error;
-      if (checked.config.provider !== "codex-plan" || codex === null)
-        return { warm: "off" } as const;
-      return { warm: codex.prepare(session) } as const;
+      if (checked.config.provider !== "codex-plan") return { warm: "off" } as const;
+      // A warm-up is a plan turn: the capacity gate admits it like a step, and it runs only on the
+      // client Settings name now, never a process left from an older home.
+      if ((yield* planAdmission(checked.config.model)) !== null) return { warm: "off" } as const;
+      const client = yield* codexClient;
+      if (client === null) return { warm: "off" } as const;
+      return { warm: client.prepare(session) } as const;
+    });
+
+  /**
+   * Why the capacity gate stops a plan turn now (a step or a warm-up), or null when it admits it.
+   * A usage-limit refusal is held by the plan client, so the plan check and the spoken ending name
+   * the limit and its reset instead of "ready".
+   */
+  const planAdmission = (model: string) =>
+    Effect.gen(function* () {
+      if (Option.isNone(capacity)) return "provider_unavailable" as const;
+      const admitted = yield* capacity.value
+        .assertNativeStart(ProviderInstanceId.make("codex"), null, undefined, model)
+        .pipe(Effect.result);
+      if (admitted._tag === "Success") return null;
+      // t103: only a usage-limit refusal is a limit; a busy or unverified profile is not, so the
+      // person is not told to wait for a reset that would not help.
+      const usageLimit = admitted.failure.usageLimit;
+      const limited = usageLimit !== undefined;
+      yield* Effect.logInfo("live-agent plan capacity refused").pipe(
+        Effect.annotateLogs({ stage: "plan", limited }),
+      );
+      if (usageLimit !== undefined) {
+        const client = yield* codexClient;
+        const reset =
+          usageLimit.resetAt === undefined
+            ? Option.none()
+            : Option.map(DateTime.make(usageLimit.resetAt), DateTime.toEpochMillis);
+        client?.holdRefusal(Option.getOrNull(reset));
+      }
+      return limited ? ("provider_rate_limited" as const) : ("provider_unavailable" as const);
     });
 
   const planner = (config: LiveAgentConfig, plan?: CodexRunOptions) =>
     Effect.gen(function* (): Effect.fn.Return<PlannerSetup> {
       if (configReason(config, true) !== null) return { ok: false, code: "not_configured" };
       if (config.provider === "codex-plan") {
-        if (Option.isNone(capacity)) return { ok: false, code: "provider_unavailable" };
-        const admitted = yield* capacity.value
-          .assertNativeStart(ProviderInstanceId.make("codex"), null, undefined, config.model)
-          .pipe(Effect.result);
-        if (admitted._tag === "Failure") {
-          // t103: only a usage-limit refusal is a limit; a busy or unverified profile is not, so
-          // the person is not told to wait for a reset that would not help.
-          const usageLimit = admitted.failure.usageLimit;
-          const limited = usageLimit !== undefined;
-          yield* Effect.logInfo("live-agent plan capacity refused").pipe(
-            Effect.annotateLogs({ stage: "plan", limited }),
-          );
-          // The plan client holds it as reached, so the plan check and the spoken ending name
-          // the limit and its reset instead of "ready".
-          if (usageLimit !== undefined) {
-            const client = yield* codexClient;
-            const reset =
-              usageLimit.resetAt === undefined
-                ? Option.none()
-                : Option.map(DateTime.make(usageLimit.resetAt), DateTime.toEpochMillis);
-            client?.holdRefusal(Option.getOrNull(reset));
-          }
-          return { ok: false, code: limited ? "provider_rate_limited" : "provider_unavailable" };
-        }
+        const refused = yield* planAdmission(config.model);
+        if (refused !== null) return { ok: false, code: refused };
         const client = yield* codexClient;
         if (client === null) return { ok: false, code: "provider_unavailable" };
         return { ok: true, adapter: (call) => client.run(call, plan), prices: null };
@@ -1010,8 +1071,9 @@ const make = Effect.gen(function* () {
             }
           : undefined,
       );
+      // Only a planner that was set up asks Codex about the model: a refused one sends nothing.
       const planTurn =
-        onPlan && codex !== null && tier !== undefined
+        onPlan && setup.ok && codex !== null && tier !== undefined
           ? yield* Effect.tryPromise((signal) =>
               codex!.prepareModel(checked.grant.model, tier, signal),
             ).pipe(

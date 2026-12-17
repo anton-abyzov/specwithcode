@@ -3214,11 +3214,10 @@ it.effect("a capacity-gate limit refusal shows as the plan limit with its reset 
       (await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main)).text(),
     );
     expect(text).toContain(`"code":"provider_rate_limited"`);
-    // Only the warm-up ran; the screen never went out.
-    const screens = stub.seen.filter(
-      (rpc) => rpc.method === "turn/start" && JSON.stringify(rpc.params).includes('"image"'),
-    );
-    expect(screens).toHaveLength(0);
+    // The gate refuses the warm-ups too: a session open or a speech start sends no turn at all.
+    expect((yield* json("POST", LIVE_AGENT_PLAN_WARM_ROUTE, { session })).body.warm).toBe("off");
+    expect(stub.seen.filter((rpc) => rpc.method === "turn/start")).toHaveLength(0);
+    expect(stub.seen.filter((rpc) => rpc.method === "thread/start")).toHaveLength(0);
     // The setup and the spoken ending read the plan check: it names the limit, not ready.
     const status = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
     expect(status).toMatchObject({
@@ -3226,6 +3225,52 @@ it.effect("a capacity-gate limit refusal shows as the plan limit with its reset 
       resetsAtMs: Date.parse("2026-12-22T03:33:21.000Z"),
     });
     expect(h.provider.calls).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("a plan grant ends when Codex moves to another home or is turned off", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      provider: "codex-plan",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    // Another Codex home is another account: the grant issued for the first one is over.
+    const first = yield* startGrant(json, "guide");
+    expect((yield* json("POST", LIVE_AGENT_PLAN_WARM_ROUTE, { session: first })).status).toBe(200);
+    yield* settings.updateSettings({ providers: { codex: { homePath: "/tmp/other-codex-home" } } });
+    const moved = yield* json("POST", LIVE_AGENT_PLAN_WARM_ROUTE, { session: first });
+    expect(moved).toEqual({ status: 409, body: { error: "grant_revoked" } });
+    // Turned off: the grant ends, no new one starts and nothing more is asked of Codex.
+    const second = yield* startGrant(json, "guide");
+    expect((yield* json("POST", LIVE_AGENT_PLAN_WARM_ROUTE, { session: second })).status).toBe(200);
+    yield* settings.updateSettings({ providers: { codex: { enabled: false } } });
+    const asked = stub.seen.length;
+    const off = yield* json("POST", LIVE_AGENT_PLAN_WARM_ROUTE, { session: second });
+    expect(off).toEqual({ status: 409, body: { error: "grant_revoked" } });
+    expect(
+      (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "guide" })).status,
+    ).not.toBe(200);
+    expect(stub.seen.slice(asked).filter((rpc) => rpc.method === "turn/start")).toHaveLength(0);
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("the plan check asks Codex nothing while the rules or an update hold it", () => {
+  const stub = planStub();
+  const h = harness({ codex: stub.open });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    h.rules.state = { status: "hold", issues: ["broken"] };
+    const held = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
+    expect(held?.state).toBe("check_failed");
+    expect(stub.seen).toHaveLength(0);
+    h.rules.state = { status: "none" };
+    const ready = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
+    expect(ready?.state).toBe("ready");
   }).pipe(Effect.provide(h.socket));
 });
 
