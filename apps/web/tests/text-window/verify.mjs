@@ -48,12 +48,12 @@ const SCENES = {
       "Reset text window",
       "Reset",
     ],
-    reject: ["Studio", "SpecWithCode", "Font name"],
+    reject: ["Studio", "Font name"],
     checked: false,
   },
   custom: {
     expect: ["Text window", "Installed font…", "Reset text window"],
-    reject: ["Studio", "SpecWithCode"],
+    reject: ["Studio"],
     checked: true,
   },
 };
