@@ -780,6 +780,8 @@ const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation).omit(
   WS_METHODS.scheduledTasksRotateWebhookToken,
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   WS_METHODS.scheduledTasksGetWebhookDelivery,
+  WS_METHODS.serverSubscribeMachineResources,
+  WS_METHODS.serverRunMachineResourceAction,
 );
 // When a resuming client's cursor is more than this many events behind the
 // current head, skip the per-event catch-up replay and send a fresh shell
@@ -3951,6 +3953,17 @@ const layerWsRpc = (
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
     Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
+    // 1904 stubs: MachineResources replaces both in the next stage.
+    Layer.merge(
+      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverSubscribeMachineResources, () =>
+        Stream.die(new Error("server.subscribeMachineResources is not implemented yet")),
+      ),
+    ),
+    Layer.merge(
+      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverRunMachineResourceAction, () =>
+        Effect.succeed({ ok: false, message: "Machine resource actions are not implemented yet." }),
+      ),
+    ),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,

@@ -1,13 +1,25 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { HostPowerSnapshot } from "@specweave-studio/contracts";
-import { describe, expect, it } from "@effect/vitest";
+import { RESOURCE_MONITOR_PROTOCOL_VERSION } from "@specweave-studio/contracts";
+import { afterAll, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
+import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
 import {
+  NativeTelemetryClient,
+  layer as nativeTelemetryClientLayer,
   canCommandNativeTelemetrySidecar,
   canRequestNativeTelemetryRetry,
   commitCollectionControlUpdate,
@@ -188,5 +200,132 @@ describe("commitCollectionControlUpdate", () => {
       expect(appliedIntervals).toEqual([5_000, 1_000]);
       expect(yield* Ref.get(applied)).toEqual(yield* Ref.get(desired));
     }),
+  );
+});
+
+// A stand-in sidecar: a node script that speaks the NDJSON protocol on stdio.
+// It answers machineSample with a machineSnapshot on `replyVersion`, so the
+// real client is exercised end to end over a child process.
+const fakeSidecarDir = mkdtempSync(join(tmpdir(), "native-telemetry-fake-sidecar-"));
+afterAll(() => rmSync(fakeSidecarDir, { recursive: true, force: true }));
+
+function writeFakeSidecar(name: string, replyVersion: number): string {
+  const path = join(fakeSidecarDir, name);
+  const hello = {
+    version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+    type: "hello",
+    sidecarVersion: "0.0.0-test",
+    sidecarPid: 4242,
+    platform: "darwin",
+    arch: "arm64",
+    capabilities: {
+      cumulativeCpuTime: true,
+      currentCpuPercent: true,
+      residentMemory: true,
+      virtualMemory: true,
+      ioBytes: true,
+      processStartTime: true,
+      processTree: true,
+    },
+  };
+  writeFileSync(
+    path,
+    `#!${process.execPath}
+const hello = ${JSON.stringify(hello)};
+const write = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
+write(hello);
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const command = JSON.parse(line);
+  if (command.type !== "machineSample") return;
+  write({
+    version: ${replyVersion},
+    type: "machineSnapshot",
+    requestId: command.requestId,
+    sampledAtUnixMs: 1765960000000,
+    collectionDurationMicros: 3700,
+    memoryMetric: "footprint",
+    host: { cpuCount: 18, cpuUtilization: null, totalMemoryBytes: 137438953472, availableMemoryBytes: 1073741824 },
+    unreadableProcessCount: 1,
+    processes: [
+      { pid: 1, ppid: 0, startTimeMs: 1765900000000, name: "launchd", readable: false, cpuTimeMs: 0, childCpuTimeMs: 0, memoryBytes: 0, uid: 0, meta: { exePath: "/sbin/launchd" } },
+      { pid: 900, ppid: 1, startTimeMs: 1765950000123, name: "zsh", readable: true, cpuTimeMs: 1500, childCpuTimeMs: 4200, memoryBytes: 5242880, uid: 501,
+        meta: { exePath: "/bin/zsh", command: "-zsh", cwd: "/tmp/worktree", threadId: "thread-1", responsiblePid: 900 } },
+      { pid: 901, ppid: 900, startTimeMs: 1765950000456, name: "node", readable: true, cpuTimeMs: 20, childCpuTimeMs: 0, memoryBytes: 1048576, uid: 501 },
+    ],
+  });
+});
+`,
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const clientWithSidecar = (path: string) =>
+  nativeTelemetryClientLayer.pipe(
+    Layer.provide(
+      Layer.succeed(ResourceMonitorBinary.ResourceMonitorBinary, {
+        resolve: Effect.succeed(path),
+      }),
+    ),
+    Layer.provide(ServerConfig.layerTest(fakeSidecarDir, { prefix: "native-telemetry-test-" })),
+    Layer.provide(NodeServices.layer),
+  );
+
+const awaitHealthy = Effect.gen(function* () {
+  const client = yield* NativeTelemetryClient;
+  const { latest, changes } = yield* client.subscribeHealth;
+  if (latest.status === "healthy") return;
+  yield* changes.pipe(
+    Stream.filter((health) => health.status === "healthy"),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+});
+
+describe("NativeTelemetryClient.machineSample", () => {
+  // AC-01, AC-06: one request returns every row, readable or not, with host
+  // totals and first-sight meta. Live streaming is never turned on here.
+  it.effect("returns the whole-machine snapshot answering its own request", () =>
+    Effect.gen(function* () {
+      yield* awaitHealthy;
+      const client = yield* NativeTelemetryClient;
+      const snapshot = yield* client.machineSample;
+
+      expect(snapshot.type).toBe("machineSnapshot");
+      expect(snapshot.memoryMetric).toBe("footprint");
+      expect(snapshot.host.cpuUtilization).toBeNull();
+      expect(snapshot.unreadableProcessCount).toBe(1);
+      expect(snapshot.processes.map((row) => [row.pid, row.readable])).toEqual([
+        [1, false],
+        [900, true],
+        [901, true],
+      ]);
+      expect(snapshot.processes[1]).toMatchObject({
+        childCpuTimeMs: 4200,
+        meta: { cwd: "/tmp/worktree", threadId: "thread-1", responsiblePid: 900 },
+      });
+      expect(snapshot.processes[2]?.meta).toBeUndefined();
+
+      const second = yield* client.machineSample;
+      expect(second.requestId).not.toBe(snapshot.requestId);
+    }).pipe(Effect.scoped, Effect.provide(clientWithSidecar(writeFakeSidecar("sidecar-v4", 4)))),
+  );
+
+  // AC-01: a sidecar on another protocol fails the request with the version
+  // error instead of a decode failure.
+  it.effect("fails with a protocol mismatch when the reply is protocol 3", () =>
+    Effect.gen(function* () {
+      yield* awaitHealthy;
+      const client = yield* NativeTelemetryClient;
+      const error = yield* client.machineSample.pipe(Effect.flip);
+
+      expect(error._tag).toBe("NativeTelemetryProtocolMismatch");
+      expect(error.message).toBe(
+        "Resource monitor protocol 3 is incompatible with expected protocol 4.",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(clientWithSidecar(writeFakeSidecar("sidecar-v3-reply", 3))),
+    ),
   );
 });

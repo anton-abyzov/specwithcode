@@ -83,6 +83,7 @@ import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
+import * as PreviewProcessOwners from "./PreviewProcessOwners.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { checkedPreviewUrl, makePreviewEgressProxy } from "./previewEgressProxy.ts";
@@ -559,6 +560,13 @@ const make = Effect.gen(function* () {
     },
   });
 
+  /** Which threads each preview browser serves, and the tab Pause (1904). */
+  const processOwners = new PreviewProcessOwners.PreviewProcessRegistry({
+    tabs: () => tabs.values(),
+    browsers: () => contexts.liveBrowsers(),
+    rootPidOf: PreviewProcessOwners.playwrightRootPid,
+  });
+
   const dialogStatus = (tab: ServerTab) =>
     tab.dialog
       ? {
@@ -625,6 +633,7 @@ const make = Effect.gen(function* () {
     const title = (await tab.page.title().catch(() => "")).slice(0, 512);
     // A navigation that started while reading the title owns the status now.
     if (tab.loading || tab.page.url() !== url) return;
+    processOwners.noteTitle(tab, title);
     report(tab, { _tag: "Success", url: url.slice(0, 2048), title });
   };
 
@@ -727,6 +736,7 @@ const make = Effect.gen(function* () {
     const key = tabKey(tab.threadId, tab.tabId);
     if (tabs.get(key) !== tab) return;
     tabs.delete(key);
+    processOwners.forget(tab);
     tab.closing = true;
     // A desktop page outlives the connection unless its session closed with it.
     const end = tab.desktop && !closeSession && sessionOpen(tab) ? "reconnect" : "gone";
@@ -858,7 +868,10 @@ const make = Effect.gen(function* () {
     });
     page.on("framenavigated", (frame) => {
       // Same-document navigations (SPA routes) fire no load event.
-      if (frame === page.mainFrame() && !tab.loading) void reportLoaded(tab);
+      if (frame !== page.mainFrame()) return;
+      // A new document starts running, so a paused tab is paused no longer.
+      void processOwners.resumeTab(tab);
+      if (!tab.loading) void reportLoaded(tab);
     });
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
@@ -1800,7 +1813,12 @@ const make = Effect.gen(function* () {
 
   const handleRequest = (connectionId: string, request: PreviewAutomationRequest) =>
     Effect.tryPromise({
-      try: () => runOperation(request).finally(() => markUsed(request)),
+      // A paused tab answers no script, so the agent's action resumes it first.
+      try: () =>
+        processOwners
+          .resumeForAgent(request)
+          .then(() => runOperation(request))
+          .finally(() => markUsed(request)),
       catch: ServerBrowserPage.toOperationError,
     }).pipe(
       Effect.match({
@@ -1843,6 +1861,8 @@ const make = Effect.gen(function* () {
       }
       // Any client or agent may change these; the page follows what was published.
       if (event.type === "resized") {
+        // A person changed the tab from the panel; a paused page would not follow.
+        await processOwners.resumeTab(tab);
         await tab.control
           .system(async () => {
             if (
@@ -2011,6 +2031,8 @@ const make = Effect.gen(function* () {
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = (input) =>
     Effect.gen(function* () {
       const tab = yield* findTab(input.threadId, input.tabId);
+      // Someone looking at a paused tab sees it run again.
+      yield* Effect.promise(() => processOwners.resumeTab(tab));
       const output = yield* Queue.make<ServerBrowserViewerOutput>({
         capacity: VIEWER_OUTPUT_LIMIT,
         strategy: "dropping",
@@ -2180,6 +2202,7 @@ const make = Effect.gen(function* () {
             if (!viewer.canOperate) return;
             const message = asRecord(raw);
             if (!message) return;
+            await processOwners.resumeTab(tab);
             try {
               if (message.type === "takeControl") {
                 const taking = tab.control.take(viewer.id);
@@ -2288,12 +2311,21 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
-  return ServerBrowser.of({
-    attachViewer,
-    clearProfile,
-    openDownload,
-    answerFileChooser,
-  });
+  return Context.make(
+    ServerBrowser,
+    ServerBrowser.of({
+      attachViewer,
+      clearProfile,
+      openDownload,
+      answerFileChooser,
+    }),
+  ).pipe(
+    Context.add(
+      PreviewProcessOwners.PreviewProcessOwners,
+      PreviewProcessOwners.fromRegistry(processOwners),
+    ),
+  );
 });
 
-export const layer = Layer.effect(ServerBrowser, make);
+/** Provides the browser and the owners of its processes, which share its tabs. */
+export const layer = Layer.effectContext(make);

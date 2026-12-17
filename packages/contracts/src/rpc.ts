@@ -427,6 +427,12 @@ import {
   ResourceTelemetrySnapshot,
 } from "./resourceTelemetry.ts";
 import {
+  MachineResourceActionInput,
+  MachineResourceActionResult,
+  MachineResourcesFrame,
+  MachineResourcesSubscribeInput,
+} from "./machineResources.ts";
+import {
   LocalUsageHubAdoptInput,
   LocalUsageHubsResult,
   UsageLimitSourceError,
@@ -657,6 +663,8 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverSignalProcess: "server.signalProcess",
+  serverSubscribeMachineResources: "server.subscribeMachineResources",
+  serverRunMachineResourceAction: "server.runMachineResourceAction",
   serverReportClientActivity: "server.reportClientActivity",
   serverReportHostPowerState: "server.reportHostPowerState",
   serverGetBackgroundPolicy: "server.getBackgroundPolicy",
@@ -1258,6 +1266,21 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Whole-machine CPU and memory by owner; "summary" stays cheap, "full" only while a leaderboard is open. */
+const WsServerSubscribeMachineResourcesRpc = Rpc.make(WS_METHODS.serverSubscribeMachineResources, {
+  payload: MachineResourcesSubscribeInput,
+  success: MachineResourcesFrame,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** Owner-level actions on work Persi started (close or pause a preview, stop a thread, close a terminal). */
+const WsServerRunMachineResourceActionRpc = Rpc.make(WS_METHODS.serverRunMachineResourceAction, {
+  payload: MachineResourceActionInput,
+  success: MachineResourceActionResult,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2358,6 +2381,8 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
+  WsServerSubscribeMachineResourcesRpc,
+  WsServerRunMachineResourceActionRpc,
   WsScheduledTasksListRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,

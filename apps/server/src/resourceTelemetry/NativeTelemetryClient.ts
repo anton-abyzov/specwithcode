@@ -5,6 +5,7 @@ import type {
   ResourceMonitorEvent,
   ResourceMonitorExternalProcess,
   ResourceMonitorHelloEvent,
+  ResourceMonitorMachineSnapshotEvent,
   ResourceMonitorProcessTableEntry,
   ResourceMonitorSnapshotEvent,
   ResourceTelemetrySourceStatus,
@@ -46,6 +47,7 @@ const CONSTRAINED_SAMPLE_INTERVAL_MS = 15_000;
 const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 const SAMPLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const PROCESS_TABLE_REQUEST_TIMEOUT = Duration.seconds(5);
+const MACHINE_SAMPLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const HISTORY_REQUEST_TIMEOUT = Duration.seconds(15);
 const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
@@ -78,7 +80,7 @@ export class NativeTelemetryHandshakeTimedOut extends Schema.TaggedError<NativeT
 class NativeTelemetryRequestTimedOut extends Schema.TaggedError<NativeTelemetryRequestTimedOut>()(
   "NativeTelemetryRequestTimedOut",
   {
-    operation: Schema.Literals(["processTable", "readHistory", "sampleNow"]),
+    operation: Schema.Literals(["machineSample", "processTable", "readHistory", "sampleNow"]),
     timeoutMs: Schema.Number,
   },
 ) {
@@ -196,6 +198,14 @@ export class NativeTelemetryClient extends Context.Service<
     readonly sampleNow: Effect.Effect<NativeTelemetrySnapshot, NativeTelemetryClientError>;
     readonly processTable: Effect.Effect<
       ReadonlyArray<ResourceMonitorProcessTableEntry>,
+      NativeTelemetryClientError
+    >;
+    /**
+     * One whole-machine sample: every process plus host totals. Works whether or
+     * not streaming is on; the sidecar samples only when this is called.
+     */
+    readonly machineSample: Effect.Effect<
+      ResourceMonitorMachineSnapshotEvent,
       NativeTelemetryClientError
     >;
     readonly retry: Effect.Effect<boolean>;
@@ -395,6 +405,12 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       Deferred.Deferred<ReadonlyArray<ResourceMonitorProcessTableEntry>, NativeTelemetryClientError>
     >(),
   );
+  const pendingMachineSamples = yield* Ref.make(
+    new Map<
+      string,
+      Deferred.Deferred<ResourceMonitorMachineSnapshotEvent, NativeTelemetryClientError>
+    >(),
+  );
   const pendingHistories = yield* Ref.make(new Map<string, PendingHistoryRequest>());
   const snapshots = yield* PubSub.sliding<NativeTelemetrySnapshot>(8);
   const healthChanges = yield* PubSub.sliding<NativeTelemetryClientHealth>(4);
@@ -414,6 +430,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       const samples = yield* Ref.getAndSet(pendingSamples, new Map());
       const processTables = yield* Ref.getAndSet(pendingProcessTables, new Map());
       const histories = yield* Ref.getAndSet(pendingHistories, new Map());
+      const machineSamples = yield* Ref.getAndSet(pendingMachineSamples, new Map());
       yield* Effect.forEach(samples.values(), (deferred) => Deferred.fail(deferred, error), {
         discard: true,
       });
@@ -425,6 +442,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         (request) => Deferred.fail(request.deferred, error),
         { discard: true },
       );
+      yield* Effect.forEach(machineSamples.values(), (deferred) => Deferred.fail(deferred, error), {
+        discard: true,
+      });
     });
 
   const writeCommand = (
@@ -498,6 +518,21 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
             }
           }
         });
+      case "machineSnapshot":
+        return Ref.modify(pendingMachineSamples, (pending) => {
+          const next = new Map(pending);
+          const deferred = next.get(event.requestId);
+          next.delete(event.requestId);
+          return [Option.fromUndefinedOr(deferred), next] as const;
+        }).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.void,
+              onSome: (deferred) => Deferred.succeed(deferred, event),
+            }),
+          ),
+          Effect.asVoid,
+        );
       case "processTable":
         return Ref.modify(pendingProcessTables, (pending) => {
           const next = new Map(pending);
@@ -1022,6 +1057,60 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     );
   });
 
+  const machineSample: NativeTelemetryClient["Service"]["machineSample"] = Effect.gen(function* () {
+    const current = yield* Ref.get(state);
+    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
+      return yield* new NativeTelemetryUnavailable({
+        reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
+      });
+    }
+
+    const requestId = yield* crypto.randomUUIDv4.pipe(
+      Effect.mapError(
+        (cause) => new NativeTelemetryCommandFailed({ operation: "createRequestId", cause }),
+      ),
+    );
+    const deferred = yield* Deferred.make<
+      ResourceMonitorMachineSnapshotEvent,
+      NativeTelemetryClientError
+    >();
+    yield* Ref.update(pendingMachineSamples, (pending) => {
+      const next = new Map(pending);
+      next.set(requestId, deferred);
+      return next;
+    });
+    return yield* writeCommand(Option.getOrThrow(current.handle), {
+      version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+      type: "machineSample",
+      requestId,
+    }).pipe(
+      Effect.andThen(
+        Deferred.await(deferred).pipe(
+          Effect.timeoutOption(MACHINE_SAMPLE_REQUEST_TIMEOUT),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new NativeTelemetryRequestTimedOut({
+                    operation: "machineSample",
+                    timeoutMs: Duration.toMillis(MACHINE_SAMPLE_REQUEST_TIMEOUT),
+                  }),
+                ),
+              onSome: Effect.succeed,
+            }),
+          ),
+        ),
+      ),
+      Effect.ensuring(
+        Ref.update(pendingMachineSamples, (pending) => {
+          const next = new Map(pending);
+          next.delete(requestId);
+          return next;
+        }),
+      ),
+    );
+  });
+
   const health = currentHealth;
 
   return NativeTelemetryClient.of({
@@ -1044,6 +1133,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     setHostPowerState,
     sampleNow,
     processTable,
+    machineSample,
     retry: Ref.get(state).pipe(
       Effect.flatMap((current) =>
         !canRequestNativeTelemetryRetry(current.status, Option.isSome(current.handle))
@@ -1100,6 +1190,11 @@ export const layerTest = (
       processTable: Effect.fail(
         new NativeTelemetryUnavailable({
           reason: "No resource monitor process table was configured for this test.",
+        }),
+      ),
+      machineSample: Effect.fail(
+        new NativeTelemetryUnavailable({
+          reason: "No resource monitor machine sample was configured for this test.",
         }),
       ),
       retry: Effect.succeed(false),

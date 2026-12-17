@@ -4,7 +4,7 @@ import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchema
 import { HostPowerSnapshot } from "./background.ts";
 import { DesktopUpdateStateSchema } from "./ipc.ts";
 
-export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
+export const RESOURCE_MONITOR_PROTOCOL_VERSION = 4 as const;
 
 /** Whole-host capacity, independent of Studio's process diagnostics. */
 export const HostResourcesSnapshot = Schema.Struct({
@@ -142,6 +142,17 @@ export const ResourceMonitorReadHistoryCommand = Schema.Struct({
 });
 export type ResourceMonitorReadHistoryCommand = typeof ResourceMonitorReadHistoryCommand.Type;
 
+/**
+ * Asks for one row per process on the machine plus host totals. Sent on demand
+ * only: the sidecar does no whole-machine work while nobody asks.
+ */
+export const ResourceMonitorMachineSampleCommand = Schema.Struct({
+  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  type: Schema.Literal("machineSample"),
+  requestId: TrimmedNonEmptyString,
+});
+export type ResourceMonitorMachineSampleCommand = typeof ResourceMonitorMachineSampleCommand.Type;
+
 export const ResourceMonitorShutdownCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("shutdown"),
@@ -156,6 +167,7 @@ export const ResourceMonitorCommand = Schema.Union([
   ResourceMonitorSampleNowCommand,
   ResourceMonitorProcessTableCommand,
   ResourceMonitorReadHistoryCommand,
+  ResourceMonitorMachineSampleCommand,
   ResourceMonitorShutdownCommand,
 ]);
 export type ResourceMonitorCommand = typeof ResourceMonitorCommand.Type;
@@ -210,6 +222,61 @@ export const ResourceMonitorHistoryChunkEvent = Schema.Struct({
 });
 export type ResourceMonitorHistoryChunkEvent = typeof ResourceMonitorHistoryChunkEvent.Type;
 
+/** Which memory figure `memoryBytes` carries: macOS footprint, Linux RSS, Windows private bytes. */
+export const ResourceMonitorMemoryMetric = Schema.Literals(["footprint", "resident", "private"]);
+export type ResourceMonitorMemoryMetric = typeof ResourceMonitorMemoryMetric.Type;
+
+/** Read once per pid + start time; the sidecar sends it with the first row only. */
+export const MachineProcessMeta = Schema.Struct({
+  exePath: Schema.optionalKey(Schema.String),
+  command: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  cwd: Schema.optionalKey(Schema.String),
+  /** Value of `SPECWEAVE_STUDIO_THREAD_ID` in the process environment. */
+  threadId: Schema.optionalKey(TrimmedNonEmptyString),
+  responsiblePid: Schema.optionalKey(PositiveInt),
+});
+export type MachineProcessMeta = typeof MachineProcessMeta.Type;
+
+export const MachineProcessRow = Schema.Struct({
+  pid: PositiveInt,
+  ppid: NonNegativeInt,
+  startTimeMs: NonNegativeInt,
+  name: Schema.String,
+  /** False for processes this user may not read (other users, protected system processes). */
+  readable: Schema.Boolean,
+  /** Cumulative user + system CPU time; 0 when unreadable. */
+  cpuTimeMs: NonNegativeInt,
+  /** Cumulative CPU time of reaped children; 0 when unknown. */
+  childCpuTimeMs: NonNegativeInt,
+  /** Memory in the snapshot's `memoryMetric`; 0 when unreadable. */
+  memoryBytes: NonNegativeInt,
+  uid: Schema.optionalKey(NonNegativeInt),
+  meta: Schema.optionalKey(MachineProcessMeta),
+});
+export type MachineProcessRow = typeof MachineProcessRow.Type;
+
+export const MachineHostTotals = Schema.Struct({
+  cpuCount: NonNegativeInt,
+  /** 0..1 since the previous machineSample; null on the first one. */
+  cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  totalMemoryBytes: NonNegativeInt,
+  availableMemoryBytes: NonNegativeInt,
+});
+export type MachineHostTotals = typeof MachineHostTotals.Type;
+
+export const ResourceMonitorMachineSnapshotEvent = Schema.Struct({
+  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  type: Schema.Literal("machineSnapshot"),
+  requestId: TrimmedNonEmptyString,
+  sampledAtUnixMs: NonNegativeInt,
+  collectionDurationMicros: NonNegativeInt,
+  memoryMetric: ResourceMonitorMemoryMetric,
+  host: MachineHostTotals,
+  unreadableProcessCount: NonNegativeInt,
+  processes: Schema.Array(MachineProcessRow),
+});
+export type ResourceMonitorMachineSnapshotEvent = typeof ResourceMonitorMachineSnapshotEvent.Type;
+
 export const ResourceMonitorErrorEvent = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("error"),
@@ -224,6 +291,7 @@ export const ResourceMonitorEvent = Schema.Union([
   ResourceMonitorSnapshotEvent,
   ResourceMonitorProcessTableEvent,
   ResourceMonitorHistoryChunkEvent,
+  ResourceMonitorMachineSnapshotEvent,
   ResourceMonitorErrorEvent,
 ]);
 export type ResourceMonitorEvent = typeof ResourceMonitorEvent.Type;
