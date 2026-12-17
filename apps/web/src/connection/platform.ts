@@ -68,7 +68,11 @@ import {
 } from "./desktopLocal";
 import * as ConnectionStorage from "./storage";
 import { clientPresentationMetadata } from "./clientMetadata";
-import { createApplicationActiveGate } from "./applicationActiveGate";
+import {
+  APPLICATION_ACTIVE_MIN_INTERVAL_MS,
+  createApplicationActiveGate,
+} from "./applicationActiveGate";
+import { createRetryRequestGate } from "./retryRequestGate";
 import { onConnectionRetryRequest } from "./retryRequests";
 
 let nextObservedRpcRequestId = 0;
@@ -209,8 +213,12 @@ export const layerWakeups = Wakeups.layer({
             const desktop = typeof window !== "undefined" && window.desktopBridge !== undefined;
             const gate = createApplicationActiveGate({ desktop });
             // Its own interval, so a focus a moment before a click on
-            // "Try again" cannot swallow the click.
-            const requestGate = createApplicationActiveGate({ desktop });
+            // "Try again" cannot swallow the click, and a click inside the
+            // interval is delayed to its end, never dropped.
+            const requestGate = createRetryRequestGate({
+              intervalMs: APPLICATION_ACTIVE_MIN_INTERVAL_MS,
+              send: () => Queue.offerUnsafe(queue, "retry-requested"),
+            });
             const listener = () => {
               if (document.visibilityState !== "visible") gate.hidden();
               else if (gate.shown()) {
@@ -231,17 +239,16 @@ export const layerWakeups = Wakeups.layer({
             // A page showing a machine offline asks for a retry while the window
             // stays put. Unlike focus, it does run a pending retry now.
             const stopRequests = onConnectionRetryRequest(() => {
-              if (document.visibilityState === "visible" && requestGate.hinted()) {
-                Queue.offerUnsafe(queue, "retry-requested");
-              }
+              if (document.visibilityState === "visible") requestGate.request();
             });
-            return { listener, focus, stopRequests };
+            return { listener, focus, stopRequests, requestGate };
           }),
-          ({ listener, focus, stopRequests }) =>
+          ({ listener, focus, stopRequests, requestGate }) =>
             Effect.sync(() => {
               document.removeEventListener("visibilitychange", listener);
               window.removeEventListener("focus", focus);
               stopRequests();
+              requestGate.dispose();
             }),
         ).pipe(Effect.asVoid),
       ),
