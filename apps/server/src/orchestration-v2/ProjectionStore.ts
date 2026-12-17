@@ -7560,43 +7560,57 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
      * changed (a shell reads its last error through the binding).
      */
     const selectShellTouchedThreadIds = (afterSequence: number) =>
-      sql<{ readonly thread_id: string | null }>`
-        WITH tail AS (
-          SELECT stream_id, event_type, payload_json
+      Effect.gen(function* () {
+        // One pass over the tail; a payload is parsed only for the types that
+        // name a thread or session in it.
+        const rows = yield* sql<{
+          readonly stream_id: string;
+          readonly named: string | null;
+          readonly child: string | null;
+          readonly session: string | null;
+        }>`
+          SELECT
+            stream_id,
+            CASE
+              WHEN event_type LIKE 'thread.%' THEN json_extract(payload_json, '$.id')
+              WHEN event_type = 'provider-thread.updated'
+                THEN json_extract(payload_json, '$.appThreadId')
+              WHEN event_type IN (
+                'run.created', 'run.updated', 'node.updated', 'subagent.updated',
+                'message.updated', 'plan.updated', 'turn-item.updated',
+                'checkpoint-scope.created', 'checkpoint.captured', 'context-handoff.updated'
+              ) THEN json_extract(payload_json, '$.threadId')
+            END AS named,
+            CASE
+              WHEN event_type = 'subagent.updated' THEN json_extract(payload_json, '$.childThreadId')
+            END AS child,
+            CASE
+              WHEN event_type IN ('provider-session.attached', 'provider-session.updated')
+                THEN json_extract(payload_json, '$.id')
+            END AS session
           FROM orchestration_events
           WHERE sequence > ${afterSequence}
             AND application_event_version = 2
             AND aggregate_kind = 'thread'
-        )
-        SELECT stream_id AS thread_id FROM tail
-        UNION
-        SELECT CASE
-          WHEN event_type LIKE 'thread.%' THEN json_extract(payload_json, '$.id')
-          WHEN event_type = 'provider-thread.updated' THEN json_extract(payload_json, '$.appThreadId')
-          WHEN event_type IN (
-            'run.created', 'run.updated', 'node.updated', 'subagent.updated',
-            'message.updated', 'plan.updated', 'turn-item.updated',
-            'checkpoint-scope.created', 'checkpoint.captured', 'context-handoff.updated'
-          ) THEN json_extract(payload_json, '$.threadId')
-        END AS thread_id
-        FROM tail
-        UNION
-        SELECT json_extract(payload_json, '$.childThreadId') AS thread_id
-        FROM tail
-        WHERE event_type = 'subagent.updated'
-        UNION
-        SELECT binding.thread_id
-        FROM orchestration_v2_projection_provider_session_bindings binding
-        WHERE binding.provider_session_id IN (
-          SELECT json_extract(payload_json, '$.id')
-          FROM tail
-          WHERE event_type IN ('provider-session.attached', 'provider-session.updated')
-        )
-      `.pipe(
-        Effect.map((rows) =>
-          rows.flatMap((row) => (row.thread_id === null ? [] : [ThreadId.make(row.thread_id)])),
-        ),
-      );
+        `;
+        const touched = new Set<ThreadId>();
+        const sessions = new Set<string>();
+        for (const row of rows) {
+          touched.add(ThreadId.make(row.stream_id));
+          if (row.named !== null) touched.add(ThreadId.make(row.named));
+          if (row.child !== null) touched.add(ThreadId.make(row.child));
+          if (row.session !== null) sessions.add(row.session);
+        }
+        if (sessions.size > 0) {
+          const bound = yield* sql<{ readonly thread_id: string }>`
+            SELECT thread_id
+            FROM orchestration_v2_projection_provider_session_bindings
+            WHERE provider_session_id IN (SELECT value FROM json_each(${encodeIdList([...sessions])}))
+          `;
+          for (const row of bound) touched.add(ThreadId.make(row.thread_id));
+        }
+        return touched;
+      });
 
     /**
      * Brings a sweep snapshot up to date in one read transaction: the thread
@@ -7614,7 +7628,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
      *
      * A rolling slice of the reused shells is read again each half minute and
      * compared, as a check of the rule above; a difference is logged and the
-     * fresh shell kept.
+     * sweep reads every thread instead.
      */
     const refreshShellSnapshot: ShellSnapshotCache.ShellSnapshotRefresh<ProjectionStoreV2Error> = ({
       options,
@@ -7642,9 +7656,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             `;
             const tailCount = Number(tail[0]?.count ?? 0);
             if (tailCount < writesSince || tailCount > SHELL_REFRESH_MAX_TAIL_EVENTS) return null;
-            const touched = new Set(
-              tailCount === 0 ? [] : yield* selectShellTouchedThreadIds(previous.snapshotSequence),
-            );
+            const touched =
+              tailCount === 0
+                ? new Set<ThreadId>()
+                : yield* selectShellTouchedThreadIds(previous.snapshotSequence);
             const ordered = (yield* selectShellThreadIdsInOrder(options.location, false)).map(
               (id) => ThreadId.make(id),
             );
@@ -7709,11 +7724,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           if (!sameThreadShell(before, after)) drifted.push(id);
         }
         if (drifted.length > 0) {
+          // A write this refresh cannot see reached the tables: trust none
+          // of the reused shells, and read every thread again.
           shellRefreshDrifted += drifted.length;
           yield* Effect.logWarning("orchestration-v2.shell-snapshot.refresh-drift", {
             threadIds: drifted.slice(0, 10),
             count: drifted.length,
           });
+          return null;
         }
 
         const all: Array<OrchestrationV2ThreadShell> = [];
