@@ -566,6 +566,12 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     // Change the shortcut in place: the keys follow.
     await page.keyboard.press("Control+Alt+KeyH");
     await shot("09a-retained", ["Shortcut works"], ["is taken"]);
+    await page.evaluate(() => window.__loseTalkShortcut());
+    await shot(
+      "09a-lost",
+      ["Control + Option + H is taken", "Shortcut unavailable", "Change"],
+      ["Shortcut works"],
+    );
     await button("Change").click();
     await shot("09b-voice-recording", ["Press your shortcut…"]);
     await page.keyboard.down("Control");
@@ -578,9 +584,14 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot("09c-voice-new-shortcut", ["Control + Option + K"], ["Shortcut works", "is taken"]);
     await page.keyboard.press("Control+Alt+KeyK");
     await shot("09d-new-tested", ["Shortcut works"], ["is taken"]);
+    await button("Change").click();
+    await page.keyboard.press("Control+Alt+KeyX");
+    await shot("09e-unsaved", ["Control + Option + X is taken", "Control + Option + K"]);
     await checkTestOnly();
     await button("Continue").click();
     await dialog.getByText("Ready when you are").waitFor();
+    if (await dialog.getByText(/is taken/).count())
+      failures.push(`review ${pass} ${width}: a rejected shortcut followed the saved one`);
     await shot("10-review", [
       "GPT-6.1 Terra",
       "OpenAI Decisions (GPT-6 Luna)",

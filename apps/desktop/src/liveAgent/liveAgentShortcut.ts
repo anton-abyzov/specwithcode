@@ -50,6 +50,8 @@ export interface ShortcutReservation {
 export interface LiveAgentShortcut {
   /** The chord that starts a session now, or null. */
   readonly active: () => string | null;
+  /** Report only a lost saved binding, in the spelling displayed by setup. */
+  readonly onLost: (listener: (shortcut: string) => void) => () => void;
   /** Previous registration to restore after a failed save, even during recording. */
   readonly retained: () => string | null;
   /** A shortcut in the patch must be available to this owner now. */
@@ -104,6 +106,12 @@ export function makeLiveAgentShortcut(
   const retained = () => (held !== null && owned(held) ? held : null);
   return {
     retained,
+    onLost: (listener) =>
+      registry().onLost((owner, chord) => {
+        // The registry normalizes aliases and modifier order. A pending reservation
+        // can also be lost, but its save already reports that failure.
+        if (owner === LIVE_AGENT_SHORTCUT_OWNER && held && same(held, chord)) listener(held);
+      }),
     recording: () => registry().isRecordingSuppressed(),
     active: () => (registry().isRecordingSuppressed() ? null : retained()),
     admits: (patch) => {
@@ -168,7 +176,7 @@ export function makeLiveAgentShortcut(
  * Menu and shortcut presses share one completion, including refusal and setup routing. */
 export function makeLiveAgentActivation(options: {
   start: () => Promise<StartResult>;
-  tested: (shortcut: string) => void;
+  tested: (shortcut: string, taken?: boolean) => void;
   opened: () => void;
   refused: (reason: LiveAgentBridgeError) => void;
 }) {
@@ -203,6 +211,10 @@ export function makeLiveAgentActivation(options: {
   return {
     open,
     test: (contents: SuppressingContents, active: boolean) => setup.set({ contents }, active),
+    lost: (shortcut: string) => {
+      if (setup.suppressed) options.tested(shortcut, true);
+      else options.refused("shortcut_taken");
+    },
     press: (shortcut: string, showSetup: () => void) => {
       if (setup.suppressed) options.tested(shortcut);
       else open(showSetup, true);

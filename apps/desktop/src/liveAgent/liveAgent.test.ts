@@ -4310,6 +4310,48 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(show).toHaveBeenCalledOnce();
   });
 
+  it("reports the lost saved spelling inline in setup and only notifies outside", () => {
+    const { registry } = shortcuts();
+    const tested = vi.fn();
+    const refused = vi.fn();
+    const activation = makeLiveAgentActivation({
+      start: vi.fn(),
+      tested,
+      opened: vi.fn(),
+      refused,
+    });
+    const keeper = makeLiveAgentShortcut(() => registry, vi.fn(), "darwin");
+    const unsubscribe = keeper.onLost(activation.lost);
+    const sender = Object.assign(new NodeEvents.EventEmitter(), {
+      id: 1,
+      isDestroyed: () => false,
+    });
+    const lose = (saved: string, canonical: string) => {
+      expect(keeper.sync({ enabled: true, shortcut: saved })).toBe(true);
+      registry.setRecordingSuppressed(true);
+      taken.add(canonical);
+      try {
+        registry.setRecordingSuppressed(false);
+        expect(keeper.active()).toBeNull();
+      } finally {
+        taken.delete(canonical);
+      }
+    };
+    activation.test(sender, true);
+    lose("Control+Command+K", "Command+Control+K");
+    lose("Control+Option+H", "Control+Alt+H");
+    expect(tested.mock.calls).toEqual([
+      ["Control+Command+K", true],
+      ["Control+Option+H", true],
+    ]);
+    expect(refused).not.toHaveBeenCalled();
+    sender.emit("destroyed");
+    lose("Control+Option+H", "Control+Alt+H");
+    expect(tested).toHaveBeenCalledTimes(2);
+    expect(refused.mock.calls).toEqual([["shortcut_taken"]]);
+    unsubscribe();
+  });
+
   it("reports an unavailable saved binding and lets the person replace it", async () => {
     const { registry, live } = shortcuts();
     const keeper = makeLiveAgentShortcut(() => registry, vi.fn(), "darwin");

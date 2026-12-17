@@ -555,6 +555,8 @@ export function HandsSteps({
     if (next === CUSTOM || next === PLAN) setListed(null);
   }
   function go(next: Page) {
+    // A rejected replacement belongs to its editor. Only a lost saved binding follows us.
+    setConflicts((previous) => previous.filter((chord) => chord === config?.shortcut));
     setVoiceOpen(false);
     setPhase(null);
     setShowVoiceAccess(false);
@@ -2412,7 +2414,7 @@ const MODIFIER_NAMES: Readonly<Record<string, string>> = {
 export function acceleratorFromKeys(codes: readonly string[], code: string): string | null {
   const key = /^Key([A-Z])$/.exec(code)?.[1] ?? /^Digit(\d)$/.exec(code)?.[1];
   if (!key) return null;
-  const order = ["Control", "Alt", "Shift", "Command"];
+  const order = ["Command", "Control", "Alt", "Shift"];
   const modifiers = order.filter((name) => codes.some((held) => MODIFIER_NAMES[held] === name));
   if (modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === "Shift")) return null;
   return [...modifiers, key].join("+");

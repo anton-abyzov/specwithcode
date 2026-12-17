@@ -580,6 +580,16 @@ it("keeps setup safe across a rebind, a lost shortcut and the final review", asy
   });
   expect(held()).toBe(0);
   expect(text()).toContain("Shortcut works");
+  // A background test has no local keyup. Its receipt cannot light a future H.
+  act(() => press("Control+Alt+H", false));
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  key("keydown", "ControlLeft");
+  key("keydown", "AltRight");
+  expect(held()).toBe(2);
+  key("keyup", "ControlLeft");
+  key("keyup", "AltRight");
   act(() => press("Control+Alt+H", true));
   expect(text()).not.toContain("Shortcut works");
   await click("Change");
@@ -610,6 +620,29 @@ it("keeps setup safe across a rebind, a lost shortcut and the final review", asy
   expect(release).not.toHaveBeenCalled();
   await click("Agree and start");
   expect(bridge.start).toHaveBeenCalledOnce();
+});
+
+it("leaves a rejected replacement on the voice step and keeps the working binding", async () => {
+  const { bridge, events, click } = await mount({ enabled: true, hasKey: true });
+  await click("Continue");
+  await click("Continue");
+  await click("Continue");
+  bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });
+  await click("Change");
+  await act(async () => {
+    for (const code of ["ControlLeft", "MetaRight", "KeyK"]) {
+      events.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+    }
+  });
+  expect(text()).toContain("is taken");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("is taken");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+    enabled: true,
+    shortcut: "Command+Control+K",
+  });
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("offers a working replacement when another app owns the shortcut", async () => {

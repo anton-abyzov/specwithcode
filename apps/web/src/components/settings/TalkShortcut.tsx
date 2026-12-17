@@ -98,11 +98,14 @@ export function TalkKeys({
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", reset);
+    // A test in another app delivers a receipt without a local keyup.
+    window.addEventListener("focus", reset);
     document.addEventListener("visibilitychange", reset);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", reset);
+      window.removeEventListener("focus", reset);
       document.removeEventListener("visibilitychange", reset);
     };
   }, [shortcut]);

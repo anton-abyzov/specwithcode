@@ -187,7 +187,7 @@ export const make = Effect.gen(function* () {
   const tested = (shortcut: string, taken = false) => {
     void run(electronWindow.appWindows).then((windows) => {
       for (const window of windows)
-        if (!window.isDestroyed())
+        if (!window.isDestroyed() && !window.webContents.isDestroyed())
           window.webContents.send(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, shortcut, taken);
     });
   };
@@ -213,7 +213,7 @@ export const make = Effect.gen(function* () {
   const opened = () => {
     if ("listen" in sessions && typeof sessions.listen === "function") void sessions.listen();
   };
-  const { open, press, test } = makeLiveAgentActivation({ start, tested, opened, refused });
+  const { open, press, test, lost } = makeLiveAgentActivation({ start, tested, opened, refused });
   const shortcut = makeLiveAgentShortcut(
     appGlobalShortcuts,
     (chord) =>
@@ -266,11 +266,7 @@ export const make = Effect.gen(function* () {
       test(suppressionOwnerOf(owner).contents, active);
       return { ok: true, value: null };
     });
-    const unsubscribe = appGlobalShortcuts().onLost((owner, chord) => {
-      if (owner !== LIVE_AGENT_SHORTCUT_OWNER) return;
-      tested(chord, true);
-      refused("shortcut_taken");
-    });
+    const unsubscribe = shortcut.onLost(lost);
     yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
@@ -384,7 +380,7 @@ export const make = Effect.gen(function* () {
       if (cancelled) return;
       const config = await settings.getConfig();
       if (cancelled) return;
-      if (config.ok && config.value.shortcutTaken) refused("shortcut_taken");
+      if (config.ok && config.value.shortcutTaken) lost(config.value.shortcut);
       if (config.ok && (!config.value.enabled || !appGlobalShortcuts().isRecordingSuppressed()))
         return;
       if (++tries < 8) retry = setTimeout(() => void first(), 15_000);

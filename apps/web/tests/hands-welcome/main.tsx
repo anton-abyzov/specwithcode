@@ -248,24 +248,29 @@ const report = (): LiveAgentPermissionReport => {
 let starts = 0;
 let practices = 0;
 let recording = false;
+let lostChord: string | undefined;
 let shortcutTest: ((chord: string, taken: boolean) => void) | undefined;
 Object.assign(window, {
   __talk: () => ({ starts, practices, guarding: !!shortcutTest }),
+  __loseTalkShortcut: () => {
+    lostChord = config.shortcut;
+    shortcutTest?.(lostChord, true);
+  },
 });
 window.addEventListener(
   "keydown",
   (event) => {
     if (recording || !config.enabled) return;
     const chord = [
+      event.metaKey && "Command",
       event.ctrlKey && "Control",
       event.altKey && "Alt",
       event.shiftKey && "Shift",
-      event.metaKey && "Command",
       event.code.replace(/^Key/, ""),
     ]
       .filter(Boolean)
       .join("+");
-    if (chord !== config.shortcut) return;
+    if (chord !== config.shortcut || chord === lostChord) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (shortcutTest) shortcutTest(chord, false);
@@ -292,6 +297,7 @@ const bridge = {
       ((state === "taken" || params.has("lost")) &&
         patch.enabled &&
         (patch.shortcut ?? config.shortcut) === "Control+Alt+H") ||
+      (lostChord && (patch.shortcut ?? config.shortcut) === lostChord) ||
       patch.shortcut === "Control+Alt+X"
     )
       return { ok: false as const, error: "shortcut_taken" as const };
