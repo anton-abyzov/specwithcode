@@ -706,7 +706,8 @@ describe("stage pages", () => {
     // Timed from here: building the 24 MB page is not the reader's cost.
     const namesStarted = performance.now();
     expect(isHtmlRenderStagePage(longNamesPage)).toBe(true);
-    expect(performance.now() - namesStarted).toBeLessThan(1_000);
+    // One pass takes about 1 s on a shared runner; reading each name twice over would take minutes.
+    expect(performance.now() - namesStarted).toBeLessThan(5_000);
     // HTML folds ASCII letters only: the Kelvin sign in `linK` makes an unknown tag.
     expect(isHtmlRenderStagePage(`<head><lin\u212a>${marker}`)).toBe(false);
     expect(isHtmlRenderStagePage(`<met\u212a name="specwithcode-page" content="stage">`)).toBe(
