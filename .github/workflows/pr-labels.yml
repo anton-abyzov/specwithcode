@@ -1,12 +1,21 @@
 name: PR Labels
 
-# Labels only, under pull_request_target with the base branch's workflow; nothing here runs PR
-# code. `size` sets one size:* label from the diff, test files excluded in mixed PRs (the labels
-# already exist in this repository). The vouch jobs set vouch:* for outside contributors' PRs.
+# Labels only; nothing here runs PR code. `size` sets one size:* label from the diff, test files
+# excluded in mixed PRs (the labels already exist in this repository). The vouch jobs set vouch:*
+# for outside contributors' PRs.
+#
+# `size` runs on pull_request, not pull_request_target: GitHub blocks pull_request_target on
+# public repositories by default, and every run failed to start. A pull request from a fork or
+# from Dependabot gets a read-only token there, so its size label is skipped with a notice. The
+# vouch jobs need a write token for exactly those pull requests, so they run from the base
+# branch instead: once a day, on a `/recheck-vouch` comment, and when the VOUCHED list changes.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  schedule:
+    # 08:17 UTC, outside contributors' open pull requests.
+    - cron: "17 8 * * *"
   issue_comment:
     types: [created]
   push:
@@ -23,7 +32,7 @@ jobs:
   size:
     name: Label PR size
     # Release PRs are opened by release.sh after the release is published and merged at once.
-    if: github.event_name == 'pull_request_target' && !startsWith(github.head_ref, 'release/')
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-24.04
     env:
       PR_SIZE_LABELS_JSON: |
@@ -67,12 +76,13 @@ jobs:
       group: pr-size-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      # This pull_request_target job may fetch untrusted PR commits only as passive
-      # git data. Do not add dependency installs, build/test scripts, or cache
-      # actions here; use pull_request plus workflow_run for that pattern instead.
+      # This job holds a write token on same-repository pull requests and reads PR commits
+      # only as passive git data. Do not add dependency installs, build/test scripts, or
+      # cache actions here.
       - name: Checkout base repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
       - name: Sync PR size label
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -194,32 +204,44 @@ jobs:
               per_page: 100,
             });
 
-            for (const label of currentLabels) {
-              if (!managedLabelNames.has(label.name) || label.name === nextLabelName) {
-                continue;
+            try {
+              for (const label of currentLabels) {
+                if (!managedLabelNames.has(label.name) || label.name === nextLabelName) {
+                  continue;
+                }
+
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: issueNumber,
+                    name: label.name,
+                  });
+                } catch (removeError) {
+                  if (removeError.status !== 404) {
+                    throw removeError;
+                  }
+                }
               }
 
-              try {
-                await github.rest.issues.removeLabel({
+              if (!currentLabels.some((label) => label.name === nextLabelName)) {
+                await github.rest.issues.addLabels({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   issue_number: issueNumber,
-                  name: label.name,
+                  labels: [nextLabelName],
                 });
-              } catch (removeError) {
-                if (removeError.status !== 404) {
-                  throw removeError;
-                }
               }
-            }
+            } catch (writeError) {
+              // A fork's or Dependabot's pull request runs with a read-only token.
+              if (writeError.status !== 403) {
+                throw writeError;
+              }
 
-            if (!currentLabels.some((label) => label.name === nextLabelName)) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issueNumber,
-                labels: [nextLabelName],
-              });
+              core.notice(
+                `PR #${issueNumber} would be ${nextLabelName}; the label was not set because this run's token is read-only.`,
+              );
+              return;
             }
 
             const classification =
@@ -239,12 +261,9 @@ jobs:
     name: Collect PR targets
     permissions:
       contents: read
-    # Authors with write access are trusted without the VOUCHED list, and release PRs come from
-    # release.sh, so only outside contributors' PRs need a check.
-    if: >-
-      github.event_name != 'pull_request_target' ||
-      (!startsWith(github.head_ref, 'release/') &&
-      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))
+    # A pull_request run cannot label the pull requests this is for (see the header), so the
+    # check starts from the base branch only.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.collect.outputs.targets }}
@@ -253,12 +272,6 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            if (context.eventName === "pull_request_target") {
-              const pr = context.payload.pull_request;
-              core.setOutput("targets", JSON.stringify([{ number: pr.number, user: pr.user.login }]));
-              return;
-            }
-
             if (context.eventName === "issue_comment") {
               const issue = context.payload.issue;
               const body = context.payload.comment?.body ?? "";
@@ -281,10 +294,23 @@ jobs:
               per_page: 100,
             });
 
-            const targets = pulls.map((pull) => ({
-              number: pull.number,
-              user: pull.user.login,
-            }));
+            // Authors with write access are trusted without the VOUCHED list, and release PRs come
+            // from release.sh, so the daily run checks only outside contributors' PRs. A change to
+            // the list itself rechecks every open PR.
+            const trusted = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const here = `${context.repo.owner}/${context.repo.repo}`;
+            const isRelease = (pull) =>
+              pull.head.repo?.full_name === here && pull.head.ref.startsWith("release/");
+            const targets = pulls
+              .filter(
+                (pull) =>
+                  context.eventName !== "schedule" ||
+                  (!trusted.has(pull.author_association) && !isRelease(pull)),
+              )
+              .map((pull) => ({
+                number: pull.number,
+                user: pull.user.login,
+              }));
             core.setOutput("targets", JSON.stringify(targets));
 
   label:

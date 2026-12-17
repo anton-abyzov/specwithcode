@@ -7,8 +7,10 @@ name: Chaos rigs
 # a source before that source's limit resets. No model tokens are spent and no live data is read.
 #
 # Report only: the job never blocks a merge (continue-on-error). A red scenario prints its seed
-# and the command that replays it. Runs nightly on main, on demand, and on a pull request that
-# carries the `chaos-rig` label.
+# and the command that replays it. Runs nightly on main, on demand, and when the `chaos-rig`
+# label is added to a pull request. The trigger is `labeled` alone: a trigger cannot filter by
+# label, and a `synchronize` trigger created a run on every push that only ended as skipped. To
+# check a later push, remove the label and add it again.
 
 on:
   schedule:
@@ -21,7 +23,7 @@ on:
         required: false
         default: ""
   pull_request:
-    types: [labeled, synchronize]
+    types: [labeled]
 
 permissions:
   contents: read
@@ -29,10 +31,7 @@ permissions:
 jobs:
   chaos:
     name: Chaos rigs (report only)
-    if: >-
-      github.event_name != 'pull_request' ||
-      (contains(github.event.pull_request.labels.*.name, 'chaos-rig') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'chaos-rig'))
+    if: github.event_name != 'pull_request' || github.event.label.name == 'chaos-rig'
     concurrency:
       group: chaos-rigs-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
