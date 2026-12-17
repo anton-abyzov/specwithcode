@@ -27,6 +27,8 @@ const machine = (
     // What the next check's release list says: the pre-releases it lists (null: unreadable)
     // and the release the updater then finds (null: up to date).
     prereleaseVersions: [] as ReadonlyArray<string> | null,
+    // The newest promoted release that list names (null: none, or the list was not read).
+    latestPromotedVersion: null as string | null,
     offers: null as string | null,
     // False: the download runs on until the test finishes it.
     downloadFinishes: true,
@@ -49,6 +51,7 @@ const machine = (
         } as ElectronUpdater.ElectronUpdaterFeedUrl,
         fallbackTag: null,
         prereleaseVersions: feed.prereleaseVersions,
+        latestPromotedVersion: feed.prereleaseVersions === null ? null : feed.latestPromotedVersion,
       };
     },
   };
@@ -313,6 +316,94 @@ describe("DesktopUpdates with Include pre-releases", () => {
         assert.deepEqual(state.prereleaseVersions, ["1.2.6"]);
         assert.equal(state.downloadedVersion, "1.2.6");
         assert.deepEqual(harness.discardedDownloads, []);
+      }),
+    );
+  });
+
+  it.effect(
+    "carries the newest promoted release, and keeps it when the list cannot be read",
+    () => {
+      const { harness, feed, setIncludePrereleases, settle } = machine();
+      return run(
+        harness,
+        Effect.gen(function* () {
+          yield* setIncludePrereleases(true);
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          feed.prereleaseVersions = ["1.2.6"];
+          feed.latestPromotedVersion = "1.2.5";
+          feed.offers = "1.2.6";
+          yield* updates.check("manual");
+          yield* settle;
+          // Other machines that take promoted releases only are offered 1.2.5 from this state.
+          assert.equal((yield* updates.getState).latestPromotedVersion, "1.2.5");
+          assert.equal(harness.sentStates.at(-1)?.latestPromotedVersion, "1.2.5");
+
+          feed.prereleaseVersions = null;
+          yield* updates.check("poll");
+          yield* settle;
+          assert.equal((yield* updates.getState).latestPromotedVersion, "1.2.5");
+        }),
+      );
+    },
+  );
+
+  // An app attached to a service on this computer shows that service's settings, so the switch a
+  // person turns is the one in the service's own settings file.
+  const ATTACHED_SETTINGS = "/service-home/userdata/settings.json";
+
+  it.effect("reads the attached service's setting when it is on and the app's own is off", () => {
+    const { harness, feedInputs, setIncludePrereleases, settle } = machine();
+    return run(
+      harness,
+      Effect.gen(function* () {
+        yield* setIncludePrereleases(false);
+        harness.files.set(ATTACHED_SETTINGS, JSON.stringify({ includePrereleases: true }));
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.registerServerSettingsPath(Effect.succeed(ATTACHED_SETTINGS));
+        yield* updates.configure;
+        yield* updates.check("manual");
+        yield* settle;
+
+        assert.isTrue(feedInputs.at(-1)?.includePrereleases);
+        assert.isTrue((yield* updates.getState).includePrereleases);
+      }),
+    );
+  });
+
+  it.effect("reads the attached service's setting when it is off and the app's own is on", () => {
+    const { harness, feedInputs, setIncludePrereleases, settle } = machine();
+    return run(
+      harness,
+      Effect.gen(function* () {
+        yield* setIncludePrereleases(true);
+        harness.files.set(ATTACHED_SETTINGS, JSON.stringify({ includePrereleases: false }));
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.registerServerSettingsPath(Effect.succeed(ATTACHED_SETTINGS));
+        yield* updates.configure;
+        yield* updates.check("manual");
+        yield* settle;
+
+        assert.isFalse(feedInputs.at(-1)?.includePrereleases);
+        assert.isFalse((yield* updates.getState).includePrereleases);
+      }),
+    );
+  });
+
+  it.effect("reads the app's own setting while no service is attached", () => {
+    const { harness, feedInputs, setIncludePrereleases, settle } = machine();
+    return run(
+      harness,
+      Effect.gen(function* () {
+        yield* setIncludePrereleases(true);
+        harness.files.set(ATTACHED_SETTINGS, JSON.stringify({ includePrereleases: false }));
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.registerServerSettingsPath(Effect.succeed(null));
+        yield* updates.configure;
+        yield* updates.check("manual");
+        yield* settle;
+
+        assert.isTrue(feedInputs.at(-1)?.includePrereleases);
       }),
     );
   });

@@ -522,7 +522,10 @@ A plain `1.0.x` gets `--latest --prerelease=false`, so `releases/latest` and the
 it. From 1.1.0 a plain version gets `--prerelease --latest=false`: it stays a prerelease until its
 Windows and Linux files are attached, then `scripts/release/release_train.py` promotes the same
 release to Latest ([release channel](./release-train.md)). A suffixed version gets `--prerelease --latest=false`. Drafts are ignored by every updater.
-A machine with **Include pre-releases** off, the default, never takes an unpromoted build. A
+A machine with **Include pre-releases** off, the default, never takes an unpromoted build. The
+setting is `includePrereleases` in that machine's `userdata/settings.json`: the service and
+`specweave-studio update` read their own home's file, the app the file of the service it is
+attached to (its own when none), and the service agent the file of the service it updates. A
 machine with it on takes one as soon as the files its updater needs are attached: Macs and the
 macOS service at publish, Windows and Linux once their attach lands. That includes signed Macs,
 whose app is pointed at a feed pinned to the release because electron-updater's own lookup reads

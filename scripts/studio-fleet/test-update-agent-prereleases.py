@@ -126,6 +126,50 @@ class Selection(PrereleaseCase):
         self.assertEqual(self.state()['installedVersion'], '1.2.6', self.log)
         self.assertEqual(len(self.apply_calls()), 1)
 
+    def test_reads_the_settings_file_exactly_as_the_service_writes_it(self):
+        # Byte for byte what ServerSettingsService saves (apps/server/src/serverSettings.test.ts,
+        # "writes Include pre-releases in the shape the updaters read"): pretty-printed, a top-level
+        # boolean among other keys, and the key left out once it is back at its default, off.
+        written_on = (
+            '{\n'
+            '  "storageCleanup": {\n'
+            '    "worktreeOnMerge": true\n'
+            '  },\n'
+            '  "responseStreamingMode": "turn",\n'
+            '  "includePrereleases": true,\n'
+            '  "threadModelModeMigrated": true,\n'
+            '  "projectSettingsSimplified": true,\n'
+            '  "providers": {\n'
+            '    "cursor": {\n'
+            '      "enabled": false\n'
+            '    },\n'
+            '    "grok": {\n'
+            '      "enabled": false\n'
+            '    },\n'
+            '    "pi": {\n'
+            '      "enabled": false\n'
+            '    },\n'
+            '    "opencode": {\n'
+            '      "enabled": false\n'
+            '    }\n'
+            '  }\n'
+            '}\n'
+        )
+        written_off = written_on.replace('  "includePrereleases": true,\n', '')
+        self.assertNotIn('includePrereleases', written_off)
+        userdata = self.own / 'userdata'
+        userdata.mkdir(mode=0o700, exist_ok=True)
+        path = userdata / 'settings.json'
+        self.release('1.2.6', prerelease=True)
+        path.write_text(written_on)
+        self.config(downloadInBackground=False)
+        self.assertEqual(self.run_agent(), 0, self.log)
+        self.assertEqual(self.state()['availableVersion'], '1.2.6', self.log)
+        path.write_text(written_off)
+        self.recheck()
+        self.assertEqual(self.run_agent(), 0, self.log)
+        self.assertIsNone(self.state()['availableVersion'], self.log)
+
     def test_an_unreadable_or_garbage_settings_file_is_off(self):
         self.release('1.2.6', prerelease=True)
         userdata = self.own / 'userdata'

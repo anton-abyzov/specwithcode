@@ -101,9 +101,13 @@ export function resolveVersionMismatch(
   }
   // This app runs a pre-release the target has not opted into: being below it
   // is not being behind, and Update there must not install it. The target is
-  // still behind a promoted release the caller knows of, even one below this app.
+  // still behind a promoted release the caller knows of, even one below this app:
+  // the newest one passed in, or the newest the feed lists as promoted.
   if (offer && offerableRelease(normalizedClientVersion, offer) === null) {
-    const promoted = offerableRelease(newestRelease, offer);
+    const promoted = newestPlainRelease([
+      offerableRelease(newestRelease, offer),
+      offer.latestPromotedVersion,
+    ]);
     const parsedPromoted = promoted ? parseSemver(promoted) : null;
     const serverCore = versionCore(normalizedServerVersion);
     if (
@@ -156,6 +160,8 @@ export function resolveVersionMismatch(
  * Resolves the mismatch for a machine from its config. With
  * `prereleaseVersions` (this app's update state), a version GitHub lists as a
  * pre-release counts only for a machine whose "Include pre-releases" is on.
+ * `latestPromotedVersion` (also from the update state) is what such a machine
+ * is offered while this app runs a pre-release.
  */
 export function resolveServerConfigVersionMismatch(
   serverConfig:
@@ -166,6 +172,7 @@ export function resolveServerConfigVersionMismatch(
     | undefined,
   newestRelease?: string | null,
   prereleaseVersions?: ReadonlyArray<string> | null,
+  latestPromotedVersion?: string | null,
 ): VersionMismatch | null {
   return resolveVersionMismatch(
     serverConfig?.environment.serverVersion,
@@ -175,6 +182,7 @@ export function resolveServerConfigVersionMismatch(
       ? {
           prereleaseVersions,
           targetIncludesPrereleases: serverConfig?.settings?.includePrereleases === true,
+          latestPromotedVersion: latestPromotedVersion ?? null,
         }
       : undefined,
   );
@@ -185,6 +193,11 @@ export interface ReleaseOfferRule {
   readonly prereleaseVersions: ReadonlyArray<string>;
   /** The target machine's own "Include pre-releases" setting. */
   readonly targetIncludesPrereleases: boolean;
+  /**
+   * The newest release the feed lists as promoted (DesktopUpdateState). While
+   * this app runs a pre-release, a target that has not opted in is offered it.
+   */
+  readonly latestPromotedVersion?: string | null | undefined;
 }
 
 /**

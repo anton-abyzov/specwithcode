@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { readIncludePrereleasesAt } from "./prereleaseSetting.ts";
+import { attachedServerSettingsPath, readIncludePrereleasesAt } from "./prereleaseSetting.ts";
 
 describe("readIncludePrereleasesAt", () => {
   it.effect("is on only for a literal true in the machine's server settings", () =>
@@ -23,4 +23,29 @@ describe("readIncludePrereleasesAt", () => {
       assert.isFalse(yield* read);
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
+});
+
+const join = (...segments: string[]) => segments.join("/");
+
+describe("attachedServerSettingsPath", () => {
+  it("is null without an attached service: the app's own settings apply", () => {
+    assert.isNull(attachedServerSettingsPath(null, join));
+  });
+
+  it("reads the service's userdata folder under its home", () => {
+    assert.equal(
+      attachedServerSettingsPath({ baseDir: "/home/a/.specwithcode/m4" }, join),
+      "/home/a/.specwithcode/m4/userdata/settings.json",
+    );
+  });
+
+  it("reads an explicit state folder before the home's userdata folder", () => {
+    assert.equal(
+      attachedServerSettingsPath(
+        { baseDir: "/home/a/.specwithcode/m4", stateDir: "/var/lib/persi/state" },
+        join,
+      ),
+      "/var/lib/persi/state/settings.json",
+    );
+  });
 });

@@ -236,6 +236,14 @@ export class DesktopUpdates extends Context.Service<
      * a probe, or when it returns null, there is no service to wait for.
      */
     readonly registerLocalServiceProbe: (probe: LocalServiceProbe) => Effect.Effect<void>;
+    /**
+     * Where to read "Include pre-releases" when the app is attached to a
+     * service on this computer: that service's settings file, null for none.
+     * Without it the app's own server settings are read.
+     */
+    readonly registerServerSettingsPath: (
+      path: Effect.Effect<string | null>,
+    ) => Effect.Effect<void>;
     /** Reads the local service again and applies the swap gate. */
     readonly refreshActivation: Effect.Effect<void>;
     /** The app release a live Update now run installs next, or null (appActivationControl.ts). */
@@ -387,7 +395,10 @@ export const make = Effect.gen(function* () {
   // keeps the last list).
   let includePrereleases = false;
   let prereleaseSettingRead = false;
+  let attachedSettingsPath: Effect.Effect<string | null> = Effect.succeed(null);
   let listedPrereleases: ReadonlyArray<string> | null = null;
+  // The newest promoted version that list names (null: none). Read with it, kept with it.
+  let listedLatestPromoted: string | null = null;
   // Pre-releases dropped because the setting is off: never installed on quit nor named by a run,
   // until the release train promotes them.
   const droppedPrereleases = new Set<string>();
@@ -422,7 +433,7 @@ export const make = Effect.gen(function* () {
         prereleaseVersions.push(version);
       }
     }
-    return { ...withSetting, prereleaseVersions };
+    return { ...withSetting, prereleaseVersions, latestPromotedVersion: listedLatestPromoted };
   };
 
   const stateChanges = yield* PubSub.sliding<DesktopUpdateState>(16);
@@ -555,7 +566,10 @@ export const make = Effect.gen(function* () {
   // next check. Selection never goes through electron-updater's allowPrerelease: with the channel
   // fixed to `latest` its github provider would then find no release at all.
   const readPrereleaseSetting = Effect.gen(function* () {
-    const value = yield* readIncludePrereleasesAt(fileSystem, environment.serverSettingsPath);
+    const value = yield* readIncludePrereleasesAt(
+      fileSystem,
+      (yield* attachedSettingsPath) ?? environment.serverSettingsPath,
+    );
     const changed = !prereleaseSettingRead || value !== includePrereleases;
     // Turned back on: a pre-release dropped earlier may be taken again.
     if (value) {
@@ -585,19 +599,20 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(appUpdateYmlConfig)) return null;
     const { provider, owner, repo } = appUpdateYmlConfig.value;
     if (provider !== "github" || !owner || !repo) return null;
-    const { feed, fallbackTag, prereleaseVersions, sentToken } = yield* Effect.promise(() =>
-      buildUpdateFeed({
-        source: feedSource,
-        owner,
-        repo,
-        platform: environment.platform,
-        arch: environment.runtimeInfo.appArch,
-        isDebPackage,
-        anonymous,
-        includePrereleases,
-        currentVersion: environment.appVersion,
-      }),
-    );
+    const { feed, fallbackTag, prereleaseVersions, latestPromotedVersion, sentToken } =
+      yield* Effect.promise(() =>
+        buildUpdateFeed({
+          source: feedSource,
+          owner,
+          repo,
+          platform: environment.platform,
+          arch: environment.runtimeInfo.appArch,
+          isDebPackage,
+          anonymous,
+          includePrereleases,
+          currentVersion: environment.appVersion,
+        }),
+      );
     if (fallbackTag) {
       const version = versionFromTag(fallbackTag);
       yield* logUpdaterInfo(
@@ -607,6 +622,8 @@ export const make = Effect.gen(function* () {
         { tag: fallbackTag },
       );
     }
+    // Read from the same list as the pre-releases: an unread list keeps the last known value.
+    if (prereleaseVersions !== null) listedLatestPromoted = latestPromotedVersion;
     yield* Ref.set(feedTokenRef, sentToken);
     yield* electronUpdater.setFeedURL(feed);
     return prereleaseVersions;
@@ -2005,6 +2022,10 @@ export const make = Effect.gen(function* () {
     checkIfStale,
     applyPreferences: applyInstallPreference,
     registerLocalServiceProbe: activation.registerProbe,
+    registerServerSettingsPath: (path) =>
+      Effect.sync(() => {
+        attachedSettingsPath = path;
+      }),
     refreshActivation: activation.applyActivation,
     stageForRun: activation.stageForRun,
     appTargetForRun,

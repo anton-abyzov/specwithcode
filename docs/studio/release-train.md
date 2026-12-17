@@ -71,28 +71,43 @@ not a second track, so this is a switch and not a channel selector.
 
 **Where it lives.** The switch is "Include pre-releases" on each machine's card in
 `Settings > Machines > Updates`. It is off by default. It is stored per machine in that machine's
-server settings (`includePrereleases` in `settings.json`), not in the desktop preferences, so the
-app, the service agent and `specweave-studio update` on that machine read the same value. It is not
-a shared setting: a change reaches only the machine it names, needs `settings:write` there, and the
+server settings, a top-level `"includePrereleases": true` in `userdata/settings.json` under the
+Persi home (the key is left out while it is off), not in the desktop preferences. Every updater
+reads that file before each check, and only a literal `true` turns it on:
+
+- the Persi service, for a remote Update, reads its own settings file;
+- `specweave-studio update` reads the settings file of the home it runs for;
+- the desktop app reads the settings file of the Persi service it is attached to on this
+  computer, and its own server settings when it is attached to none, so the switch a window shows
+  is the one the app follows;
+- the service agent on macOS reads `<home>/userdata/settings.json` of the service it updates.
+
+It is not a shared setting: a change reaches only the machine it names, needs `settings:write` there, and the
 agent preferences tool cannot change it. A machine that supports it advertises the capability
 `prereleaseUpdateSetting`; on an older one the switch shows off and disabled ("runs a Persi
 version without this setting"). Team rules have no key for it. A saved `nightly` choice in the
 desktop app or `channel: preview` in the agent never turns it on.
 
 **What an opted-in machine takes.** A release is eligible when it is not a draft, its version is
-above the running one, it is not [held](#holding-a-build), and the file that updater needs is
-attached and fully uploaded (an asset whose `state` is not `uploaded` counts as absent). In
-practice that is a plain `vX.Y.Z` flagged `prerelease: true`. The highest eligible version wins,
-so a promoted release above a stranded pre-release is still the one taken. Each updater needs its
-own file:
+above the running one, it is not [held](#holding-a-build), and the files that updater looks for
+are attached. In practice that is a plain `vX.Y.Z` flagged `prerelease: true`. The highest eligible
+version wins, so a promoted release above a stranded pre-release is still the one taken. Each
+updater looks for its own files, and only some of them check GitHub's upload `state` (an asset
+still uploading, `state` not `uploaded`, counts as absent where it is checked):
 
-| Updater                              | Needs                                          | A new build is eligible                 |
-| ------------------------------------ | ---------------------------------------------- | --------------------------------------- |
-| Desktop app on macOS (both updaters) | `latest-mac.yml` and the zip for this Mac      | When it is published                    |
-| Service agent on macOS               | the runtime archive in `SHA256SUMS`, its plan  | When it is published                    |
-| Desktop app on Windows               | `latest.yml`                                   | 20 to 60 minutes later, with the attach |
-| Desktop app on Linux                 | `latest-linux.yml` or `latest-linux-arm64.yml` | 20 to 60 minutes later, with the attach |
-| `specweave-studio update`            | this platform's archive in the release assets  | When that archive is attached           |
+| Updater                     | Looks for                                                                                  | Upload state checked                                                    | A new build is eligible                 |
+| --------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------- |
+| Desktop app, unsigned macOS | `latest-mac.yml`, then the zip it names for this Mac                                       | Both, on a pre-release; an empty manifest counts as absent too          | When it is published                    |
+| Desktop app, signed macOS   | `latest-mac.yml`                                                                           | The manifest, on a pre-release; an empty one counts as absent too       | When it is published                    |
+| Desktop app on Windows      | `latest.yml`                                                                               | The manifest, on a pre-release; an empty one counts as absent too       | 20 to 60 minutes later, with the attach |
+| Desktop app on Linux        | `latest-linux.yml` or `latest-linux-arm64.yml`                                             | The manifest, on a pre-release; an empty one counts as absent too       | 20 to 60 minutes later, with the attach |
+| Service agent on macOS      | `studio-update.json`, `SHA256SUMS` and the runtime and helper archives the plan names      | None; the archives are verified against `SHA256SUMS` before any install | When it is published                    |
+| `specweave-studio update`   | this platform's archive in the asset list and, for a pre-release, the checksum file for it | The archive always; the checksum file on a pre-release                  | When both are uploaded                  |
+
+The checksum file `specweave-studio update` waits for is `SHA256SUMS-windows-linux` for the
+Windows zips and `SHA256SUMS` for every other archive. On Windows, Linux and a signed Mac the app
+does not check the installer file itself before the download: a file still uploading fails the
+sha512 check and the next check retries.
 
 A build whose Windows and Linux attach failed for good is taken by opted-in Macs only; Windows
 and Linux never see it, and a higher promoted release replaces it for everyone. A Windows or Linux
@@ -111,12 +126,20 @@ last three read no `prerelease` flag and could offer or install an unpromoted bu
 runs a pre-release when the setting goes off stays on it until a higher promoted release exists.
 An app pre-release that was found or downloaded but not installed is dropped when the setting goes
 off: the next check clears it, removes the download and stops install on quit. A build that was
-promoted meanwhile is kept. The service agent already refuses a cached pre-release when off.
+promoted meanwhile is kept. One exception: on a signed Mac, a pre-release that Squirrel.Mac has
+already staged to install on quit (downloaded while install on quit was on) still installs at the
+next quit, because Squirrel.Mac has no way to take a staged build back. The update state keeps it
+as downloaded and the card says it is a pre-release. The service agent already refuses a cached
+pre-release when off.
 
 **Other machines.** A machine with the setting off refuses a remote Update to a build GitHub still
 flags as a pre-release, with a reason that names the setting; when GitHub cannot be asked it
 proceeds as before. An opted-in app does not offer its pre-release to a machine with the setting
-off, or count that machine as behind because of it. Maintainer rollouts that name an exact version
+off, or count that machine as behind because of it. While the app runs or has found a pre-release,
+the sidebar's Update for another machine, the handoff destination's Update and the machine summary
+still offer such a machine the newest promoted release above the version it runs
+(`latestPromotedVersion` in the desktop update state); the machine cards in `Settings > Machines`
+and the overview do not yet. Maintainer rollouts that name an exact version
 (`fleet update --version`, `fleet_rollout.py`, `linux_rollout.py`, `desktop_app_rollout.py`) are not
 gated: the release process installs unpromoted builds by version on purpose.
 

@@ -76,9 +76,10 @@ default your machines wait for that.
 
 To get new versions as soon as they are published, turn on **Include pre-releases** on a
 machine's card in **Settings → Machines → Updates**. Search Settings for "pre-release" or "beta"
-to find it. Each machine keeps its own value, and you can set it for another machine you are
-connected to if you may change its settings. A machine on an older Persi version shows the switch
-locked until you update it.
+to find it. Each machine keeps its own value in its Persi settings, and the app follows the switch
+of the Persi service it is connected to on the same computer. You can set it for another machine
+you are connected to if you may change its settings. A machine on an older Persi version shows the
+switch locked until you update it.
 
 What to expect with it on:
 
@@ -92,8 +93,11 @@ What to expect with it on:
 
 To go back, turn the switch off. Nothing installs an older version: a pre-release you already
 installed stays until a newer regular release comes out, and a pre-release the app downloaded but
-did not install is dropped. A machine with the switch off also refuses an **Update server** to a
-pre-release sent from another machine.
+did not install is dropped. One exception: on a Mac, a pre-release the app had already prepared
+to install when you quit cannot be taken back, so it still installs the next time you quit Persi.
+Its card says it is a pre-release, and your next update after it is the first regular release
+above it. A machine with the switch off also refuses an **Update server** to a pre-release sent
+from another machine.
 
 ## When versions don't match
 

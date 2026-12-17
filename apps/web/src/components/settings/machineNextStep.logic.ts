@@ -209,14 +209,22 @@ export type MachineVersionState =
 export function machineVersionState(input: {
   /** The version the machine reports; null until its settings are read. */
   readonly serverVersion: string | null;
-  /** Set when the machine runs an older version than this window. */
-  readonly mismatch: { readonly serverVersion: string; readonly clientVersion: string } | null;
+  /**
+   * Set when the machine runs an older version than this window. The update
+   * goes to `targetVersion` when it is given (a promoted release for a machine
+   * that takes no pre-release), else to this window's version.
+   */
+  readonly mismatch: {
+    readonly serverVersion: string;
+    readonly clientVersion: string;
+    readonly targetVersion?: string;
+  } | null;
 }): MachineVersionState {
   if (input.mismatch) {
     return {
       kind: "update",
       version: input.mismatch.serverVersion,
-      to: input.mismatch.clientVersion,
+      to: input.mismatch.targetVersion ?? input.mismatch.clientVersion,
     };
   }
   return input.serverVersion === null

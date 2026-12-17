@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createReleaseFeedCache, type GitHubRelease } from "./githubReleaseFeed.ts";
 import { createReleaseRepositoryCache } from "./releaseRepository.ts";
-import { platformManifestName, resolveUpdateFeed, selectFeedRelease } from "./platformFeed.ts";
+import {
+  listedLatestPromotedVersion,
+  platformManifestName,
+  resolveUpdateFeed,
+  selectFeedRelease,
+} from "./platformFeed.ts";
 
 const release = (
   tagName: string,
@@ -107,6 +112,7 @@ describe("resolveUpdateFeed", () => {
       },
       fallbackTag: "v1.0.107",
       prereleaseVersions: [],
+      latestPromotedVersion: "1.0.116",
     });
     // The list is read anonymously: the sign-in never goes to this request.
     const headers = (calls[0]?.init?.headers ?? {}) as Record<string, string>;
@@ -131,6 +137,7 @@ describe("resolveUpdateFeed", () => {
       },
       fallbackTag: null,
       prereleaseVersions: [],
+      latestPromotedVersion: "1.0.116",
     });
   });
 
@@ -147,6 +154,7 @@ describe("resolveUpdateFeed", () => {
       feed: { provider: "github", owner: "example-owner", repo: "example-app" },
       fallbackTag: null,
       prereleaseVersions: [],
+      latestPromotedVersion: "1.0.116",
     });
   });
 
@@ -206,6 +214,7 @@ describe("resolveUpdateFeed", () => {
       feed: { provider: "github", owner: "example-owner", repo: "example-app" },
       fallbackTag: null,
       prereleaseVersions: ["1.2.6"],
+      latestPromotedVersion: "1.2.4",
     });
   });
 });
@@ -249,6 +258,7 @@ describe("resolveUpdateFeed with Include pre-releases", () => {
       feed: github,
       fallbackTag: null,
       prereleaseVersions: ["1.2.6", "1.2.5"],
+      latestPromotedVersion: "1.2.4",
     });
   });
 
@@ -360,7 +370,41 @@ describe("resolveUpdateFeed with Include pre-releases", () => {
       fetchImpl: answering(503, {}).fetchImpl,
       cache: createReleaseFeedCache(),
     });
-    expect(result).toEqual({ feed: github, fallbackTag: null, prereleaseVersions: null });
+    expect(result).toEqual({
+      feed: github,
+      fallbackTag: null,
+      prereleaseVersions: null,
+      latestPromotedVersion: null,
+    });
+  });
+});
+
+describe("listedLatestPromotedVersion", () => {
+  it("names the newest promoted plain version, above any pre-release, draft or developer build", () => {
+    expect(
+      listedLatestPromotedVersion([
+        release("v1.3.0", ["latest-mac.yml"], { draft: true }),
+        release("v1.2.7-nightly.3", ["latest-mac.yml"]),
+        release("v1.2.7-rc.1", ["latest-mac.yml"]),
+        release("v1.2.6", ["latest-mac.yml"], { prerelease: true }),
+        release("v1.2.5", ["latest-mac.yml"], { prerelease: true }),
+        release("v1.2.4", ["latest-mac.yml", "latest.yml"]),
+        release("v1.2.10", ["latest-mac.yml", "latest.yml"]),
+      ]),
+    ).toBe("1.2.10");
+  });
+
+  it("is null when the list names no promoted release", () => {
+    expect(
+      listedLatestPromotedVersion([release("v1.2.6", ["latest-mac.yml"], { prerelease: true })]),
+    ).toBeNull();
+    expect(listedLatestPromotedVersion([])).toBeNull();
+  });
+
+  it("counts an alpha below the release train as promoted, as the updaters do", () => {
+    expect(
+      listedLatestPromotedVersion([release("v0.2.1", ["latest-mac.yml"], { prerelease: true })]),
+    ).toBe("0.2.1");
   });
 });
 
@@ -451,6 +495,7 @@ describe("resolveUpdateFeed across the repository rename", () => {
       feed: { provider: "github", owner: "anton-abyzov", repo: "specwithcode" },
       fallbackTag: null,
       prereleaseVersions: [],
+      latestPromotedVersion: "1.1.66",
     });
   });
 

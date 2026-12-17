@@ -69,6 +69,14 @@ export interface DesktopUpdateState {
    * feed has answered.
    */
   prereleaseVersions?: ReadonlyArray<string>;
+  /**
+   * The newest version the release feed lists as promoted: not a draft, not a
+   * pre-release build (`isPrereleaseBuild`) and a plain version. A machine that
+   * takes promoted releases only is offered this one, even while this app runs
+   * or has found a pre-release. Null when the list names none or has not been
+   * read; absent from older desktops.
+   */
+  latestPromotedVersion?: string | null;
   message: string | null;
   /**
    * Why the last install of a newer version failed. Unlike `message` it survives later checks, so
@@ -150,6 +158,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   feedCheckedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   includePrereleases: Schema.optionalKey(Schema.Boolean),
   prereleaseVersions: Schema.optionalKey(Schema.Array(Schema.String)),
+  latestPromotedVersion: Schema.optionalKey(Schema.NullOr(Schema.String)),
   message: Schema.NullOr(Schema.String),
   lastInstallFailure: Schema.optionalKey(Schema.NullOr(DesktopUpdateInstallFailureSchema)),
   errorContext: Schema.NullOr(Schema.Literals(["check", "download", "install"])),

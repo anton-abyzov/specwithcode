@@ -287,13 +287,18 @@ export function MachineSummary({
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
   const serverConfig = environment?.serverConfig ?? null;
-  const prereleaseVersions = useDesktopUpdateState()?.prereleaseVersions ?? null;
+  const desktopUpdate = useDesktopUpdateState();
   const kind = serverConfig ? resolveEnvironmentMachineKind(serverConfig) : "desktop";
   const role = machineRoleLabel(machineRole({ rows, chosen }));
   const version = machineVersionLabel(
     machineVersionState({
       serverVersion: serverConfig?.environment.serverVersion ?? null,
-      mismatch: resolveServerConfigVersionMismatch(serverConfig, null, prereleaseVersions),
+      mismatch: resolveServerConfigVersionMismatch(
+        serverConfig,
+        null,
+        desktopUpdate?.prereleaseVersions ?? null,
+        desktopUpdate?.latestPromotedVersion ?? null,
+      ),
     }),
   );
   const facts = machineFacts({

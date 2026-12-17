@@ -62,7 +62,10 @@ export function useHandoffDestinations(
   const name = useMachineNicknames();
   const configs = useServerConfigs();
   // A pre-release this app runs does not make a machine that stays on releases outdated.
-  const prereleaseVersions = useDesktopUpdateState()?.prereleaseVersions ?? null;
+  // It is behind the newest promoted release, though.
+  const desktopUpdate = useDesktopUpdateState();
+  const prereleaseVersions = desktopUpdate?.prereleaseVersions ?? null;
+  const latestPromotedVersion = desktopUpdate?.latestPromotedVersion ?? null;
   return useMemo(
     () =>
       handoffDestinations(
@@ -76,8 +79,17 @@ export function useHandoffDestinations(
             configs.get(environmentId) ?? null,
             null,
             prereleaseVersions,
+            latestPromotedVersion,
           ) !== null,
       ),
-    [configs, fleet.snapshot, includeThisMachine, name, prereleaseVersions, sourceEnvironmentId],
+    [
+      configs,
+      fleet.snapshot,
+      includeThisMachine,
+      latestPromotedVersion,
+      name,
+      prereleaseVersions,
+      sourceEnvironmentId,
+    ],
   );
 }

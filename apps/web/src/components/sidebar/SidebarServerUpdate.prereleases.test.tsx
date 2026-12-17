@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 // The pre-release rule at the sidebar's call site: what each other machine's
 // Update row offers, read from this app's feed and that machine's own setting.
 const state = vi.hoisted(() => ({
+  appVersion: "1.0.66",
   configs: new Map<string, unknown>(),
   environments: [] as Array<{ readonly environmentId: string; readonly label: string }>,
   session: null as unknown,
@@ -14,12 +15,15 @@ const state = vi.hoisted(() => ({
     availableVersion: string | null;
     downloadedVersion: string | null;
     prereleaseVersions?: ReadonlyArray<string>;
+    latestPromotedVersion?: string | null;
   } | null,
 }));
 
 vi.mock("../../branding", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../branding")>()),
-  APP_VERSION: "1.0.66",
+  get APP_VERSION() {
+    return state.appVersion;
+  },
 }));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: { readonly kind: string }) =>
@@ -114,6 +118,7 @@ beforeEach(() => {
   state.environments.length = 0;
   state.session = AsyncResult.success(currentSession);
   state.desktopUpdate = null;
+  state.appVersion = "1.0.66";
 });
 
 afterEach(() => {
@@ -145,5 +150,35 @@ describe("SidebarServerUpdate with pre-releases", () => {
     server("on", true);
 
     expect(offers()).toEqual(["off 1.0.66 → 1.0.68", "on 1.0.66 → 1.0.70"]);
+  });
+
+  it("offers an opted-out machine the newest promoted release while this app runs a pre-release", () => {
+    state.appVersion = "1.2.6";
+    state.desktopUpdate = {
+      availableVersion: null,
+      downloadedVersion: null,
+      prereleaseVersions: ["1.2.6"],
+      latestPromotedVersion: "1.2.5",
+    };
+    server("behind", false, "1.2.4");
+    server("promoted", false, "1.2.5");
+    server("opted-in", true, "1.2.4");
+
+    expect(offers()).toEqual(["behind 1.2.4 → 1.2.5", "opted-in 1.2.4 → 1.2.6"]);
+  });
+
+  it("offers an opted-out machine the newest promoted release above the version this app runs", () => {
+    // This app runs 1.2.4 and found the 1.2.6 pre-release; 1.2.5 is promoted.
+    state.appVersion = "1.2.4";
+    state.desktopUpdate = {
+      availableVersion: "1.2.6",
+      downloadedVersion: null,
+      prereleaseVersions: ["1.2.6"],
+      latestPromotedVersion: "1.2.5",
+    };
+    server("off", false, "1.2.4");
+    server("on", true, "1.2.4");
+
+    expect(offers()).toEqual(["off 1.2.4 → 1.2.5", "on 1.2.4 → 1.2.6"]);
   });
 });

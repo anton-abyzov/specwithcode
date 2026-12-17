@@ -1,4 +1,7 @@
-import { prereleaseVersionsIn } from "@specweave-studio/shared/releasePromotion";
+import {
+  prereleaseVersionsIn,
+  releaseVersionKind,
+} from "@specweave-studio/shared/releasePromotion";
 import { compareSemverVersions } from "@specweave-studio/shared/semver";
 
 import {
@@ -108,6 +111,22 @@ export function listedPrereleaseVersions(
   );
 }
 
+/**
+ * The newest version the list names as promoted: not a draft, not a pre-release build
+ * (isPrereleaseBuild) and a plain version. Null when the list names none. Another machine that
+ * takes promoted releases only is offered this one, even while this app runs a pre-release.
+ */
+export function listedLatestPromotedVersion(releases: ReadonlyArray<GitHubRelease>): string | null {
+  let newest: string | null = null;
+  for (const release of releases) {
+    const version = versionFromTag(release.tagName);
+    if (version === null || release.draft === true) continue;
+    if (releaseVersionKind(version) !== "plain" || isUnpromotedRelease(release, version)) continue;
+    if (newest === null || compareSemverVersions(version, newest) > 0) newest = version;
+  }
+  return newest;
+}
+
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 const genericFeed = (owner: string, repo: string, tagName: string): ElectronUpdaterFeedUrl =>
@@ -157,6 +176,11 @@ export async function resolveUpdateFeed(input: {
    * list could not be read.
    */
   readonly prereleaseVersions?: ReadonlyArray<string> | null;
+  /**
+   * The newest promoted version the release list names (listedLatestPromotedVersion); null when
+   * it names none or the list could not be read.
+   */
+  readonly latestPromotedVersion?: string | null;
 }> {
   // Before any feed is built: the repository's new name when it already serves this platform,
   // otherwise the one this build names (releaseRepository.ts). The list, the manifest and the
@@ -191,7 +215,8 @@ export async function resolveUpdateFeed(input: {
     ...(input.now ? { now: input.now } : {}),
   }).catch(() => null);
   const prereleaseVersions = releases === null ? null : listedPrereleaseVersions(releases);
-  const keepGitHub = { ...github, prereleaseVersions };
+  const latestPromotedVersion = releases === null ? null : listedLatestPromotedVersion(releases);
+  const keepGitHub = { ...github, prereleaseVersions, latestPromotedVersion };
   if (releases === null) return keepGitHub;
   // electron-builder's `latest` manifests. A build stays a prerelease until every platform's
   // files are attached (docs/studio/release-train.md); only "Include pre-releases" takes one.
@@ -212,6 +237,7 @@ export async function resolveUpdateFeed(input: {
       feed: genericFeed(owner, repo, pinned.tagName),
       fallbackTag: pinned.tagName,
       prereleaseVersions,
+      latestPromotedVersion,
     };
   }
   if (input.platform === "darwin") return keepGitHub;
@@ -221,5 +247,6 @@ export async function resolveUpdateFeed(input: {
     feed: genericFeed(owner, repo, selected.tagName),
     fallbackTag: selected.tagName,
     prereleaseVersions,
+    latestPromotedVersion,
   };
 }

@@ -143,6 +143,40 @@ describe("versionSkew", () => {
     ).toBeNull();
   });
 
+  it("offers the newest promoted release while this app runs a pre-release", () => {
+    // This app runs 0.0.34, a pre-release; the feed's newest promoted release is 0.0.33.
+    const off = {
+      prereleaseVersions: ["0.0.34"],
+      targetIncludesPrereleases: false,
+      latestPromotedVersion: "0.0.33",
+    };
+    expect(resolveVersionMismatch("0.0.32", null, null, off)?.targetVersion).toBe("0.0.33");
+    expect(resolveVersionMismatch("0.0.33", null, null, off)).toBeNull();
+    // Never one at or below what the machine runs, never a pre-release.
+    expect(
+      resolveVersionMismatch("0.0.33", null, null, { ...off, latestPromotedVersion: "0.0.32" }),
+    ).toBeNull();
+    expect(
+      resolveVersionMismatch("0.0.32", null, null, {
+        ...off,
+        latestPromotedVersion: "0.0.33-rc.1",
+      }),
+    ).toBeNull();
+    // An opted-in machine is still offered this app's pre-release.
+    expect(
+      resolveVersionMismatch("0.0.32", null, null, { ...off, targetIncludesPrereleases: true })
+        ?.targetVersion,
+    ).toBe("0.0.34");
+    const config = {
+      environment: { serverVersion: "0.0.32" } as never,
+      settings: { includePrereleases: false },
+    };
+    expect(
+      resolveServerConfigVersionMismatch(config, null, ["0.0.34"], "0.0.33")?.targetVersion,
+    ).toBe("0.0.33");
+    expect(resolveServerConfigVersionMismatch(config, null, ["0.0.34"])).toBeNull();
+  });
+
   it("reads the target's own setting from its config", () => {
     const config = (includePrereleases?: boolean) => ({
       environment: { serverVersion: "0.0.33" } as never,

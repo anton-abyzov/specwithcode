@@ -57,28 +57,33 @@ export async function buildUpdateFeed(input: {
   readonly fallbackTag: string | null;
   /** Null when the release list could not be read (or the source does not say). */
   readonly prereleaseVersions: ReadonlyArray<string> | null;
+  /** The newest promoted version the list names; null when it names none or was not read. */
+  readonly latestPromotedVersion: string | null;
   readonly sentToken: string | null;
 }> {
   const { source, owner, repo, platform, arch, isDebPackage } = input;
   const wantsToken =
     !input.anonymous && !isDebPackage && !isProductReleaseRepository({ owner, repo });
   const token = wantsToken ? await source.resolveToken() : null;
-  const { feed, fallbackTag, prereleaseVersions } = await source.resolveFeed({
-    owner,
-    repo,
-    token,
-    platform,
-    arch,
-    isDebPackage,
-    includePrereleases: input.includePrereleases === true,
-    ...(input.currentVersion === undefined ? {} : { currentVersion: input.currentVersion }),
-    usesSquirrelMac: platform === "darwin" && source.usesSquirrelMac?.(platform) === true,
-  });
+  const { feed, fallbackTag, prereleaseVersions, latestPromotedVersion } = await source.resolveFeed(
+    {
+      owner,
+      repo,
+      token,
+      platform,
+      arch,
+      isDebPackage,
+      includePrereleases: input.includePrereleases === true,
+      ...(input.currentVersion === undefined ? {} : { currentVersion: input.currentVersion }),
+      usesSquirrelMac: platform === "darwin" && source.usesSquirrelMac?.(platform) === true,
+    },
+  );
   const sent = (feed as unknown as Record<string, unknown>).token;
   return {
     feed,
     fallbackTag,
     prereleaseVersions: prereleaseVersions ?? null,
+    latestPromotedVersion: latestPromotedVersion ?? null,
     sentToken: typeof sent === "string" && sent !== "" ? sent : null,
   };
 }

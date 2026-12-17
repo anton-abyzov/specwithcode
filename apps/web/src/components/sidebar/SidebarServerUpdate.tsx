@@ -106,8 +106,12 @@ function SidebarServerUpdateRow({
     environmentId === primaryEnvironmentId
       ? null
       : newestOf(
-          offerableRelease(desktopUpdate?.downloadedVersion, offer),
-          offerableRelease(desktopUpdate?.availableVersion, offer),
+          newestOf(
+            offerableRelease(desktopUpdate?.downloadedVersion, offer),
+            offerableRelease(desktopUpdate?.availableVersion, offer),
+          ),
+          // The newest promoted release, for a machine left out of a pre-release.
+          desktopUpdate?.latestPromotedVersion,
         );
   const mismatch = resolveServerConfigVersionMismatch(config, newestRelease, prereleaseVersions);
   const selfUpdate = resolveServerSelfUpdateCapability(config);
