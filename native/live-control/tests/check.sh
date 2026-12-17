@@ -188,6 +188,8 @@ case "${1:-all}" in
     "$out" "${2:?Provide an absolute output directory}"
     ;;
   all)
+    # The release toolchain can be older than this Mac's; refuse what it rejects first.
+    perl "$src/tests/SelfReference.pl" "$src"/*.swift
     fixture Access "$src/LiveAccess.swift"
     "$out"
     fixture Resolver "${resolver[@]}"
