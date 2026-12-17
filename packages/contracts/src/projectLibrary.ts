@@ -57,6 +57,16 @@ export const ProjectLibraryOutput = Schema.Struct({
 export type ProjectLibraryOutput = typeof ProjectLibraryOutput.Type;
 
 /**
+ * An output file in this project's folder that only another project's threads
+ * worked on: its increment has claims from that project and none from this one.
+ */
+export const ProjectLibraryOtherOutput = Schema.Struct({
+  ...ProjectLibraryOutput.fields,
+  project: Schema.Struct({ projectId: ProjectId, title: Schema.String }),
+});
+export type ProjectLibraryOtherOutput = typeof ProjectLibraryOtherOutput.Type;
+
+/**
  * A page one of the project's threads published with `html_render`, whose file
  * this machine still has. One per thread and title: the newest version.
  */
@@ -91,6 +101,11 @@ export const ProjectLibrarySnapshot = Schema.Struct({
   folders: Schema.Array(ProjectLibraryFolder),
   /** Newest first. Older servers omit it. */
   outputs: Schema.optional(Schema.Array(ProjectLibraryOutput)),
+  /**
+   * Output files of other projects, newest first, never repeated in `outputs`.
+   * Kept apart so a client that does not know them lists this project's only.
+   */
+  otherOutputs: Schema.optional(Schema.Array(ProjectLibraryOtherOutput)),
   /** The scan for boards, sheets and forms in the project's folders stopped at a limit. */
   outputsTruncated: Schema.optional(Schema.Boolean),
   /** Pages the project's threads published, newest first. Older servers omit it. */

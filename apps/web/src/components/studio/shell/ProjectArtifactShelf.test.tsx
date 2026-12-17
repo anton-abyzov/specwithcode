@@ -183,6 +183,24 @@ describe("with an observer", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("reads Latest with no count, while View all counts the whole list", async () => {
+    const [image, summary] = sample();
+    // Data stays off the shelf but counts in the Artifacts tab, and so in View all.
+    const data: ProjectArtifact = {
+      ...summary!,
+      id: "data",
+      kind: "data",
+      title: "run.json",
+      path: ".specweave/reports/run.json",
+    };
+    await render([image!, summary!, data]);
+    const shelf = container.querySelector("section.sws-artifact-shelf")!;
+    expect(shelf.getAttribute("aria-label")).toBe("Latest artifacts");
+    expect(shelf.querySelector(".sws-artifact-shelf-toggle")?.textContent).toBe("Latest");
+    expect(container.querySelectorAll("#sws-artifact-row > li")).toHaveLength(3);
+    expect(container.querySelector(".sws-artifact-view-all-card")?.textContent).toBe("View all3");
+  });
+
   it("draws a file outside the project from the machine that wrote it, an excerpt only", async () => {
     runtime.readFrom.mockClear();
     runtime.viewerFrom.mockClear();
@@ -452,5 +470,19 @@ describe("a thread's report (1776)", () => {
     expect(openThread).toHaveBeenCalledWith("thread-1", env);
     const panel = useRightPanelStore.getState().byThreadKey;
     expect(JSON.stringify(panel)).toContain(page);
+  });
+
+  it("names another project's file on its card, as the List view does", async () => {
+    const report = withReport().find((artifact) => artifact.report !== null)!;
+    await renderCard({
+      ...report,
+      thread: null,
+      otherProject: { id: "nested", title: "Tidebreak Run" },
+    });
+    const label = container.querySelector(".sws-artifact-foot [data-artifact-project]");
+    expect(label?.textContent).toBe("Tidebreak Run");
+    expect(
+      container.querySelector(".sws-artifact-open")?.getAttribute("aria-description"),
+    ).toContain("Tidebreak Run");
   });
 });

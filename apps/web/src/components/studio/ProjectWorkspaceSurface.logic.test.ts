@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { AttentionRoot } from "@specweave-studio/client-runtime/state/projectAttention";
 import { paneWords } from "../../studio/assistantTerms";
-import { workerThreadsNeedingYou, workersNeedYouText } from "./ProjectWorkspaceSurface.logic";
+import {
+  headerArtifactsButtonShown,
+  workerThreadsNeedingYou,
+  workersNeedYouText,
+} from "./ProjectWorkspaceSurface.logic";
 
 const root = (id: string, overrides: Partial<AttentionRoot> = {}): AttentionRoot =>
   ({
@@ -58,5 +62,16 @@ describe("workersNeedYouText", () => {
   it("counts threads, and topics for the personal assistant", () => {
     expect(workersNeedYouText(1)).toBe("1 thread needs you");
     expect(paneWords(true)(workersNeedYouText(2))).toBe("2 topics need you");
+  });
+});
+
+describe("headerArtifactsButtonShown", () => {
+  it("hides the button while the Overview tab bar shows the Artifacts tab", () => {
+    expect(headerArtifactsButtonShown({ paneOpen: true, threadSelected: false })).toBe(false);
+  });
+
+  it("shows it with the Overview closed, or a thread filling the panel", () => {
+    expect(headerArtifactsButtonShown({ paneOpen: false, threadSelected: false })).toBe(true);
+    expect(headerArtifactsButtonShown({ paneOpen: true, threadSelected: true })).toBe(true);
   });
 });

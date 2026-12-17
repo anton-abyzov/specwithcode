@@ -225,3 +225,59 @@ describe("resizable artifact columns", () => {
     expect(columnVar("modified")).toBe("96px");
   });
 });
+
+describe("Other projects chip", () => {
+  const foreign: ProjectArtifact = {
+    ...artifacts[0]!,
+    id: "file:.specweave/increments/1832/reports/plan.md",
+    title: "plan.md",
+    increment: "1832",
+    otherProject: { id: "tidebreak", title: "Tidebreak Run" },
+  };
+  const renderWith = (
+    list: ReadonlyArray<ProjectArtifact>,
+    otherProjects: { count: number; on: boolean; onChange: (on: boolean) => void },
+  ) =>
+    act(async () =>
+      root.render(
+        <ProjectArtifactsLibrary
+          environmentId={env}
+          workspaceRoot="/work/app"
+          artifacts={list}
+          loaded
+          query=""
+          onQueryChange={vi.fn()}
+          type="all"
+          onTypeChange={vi.fn()}
+          recent={false}
+          onRecentChange={vi.fn()}
+          otherProjects={otherProjects}
+          view="list"
+          onViewChange={vi.fn()}
+          onPin={vi.fn()}
+          open={vi.fn()}
+        />,
+      ),
+    );
+  const chip = () => container.querySelector<HTMLButtonElement>("[data-artifacts-others]");
+
+  it("shows only when other projects have files, with their count, and toggles", async () => {
+    await renderWith(artifacts, { count: 0, on: false, onChange: vi.fn() });
+    expect(chip()).toBeNull();
+
+    const onChange = vi.fn();
+    await renderWith(artifacts, { count: 3, on: false, onChange });
+    expect(chip()!.textContent).toBe("Other projects3");
+    expect(chip()!.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => chip()!.click());
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("names the other project where the thread goes", async () => {
+    await renderWith([foreign], { count: 1, on: true, onChange: vi.fn() });
+    expect(chip()!.getAttribute("aria-pressed")).toBe("true");
+    const project = container.querySelector("[data-artifact-project]")!;
+    expect(project.textContent).toBe("Tidebreak Run");
+    expect(project.closest("button")).toBeNull();
+  });
+});

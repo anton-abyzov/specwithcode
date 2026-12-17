@@ -7,7 +7,11 @@ import { environmentShell } from "../../state/shell";
 import { PageHiddenContext } from "../../state/shownPage";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
-import { workerThreadsNeedingYou, workersNeedYouText } from "./ProjectWorkspaceSurface.logic";
+import {
+  headerArtifactsButtonShown,
+  workerThreadsNeedingYou,
+  workersNeedYouText,
+} from "./ProjectWorkspaceSurface.logic";
 import { hasProjectFolder } from "../../studio/sendToMachine";
 import { FolderlessPane } from "./AttachFolderEmptyState";
 import { ThreadArtifactsMenu } from "../chat/ThreadArtifacts";
@@ -1140,6 +1144,12 @@ export function ProjectWorkspaceSurface({
     [selectedThread, setOverviewOpen, setPaneTab, setSelected],
   );
   useProjectPaneDeepLink(showPaneTab);
+  // The header button and a thread chip's "All project artifacts" hide once the tab bar
+  // shows, so focus moves to the Artifacts tab they opened.
+  const showArtifactsTab = useCallback(() => {
+    showPaneTab("artifacts");
+    requestAnimationFrame(() => document.getElementById("sws-pane-tab-artifacts")?.focus());
+  }, [showPaneTab]);
   const showBoardTab = useCallback(() => showPaneTab("board"), [showPaneTab]);
   // A link naming an increment (`?increment=`) lands on the Board tab with its view open.
   const boardIncrement = useBoardIncrementRoute({
@@ -1799,7 +1809,7 @@ export function ProjectWorkspaceSurface({
   });
   // Files, boards and the library live in a folder: the machine's library folder, else the project's.
   const artifactRoot = projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot;
-  // The badges count what the Artifacts tab and the shelf list: nothing until there is a folder.
+  // The tab badge and the header button count the Artifacts tab's list: nothing until there is a folder.
   const artifactCount = visibleProjectArtifactCount(
     artifactRoot,
     projectArtifacts.artifacts.length,
@@ -2024,11 +2034,12 @@ export function ProjectWorkspaceSurface({
                 ) : null}
               </div>
               <div className="project-header-actions sws-top-actions">
-                <ProjectArtifactsButton
-                  count={artifactCount}
-                  pressed={paneOpen && !selectedThread && paneTab === "artifacts"}
-                  onClick={() => showPaneTab("artifacts")}
-                />
+                {headerArtifactsButtonShown({
+                  paneOpen,
+                  threadSelected: selectedThread !== null,
+                }) ? (
+                  <ProjectArtifactsButton count={artifactCount} onClick={showArtifactsTab} />
+                ) : null}
                 <Tip
                   label={`${paneOpen ? "Hide" : "Show"} overview${overviewShortcut ? ` (${overviewShortcut})` : ""}`}
                 >
@@ -2052,6 +2063,7 @@ export function ProjectWorkspaceSurface({
                 <ThreadArtifactsMenu
                   threadRef={coordinatorRef}
                   cwd={project.workspaceRoot ?? undefined}
+                  onShowProjectArtifacts={showArtifactsTab}
                 />
                 <TimelineDetailMenu
                   appearance="project"
@@ -2637,6 +2649,7 @@ export function ProjectWorkspaceSurface({
                     onToggleExpanded: () => setPaneExpanded((value) => !value),
                     onClose: hideOverview,
                     onOpenPullRequest: (url) => void openLink(url).catch(() => undefined),
+                    onShowProjectArtifacts: showArtifactsTab,
                     toolsSlotRef: setThreadToolsSlot,
                   }}
                 />

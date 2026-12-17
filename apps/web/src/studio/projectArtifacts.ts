@@ -98,6 +98,11 @@ export interface ProjectArtifact {
   /** A registered file that is gone, or a link the hub must not open. */
   readonly missing: boolean;
   readonly pinned: boolean;
+  /**
+   * The project whose threads alone worked on this file's increment. Absent for
+   * this project's own artifacts, which every other source and a pin make it.
+   */
+  readonly otherProject?: { readonly id: string; readonly title: string } | undefined;
 }
 
 /** What one thread's artifacts list kept, as `useArtifactShelfState` snapshots it. */
@@ -286,6 +291,8 @@ function merge(current: Draft, next: Draft): Draft {
       ? [lead, other].some((draft) => draft.source === "registered" && draft.missing) &&
         ![lead, other].some((draft) => draft.source === "output")
       : lead.missing && other.missing,
+    // Any source of this project's own (a thread, the hub) makes the file this project's.
+    otherProject: lead.otherProject && other.otherProject ? lead.otherProject : undefined,
   };
 }
 
@@ -415,6 +422,21 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
     });
   }
 
+  for (const output of input.library?.otherOutputs ?? []) {
+    add({
+      ...BLANK,
+      id: fileId(output.path),
+      kind: artifactKindOfFile(output.path),
+      source: "output",
+      title: baseName(output.path),
+      updatedAt: time(output.modifiedAt),
+      path: output.path,
+      byteLength: output.byteLength,
+      increment: output.increment,
+      otherProject: { id: output.project.projectId, title: output.project.title },
+    });
+  }
+
   for (const { thread, entries } of input.threadArtifacts) {
     for (const entry of entries) {
       if (isPullRequestKey(entry.id)) continue;
@@ -466,8 +488,24 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
   }
 
   return [...byId.values()]
-    .map((draft) => ({ ...draft, pinned: input.pinned.has(draft.id) }))
+    .map((draft) =>
+      // A pin keeps a file with this project, whoever worked on it.
+      input.pinned.has(draft.id)
+        ? { ...draft, pinned: true, otherProject: undefined }
+        : { ...draft, pinned: false },
+    )
     .toSorted(compareArtifacts);
+}
+
+/** This project's artifacts, and the files only other projects' threads worked on. */
+export function splitProjectArtifacts(all: ReadonlyArray<ProjectArtifact>): {
+  readonly artifacts: ReadonlyArray<ProjectArtifact>;
+  readonly others: ReadonlyArray<ProjectArtifact>;
+} {
+  const artifacts: ProjectArtifact[] = [];
+  const others: ProjectArtifact[] = [];
+  for (const artifact of all) (artifact.otherProject ? others : artifacts).push(artifact);
+  return { artifacts, others };
 }
 
 export function compareArtifacts(left: ProjectArtifact, right: ProjectArtifact): number {
@@ -517,7 +555,7 @@ function sortValue(artifact: ProjectArtifact, column: ArtifactSortColumn): strin
   if (column === "modified") return artifact.updatedAt;
   if (column === "size") return artifact.byteLength;
   if (column === "name") return artifact.title;
-  return artifact.thread?.title ?? artifact.increment;
+  return artifact.thread?.title ?? artifact.otherProject?.title ?? artifact.increment;
 }
 
 /** Pinned stay first and an artifact with no value stays last, whichever way a column runs. */
@@ -675,6 +713,7 @@ export function searchArtifacts(
       artifact.path ?? "",
       artifact.url ?? "",
       artifact.thread?.title ?? "",
+      artifact.otherProject?.title ?? "",
       artifact.increment ?? "",
       ARTIFACT_KIND_LABELS[artifact.kind],
       ARTIFACT_TYPE_FILTER_LABELS[artifactFilterOf(artifact)],

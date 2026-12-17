@@ -13,6 +13,7 @@ import * as NodePath from "node:path";
 import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { OFFICE_ARTIFACTS_DIR, SHEET_ARTIFACT_SUFFIX } from "@specweave-studio/shared/officeSheet";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
+import { compareIncrementFoldersNewestFirst } from "@specweave-studio/shared/specweaveIncrement";
 
 import {
   PROJECT_HUB_PATH,
@@ -20,6 +21,7 @@ import {
   PROJECT_LIBRARY_OUTPUT_LIMIT,
   type ProjectLibraryArtifact,
   type ProjectLibraryFolder,
+  type ProjectLibraryOtherOutput,
   type ProjectLibraryOutput,
   type ProjectLibrarySnapshot,
 } from "@specweave-studio/contracts";
@@ -184,8 +186,15 @@ async function statWithin(root: string, relative: string) {
 const OUTPUT_DEPTH = 3;
 /** Folders the scan may list, so a huge reports tree cannot stall the Library. */
 const OUTPUT_FOLDER_BUDGET = 3000;
-/** Files the scan may stat. */
+/** Files the scan may stat, for this project's folders and again for other projects'. */
 const OUTPUT_FILE_BUDGET = 4000;
+/**
+ * Files the scan may stat in one increment's `reports/`, so an increment with
+ * thousands of frames leaves the budget to the rest. Files are taken in the
+ * order the folder lists them, not by age: past the cap an increment's newest
+ * file can be left out.
+ */
+const OUTPUT_FILES_PER_INCREMENT = 300;
 /**
  * Whiteboards, sheets and documents in `.specweave/artifacts/`, read to this
  * depth (that folder and 4 levels below it) so people can sort them into folders. They are made on purpose, so
@@ -244,26 +253,74 @@ export async function readProjectOutputs(root: string): Promise<ProjectLibraryOu
   return (await readProjectOutputsWithLimits(root)).outputs;
 }
 
+/** Who else works in this project's folder; without it every file is this project's. */
+export interface ProjectOutputOwnership {
+  /**
+   * The other project of each increment (of those given, in the folder
+   * `realRoot`) that only another project worked on (ProjectOutputOwners.ts).
+   * It must not reject.
+   */
+  readonly foreignIncrements?: (
+    incrementIds: ReadonlySet<string>,
+    realRoot: string,
+  ) => Promise<ReadonlyMap<string, ProjectLibraryOtherOutput["project"]>>;
+  /** Other projects' folders; the office scan does not enter those nested in this one. */
+  readonly skipRoots?: ReadonlyArray<string>;
+}
+
 /** {@link readProjectOutputs}, saying whether the scan of the project's own folders stopped early. */
 export async function readProjectOutputsWithLimits(
   root: string,
-): Promise<{ readonly outputs: ProjectLibraryOutput[]; readonly truncated: boolean }> {
+  ownership: ProjectOutputOwnership = {},
+): Promise<{
+  readonly outputs: ProjectLibraryOutput[];
+  readonly others: ProjectLibraryOtherOutput[];
+  readonly truncated: boolean;
+}> {
   const realRoot = await NodeFSP.realpath(root).catch(() => null);
-  if (realRoot === null) return { outputs: [], truncated: false };
+  if (realRoot === null) return { outputs: [], others: [], truncated: false };
   // Boards, sheets and forms kept anywhere in the project are its artifacts too (1728),
   // with or without SpecWeave.
-  const loose = await sharedOfficeScan(realRoot);
+  const loose = await sharedOfficeScan(
+    realRoot,
+    await nestedFolders(realRoot, ownership.skipRoots ?? []),
+  );
   const newestFirst = (files: ProjectLibraryOutput[]) =>
     files.toSorted((left, right) => right.modifiedAt.localeCompare(left.modifiedAt));
   // A symlinked `.specweave` could point anywhere; the Library never reads through it.
   if (!(await lstatWithin(realRoot, ".specweave"))?.isDirectory())
-    return { outputs: newestFirst(loose.files), truncated: loose.truncated };
-  const specweave = await readSpecweaveOutputs(realRoot);
-  const listed = new Set(specweave.map((file) => file.path));
+    return { outputs: newestFirst(loose.files), others: [], truncated: loose.truncated };
+  const specweave = await readSpecweaveOutputs(realRoot, ownership.foreignIncrements);
+  const listed = new Set(specweave.own.map((file) => file.path));
   return {
-    outputs: newestFirst([...specweave, ...loose.files.filter((file) => !listed.has(file.path))]),
+    outputs: newestFirst([
+      ...specweave.own,
+      ...loose.files.filter((file) => !listed.has(file.path)),
+    ]),
+    others: specweave.others,
     truncated: loose.truncated,
   };
+}
+
+/**
+ * `roots` that lie strictly inside `realRoot`, as project-relative paths in
+ * lower case with `/` separators, the way the office scan compares folders.
+ * A root equal to or outside this one, or one that is gone, is left out.
+ */
+async function nestedFolders(
+  realRoot: string,
+  roots: ReadonlyArray<string>,
+): Promise<ReadonlyArray<string>> {
+  const nested = await Promise.all(
+    roots.map(async (root) => {
+      const real = await NodeFSP.realpath(root).catch(() => null);
+      if (real === null) return [];
+      const relative = NodePath.relative(realRoot, real);
+      if (relative === "" || relative.startsWith("..") || NodePath.isAbsolute(relative)) return [];
+      return [relative.split(NodePath.sep).join("/").toLowerCase()];
+    }),
+  );
+  return [...new Set(nested.flat())].toSorted();
 }
 
 /** How far below the project folder the office scan reads: that folder and 7 levels under it. */
@@ -296,8 +353,9 @@ const isOfficeFile = (name: string) =>
 /**
  * Boards, sheets and forms in the project's own folders, breadth first so the ones near
  * the top are found before a budget runs out. Never read: hidden folders (so `.git` and
- * `.specweave`, which has its own scan), symlinks, dependency and build folders, and a
- * folder that is its own repository or worktree (it has a `.git`).
+ * `.specweave`, which has its own scan), symlinks, dependency and build folders, a
+ * folder that is its own repository or worktree (it has a `.git`), and the folders in
+ * `skip` (project-relative, lower case, `/` separators): other projects nested in this one.
  */
 export async function scanOfficeFiles(
   realRoot: string,
@@ -313,12 +371,14 @@ export async function scanOfficeFiles(
     files: OFFICE_SCAN_FILE_LIMIT,
     timeMs: OFFICE_SCAN_TIME_BUDGET_MS,
   },
+  skip: ReadonlyArray<string> = [],
 ): Promise<{
   readonly files: ProjectLibraryOutput[];
   readonly truncated: boolean;
   readonly foldersRead: number;
 }> {
   const files: ProjectLibraryOutput[] = [];
+  const skipped = new Set(skip);
   let foldersRead = 0;
   let truncated = false;
   let level: string[] = [""];
@@ -341,7 +401,11 @@ export async function scanOfficeFiles(
         if (entry.name.startsWith(".")) continue;
         const relative = folder === "" ? entry.name : `${folder}/${entry.name}`;
         if (entry.isDirectory()) {
-          if (!OFFICE_SCAN_SKIPPED.has(entry.name.toLowerCase())) next.push(relative);
+          if (
+            !OFFICE_SCAN_SKIPPED.has(entry.name.toLowerCase()) &&
+            !skipped.has(relative.toLowerCase())
+          )
+            next.push(relative);
         } else if (entry.isFile() && isOfficeFile(entry.name)) {
           if (files.length >= limits.files) {
             truncated = true;
@@ -370,21 +434,23 @@ type OfficeScan = Awaited<ReturnType<typeof scanOfficeFiles>>;
 const officeScans = new Map<string, { readonly at: number; readonly scan: Promise<OfficeScan> }>();
 
 /**
- * One scan per project folder at a time, reused for {@link OFFICE_SCAN_REUSE_MS}: the
- * project page and every open window ask for the library again and again.
+ * One scan per project folder (and folders skipped) at a time, reused for
+ * {@link OFFICE_SCAN_REUSE_MS}: the project page and every open window ask for the
+ * library again and again. `skip` comes sorted, so one set of folders is one key.
  */
-function sharedOfficeScan(realRoot: string): Promise<OfficeScan> {
+function sharedOfficeScan(realRoot: string, skip: ReadonlyArray<string>): Promise<OfficeScan> {
+  const key = [realRoot, ...skip].join("\0");
   const at = performance.now();
-  const known = officeScans.get(realRoot);
+  const known = officeScans.get(key);
   if (known !== undefined && at - known.at < OFFICE_SCAN_REUSE_MS) return known.scan;
-  for (const [root, entry] of officeScans) {
-    if (at - entry.at >= OFFICE_SCAN_REUSE_MS) officeScans.delete(root);
+  for (const [entryKey, entry] of officeScans) {
+    if (at - entry.at >= OFFICE_SCAN_REUSE_MS) officeScans.delete(entryKey);
   }
-  const scan = scanOfficeFiles(realRoot);
-  officeScans.set(realRoot, { at, scan });
+  const scan = scanOfficeFiles(realRoot, undefined, skip);
+  officeScans.set(key, { at, scan });
   // A scan that failed is not an answer to hand out again.
   scan.catch(() => {
-    if (officeScans.get(realRoot)?.scan === scan) officeScans.delete(realRoot);
+    if (officeScans.get(key)?.scan === scan) officeScans.delete(key);
   });
   return scan;
 }
@@ -394,49 +460,93 @@ export function forgetOfficeScans(): void {
   officeScans.clear();
 }
 
-async function readSpecweaveOutputs(realRoot: string): Promise<ProjectLibraryOutput[]> {
+/**
+ * This project's output files and, apart, those of increments only another
+ * project worked on. Folders are split by owner before any file is read, and
+ * each side has its own file budget, so neither can starve the other.
+ */
+async function readSpecweaveOutputs(
+  realRoot: string,
+  foreignIncrements: ProjectOutputOwnership["foreignIncrements"],
+): Promise<{ readonly own: ProjectLibraryOutput[]; readonly others: ProjectLibraryOtherOutput[] }> {
   const folders: OutputFolder[] = [];
   await collectFolders(realRoot, ".specweave/reports", null, OUTPUT_DEPTH, folders);
   if ((await lstatWithin(realRoot, ".specweave/increments"))?.isDirectory()) {
-    for (const entry of await listEntries(realRoot, ".specweave/increments")) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const increments = (await listEntries(realRoot, ".specweave/increments"))
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map((entry) => entry.name)
+      // Newest first, so the folder budget never leaves out the latest work.
+      .toSorted(compareIncrementFoldersNewestFirst);
+    for (const name of increments) {
       await collectFolders(
         realRoot,
-        `.specweave/increments/${entry.name}/reports`,
-        entry.name,
+        `.specweave/increments/${name}/reports`,
+        name,
         OUTPUT_DEPTH,
         folders,
       );
     }
   }
+  const withReports = new Set(folders.flatMap((folder) => folder.increment ?? []));
+  const owners =
+    foreignIncrements === undefined || withReports.size === 0
+      ? new Map<string, ProjectLibraryOtherOutput["project"]>()
+      : await foreignIncrements(withReports, realRoot);
+  const isForeign = (folder: OutputFolder) =>
+    folder.increment !== null && owners.has(folder.increment);
   // Sheets, whiteboards and documents: data files the app opens in its own editors.
   const office: OutputFolder[] = [];
   await collectFolders(realRoot, OFFICE_ARTIFACTS_DIR, null, OFFICE_DEPTH, office);
-  const newest = (files: ProjectLibraryOutput[], limit: number) =>
+  const newest = <File extends ProjectLibraryOutput>(files: File[], limit: number) =>
     files
       .toSorted((left, right) => right.modifiedAt.localeCompare(left.modifiedAt))
       .slice(0, limit);
-  return newest(
-    [
-      ...newest(await readOutputFiles(realRoot, folders), PROJECT_LIBRARY_OUTPUT_LIMIT),
-      ...newest(await readOutputFiles(realRoot, office), OFFICE_ARTIFACT_LIMIT),
-    ],
-    PROJECT_LIBRARY_OUTPUT_LIMIT + OFFICE_ARTIFACT_LIMIT,
-  );
+  const foreign = await readOutputFiles(realRoot, folders.filter(isForeign));
+  return {
+    own: newest(
+      [
+        ...newest(
+          await readOutputFiles(
+            realRoot,
+            folders.filter((folder) => !isForeign(folder)),
+          ),
+          PROJECT_LIBRARY_OUTPUT_LIMIT,
+        ),
+        ...newest(await readOutputFiles(realRoot, office), OFFICE_ARTIFACT_LIMIT),
+      ],
+      PROJECT_LIBRARY_OUTPUT_LIMIT + OFFICE_ARTIFACT_LIMIT,
+    ),
+    others: newest(
+      foreign.flatMap((file) => {
+        const project = file.increment === null ? undefined : owners.get(file.increment);
+        return project === undefined ? [] : [{ ...file, project }];
+      }),
+      PROJECT_LIBRARY_OUTPUT_LIMIT,
+    ),
+  };
 }
 
-/** The files in `folders`, newest folders first, within the file budget. */
+/**
+ * The files in `folders`, newest folders first, within the file budget and
+ * {@link OUTPUT_FILES_PER_INCREMENT} per increment.
+ */
 async function readOutputFiles(
   realRoot: string,
   folders: readonly OutputFolder[],
 ): Promise<ProjectLibraryOutput[]> {
   const found: ProjectLibraryOutput[] = [];
   let budget = OUTPUT_FILE_BUDGET;
+  const perIncrement = new Map<string, number>();
   for (const folder of folders.toSorted((left, right) => right.mtimeMs - left.mtimeMs)) {
     if (budget <= 0) break;
     for (const entry of await listEntries(realRoot, folder.relative)) {
       if (budget <= 0) break;
       if (!entry.isFile() || entry.name.startsWith(".")) continue;
+      if (folder.increment !== null) {
+        const read = perIncrement.get(folder.increment) ?? 0;
+        if (read >= OUTPUT_FILES_PER_INCREMENT) break;
+        perIncrement.set(folder.increment, read + 1);
+      }
       budget -= 1;
       const relative = `${folder.relative}/${entry.name}`;
       const stat = await lstatWithin(realRoot, relative);
@@ -452,7 +562,10 @@ async function readOutputFiles(
   return found;
 }
 
-export async function readProjectLibrary(workspaceRoot: string): Promise<ProjectLibrarySnapshot> {
+export async function readProjectLibrary(
+  workspaceRoot: string,
+  ownership?: ProjectOutputOwnership,
+): Promise<ProjectLibrarySnapshot> {
   const root = NodePath.resolve(workspaceRoot);
   const specweave = (await statWithin(root, ".specweave/config.json"))?.isFile() ?? false;
   let hub: Hub | null = null;
@@ -499,7 +612,7 @@ export async function readProjectLibrary(workspaceRoot: string): Promise<Project
       });
     }
   }
-  const scanned = await readProjectOutputsWithLimits(root);
+  const scanned = await readProjectOutputsWithLimits(root, ownership);
   return {
     workspaceRoot: root,
     specweave,
@@ -508,6 +621,7 @@ export async function readProjectLibrary(workspaceRoot: string): Promise<Project
     artifacts,
     folders,
     outputs: scanned.outputs,
+    ...(scanned.others.length > 0 ? { otherOutputs: scanned.others } : {}),
     ...(scanned.truncated ? { outputsTruncated: true } : {}),
   };
 }
@@ -560,6 +674,7 @@ async function validateLocation(
 export async function addProjectLibraryArtifact(
   workspaceRoot: string,
   input: { title: string; location: string; expectedRevision: number },
+  ownership?: ProjectOutputOwnership,
 ): Promise<ProjectLibrarySnapshot> {
   const root = NodePath.resolve(workspaceRoot);
   if (!(await statWithin(root, ".specweave/config.json"))?.isFile()) {
@@ -644,5 +759,5 @@ export async function addProjectLibraryArtifact(
     await NodeFSP.rm(temp, { force: true }).catch(() => undefined);
     await NodeFSP.unlink(lock).catch(() => undefined);
   }
-  return readProjectLibrary(root);
+  return readProjectLibrary(root, ownership);
 }

@@ -93,7 +93,7 @@ const server = await createServer({
       configureServer(server) {
         server.middlewares.use(async (req, res, next) => {
           if (req.url?.split("?", 1)[0] !== "/") return next();
-          const html = `<!DOCTYPE html><html><head><link rel="stylesheet" href="/@fs/${app}/dist/assets/${css}"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>`;
+          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="stylesheet" href="/@fs/${app}/dist/assets/${css}"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>`;
           res.setHeader("Content-Type", "text/html");
           res.end(await server.transformIndexHtml("/", html));
         });

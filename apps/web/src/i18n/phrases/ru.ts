@@ -6078,10 +6078,10 @@ export const ru: PhraseCatalog = {
     "Перед выпуском откройте завершённую карточку и прочитайте результаты тестов и замечания ревью.",
   Artifacts: "Артефакты",
   "Create an artifact": "Создайте артефакт",
-  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New on the Artifacts shelf.":
+  "Artifacts are project outputs such as reports, spreadsheets, documents, and whiteboards. Ask an agent to make one, or use New in the project's Artifacts tab.":
     "Артефакты хранят результаты проекта: отчёты, таблицы, документы и доски. Попросите агента сделать артефакт или выберите «Создать» в разделе «Артефакты».",
   "Open it from Artifacts": "Откройте в разделе «Артефакты»",
-  "Open the project's Artifacts shelf and select the file. You can also open an artifact from the card an agent shares in a thread.":
+  "Open the project's Artifacts tab and select the file. You can also open an artifact from the card an agent shares in a thread.":
     "Выберите файл в разделе «Артефакты» проекта или откройте карточку, которой агент поделился в треде.",
   "Edit where supported": "Отредактируйте в редакторе",
   "Edit sheets, documents, and whiteboards in their own editors. Use Save when the editor shows it. For a preview-only file, edit the source or ask the agent to revise it.":
