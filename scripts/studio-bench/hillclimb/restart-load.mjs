@@ -523,6 +523,20 @@ const LEGACY_METRICS = [
 ];
 // Per-phase metrics of --switch-loop, lower is better for every one of them.
 const PHASE_METRICS = [
+  "thread_switch_cold_mean_ms",
+  "thread_switch_cold_commit_mean_ms",
+  "thread_switch_warm_mean_ms",
+  "thread_switch_warm_commit_mean_ms",
+  "thread_return_mean_ms",
+  "thread_return_commit_mean_ms",
+  "big_thread_open_mean_ms",
+  "big_thread_open_commit_mean_ms",
+  "focus_mean_ms",
+  "first_key_mean_ms",
+  "typing_mean_ms",
+  "window_refocus_mean_ms",
+  "window_refocus_evicted_mean_ms",
+  "thread_switch_after_hide_mean_ms",
   "thread_switch_cold_ms",
   "thread_switch_cold_commit_ms",
   "thread_switch_cold_p90_ms",

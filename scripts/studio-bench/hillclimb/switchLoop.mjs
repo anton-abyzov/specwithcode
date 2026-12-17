@@ -26,6 +26,11 @@
 //                           1-2.5 minute timers are fired while hidden (the 2-minute timeline
 //                           eviction included); thread_switch_after_hide_ms is the switch back
 //                           to the previous thread right after
+//   *_mean_ms               the trimmed mean (middle 80%) of the same loop: frame
+//                           quantization makes a loop's p50 jump between frame counts,
+//                           the trimmed mean does not, so A/B verdicts should use it
+//   *_commit_ms             pointerdown until the DOM change that adds the thread's rows
+//                           (not frame-bound)
 //   longtask_ms_per_min / longtask_count_per_min  renderer long tasks over the phase
 //   heap_mb                 renderer JS heap after a forced GC at the end of the phase
 //   server_eld_p50/p99/max_ms  server event-loop delay during the phase (1 ms resolution)
@@ -290,11 +295,26 @@ async function refocus(page, { evict }) {
   return { ms: shown, fired };
 }
 
+/**
+ * Mean of the middle 80%. Switch times are frame-quantized (16.7 ms), so a loop's
+ * median jumps between two frame counts from sample to sample; the trimmed mean
+ * moves smoothly with the share of switches that make the earlier frame.
+ */
+function trimmedMean(values, trim = 0.1) {
+  const sorted = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const cut = Math.floor(sorted.length * trim);
+  const kept = sorted.slice(cut, sorted.length - cut);
+  return kept.reduce((sum, value) => sum + value, 0) / kept.length;
+}
+
 const stat = (values) => ({
   p50: percentile(values, 50),
   p90: percentile(values, 90),
+  mean: trimmedMean(values),
   n: values.filter((value) => Number.isFinite(value)).length,
 });
+const rounded = (values) => values.map((value) => Math.round(value * 10) / 10);
 
 /**
  * Thread pools for one phase, from the fixture's newest threads (they head the
@@ -405,7 +425,7 @@ export async function measurePhase({
   const firstKey = [];
   let focusMisses = 0;
   let switches = 0;
-  const record = async (thread, bucket, { key = true, commitBucket = null } = {}) => {
+  const record = async (thread, bucket, { key = true, commitBucket = null, label = "" } = {}) => {
     const result = await switchTo(page, thread);
     switches++;
     if (bucket) bucket.push(result.switch_ms);
@@ -413,7 +433,7 @@ export async function measurePhase({
     if (result.focus_ms !== null) focus.push(result.focus_ms);
     if (result.focus_miss) {
       focusMisses++;
-      misses.push(`${thread.title} (focus on ${result.active})`);
+      misses.push(`${label}: ${thread.title} (focus on ${result.active})`);
     }
     if (key) firstKey.push(...(await typeAndClear(page, "k")));
     await settle(page);
@@ -421,26 +441,29 @@ export async function measurePhase({
   };
 
   // Cold: never opened in this window.
-  for (const thread of plan.cold) await record(thread, cold, { commitBucket: commits.cold });
+  for (const thread of plan.cold)
+    await record(thread, cold, { commitBucket: commits.cold, label: "cold" });
   // Warm: A,B,C cycles; measured once each thread was opened before.
-  for (let round = 0; round < 4; round++)
+  for (let round = 0; round < 5; round++)
     for (const thread of plan.warm)
-      await record(thread, round === 0 ? null : warm, { commitBucket: commits.warm });
-  // Return: A,B alternation; measured from the third switch.
-  for (let index = 0; index < 12; index++)
-    await record(plan.back[index % 2], index < 2 ? null : back, { commitBucket: commits.back });
+      await record(thread, round === 0 ? null : warm, { commitBucket: commits.warm, label: "warm" });
+  // Return: A,B alternation; measured from the third switch (20 returns).
+  for (let index = 0; index < 22; index++)
+    await record(plan.back[index % 2], index < 2 ? null : back, {
+      commitBucket: commits.back,
+      label: "return",
+    });
   // Big thread, reopened after three other threads each time.
   for (let round = 0; round < 4; round++) {
-    await record(plan.big, big, { key: false, commitBucket: commits.big });
+    await record(plan.big, big, { key: false, commitBucket: commits.big, label: "big" });
     for (const filler of plan.fillers.slice(round * 3, round * 3 + 3))
-      await record(filler, null, { key: false });
+      await record(filler, null, { key: false, label: "filler" });
   }
-  // Typing right after a switch: 30 characters at about 10 per second.
-  const typing = [];
-  for (let round = 0; round < 3; round++) {
-    await record(plan.back[round % 2], null, { key: false });
-    const latencies = await typeAndClear(page, "the quick brown fox jumps over", { delay: 100 });
-    typing.push(percentile(latencies, 90));
+  // Typing right after a switch: 30 characters at about 10 per second, 5 times.
+  const typed = [];
+  for (let round = 0; round < 5; round++) {
+    await record(plan.back[round % 2], null, { key: false, label: "typing" });
+    typed.push(...(await typeAndClear(page, "the quick brown fox jumps over", { delay: 100 })));
     await settle(page);
   }
   // Window refocus, plain and after a simulated 2-minute hide.
@@ -448,19 +471,19 @@ export async function measurePhase({
   const refocusEvictedMs = [];
   const afterHide = [];
   let firedTimers = 0;
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 8; round++) {
     refocusMs.push((await refocus(page, { evict: false })).ms);
     await settle(page);
   }
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 5; round++) {
     // Leave on A, having come from B: B is a remembered timeline until the eviction.
-    await record(plan.back[1], null, { key: false });
-    await record(plan.back[0], null, { key: false });
+    await record(plan.back[1], null, { key: false, label: "hide-prepare" });
+    await record(plan.back[0], null, { key: false, label: "hide-prepare" });
     const shown = await refocus(page, { evict: true });
     refocusEvictedMs.push(shown.ms);
     firedTimers += shown.fired;
     await settle(page);
-    afterHide.push((await record(plan.back[1], null, { key: false })).switch_ms);
+    afterHide.push((await record(plan.back[1], null, { key: false, label: "after-hide" })).switch_ms);
   }
 
   traffic.counting = false;
@@ -492,7 +515,22 @@ export async function measurePhase({
   const bigStat = stat(big);
   const focusStat = stat(focus);
   const keyStat = stat(firstKey);
+  const typingStat = stat(typed);
   Object.assign(out, {
+    thread_switch_cold_mean_ms: coldStat.mean,
+    thread_switch_warm_mean_ms: warmStat.mean,
+    thread_return_mean_ms: backStat.mean,
+    big_thread_open_mean_ms: bigStat.mean,
+    focus_mean_ms: focusStat.mean,
+    first_key_mean_ms: keyStat.mean,
+    typing_mean_ms: typingStat.mean,
+    thread_switch_cold_commit_mean_ms: trimmedMean(commits.cold),
+    thread_switch_warm_commit_mean_ms: trimmedMean(commits.warm),
+    thread_return_commit_mean_ms: trimmedMean(commits.back),
+    big_thread_open_commit_mean_ms: trimmedMean(commits.big),
+    window_refocus_mean_ms: trimmedMean(refocusMs),
+    window_refocus_evicted_mean_ms: trimmedMean(refocusEvictedMs),
+    thread_switch_after_hide_mean_ms: trimmedMean(afterHide),
     thread_switch_cold_ms: coldStat.p50,
     thread_switch_cold_p90_ms: coldStat.p90,
     thread_switch_warm_ms: warmStat.p50,
@@ -515,7 +553,8 @@ export async function measurePhase({
     first_key_p90_ms: keyStat.p90,
     first_key_n: keyStat.n,
     keydown_event_timing_max_ms: renderer.keydownEventTimingMax,
-    typing_p90_ms: percentile(typing, 50),
+    typing_p90_ms: typingStat.p90,
+    typing_n: typingStat.n,
     window_refocus_ms: percentile(refocusMs, 50),
     window_refocus_evicted_ms: percentile(refocusEvictedMs, 50),
     thread_switch_after_hide_ms: percentile(afterHide, 50),
@@ -535,6 +574,18 @@ export async function measurePhase({
     phase_seconds: seconds,
     stream: streamResult,
     stream_writes_per_s_per_thread: streamResult?.writesPerSecondPerThread ?? null,
+    raw: {
+      cold: rounded(cold),
+      warm: rounded(warm),
+      return: rounded(back),
+      big: rounded(big),
+      focus: rounded(focus),
+      first_key: rounded(firstKey),
+      typing: rounded(typed),
+      refocus: rounded(refocusMs),
+      refocus_evicted: rounded(refocusEvictedMs),
+      after_hide: rounded(afterHide),
+    },
   });
   return out;
 }
