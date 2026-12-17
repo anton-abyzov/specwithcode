@@ -756,6 +756,14 @@ struct AgentObservation {
   var focusOnOtherDisplay = false
   /// A `facts` look (fix 8): no frame, so no effect is planned or pointed on it.
   var frameless = false
+  /// Only an explicit launch look may authorize an effect without a frame.
+  var openBundle: String? = nil
+
+  func permitsEffect(_ command: AgentCommand?) -> Bool {
+    if !frameless { return true }
+    guard let openBundle, case .open(let name)? = command else { return false }
+    return name == openBundle
+  }
 
   func permitsOnDisplay(_ command: AgentCommand) -> Bool {
     guard focusOnOtherDisplay else { return true }

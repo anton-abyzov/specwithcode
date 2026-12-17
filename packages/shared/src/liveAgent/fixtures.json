@@ -2306,6 +2306,26 @@
       "valid": false
     },
     {
+      "name": "one bundle can be opened without a screenshot",
+      "line": "{\"id\":103,\"op\":\"facts\",\"openBundle\":\"com.apple.iCal\"}",
+      "valid": true
+    },
+    {
+      "name": "foreground identity only",
+      "line": "{\"id\":103,\"op\":\"facts\",\"frontOnly\":true}",
+      "valid": true
+    },
+    {
+      "name": "a launch context never takes a path",
+      "line": "{\"id\":103,\"op\":\"facts\",\"openBundle\":\"/Applications/Test.app\"}",
+      "valid": false
+    },
+    {
+      "name": "a proof cannot also prepare a launch",
+      "line": "{\"id\":103,\"op\":\"facts\",\"frontOnly\":true,\"openBundle\":\"com.apple.iCal\"}",
+      "valid": false
+    },
+    {
       "name": "observe facts",
       "line": "{\"id\":103,\"op\":\"facts\"}",
       "valid": true

@@ -184,6 +184,8 @@ interface PermissionAction {
 interface Live {
   readonly controller: AbortController;
   readonly grants: GrantKeeper;
+  /** The renderer may show its first-turn coach only for a running companion. */
+  readonly running: PromiseWithResolvers<boolean>;
   readonly probe: false | "permissions" | "voiceCheck";
   practice?: PracticeOwner;
   /** Concurrent readers share only a passive checklist probe, never a permission action. */
@@ -301,6 +303,20 @@ export class LiveAgentSessions {
     return starting;
   }
 
+  /** Shortcuts may queue a turn after hello. Setup must also wait for the grant and native panel. */
+  async startForPanel(listen?: boolean): Promise<StartResult> {
+    const stops = this.#stops;
+    const result = await this.start();
+    if (!result.ok) return result;
+    const live = this.#live;
+    if (!live || live.probe || live.halted || this.#stops !== stops)
+      return { ok: false, error: "unavailable" };
+    if (listen !== undefined) void this.listen(listen);
+    return (await live.running.promise) && this.#live === live && !live.halted
+      ? result
+      : { ok: false, error: "unavailable" };
+  }
+
   async #start(): Promise<StartResult> {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
     // or a helper that is already shutting down, a stopped session's too (M-06): a start in
@@ -347,7 +363,9 @@ export class LiveAgentSessions {
       this.#stop(live);
       return { ok: false, error: "unavailable" };
     }
-    void this.#continue(live);
+    void this.#continue(live).catch(() => {
+      if (!live.halted) this.#startupFailed(live, "Jarvis couldn't start on this Mac. Try again.");
+    });
     return { ok: true, value: { state: "started" } };
   }
 
@@ -535,6 +553,7 @@ export class LiveAgentSessions {
     const live: Live = {
       controller: new AbortController(),
       grants: new GrantKeeper(this.#deps.server, this.#now),
+      running: Promise.withResolvers<boolean>(),
       probe,
       config: null,
       pipe: null,
@@ -582,6 +601,7 @@ export class LiveAgentSessions {
   #halt(live: Live): void {
     if (live.halted) return;
     live.halted = true;
+    live.running.resolve(false);
     delete live.pendingInput;
     if (!live.probe && this.#live === live) this.#starting = null;
     live.loop?.close();
@@ -618,6 +638,10 @@ export class LiveAgentSessions {
               if (actOpen && reason !== "closed" && !live.probe) {
                 this.#mayBeHeld(live, []);
                 this.#warnRelease(live, buttons);
+              } else if (!live.probe && !live.halted && reason === "timeout") {
+                this.#deps.notify(
+                  "Jarvis stopped because the Mac helper didn't respond. Start it again.",
+                );
               }
               this.#stop(live);
             },
@@ -798,8 +822,14 @@ export class LiveAgentSessions {
     }
     let config = live.config;
     if (config === null || grant.value.configVersion !== config.version) {
-      const fresh = await this.#deps.server.getConfig(live.controller.signal);
-      if (live.halted || !fresh.ok) return drop();
+      const fresh = await this.#deps.server.getConfig(live.controller.signal).catch(() => null);
+      if (live.halted) return drop();
+      if (!fresh?.ok || fresh.value.version !== grant.value.configVersion) {
+        this.#deps.notify(
+          "Jarvis couldn't verify the current settings. Check Settings and try again.",
+        );
+        return drop();
+      }
       config = fresh.value;
       live.config = config;
     }
@@ -811,6 +841,12 @@ export class LiveAgentSessions {
     return grant.value;
   }
 
+  #startupFailed(live: Live, message: string): void {
+    if (live.halted || live.probe || this.#live !== live) return;
+    this.#stop(live);
+    this.#deps.notify(message);
+  }
+
   async #continue(live: Live): Promise<void> {
     const pipe = live.pipe;
     if (!pipe) return;
@@ -818,12 +854,22 @@ export class LiveAgentSessions {
       // The helper shows its first-run checklist only when asked; a settings probe never asks.
       const checked = await pipe.request({ op: "permissions", action: "check" }).catch(() => null);
       if (live.halted) return;
-      if (!checked || "error" in checked) return this.#stop(live);
+      if (!checked || "error" in checked) {
+        if (checked?.error === "stopped" || checked?.error === "cancelled") return this.#stop(live);
+        return this.#startupFailed(
+          live,
+          "Jarvis couldn't check this Mac's permissions. Check Settings and try again.",
+        );
+      }
       live.permissions = checked.permissions;
     }
     for (;;) {
       const ready = await this.#ready(live, live.mode);
-      if (ready === "over") return this.#stop(live);
+      if (ready === "over")
+        return this.#startupFailed(
+          live,
+          "Permission setup timed out. Finish setup in Settings and start Jarvis again.",
+        );
       if (ready === "ready") break;
     }
     const grant = await this.#grant(live, live.mode);
@@ -873,6 +919,7 @@ export class LiveAgentSessions {
     const early = live.early;
     live.early = null;
     for (const event of early) live.loop.handle(event);
+    live.running.resolve(true);
     // Never rearm behind someone who already submitted a request or touched the mic.
     if (
       this.#live === live &&
@@ -896,12 +943,15 @@ export class LiveAgentSessions {
       })
       .catch(() => null);
     if (live.halted) return false;
-    if (started && "error" in started && started.error === "no_permission" && !live.probe) {
-      // The checklist looked complete, so the helper is missing its global key watch or the
-      // screen (finding 32): without the watch double Esc cannot stop it from another app.
-      this.#deps.notify(START_NO_PERMISSION);
-    }
-    return !!started && !("error" in started) && started.started;
+    if (started && !("error" in started) && started.started) return true;
+    const error = started && "error" in started ? started.error : null;
+    if (!live.probe && error !== "stopped" && error !== "cancelled")
+      this.#deps.notify(
+        error === "no_permission"
+          ? START_NO_PERMISSION
+          : "Jarvis couldn't start the Mac helper. Try again.",
+      );
+    return false;
   }
 
   /** The person picked a mode in the panel: acting less applies at once, more needs a grant. */
@@ -938,7 +988,6 @@ export class LiveAgentSessions {
         if (!grant) return this.#stop(live);
         if (!(await this.#startHelper(live, live.pipe, grant))) {
           if (live.halted) return;
-          this.#deps.notify("This mode needs permissions the session does not have. Start again.");
           return this.#stop(live);
         }
         live.applied = grant.mode;
@@ -954,7 +1003,10 @@ export class LiveAgentSessions {
 export function timingLog(file: string): (row: TimingRow) => void {
   let queue: Promise<void> = Promise.resolve();
   return (row) => {
-    const line = `${JSON.stringify({ v: 1, ...row })}\n`;
+    // Wall time locates a row beside OS diagnostics. Durations use only the monotonic clock.
+    // @effect-diagnostics-next-line globalDate:off -- Private, local receipt timestamp.
+    const finishedAtMs = Date.now();
+    const line = `${JSON.stringify({ v: 1, finishedAtMs, ...row })}\n`;
     queue = queue
       .then(async () => {
         await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true, mode: 0o700 });

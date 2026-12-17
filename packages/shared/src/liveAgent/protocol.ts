@@ -530,7 +530,9 @@ export const LIVE_AGENT_CAPABILITIES = [
   "apps",
   /** Answers `folders` and runs `openFolder`. */
   "folders",
-  /** Answers `observe` with `facts: true` without a frame (fix 8). */
+  /** A one-use observation for one named bundle, plus foreground identity for proof. */
+  "openContext",
+  /** Reads focus, window and pointer without a frame. */
   "facts",
   /** Reads `waitChange` `obs`, `region` and `element` (fix 1). */
   "waitTarget",
@@ -824,7 +826,15 @@ export type HelperRequest =
    * Capability `facts` (fix 8): front app, window, focus and pointer read now, with no frame, no
    * JPEG and no element walk, for the recheck before input. It never yields to another app.
    */
-  | Req<"facts", Readonly<Record<never, never>>>
+  | Req<
+      "facts",
+      {
+        /** Capability openContext. Only this bundle can be opened on this look. */
+        readonly openBundle?: string;
+        /** Capability openContext. Read identity alone, with no authority to act. */
+        readonly frontOnly?: true;
+      }
+    >
   /**
    * Capability `hitTest`: what is at one point of a look, before a drag drops there. Posts
    * nothing. Helper ink and stage panels are skipped.
@@ -1704,7 +1714,11 @@ function readRequest(v: Rec): HelperRequest | null {
           optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x))
         );
       case "facts":
-        return keys(v, ["id", "op"]);
+        return (
+          keys(v, ["id", "op"], ["openBundle", "frontOnly"]) &&
+          optional(v.openBundle, isLaunchBundle) &&
+          (v.frontOnly === undefined || (v.frontOnly === true && v.openBundle === undefined))
+        );
       case "listen":
       case "recordable":
         return keys(v, ["id", "op", "on"]) && bool(v.on);
@@ -1822,6 +1836,10 @@ const readFocused = (focused: unknown) =>
     bool(focused.isTextField) &&
     bool(focused.isSecure) &&
     (!focused.isSecure || focused.name === ""));
+
+/** A bundle identifier, never a path, display name or search query. */
+export const isLaunchBundle = (x: unknown): x is string =>
+  label(x, 255) && /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(x);
 
 const readFrontApp = (app: unknown) =>
   isRecord(app) &&

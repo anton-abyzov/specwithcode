@@ -46,7 +46,12 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Act ids only need to differ between loops on one helper.
 import * as NodeCrypto from "node:crypto";
 
-import { matchApp, spokenName, type AppEntry } from "@specweave-studio/shared/liveAgent/appNames";
+import {
+  genericKind,
+  matchApp,
+  spokenName,
+  type AppEntry,
+} from "@specweave-studio/shared/liveAgent/appNames";
 import {
   ActionClocks,
   type ActionKind,
@@ -126,6 +131,8 @@ import {
   type LiveAgentState,
   type LiveAgentStreamChunk,
   type LiveAgentTurnRequest,
+  isLaunchBundle,
+  type ObserveFacts,
   type ObserveFrame,
   type ActOutcome,
   type DropExpect,
@@ -352,6 +359,11 @@ export interface LoopGrants {
  * change times (M4). Action rows report their own proof, independent of later failures.
  */
 export interface TimingRow extends ClockRow {
+  /** Request-local offsets from admission. Stages can overlap and must not be added. */
+  readonly dispatchMs?: Readonly<DispatchOffsets>;
+  readonly source?: "voice" | "typed";
+  /** The desktop had an index generation before it asked. This is not a native cache hit. */
+  readonly hadAppIndex?: boolean;
   /** Milliseconds from opening a single turn. Request may precede final for speculation. */
   readonly voiceMs?: {
     start: 0;
@@ -421,7 +433,25 @@ export interface LoopDeps {
   readonly requestId: () => string;
 }
 
+interface DispatchOffsets {
+  final?: number;
+  thinking?: number;
+  indexStart?: number;
+  indexReady?: number;
+  observeStart?: number;
+  observeReply?: number;
+  modelStart?: number;
+  firstText?: number;
+  riskStart?: number;
+  riskReply?: number;
+  actSent?: number;
+  actReply?: number;
+  verified?: number;
+}
+
 interface Task {
+  readonly dispatchMs: DispatchOffsets;
+  hadAppIndex?: boolean;
   /** The request; a repeated lesson step takes the request it answered. */
   text: string;
   /** The speech it came from, null for typed text. */
@@ -530,8 +560,13 @@ interface Task {
   drawingApps?: readonly string[];
 }
 
+/** A launch is the only local step independent of screen coordinates. A planner always needs a frame. */
+type TurnLook =
+  | ObserveFrame
+  | (ObserveFacts & { readonly elements: readonly []; readonly openBundle: string });
+
 interface Turn {
-  readonly obs: ObserveFrame;
+  readonly obs: TurnLook;
   readonly abort: AbortController;
   chain: Promise<void>;
   /** Nothing more of this turn runs; the next turn observes again. */
@@ -1041,7 +1076,8 @@ function isKeyed(command: AgentCommand): boolean {
 }
 
 /** Where a pointer action lands, or null for keys, typing into focus and opening an app. */
-function targetOf(command: AgentCommand, obs: ObserveFrame) {
+function targetOf(command: AgentCommand, obs: TurnLook) {
+  if (obs.op === "facts") return null;
   switch (command.verb) {
     case "move":
     case "click":
@@ -1825,6 +1861,7 @@ export class LiveAgentLoop {
     const base = inherit ?? carry?.source ?? null;
     const prefix = carry?.prefix ?? "";
     const task: Task = {
+      dispatchMs: {},
       text: `${prefix} ${text.trim()}`.trim(),
       utterance,
       prefix,
@@ -1891,6 +1928,7 @@ export class LiveAgentLoop {
       this.#stopShort(task, "time_limit");
     });
     task.cancelDeadline = cancel;
+    this.#stamp(task, "thinking");
     this.#state("thinking", task.text);
 
     // A replacement must observe after the cancelled input has drained. A
@@ -1943,11 +1981,48 @@ export class LiveAgentLoop {
         open !== null ||
         (this.#mode !== "guide" && onlyLaunches(task.text));
       const light = indexed && launch;
-      // Build the local list in parallel with the first look. Resolution and input
-      // still require that look and its current permission and takeover checks.
+      // A named launch needs only the app list. Other opens can build it alongside the look.
       let index: Promise<readonly AppEntry[] | null> | undefined;
+      const lookupApps = async () => {
+        task.hadAppIndex ??= this.#apps !== null;
+        this.#stamp(task, "indexStart");
+        const entries = await this.#appIndex(gen);
+        this.#stamp(task, "indexReady");
+        return entries;
+      };
+      const single = open?.steps.length === 1 ? open.steps[0] : null;
+      // Only an explicit final "open <name>" can run without a picture. Generic nouns,
+      // projects, compound requests, corrections after takeover and model turns keep their look.
+      if (
+        open &&
+        single?.kind === "app" &&
+        !genericKind(single.name) &&
+        !task.yieldSpent &&
+        this.#mode === "act" &&
+        this.#can("openContext")
+      ) {
+        if (!(await this.#grantOk(task, gen))) return;
+        index = lookupApps();
+        const apps = await index;
+        if (this.#stale(gen) || task.finished) return;
+        const plan = await resolveOpen(open, task.text, {
+          ...this.#lookup(gen, ""),
+          apps: async () => apps,
+        });
+        if (this.#stale(gen) || task.finished) return;
+        if (plan.kind === "ask" || (plan.kind === "run" && plan.steps[0]?.denied))
+          return this.#openPlan(task, plan, null, gen);
+        if (
+          plan.kind === "run" &&
+          (plan.resolved.tier === "exact" || plan.resolved.tier === "alias")
+        ) {
+          const command = plan.steps[0]?.command;
+          if (command?.verb === "open" && isLaunchBundle(command.name))
+            return this.#openPlan(task, plan, null, gen);
+        }
+      }
       first = await this.#observe(task, gen, launch ? "any" : "persi", !light, () => {
-        if (open) index = this.#appIndex(gen);
+        if (open) index ??= lookupApps();
       });
       if (!first || this.#stale(gen)) return;
       if (answer && choice && "place" in choice)
@@ -1956,7 +2031,7 @@ export class LiveAgentLoop {
         const plan = await resolveOpen(
           choice.request,
           choice.text,
-          this.#lookup(task, gen, first),
+          this.#lookup(gen, first.app.bundleId),
           withAnswer(choice, answer),
         );
         if (this.#stale(gen) || task.finished) return;
@@ -1972,7 +2047,7 @@ export class LiveAgentLoop {
       }
       if (open) {
         const plan = await resolveOpen(open, task.text, {
-          ...this.#lookup(task, gen, first),
+          ...this.#lookup(gen, first.app.bundleId),
           apps: () => index ?? this.#appIndex(gen),
         });
         if (this.#stale(gen) || task.finished) return;
@@ -2110,9 +2185,9 @@ export class LiveAgentLoop {
   }
 
   /** Where names come from for this request: the helper's index, Persi's projects, folders. */
-  #lookup(task: Task, gen: number, look: ObserveFrame): OpenLookup {
+  #lookup(gen: number, front: string): OpenLookup {
     return {
-      front: look.app.bundleId,
+      front,
       apps: () => this.#appIndex(gen),
       projects: () => this.#projectList(gen),
       folders: (query) => this.#folderSearch(gen, query),
@@ -2163,7 +2238,7 @@ export class LiveAgentLoop {
   async #openPlan(
     task: Task,
     plan: Exclude<OpenPlan, { kind: "pass" }>,
-    obs: ObserveFrame,
+    obs: ObserveFrame | null,
     gen: number,
   ): Promise<void> {
     task.committed = true;
@@ -2186,7 +2261,37 @@ export class LiveAgentLoop {
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
       return;
     }
-    return this.#runLocal(task, plan.steps.map(openLine), obs, gen, "open");
+    if (obs) return this.#runLocal(task, plan.steps.map(openLine), obs, gen, "open");
+    const step = plan.steps[0];
+    if (!step || plan.steps.length !== 1 || step.command.verb !== "open" || this.#mode !== "act")
+      return this.#finish(task, "refused");
+    const openBundle = step.command.name;
+    if (!(await this.#grantOk(task, gen))) return;
+    const look = await this.#deps.helper.request({ op: "facts", openBundle }).catch(() => null);
+    if (this.#stale(gen) || task.finished) return;
+    if (!look || "error" in look || "withheld" in look) {
+      const reason = look && "withheld" in look ? look.withheld : undefined;
+      if (
+        reason === "stopped" ||
+        (look && "error" in look && (look.error === "stopped" || look.error === "cancelled"))
+      )
+        return this.#finish(task, "stopped");
+      await this.#say(
+        reason
+          ? WITHHELD_TEXT[reason]
+          : "I couldn't check whether it was safe to open that app. Try again.",
+        gen,
+      ).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, reason ? "refused" : "failed");
+      return;
+    }
+    return this.#runLocal(
+      task,
+      [openLine(step)],
+      { ...look, elements: [], openBundle },
+      gen,
+      "open",
+    );
   }
 
   #clocks(task: Task, kind: ActionKind): void {
@@ -2317,7 +2422,16 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || task.finished) return null;
     if (reply === "lost") return null;
     if (!reply || "error" in reply) {
-      if (!this.#dropSpeculative(task)) this.#finish(task, "failed");
+      if (this.#dropSpeculative(task)) return null;
+      if (reply?.error === "stopped" || reply?.error === "cancelled") {
+        this.#finish(task, "stopped");
+        return null;
+      }
+      await this.#say(
+        reply?.error === "no_permission" ? WITHHELD_TEXT.no_permission : WITHHELD_TEXT.no_frame,
+        gen,
+      ).catch(() => null);
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "failed");
       return null;
     }
     if ("withheld" in reply) {
@@ -2351,12 +2465,18 @@ export class LiveAgentLoop {
     onRequested?: () => void,
   ) {
     if (!(await this.#grantOk(task, gen))) return "lost" as const;
+    this.#stamp(task, "observeStart");
     const pending = this.#deps.helper
       .request({ op: "observe", elements, ...(yieldTo ? { yield: yieldTo } : {}) })
       .catch(() => null);
     onRequested?.();
     const reply = await pending;
+    this.#stamp(task, "observeReply");
     return this.#stale(gen) ? ("lost" as const) : reply;
+  }
+
+  #stamp(task: Task, stage: keyof DispatchOffsets, at = this.#deps.now()): void {
+    task.dispatchMs[stage] ??= Math.max(0, Math.round(at - task.startedAt));
   }
 
   #finish(task: Task, outcome: ActionOutcome): void {
@@ -2379,9 +2499,13 @@ export class LiveAgentLoop {
           : task.talked
             ? "talked"
             : "nothing";
+    if (task.finalAt !== null) this.#stamp(task, "final", task.finalAt);
     this.#deps.record({
       ...task.clocks!.row(),
       scope: "request",
+      source: task.utterance === null ? "typed" : "voice",
+      dispatchMs: { ...task.dispatchMs },
+      ...(task.hadAppIndex === undefined ? {} : { hadAppIndex: task.hadAppIndex }),
       ...(task.voiceMs ? { voiceMs: task.voiceMs } : {}),
       verbs: [...task.verbs],
       turns: task.turns,
@@ -2494,6 +2618,8 @@ export class LiveAgentLoop {
   /** A step is proven: its verb for the spoken ending, its opaque key for the progress rule. */
   #proven(task: Task, turn: Turn, command: AgentCommand): void {
     task.proven.push(command.verb);
+    this.#stamp(task, "verified");
+    if (turn.obs.op === "facts") return; // No planner progress key for a standalone local launch.
     const { width, height } = turn.obs.frame;
     task.provenKeys.push(
       stepKey(`${frontKey(turn.obs)}|${width}x${height}|${JSON.stringify(command)}`),
@@ -2548,7 +2674,7 @@ export class LiveAgentLoop {
   async #runLocal(
     task: Task,
     results: readonly ParsedLine[],
-    obs: ObserveFrame,
+    obs: TurnLook,
     gen: number,
     kind: "instant" | "layout" | "open",
   ): Promise<void> {
@@ -2563,6 +2689,7 @@ export class LiveAgentLoop {
       return this.#finish(task, "refused");
     }
     if (
+      obs.op === "observe" &&
       obs.focusOnOtherDisplay &&
       this.#mode !== "guide" &&
       !results.every(
@@ -2643,7 +2770,7 @@ export class LiveAgentLoop {
   // ---------------------------------------------------------------------------------------------
   // Planner turns
 
-  #newTurn(obs: ObserveFrame): Turn {
+  #newTurn(obs: TurnLook): Turn {
     return {
       obs,
       abort: new AbortController(),
@@ -2662,7 +2789,7 @@ export class LiveAgentLoop {
       rejected: false,
       preview: [],
       lostFrames: false,
-      checkedAt: this.#deps.now() - (obs.ageMs ?? 0),
+      checkedAt: this.#deps.now() - (obs.op === "observe" ? (obs.ageMs ?? 0) : 0),
       lastT: obs.t,
       focus: obs.focused,
       lastFocus: obs.focused,
@@ -2765,9 +2892,11 @@ export class LiveAgentLoop {
         this.#enqueue(task, turn, line, gen);
       }
     };
+    this.#stamp(task, "modelStart");
     const result = await this.#deps.server.turn(request, reading.signal, (chunk) => {
       if (this.#stale(gen) || turn.halted) return;
       if (chunk.t !== "text") return;
+      if (chunk.v) this.#stamp(task, "firstText");
       enqueue(parser.push(chunk.v));
       if (parser.overLimit) {
         turn.overLimit = true;
@@ -2842,7 +2971,7 @@ export class LiveAgentLoop {
       // A step that was only shown or said is not done: `done` in Guide still waits for the
       // person, and the lesson moves on only on evidence at the step's target (M2).
       this.#keepStep(task, turn);
-      return this.#awaitLesson(task, turn, turn.obs, turn.step, gen);
+      return this.#awaitLesson(task, turn, obs, turn.step, gen);
     }
     if (!turn.acted && !turn.asked && task.verbs.length === 0 && task.steps.length === 0) {
       // Nothing was done yet. New speech may finish the sentence; then that request plans anew.
@@ -3073,6 +3202,44 @@ export class LiveAgentLoop {
       // An already focused field needs no visual change and gets no change time.
       return;
     }
+    if (turn.obs.op === "facts") {
+      // Only a later identity read can prove a launch. A changed frame or a similar name cannot.
+      if (
+        command.verb === "open" &&
+        opened &&
+        opened.pid > 0 &&
+        opened.bundleId === turn.obs.openBundle
+      ) {
+        for (;;) {
+          if (!(await this.#grantOk(task, gen))) return;
+          const seen = await this.#deps.helper
+            .request({ op: "facts", frontOnly: true })
+            .catch(() => null);
+          if (this.#stale(gen) || task.finished) return;
+          if (!seen || "error" in seen) break;
+          if ("withheld" in seen) {
+            // A cold app may still be starting while the companion has focus.
+            if (seen.withheld !== "persi_front") break;
+          } else if (
+            seen.t > dispatch &&
+            seen.app.pid === opened.pid &&
+            seen.app.bundleId === opened.bundleId
+          ) {
+            task.steps[index] = "proven";
+            this.#proven(task, turn, command);
+            const changedAt = Math.min(this.#deps.now(), postedAt + (seen.t - helperPost));
+            own.markAt("changed", changedAt);
+            task.clocks?.markAt("changed", changedAt);
+            return;
+          }
+          if (this.#deps.now() >= postedAt + OPEN_PROOF_MS) break;
+          await new Promise<void>((resolve) => this.#deps.after(OPEN_PEEK_MS, resolve));
+          if (this.#stale(gen) || task.finished) return;
+        }
+      }
+      task.inputClosed = true;
+      return;
+    }
     const launched = command.verb === "open" || command.verb === "openFolder";
     let at =
       command.verb === "move"
@@ -3285,8 +3452,13 @@ export class LiveAgentLoop {
     const signal = turn.abort.signal;
     const asked = this.#lastDecide
       .catch(() => undefined)
-      .then(() => (signal.aborted ? null : this.#deps.server.decide(request, signal)))
-      .then((answer) => decisionScore(request, answer))
+      .then(async () => {
+        if (signal.aborted) return null;
+        this.#stamp(task, "riskStart");
+        const answer = await this.#deps.server.decide(request, signal);
+        this.#stamp(task, "riskReply");
+        return decisionScore(request, answer);
+      })
       .catch(() => null);
     this.#lastDecide = asked;
     return asked;
@@ -3516,7 +3688,11 @@ export class LiveAgentLoop {
     // A command this Mac already resolved names an app of the index by its bundle id.
     if (!folder && this.#apps?.entries.some((entry) => entry.bundleId === name))
       return line as Extract<ParsedLine, { kind: "command" }>;
-    const plan = await resolveOpen(request, `open ${name}`, this.#lookup(task, gen, turn.obs));
+    const plan = await resolveOpen(
+      request,
+      `open ${name}`,
+      this.#lookup(gen, turn.obs.app.bundleId),
+    );
     if (this.#stale(gen) || turn.halted || task.finished) return null;
     if (plan.kind === "pass") {
       if (!folder) return line as Extract<ParsedLine, { kind: "command" }>;
@@ -3573,6 +3749,7 @@ export class LiveAgentLoop {
       !this.#voice.isLive(task.bound.utterance, task.bound.revision)
     )
       return;
+    if (turn.obs.op !== "observe") return this.#finish(task, "refused");
     const wire = inkToWire(line.ink, turn.obs.elements, turn.obs.frame);
     if (!wire) {
       this.#history(
@@ -3973,7 +4150,7 @@ export class LiveAgentLoop {
   /** Starts the pointer's flight to a step's target; the answer says when it landed. */
   #fly(
     task: Task,
-    obs: ObserveFrame,
+    obs: Pick<ObserveFrame, "obs">,
     target: NonNullable<ReturnType<typeof targetOf>>,
   ): Promise<Flight> {
     const flewAt = this.#deps.now();
@@ -4212,6 +4389,16 @@ export class LiveAgentLoop {
       return;
     }
     const obs = turn.obs;
+    if (
+      obs.op === "facts" &&
+      (command.verb !== "open" ||
+        command.name !== obs.openBundle ||
+        turn.acted ||
+        turn.planned ||
+        simulated ||
+        this.#mode !== "act")
+    )
+      return this.#finish(task, "refused");
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;
@@ -4508,7 +4695,9 @@ export class LiveAgentLoop {
     if (
       real &&
       (confirmed ||
-        ((!launch || !turn.acted) && this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
+        (obs.op === "observe" &&
+          (!launch || !turn.acted) &&
+          this.#deps.now() - turn.checkedAt > RECHECK_AFTER_MS))
     ) {
       // The model planned, or the pill waited, while nothing watched for the person. After a
       // pill the pointer moved to approve it, so only the app, window and focus are compared.
@@ -4552,7 +4741,10 @@ export class LiveAgentLoop {
     if (real && command.verb !== "window") this.#lastWindowAt = undefined;
     const sentAt = this.#deps.now();
     const mutating = real;
-    if (mutating) task.inFlight++;
+    if (mutating) {
+      task.inFlight++;
+      this.#stamp(task, "actSent", sentAt);
+    }
     const reply = await this.#deps.helper
       .request({
         op: "act",
@@ -4562,7 +4754,10 @@ export class LiveAgentLoop {
         actId: `${this.#actPrefix}-${++this.#actSeq}`,
       })
       .catch(() => null);
-    if (mutating) task.inFlight--;
+    if (mutating) {
+      task.inFlight--;
+      if (reply) this.#stamp(task, "actReply");
+    }
     if (this.#stale(gen)) {
       // Answered after a takeover, a stop or a new request: unless the answer proves nothing was
       // posted, the step may have happened, so this request never posts input again (C4).
