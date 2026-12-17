@@ -1,3 +1,4 @@
+import { compatibleRouteId, visionCheckFor } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_CAP_USD,
@@ -6,7 +7,6 @@ import {
   LIVE_AGENT_VISION_MODELS,
   OPENAI_DECISIONS_MODEL,
   consentCovers,
-  isAllowedBaseUrl,
   parseConfigPatch,
   practicePhase,
   practiceSaid,
@@ -29,14 +29,18 @@ import {
   MicIcon,
   MonitorIcon,
   MousePointer2Icon,
+  ServerIcon,
 } from "lucide-react";
 import { AccessCount, AccessRow, Tick, type AccessGroup } from "./AskPersiAccess";
+import { KeyConnectSteps, PlanConnectSteps, usePlanWatch } from "./AskPersiConnect";
 import {
-  KeyConnectSteps,
-  PlanConnectSteps,
-  ServerConnectSteps,
-  usePlanWatch,
-} from "./AskPersiConnect";
+  SERVER_ROUTES,
+  RouteBadge,
+  RoutePanel,
+  isServerRoute,
+  useServerRoutes,
+} from "./AskPersiRoutes";
+import { ProviderLogo } from "../ProviderLogo";
 import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
 import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
@@ -130,7 +134,6 @@ type Preset = (typeof LIVE_AGENT_VISION_MODELS)[number];
 const OFFERED: readonly Preset[] = LIVE_AGENT_VISION_MODELS.filter((p) => !p.retired).sort(
   (a, b) => Number(b.recommended) - Number(a.recommended),
 );
-const CUSTOM = "custom";
 const PLAN = "codex-plan";
 const OPENAI_KEYS_URL = "https://platform.openai.com/api-keys";
 const FIRST_SHORTCUTS = ["Control+Alt+H", "Control+Alt+K", "Control+Alt+J"];
@@ -274,6 +277,7 @@ function ChoiceCard({
   badge,
   meta,
   quiet = false,
+  logo,
 }: {
   checked: boolean;
   disabled?: boolean;
@@ -284,6 +288,7 @@ function ChoiceCard({
   meta?: ReactNode;
   /** Title only, while another choice shows its own fields below the list. */
   quiet?: boolean;
+  logo?: ReactNode;
 }) {
   return (
     <button
@@ -294,26 +299,36 @@ function ChoiceCard({
       onClick={onSelect}
       className={cn(
         "flex w-full items-start gap-3 rounded-lg border px-4 py-2.5 text-left outline-hidden motion-safe:transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+        logo && "gap-2 px-3 py-2",
         checked ? "border-primary bg-primary/8" : "border-border hover:bg-accent/60",
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "mt-1 grid size-4 shrink-0 place-items-center rounded-full border",
-          checked ? "border-primary bg-primary" : "border-muted-foreground/50",
-        )}
-      >
-        {checked && <span className="size-1.5 rounded-full bg-primary-foreground" />}
-      </span>
+      {logo ?? (
+        <span
+          aria-hidden
+          className={cn(
+            "mt-1 grid size-4 shrink-0 place-items-center rounded-full border",
+            checked ? "border-primary bg-primary" : "border-muted-foreground/50",
+          )}
+        >
+          {checked && <span className="size-1.5 rounded-full bg-primary-foreground" />}
+        </span>
+      )}
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-base font-medium">
+        <span
+          className={cn(
+            "flex flex-wrap items-center gap-2 text-base font-medium",
+            logo && "text-sm",
+          )}
+        >
           {title}
           {badge}
         </span>
-        {!quiet && <span className="text-sm text-muted-foreground">{note}</span>}
+        {!quiet && (
+          <span className={cn("text-sm text-muted-foreground", logo && "text-xs")}>{note}</span>
+        )}
         {meta && !quiet && (
-          <span className="text-sm text-muted-foreground tabular-nums">{meta}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{meta}</span>
         )}
       </span>
     </button>
@@ -420,7 +435,7 @@ export function HandsSteps({
   const [listed, setListed] = useState<readonly string[] | null>(null);
   const [key, setKey] = useState("");
   const [replaceKey, setReplaceKey] = useState(false);
-  const [server, setServer] = useState({ baseUrl: "", model: "", key: "", input: "", output: "" });
+  const routes = useServerRoutes(choice, setup?.config);
   // Last page.
   // The last page shows the summary, or one of its choices in its place.
   const [view, setView] = useState<"summary" | "check" | "more">("summary");
@@ -564,7 +579,7 @@ export function HandsSteps({
     setChoice(next);
     setError("");
     // Another provider: the OpenAI key's model list does not apply.
-    if (next === CUSTOM || next === PLAN) setListed(null);
+    if (isServerRoute(next) || next === PLAN) setListed(null);
   }
   function go(next: Page) {
     // A rejected replacement belongs to its editor. Only a lost saved binding follows us.
@@ -580,30 +595,17 @@ export function HandsSteps({
     setChanging(false);
     setPendingPane(null);
     // A model list belongs to the key it was read with; every visit reads it again.
+    routes.reset();
     if (next === "model") setListed(null);
     if (next === "model" && config) {
-      // The saved choice comes back selected; a first visit starts on the recommended model.
-      const saved = savedPreset(config);
+      // A saved choice comes back selected. Never pick a metered model for someone.
       setChoice(
         config.provider === "openai-compatible"
-          ? CUSTOM
+          ? compatibleRouteId(config.baseUrl)
           : (config.provider === "codex-plan" || nothingConnected(config, false)) && planOffered
             ? PLAN
-            : (saved?.value ?? OFFERED[0]?.value ?? CUSTOM),
+            : (savedPreset(config)?.value ?? ""),
       );
-      setServer({
-        baseUrl: config.baseUrl,
-        model: config.provider === "openai-compatible" ? config.model : "",
-        key: "",
-        input:
-          config.provider === "openai-compatible" && config.prices
-            ? String(config.prices.inputPerM)
-            : "",
-        output:
-          config.provider === "openai-compatible" && config.prices
-            ? String(config.prices.outputPerM)
-            : "",
-      });
     }
     if (next === "review" && config) setCap(String(config.capUsd));
     if (next === "voice") setSpeakDraft(!!config?.speak);
@@ -615,6 +617,10 @@ export function HandsSteps({
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
+      if (patch?.requireVision && saved.error === "bad_request") {
+        setError(tx("Couldn’t save this model. Check the connection and picture again."));
+        return;
+      }
       if (saved.error === "shortcut_taken" && patch) {
         const chord = patch.shortcut ?? config?.shortcut ?? "";
         setConflicts((previous) => [...previous.filter((item) => item !== chord), chord]);
@@ -1076,29 +1082,24 @@ export function HandsSteps({
     );
   }
   async function chooseServer() {
-    const baseUrl = server.baseUrl.trim();
-    const model = server.model.trim();
-    const input = server.input.trim();
-    const output = server.output.trim();
-    if (!isAllowedBaseUrl(baseUrl))
-      return setError(
-        tx("Enter the server address with https, or http only for a server on this Mac."),
-      );
-    if (!model || parseConfigPatch({ model }) === null)
-      return setError(tx("Enter the model name your server uses."));
-    const prices = { inputPerM: Number(input), outputPerM: Number(output) };
-    if (input === "" || output === "" || parseConfigPatch({ prices }) === null)
-      return setError(tx("Enter both prices in US dollars per million tokens, from 0 to 1000."));
-    const patch: LiveAgentConfigPatch = {
-      provider: "openai-compatible",
-      baseUrl,
-      model,
-      prices,
-      ...(server.key.trim() ? { apiKey: server.key.trim() } : {}),
-    };
-    if (parseConfigPatch(patch) === null) return setError(tx("Check the server details."));
-    const next = await read(patch);
-    if (next) setServer((previous) => ({ ...previous, key: "" }));
+    if (routes.keep) {
+      const current = await read();
+      if (!current) return;
+      if (current.config.version !== config?.version || !visionCheckFor(current.config)?.ok) {
+        go("model");
+        setError(tx("Setup changed. Check your choice again."));
+        return;
+      }
+      return afterSave(current);
+    }
+    if (!routes.patch) return;
+    const next = await read(routes.patch);
+    if (!next) return;
+    routes.reset();
+    if (!visionCheckFor(next.config)?.ok) {
+      setError(tx("The picture check wasn’t saved for this model. Check again."));
+      return;
+    }
     await afterSave(next);
   }
   async function launch() {
@@ -1391,7 +1392,13 @@ export function HandsSteps({
   const shown = preset && !OFFERED.includes(preset) ? [...OFFERED, preset] : OFFERED;
   const needsKey = config?.provider !== "openai" || !config.hasKey || replaceKey;
   // The server's fields or the plan's status take the room the other choices' notes would use.
-  const expanded = choice === CUSTOM || choice === PLAN;
+  const expanded = !!routes.current || choice === PLAN;
+  const modelColumn = cn(
+    "grid content-start gap-2",
+    planOffered &&
+      shown.length + 1 === SERVER_ROUTES.length &&
+      "sm:row-span-3 sm:grid-rows-subgrid",
+  );
   const modelPage =
     config && showPlanOptions && planShown && planPick ? (
       <div className="mt-4 grid w-full text-left">
@@ -1410,174 +1417,124 @@ export function HandsSteps({
     ) : (
       config && (
         <div className="mt-4 grid w-full gap-4 text-left">
-          <div role="radiogroup" aria-label={tx("Model")} className="grid gap-2">
-            {planOffered && (
-              <ChoiceCard
-                checked={choice === PLAN}
-                disabled={busy}
-                onSelect={() => pick(PLAN)}
-                quiet={expanded && choice !== PLAN}
-                title={tx("Your ChatGPT plan")}
-                note={(() => {
-                  // A known problem replaces the general note; the open card shows it in its panel.
-                  const shown = planBadge(plan.check, tx);
-                  return shown && shown.tone !== "ready" && choice !== PLAN
-                    ? shown.sentence
-                    : tx("Uses Codex, signed in with ChatGPT, and your plan’s limits.");
-                })()}
-                badge={(() => {
-                  const shown = planBadge(plan.check, tx);
-                  if (shown && shown.tone !== "ready")
-                    return <Badge tone="warning">{shown.label}</Badge>;
-                  if (config.provider === "codex-plan")
-                    return <Badge tone="success">{tx("Saved")}</Badge>;
-                  return shown ? <Badge tone="success">{shown.label}</Badge> : undefined;
-                })()}
-              />
-            )}
-            {shown.map((p) => {
-              const unlisted = listed !== null && !listed.includes(p.value);
-              return (
+          <div role="radiogroup" aria-label={tx("Model")} className="grid gap-2 sm:grid-cols-2">
+            <div className={modelColumn}>
+              {planOffered && (
                 <ChoiceCard
-                  key={p.value}
-                  checked={choice === p.value}
-                  disabled={busy || unlisted}
-                  onSelect={() => pick(p.value)}
+                  logo={<ProviderLogo brand="openai" className="mt-0.5" />}
+                  checked={choice === PLAN}
+                  disabled={busy}
+                  onSelect={() => pick(PLAN)}
                   quiet={expanded}
-                  title={p.label}
-                  note={
-                    unlisted
-                      ? tx("Not available on your OpenAI account.")
-                      : tx(MODEL_NOTES[p.value] ?? p.hint)
-                  }
-                  badge={
-                    preset?.value === p.value ? (
-                      <Badge tone="success">{tx("Saved")}</Badge>
-                    ) : p.recommended && p.value === FASTEST_VISION_MODEL ? (
-                      <Badge tone="gold">{tx("Recommended, fastest")}</Badge>
-                    ) : p.value === FASTEST_VISION_MODEL ? (
-                      <Badge tone="gold">{tx("Fastest")}</Badge>
-                    ) : p.recommended ? (
-                      <Badge tone="gold">{tx("Recommended")}</Badge>
-                    ) : undefined
-                  }
-                  // The server's own fields take this room while they are open.
-                  meta={
-                    choice === CUSTOM || choice === PLAN
-                      ? undefined
-                      : `${tx("{input} to read and {output} to write, per million tokens", {
-                          input: usd.format(p.prices.inputPerM),
-                          output: usd.format(p.prices.outputPerM),
-                        })}${p.stepMs === null ? "" : ` ${tx(STEP_TIME_PHRASE, { seconds: stepSeconds(p.stepMs) })}`}`
-                  }
+                  title={tx("Your ChatGPT plan")}
+                  note={(() => {
+                    // A known problem replaces the general note; the open card shows it in its panel.
+                    const shown = planBadge(plan.check, tx);
+                    return shown && shown.tone !== "ready" && choice !== PLAN
+                      ? shown.sentence
+                      : tx("Uses Codex, signed in with ChatGPT, and your plan’s limits.");
+                  })()}
+                  badge={(() => {
+                    const shown = planBadge(plan.check, tx);
+                    if (shown && shown.tone !== "ready")
+                      return <Badge tone="warning">{shown.label}</Badge>;
+                    if (config.provider === "codex-plan")
+                      return <Badge tone="success">{tx("Saved")}</Badge>;
+                    return shown ? <Badge tone="success">{shown.label}</Badge> : undefined;
+                  })()}
                 />
-              );
-            })}
-            <ChoiceCard
-              checked={choice === CUSTOM}
-              disabled={busy}
-              onSelect={() => pick(CUSTOM)}
-              // Its steps below say what it is, while it has none saved.
-              quiet={expanded && (choice !== CUSTOM || config.provider !== "openai-compatible")}
-              title={tx("Your own server")}
-              note={tx("Any OpenAI-compatible server, such as one on this Mac.")}
-              badge={
-                config.provider === "openai-compatible" && config.model ? (
-                  <Badge tone="success">{tx("Saved")}</Badge>
-                ) : (
-                  // Said plainly: this way was never run with it.
-                  <Badge tone="warning">
-                    {tx("Not tested with {name} yet", { name: LIVE_AGENT_NAME })}
-                  </Badge>
-                )
-              }
-            />
-          </div>
-          {choice === CUSTOM ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {config.provider !== "openai-compatible" && (
-                // Close under the chosen card, so the steps read as its own.
-                <div className="-mt-2 sm:col-span-2">
-                  <ServerConnectSteps />
-                </div>
               )}
-              <div className="sm:col-span-2">
-                <Field label={tx("Server address")}>
-                  {(id) => (
-                    <Input
-                      id={id}
-                      disabled={busy}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={
-                        config.provider === "openai-compatible"
-                          ? "https://api.example.com/v1"
-                          : // The steps above leave the example to this field: a server on this Mac.
-                            "http://localhost:1234/v1"
-                      }
-                      value={server.baseUrl}
-                      onChange={(e) => setServer((s) => ({ ...s, baseUrl: e.target.value }))}
-                    />
-                  )}
-                </Field>
-              </div>
-              <Field label={tx("Model name")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    disabled={busy}
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={server.model}
-                    onChange={(e) => setServer((s) => ({ ...s, model: e.target.value }))}
-                  />
-                )}
-              </Field>
-              <Field label={tx("API key")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    type="password"
-                    disabled={busy}
-                    autoComplete="off"
-                    placeholder={
-                      config.provider === "openai-compatible" && config.hasKey ? tx("Saved") : ""
+              {shown.map((p) => {
+                const unlisted = listed !== null && !listed.includes(p.value);
+                return (
+                  <ChoiceCard
+                    key={p.value}
+                    logo={<ProviderLogo brand="openai" className="mt-0.5" />}
+                    checked={choice === p.value}
+                    disabled={busy || unlisted}
+                    onSelect={() => pick(p.value)}
+                    quiet={expanded}
+                    title={p.label}
+                    note={
+                      unlisted
+                        ? tx("Not available on your OpenAI account.")
+                        : tx(MODEL_NOTES[p.value] ?? p.hint)
                     }
-                    value={server.key}
-                    onChange={(e) => setServer((s) => ({ ...s, key: e.target.value }))}
+                    badge={
+                      preset?.value === p.value ? (
+                        <Badge tone="success">{tx("Saved")}</Badge>
+                      ) : p.recommended && p.value === FASTEST_VISION_MODEL ? (
+                        <Badge tone="gold">{tx("Recommended, fastest")}</Badge>
+                      ) : p.value === FASTEST_VISION_MODEL ? (
+                        <Badge tone="gold">{tx("Fastest")}</Badge>
+                      ) : p.recommended ? (
+                        <Badge tone="gold">{tx("Recommended")}</Badge>
+                      ) : undefined
+                    }
+                    // The server's own fields take this room while they are open.
+                    meta={
+                      expanded
+                        ? undefined
+                        : `${tx("{input} to read and {output} to write, per million tokens", {
+                            input: usd.format(p.prices.inputPerM),
+                            output: usd.format(p.prices.outputPerM),
+                          })}.${p.stepMs === null ? "" : ` ${tx(STEP_TIME_PHRASE, { seconds: stepSeconds(p.stepMs) })}`}`
+                    }
                   />
-                )}
-              </Field>
-              <Field label={tx("Price to read")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    disabled={busy}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={server.input}
-                    onChange={(e) => setServer((s) => ({ ...s, input: e.target.value }))}
-                  />
-                )}
-              </Field>
-              <Field label={tx("Price to write")}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    disabled={busy}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={server.output}
-                    onChange={(e) => setServer((s) => ({ ...s, output: e.target.value }))}
-                  />
-                )}
-              </Field>
-              <p className="text-xs text-muted-foreground sm:col-span-2">
-                {tx(
-                  "Prices in US dollars per million tokens. A server on this Mac needs no key; enter 0 and 0 if it is free.",
-                )}
-              </p>
+                );
+              })}
             </div>
+            <div className={modelColumn}>
+              {SERVER_ROUTES.map((id) => {
+                return (
+                  <ChoiceCard
+                    key={id}
+                    logo={
+                      id === "custom" ? (
+                        <ServerIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                      ) : (
+                        <ProviderLogo brand={id} className="mt-0.5" />
+                      )
+                    }
+                    checked={choice === id}
+                    disabled={busy}
+                    onSelect={() => pick(id)}
+                    quiet={expanded}
+                    title={
+                      id === "openrouter"
+                        ? "OpenRouter"
+                        : id === "ollama"
+                          ? "Ollama"
+                          : tx("Custom server")
+                    }
+                    note={
+                      id === "openrouter"
+                        ? tx("Choose a hosted model. OpenRouter bills each use.")
+                        : id === "ollama"
+                          ? tx("Use a downloaded model on this Mac for free.")
+                          : tx("Connect another OpenAI-compatible server.")
+                    }
+                    badge={<RouteBadge draft={routes.get(id)} config={config} />}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          {routes.current ? (
+            <RoutePanel
+              key={routes.current.id}
+              draft={routes.current}
+              update={routes.update}
+              run={run}
+              bridge={bridge}
+              busy={busy}
+              config={config}
+              refresh={read}
+            />
+          ) : !choice ? (
+            <p role="alert" className="text-sm text-muted-foreground">
+              {tx("Choose a model to continue.")}
+            </p>
           ) : choice === PLAN ? (
             plan.supported ? (
               <div className="grid gap-3">
@@ -2359,9 +2316,12 @@ export function HandsSteps({
           ) : (
             <Button
               disabled={
-                busy || !choice || (choice === PLAN && plan.supported && !planChoosable(plan.check))
+                busy ||
+                !choice ||
+                (!!routes.current && !routes.keep && !routes.patch) ||
+                (choice === PLAN && plan.supported && !planChoosable(plan.check))
               }
-              onClick={() => void run(choice === CUSTOM ? chooseServer : chooseModel)}
+              onClick={() => void run(routes.current ? chooseServer : chooseModel)}
             >
               {tx("Continue")}
             </Button>

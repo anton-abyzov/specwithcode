@@ -8,6 +8,7 @@ import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { OLD_NAME } from "../../../../scripts/brand/persi-rename.mjs";
 
 const { chromium } = process.env.STUDIO_PLAYWRIGHT_MODULE
   ? await import(NodeURL.pathToFileURL(process.env.STUDIO_PLAYWRIGHT_MODULE).href)
@@ -52,7 +53,7 @@ const SCENES = {
       "Turn on the switch first.",
       "Nothing learned yet. Turn on Reference my writing style, then press Learn now.",
     ],
-    reject: ["Delete profile", "Style guide", "Studio", "SpecWithCode"],
+    reject: ["Delete profile", "Style guide", "Studio", OLD_NAME],
     disabled: ["Learn now"],
   },
   learned: {
@@ -72,7 +73,7 @@ const SCENES = {
       "Remove",
       "Delete profile",
     ],
-    reject: ["Nothing learned yet", "Turn on the switch first.", "Studio", "SpecWithCode"],
+    reject: ["Nothing learned yet", "Turn on the switch first.", "Studio", OLD_NAME],
     disabled: [],
   },
 };

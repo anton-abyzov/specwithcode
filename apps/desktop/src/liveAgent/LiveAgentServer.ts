@@ -8,6 +8,11 @@
  */
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import {
+  parseRouteCheckRequest,
+  parseRouteCheckResult,
+  type LiveAgentRouteCheckResult,
+} from "@specweave-studio/shared/liveAgent/modelRoutes";
+import {
   LIVE_AGENT_PLAN_CHOICE_ROUTE,
   LIVE_AGENT_PLAN_ROUTE,
   LIVE_AGENT_PLAN_WARM_ROUTE,
@@ -71,7 +76,11 @@ type Result<T> = LiveAgentBridgeResult<T>;
 const MAX_JSON_BYTES = 64 * 1024;
 /** Up to `LIVE_AGENT_MAX_PROJECTS` names and folder paths. */
 const MAX_PROJECTS_BYTES = 1024 * 1024;
+/** A connection check can list 500 model IDs with their prices and image support. */
+const MAX_ROUTE_CHECK_BYTES = 128 * 1024;
 const JSON_TIMEOUT_MS = 10_000;
+/** Allow the server to report its own timeouts (10 s for the list, 60 s for inference). */
+const ROUTE_CHECK_TIMEOUT_MS = { connection: 15_000, vision: 65_000 } as const;
 /** The plan check starts Codex and asks OpenAI about the sign-in: the server bounds it at 32 s. */
 const PLAN_CHECK_TIMEOUT_MS = 35_000;
 /** The whole turn stream: 64 KiB of text, escaped, plus timing, usage and end records. */
@@ -100,6 +109,13 @@ function usable(place: LiveAgentPlace | null, token: string): place is LiveAgent
     !base.password &&
     (base.protocol === "http:" || base.protocol === "https:")
   );
+}
+
+function jsonByteLimit(path: string): number {
+  if (path === LIVE_AGENT_ROUTES.routeCheck) return MAX_ROUTE_CHECK_BYTES;
+  if (path === LIVE_AGENT_ROUTES.voiceSample) return LIVE_AGENT_SAMPLE_LIMIT + 2;
+  if (path.startsWith(`${LIVE_AGENT_ROUTES.projects}?`)) return MAX_PROJECTS_BYTES;
+  return MAX_JSON_BYTES;
 }
 
 async function readBounded(response: Response, max: number, signal: AbortSignal) {
@@ -175,15 +191,7 @@ export class LiveAgentServer {
     try {
       const response = await this.#send(path, init, signal);
       if (!response) return { ok: false, error: "unavailable" };
-      const body = await readBounded(
-        response,
-        path === LIVE_AGENT_ROUTES.voiceSample
-          ? LIVE_AGENT_SAMPLE_LIMIT + 2
-          : path.startsWith(`${LIVE_AGENT_ROUTES.projects}?`)
-            ? MAX_PROJECTS_BYTES
-            : MAX_JSON_BYTES,
-        signal,
-      );
+      const body = await readBounded(response, jsonByteLimit(path), signal);
       if (timeout.signal.aborted) return { ok: false, error: "timeout" };
       if (!response.ok) return { ok: false, error: parseRouteError(body)?.error ?? "unavailable" };
       const value = parse(body);
@@ -212,6 +220,32 @@ export class LiveAgentServer {
       LIVE_AGENT_ROUTES.visionModels,
       { method: "POST", body: version },
       parseVisionModels,
+    );
+  }
+
+  /** Only the local service receives the draft. It chooses the provider connection and key. */
+  routeCheck(request: unknown): Promise<Result<LiveAgentRouteCheckResult>> {
+    const checked = parseRouteCheckRequest(request);
+    if (checked === null) return Promise.resolve({ ok: false, error: "bad_request" });
+    return this.#json(
+      LIVE_AGENT_ROUTES.routeCheck,
+      { method: "POST", body: checked },
+      (body) => {
+        const result = parseRouteCheckResult(body);
+        if (result?.check !== checked.check) return null;
+        if (result.check === "vision" && result.saved) {
+          const { baseUrl, model, ok } = result.saved;
+          if (
+            baseUrl !== checked.baseUrl ||
+            model !== checked.model ||
+            ok !== (result.code === "ok")
+          )
+            return null;
+        }
+        return result;
+      },
+      undefined,
+      ROUTE_CHECK_TIMEOUT_MS[checked.check],
     );
   }
 

@@ -103,13 +103,16 @@ describe("meters", () => {
   });
 });
 
+// The macOS helper process keeps its bundle name. The interface must display Persi.
+const helperProcessName = "SpecWithCode Helper"; // persi-rename-keep
+
 describe("owners", () => {
   it("badges each kind and labels the Persi app itself", () => {
     expect(ownerKindBadge("thread")).toBe("Task");
     expect(ownerKindBadge("persi")).toBe("Persi");
     expect(ownerKindBadge("app")).toBe("Other");
     expect(ownerKindBadge("system")).toBe("Other");
-    expect(ownerLabel({ kind: "persi", label: "SpecWithCode Helper" })).toBe("Persi app");
+    expect(ownerLabel({ kind: "persi", label: helperProcessName })).toBe("Persi app");
   });
 
   it("flags a hidden preview tab as warning text and offers its thread", () => {
@@ -135,7 +138,7 @@ describe("no old product name (AC-14)", () => {
       ...summary,
       // Whatever the server calls the app's own processes.
       topOwners: summary.topOwners.map((owner) =>
-        owner.kind === "persi" ? { ...owner, label: "SpecWithCode Helper", detail: "" } : owner,
+        owner.kind === "persi" ? { ...owner, label: helperProcessName, detail: "" } : owner,
       ),
     }));
     const strings = summaries.flatMap((summary) => {

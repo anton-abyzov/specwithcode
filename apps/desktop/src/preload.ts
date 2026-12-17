@@ -290,6 +290,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           saveConfig: (patch) => liveAgentCall(IpcChannels.LIVE_AGENT_SAVE_CONFIG_CHANNEL, patch),
           visionModels: (version) =>
             liveAgentCall(IpcChannels.LIVE_AGENT_VISION_MODELS_CHANNEL, version),
+          routeCheck: (request) =>
+            liveAgentCall(IpcChannels.LIVE_AGENT_ROUTE_CHECK_CHANNEL, request),
           status: () => liveAgentCall(IpcChannels.LIVE_AGENT_STATUS_CHANNEL),
           planStatus: (recheck) =>
             liveAgentCall(IpcChannels.LIVE_AGENT_PLAN_STATUS_CHANNEL, recheck === true),

@@ -42,7 +42,9 @@ import {
   parseConfig,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
+  type LiveAgentVisionCheck,
 } from "@specweave-studio/shared/liveAgent/protocol";
+import { compatibleRouteId, visionCheckFor } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import { LIVE_AGENT_PLAN_DEFAULT_MODEL } from "@specweave-studio/shared/liveAgent/planStatus";
 import * as Context from "effect/Context";
@@ -104,17 +106,6 @@ export class LiveAgentConfigError extends Schema.TaggedError<LiveAgentConfigErro
 }
 
 type Stored = Omit<LiveAgentConfig, "hasKey" | "hasDecisionsKey">;
-
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** A server on this Mac: it needs no key and costs nothing. */
-export function isLoopbackEndpoint(baseUrl: string): boolean {
-  try {
-    return LOOPBACK.has(new URL(baseUrl).hostname);
-  } catch {
-    return false;
-  }
-}
 
 /** Where the key may be sent; null when the provider uses no key. */
 export function keyOrigin(config: Pick<LiveAgentConfig, "provider" | "baseUrl">): string | null {
@@ -234,7 +225,12 @@ export function applyPatch(
   // Display only: nothing else moves, not even a check that follows its default, and the version
   // stays, so no grant or consent depends on it.
   if (isDisplayOnlyPatch(patch)) return { ...current, ...patch };
-  const { apiKey: _apiKey, decisionsApiKey: _decisionsApiKey, ...fields } = patch;
+  const {
+    apiKey: _apiKey,
+    decisionsApiKey: _decisionsApiKey,
+    requireVision: _requireVision,
+    ...fields
+  } = patch;
   // No client chooses another mode: an older settings page may still send one.
   // Moving to the plan without naming a model names the plan default, never Codex's own default
   // or a model chosen for another provider.
@@ -259,7 +255,9 @@ export function applyPatch(
   const repriced = PRICE_FIELDS.some((field) => withUrl[field] !== current[field]);
   if (patch.apiKey !== undefined && patch.apiKey !== "" && keyOrigin(withUrl) === null) return null;
   const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
-  return changed && patch.consent === undefined ? { ...priced, consent: null } : priced;
+  const { visionCheck: _check, ...unchecked } = priced;
+  const checked = repriced ? unchecked : priced;
+  return changed && patch.consent === undefined ? { ...checked, consent: null } : checked;
 }
 
 export class LiveAgentConfigStore extends Context.Service<
@@ -271,6 +269,11 @@ export class LiveAgentConfigStore extends Context.Service<
       patch: LiveAgentConfigPatch,
       context?: SaveContext,
     ) => Effect.Effect<LiveAgentConfig, LiveAgentConfigError>;
+    /** A check of an unsaved address stays in memory until that address and model are saved. */
+    readonly recordVision: (
+      version: number,
+      check: LiveAgentVisionCheck,
+    ) => Effect.Effect<"active" | "draft" | "stale", LiveAgentConfigError>;
     /** The key bound to this config's provider and origin, or null. Only adapters read it. */
     readonly apiKey: (config: LiveAgentConfig) => Effect.Effect<Redacted.Redacted<string> | null>;
     /**
@@ -292,6 +295,8 @@ const make = Effect.gen(function* () {
   const file = path.join(stateDir, LIVE_AGENT_CONFIG_FILE);
   const lock = yield* Semaphore.make(1);
   let cached: Published | null = null;
+  // Setup holds one unsaved choice per route, so probing a second route keeps the first.
+  const drafts = new Map<ReturnType<typeof compatibleRouteId>, LiveAgentVisionCheck>();
 
   const load = Effect.gen(function* () {
     if (cached !== null) return cached;
@@ -380,6 +385,35 @@ const make = Effect.gen(function* () {
       yield* fs.rename(temp, file).pipe(Effect.tapError(() => fs.remove(temp).pipe(Effect.ignore)));
     });
 
+  const recordVision = (version: number, check: LiveAgentVisionCheck) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* load;
+          if (current.stored.version !== version) return "stale" as const;
+          if (!visionCheckFor({ ...current.stored, visionCheck: check })) {
+            // Trying a different server must not erase a failure of the active planner or change
+            // its grant, keys, consent or recipient. Do not write drafts to the settings file.
+            drafts.set(compatibleRouteId(check.baseUrl), check);
+            return "draft" as const;
+          }
+          const published = {
+            ...current,
+            stored: {
+              ...current.stored,
+              version: check.ok ? version : version + 1,
+              visionCheck: check,
+            },
+          };
+          yield* persist(published).pipe(
+            Effect.mapError((cause) => new LiveAgentConfigError({ reason: "persist", cause })),
+          );
+          cached = published;
+          return "active" as const;
+        }),
+      )
+      .pipe(Effect.uninterruptible);
+
   const otherSlot = (ref: KeyRef | null): KeySlot => (ref?.slot === "a" ? "b" : "a");
   /** Best effort: a slot left behind is named by no published file, so it is never read. */
   const clear = (name: string) => secrets.remove(name).pipe(Effect.ignore);
@@ -395,6 +429,13 @@ const make = Effect.gen(function* () {
             current.deciderChosen ? null : { decisionsAllowed: context.decisionsAllowed === true },
           );
           if (next === null) return yield* new LiveAgentConfigError({ reason: "invalid" });
+          // A setup draft can disappear on restart or be replaced by another check. Check the
+          // precondition under the same lock as publication, before even staging a new secret.
+          const route = compatibleRouteId(next.baseUrl);
+          const draft = drafts.get(route);
+          const checked = draft && visionCheckFor({ ...next, visionCheck: draft });
+          if (patch.requireVision && !(checked ?? visionCheckFor(next))?.ok)
+            return yield* new LiveAgentConfigError({ reason: "invalid" });
           const writes: Array<{ readonly kind: KeyKind; readonly value: string }> = [];
           if (patch.apiKey !== undefined) writes.push({ kind: "api", value: patch.apiKey });
           if (patch.decisionsApiKey !== undefined)
@@ -427,7 +468,7 @@ const make = Effect.gen(function* () {
             refs = { ...refs, [kind]: ref };
           }
           const published: Published = {
-            stored: next,
+            stored: checked ? { ...next, visionCheck: checked } : next,
             refs,
             deciderChosen: current.deciderChosen || patch.decider !== undefined,
             // A saved change came from the settings page, where the note was shown.
@@ -435,6 +476,7 @@ const make = Effect.gen(function* () {
           };
           yield* persist(published).pipe(Effect.catch((cause) => failed(cause)));
           cached = published;
+          if (checked) drafts.delete(route);
           // Published: the slots the file no longer names are cleared.
           for (const { kind } of writes)
             for (const slot of ["a", "b"] as const)
@@ -461,6 +503,7 @@ const make = Effect.gen(function* () {
   return LiveAgentConfigStore.of({
     read: lock.withPermits(1)(Effect.flatMap(load, redact)),
     save,
+    recordVision,
     // The key of the published config itself, so the provider, origin and version agree.
     apiKey: (config) => published(config, planKey),
     decisionsKey: (config) => published(config, decisionsKeyFor),

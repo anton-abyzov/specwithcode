@@ -10,6 +10,7 @@
  * (`?session=&mode=`), which names that session only while the check passes.
  */
 import { AuthOrchestrationOperateScope } from "@specweave-studio/contracts";
+import { parseRouteCheckRequest } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import {
   LIVE_AGENT_MAX_BODY_BYTES,
   LIVE_AGENT_MAX_PROJECTS,
@@ -257,6 +258,21 @@ export const routeLayer = HttpRouter.use((router) =>
           if (request === null) return refuse("bad_request");
           const warm = yield* models.planWarm(request.session);
           return typeof warm === "string" ? refuse(warm) : json(warm);
+        }),
+      ),
+    );
+
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.routeCheck,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(BODY_CAP.config);
+          if ("error" in read) return refuse(read.error);
+          const request = parseRouteCheckRequest(read.value);
+          if (request === null) return refuse("bad_request");
+          const result = yield* models.routeCheck(request);
+          return typeof result === "string" ? refuse(result) : json(result);
         }),
       ),
     );

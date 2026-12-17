@@ -40,6 +40,7 @@ import {
   LIVE_AGENT_PERMISSIONS_CHANNEL,
   LIVE_AGENT_PLAN_CHOICE_CHANNEL,
   LIVE_AGENT_PLAN_STATUS_CHANNEL,
+  LIVE_AGENT_ROUTE_CHECK_CHANNEL,
   LIVE_AGENT_SAVE_CONFIG_CHANNEL,
   LIVE_AGENT_SHORTCUT_TEST_CHANNEL,
   LIVE_AGENT_NOTICE_CHANNEL,
@@ -270,6 +271,7 @@ export const make = Effect.gen(function* () {
     yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
+    yield* method(LIVE_AGENT_ROUTE_CHECK_CHANNEL, (request) => server.routeCheck(request));
     yield* method(LIVE_AGENT_STATUS_CHANNEL, () => server.status());
     yield* method(LIVE_AGENT_PLAN_STATUS_CHANNEL, (recheck) => server.planStatus(recheck === true));
     yield* method(LIVE_AGENT_PLAN_CHOICE_CHANNEL, (choice) => server.planChoose(choice));
