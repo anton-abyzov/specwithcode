@@ -664,6 +664,7 @@ export const LIVE_AGENT_HELPER_ERRORS = [
   "too_large",
   "unsupported",
   "internal",
+  "cancelled",
 ] as const;
 export type HelperError = (typeof LIVE_AGENT_HELPER_ERRORS)[number];
 

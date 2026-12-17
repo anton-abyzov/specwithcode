@@ -2897,6 +2897,16 @@ struct AgentTests {
     expect(AgentRules.admitStart(mode: .guide, tapped: true) && !AgentRules.admitStart(mode: .act, tapped: false),
            "every mode")
 
+    // t102: a start whose capture ended because the helper is stopping is never a permission
+    // refusal and never retried; an ordinary failure retries once, then refuses.
+    expect(AgentRules.startStep(ok: false, retries: 1, stopping: true) == .refuse("stopped")
+           && AgentRules.startStep(ok: true, retries: 1, stopping: true) == .refuse("stopped"),
+           "a start during an exit is answered stopped")
+    expect(AgentRules.startStep(ok: false, retries: 1, stopping: false) == .retry
+           && AgentRules.startStep(ok: false, retries: 0, stopping: false) == .refuse("no_permission")
+           && AgentRules.startStep(ok: true, retries: 0, stopping: false) == .run, "an ordinary start")
+    expect(AgentWire.helperErrors.contains("cancelled"), "a cancelled start has its own error")
+
     // Finding 6: the stop latch is checked before each AX step.
     let latch = AgentStopLatch()
     var ran: [Int] = []

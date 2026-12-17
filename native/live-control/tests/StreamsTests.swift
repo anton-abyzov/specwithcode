@@ -2,8 +2,9 @@ import Foundation
 import ScreenCaptureKit
 
 // Capture stream lifecycle tests (`check.sh streams`). Fake streams and a fake clock only: nothing
-// creates an SCStream, nothing reads the screen or the microphone, and nothing sleeps. Every
-// scenario also runs against a model of the code before the owner, which must fail it.
+// creates an SCStream, nothing reads the screen or the microphone, and nothing sleeps except one
+// bounded 50 ms check that the exit drain blocks. Every scenario also runs against a model of the
+// code before the owner, which must fail it.
 
 /// What the tests drive. The owner conforms, and so does the model of the old code.
 protocol StreamOwning: AnyObject {
@@ -163,6 +164,8 @@ final class Harness {
   }
 
   var streamOwner: CaptureStreamOwner? { owner as? CaptureStreamOwner }
+  /// How long before an exit deadline a start still in flight gets its one direct stop.
+  var lastStop: TimeInterval { streamOwner?.limits.exitLastStop ?? 0.3 }
 
   func make() -> FakeStream {
     let fake = FakeStream(fakes.count)
@@ -384,9 +387,9 @@ let scenarios: [Scenario] = [
   ("disconnect while starting, start silent", { h in
     let a = h.started()
     h.owner.endAll(wait: CaptureExit.budget)
-    h.clock.advance(CaptureExit.budget / 2)
+    h.clock.advance(CaptureExit.budget - h.lastStop)
     try check(a.stopCalls == 1, "no direct stop within the exit budget")
-    h.clock.advance(CaptureExit.budget / 2)
+    h.clock.advance(h.lastStop)
     try check(h.notConfirmed(a) && h.owner.waitIdle(until: .distantPast).isEmpty, "the exit deadline did not pass")
   }),
   ("disconnect while running", { h in
@@ -631,6 +634,99 @@ let scenarios: [Scenario] = [
       h.clock.advance(0.15)
     }
     try check(h.notConfirmed(b) && h.report(b)?.earlyNotRunning == 0, "a running stream's refusals were counted as early")
+  }),
+  // t102: a live pilot cancelled during a slow start, then the helper exited 13 ms later. The stop
+  // went out mid-start (-3808), the drain gave up before the start answered, and the session the
+  // start then opened outlived the helper.
+  ("exit during a slow start stops it once it starts", { h in
+    let a = h.started()
+    h.clock.advance(0.3)
+    h.owner.close(wait: CaptureExit.budget)
+    h.clock.advance(1.0)
+    try check(a.stopsDuringStart == 0, "a stop was spent while the start was still in flight")
+    try check(h.owner.waitIdle(until: .distantPast).count == 1, "the exit drain gave up before the start settled")
+    a.answerStart(nil)
+    try check(a.stopCalls == 1, "the started stream was not stopped at once")
+    a.answerStop(notRunning)
+    h.clock.advance(0.15)
+    try check(a.stopCalls == 2, "a retryable stop error was not retried within the drain")
+    a.answerStop(nil)
+    try check(h.outcome(a) == .stopped && h.report(a)?.late == false && !a.sessionOpen,
+              "the stream was not stopped inside the drain")
+    try check(h.owner.waitIdle(until: .distantPast).isEmpty, "the drain still waits")
+  }),
+  ("cancel then exit during a slow start", { h in
+    let a = h.started()
+    h.end(a)
+    try check(a.startedErrors.count == 1 && a.startedErrors.first != nil, "the cancelled start was not answered")
+    h.clock.advance(0.013)
+    h.owner.close(wait: CaptureExit.budget)
+    h.clock.advance(0.9)
+    try check(a.stopCalls == 0, "a stop was sent while the start was in flight")
+    try check(h.owner.waitIdle(until: .distantPast).count == 1, "the exit drain gave up before the start settled")
+    a.answerStart(nil)
+    try check(a.stopCalls == 1 && a.stopsDuringStart == 0, "the started stream was not stopped after its start")
+    for _ in 0..<3 {
+      a.answerStop(notRunning)
+      h.clock.advance(0.15)
+    }
+    try check(a.stopCalls == 4, "the drain stopped retrying a retryable error early (\(a.stopCalls) stops)")
+    a.answerStop(nil)
+    try check(h.outcome(a) == .stopped && !a.sessionOpen && h.owner.waitIdle(until: .distantPast).isEmpty,
+              "the stream outlived the drain")
+  }),
+  ("exit during a start that never answers", { h in
+    let a = h.started()
+    h.owner.close(wait: CaptureExit.budget)
+    h.clock.advance(CaptureExit.budget - h.lastStop - 0.01)
+    try check(a.stopCalls == 0, "the last-resort stop went out while the start could still answer")
+    h.clock.advance(0.02)
+    try check(a.stopCalls == 1, "no last-resort stop before the exit deadline")
+    try check(h.owner.waitIdle(until: .distantPast).count == 1, "the drain does not wait for the stop")
+    a.answerStop(notRunning)
+    h.clock.advance(h.lastStop)
+    try check(h.notConfirmed(a) && h.owner.waitIdle(until: .distantPast).isEmpty, "the exit deadline did not pass")
+  }),
+  ("exit waits for the late start of an unconfirmed stream", { h in
+    let a = h.started()
+    h.end(a)
+    h.clock.advance(1)
+    a.answerStop(notRunning)
+    h.clock.advance(1)
+    try check(h.notConfirmed(a), "not reported at its deadline")
+    h.owner.close(wait: CaptureExit.budget)
+    try check(h.owner.waitIdle(until: .distantPast).isEmpty, "an unconfirmed stream was reported busy again")
+    try check(h.streamOwner.map { owner in
+      // The drain blocks until the late start answers and its stop lands, or the deadline.
+      let waiting = DispatchSemaphore(value: 0)
+      var left: [CaptureStreamReport]?
+      DispatchQueue.global().async {
+        left = owner.waitIdle(until: Date().addingTimeInterval(5))
+        waiting.signal()
+      }
+      if waiting.wait(timeout: .now() + 0.05) == .success { return false }
+      a.answerStart(nil)
+      a.answerStop(nil)
+      return waiting.wait(timeout: .now() + 5) == .success && left?.isEmpty == true
+    } ?? false, "the drain did not wait for the late start of an unconfirmed stream")
+    try check(h.outcome(a) == .stopped && h.report(a)?.late == true && !a.sessionOpen, "the late session outlived the drain")
+  }),
+  ("an early not running does not use up the quick stops", { h in
+    let a = h.started()
+    h.end(a)
+    h.clock.advance(1)
+    try check(a.stopsDuringStart == 1, "no grace stop during the start")
+    a.answerStop(notRunning)
+    h.clock.advance(0.05)
+    a.answerStart(nil)
+    for _ in 0..<2 {
+      a.answerStop(notRunning)
+      h.clock.advance(0.15)
+    }
+    try check(a.stopCalls == 4, "the quick stops after the start were cut short (\(a.stopCalls) stops)")
+    a.answerStop(nil)
+    try check(h.outcome(a) == .stopped && h.report(a)?.late == false && !a.sessionOpen,
+              "the stream was not stopped inside its wait")
   }),
   ("stage timings", { h in
     guard let owner = h.streamOwner else { throw Failure(description: "the old code has no timings") }
@@ -922,6 +1018,17 @@ func wiring(_ dir: String) throws {
   for line in agent.split(separator: "\n") where line.contains("CaptureExit.exit(") {
     try check(!line.contains("DispatchQueue.main"), "the capture drain runs on the main queue")
   }
+  // t102: a cancel during the start ends it through the capture, answers it cancelled and keeps
+  // the permission refusal for real permission failures only.
+  let cancel = try body(agent, "private func cancel(_ id: Int) {")
+  try check(cancel.contains("cancelStart(before: id)"), "a cancel leaves a start in flight running")
+  let cancelStart = try body(agent, "private func cancelStart(before id: Int) {")
+  try check(cancelStart.contains("capture.invalidate()") && !cancelStart.contains("capture.stop()")
+            && cancelStart.contains("fail(start, \"start\", \"cancelled\")"),
+            "a cancelled start does not end its capture, stops capture for good, or is not answered cancelled")
+  let prepare = try body(agent, "private func prepareStart(")
+  try check(prepare.contains("AgentRules.startStep(") && prepare.contains("self.startingID == id"),
+            "a start's preparation ignores the stop latch or answers a start that was already answered")
   // t85: the soak opens no stream with Persi or a protected app in front, and its verdict counts a
   // resolved early "not running" apart from a failed stop.
   let soak = try read("tests/CaptureSoak.swift")

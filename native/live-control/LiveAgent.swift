@@ -55,7 +55,7 @@ enum AgentWire {
   static let handoffAnswers = ["send", "cancel"]
   static let helperErrors = ["bad_request", "version_mismatch", "not_started", "already_started", "no_permission",
                              "unknown_observation", "stale_observation", "guide_mode", "busy", "stopped",
-                             "too_large", "unsupported", "internal"]
+                             "too_large", "unsupported", "internal", "cancelled"]
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
@@ -1799,6 +1799,12 @@ enum AgentHitBelow {
 }
 
 /// Pure rules the controller applies before any effect; AgentTests covers them.
+enum AgentStartStep: Equatable {
+  case run
+  case retry
+  case refuse(String)
+}
+
 enum AgentRules {
   // MARK: Gestures (t83)
 
@@ -2209,6 +2215,15 @@ enum AgentRules {
   /// Every mode needs the global tap: it is the only Esc that works while another app has the keys.
   static func admitStart(mode: AgentMode, tapped: Bool) -> Bool { tapped }
 
+  /// What a capture preparation's answer does to the start waiting on it (t102). Once the helper
+  /// is stopping (an exit, Esc or a lost tap tripped the latch), the capture failed because of
+  /// that: the start is answered `stopped`, never retried and never read as a missing permission.
+  static func startStep(ok: Bool, retries: Int, stopping: Bool) -> AgentStartStep {
+    if stopping { return .refuse("stopped") }
+    if ok { return .run }
+    return retries > 0 ? .retry : .refuse("no_permission")
+  }
+
   /// Whether the listen-only tap may be created now. Without Accessibility or Input Monitoring
   /// the attempt itself prompts for Input Monitoring, which Guide never asks for unprompted.
   static func mayTap(accessibility: Bool, listen: Bool) -> Bool { accessibility || listen }
@@ -2607,6 +2622,9 @@ final class AgentController {
 
   private let channel: AgentChannel
   private var phase = Phase.hello
+  /// The start request waiting on its capture preparation. Answered once: by the preparation, a
+  /// cancel or a stop, whichever comes first.
+  private var startingID: Int?
   private var mode = AgentMode.guide
   private var chosenMode = AgentMode.guide
   /// Replies are shown, not spoken, unless the desktop's start asks for speech.
@@ -3411,6 +3429,7 @@ final class AgentController {
     self.speak = speak
     self.recipients = recipients
     phase = .starting
+    startingID = id
     // Every mode needs the takeover tap: without it double Esc does not reach this helper while
     // another app has the keyboard, so the session is withheld.
     // Never a tap attempt macOS would answer with an Input Monitoring prompt; the desktop says why.
@@ -3418,6 +3437,7 @@ final class AgentController {
       && takeover.start()
     if !AgentRules.admitStart(mode: mode, tapped: tapped) {
       phase = .ready
+      startingID = nil
       fail(id, "start", "no_permission")
       return
     }
@@ -3430,18 +3450,22 @@ final class AgentController {
     capture.exclusions = AgentExclusions.current()
     capture.prepare(display: AgentDisplays.underPointer()) { [weak self] ok in
       guard let self else { return }
-      guard self.phase == .starting else { return }
-      if !ok, retries > 0 {
+      // A cancel or stop already answered this start; a later start has its own preparation.
+      guard self.phase == .starting, self.startingID == id else { return }
+      switch AgentRules.startStep(ok: ok, retries: retries, stopping: AgentStopLatch.shared.tripped) {
+      case .run: break
+      case .retry:
         self.prepareStart(id, recipients: recipients, retries: retries - 1)
         return
-      }
-      guard ok else {
+      case .refuse(let reason):
         self.phase = .ready
+        self.startingID = nil
         self.takeover.stop()
-        self.checkPermissions()
-        self.fail(id, "start", "no_permission")
+        if reason == "no_permission" { self.checkPermissions() }
+        self.fail(id, "start", reason)
         return
       }
+      self.startingID = nil
       self.phase = .running
       self.lastRequest = self.now
       self.warmWebAccess()
@@ -3950,6 +3974,7 @@ final class AgentController {
     input.cancelAll()
     // Practice is exclusive. Cancel it even if the caller used a lower request ID.
     abortPending(before: practice == nil ? id : Int.max)
+    cancelStart(before: id)
     companion.cancelAll()
     ink.clear()
     takeover.setWorking(false)
@@ -3972,9 +3997,26 @@ final class AgentController {
     }
   }
 
+  /// t102: a cancel during the start ends it, as it ends every earlier request. The capture owner
+  /// waits for a stream still starting and stops it once the start answers, within its bounded
+  /// wait. The start is answered `cancelled`, never as a missing permission.
+  private func cancelStart(before id: Int) {
+    guard phase == .starting, let start = startingID, start < id else { return }
+    startingID = nil
+    phase = .ready
+    takeover.stop()
+    capture.invalidate()
+    fail(start, "start", "cancelled")
+  }
+
   func stop(_ reason: String) {
     guard phase != .stopped else { return }
     AgentStopLatch.shared.trip(reason)
+    // A start still preparing is answered now: its preparation's answer finds the phase stopped.
+    if let start = startingID {
+      startingID = nil
+      fail(start, "start", "stopped")
+    }
     // Released now, under the ledger lock, so the stop can say whether anything stays down; the
     // latch keeps any new down out. The later passes catch a step that was mid-post.
     let released = AgentInputLedger.shared.releaseAll(tries: 3, pause: 0.02)

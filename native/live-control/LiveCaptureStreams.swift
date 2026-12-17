@@ -86,10 +86,14 @@ enum CaptureStreamOwnerError: Error {
 ///
 /// - Start and stop are serialized per stream: a stop is never sent while the start is in flight.
 ///   A stop asked for during the start is remembered and sent once the start answers. A start
-///   that never answers gets one direct stop after `startGrace`.
+///   that never answers gets one direct stop after `startGrace`, or on an exit `exitLastStop`
+///   before the exit deadline: a stop sent mid-start is refused (-3808), and only the stop that
+///   follows the start's answer can end the session the start opens (t102).
 /// - A failed start is stopped too: it may still hold a session in the system.
 /// - Every stop error is recorded. Only `CaptureStopCode.retryable` errors are tried again, at
-///   most `attempts` stops in all.
+///   most `attempts` stops in all, or until the exit deadline once an exit began. A "not running"
+///   answer to a stop sent before the start answered does not count: the start's answer sends
+///   the stop again.
 /// - `systemStopped` (the delegate's `didStopWithError`) and `end` never both handle one stream.
 /// - A new stream starts only once every earlier one has ended or its bounded wait has passed. With
 ///   `overlapStopping` one exception: beside exactly one earlier stream whose start answered OK and
@@ -101,7 +105,9 @@ enum CaptureStreamOwnerError: Error {
 ///   stopped again every `abandonedRetryDelay`, up to `attempts + abandonedAttempts` stops in all.
 ///   A stop answered "not running" before a late start answered is sent again once it answers.
 /// - At most `abandonedCap` unconfirmed streams are held. Past that, new streams are refused.
-/// - After `close` (an exit has begun) no stream starts again and `begin` answers at once.
+/// - After `close` (an exit has begun) no stream starts again and `begin` answers at once. Every
+///   ending stream then shares the exit deadline, even when it was ended just before with a
+///   longer wait, and the drain also waits for a stop in flight to an unconfirmed stream.
 ///
 /// State changes run under one lock; calls into streams and callers run after it is released, so a
 /// stream may answer on the calling thread.
@@ -128,6 +134,8 @@ final class CaptureStreamOwner {
     /// A stream whose stop is already sent, after a start that answered OK, does not hold back the
     /// next start. Off, the next start also waits for that stop's answer (t85, rank 2).
     var overlapStopping = true
+    /// On an exit, how long before its deadline a start still in flight gets its one direct stop.
+    var exitLastStop: TimeInterval = 0.3
   }
 
   private enum Phase { case queued, starting, running, stopping, abandoned }
@@ -149,6 +157,14 @@ final class CaptureStreamOwner {
     var errors: [Int] = []
     var deadlineArmed = false
     var graceArmed = false
+    /// The armed deadline and grace stop came from an exit wait, and when they fall due.
+    var exitDeadline = false
+    var exitGrace = false
+    var deadlineAt: TimeInterval = 0
+    var graceAt: TimeInterval = 0
+    /// Only the newest armed timer of each kind acts; a replaced one does nothing.
+    var deadlineToken = 0
+    var graceToken = 0
     /// The stop in flight was sent before the start had answered.
     var stopBeforeStart = false
     /// Unconfirmed and out of stops: it may still be running until the process exits.
@@ -303,7 +319,7 @@ final class CaptureStreamOwner {
   func waitIdle(until: Date) -> [CaptureStreamReport] {
     condition.lock()
     defer { condition.unlock() }
-    while records.contains(where: { Self.busy($0.phase) }) {
+    while records.contains(where: drainingLocked) {
       if !condition.wait(until: until) { break }
     }
     return records.filter { Self.busy($0.phase) }.map {
@@ -376,7 +392,7 @@ final class CaptureStreamOwner {
       }
       // Not running while the start is in flight: the start's answer sends the stop again.
       if notRunning && !record.startDone { return }
-      if let code, CaptureStopCode.retryable.contains(code), record.stopCalls < limits.attempts {
+      if let code, CaptureStopCode.retryable.contains(code), quickStopsLeft(record) {
         clock.schedule(after: limits.retryDelay) { [self] in retry(id) }
         return
       }
@@ -401,18 +417,18 @@ final class CaptureStreamOwner {
     }
   }
 
-  private func graceEnded(_ id: Int) {
+  private func graceEnded(_ id: Int, _ token: Int) {
     run { actions in
-      guard let record = records.first(where: { $0.id == id }), record.phase == .starting, record.stopWanted
-      else { return }
+      guard let record = records.first(where: { $0.id == id }), record.graceToken == token,
+            record.phase == .starting, record.stopWanted else { return }
       record.phase = .stopping
       sendStopLocked(record, &actions)
     }
   }
 
-  private func deadlinePassed(_ id: Int) {
+  private func deadlinePassed(_ id: Int, _ token: Int) {
     run { actions in
-      guard let record = records.first(where: { $0.id == id }),
+      guard let record = records.first(where: { $0.id == id }), record.deadlineToken == token,
             record.phase == .starting || record.phase == .stopping else { return }
       finishLocked(record, .notConfirmed(code: record.errors.last), &actions)
       // A quick retry was still waiting: the later stops take over. An answer in flight, or a
@@ -440,6 +456,21 @@ final class CaptureStreamOwner {
     phase == .starting || phase == .running || phase == .stopping
   }
 
+  /// What the exit drain waits for: busy streams and, once an exit began, an unconfirmed stream
+  /// with a stop in flight or a start still to answer. Either answer may still lead to a stop that
+  /// ends its session; the drain's deadline bounds the wait.
+  private func drainingLocked(_ record: Record) -> Bool {
+    if Self.busy(record.phase) { return true }
+    return closed && record.phase == .abandoned && (record.stopInFlight || (!record.startDone && !record.gaveUp))
+  }
+
+  /// Whether a retryable stop error may be tried again now. Early "not running" answers are not
+  /// counted; once an exit began, the exit deadline bounds the tries instead of `attempts`.
+  private func quickStopsLeft(_ record: Record) -> Bool {
+    let counted = record.stopCalls - record.earlyNotRunning
+    return counted < (closed ? stopCap : limits.attempts)
+  }
+
   /// Stops one stream may get in all, before and after it was not confirmed.
   private var stopCap: Int { limits.attempts + limits.abandonedAttempts }
 
@@ -464,8 +495,9 @@ final class CaptureStreamOwner {
       if stale {
         sendStopLocked(record, &actions)
       } else {
+        // Once an exit began, the next try must land before the process exits.
         let id = record.id
-        clock.schedule(after: limits.abandonedRetryDelay) { [self] in abandonedRetry(id) }
+        clock.schedule(after: closed ? limits.retryDelay : limits.abandonedRetryDelay) { [self] in abandonedRetry(id) }
       }
       return
     }
@@ -481,12 +513,24 @@ final class CaptureStreamOwner {
     if finished.count > 64 { finished.removeFirst(finished.count - 64) }
   }
 
-  /// Sends a stop for a start in flight after `startGrace`, or halfway through a shorter exit wait.
+  /// Sends a stop for a start in flight after `startGrace`. With a shorter exit wait, as late as
+  /// the wait allows: `exitLastStop` before its end, never before its middle. Until then the start
+  /// may answer, and the stop that follows its answer can end the session for real.
   private func graceLocked(_ record: Record, wait: TimeInterval) {
-    guard !record.graceArmed || wait < limits.stopWait else { return }
+    let exit = wait < limits.stopWait
+    let after = exit ? max(wait / 2, wait - limits.exitLastStop) : min(limits.startGrace, wait / 2)
+    let at = clock.now + after
+    if record.graceArmed {
+      // An exit replaces an ordinary grace, even a sooner one; a later exit call only brings it forward.
+      guard exit, !record.exitGrace || at < record.graceAt else { return }
+    }
     record.graceArmed = true
+    record.exitGrace = record.exitGrace || exit
+    record.graceAt = at
+    record.graceToken += 1
     let id = record.id
-    clock.schedule(after: min(limits.startGrace, wait / 2)) { [self] in graceEnded(id) }
+    let token = record.graceToken
+    clock.schedule(after: after) { [self] in graceEnded(id, token) }
   }
 
   private func endLocked(_ record: Record, wait: TimeInterval, _ actions: inout [() -> Void]) {
@@ -494,8 +538,7 @@ final class CaptureStreamOwner {
     case .queued:
       finishLocked(record, .neverStarted, &actions)
     case .starting:
-      // An exit asks for a shorter wait: the direct stop goes out halfway through it. Until then
-      // the start may still answer, and a stop sent after it can end the session for real.
+      // An exit asks for a shorter wait: the direct stop goes out near its end (`graceLocked`).
       graceLocked(record, wait: wait)
       if !record.stopWanted {
         record.stopWanted = true
@@ -514,12 +557,21 @@ final class CaptureStreamOwner {
     }
   }
 
-  /// Arms the bounded wait, or brings it forward when an exit asks for a shorter one.
+  /// Arms the bounded wait. An exit wait replaces an ordinary one, so every ending stream shares
+  /// the exit deadline; a later exit call only brings it forward.
   private func armLocked(_ record: Record, wait: TimeInterval) {
-    guard !record.deadlineArmed || wait < limits.stopWait else { return }
+    let exit = wait < limits.stopWait
+    let at = clock.now + wait
+    if record.deadlineArmed {
+      guard exit, !record.exitDeadline || at < record.deadlineAt else { return }
+    }
     record.deadlineArmed = true
+    record.exitDeadline = record.exitDeadline || exit
+    record.deadlineAt = at
+    record.deadlineToken += 1
     let id = record.id
-    clock.schedule(after: wait) { [self] in deadlinePassed(id) }
+    let token = record.deadlineToken
+    clock.schedule(after: wait) { [self] in deadlinePassed(id, token) }
   }
 
   private func deliverLocked(_ record: Record, _ error: Error?, _ actions: inout [() -> Void]) {
@@ -615,8 +667,11 @@ final class CaptureStreamOwner {
 /// shared deadline, then the process exits. Input release and the stop event come first at each
 /// caller, so neither waits on capture.
 enum CaptureExit {
-  /// Under the desktop's 1 s between SIGTERM and SIGKILL, with room for the stop event.
-  static let budget: TimeInterval = 0.6
+  /// Under the desktop's 2 s between SIGTERM and SIGKILL in agent mode (`AGENT_EXIT_DRAIN_MS`),
+  /// with room for the release, the stop event and the exit itself. A start that answers inside it
+  /// is stopped and its retryable stop errors are retried; 0.6 s was shorter than a slow start
+  /// under load, and the session that start opened outlived the helper (t102).
+  static let budget: TimeInterval = 1.5
   private static let lock = NSLock()
   private static var deadline: Date?
 
