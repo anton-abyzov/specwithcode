@@ -509,8 +509,10 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
                   `${cwd} ${branch}`,
                   (lookupsByBranch.get(`${cwd} ${branch}`) ?? 0) + 1,
                 );
+                // Git answers later, as a real lookup does: a pass's other
+                // lookups start before this one fails.
                 return input.notRepositories.has(cwd)
-                  ? Effect.fail(
+                  ? Effect.andThen(Effect.yieldNow, Effect.fail(
                       new GitCommandError({
                         operation: "GitVcsDriver.listRemoteNames",
                         command: "git",
@@ -518,7 +520,7 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
                         detail: "fatal: not a git repository",
                         reason: "not_a_repository",
                       }),
-                    )
+                    ))
                   : Effect.succeed(null);
               }),
           }),
@@ -638,6 +640,27 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
       // Before: 40 lookups per pass, two per branch (240 over the backfill and 5 passes).
       expect([...lookups.byBranch.values()]).toEqual(Array.from({ length: 20 }, () => 6));
       expect(total(lookups)).toBe(20 * 6);
+    }),
+  );
+
+  it.effect("backs a missing folder off once per pass however many branches it holds", () =>
+    Effect.gen(function* () {
+      const visitedAt = DateTime.subtract(NOW, { minutes: 1 });
+      // Six branches whose worktrees are gone, all falling back to a project
+      // folder git no longer finds a repository in.
+      const threads = Array.from({ length: 6 }, (_, index) =>
+        branchThread(index, { lastVisitedAt: visitedAt }),
+      );
+      const lookups = yield* countLookups({
+        threads,
+        notRepositories: new Set(["/workspace/project"]),
+        rounds: 30,
+        startAt: NOW,
+        gone: new Set(threads.flatMap((thread) => thread.worktreePath ?? [])),
+      });
+      // Before: six failures in the first pass jumped straight to the 30-minute cap.
+      // Now: the 1, 2, 4 and 8 minute steps, so minutes 0, 1, 3, 7 and 15.
+      expect([...lookups.byBranch.values()]).toEqual(Array.from({ length: 6 }, () => 5));
     }),
   );
 });

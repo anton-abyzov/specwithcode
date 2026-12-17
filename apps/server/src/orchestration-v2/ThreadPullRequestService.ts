@@ -177,7 +177,24 @@ export const make = Effect.gen(function* () {
     { readonly failures: number; readonly retryAtMs: number }
   >();
 
-  const lookupBranchPullRequest = (cwd: string, branch: string, request: RefreshRequest) =>
+  // A folder nothing looked up for a full backoff step after its retry time
+  // is no longer in use (an idle group's turn comes every few minutes).
+  const pruneMissingRepositories = (nowMs: number) => {
+    for (const [cwd, missing] of missingRepositories) {
+      if (nowMs - missing.retryAtMs > MISSING_REPOSITORY_MAX_RETRY_MS) {
+        missingRepositories.delete(cwd);
+      }
+    }
+  };
+
+  const lookupBranchPullRequest = (
+    cwd: string,
+    branch: string,
+    request: RefreshRequest,
+    // Folders this pass already counted a failure for: its lookups of other
+    // branches there fail for the same reason, and count once.
+    failedThisPass: Set<string>,
+  ) =>
     Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
       const missing = missingRepositories.get(cwd);
@@ -188,7 +205,8 @@ export const make = Effect.gen(function* () {
         Effect.tap(() => Effect.sync(() => missingRepositories.delete(cwd))),
         Effect.tapCause((cause) =>
           Effect.sync(() => {
-            if (!isNotARepositoryCause(cause)) return;
+            if (!isNotARepositoryCause(cause) || failedThisPass.has(cwd)) return;
+            failedThisPass.add(cwd);
             const failures = (missingRepositories.get(cwd)?.failures ?? 0) + 1;
             missingRepositories.set(cwd, {
               failures,
@@ -298,11 +316,18 @@ export const make = Effect.gen(function* () {
     // Groups whose worktrees are gone fall back to the project folder, so two
     // can ask the same folder for the same branch: one lookup serves both.
     // Same folder means same refs and remotes, so the answer is the same.
+    if (request.threadId === null) pruneMissingRepositories(nowMs);
+    const failedThisPass = new Set<string>();
     const passLookups = yield* Cache.make({
       // Keyed by folder and branch, split on a NUL neither can contain.
       lookup: (key: string) => {
         const split = key.indexOf("\u0000");
-        return lookupBranchPullRequest(key.slice(0, split), key.slice(split + 1), request);
+        return lookupBranchPullRequest(
+          key.slice(0, split),
+          key.slice(split + 1),
+          request,
+          failedThisPass,
+        );
       },
       capacity: Number.MAX_SAFE_INTEGER,
     });
