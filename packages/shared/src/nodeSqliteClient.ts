@@ -162,6 +162,125 @@ const reportStatementDuration = (
   });
 };
 
+/**
+ * A wait this long for a connection permit is logged as slow. The wait is
+ * reported apart from the statement: a fast statement can sit for seconds
+ * behind a scope that holds the connection across async work.
+ */
+const reportPermitWait = (
+  connection: "writer" | "reader",
+  lease: "statement" | "transaction",
+  waitedMs: number,
+): Effect.Effect<void> => {
+  const roundedMs = Math.round(waitedMs);
+  return Effect.gen(function* () {
+    const span = yield* Effect.option(Effect.currentSpan);
+    if (span._tag === "Some") {
+      const nowNanos = yield* Clock.currentTimeNanos;
+      span.value.event("sqlite.permit_wait", nowNanos, {
+        "db.sqlite.connection": connection,
+        "db.sqlite.lease": lease,
+        "db.permit_wait_ms": roundedMs,
+      });
+    }
+    yield* Effect.logWarning("slow SQLite permit wait", {
+      connection,
+      lease,
+      waitMs: roundedMs,
+    });
+  });
+};
+
+/** Number of SQL texts the statement trace keeps; older ones are overwritten. */
+export const SQL_TRACE_SLOT_COUNT = 1024;
+/** Bytes per trace slot: an Int32 id, an Int32 byte length, then UTF-8 SQL text. */
+export const SQL_TRACE_SLOT_BYTES = 512;
+const SQL_TRACE_SLOT_INTS = SQL_TRACE_SLOT_BYTES / Int32Array.BYTES_PER_ELEMENT;
+/** `state` cells: the statement running now (0 when none), the last one that ended. */
+export const SQL_TRACE_IN_FLIGHT = 0;
+export const SQL_TRACE_LAST = 1;
+
+/** Shared memory another thread reads to name the statement this thread is running. */
+export interface SqlStatementTrace {
+  readonly state: SharedArrayBuffer;
+  readonly slots: SharedArrayBuffer;
+  readonly slotCount: number;
+  readonly slotBytes: number;
+}
+
+let traceBuffers: SqlStatementTrace | null = null;
+let traceState: Int32Array | null = null;
+let traceHeaders: Int32Array | null = null;
+let traceText: Uint8Array | null = null;
+let traceNextId = 0;
+const traceIds = new WeakMap<NodeSqlite.StatementSync, number>();
+const traceEncoder = new TextEncoder();
+
+/**
+ * Turns on the statement trace for this thread and returns its shared memory,
+ * for the stall watchdog (apps/server observability/StallWatchdog.ts), which
+ * reads it from its own thread while this event loop is stuck. A statement's
+ * text is written once, the first time it runs; each run then costs two Int32
+ * stores. Until installed, a statement costs one null check.
+ */
+export const installSqlStatementTrace = (): SqlStatementTrace => {
+  if (traceBuffers !== null) return traceBuffers;
+  const state = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
+  const slots = new SharedArrayBuffer(SQL_TRACE_SLOT_COUNT * SQL_TRACE_SLOT_BYTES);
+  traceState = new Int32Array(state);
+  traceHeaders = new Int32Array(slots);
+  traceText = new Uint8Array(slots);
+  traceBuffers = {
+    state,
+    slots,
+    slotCount: SQL_TRACE_SLOT_COUNT,
+    slotBytes: SQL_TRACE_SLOT_BYTES,
+  };
+  return traceBuffers;
+};
+
+const registerTracedStatement = (
+  statement: NodeSqlite.StatementSync,
+  headers: Int32Array,
+  text: Uint8Array,
+): number => {
+  traceNextId = (traceNextId % 0x7ffffffe) + 1;
+  const id = traceNextId;
+  const header = (id % SQL_TRACE_SLOT_COUNT) * SQL_TRACE_SLOT_INTS;
+  // The reader checks the id before and after copying the text, so a slot
+  // being rewritten reads as unknown, never as another statement's text.
+  Atomics.store(headers, header, 0);
+  const start = header * Int32Array.BYTES_PER_ELEMENT + 8;
+  const { written } = traceEncoder.encodeInto(
+    truncateStatementSql(statement.sourceSQL),
+    text.subarray(start, start + SQL_TRACE_SLOT_BYTES - 8),
+  );
+  Atomics.store(headers, header + 1, written);
+  Atomics.store(headers, header, id);
+  traceIds.set(statement, id);
+  return id;
+};
+
+/** Marks `statement` as running; returns the id to pass to traceStatementEnd. */
+const traceStatementStart = (statement: NodeSqlite.StatementSync): number => {
+  const state = traceState;
+  if (state === null) return 0;
+  const headers = traceHeaders!;
+  let id = traceIds.get(statement);
+  if (id === undefined || headers[(id % SQL_TRACE_SLOT_COUNT) * SQL_TRACE_SLOT_INTS] !== id) {
+    id = registerTracedStatement(statement, headers, traceText!);
+  }
+  state[SQL_TRACE_IN_FLIGHT] = id;
+  return id;
+};
+
+const traceStatementEnd = (id: number): void => {
+  if (id === 0) return;
+  const state = traceState!;
+  state[SQL_TRACE_IN_FLIGHT] = 0;
+  state[SQL_TRACE_LAST] = id;
+};
+
 // Native statements retain their bound values. Do not cache payloads above 64 KiB.
 const largeBindings = (params: ReadonlyArray<unknown>): boolean => {
   try {
@@ -356,6 +475,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
       ) =>
         Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
           const startedAt = performance.now();
+          const traceId = traceStatementStart(statement);
           try {
             statement.setReadBigInts(Boolean(Context.get(fiber.context, Client.SafeIntegers)));
             const rows = hasRows(statement)
@@ -367,6 +487,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
                       ...(sqliteBindings(params) as any),
                     ) as unknown as ReadonlyArray<any>)
                   : (statement.run(...(sqliteBindings(params) as any)), []);
+            traceStatementEnd(traceId);
             const durationMs = performance.now() - startedAt;
             // Fast statements keep the original single-step result so fiber
             // scheduling is unchanged; only slow ones pay for the report.
@@ -377,6 +498,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
                   rows,
                 );
           } catch (cause) {
+            traceStatementEnd(traceId);
             const failure = Effect.fail(
               new SqlError({
                 reason: classifyError(cause, "Failed to execute statement", "execute"),
@@ -408,6 +530,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
                 Boolean(Context.get(Fiber.getCurrent()!.context, Client.SafeIntegers)),
               );
               let rows: ReadonlyArray<ReadonlyArray<unknown>>;
+              const traceId = traceStatementStart(statement);
               try {
                 if (hasRows(statement)) {
                   statement.setReturnArrays(true);
@@ -420,7 +543,9 @@ const make = Effect.fn("makeWithDatabase")(function* (
                   else statement.run(...(sqliteBindings(params) as any));
                   rows = [];
                 }
+                traceStatementEnd(traceId);
               } catch (cause) {
+                traceStatementEnd(traceId);
                 const failure = Effect.fail(
                   new SqlError({
                     reason: classifyError(cause, "Failed to execute statement", "execute"),
@@ -560,14 +685,34 @@ const make = Effect.fn("makeWithDatabase")(function* (
       return readPermits.release(1);
     });
 
-  const writerConnection = semaphore.withPermits(1)(Effect.succeed(connection));
+  // The time spent waiting for a permit, reported apart from statement time.
+  const timePermitWait = <A, E, R>(
+    connectionKind: "writer" | "reader",
+    lease: "statement" | "transaction",
+    wait: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    Effect.suspend(() => {
+      const startedAt = performance.now();
+      return Effect.flatMap(wait, (value) => {
+        const waitedMs = performance.now() - startedAt;
+        return waitedMs < slowThresholdMs
+          ? Effect.succeed(value)
+          : Effect.as(reportPermitWait(connectionKind, lease, waitedMs), value);
+      });
+    });
+
+  const writerConnection = timePermitWait(
+    "writer",
+    "statement",
+    semaphore.withPermits(1)(Effect.succeed(connection)),
+  );
 
   // Single statements outside a transaction.
   const borrower: Borrower = (f) =>
     Effect.flatMap(UseReadConnection, (useReader) => {
       if (!useReader || !canUseDedicatedReader) return Effect.flatMap(writerConnection, f);
       return Effect.uninterruptibleMask((restore) =>
-        Effect.flatMap(restore(readPermits.take(1)), () =>
+        Effect.flatMap(timePermitWait("reader", "statement", restore(readPermits.take(1))), () =>
           Effect.flatMap(takeReader, (slot) =>
             slot === null
               ? Effect.andThen(readPermits.release(1), restore(Effect.flatMap(writerConnection, f)))
@@ -583,8 +728,14 @@ const make = Effect.fn("makeWithDatabase")(function* (
       const scope = Context.getUnsafe(Fiber.getCurrent()!.context, Scope.Scope);
       const takeScopePermit = forScope ? restore(scopePermits.take(1)) : Effect.void;
       const giveScopePermit = forScope ? scopePermits.release(1) : Effect.void;
-      return takeScopePermit.pipe(
-        Effect.andThen(restore(readPermits.take(1)).pipe(Effect.onError(() => giveScopePermit))),
+      const takeReadPermit = restore(readPermits.take(1)).pipe(
+        Effect.onError(() => giveScopePermit),
+      );
+      return timePermitWait(
+        "reader",
+        forScope ? "transaction" : "statement",
+        Effect.andThen(takeScopePermit, takeReadPermit),
+      ).pipe(
         Effect.andThen(takeReader),
         Effect.flatMap((slot) =>
           slot === null
@@ -609,7 +760,9 @@ const make = Effect.fn("makeWithDatabase")(function* (
       const fiber = Fiber.getCurrent()!;
       const scope = Context.getUnsafe(fiber.context, Scope.Scope);
       return Effect.as(
-        Effect.tap(restore(sem.take(1)), () => Scope.addFinalizer(scope, sem.release(1))),
+        Effect.tap(timePermitWait("writer", "transaction", restore(sem.take(1))), () =>
+          Scope.addFinalizer(scope, sem.release(1)),
+        ),
         conn,
       );
     });

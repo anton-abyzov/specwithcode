@@ -4,6 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as SqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -15,6 +18,7 @@ import {
 import { pruneSamplesSync } from "./ProcessExitGuard.ts";
 import { stallThresholdsFromEnv, startStallWatchdog } from "./StallWatchdog.ts";
 import {
+  readTracedSql,
   stallWatchdogStep,
   stallWatchdogThreadSource,
   type StallWatchdogState,
@@ -307,6 +311,46 @@ describe("stall watchdog thread, in this process", () => {
     }
   });
 
+  it("names the SQLite statement the stalled loop runs, or the last one it ran", async () => {
+    const logsDir = scratch();
+    const watchdog = startStallWatchdog({
+      logsDir,
+      platform: "test",
+      thresholds,
+      tickMs: 50,
+      sqlTrace: SqliteClient.installSqlStatementTrace(),
+    });
+    const count =
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT count(*) AS c FROM n";
+    try {
+      await watchdog.online;
+      watchdog.arm();
+      await settle(200);
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          // Sized from a short run, so the statement holds the loop about 900 ms.
+          const startedAt = performance.now();
+          yield* sql.unsafe(count, [100_000]);
+          const perRowMs = Math.max((performance.now() - startedAt) / 100_000, 1e-6);
+          yield* sql.unsafe(count, [Math.ceil(900 / perRowMs)]);
+        }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+      );
+      await settle(300);
+      blockFor(900);
+      await settle(300);
+      const stalls = readServerLifecycleSync(logsDir).filter((record) => record.kind === "stall");
+      expect(stalls).toHaveLength(2);
+      expect(stalls[0]).toMatchObject({ sql: count });
+      expect(stalls[0]).not.toHaveProperty("lastSql");
+      // Stalled in plain JavaScript after the statement ended.
+      expect(stalls[1]).toMatchObject({ lastSql: count });
+      expect(stalls[1]).not.toHaveProperty("sql");
+    } finally {
+      watchdog.stop();
+    }
+  });
+
   it("stays silent before it is armed and while it is paused", async () => {
     const logsDir = scratch();
     const watchdog = startStallWatchdog({ logsDir, platform: "test", thresholds, tickMs: 50 });
@@ -356,7 +400,10 @@ if (process.env.BLOCK === "1") setTimeout(() => { for (;;) {} }, 300);
 
 const spawnChild = (logsDir: string, block: boolean) => {
   const source = NodePath.join(logsDir, "thread.cjs");
-  NodeFS.writeFileSync(source, stallWatchdogThreadSource(stallWatchdogStep.toString()));
+  NodeFS.writeFileSync(
+    source,
+    stallWatchdogThreadSource(stallWatchdogStep.toString(), readTracedSql.toString()),
+  );
   const child = NodeChildProcess.spawn(process.execPath, ["-e", CHILD], {
     env: { ...process.env, THREAD_SOURCE: source, LOGS_DIR: logsDir, BLOCK: block ? "1" : "0" },
     stdio: ["ignore", "pipe", "ignore"],

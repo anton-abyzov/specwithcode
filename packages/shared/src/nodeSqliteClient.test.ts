@@ -286,7 +286,13 @@ it.effect(
     Effect.gen(function* () {
       const warnings: Array<unknown> = [];
       const captureLogs = Logger.make(({ logLevel, message }) => {
-        if (logLevel === "Warn") warnings.push(message);
+        // Permit waits are reported on their own; a zero threshold reports those too.
+        if (
+          logLevel === "Warn" &&
+          (message as ReadonlyArray<unknown>)[0] !== "slow SQLite permit wait"
+        ) {
+          warnings.push(message);
+        }
       });
       const spans: Array<Tracer.NativeSpan> = [];
       const recordingTracer = Tracer.make({
@@ -349,7 +355,12 @@ it.effect("also logs slow statements that fail, marked as failed", () =>
   Effect.gen(function* () {
     const warnings: Array<unknown> = [];
     const captureLogs = Logger.make(({ logLevel, message }) => {
-      if (logLevel === "Warn") warnings.push(message);
+      if (
+        logLevel === "Warn" &&
+        (message as ReadonlyArray<unknown>)[0] !== "slow SQLite permit wait"
+      ) {
+        warnings.push(message);
+      }
     });
 
     yield* Effect.gen(function* () {
@@ -582,4 +593,54 @@ it.effect("keeps single reads off open read scopes and leaves them a free reader
       assert.deepEqual(yield* Fiber.join(third), [[1]]);
     }).pipe(Effect.provide(SqliteClient.layer({ filename })));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reports the wait for a busy writer apart from the statement's own time", () =>
+  Effect.gen(function* () {
+    const warnings: Array<readonly [string, Record<string, unknown>]> = [];
+    const captureLogs = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message as readonly [string, Record<string, unknown>]);
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const entered = yield* Deferred.make<void>();
+      const go = yield* Deferred.make<void>();
+      // A write transaction holds the writer across a yield, then holds the
+      // event loop for 60 ms while a single statement queues behind it.
+      const holder = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`SELECT 1`;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(go);
+            yield* Effect.sync(() => {
+              const until = performance.now() + 60;
+              while (performance.now() < until) {
+                // Hold the event loop.
+              }
+            });
+          }),
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(entered);
+      const waiter = yield* sql`SELECT 2 AS two`.pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(go, undefined);
+      yield* Fiber.join(holder);
+      assert.deepEqual(yield* Fiber.join(waiter), [{ two: 2 }]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          SqliteClient.layer({ filename: ":memory:", slowStatementThresholdMs: 40 }),
+          Logger.layer([captureLogs], { mergeWithExisting: false }),
+        ),
+      ),
+    );
+    // The wait is logged as a wait; the statement itself was fast and is not.
+    assert.deepEqual(
+      warnings.map(([text, fields]) => [text, fields.connection, fields.lease]),
+      [["slow SQLite permit wait", "writer", "statement"]],
+    );
+    assert.isAtLeast(warnings[0]![1].waitMs as number, 40);
+  }),
 );
