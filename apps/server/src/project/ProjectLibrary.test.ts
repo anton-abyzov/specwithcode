@@ -581,6 +581,19 @@ describe("output files of other projects in this folder (1905)", () => {
     });
   });
 
+  it("answers an added artifact with the same split the Library reads", async () => {
+    const root = await project();
+    await files(root, ".specweave/increments/0001-own/reports", 1);
+    await files(root, ".specweave/increments/0002-theirs/reports", 1);
+    const library = await addProjectLibraryArtifact(
+      root,
+      { title: "Site", location: "https://spec-weave.com", expectedRevision: 0 },
+      { foreignIncrements: async () => new Map([["0002-theirs", nested]]) },
+    );
+    expect(library.outputs?.map((file) => file.increment)).toEqual(["0001-own"]);
+    expect(library.otherOutputs?.map((file) => file.increment)).toEqual(["0002-theirs"]);
+  });
+
   it("omits other projects' files when there are none, and reads as before without options", async () => {
     const root = await project();
     await files(root, ".specweave/reports", 3);

@@ -385,7 +385,7 @@ export function ThreadArtifactsMenu(props: {
               <Button
                 size="xs"
                 variant="ghost"
-                aria-label={`${visible} artifacts in this thread`}
+                aria-label={`${visible} ${visible === 1 ? "artifact" : "artifacts"} in this thread`}
                 data-thread-artifacts={visible}
               />
             }

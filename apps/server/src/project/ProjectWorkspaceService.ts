@@ -1288,10 +1288,14 @@ const make = Effect.gen(function* () {
     requireProject(input.projectId).pipe(
       Effect.flatMap(libraryProject),
       Effect.flatMap((project) =>
-        Effect.tryPromise({
-          try: () => addProjectLibraryArtifact(project.workspaceRoot, input),
-          catch: libraryFailure(input.projectId),
-        }),
+        libraryOwnership(input.projectId).pipe(
+          Effect.flatMap((ownership) =>
+            Effect.tryPromise({
+              try: () => addProjectLibraryArtifact(project.workspaceRoot, input, ownership),
+              catch: libraryFailure(input.projectId),
+            }),
+          ),
+        ),
       ),
       Effect.mapError(libraryFailure(input.projectId)),
     );

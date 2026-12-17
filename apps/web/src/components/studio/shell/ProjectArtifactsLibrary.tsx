@@ -635,7 +635,7 @@ export function ProjectArtifactsLibrary(props: {
             ref={props.findRef}
             type="search"
             aria-label="Search artifacts"
-            placeholder="Search by name, folder or thread"
+            placeholder="Search by name, folder, thread or project"
             value={props.query}
             onChange={(event) => props.onQueryChange(event.target.value)}
             onKeyDown={(event) => {

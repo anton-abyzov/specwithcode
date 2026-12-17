@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -112,6 +112,42 @@ describe("foreignIncrements", () => {
     );
     expect(newest.get("0002-b")).toEqual({ projectId: third, title: "Third" });
   });
+
+  it("checks each distinct root once, all at the same time", async () => {
+    const root = await folder();
+    const a = await folder();
+    const b = await folder();
+    const asked: string[] = [];
+    let inFlight = 0;
+    let most = 0;
+    const result = await foreignIncrements({
+      realRoot: root,
+      incrementIds: new Set(["0001-a", "0002-b"]),
+      claims: [claim("n1", a), claim("n2", a, "0002-b"), claim("t1", b, "0002-b")],
+      projectOf: new Map([
+        ["n1", nested],
+        ["n2", nested],
+        ["t1", third],
+      ]),
+      projectId: umbrella,
+      titles: new Map([
+        [nested, "Nested"],
+        [third, "Third"],
+      ]),
+      sameCheckout: async (real) => {
+        asked.push(real);
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return real === a;
+      },
+    });
+    expect(asked.toSorted()).toEqual([a, b].toSorted());
+    expect(most).toBe(2);
+    expect(result.get("0001-a")?.projectId).toBe(nested);
+    expect(result.get("0002-b")?.projectId).toBe(nested);
+  });
 });
 
 describe("readThreadClaims", () => {
@@ -135,6 +171,8 @@ describe("readThreadClaims", () => {
     await write(dir, "old-version.json", { ...valid("thread-b"), version: 2 });
     await write(dir, "bad-increment.json", valid("thread-c", "../escape"));
     await write(dir, "no-root.json", { ...valid("thread-d"), root: 3 });
+    await write(dir, "empty-root.json", { ...valid("thread-f"), root: "" });
+    await write(dir, "relative-root.json", { ...valid("thread-g"), root: "work/repo" });
     await write(dir, "notes.txt", valid("thread-e"));
     expect(await readThreadClaims(dir)).toEqual([
       {
@@ -159,6 +197,45 @@ describe("readThreadClaims", () => {
       "0002-b",
       "0003-c",
     ]);
+  });
+
+  it("keeps one claim per thread, the newest, whatever the file is called", async () => {
+    const dir = await folder();
+    await write(dir, "thread-a.json", {
+      ...valid("thread-a", "0002-b"),
+      at: "2026-12-02T10:00:00.000Z",
+    });
+    await write(dir, "thread-a.backup.json", valid("thread-a", "0001-a"));
+    await write(dir, "thread-b.json", valid("thread-b", "0003-c"));
+    const claims = await readThreadClaims(dir);
+    expect(claims.map((claim) => `${claim.threadId}:${claim.incrementId}`).toSorted()).toEqual([
+      "thread-a:0002-b",
+      "thread-b:0003-c",
+    ]);
+  });
+
+  it("shares one read between callers that ask at the same time", async () => {
+    const dir = await folder();
+    await write(dir, "a.json", valid("thread-a"));
+    const [first, second] = await Promise.all([readThreadClaims(dir), readThreadClaims(dir)]);
+    expect(first).toHaveLength(1);
+    expect(second).toBe(first);
+  });
+
+  it("forgets a folder's read when the folder goes away", async () => {
+    const parent = await folder();
+    const dir = NodePath.join(parent, "threads");
+    await NodeFSP.mkdir(dir);
+    await write(dir, "a.json", valid("thread-a"));
+    await NodeFSP.utimes(dir, 1_800_000_000, 1_800_000_000);
+    expect(await readThreadClaims(dir)).toHaveLength(1);
+    await NodeFSP.rm(dir, { recursive: true });
+    expect(await readThreadClaims(dir)).toEqual([]);
+    // Recreated with the same mtime and entry count: a remembered read would match it.
+    await NodeFSP.mkdir(dir);
+    await write(dir, "a.json", valid("thread-a", "0002-b"));
+    await NodeFSP.utimes(dir, 1_800_000_000, 1_800_000_000);
+    expect((await readThreadClaims(dir)).map((claim) => claim.incrementId)).toEqual(["0002-b"]);
   });
 
   it("gives no claims for a missing folder and does not remember it", async () => {

@@ -674,6 +674,7 @@ async function validateLocation(
 export async function addProjectLibraryArtifact(
   workspaceRoot: string,
   input: { title: string; location: string; expectedRevision: number },
+  ownership?: ProjectOutputOwnership,
 ): Promise<ProjectLibrarySnapshot> {
   const root = NodePath.resolve(workspaceRoot);
   if (!(await statWithin(root, ".specweave/config.json"))?.isFile()) {
@@ -758,5 +759,5 @@ export async function addProjectLibraryArtifact(
     await NodeFSP.rm(temp, { force: true }).catch(() => undefined);
     await NodeFSP.unlink(lock).catch(() => undefined);
   }
-  return readProjectLibrary(root);
+  return readProjectLibrary(root, ownership);
 }

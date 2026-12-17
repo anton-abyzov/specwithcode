@@ -471,4 +471,18 @@ describe("a thread's report (1776)", () => {
     const panel = useRightPanelStore.getState().byThreadKey;
     expect(JSON.stringify(panel)).toContain(page);
   });
+
+  it("names another project's file on its card, as the List view does", async () => {
+    const report = withReport().find((artifact) => artifact.report !== null)!;
+    await renderCard({
+      ...report,
+      thread: null,
+      otherProject: { id: "nested", title: "Tidebreak Run" },
+    });
+    const label = container.querySelector(".sws-artifact-foot [data-artifact-project]");
+    expect(label?.textContent).toBe("Tidebreak Run");
+    expect(
+      container.querySelector(".sws-artifact-open")?.getAttribute("aria-description"),
+    ).toContain("Tidebreak Run");
+  });
 });

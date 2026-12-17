@@ -774,7 +774,10 @@ export function ArtifactCard(props: {
   const { artifact, windowed = false } = props;
   const openable = canOpenArtifact(artifact);
   const title = useArtifactCardTitle(artifact, props.environmentId, props.workspaceRoot);
-  const description = [artifact.path ?? artifact.url, artifact.thread?.title]
+  const description = [
+    artifact.path ?? artifact.url,
+    artifact.thread?.title ?? artifact.otherProject?.title,
+  ]
     .filter(Boolean)
     .join(" · ");
   const ref = useRef<HTMLLIElement>(null);
@@ -826,6 +829,16 @@ export function ArtifactCard(props: {
             <span className="sws-artifact-title" title={title}>
               {title}
             </span>
+            {artifact.otherProject ? (
+              // Another project's file, as the List view names it.
+              <span
+                className="sws-artifact-age sws-artifact-project"
+                data-artifact-project
+                title={artifact.otherProject.title}
+              >
+                {artifact.otherProject.title}
+              </span>
+            ) : null}
             <span className="sws-artifact-age">
               {artifact.missing ? "Missing" : artifactAge(artifact.updatedAt, props.now)}
             </span>

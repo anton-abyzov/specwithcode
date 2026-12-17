@@ -38,9 +38,14 @@ const THREAD_CLAIMS_REUSE_MS = 60_000;
 /** Claim files read at once, so 1,600 claims never exhaust file handles. */
 const CLAIM_READ_BATCH = 64;
 
+/** The read for each folder, in flight or done, so concurrent callers share one. */
 const claimReads = new Map<
   string,
-  { readonly stamp: string; readonly at: number; readonly claims: ReadonlyArray<ThreadClaim> }
+  {
+    readonly stamp: string;
+    readonly at: number;
+    readonly claims: Promise<ReadonlyArray<ThreadClaim>>;
+  }
 >();
 
 function parseClaim(text: string): ThreadClaim | null {
@@ -57,6 +62,8 @@ function parseClaim(text: string): ThreadClaim | null {
     claim.version !== 1 ||
     typeof claim.threadId !== "string" ||
     typeof claim.root !== "string" ||
+    // An empty or relative root would resolve against the server's own folder.
+    !NodePath.isAbsolute(claim.root) ||
     typeof claim.incrementId !== "string" ||
     !INCREMENT_FOLDER.test(claim.incrementId)
   ) {
@@ -72,23 +79,43 @@ function parseClaim(text: string): ThreadClaim | null {
 }
 
 /**
- * Every valid claim in `claimsDir`. A new or removed claim changes the
- * folder's mtime or entry count; a claim rewritten in place does not, so a
- * read is reused for at most {@link THREAD_CLAIMS_REUSE_MS}. Unreadable and
- * invalid files are skipped; a folder that cannot be read gives no claims and
- * is read again next time.
+ * Every valid claim in `claimsDir`, one per thread (the newest when several
+ * files name the same thread). A new or removed claim changes the folder's
+ * mtime or entry count; a claim rewritten in place does not, so a read is
+ * reused for at most {@link THREAD_CLAIMS_REUSE_MS}. Concurrent callers share
+ * one read in flight. Unreadable and invalid files are skipped; a folder that
+ * cannot be read gives no claims and is read again next time.
  */
 export async function readThreadClaims(claimsDir: string): Promise<ReadonlyArray<ThreadClaim>> {
   const stat = await NodeFSP.stat(claimsDir).catch(() => null);
-  if (!stat?.isDirectory()) return [];
+  if (!stat?.isDirectory()) {
+    claimReads.delete(claimsDir);
+    return [];
+  }
   const names = await NodeFSP.readdir(claimsDir).catch(() => null);
-  if (names === null) return [];
+  if (names === null) {
+    claimReads.delete(claimsDir);
+    return [];
+  }
   const stamp = `${stat.mtimeMs}:${names.length}`;
   const now = performance.now();
   const known = claimReads.get(claimsDir);
   if (known?.stamp === stamp && now - known.at < THREAD_CLAIMS_REUSE_MS) return known.claims;
+  const claims = readClaimFiles(claimsDir, names);
+  const entry = { stamp, at: now, claims };
+  claimReads.set(claimsDir, entry);
+  claims.catch(() => {
+    if (claimReads.get(claimsDir) === entry) claimReads.delete(claimsDir);
+  });
+  return claims;
+}
+
+async function readClaimFiles(
+  claimsDir: string,
+  names: ReadonlyArray<string>,
+): Promise<ReadonlyArray<ThreadClaim>> {
   const files = names.filter((name) => name.endsWith(".json"));
-  const claims: ThreadClaim[] = [];
+  const byThread = new Map<string, ThreadClaim>();
   for (let start = 0; start < files.length; start += CLAIM_READ_BATCH) {
     const read = await Promise.all(
       files
@@ -97,11 +124,12 @@ export async function readThreadClaims(claimsDir: string): Promise<ReadonlyArray
     );
     for (const text of read) {
       const claim = text === null ? null : parseClaim(text);
-      if (claim !== null) claims.push(claim);
+      if (claim === null) continue;
+      const seen = byThread.get(claim.threadId);
+      if (seen === undefined || claim.at > seen.at) byThread.set(claim.threadId, claim);
     }
   }
-  claimReads.set(claimsDir, { stamp, at: now, claims });
-  return claims;
+  return [...byThread.values()];
 }
 
 /** Forget reused claim reads, so a test sees a claim it rewrote in place. */
@@ -138,26 +166,27 @@ export async function foreignIncrements(input: {
       .filter((claim) => input.projectOf.get(claim.threadId) === input.projectId)
       .map((claim) => claim.incrementId),
   );
-  const rootChecks = new Map<string, Promise<boolean>>();
-  const fromThisFolder = (root: string) => {
-    let check = rootChecks.get(root);
-    if (check === undefined) {
-      check = NodeFSP.realpath(root)
+  const candidates = input.claims.filter((claim) => {
+    if (!input.incrementIds.has(claim.incrementId) || own.has(claim.incrementId)) return false;
+    const projectId = input.projectOf.get(claim.threadId);
+    return projectId !== undefined && projectId !== input.projectId && input.titles.has(projectId);
+  });
+  // Each distinct root is checked once, and all of them at the same time.
+  const roots = [...new Set(candidates.map((claim) => claim.root))];
+  const checked = await Promise.all(
+    roots.map((root) =>
+      NodeFSP.realpath(root)
         .catch(() => NodePath.resolve(root))
         .then((real) => real === input.realRoot || input.sameCheckout(real))
-        .catch(() => false);
-      rootChecks.set(root, check);
-    }
-    return check;
-  };
+        .catch(() => false),
+    ),
+  );
+  const fromThisFolder = new Map(roots.map((root, index) => [root, checked[index] === true]));
   type Tally = Map<ProjectId, { count: number; newest: number }>;
   const tally = new Map<string, Tally>();
-  for (const claim of input.claims) {
-    if (!input.incrementIds.has(claim.incrementId) || own.has(claim.incrementId)) continue;
-    const projectId = input.projectOf.get(claim.threadId);
-    if (projectId === undefined || projectId === input.projectId) continue;
-    if (!input.titles.has(projectId)) continue;
-    if (!(await fromThisFolder(claim.root))) continue;
+  for (const claim of candidates) {
+    if (fromThisFolder.get(claim.root) !== true) continue;
+    const projectId = input.projectOf.get(claim.threadId) as ProjectId;
     const byProject: Tally = tally.get(claim.incrementId) ?? new Map();
     tally.set(claim.incrementId, byProject);
     const seen = byProject.get(projectId) ?? { count: 0, newest: 0 };
