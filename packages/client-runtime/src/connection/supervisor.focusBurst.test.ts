@@ -14,7 +14,12 @@ import type * as RpcSession from "../rpc/session.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import * as Connectivity from "./connectivity.ts";
 import * as ConnectionDriver from "./driver.ts";
-import { ConnectionTransientError, PrimaryConnectionTarget } from "./model.ts";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  PrimaryConnectionTarget,
+  type ConnectionAttemptError,
+} from "./model.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
 
@@ -58,6 +63,8 @@ const makeFleet = Effect.fn("TestFocusFleet.make")(function* (options: {
   readonly lastConnectedAgoMs?: number | null;
   /** Machine 0 is the server on this machine, reached at loopback. */
   readonly withThisMachine?: boolean;
+  /** Why each failed attempt fails; the relay's "machine offline" unless given. */
+  readonly failure?: ConnectionAttemptError;
 }) {
   const attempts = yield* Ref.make<ReadonlyArray<number>>(
     Array.from({ length: FAILING_MACHINES }, () => 0),
@@ -78,16 +85,22 @@ const makeFleet = Effect.fn("TestFocusFleet.make")(function* (options: {
         next[index] = (next[index] ?? 0) + 1;
         return [next[index]!, next] as const;
       });
-      if (!(options.connects?.(index, attempt) ?? false)) return yield* unreachable;
+      if (!(options.connects?.(index, attempt) ?? false)) {
+        return yield* options.failure ?? unreachable;
+      }
+      // The stages the real driver reports for a socket that opens and syncs.
+      const prepared = {
+        environmentId: entry.target.environmentId,
+        label: entry.target.label,
+        httpBaseUrl: "https://machine.example.test/",
+        socketUrl: "wss://machine.example.test/ws",
+        httpAuthorization: null,
+        target: entry.target,
+      };
+      yield* reportProgress({ stage: "opening", prepared });
+      yield* reportProgress({ stage: "synchronizing", prepared });
       return {
-        prepared: {
-          environmentId: entry.target.environmentId,
-          label: entry.target.label,
-          httpBaseUrl: "https://machine.example.test/",
-          socketUrl: "wss://machine.example.test/ws",
-          httpAuthorization: null,
-          target: entry.target,
-        },
+        prepared,
         session: {
           client: {} as WsRpcProtocolClient,
           initialConfig: Effect.die(new Error("Initial config is not used here.")),
@@ -244,7 +257,10 @@ describe("EnvironmentSupervisor focus bursts", () => {
 
   it.effect("brings attempts forward, boundedly, for machines connected a minute ago", () =>
     Effect.gen(function* () {
-      const idle = yield* measure(yield* makeFleet({ lastConnectedAgoMs: 60_000 }), waitTenMinutes());
+      const idle = yield* measure(
+        yield* makeFleet({ lastConnectedAgoMs: 60_000 }),
+        waitTenMinutes(),
+      );
       const fleet = yield* makeFleet({ lastConnectedAgoMs: 60_000 });
       const focused = yield* measure(fleet, focusTwentyTimes(fleet));
       yield* report("recent-1m", { idle, focused });
@@ -270,6 +286,29 @@ describe("EnvironmentSupervisor focus bursts", () => {
       // Random is pinned at its maximum here, so each waits the full spread.
       expect(yield* fleet.totalAttempts).toBe(before);
       yield* TestClock.adjust(EnvironmentSupervisor.FOCUS_RETRY_STAGGER_MS);
+      yield* settle();
+      expect(yield* fleet.totalAttempts).toBe(before + FAILING_MACHINES);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("spreads them too when focus comes before the floor", () =>
+    Effect.gen(function* () {
+      const fleet = yield* makeFleet({ lastConnectedAgoMs: 60_000 });
+      // At 125 s every machine failed at 122 s and waits until 182 s.
+      for (let step = 0; step < 4; step += 1) {
+        yield* TestClock.adjust(FOCUS_SPACING_MS);
+        yield* settle();
+      }
+      yield* TestClock.adjust(5_000);
+      yield* settle();
+      const before = yield* fleet.totalAttempts;
+      yield* fleet.wake("retry-hint");
+      yield* settle();
+      // Floor at 132 s, then the full spread (Random pinned at its maximum).
+      yield* TestClock.adjust(7_000 + EnvironmentSupervisor.FOCUS_RETRY_STAGGER_MS - 1);
+      yield* settle();
+      expect(yield* fleet.totalAttempts).toBe(before);
+      yield* TestClock.adjust(1);
       yield* settle();
       expect(yield* fleet.totalAttempts).toBe(before + FAILING_MACHINES);
     }).pipe(Effect.provide(TestClock.layer())),
@@ -311,6 +350,69 @@ describe("EnvironmentSupervisor focus bursts", () => {
       const after = yield* fleet.attempts;
       expect(after[0]).toBe(before[0]! + 1);
       expect(after.slice(1)).toEqual(before.slice(1));
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("publishes 6 times for a reconnect that succeeds (9 before 1902)", () =>
+    Effect.gen(function* () {
+      let back = false;
+      const fleet = yield* makeFleet({ connects: () => back });
+      yield* TestClock.adjust(FOCUS_SPACING_MS);
+      yield* settle();
+      back = true;
+      // The failure at 30 s waits 32 s.
+      const counts = yield* measure(
+        fleet,
+        Effect.gen(function* () {
+          yield* TestClock.adjust(32_000);
+          yield* settle();
+        }),
+      );
+      for (const supervisor of fleet.supervisors) {
+        expect((yield* SubscriptionRef.get(supervisor.state)).phase).toBe("connected");
+      }
+      // Per machine: connecting x3 (preparing, opening, synchronizing),
+      // prepared once, session once, connected.
+      expect(counts.attempts).toBe(FAILING_MACHINES);
+      expect(counts.publishes).toBe(FAILING_MACHINES * 6);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  // Not changed by 1902, measured so it stays visible: a blocked machine has
+  // no retry timer, so a window coming back is one of the few things that
+  // tries it again.
+  it.effect("still tries a blocked machine once per window return", () =>
+    Effect.gen(function* () {
+      const fleet = yield* makeFleet({
+        failure: new ConnectionBlockedError({ reason: "authentication", detail: "Sign in." }),
+      });
+      const focused = yield* measure(fleet, focusTwentyTimes(fleet));
+      // Only the 10 window shows count; the 10 focus hints do not.
+      expect(focused.attempts).toBe(FAILING_MACHINES * 10);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  // The offline notice's own 30 s timer is not focus: it still asks every
+  // failing machine to try again on each tick while the notice shows.
+  it.effect("runs one attempt per machine per request from an offline notice", () =>
+    Effect.gen(function* () {
+      const idle = yield* measure(yield* makeFleet({}), waitTenMinutes());
+      const fleet = yield* makeFleet({});
+      const requested = yield* measure(
+        fleet,
+        Effect.gen(function* () {
+          for (let tick = 0; tick < FOCUS_EVENTS; tick += 1) {
+            yield* fleet.wake("retry-requested");
+            yield* settle();
+            yield* TestClock.adjust(FOCUS_SPACING_MS);
+            yield* settle();
+          }
+        }),
+      );
+      expect(requested.attempts).toBeGreaterThan(idle.attempts);
+      expect(requested.attempts).toBeLessThanOrEqual(
+        idle.attempts + FAILING_MACHINES * FOCUS_EVENTS,
+      );
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

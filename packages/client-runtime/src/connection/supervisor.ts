@@ -634,7 +634,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // connection atoms, so a value that did not change is not published again
   // (1902: a failed attempt published 5 times, 3 of them unchanged). Only the
   // supervisor's own fiber writes them, so reading first cannot race.
-  const setOption = <A>(ref: SubscriptionRef.SubscriptionRef<Option.Option<A>>, next: Option.Option<A>) =>
+  const setOption = <A>(
+    ref: SubscriptionRef.SubscriptionRef<Option.Option<A>>,
+    next: Option.Option<A>,
+  ) =>
     SubscriptionRef.get(ref).pipe(
       Effect.flatMap((current) =>
         sameOption(current, next) ? Effect.void : SubscriptionRef.set(ref, next),
@@ -1241,10 +1244,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             if (options.loopback) return true;
             if (options.connectedRecently) {
               const stagger = Math.round((yield* Random.next) * FOCUS_RETRY_STAGGER_MS);
-              deadline = Math.min(
-                deadline,
-                Math.max(failedAt + FOCUS_RETRY_FLOOR_MS, (yield* Clock.currentTimeMillis) + stagger),
+              const earliest = Math.max(
+                failedAt + FOCUS_RETRY_FLOOR_MS,
+                yield* Clock.currentTimeMillis,
               );
+              deadline = Math.min(deadline, earliest + stagger);
             }
             break;
           }
