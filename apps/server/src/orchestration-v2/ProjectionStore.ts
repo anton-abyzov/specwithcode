@@ -3036,7 +3036,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "message.updated": {
             const payloadJson = yield* encodeMessagePayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
-            yield* sql`
+            // A streamed delta repeats every key column. Rewrite only the body
+            // and time then, so the indexes on those columns are not rewritten;
+            // a new row or a changed key column takes the full upsert below,
+            // which leaves the same row either way.
+            const touchedMessage = yield* sql<{ readonly hit: number }>`
+              UPDATE orchestration_v2_projection_messages
+              SET
+                updated_at = ${stringField(payload, "updatedAt")},
+                payload_json = ${payloadJson}
+              WHERE message_id = ${event.payload.id}
+                AND thread_id IS ${event.payload.threadId}
+                AND run_id IS ${event.payload.runId}
+                AND node_id IS ${event.payload.nodeId}
+                AND role IS ${event.payload.role}
+                AND streaming IS ${booleanInt(event.payload.streaming)}
+                AND created_at IS ${stringField(payload, "createdAt")}
+              RETURNING 1 AS hit
+            `;
+            if (touchedMessage.length === 0)
+              yield* sql`
               INSERT INTO orchestration_v2_projection_messages (
                 message_id,
                 thread_id,
@@ -3136,7 +3155,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           case "turn-item.updated": {
             const payloadJson = yield* encodeTurnItemPayload(event.payload);
             const payload = parseEncodedPayload(payloadJson);
-            yield* sql`
+            // As for messages: a streamed delta rewrites only the body and time,
+            // and leaves the ten indexes on the key columns alone.
+            const touchedItem = yield* sql<{ readonly hit: number }>`
+              UPDATE orchestration_v2_projection_turn_items
+              SET
+                updated_at = ${stringField(payload, "updatedAt")},
+                payload_json = ${payloadJson}
+              WHERE turn_item_id = ${event.payload.id}
+                AND thread_id IS ${event.payload.threadId}
+                AND run_id IS ${event.payload.runId}
+                AND node_id IS ${event.payload.nodeId}
+                AND provider_thread_id IS ${event.payload.providerThreadId}
+                AND provider_turn_id IS ${event.payload.providerTurnId}
+                AND parent_item_id IS ${event.payload.parentItemId}
+                AND ordinal IS ${event.payload.ordinal}
+                AND type IS ${event.payload.type}
+                AND status IS ${event.payload.status}
+              RETURNING 1 AS hit
+            `;
+            if (touchedItem.length === 0)
+              yield* sql`
               INSERT INTO orchestration_v2_projection_turn_items (
                 turn_item_id,
                 thread_id,
