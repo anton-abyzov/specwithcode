@@ -24,7 +24,9 @@ describe("electron development launcher", () => {
   it("names the microphone and speech recognition in the development app (1884 M-08)", () => {
     const strings = resolveMacBundleInfoPlistStrings("Persi Dev");
     // macOS ends a process that asks for either without its usage string.
-    assert.match(strings.NSMicrophoneUsageDescription ?? "", /Ask Persi/);
+    assert.match(strings.NSMicrophoneUsageDescription ?? "", /Persi Jarvis/);
+    assert.match(strings.NSScreenCaptureUsageDescription ?? "", /Persi Jarvis/);
+    for (const text of Object.values(strings)) assert.notMatch(String(text), /Ask Persi/);
     assert.match(strings.NSSpeechRecognitionUsageDescription ?? "", /on this Mac/);
   });
 

@@ -441,13 +441,13 @@ export function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Persi captures the active window when you use the snapshot shortcut, and views the screen while an Ask Persi session is on.",
+      "Persi captures the active window when you use the snapshot shortcut. While a Persi Jarvis session is on, it views the screen and sends a picture of it with each request to the model you chose.",
     NSDocumentsFolderUsageDescription: "Persi reads project files you open in the desktop app.",
     // Without these macOS ends the process that asks for the microphone or speech (1884 M-08).
     NSMicrophoneUsageDescription:
-      "Persi listens when you start a voice call with the coordinator, turn on the microphone for Live Control, or start an Ask Persi session. Speech is recognized on this Mac. For Ask Persi, only the recognized text of a request goes to the model you chose.",
+      "Persi listens when you start a voice call with the coordinator, turn on the microphone for Live Control, or start a Persi Jarvis session. Speech is recognized on this Mac. For Persi Jarvis, only the recognized text of a request goes to the model you chose.",
     NSSpeechRecognitionUsageDescription:
-      "Persi recognizes speech on this Mac for voice calls, Live Control commands and Ask Persi. For Ask Persi, the recognized text of a request goes to the model you chose.",
+      "Persi recognizes speech on this Mac for voice calls, Live Control commands and Persi Jarvis. For Persi Jarvis, the recognized text of a request goes to the model you chose.",
   };
 }
 
