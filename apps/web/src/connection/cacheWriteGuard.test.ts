@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   CACHE_SAVE_HEAP_PRESSURE_RATIO,
+  fingerprintChunks,
   fingerprintText,
   isHeapUnderPressure,
 } from "./cacheWriteGuard";
@@ -29,6 +30,14 @@ describe("cacheWriteGuard", () => {
     expect(isHeapUnderPressure({ usedJSHeapSize: 10, jsHeapSizeLimit: 0 })).toBe(false);
     expect(isHeapUnderPressure({ usedJSHeapSize: Number.NaN, jsHeapSizeLimit: 100 })).toBe(false);
     expect(isHeapUnderPressure({ usedJSHeapSize: 10, jsHeapSizeLimit: Number.NaN })).toBe(false);
+  });
+
+  it("preserves the stored hash across a split surrogate pair", () => {
+    const value = "a".repeat(262_143) + "𝄞" + "b".repeat(262_144);
+    const chunks = fingerprintChunks(value);
+    expect(chunks.next().done).toBe(false);
+    expect(chunks.next().done).toBe(false);
+    expect(chunks.next()).toEqual({ done: true, value: "524289:1ayur14:1rhzb7c" });
   });
 
   it("gives equal text the same fingerprint and changed text another", () => {
