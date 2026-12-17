@@ -8,7 +8,10 @@ import {
   SLACK_OAUTH_CALLBACK_PATH,
 } from "@specweave-studio/contracts";
 import { isDevProxiedPath } from "@specweave-studio/shared/devProxy";
-import { LIVE_AGENT_ROUTES } from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  LIVE_AGENT_ROUTE_PREFIX,
+  LIVE_AGENT_ROUTES,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import { LIVE_SELECTION_PATH } from "@specweave-studio/shared/liveSelection";
 import { decodeOtlpTraceRecords } from "@specweave-studio/shared/observability";
 import * as Data from "effect/Data";
@@ -357,13 +360,15 @@ const routeMatcher = (paths: ReadonlyArray<`/${string}`>) => {
 
 /**
  * Paths no page may call: the MCP transport (McpHttpServer), and the loose-file grant, live
- * selection and Ask Persi routes, which only the desktop app's own process uses.
+ * selection and Persi Jarvis routes, which only the desktop app's own process uses. Every Persi
+ * Jarvis route sits under one prefix, the plan routes included, so a route added later is covered.
  */
 const isMcpRequest = routeMatcher([
   "/mcp",
   LOOSE_FILE_GRANT_PATH,
   LIVE_SELECTION_PATH,
   ...Object.values(LIVE_AGENT_ROUTES),
+  `${LIVE_AGENT_ROUTE_PREFIX}/*`,
 ]);
 const isSnapshotRequest = routeMatcher(["/api/snapshots/*"]);
 

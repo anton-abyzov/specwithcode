@@ -22,6 +22,12 @@ import { openMediaFile } from "./assets/MediaFile.ts";
 import { WEBHOOK_ROUTE_PREFIX } from "./scheduledTasks/ScheduledTaskService.ts";
 
 import { ORCHESTRATION_PROTOCOL_HEADER } from "@specweave-studio/contracts";
+import {
+  LIVE_AGENT_PLAN_CHOICE_ROUTE,
+  LIVE_AGENT_PLAN_ROUTE,
+  LIVE_AGENT_PLAN_WARM_ROUTE,
+} from "@specweave-studio/shared/liveAgent/planStatus";
+import { LIVE_AGENT_ROUTES } from "@specweave-studio/shared/liveAgent/protocol";
 
 import * as ServerConfig from "./config.ts";
 
@@ -188,6 +194,35 @@ describe("request log", () => {
 });
 
 describe("browser API CORS", () => {
+  it("gives no page a CORS answer for any Persi Jarvis route, the plan routes included", async () => {
+    const layerApp = ServerHttp.layerBrowserApiCors.pipe(
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-cors-test-" })),
+      Layer.provide(NodeServices.layer),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
+    try {
+      for (const route of [
+        LIVE_AGENT_PLAN_ROUTE,
+        LIVE_AGENT_PLAN_CHOICE_ROUTE,
+        LIVE_AGENT_PLAN_WARM_ROUTE,
+        LIVE_AGENT_ROUTES.turn,
+      ]) {
+        const response = await handler(
+          new Request(`https://backend.example${route}`, {
+            method: "OPTIONS",
+            headers: {
+              origin: "https://page.example",
+              "access-control-request-method": "POST",
+            },
+          }),
+        );
+        expect(response.headers.get("access-control-allow-origin"), route).toBeNull();
+      }
+    } finally {
+      await dispose();
+    }
+  });
+
   it("accepts protocol negotiation with authenticated browser headers", async () => {
     const layerRoute = Layer.effectDiscard(
       Effect.gen(function* () {
