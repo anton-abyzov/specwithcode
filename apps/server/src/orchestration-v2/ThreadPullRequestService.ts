@@ -11,6 +11,7 @@ import {
   type ThreadLinkedPullRequest,
 } from "@specweave-studio/contracts";
 import { makeDrainableWorker } from "@specweave-studio/shared/DrainableWorker";
+import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -294,6 +295,18 @@ export const make = Effect.gen(function* () {
           })
         : allGroups;
 
+    // Groups whose worktrees are gone fall back to the project folder, so two
+    // can ask the same folder for the same branch: one lookup serves both.
+    // Same folder means same refs and remotes, so the answer is the same.
+    const passLookups = yield* Cache.make({
+      // Keyed by folder and branch, split on a NUL neither can contain.
+      lookup: (key: string) => {
+        const split = key.indexOf("\u0000");
+        return lookupBranchPullRequest(key.slice(0, split), key.slice(split + 1), request);
+      },
+      capacity: Number.MAX_SAFE_INTEGER,
+    });
+
     yield* Effect.forEach(
       groups.values(),
       (group) =>
@@ -317,7 +330,7 @@ export const make = Effect.gen(function* () {
           const detected =
             first.branch === null
               ? null
-              : yield* lookupBranchPullRequest(cwd, first.branch, request);
+              : yield* Cache.get(passLookups, `${cwd}\u0000${first.branch}`);
           // Counted like the failure it stands in for, so backfill still ends.
           if (detected === SKIPPED_LOOKUP) return failBackfill(group);
           if (detected !== null && !pullRequestMatchesProject(detected, resolvedProject)) {

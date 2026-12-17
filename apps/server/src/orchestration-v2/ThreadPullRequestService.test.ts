@@ -473,6 +473,8 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
     readonly notRepositories: ReadonlySet<string>;
     readonly rounds: number;
     readonly startAt?: DateTime.Utc;
+    /** Worktree folders deleted from disk. */
+    readonly gone?: ReadonlySet<string>;
   }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -482,6 +484,7 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
         const activation = yield* Deferred.make<void>();
         const reads = yield* Queue.unbounded<void>();
         const lookups = new Map<string, number>();
+        const lookupsByBranch = new Map<string, number>();
         const layerDependencies = Layer.mergeAll(
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.never,
@@ -499,9 +502,13 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
             listShells: () => Effect.succeed([project]),
           }),
           Layer.mock(GitManager.GitManager)({
-            branchPullRequest: ({ cwd }) =>
+            branchPullRequest: ({ cwd, branch }) =>
               Effect.suspend(() => {
                 lookups.set(cwd, (lookups.get(cwd) ?? 0) + 1);
+                lookupsByBranch.set(
+                  `${cwd} ${branch}`,
+                  (lookupsByBranch.get(`${cwd} ${branch}`) ?? 0) + 1,
+                );
                 return input.notRepositories.has(cwd)
                   ? Effect.fail(
                       new GitCommandError({
@@ -539,7 +546,9 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
               digest: (_algorithm, data) => Effect.succeed(data),
             }),
           ),
-          FileSystem.layerNoop({ exists: () => Effect.succeed(true) }),
+          FileSystem.layerNoop({
+            exists: (path) => Effect.succeed(!(input.gone?.has(path) ?? false)),
+          }),
         );
         yield* Effect.gen(function* () {
           const service = yield* ThreadPullRequestService.make;
@@ -553,7 +562,7 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
             yield* service.drain;
           }
         }).pipe(Effect.provide(layerDependencies));
-        return lookups;
+        return Object.assign(lookups, { byBranch: lookupsByBranch });
       }),
     );
   const total = (lookups: ReadonlyMap<string, number>, keep: (cwd: string) => boolean = () => true) =>
@@ -606,6 +615,29 @@ describe("ThreadPullRequestServiceV2 sweep cost", () => {
       // Each idle branch once on the backfill and once in 6 sweeps, a sixth per sweep.
       for (const thread of threads.slice(20)) expect(lookups.get(thread.worktreePath!)).toBe(2);
       expect(total(lookups)).toBe(20 * 7 + 144 * 2);
+    }),
+  );
+
+  it.effect("looks a branch up once per pass in a folder several groups fall back to", () =>
+    Effect.gen(function* () {
+      const visitedAt = DateTime.subtract(NOW, { minutes: 1 });
+      // 20 branches each worked on from the project folder by one thread and
+      // from a since-deleted worktree by another: both look up the project folder.
+      const threads = Array.from({ length: 20 }, (_, index) => [
+        branchThread(index, { worktreePath: null, lastVisitedAt: visitedAt }),
+        branchThread(100 + index, { branch: `feature/${index}`, lastVisitedAt: visitedAt }),
+      ]).flat();
+      const gone = new Set(threads.flatMap((thread) => thread.worktreePath ?? []));
+      const lookups = yield* countLookups({
+        threads,
+        notRepositories: new Set(),
+        rounds: 5,
+        startAt: NOW,
+        gone,
+      });
+      // Before: 40 lookups per pass, two per branch (240 over the backfill and 5 passes).
+      expect([...lookups.byBranch.values()]).toEqual(Array.from({ length: 20 }, () => 6));
+      expect(total(lookups)).toBe(20 * 6);
     }),
   );
 });
