@@ -27,6 +27,13 @@
 // switchLoop.mjs and in summary.json. With --switch-loop the older cold deep link,
 // restore and draft checks run only with --legacy. --scale heavy (the owner-shaped
 // fixture) implies --switch-loop, and there --writer-load means the streaming phase.
+// --phases owner runs the owner phase (ownerPhase.mjs) on --scale owner (implied): the
+// background sweeps over 4,700 active threads, 5 unreachable saved environments and the
+// pull request loop over 150 worktrees, with a session-check probe, one thread open per
+// second and 20 window refocus cycles. Its server gets a home that cannot reach the
+// network (lib.mjs ownerHome). Options: --owner-seconds 200, --owner-opens 90,
+// --owner-focus-cycles 20, --owner-stream-rate 1, --owner-stream-threads 2,
+// --owner-rpc-interval 75 (ms).
 // Results: <out>/samples.jsonl (one row per sample and build) and <out>/summary.json
 // with medians and paired deltas against the first build (95% bootstrap interval).
 // The browser is always headless. The builds must share this checkout's lockfile.
@@ -40,6 +47,7 @@ import {
   log,
   machine,
   median,
+  ownerHome,
   pairedDelta,
   probe,
   seed,
@@ -55,6 +63,7 @@ import {
   streamingPlan,
   switchInstrumentation,
 } from "./switchLoop.mjs";
+import { OWNER_METRICS, OWNER_NETWORK_FIELDS, measureOwnerPhase } from "./ownerPhase.mjs";
 
 const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const root = NodePath.resolve(here, "../../..");
@@ -70,14 +79,31 @@ function parseArgs(argv) {
     phases: ["idle", "streaming"],
     streamingThreads: 5,
     streamRate: 2.5,
+    owner: {
+      seconds: 200,
+      opens: 90,
+      focusCycles: 20,
+      streamRate: 1,
+      streamThreads: 2,
+      rpcIntervalMs: 75,
+    },
   };
+  let scaleGiven = false;
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index];
     const value = () => argv[++index];
     if (flag === "--build") {
       const [name, ...rest] = value().split("=");
       options.builds.push({ name, entry: NodePath.resolve(rest.join("=")) });
-    } else if (flag === "--scale") options.scale = value();
+    } else if (flag === "--scale") {
+      options.scale = value();
+      scaleGiven = true;
+    } else if (flag === "--owner-seconds") options.owner.seconds = Number(value());
+    else if (flag === "--owner-opens") options.owner.opens = Number(value());
+    else if (flag === "--owner-focus-cycles") options.owner.focusCycles = Number(value());
+    else if (flag === "--owner-stream-rate") options.owner.streamRate = Number(value());
+    else if (flag === "--owner-stream-threads") options.owner.streamThreads = Number(value());
+    else if (flag === "--owner-rpc-interval") options.owner.rpcIntervalMs = Number(value());
     else if (flag === "--samples") options.samples = Number(value());
     else if (flag === "--navigation") options.navigation = true;
     else if (flag === "--out") options.out = NodePath.resolve(value());
@@ -96,13 +122,17 @@ function parseArgs(argv) {
   if (!options.out) throw new Error("Pass --out <directory outside the repository>");
   // The heavy fixture exists for the switch loop; there --writer-load means the
   // streaming phase (the cross-process writer would only block the server's own writes).
-  if (options.scale === "heavy") options.switchLoop = true;
+  if (options.phases.includes("owner")) {
+    if (!scaleGiven) options.scale = "owner";
+    if (options.scale !== "owner") throw new Error("--phases owner runs on --scale owner");
+  }
+  if (options.scale === "heavy" || options.scale === "owner") options.switchLoop = true;
   if (options.switchLoop && options.writerLoad) {
     options.writerLoad = false;
     if (!options.phases.includes("streaming")) options.phases.push("streaming");
   }
-  if (options.phases.some((phase) => phase !== "idle" && phase !== "streaming"))
-    throw new Error("--phases takes idle and/or streaming");
+  if (options.phases.some((phase) => !["idle", "streaming", "owner"].includes(phase)))
+    throw new Error("--phases takes idle, streaming and/or owner");
   if (options.streamingThreads < 1) options.phases = options.phases.filter((p) => p !== "streaming");
   for (const build of options.builds)
     if (!NodeFS.existsSync(build.entry)) throw new Error(`No server entry at ${build.entry}`);
@@ -405,7 +435,17 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
   copySeed(seedDir, baseDir);
   const port = await freePort();
   const probePort = options.switchLoop ? await freePort() : null;
-  const server = await startServer({ entry: build.entry, baseDir, port, probePort });
+  const owner = options.phases.includes("owner") && options.switchLoop;
+  const server = await startServer({
+    entry: build.entry,
+    baseDir,
+    port,
+    probePort,
+    // No git transport, a gh stub without a login, no hosted services (lib.mjs).
+    setupHome: owner ? ownerHome : null,
+    // Every span is written (sample rate 1); keep the whole phase's trace on disk.
+    extraEnv: owner ? { STUDIO_TRACE_MAX_BYTES: String(256 << 20), STUDIO_TRACE_MAX_FILES: "20" } : {},
+  });
   const origin = `http://127.0.0.1:${port}`;
   const row = {
     build: build.name,
@@ -487,7 +527,25 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
       for (const phase of phases) {
         const context = await newContext(browser, origin, session);
         try {
-          const result = await measurePhase({
+          const result =
+            phase === "owner"
+              ? await measureOwnerPhase({
+                  context,
+                  origin,
+                  fixture,
+                  plan,
+                  probePort,
+                  appRoot: options.appRoot,
+                  tag: `${build.name}-${index}-owner`,
+                  homeText,
+                  waitMark,
+                  waitInteractive,
+                  timeoutMs,
+                  session,
+                  baseDir,
+                  settings: options.owner,
+                })
+              : await measurePhase({
             context,
             origin,
             fixture,
@@ -503,6 +561,10 @@ async function sample({ browser, build, seedDir, scratch, fixture, index }) {
             waitInteractive,
             timeoutMs,
           });
+          if (phase === "owner")
+            for (const field of OWNER_NETWORK_FIELDS)
+              if (result[field] !== 0)
+                log(`WARNING ${build.name}#${index}: ${field} = ${JSON.stringify(result[field])}`);
           row.page_errors += result.page_errors;
           for (const [key, value] of Object.entries(result))
             if (key !== "page_errors") row[`${key}@${phase}`] = value;
@@ -599,7 +661,9 @@ const METRICS = [
   "home_tti_ms",
   ...(legacyOn ? LEGACY_METRICS : []),
   ...(options.switchLoop
-    ? options.phases.flatMap((phase) => PHASE_METRICS.map((metric) => `${metric}@${phase}`))
+    ? options.phases.flatMap((phase) =>
+        (phase === "owner" ? OWNER_METRICS : PHASE_METRICS).map((metric) => `${metric}@${phase}`),
+      )
     : []),
 ];
 const RATES = legacyOn ? ["restore_ok", "restore_reload_ok", "draft_kept"] : [];
@@ -703,8 +767,10 @@ async function main() {
           `${build.name}#${index} ready ${round("server_ready_ms")} home ${round("home_fmc_ms")}` +
             (options.switchLoop
               ? options.phases
-                  .map(
-                    (phase) =>
+                  .map((phase) =>
+                    phase === "owner"
+                      ? ` | owner: rpc p99 ${round("rpc_probe_p99_ms@owner")} max ${round("rpc_probe_max_ms@owner")} open p90 ${round("thread_open_under_load_p90_ms@owner")} refocus attempts ${row["refocus_reconnect_attempts@owner"]} longtask ${round("refocus_reconnect_longtask_ms@owner")} pr rounds ${row["pr_sync_rounds@owner"]} git/min ${round("pr_sync_git_spawns_per_min@owner")} shell read ${round("owner_shell_read_ms@owner")}`
+                      :
                       ` | ${phase}: cold ${round(`thread_switch_cold_ms@${phase}`)} return ${round(`thread_return_ms@${phase}`)} focus ${round(`focus_ms@${phase}`)} key ${round(`first_key_ms@${phase}`)} eld99 ${round(`server_eld_p99_ms@${phase}`)} shell/s ${row[`shell_frames_per_s@${phase}`]?.toFixed?.(1)}`,
                   )
                   .join("")
@@ -723,6 +789,7 @@ async function main() {
     phases: options.switchLoop ? options.phases : [],
     streamingThreads: options.switchLoop ? options.streamingThreads : 0,
     streamRate: options.streamRate,
+    owner: options.phases.includes("owner") ? options.owner : undefined,
     scale: options.scale,
     fixture: { ...fixture, recentThreads: fixture.recentThreads?.length },
     samples: options.samples,

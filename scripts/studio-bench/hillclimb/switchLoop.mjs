@@ -249,7 +249,7 @@ function rowLocator(page, title) {
  * One sidebar switch. Returns {switch_ms, focus_ms, focus_miss} measured in the page.
  * The row needle is `<threadId>:`, which every row id of the thread carries.
  */
-async function switchTo(page, thread, { timeoutMs = 20_000, onFocus = null } = {}) {
+export async function switchTo(page, thread, { timeoutMs = 20_000, onFocus = null } = {}) {
   await page.evaluate(
     ({ id, needle, timeoutMs }) => window.__sw.armSwitch({ id, needle, timeoutMs }),
     { id: thread.id, needle: `${thread.id}:`, timeoutMs },

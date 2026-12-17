@@ -4,17 +4,23 @@
 #   bash scripts/studio-bench/hillclimb/ab.sh <base-ref> <head-ref> [restart-load flags...]
 #   bash scripts/studio-bench/hillclimb/ab.sh --prepare-only <ref>...
 #
-# Each ref gets a detached worktree under $PERSI_BENCH_ROOT/builds/<sha> (default
-# /tmp/persi-bench), installed with the frozen lockfile and built (web, then server).
-# A build whose marker matches the ref's SHA is reused. The benchmark itself runs
+# Each ref is exported with `git archive` into a plain directory under
+# $PERSI_BENCH_ROOT/builds/<sha12> (default /tmp/persi-bench; no worktree, no clone),
+# installed with the frozen lockfile and built (web, then server). A build whose
+# marker matches the ref's SHA is reused, including older worktree builds there. The benchmark itself runs
 # from this checkout (its harness and its seeder) under `specweave-studio checks run`,
 # so it never overlaps another heavy check. Pass --out to choose the evidence folder;
 # the default is $PERSI_BENCH_ROOT/ab-<base>-<head>-<time>.
 #
 # Streaming load (--switch-loop, phase "streaming") writes through the server's own
 # event sink, which needs the BenchEventWriter layer. A ref older than that layer gets
-# it applied on top before building (the commit that added BenchEventWriter.ts, found
-# in this checkout's history); the layer is inert unless the harness probe is preloaded.
+# it applied on top before building (the diff of the commit that added
+# BenchEventWriter.ts, found in this checkout's history, applied with `git apply`); the
+# layer is inert unless the harness probe is preloaded.
+#
+# The seeder and the stream driver run from --app-root. Unless you pass one, ab.sh
+# exports and installs this checkout's HEAD commit as well and passes it, so other
+# people's uncommitted edits in this working tree never reach the fixture.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,16 +54,24 @@ prepare() {
     echo "$dir/apps/server/dist/bin.mjs"
     return
   fi
-  if [[ ! -d "$dir" ]]; then
-    git -C "$repo" worktree add --detach "$dir" "$sha" >&2
-  else
-    git -C "$dir" checkout --detach --force -q "$sha" >&2
-    git -C "$dir" reset --hard -q "$sha" >&2
+  if [[ -e "$dir/.git" ]]; then
+    # A worktree from an older ab.sh whose marker does not match: leave it alone.
+    dir="$dir.export"
+    marker="$dir/.persi-bench-built"
+    if [[ -f "$marker" && "$(cat "$marker")" == "$key" && -f "$dir/apps/server/dist/bin.mjs" ]]; then
+      echo "ab.sh: reusing $dir for $ref ($sha)" >&2
+      echo "$dir/apps/server/dist/bin.mjs"
+      return
+    fi
   fi
-  rm -f "$marker"
+  # A plain export directory is ours to replace.
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  git -C "$repo" archive --format=tar "$sha" | tar -x -C "$dir"
   if [[ -n "$overlay" ]]; then
     echo "ab.sh: applying BenchEventWriter (${overlay:0:12}) on $ref" >&2
-    git -C "$dir" cherry-pick --no-commit "$overlay" >&2 || die "BenchEventWriter does not apply on $ref"
+    git -C "$repo" diff "$overlay^" "$overlay" | (cd "$dir" && git apply) >&2 ||
+      die "BenchEventWriter does not apply on $ref"
   fi
   echo "ab.sh: building $ref ($key) in $dir" >&2
   "${gate[@]}" --label "1902 build ${sha:0:9}" -- bash -c '
@@ -88,7 +102,16 @@ head_entry="$(prepare "$head_ref")"
 
 args=("$@")
 has_out=0
-for arg in "${args[@]+"${args[@]}"}"; do [[ "$arg" == "--out" ]] && has_out=1; done
+has_app_root=0
+for arg in "${args[@]+"${args[@]}"}"; do
+  [[ "$arg" == "--out" ]] && has_out=1
+  [[ "$arg" == "--app-root" ]] && has_app_root=1
+done
+if [[ $has_app_root -eq 0 ]]; then
+  # The harness's own committed tree seeds the fixture and drives the stream.
+  harness_entry="$(prepare HEAD)"
+  args+=(--app-root "${harness_entry%/apps/server/dist/bin.mjs}")
+fi
 if [[ $has_out -eq 0 ]]; then
   tag="$(git -C "$repo" rev-parse --short "$base_ref")-$(git -C "$repo" rev-parse --short "$head_ref")"
   args+=(--out "$bench_root/ab-$tag-$(date +%Y%m%d-%H%M%S)")

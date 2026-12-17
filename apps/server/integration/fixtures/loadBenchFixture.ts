@@ -53,6 +53,13 @@ export interface HeavyShape {
   readonly churn: number;
   readonly coordinatorTurns: number;
   readonly coordinatorItemsPerTurn: number;
+  /**
+   * Set only by "owner": unsettled threads on their own branch and worktree, so the
+   * pull request discovery loop looks each one up every minute.
+   */
+  readonly pullRequestThreads?: number;
+  /** Of those, how many worktrees lost their git metadata (deleted worktrees). */
+  readonly deadWorktrees?: number;
 }
 
 export const LOAD_BENCH_SCALES: Readonly<Record<string, LoadBenchScale>> = {
@@ -101,6 +108,32 @@ export const LOAD_BENCH_SCALES: Readonly<Record<string, LoadBenchScale>> = {
       coordinatorItemsPerTurn: 200,
     },
   },
+  // The owner's live database as the background workers see it: about 4,700 active
+  // threads, so a full shell read costs what it costs there, and 150 threads on their
+  // own branches and worktrees (25 of them deleted) for the pull request loop. The
+  // long threads are left out: the owner phase measures background work, not big
+  // timelines, and they would double the seed time.
+  owner: {
+    name: "owner",
+    projects: 6,
+    threadsPerProject: 0,
+    bigThreadTurns: 2,
+    itemsPerTurn: 100,
+    largeOutputEvery: 0,
+    largeOutputBytes: 0,
+    smallOutputBytes: 0,
+    heavy: {
+      smallThreads: 4_690,
+      smallThreadTurns: 4,
+      smallThreadItems: 5,
+      longThreads: [],
+      churn: 2,
+      coordinatorTurns: 4,
+      coordinatorItemsPerTurn: 200,
+      pullRequestThreads: 150,
+      deadWorktrees: 25,
+    },
+  },
   // Cheap enough for a shared CI runner.
   small: {
     name: "small",
@@ -131,6 +164,8 @@ export function threadCreated(input: {
   readonly title: string;
   readonly seconds: number;
   readonly settled: boolean;
+  readonly branch?: string | null;
+  readonly worktreePath?: string | null;
 }): OrchestrationV2DomainEvent {
   const createdAt = at(input.seconds);
   return {
@@ -146,8 +181,8 @@ export function threadCreated(input: {
       modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
-      branch: null,
-      worktreePath: null,
+      branch: input.branch ?? null,
+      worktreePath: input.worktreePath ?? null,
       activeProviderThreadId: null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: input.threadId },
       forkedFrom: null,
@@ -859,10 +894,49 @@ export function heavyNavigationPlan(scale: LoadBenchScale, recent = 80) {
   };
 }
 
+export interface PullRequestThreadRef {
+  /** Index among the small threads (heavySmallThreadRef). */
+  readonly index: number;
+  readonly id: ThreadId;
+  readonly projectIndex: number;
+  readonly branch: string;
+  /** Its worktree's git metadata is removed after seeding: lookups find no repository. */
+  readonly dead: boolean;
+}
+
+/**
+ * The small threads that sit on their own branch and worktree ("owner" scale), spread
+ * over the older threads so none of them is among the recent threads the switch loops
+ * navigate. Every (count / deadWorktrees)-th of them has a deleted worktree.
+ */
+export function pullRequestThreadPlan(scale: LoadBenchScale): ReadonlyArray<PullRequestThreadRef> {
+  const shape = scale.heavy;
+  const count = shape?.pullRequestThreads ?? 0;
+  if (shape === undefined || count === 0) return [];
+  const stride = Math.max(1, Math.floor((shape.smallThreads - 100) / count));
+  const dead = Math.min(shape.deadWorktrees ?? 0, count);
+  // Every `period`-th thread has a deleted worktree, the first `dead` of them.
+  const period = dead === 0 ? 0 : Math.max(1, Math.floor(count / dead));
+  return Array.from({ length: count }, (_, k) => {
+    const index = 7 + k * stride;
+    const ref = heavySmallThreadRef(shape, scale.projects, index);
+    return {
+      index,
+      id: ref.id,
+      projectIndex: ref.projectIndex,
+      branch: `bench/pr-${k + 1}`,
+      dead: period > 0 && k % period === 0 && k / period < dead,
+    };
+  });
+}
+
 /** Heavy threads in write order; the big thread is written last so it is newest. */
 export function* heavyLoadBenchThreads(
   scale: LoadBenchScale,
   navigation = false,
+  /** Branch and worktree of a small thread by index ("owner" scale), else none. */
+  worktreeOf: (index: number) => { branch: string; worktreePath: string } | undefined = () =>
+    undefined,
 ): Generator<LoadBenchThreadPlan> {
   const shape = scale.heavy!;
   let seconds = 0;
@@ -890,6 +964,7 @@ export function* heavyLoadBenchThreads(
   for (let index = 0; index < shape.smallThreads; index++) {
     seconds += 60;
     const ref = heavySmallThreadRef(shape, scale.projects, index);
+    const worktree = worktreeOf(index);
     yield {
       projectIndex: ref.projectIndex,
       created: threadCreated({
@@ -897,8 +972,9 @@ export function* heavyLoadBenchThreads(
         projectId: loadBenchProjectId(ref.projectIndex),
         title: ref.title,
         seconds,
-        // Most of a real sidebar is settled history.
-        settled: index % 5 !== 0,
+        // Most of a real sidebar is settled history; a thread on its own branch is open work.
+        settled: worktree === undefined && index % 5 !== 0,
+        ...(worktree === undefined ? {} : worktree),
       }),
       turns: Array.from({ length: shape.smallThreadTurns }, (_, turn) =>
         heavyTurnEvents({
