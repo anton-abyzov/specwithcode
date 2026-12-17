@@ -73,7 +73,7 @@ import {
   resolveQuickAction,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
-import { shouldRefreshGitStatusOnFocus } from "./gitStatusFocusRefresh";
+import { requestGitStatusFocusRefresh } from "./gitStatusFocusRefresh";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
 import { Button } from "~/components/ui/button";
@@ -1300,10 +1300,10 @@ export default function GitActionsControl({
       }
       refreshTimeout = window.setTimeout(() => {
         refreshTimeout = null;
-        if (activeEnvironmentId === null || !shouldRefreshGitStatusOnFocus(activeEnvironmentId, gitCwd)) {
-          return;
-        }
-        requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+        if (activeEnvironmentId === null) return;
+        requestGitStatusFocusRefresh(activeEnvironmentId, gitCwd, () =>
+          requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd),
+        );
       }, GIT_STATUS_WINDOW_REFRESH_DEBOUNCE_MS);
     };
     const handleVisibilityChange = () => {

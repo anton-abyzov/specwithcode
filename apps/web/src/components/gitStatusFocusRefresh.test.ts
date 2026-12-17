@@ -5,30 +5,57 @@ import {
   GIT_STATUS_FOCUS_REFRESH_REPEAT_MS,
 } from "./gitStatusFocusRefresh.ts";
 
+function harness() {
+  let now = 0;
+  const timers: Array<{ at: number; run: () => void }> = [];
+  const gate = createFocusRefreshGate({
+    now: () => now,
+    schedule: (run, delayMs) => timers.push({ at: now + delayMs, run }),
+  });
+  return {
+    gate,
+    advance(ms: number) {
+      now += ms;
+      for (const timer of timers.filter((each) => each.at <= now)) {
+        timers.splice(timers.indexOf(timer), 1);
+        timer.run();
+      }
+    },
+  };
+}
+
 describe("createFocusRefreshGate", () => {
-  it("asks for git status once when two buttons for one repository see the same return", () => {
-    let now = 0;
-    const gate = createFocusRefreshGate(GIT_STATUS_FOCUS_REFRESH_REPEAT_MS, () => now);
+  it("folds asks within the interval into one trailing refresh", () => {
+    const page = harness();
     let refreshes = 0;
-    for (let back = 0; back < 20; back += 1) {
-      // Two buttons, each debounced to one call per return: 40 before 1902.
-      if (gate("env-1", "/repo")) refreshes += 1;
-      now += 10;
-      if (gate("env-1", "/repo")) refreshes += 1;
-      now += 30_000;
-    }
-    expect(refreshes).toBe(20);
+    const refresh = () => {
+      refreshes += 1;
+    };
+    // A return, a focus flap 300 ms later and a second button, then quiet.
+    page.gate("env-1", "/repo", refresh);
+    page.advance(300);
+    page.gate("env-1", "/repo", refresh);
+    page.advance(10);
+    page.gate("env-1", "/repo", refresh);
+    expect(refreshes).toBe(1);
+    page.advance(GIT_STATUS_FOCUS_REFRESH_REPEAT_MS);
+    expect(refreshes).toBe(2);
+    page.advance(60_000);
+    expect(refreshes).toBe(2);
   });
 
-  it("keeps repositories and machines apart and asks again after the interval", () => {
-    let now = 0;
-    const gate = createFocusRefreshGate(GIT_STATUS_FOCUS_REFRESH_REPEAT_MS, () => now);
-    expect(gate("env-1", "/repo")).toBe(true);
-    expect(gate("env-1", "/other")).toBe(true);
-    expect(gate("env-2", "/repo")).toBe(true);
-    now += GIT_STATUS_FOCUS_REFRESH_REPEAT_MS - 1;
-    expect(gate("env-1", "/repo")).toBe(false);
-    now += 1;
-    expect(gate("env-1", "/repo")).toBe(true);
+  it("refreshes at once for a return after the interval, and keeps repositories apart", () => {
+    const page = harness();
+    let refreshes = 0;
+    const refresh = () => {
+      refreshes += 1;
+    };
+    page.gate("env-1", "/repo", refresh);
+    page.gate("env-1", "/other", refresh);
+    page.gate("env-2", "/repo", refresh);
+    expect(refreshes).toBe(3);
+    page.advance(GIT_STATUS_FOCUS_REFRESH_REPEAT_MS);
+    page.gate("env-1", "/repo", refresh);
+    expect(refreshes).toBe(4);
   });
 });
