@@ -201,10 +201,14 @@ export const ACTIVITY_REPORT_REPEAT_MS = 10_000;
 /** The longest a report waits for the page to go idle after a focus change. */
 export const ACTIVITY_REPORT_IDLE_TIMEOUT_MS = 1_000;
 
-/** Everything a report says except when it was made. */
+/**
+ * Everything a report says except when it was made. The last input time moves
+ * on every pointer move and key, so only whether there was any counts: a
+ * newer time goes out with the next report that is sent anyway (1902).
+ */
 export function activityReportFingerprint(report: ClientActivityReportInput): string {
-  const { observedAt: _observedAt, ...said } = report;
-  return JSON.stringify(said);
+  const { observedAt: _observedAt, lastInteractionAt, ...said } = report;
+  return JSON.stringify({ ...said, interacted: lastInteractionAt !== undefined });
 }
 
 /**

@@ -292,6 +292,18 @@ describe("activity report repeats", () => {
       }
     }
     expect(sends).toBe(machines.length);
+    // Typing or moving the pointer through a burst is not a new report either.
+    const typedAt = 10_000 + 9_000;
+    const typing = createActivityReport(machines[0]!, typedAt, typedAt + 100, {
+      lastUserInteractionAtMs: typedAt,
+      hostEnvironmentId: null,
+    });
+    deduper.accepted(machines[0]!, typing, typedAt + 100, deduper.begin(machines[0]!));
+    const stillTyping = createActivityReport(machines[0]!, typedAt + 400, typedAt + 500, {
+      lastUserInteractionAtMs: typedAt + 400,
+      hostEnvironmentId: null,
+    });
+    expect(deduper.shouldSend(machines[0]!, stillTyping, typedAt + 500)).toBe(false);
     // The 25 s tick renews the 45 s lease whatever it says.
     const tick = 10_000 + 25_000;
     expect(
