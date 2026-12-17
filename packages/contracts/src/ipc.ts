@@ -1276,6 +1276,13 @@ export interface DesktopLiveAgentBridge {
   readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
   readonly onNotice?: (listener: (error: string) => void) => () => void;
   readonly visionModels?: (version: number) => Promise<DesktopLiveAgentResult>;
+  /** A connection or picture check on the draft. The key is write-only. */
+  readonly routeCheck?: (request: {
+    readonly check: "connection" | "vision";
+    readonly baseUrl: string;
+    readonly model: string;
+    readonly apiKey?: string;
+  }) => Promise<DesktopLiveAgentResult>;
   readonly getConfig: () => Promise<DesktopLiveAgentResult>;
   readonly saveConfig: (
     patch: Readonly<Record<string, unknown>>,
