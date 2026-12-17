@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Promotion to Latest (docs/studio/release-train.md): how a build reaches everyone.
 
-There is one channel. Release macOS publishes every 1.1+ build as a GitHub prerelease that never
-takes Latest (scripts/studio-projects/release-flags.mjs), because the Windows and Linux apps are
-attached 20 to 60 minutes later and a Mac-only Latest would break the website's
-`releases/latest/download/` links for them. `promote` picks the newest build that
+There is one channel, and each platform is released on its own (decision of December 17, 2026).
+Release macOS publishes every 1.1+ build as a GitHub prerelease; the Windows and Linux apps are
+attached 20 to 60 minutes later. `promote` does not wait for them. It picks the newest build that
 
   - is above the current Latest release and at or above 1.1.0,
-  - carries the macOS, Windows and Linux update manifests, fully uploaded,
-  - has a Windows and Linux attach that checks out against its own checksum file (release-state in
-    scripts/release-windows-linux.ts: a failed verification or a repair in progress waits), and
+  - carries the macOS update manifest, fully uploaded,
+  - has either no Windows and Linux files yet (they are pending) or a Windows and Linux attach that
+    checks out against its own checksum file (release-state in scripts/release-windows-linux.ts: a
+    failed verification, a half-finished upload or a repair in progress waits), and
   - is not held (`hold`), read again just before the edit,
 
 and promotes that same release: not a draft, not a prerelease, Latest, with notes that list the
-builds it includes. Nothing is rebuilt. There is no soak and no daily limit: Release Windows and
+builds it includes and say which platforms are available and which are pending. Installed Windows
+and Linux apps read the newest release that carries their own manifest (apps/desktop/src/updates/
+platformFeed.ts), and persi.dev's download buttons go to the newest release that has each file, so
+a pending platform keeps its previous build. Once the files of a pending platform check out, any
+later train run rewrites that release's line to list it as available. Nothing is rebuilt. There is no soak and no daily limit: Release Windows and
 Linux starts the promotion as soon as it has attached its files, and an hourly run catches anything
 that was missed. A run that finds nothing to promote ends green and changes nothing.
 
@@ -42,7 +46,15 @@ import tempfile
 VERSION_RE = re.compile(r'^v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
 TRAIN_SINCE = (1, 1, 0)
 MANIFESTS = ('latest-mac.yml', 'latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml')
-HOLD_RE = re.compile(r'^<!-- release-train: hold: (.*) -->\n(?:\*\*Held(?: from stable)?:\*\*.*\n)?', re.MULTILINE)
+MAC_MANIFEST = 'latest-mac.yml'
+# The platforms that may be pending on a promoted build, with the manifests each needs.
+LATER_PLATFORMS = (('Windows', ('latest.yml',)), ('Linux', ('latest-linux.yml', 'latest-linux-arm64.yml')))
+# Notes edited in GitHub's web form come back with CRLF line ends.
+PENDING_RE = re.compile(r'^<!-- release-train: pending: (.*?) -->\r?\n', re.MULTILINE)
+AVAILABLE_RE = re.compile(r'^Available on macOS; [^\n]*? pending\. ', re.MULTILINE)
+# release-state found no Windows or Linux files on the release: they are pending, not broken.
+ATTACH_PENDING = 'pending'
+HOLD_RE = re.compile(r'^<!-- release-train: hold: (.*?) -->\r?\n(?:\*\*Held(?: from stable)?:\*\*.*\r?\n)?', re.MULTILINE)
 NOTES_LIMIT = 120_000  # GitHub refuses release bodies over 125,000 characters.
 
 
@@ -85,12 +97,50 @@ def current_stable(releases):
     return None, None
 
 
-def missing_manifests(release):
+def missing_manifests(release, wanted=MANIFESTS):
     """Manifests the release lacks or holds only partly: a failed upload can leave an asset in the
     `starter` state, or an empty one, under its final name."""
     names = {asset.get('name') for asset in release.get('assets') or []
              if asset.get('state', 'uploaded') == 'uploaded' and (asset.get('size') is None or asset['size'] > 0)}
-    return [name for name in MANIFESTS if name not in names]
+    return [name for name in wanted if name not in names]
+
+
+def pending_platforms(release, attach):
+    """The platforms of a promotable build whose files are not there yet. attach is what
+    verify_attach said: None when the Windows and Linux attach checks out."""
+    if attach is not None:
+        return [name for name, _ in LATER_PLATFORMS]
+    return [name for name, wanted in LATER_PLATFORMS if missing_manifests(release, wanted)]
+
+
+def joined(names):
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+
+
+def day(moment):
+    return f'{moment:%B} {moment.day}, {moment.year}'
+
+
+def availability(pending, now):
+    """The first line of a promoted build's notes, after its marker."""
+    if not pending:
+        return f'Available on macOS, Windows and Linux; made the Latest release on {day(now)}.'
+    verb = 'is' if len(pending) == 1 else 'are'
+    return (f'<!-- release-train: pending: {", ".join(pending)} -->\n'
+            f'Available on macOS; {joined(pending)} {verb} pending. Made the Latest release on {day(now)}.')
+
+
+def completed_notes(body, now):
+    """A promoted build's notes once its pending platforms check out, or None when nothing is pending."""
+    match = PENDING_RE.search(body or '')
+    if not match:
+        return None
+    added = [name.strip() for name in match.group(1).split(',') if name.strip()]
+    body = PENDING_RE.sub('', body, count=1)
+    line = f'Available on macOS, Windows and Linux ({joined(added) if added else "the rest"} since {day(now)}). '
+    if AVAILABLE_RE.search(body):
+        return AVAILABLE_RE.sub(line, body, count=1)
+    return line.strip() + '\n' + body
 
 
 def outcome(action, version='', reason='', included=()):
@@ -115,8 +165,8 @@ def decide(releases, requested='', passed_over=None):
         why = None
         if held(release) is not None:
             why = f'held ({held(release)})'
-        elif missing_manifests(release):
-            why = 'missing ' + ', '.join(missing_manifests(release))
+        elif missing_manifests(release, (MAC_MANIFEST,)):
+            why = 'missing ' + MAC_MANIFEST
         if why and requested:
             return outcome('refuse', version, f'v{version} {why}')
         if why:
@@ -124,21 +174,21 @@ def decide(releases, requested='', passed_over=None):
             continue
         included = [v for v, r in builds(releases) if r.get('prerelease') and key(v) <= key(version)
                     and key(v) >= TRAIN_SINCE and (stable is None or key(v) > key(stable))]
-        return outcome('promote', version, f'promoting v{version} to Latest (complete on every platform)', included)
+        return outcome('promote', version, f'promoting v{version} to Latest', included)
     if requested:
         return outcome('refuse', requested, f'v{requested} is not an unpromoted build above the current Latest')
     return outcome('noop', stable or '', 'nothing to promote'
                    + (f": {'; '.join(skipped[:5])}" if skipped else ': no build above the current Latest'))
 
 
-def stable_notes(version, release, releases, included, now):
-    """The promoted release's body: what it includes, then each included build's own notes."""
+def stable_notes(version, release, releases, included, now, pending=()):
+    """The promoted release's body: which platforms have it, what it includes, then each included
+    build's own notes."""
     stable, _ = current_stable(releases)
     by_version = dict(builds(releases))
     since = f' since {stable}' if stable and key(stable) >= TRAIN_SINCE else ''
     others = [v for v in included if v != version]
-    lines = [f'<!-- release-train: promoted {iso(now)} -->',
-             f'Complete on macOS, Windows and Linux; made the Latest release on {now:%B} {now.day}, {now.year}.']
+    lines = [f'<!-- release-train: promoted {iso(now)} -->', availability(list(pending), now)]
     if not stable or key(stable) < TRAIN_SINCE:
         lines.append(f'SpecWithCode {version} starts the 1.1 line. 1.0.x is '
                      f'frozen at {stable or "its last release"}; 1.0 installs update to this one.')
@@ -200,7 +250,9 @@ def attach_problems(repo, version):
     lines = [line.replace('::error::', '') for line in (done.stdout + done.stderr).splitlines() if line.strip()]
     if done.returncode == 0:
         return None
-    if done.returncode in (3, 4):  # 3: no Windows or Linux files; 4: an inconsistent attach.
+    if done.returncode == 3:  # No Windows or Linux files yet: those platforms are pending.
+        return ATTACH_PENDING
+    if done.returncode == 4:  # An inconsistent attach: a failed check, a half upload or a repair.
         return '; '.join(lines[:3]) or f'release-state exited {done.returncode}'
     # Anything else (a GitHub read or network error) proves nothing about the files: the run fails
     # and the next one tries again, instead of passing the build over.
@@ -287,6 +339,40 @@ def announce(line, refused):
     print(f"::{'error' if refused else 'notice'}::{line}")
 
 
+REFRESH_DEPTH = 10  # Promoted builds whose pending platforms are looked at on each run, newest first.
+
+
+def refresh_pending(repo, releases, now, dry_run, run=gh, verify_attach=attach_problems):
+    """Marks the pending platforms of recently promoted builds available once their files check out.
+    Only that line of the notes changes; the release stays as it is (Latest or not)."""
+    for version, listed in builds(releases)[:REFRESH_DEPTH]:
+        if listed.get('prerelease') or not PENDING_RE.search(listed.get('body') or ''):
+            continue
+        # As in promote: read the release, check the files, read it again, and require the very assets
+        # the check saw, so a repair that replaced or removed a file meanwhile leaves it pending.
+        before = read_release(repo, version, run=run)
+        problems = verify_attach(repo, version)
+        if problems == ATTACH_PENDING:
+            continue
+        if problems:
+            print(f'::warning::v{version} is Latest-promoted with Windows and Linux pending, and its attach does not '
+                  f'check out ({problems}). Repair it: run Release Windows and Linux with version={version}, '
+                  f'dry_run=false and replace=true.')
+            continue
+        release = read_release(repo, version, run=run)
+        if (release.get('prerelease') or release.get('draft') or missing_manifests(release)
+                or asset_ids(before) != asset_ids(release)):
+            continue
+        notes = completed_notes(release.get('body') or '', now)
+        if notes is None:
+            continue
+        if dry_run:
+            print(f'Release train (dry run): would mark v{version} available on every platform')
+            continue
+        edit_body(repo, version, notes, run=run)
+        announce(f'Release train: v{version} is now available on macOS, Windows and Linux.', False)
+
+
 def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_npm):
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     commands = parser.add_subparsers(dest='command', required=True)
@@ -326,8 +412,10 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
         return 0
 
     if args.command == 'status':
-        stable, _ = current_stable(releases)
+        stable, stable_release = current_stable(releases)
         print(f'latest: v{stable}' if stable else 'latest: none')
+        if stable_release and PENDING_RE.search(stable_release.get('body') or ''):
+            print(f"pending on v{stable}: {PENDING_RE.search(stable_release['body']).group(1)}")
         for version, release in builds(releases)[:20]:
             if release.get('prerelease') and key(version) >= TRAIN_SINCE:
                 state = held(release) and f'held: {held(release)}' or (
@@ -356,6 +444,9 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
         print(f"v{requested} {'held' if args.command == 'hold' else 'no longer held'}")
         return 0
 
+    if args.command == 'promote':
+        refresh_pending(args.repo, releases, now, args.dry_run, run=run, verify_attach=verify_attach)
+
     # The newest build whose Windows and Linux files check out: one whose verification failed, or
     # that a repair is replacing, is passed over (and named), so it never holds back an older good one.
     passed_over = {}
@@ -364,7 +455,7 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
         if result['action'] != 'promote':
             break
         problems = verify_attach(args.repo, result['version'])
-        if not problems:
+        if not problems or problems == ATTACH_PENDING:
             break
         if requested:
             result = outcome('refuse', result['version'],
@@ -388,9 +479,9 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
             why = 'is no longer an unpromoted build'
         elif held(release) is not None:
             why = f'was held ({held(release)})'
-        elif missing_manifests(release):
-            why = 'lost ' + ', '.join(missing_manifests(release))
-        elif problems:
+        elif missing_manifests(release, (MAC_MANIFEST,)):
+            why = 'lost ' + MAC_MANIFEST
+        elif problems and problems != ATTACH_PENDING:
             why = f'no longer checks out ({problems})'
         elif asset_ids(before) != asset_ids(release):
             why = 'had files replaced or removed while it was checked'
@@ -400,7 +491,9 @@ def main(argv=None, run=gh, now=None, verify_attach=attach_problems, npm=read_np
                              f"v{result['version']} {why} since the train read it")
     write_output([('action', result['action']), ('version', result['version']), ('reason', result['reason'])])
     if result['action'] == 'promote' and not args.dry_run:
-        notes = stable_notes(result['version'], release, releases, result['included'], now)
+        # problems is None (the attach checks out) or ATTACH_PENDING here: anything else refused above.
+        pending = pending_platforms(release, problems or None)
+        notes = stable_notes(result['version'], release, releases, result['included'], now, pending)
         edit_body(args.repo, result['version'], notes, '--prerelease=false', '--latest', run=run)
         state = json.loads(run('release', 'view', f"v{result['version']}", '-R', args.repo,
                                '--json', 'isPrerelease,isDraft'))

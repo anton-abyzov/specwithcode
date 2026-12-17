@@ -352,6 +352,7 @@ jobs:
       contents: read
     steps:
       - name: Start the Windows and Linux build
+        id: windows_linux
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
@@ -371,6 +372,7 @@ jobs:
             echo "v$VERSION is not published; nothing to build for Windows and Linux"
             exit 0
           fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
           # Match this version's own run by title (release-windows-linux.yml's run-name), not by
           # time: release runs overlap, and a build dispatched for another version while this one
           # ran made 1.0.265 skip its own. With RELEASE_WINDOWS_LINUX_ON_PUBLISH on, the release
@@ -387,6 +389,18 @@ jobs:
           gh workflow run release-windows-linux.yml -R "$GITHUB_REPOSITORY" \
             -f version="$VERSION" -f dry_run=false
           echo "Started the Windows and Linux build for $VERSION"
+
+      # Each platform is released on its own (docs/studio/release-train.md): the macOS files are
+      # signed, notarized, checked and published now, so Release train can make the build Latest
+      # with Windows and Linux pending, without waiting for their attach or the hourly run. Never a
+      # reason to fail the release: the train also runs hourly and after the attach.
+      - name: Ask for the promotion to Latest
+        if: steps.windows_linux.outputs.published == 'true' && contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh workflow run release-train.yml -R "$GITHUB_REPOSITORY" --ref main
 
   # Provenance for the published macOS files, while the repository is public.
   attest_macos:

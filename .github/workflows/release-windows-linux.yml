@@ -1122,7 +1122,8 @@ jobs:
           if [ "$DRY_RUN" != true ]; then
             latest="$(gh api "repos/$FEED_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
             prerelease="$(gh api "repos/$FEED_REPOSITORY/releases/tags/v$VERSION" --jq .prerelease 2> /dev/null || true)"
-            # A build is a prerelease, never Latest, until release-train.yml promotes it below.
+            # A build is a prerelease until release-train.yml promotes it once its macOS files are
+            # complete; it may already be Latest with Windows and Linux pending.
             if [ "$latest" != "v$VERSION" ] && [ "$prerelease" != true ]; then
               echo "::warning::The Latest release on $FEED_REPOSITORY is ${latest:-none}, not v$VERSION; installs only update from the Latest release."
             fi
@@ -1299,9 +1300,10 @@ jobs:
             gh release edit "v$VERSION" -R "$repo" --notes-file "$body"
           done
 
-      # The build is complete now: every platform's files and feeds are on the release, so Release
-      # train makes the newest complete, unheld build Latest (docs/studio/release-train.md). Last,
-      # after the notes were edited above. Never a reason to fail the attach: the train also runs hourly.
+      # The Windows and Linux files and feeds are on the release now, so Release train marks them
+      # available on a build that is Latest with them pending, or promotes the build if it was not
+      # yet (docs/studio/release-train.md). Last, after the notes were edited above. Never a reason
+      # to fail the attach: the train also runs hourly.
       - name: Ask for the promotion to Latest
         if: needs.plan.outputs.dry_run != 'true' && contains(fromJSON('["anton-abyzov/persi","anton-abyzov/specwithcode"]'), github.repository)
         continue-on-error: true
