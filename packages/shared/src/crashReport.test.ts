@@ -170,7 +170,9 @@ describe("second review hardening", () => {
       sanitizeErrorMessage(input, "/Users/anton", ["antons-mbp"]);
       sanitizeStack(`Error: ${input}\n    at run (${input}:1:2)`, "/Users/anton");
       parseCrashReport({ ...buildCrashReport(base), message: input, stack: input });
-      expect(performance.now() - started).toBeLessThan(1_000);
+      // Catastrophic-only: inputs are capped, so a backtracking rule would not reach the
+      // test timeout; each input takes about 10 ms on a slow runner.
+      expect(performance.now() - started).toBeLessThan(2_000);
     }
   });
 

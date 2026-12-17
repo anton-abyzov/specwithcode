@@ -1,10 +1,11 @@
 # shellcheck shell=bash
-# Sourced by release-self-test.sh (at its 1500-line cap) for increment 1239, phase 5: the run record
+# Sourced by release-self-test.sh (group channel) for increment 1239, phase 5: the run record
 # every release writes (updates/runs/release-<version>-<runId>.json, here under the stub staging
 # root), resume keeping its rows, --stage running one stage of the release graph in order (and
 # refusing one whose needs are not done), the 8 server shards and their merge, the lock wait of a
 # --stage job, and .github/workflows/release.yml expressing the same graph. Uses the self-test's
-# check, run, has, lacks, make_machine, use_machine, stub_set, stages_after, lines and WORK.
+# check, run, has, lacks, make_machine, use_machine, stub_set, stages_after, lines and its group's
+# WORK (release-self-test-lib.sh).
 
 record_file() {  # record_file: this staging folder's run record
   printf '%s/runs/release-%s-%s.json\n' "$STAGING" "$1" "$(cat "$STAGE/run-id" 2> /dev/null)"
