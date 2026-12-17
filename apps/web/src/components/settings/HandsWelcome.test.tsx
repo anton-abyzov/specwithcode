@@ -274,7 +274,7 @@ it("counts only what macOS reported, never a permission it did not read", async 
   const { bridge, click, report } = await mount(chosen, false);
   bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });
   await click("Continue");
-  expect(text()).toContain("Allow access on this Mac");
+  expect(text()).toContain("Couldn’t check access");
   expect(text()).toContain("Not checked yet");
   expect(text()).not.toContain("Allowed");
   expect(text()).not.toContain("of 3 allowed");
@@ -709,6 +709,29 @@ it("checks a replaced key even when the chosen model is already saved", async ()
   expect(text()).toContain("OpenAI did not accept this API key");
 });
 
+it("drops the previous route and billing text when a saved model changes to Ollama", async () => {
+  const { click, toReview, buttons, pick, bridge } = await mount({ ...chosen, decider: "planner" });
+  await toReview();
+  expect(text()).toContain("OpenAI gets screen images");
+  await act(async () => buttons("Change")[0]!.props.onClick());
+  await pick("Your own server");
+  const [address, model, , input, output] = tree.root.findAllByType(Input);
+  await act(async () => {
+    address!.props.onChange({ target: { value: "http://localhost:11434/v1" } });
+    model!.props.onChange({ target: { value: "local-vision" } });
+    input!.props.onChange({ target: { value: "0" } });
+    output!.props.onChange({ target: { value: "0" } });
+  });
+  const status = await bridge.status();
+  if (!status.ok) throw Error();
+  bridge.status.mockResolvedValueOnce(ok({ ...status.value, recipients: ["Local server"] }));
+  await click("Continue");
+  expect(text()).toContain("Ollama on this Mac");
+  expect(text()).toContain("Persi sends nothing off this Mac");
+  expect(text()).not.toMatch(/OpenAI|ChatGPT|per session/);
+  expect(bridge.permissions).toHaveBeenCalledTimes(2);
+});
+
 it("sets up a compatible server in place with the same validation as the settings page", async () => {
   const { bridge, click } = await mount({ provider: "openai-compatible" });
   await click("Turn on Persi Jarvis");
@@ -789,9 +812,8 @@ it("names the safety check in plain words, changes it in place and blocks a miss
   await toReview();
   expect(text()).toContain("OpenAI Decisions (GPT-6 Luna)");
   expect(text()).toContain("Uses the same OpenAI key");
-  expect(text()).toMatch(
-    /sends OpenAI a screen picture, the front app, the names and places of on-screen controls, what you said or typed, the pointer and earlier steps\..*only the text is sent/,
-  );
+  expect(text()).toContain("OpenAI gets screen images");
+  expect(text()).toContain("Speech to text on this Mac");
   expect(text()).not.toMatch(/planner|Vision model|Recipients|Manage OpenAI key/);
   await act(async () => buttons("Change")[1]!.props.onClick());
   // The editor says what each check measured.
@@ -825,9 +847,9 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
     { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain("doesn’t run on OpenAI");
+  expect(text()).toContain("Add an OpenAI key for safety checks");
   expect(text()).toContain(
-    "sends api.example.com a screen picture, the front app, the names and places of on-screen controls, what you said or typed, the pointer and earlier steps. OpenAI gets each step and your request",
+    "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
   const field = tree.root.findByProps({ "aria-label": "OpenAI API key for safety checks" });
   await act(async () => field.props.onChange({ target: { value: "sk-check" } }));
@@ -853,7 +875,7 @@ it("offers an explicit restart instead of asking for an applied grant again", as
   expect(bridge.permissionAction).toHaveBeenCalledWith("screen", "openPane");
 });
 
-it("says why Start is off when access is lost after setup, and leads back to it", async () => {
+it("names revoked access after voice options and opens only the affected pane", async () => {
   const { bridge, click, report, toReview, openVoiceOptions } = await mount(chosen);
   await toReview();
   const lost = {
@@ -867,18 +889,78 @@ it("says why Start is off when access is lost after setup, and leads back to it"
   // Back to the page that opened it, then to the summary.
   expect(text()).toContain("Spending limit");
   await click("Done");
-  expect(text()).toContain("needs access on this Mac before it can start");
+  expect(text()).toContain("Screen Recording");
   expect(
     tree.root.findAllByType("button").find((el) => el.children.includes("Agree and start"))?.props
       .disabled,
   ).toBe(true);
-  await click("Allow access");
-  expect(text()).toContain("Allow access on this Mac");
+  await click("Open System Settings");
+  expect(bridge.permissionAction).toHaveBeenCalledExactlyOnceWith("screen", "openPane");
+});
+
+it("rechecks on review entry after a failed voice read, then queues focus while checking", async () => {
+  const { bridge, report, events, buttons, click, toReview } = await mount(chosen);
+  await toReview();
+  await click("Back");
+  const focus = () =>
+    act(async () => {
+      events.dispatchEvent(new Event("focus"));
+    });
+  bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });
+  await focus();
+  const delayed = deferredPromise<ReturnType<typeof ok<LiveAgentPermissionReport>>>();
+  bridge.permissions.mockReturnValueOnce(delayed.promise);
+  await click("Continue");
+  const start = () => buttons("Agree and start")[0]!.props.disabled;
+  expect(start()).toBe(true);
+  expect(text()).toContain("Checking access");
+  expect(text()).not.toContain("Allow access");
+  await focus();
+  bridge.permissions.mockRejectedValueOnce(new Error("probe unavailable"));
+  await act(async () => delayed.resolve(ok(report)));
+  expect(bridge.permissions).toHaveBeenCalledTimes(4);
+  expect(text()).toContain("Couldn’t check access");
+  expect(start()).toBe(true);
+  expect(text()).not.toContain("Open System Settings");
+  await click("Check again");
+  expect(start()).toBe(false);
+  expect(tree.root.findAllByProps({ role: "alert" })).toHaveLength(0);
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+});
+
+it("refuses consent and start if access is revoked after the last check, then rechecks on focus", async () => {
+  const { bridge, click, report, toReview, events } = await mount(chosen);
+  await toReview();
+  bridge.permissions.mockResolvedValueOnce(
+    ok({
+      ...report,
+      ready: false,
+      permissions: { ...report.permissions, screen: "denied" },
+    }),
+  );
+  await click("Agree and start");
+  expect(text()).toContain("Screen Recording");
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  expect(text()).not.toContain("Screen Recording");
+  await click("Agree and start");
+  expect(bridge.start).toHaveBeenCalledOnce();
 });
 
 it("names the ChatGPT plan only when the server lets it run", async () => {
   const off = await mount(
-    { ...chosen, provider: "codex-plan", model: "gpt-plan", prices: null, hasKey: false },
+    {
+      ...chosen,
+      provider: "codex-plan",
+      model: "gpt-plan",
+      prices: null,
+      hasKey: false,
+      decider: "planner",
+    },
     true,
     { ready: false, reason: "codex_unavailable" },
   );
@@ -890,13 +972,14 @@ it("names the ChatGPT plan only when the server lets it run", async () => {
     ...chosen,
     provider: "codex-plan",
     model: "gpt-plan",
+    decider: "planner",
     prices: null,
     hasKey: false,
   });
   await on.toReview();
   expect(text()).toContain("Your ChatGPT plan");
-  expect(text()).toContain("ChatGPT plan allowance, shared by ChatGPT and Codex");
-  expect(text()).not.toContain("Stops at");
+  expect(text()).toContain("Shared ChatGPT plan allowance");
+  expect(text()).not.toContain("per session");
 });
 
 it("offers the ChatGPT plan with its live status and saves it only after the check passes", async () => {

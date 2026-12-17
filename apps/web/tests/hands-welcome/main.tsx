@@ -77,6 +77,24 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
     prices: { inputPerM: 0, outputPerM: 0 },
     decider: "planner",
   },
+  ollama: {
+    ...server,
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "local-vision",
+    prices: { inputPerM: 0, outputPerM: 0 },
+    hasKey: false,
+    decider: "planner",
+  },
+  mixed: {
+    ...server,
+    baseUrl: "http://localhost:11434/v1",
+    model: "local-vision",
+    prices: { inputPerM: 0, outputPerM: 0 },
+    hasKey: false,
+    decider: "jev",
+    speak: true,
+  },
+  router: { ...server, baseUrl: "https://openrouter.ai/api/v1", decider: "jev" },
   jev: { ...openai, decider: "jev" },
   plan: {
     enabled: true,
@@ -136,7 +154,11 @@ const ok = <T,>(value: T) => ({ ok: true as const, value });
 function status(): LiveAgentStatus {
   // As the server's recipientsOf names them.
   const host = config.provider === "openai-compatible" ? new URL(config.baseUrl).hostname : "";
-  const planner = !host ? "OpenAI" : host === "localhost" ? "Local server" : host;
+  const planner = !host
+    ? "OpenAI"
+    : ["localhost", "127.0.0.1", "[::1]"].includes(host)
+      ? "Local server"
+      : host;
   const recipients = [planner];
   if (config.decider === "openai-decisions") recipients.push("OpenAI");
   const jev = jevLabel();
@@ -250,7 +272,27 @@ const bridge = {
     return ok(config);
   },
   status: async () => ok(status()),
-  permissions: async () => ok(report()),
+  // The verifier changes only this stand-in and dispatches focus inside its headless page.
+  permissions: async () => {
+    const change = document.documentElement.dataset.probe;
+    const initial = report();
+    if (change === "pending") return new Promise<never>(() => {});
+    if (change === "busy") return { ok: false as const, error: "busy" as const };
+    if (change === "stop")
+      return ok<LiveAgentPermissionReport>({
+        ...initial,
+        ready: false,
+        required: [...initial.required, "inputMonitoring"],
+        permissions: { ...initial.permissions, inputMonitoring: "missing" },
+      });
+    if (change === "denied" || change === "relaunch" || change === "restricted")
+      return ok<LiveAgentPermissionReport>({
+        ...initial,
+        ready: false,
+        permissions: { ...initial.permissions, screen: change },
+      });
+    return ok(initial);
+  },
   permissionAction: async (name: string, action: string, practice?: Practice) => {
     if (action === "openPane" || action === "request") granted.add(name);
     if (practice) return practise(practice);
@@ -337,6 +379,7 @@ Object.assign(window, {
 Object.assign(window, {
   desktopBridge: {
     liveAgent: bridge,
+    relaunchForComputerUse: async () => {},
     getAppBranding: () => ({ displayName: "Persi" }),
     openExternal: async (url: string) => {
       document.documentElement.dataset.opened = url;

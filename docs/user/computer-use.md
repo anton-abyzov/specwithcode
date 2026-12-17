@@ -240,14 +240,15 @@ model, access, voice and the summary. Nothing opens Settings.
    your audio never leaves the Mac. **Also speak replies** is off by default.
    **Continue** saves your choice and goes on; nothing on this page is
    required.
-5. Read the summary: the model, the safety check, what leaves this Mac, the
-   cost and when it asks first. Each step sends the model's company a picture
-   of the screen, the front app, the names and places of the controls on
-   screen, what you said or typed, the pointer position and the earlier steps
-   of this task. With your ChatGPT plan at its limit, the title says when it
-   is ready and the model row shows the reset time. A
-   safety check on another company gets each step and your request. Your
-   voice is turned into text on this Mac; only the text is sent. It asks
+5. Review the model, safety check, data sharing, cost and voice settings.
+   The model gets a screen image, the front app, control names and positions,
+   your request, the pointer and earlier steps. A separate check gets the
+   request, action, target and app as text only. With a local model and
+   local checks, Persi sends nothing off this Mac. A local server can still
+   forward requests. With a local model and a hosted check, only the check
+   goes off this Mac. Paid checks count toward your session limit even when
+   the model runs locally or uses your ChatGPT plan. If the plan reaches
+   its limit, the model row shows the reset time when available. It asks
    before steps that send, pay or delete, and before it types into a password
    or card field. **Change** next to the model or the safety check opens that
    choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
@@ -272,8 +273,11 @@ model, access, voice and the summary. Nothing opens Settings.
      apply.
 
    **More options** holds **Speak replies** (off by default), the spending
-   limit for each time you call it and **Voice options**. If access on this
-   Mac is lost, the summary says so and **Allow access** leads back to it.
+   limit for each time you call it and **Voice options**. The summary checks
+   access on entry, when you return to the app and before starting. If the
+   check fails, choose **Check again**. If a grant is missing, follow the
+   named System Settings link. If macOS needs a restart of the app, choose
+   **Quit and reopen**. Agreement to share data is a separate step.
 
 6. Choose **Agree and start**. Switch to the app where you want help. Move the
    pointer to pause or press Esc twice to stop.

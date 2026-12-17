@@ -168,9 +168,9 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       await page.waitForTimeout(400);
     };
     // A finished setup with access allowed opens on its summary.
-    const toReview = async () => {
+    const toReview = async (heading = "Ready when you are") => {
       await button("Continue").click();
-      await dialog.getByText("Ready when you are").waitFor();
+      await dialog.getByText(heading).waitFor();
     };
     const changeModel = async () => {
       await dialog.getByRole("button", { name: "Change" }).nth(0).click();
@@ -538,9 +538,9 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "GPT-6.1 Terra",
       "OpenAI Decisions (GPT-6 Luna)",
       "Uses the same OpenAI key",
-      "sends OpenAI a screen picture",
-      "the pointer and earlier steps",
-      "only the text is sent",
+      "OpenAI gets screen images, app details, your request and prior steps",
+      "Speech to text on this Mac",
+      "Text replies only",
       "Billed to your OpenAI API account",
       "types a password or submits a sign-in",
       "Agree and start",
@@ -579,8 +579,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot("15-safety-check-jev-saved", ["Saved. Jev uses your OpenRouter key."]);
     await button("Done").click();
     await shot("16-review-jev", [
-      "OpenRouter gets each step and your request",
-      "Jev checks bill your OpenRouter key",
+      "OpenRouter gets your request and each step as text",
+      "OpenRouter bills Jev checks",
     ]);
     // Voice options: the same character, asking "Can you hear me?" for a sample reply.
     await button("More options").click();
@@ -614,35 +614,91 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
 
     // Your own server, with OpenAI Decisions: the check needs its own OpenAI key.
     await open("custom");
-    await toReview();
+    await toReview("Review your setup");
     await shot("21-review-own-server-decisions", [
       "llm.example.com",
-      "doesn’t run on OpenAI",
-      "Safety checks bill your OpenAI account",
+      "Add an OpenAI key for safety checks",
+      "OpenAI bills the check separately",
     ]);
     await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
     await button("Save").click();
     await shot(
       "22-review-own-server-check-key-saved",
-      ["Uses its own OpenAI key", "OpenAI gets each step"],
-      ["doesn’t run on OpenAI"],
+      ["Uses its own OpenAI key", "OpenAI gets your request and each step as text"],
+      ["Add an OpenAI key for safety checks"],
     );
     await changeModel();
     await shot("23-model-saved-server", ["Server address", "Saved"]);
     await open("local");
     await toReview();
     await shot("24-review-local-server", [
-      "stay on your server",
-      "Free. Your server runs on this Mac.",
+      "Persi sends nothing off this Mac",
+      "No local model charge.",
     ]);
 
     // Jev chosen in a saved setup, without and then with its key.
     await open("jev");
-    await toReview();
+    await toReview("Review your setup");
     await shot("25-review-jev-no-provider", ["Jev"]);
     await open("jev", "&jev=openrouter-key");
     await toReview();
-    await shot("26-review-jev-key", ["OpenRouter gets each step", "Agree and start"]);
+    await shot("26-review-jev-key", [
+      "OpenRouter gets your request and each step as text",
+      "Agree and start",
+    ]);
+
+    // Probe the summary itself, including a grant revoked after the access step.
+    await open("configured", "&perm=3");
+    await toReview();
+    const probe = async (value) =>
+      page.evaluate((state) => {
+        document.documentElement.dataset.probe = state;
+        window.dispatchEvent(new Event("focus"));
+      }, value);
+    const checkStart = async (name, disabled) => {
+      if ((await button("Agree and start").isDisabled()) !== disabled)
+        failures.push(`${name} ${pass} ${width}: incorrect Start availability`);
+    };
+    await shot("26a-granted", ["Agree and start"], ["Allow access", "Open System Settings"]);
+    await checkStart("granted", false);
+    for (const [change, expected] of [
+      ["denied", ["Screen Recording", "Open System Settings"]],
+      ["stop", ["Stop keys", "Input Monitoring", "Open System Settings"]],
+      ["relaunch", ["Screen Recording", "Quit and reopen"]],
+      ["restricted", ["administrator", "Screen Recording"]],
+      ["busy", ["Couldn’t check access", "Check again"]],
+      ["pending", ["Checking access on this Mac"]],
+    ]) {
+      await probe(change);
+      await dialog.getByText(expected[0], { exact: false }).first().waitFor();
+      await shot(`26b-${change}`, expected, ["Allow access"]);
+      await checkStart(change, true);
+    }
+    for (const [state, expected] of [
+      ["ollama", ["Ollama", "Persi sends nothing off this Mac", "Text replies only"]],
+      [
+        "mixed",
+        [
+          "Ollama",
+          "OpenRouter gets your request and each step as text",
+          "Mac voice",
+          "per session",
+        ],
+      ],
+      [
+        "router",
+        [
+          "Your OpenRouter key",
+          "OpenRouter gets screen images",
+          "OpenRouter bills the model and Jev checks",
+        ],
+      ],
+    ]) {
+      await open(state, state === "ollama" ? "" : "&jev=openrouter-key");
+      await toReview();
+      await shot(`26c-${state}`, expected, ["OpenAI", "Allow access"]);
+      await checkStart(state, false);
+    }
 
     // The first shortcut belongs to another app.
     await open("taken");
@@ -747,7 +803,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await shot(
       "32-review-plan",
       ["Your ChatGPT plan", "ChatGPT plan allowance", "OpenAI’s terms", "Same model"],
-      ["Stops at"],
+      ["per session"],
     );
     // A plan saved at its limit: the summary says when steps can run, not "ready".
     await open("fresh", "&plan=limit_reached");
