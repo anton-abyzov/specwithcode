@@ -73,6 +73,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.managedUpdatesEnroll]: AuthAccessWriteScope,
   [WS_METHODS.managedUpdatesRevoke]: AuthAccessWriteScope,
   [WS_METHODS.managedUpdatesCheck]: AuthEnvironmentMaintainScope,
+  // Closes, pauses or stops work Persi started on that machine (1904); owner-only on the server.
+  [WS_METHODS.serverRunMachineResourceAction]: AuthEnvironmentMaintainScope,
   [WS_METHODS.machineHandoffPrepare]: AuthOrchestrationOperateScope,
   [WS_METHODS.machineHandoffReceive]: AuthSourceControlWriteScope,
   // Provisioning reads the machine like Check readiness and installs like a server update.

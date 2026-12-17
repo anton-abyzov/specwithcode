@@ -29,20 +29,21 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 
 ## Commands
 
-| Check                       | Command                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------- |
-| Web typecheck               | `node node_modules/typescript/bin/tsc --noEmit --project apps/web/tsconfig.json`                   |
-| Server typecheck            | `node node_modules/typescript/bin/tsc --noEmit --project apps/server/tsconfig.json`                |
-| Web build (from `apps/web`) | `node ../../node_modules/vite-plus/bin/vp build`                                                   |
-| Server build                | `node apps/server/scripts/cli.ts build`                                                            |
-| Chart fences and fallback   | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/ChatMarkdown.output.test.tsx` |
-| Coordinator on iOS (Xcode)  | `swift test --package-path apps/ios/SWCKit --filter Coordinator`                                   |
-| Personal chat boundary      | `node node_modules/vite-plus/bin/vp test run apps/server/src/mcp/personalChatBoundary.test.ts`     |
-| One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                               |
-| Project conversation        | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/studio/ProjectAgent.test.tsx` |
-| Project call on macOS       | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/window/ProjectCall.test.ts`          |
-| Live Control on macOS       | `bash native/live-control/tests/check.sh all`                                                      |
-| Live Control stage timings  | `bash native/live-control/tests/check.sh bench`                                                    |
+| Check                       | Command                                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Web typecheck               | `node node_modules/typescript/bin/tsc --noEmit --project apps/web/tsconfig.json`                                         |
+| Server typecheck            | `node node_modules/typescript/bin/tsc --noEmit --project apps/server/tsconfig.json`                                      |
+| Web build (from `apps/web`) | `node ../../node_modules/vite-plus/bin/vp build`                                                                         |
+| Server build                | `node apps/server/scripts/cli.ts build`                                                                                  |
+| Chart fences and fallback   | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/ChatMarkdown.output.test.tsx`                       |
+| Coordinator on iOS (Xcode)  | `swift test --package-path apps/ios/SWCKit --filter Coordinator`                                                         |
+| Personal chat boundary      | `node node_modules/vite-plus/bin/vp test run apps/server/src/mcp/personalChatBoundary.test.ts`                           |
+| One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                                                     |
+| Project conversation        | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/studio/ProjectAgent.test.tsx`                       |
+| Project call on macOS       | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/window/ProjectCall.test.ts`                                |
+| Live Control on macOS       | `bash native/live-control/tests/check.sh all`                                                                            |
+| Machine resources           | `node node_modules/vite-plus/bin/vp test run apps/server/src/resourceTelemetry apps/web/src/components/machineResources` |
+| Live Control stage timings  | `bash native/live-control/tests/check.sh bench`                                                                          |
 
 The thread activity fixture builds with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/skills-used/vite.config.ts`. Check it headless with `node apps/web/tests/skills-used/verify.mjs <absolute-evidence-directory>`.
 

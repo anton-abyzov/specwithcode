@@ -198,6 +198,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server understands regenerateTitle on thread.meta.update. Absent on
       older servers, so clients hide the action instead of sending it. */
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
+  /** Answers `server.subscribeMachineResources` and `server.runMachineResourceAction`
+      (the machine resource leaderboard). Absent on older servers, so clients show a plain
+      reason instead of subscribing. */
+  machineResources: Schema.optionalKey(Schema.Boolean),
   /** Accepts `thread.move-to-project`; older servers omit it. */
   threadProjectMove: Schema.optionalKey(Schema.Boolean),
   /** Accepts `design.move` and answers moved designs with `movedTo`; older servers omit it. */

@@ -186,15 +186,20 @@ function processDepths(
   return depths;
 }
 
+// In the desktop app the server is itself a child of Electron main, so the walk
+// stops at the server: anything under it (agents, terminals, preview browsers)
+// belongs to the server, not to Electron.
 function isElectronDescendant(
   pid: number,
   processesByPid: ReadonlyMap<number, ResourceMonitorProcessSample>,
   electronPids: ReadonlySet<number>,
+  serverPid: number,
 ): boolean {
   const visited = new Set<number>();
   let currentPid = pid;
   while (!visited.has(currentPid)) {
     visited.add(currentPid);
+    if (currentPid === serverPid) return false;
     if (electronPids.has(currentPid)) return true;
     const current = processesByPid.get(currentPid);
     if (!current || current.ppid <= 0 || current.ppid === currentPid) return false;
@@ -506,7 +511,7 @@ export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult
             ? "electron-main"
             : electronMetric
               ? electronCategory(electronMetric)
-              : isElectronDescendant(process.pid, processesByPid, electronPids)
+              : isElectronDescendant(process.pid, processesByPid, electronPids, input.serverPid)
                 ? inferredElectronCategory(process)
                 : "server-child";
     const firstSeenAt = previous?.process.firstSeenAt ?? DateTime.makeUnsafe(sampledAtMs);

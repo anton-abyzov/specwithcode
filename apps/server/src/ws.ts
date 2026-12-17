@@ -184,6 +184,9 @@ import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
 import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
+import * as MachineResourceActions from "./resourceTelemetry/MachineResourceActions.ts";
+import * as MachineResources from "./resourceTelemetry/MachineResources.ts";
+import * as MachineResourcesRpc from "./resourceTelemetry/MachineResourcesRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AccessRequests from "./access/AccessRequests.ts";
 import {
@@ -781,6 +784,8 @@ const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation).omit(
   WS_METHODS.scheduledTasksRotateWebhookToken,
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   WS_METHODS.scheduledTasksGetWebhookDelivery,
+  WS_METHODS.serverSubscribeMachineResources,
+  WS_METHODS.serverRunMachineResourceAction,
 );
 // When a resuming client's cursor is more than this many events behind the
 // current head, skip the per-event catch-up replay and send a fresh shell
@@ -3960,6 +3965,8 @@ const layerWsRpc = (
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
     Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
+    // Machine resource leaderboard (1904): the stream and the owner actions.
+    Layer.merge(MachineResourcesRpc.layerRpcHandlers),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,
@@ -4141,6 +4148,10 @@ const inferredWebSocketLayer = Layer.unwrap(
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const snapshots = yield* SnapshotService.SnapshotService;
+    // One sampler and one action runner for every connection (1904): the per-connection
+    // handler layer is built per socket, so it only sees what is passed in here.
+    const machineResources = yield* MachineResources.MachineResources;
+    const machineResourceActions = yield* MachineResourceActions.MachineResourceActions;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const sql = yield* SqlClient.SqlClient;
     const browserExtension = yield* BrowserExtension.BrowserExtension;
@@ -4252,9 +4263,14 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime services across connections in one of pipe's 20 steps.
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(PullRequestService.PullRequestService, pullRequests),
                   Layer.succeed(SnapshotService.SnapshotService, snapshots),
+                  Layer.succeed(MachineResources.MachineResources, machineResources),
+                  Layer.succeed(
+                    MachineResourceActions.MachineResourceActions,
+                    machineResourceActions,
+                  ),
                 ),
               ),
               Layer.provide(

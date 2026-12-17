@@ -20,6 +20,10 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import {
+  ProviderProcessSupervisor,
+  type SuperviseProviderProcess,
+} from "../../process/ProviderProcessSupervisor.ts";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -466,6 +470,23 @@ const expectModelFailure = (errorMessage: string) =>
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
 describe("PiAdapterV2", () => {
+  it.effect("registers the Pi child against its session thread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const roots: Array<[number | undefined, string | undefined]> = [];
+      yield* openRuntime(fake).pipe(
+        Effect.provideService(ProviderProcessSupervisor, {
+          reserve: Effect.succeed<SuperviseProviderProcess>((pid, owner) =>
+            Effect.sync(() => {
+              roots.push([pid, owner?.threadId]);
+            }),
+          ),
+        }),
+      );
+      assert.deepEqual(roots, [[FAKE_PID, THREAD_ID]]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("gives the running session a turn's reply style before its prompt", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;

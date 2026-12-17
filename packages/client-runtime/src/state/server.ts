@@ -1116,6 +1116,13 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.subscribeResourceTelemetry,
       idleTtlMs: 0,
     }),
+    // One stream per machine and detail, shared by every view that shows it; dropped as soon
+    // as the last view unmounts, so the server stops sampling for it (1904 AC-08).
+    machineResources: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:machine-resources",
+      tag: WS_METHODS.serverSubscribeMachineResources,
+      idleTtlMs: 0,
+    }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",
       tag: WS_METHODS.serverGetResourceTelemetryHistory,
@@ -1384,6 +1391,10 @@ export function createServerEnvironmentAtoms<R, E>(
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
+    }),
+    runMachineResourceAction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:machine-resource-action",
+      tag: WS_METHODS.serverRunMachineResourceAction,
     }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",

@@ -1708,7 +1708,10 @@ const layerCodexAppServerClientFactoryCommand = (
                   }),
               ),
             );
-            yield* superviseProviderProcess(Number(handle.pid));
+            yield* superviseProviderProcess(Number(handle.pid), {
+              threadId: input.threadId,
+              shared: true,
+            });
             const context = yield* Layer.build(CodexClient.layerChildProcess(handle, options));
             return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
               Effect.provide(context),
@@ -1850,7 +1853,11 @@ export const layerAppServerClientFactory: Layer.Layer<
                 }),
             ),
           );
-          yield* superviseProviderProcess(Number(handle.pid));
+          // One app-server can serve several threads; its shells are placed by worktree.
+          yield* superviseProviderProcess(Number(handle.pid), {
+            threadId: input.threadId,
+            shared: true,
+          });
           const protocolLogger = makeCodexAppServerProtocolLogger({
             nativeEventLogger,
             threadId: input.threadId,

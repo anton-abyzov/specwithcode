@@ -2413,6 +2413,8 @@ export const ServerSettings = Schema.Struct({
   quotaAlertDismissals: QuotaAlertDismissals.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Read the public feed of reset announcements; off stops every request to it. */
   resetAnnouncementsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Whole-machine CPU and memory by owner (top-bar meter and Overview leaderboard); off stops the machine sampling. */
+  machineResourcesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Running "use it until it resets" overrides; see `QuotaBoost`. */
   quotaBoosts: QuotaBoosts.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /**
@@ -2858,6 +2860,7 @@ export const ServerSettingsPatch = Schema.Struct({
   /** Merged by alert key. */
   quotaAlertDismissals: Schema.optionalKey(QuotaAlertDismissals),
   resetAnnouncementsEnabled: Schema.optionalKey(Schema.Boolean),
+  machineResourcesEnabled: Schema.optionalKey(Schema.Boolean),
   /** Merged by account key; null ends one. */
   quotaBoosts: Schema.optionalKey(QuotaBoosts),
   defaultThreadEnvMode: Schema.optionalKey(Schema.NullOr(ThreadEnvMode)),

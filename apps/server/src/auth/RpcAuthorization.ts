@@ -306,6 +306,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverSubscribeMachineResources]: AuthDiagnosticsReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,
@@ -540,6 +541,9 @@ const OWNER_ONLY_RPC_METHODS: ReadonlySet<string> = new Set([
   // Approving a mod lets its code run in every window of this machine: a person's
   // call, never another machine's key that learned the mod's name and hash.
   WS_METHODS.modsApprove,
+  // Stops or pauses a thread's work from the machine leaderboard (1904): a person's
+  // call, never another machine's key that reached this socket.
+  WS_METHODS.serverRunMachineResourceAction,
   // A snapshot is made, removed or written into a project only by a person here (1747 AC-03);
   // the handlers also check that this connection is a person.
   ...ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS,
@@ -556,6 +560,9 @@ const ownerOnlyRpcMessage = (method: string) => {
     method === WS_METHODS.personalLinkSendContinuation
   ) {
     return "Open both machines through Persi on an approved device. A machine pairing alone cannot copy a personal chat.";
+  }
+  if (method === WS_METHODS.serverRunMachineResourceAction) {
+    return "Only a person using this machine can close, pause or stop its work from the leaderboard.";
   }
   return method === WS_METHODS.clearCopilotSignInFailure
     ? "Only this machine's owner can retry Copilot sign-in."

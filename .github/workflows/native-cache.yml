@@ -80,6 +80,10 @@ jobs:
         if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
         run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target ${{ matrix.rust_target }}
 
+      - name: Test resource monitor on the target OS
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        run: cargo test --locked --release --manifest-path native/resource-monitor/Cargo.toml --target ${{ matrix.rust_target }} -- machine::tests
+
       - name: Build capture helpers
         if: steps.capture_helper_cache.outputs.cache-hit != 'true'
         run: |
@@ -151,3 +155,7 @@ jobs:
       - name: Build resource monitor
         if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
         run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target ${{ matrix.rust_target }}
+
+      - name: Test resource monitor on the target OS
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        run: cargo test --locked --release --manifest-path native/resource-monitor/Cargo.toml --target ${{ matrix.rust_target }} -- machine::tests

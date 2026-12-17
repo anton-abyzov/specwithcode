@@ -208,6 +208,7 @@ import { LibraryPane } from "./shell/LibraryPane";
 import { ProjectArtifactShelf } from "./shell/ProjectArtifactShelf";
 import { useProjectArtifacts } from "../../studio/useProjectArtifacts";
 import { ArtifactsPane, ProjectArtifactsButton } from "./shell/ArtifactsPane";
+import { MachineResourcePill } from "../machineResources/MachineResourcePill";
 import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
@@ -2034,6 +2035,7 @@ export function ProjectWorkspaceSurface({
                 ) : null}
               </div>
               <div className="project-header-actions sws-top-actions">
+                <MachineResourcePill />
                 {headerArtifactsButtonShown({
                   paneOpen,
                   threadSelected: selectedThread !== null,

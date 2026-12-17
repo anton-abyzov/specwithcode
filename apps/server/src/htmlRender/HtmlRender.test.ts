@@ -28,6 +28,7 @@ import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
+import * as ProcessOwners from "../resourceTelemetry/ProcessOwners.ts";
 
 // Real-browser tests run only when this names a chrome-headless-shell, for
 // example one Studio installed under <Studio home>/tools/chrome-headless-shell.
@@ -453,6 +454,41 @@ describe("HtmlRender", () => {
         expect(error.message).toBe(
           'Headless Chrome could not render the page: the browser exited unexpectedly. Its last error: "Something else broke"',
         );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  );
+
+  withShell(
+    "counts a published page's measuring browser toward its thread on the leaderboard (1904)",
+    () =>
+      Effect.gen(function* () {
+        const executable = yield* crashingBrowser("[1024/083358.532672:ERROR:x.cc:1] gone");
+        const registered: Array<ProcessOwners.ProcessOwnerRootInput> = [];
+        const registry = Layer.succeed(ProcessOwners.ProcessOwnerRegistry, {
+          registerRoot: (input) => Effect.sync(() => void registered.push(input)),
+          unregister: () => Effect.void,
+          setPreviewRoots: () => Effect.void,
+          roots: Effect.succeed([]),
+          reconcile: () => Effect.void,
+        });
+        yield* Effect.gen(function* () {
+          const htmlRender = yield* HtmlRender.HtmlRender;
+          // The stand-in browser exits at once, so the page publishes unmeasured.
+          yield* htmlRender.publish({
+            threadId: ThreadId.make("thread-html-owner"),
+            html: "<p>x</p>",
+            title: "Owner",
+            height: 200,
+          });
+        }).pipe(Effect.provide(layerHtmlRender(executable).pipe(Layer.provide(registry))));
+
+        expect(registered.length).toBeGreaterThan(0);
+        expect(registered[0]!.owner).toEqual({
+          kind: "thread",
+          threadId: "thread-html-owner",
+          role: "helper",
+          detail: "HTML render",
+        });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   );

@@ -16,6 +16,7 @@
 @import "./components/studio/firstFeature/firstFeature.css";
 @import "./styles/ambient.css";
 @import "./components/quickAsk/quickAsk.css";
+@import "./components/machineResources/machineResources.css";
 
 :root {
   color-scheme: light;

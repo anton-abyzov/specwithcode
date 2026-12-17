@@ -50,6 +50,10 @@ const state = vi.hoisted(() => ({
 }));
 // Attention transport is isolated; root selection and aggregation remain real.
 vi.mock("./WhatYouCanDo", () => ({ WhatYouCanDo: () => null }));
+vi.mock("../machineResources/MachineResourcePill", () => ({ MachineResourcePill: () => null }));
+vi.mock("../machineResources/MachineResourceLeaderboard", () => ({
+  MachineResourceLeaderboard: () => null,
+}));
 vi.mock("./firstFeature/FirstFeatureOffer", () => ({
   FirstFeatureOffer: () => <div data-testid="first-feature-offer" />,
 }));

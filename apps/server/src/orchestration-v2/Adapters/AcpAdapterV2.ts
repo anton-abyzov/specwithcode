@@ -43,6 +43,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { CurrentProviderProcessOwner } from "../../process/ProviderProcessSupervisor.ts";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
@@ -6752,6 +6753,10 @@ export function makeAcpAdapterV2(
           runtime = yield* flavor
             .makeRuntime(makeRuntimeInput(runtimeGeneration, threadId, resumeSessionId))
             .pipe(
+              Effect.provideService(
+                CurrentProviderProcessOwner,
+                threadId === null ? undefined : { threadId },
+              ),
               Effect.provideService(Scope.Scope, runtimeScope),
               Effect.provideService(Crypto.Crypto, options.crypto),
             );
@@ -6830,6 +6835,10 @@ export function makeAcpAdapterV2(
                 ),
               )
               .pipe(
+                Effect.provideService(
+                  CurrentProviderProcessOwner,
+                  threadId === null ? undefined : { threadId },
+                ),
                 Effect.provideService(Scope.Scope, replacementScope),
                 Effect.provideService(Crypto.Crypto, options.crypto),
               );

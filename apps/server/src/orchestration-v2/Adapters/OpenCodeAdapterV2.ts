@@ -43,6 +43,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { CurrentProviderProcessOwner } from "../../process/ProviderProcessSupervisor.ts";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -995,21 +996,23 @@ export function makeOpenCodeAdapterV2(
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const scope = yield* Effect.scope;
         const cwd = input.runtimePolicy.cwd ?? serverConfig.cwd;
-        const connection = yield* runtime.connectToOpenCodeServer({
-          binaryPath: options.settings.binaryPath,
-          directory: cwd,
-          serverUrl: options.settings.serverUrl,
-          ...(options.settings.serverPassword
-            ? { serverPassword: options.settings.serverPassword }
-            : {}),
-          environment: withManualWorktreeGuard(
-            withSpecweaveAgentEnvironment(options.environment, {
-              threadId: input.threadId,
-              tool: "opencode",
-            }),
-            input.runtimePolicy.manualWorktreesBlocked,
-          ),
-        });
+        const connection = yield* runtime
+          .connectToOpenCodeServer({
+            binaryPath: options.settings.binaryPath,
+            directory: cwd,
+            serverUrl: options.settings.serverUrl,
+            ...(options.settings.serverPassword
+              ? { serverPassword: options.settings.serverPassword }
+              : {}),
+            environment: withManualWorktreeGuard(
+              withSpecweaveAgentEnvironment(options.environment, {
+                threadId: input.threadId,
+                tool: "opencode",
+              }),
+              input.runtimePolicy.manualWorktreesBlocked,
+            ),
+          })
+          .pipe(Effect.provideService(CurrentProviderProcessOwner, { threadId: input.threadId }));
         // The connection carries the password it resolved: the settings value, or
         // OPENCODE_SERVER_PASSWORD for a server this adapter started.
         const client = runtime.createOpenCodeSdkClient({
