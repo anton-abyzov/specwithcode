@@ -74,6 +74,16 @@ class LiveControlGate {
     return this.viewers !== 0;
   }
 
+  /** Read immediately after a refused agent reservation, before any owner can change. */
+  get agentBlocker() {
+    if (this.overlay === "controls") return "live_control_on" as const;
+    if (this.overlay === "display") return "project_call_on" as const;
+    if (this.remoteControllers) return "remote_control" as const;
+    if (this.viewers) return "remote_view" as const;
+    if (this.agents) return "computer_action_on" as const;
+    return "gate_busy" as const;
+  }
+
   begin(kind: Overlay = "controls"): boolean {
     if (this.held !== null) return false;
     if (this.active || this.remoteControllers !== 0) return false;

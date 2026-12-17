@@ -1272,6 +1272,9 @@ export type DesktopLiveAgentResult =
  * already checked there with the shared parsers.
  */
 export interface DesktopLiveAgentBridge {
+  /** Redirect this Mac's talk shortcut to setup for the lifetime of the subscription. */
+  readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
+  readonly onNotice?: (listener: (error: string) => void) => () => void;
   readonly visionModels?: (version: number) => Promise<DesktopLiveAgentResult>;
   readonly getConfig: () => Promise<DesktopLiveAgentResult>;
   readonly saveConfig: (

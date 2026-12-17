@@ -81,7 +81,7 @@ import { AskPersiHero, type FlightOrigin, type Listening } from "./AskPersiHero"
 import { reducedMotion, springCurve } from "./askPersiMotion";
 import { macShortcut } from "./HandsArtwork";
 import { holdAppShortcuts } from "./appShortcutHold";
-import { shortcutParts } from "./HandsKeyboard";
+import { ShortcutWorks, TalkKeys, useShortcutTest } from "./TalkShortcut";
 import { statusReasonText } from "./LiveAgentSettings";
 import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import {
@@ -435,6 +435,12 @@ export function HandsSteps({
   const active = useRef(true);
   const host = window.desktopBridge?.getAppBranding?.()?.displayName ?? "Persi";
   const config = setup?.config;
+  const tested = useShortcutTest(
+    bridge,
+    config?.shortcut,
+    page === "review" ? view : page,
+    (chord) => setConflicts(chord ? [chord] : []),
+  );
   const status = setup?.status;
   const consent = !!setup && consentCovers(setup.config, setup.status.recipients);
   // The ChatGPT plan is offered once this Mac can check it; a saved plan the server still lets
@@ -595,7 +601,7 @@ export function HandsSteps({
     const saved = patch ? await bridge.saveConfig(patch) : await bridge.getConfig();
     if (!active.current) return;
     if (!saved.ok) {
-      if (saved.error === "shortcut_taken" && patch?.enabled) {
+      if (saved.error === "shortcut_taken" && patch) {
         const chord = patch.shortcut ?? config?.shortcut ?? "";
         setConflicts((previous) => [...previous.filter((item) => item !== chord), chord]);
         return;
@@ -612,7 +618,9 @@ export function HandsSteps({
     const next = { config: saved.value, status: result.value };
     rememberLiveAgentShortcut(saved.value);
     setSetup(next);
-    setConflicts([]);
+    setConflicts(
+      "shortcutTaken" in saved.value && saved.value.shortcutTaken ? [saved.value.shortcut] : [],
+    );
     return next;
   }
   function recordReport(value: LiveAgentPermissionReport) {
@@ -684,7 +692,7 @@ export function HandsSteps({
    */
   async function begin(shortcut?: string) {
     let current: Setup | undefined = setup ?? undefined;
-    if (!config?.enabled || shortcut) {
+    if (!config?.enabled || shortcut || conflict === config.shortcut) {
       current = await read({ enabled: true, ...(shortcut ? { shortcut } : {}) });
       if (!current) return;
     }
@@ -2009,16 +2017,15 @@ export function HandsSteps({
     </div>
   );
 
-  // On the first page a shortcut turns the setup on; on the voice step it only changes the keys.
+  // Only the first page advances after choosing a replacement.
   const pickShortcut = (shortcut: string) =>
-    page === "voice" ? changeShortcut(shortcut) : begin(shortcut);
+    page === "welcome" ? begin(shortcut) : changeShortcut(shortcut);
   const shortcutAlternatives = (
     <div className="mt-2 w-full rounded-xl border p-4 text-sm">
       {!error && (
-        <p role="alert">
-          {tx("{shortcut} is taken. Choose another shortcut to turn on {name}.", {
+        <p role="alert" className="text-error-foreground">
+          {tx("{shortcut} is taken by another app or feature. Choose a different shortcut.", {
             shortcut: macShortcut(conflict ?? ""),
-            name: LIVE_AGENT_NAME,
           })}
         </p>
       )}
@@ -2054,13 +2061,23 @@ export function HandsSteps({
           </h3>
           <ShortcutRecorder
             disabled={busy}
-            idleLabel={tx("Change")}
             variant="link"
             onRecord={(shortcut) => void run(() => changeShortcut(shortcut))}
           />
         </div>
-        <TalkKeys shortcut={config.shortcut} />
-        {conflict !== undefined && shortcutAlternatives}
+        <TalkKeys
+          key={config.shortcut}
+          shortcut={config.shortcut}
+          tested={conflict ? null : tested}
+          unavailable={conflict === config.shortcut}
+        />
+        {conflict && (
+          <p role="alert" className="text-sm text-error-foreground">
+            {tx("{shortcut} is taken by another app or feature. Select Change to pick another.", {
+              shortcut: macShortcut(conflict),
+            })}
+          </p>
+        )}
       </section>
       <section aria-labelledby="ask-persi-speech" className="grid gap-2">
         <h3 id="ask-persi-speech" className="text-sm font-medium">
@@ -2160,7 +2177,8 @@ export function HandsSteps({
             ) : (
               checkAgain
             ))}
-          {page === "welcome" && conflict !== undefined && shortcutAlternatives}
+          {page !== "voice" && tested && !conflict && <ShortcutWorks />}
+          {page !== "voice" && conflict !== undefined && shortcutAlternatives}
           {page === "access" && config && (
             <div className="mt-1 grid w-full gap-2">
               <div className="flex justify-center">
@@ -2403,12 +2421,10 @@ export function acceleratorFromKeys(codes: readonly string[], code: string): str
 function ShortcutRecorder({
   disabled,
   onRecord,
-  idleLabel,
   variant = "outline",
 }: {
   disabled: boolean;
   onRecord: (shortcut: string) => void;
-  idleLabel?: string;
   variant?: "outline" | "link";
 }) {
   const tx = useTx();
@@ -2467,44 +2483,7 @@ function ShortcutRecorder({
       aria-pressed={recording}
       onClick={() => setRecording(!recording)}
     >
-      {recording ? tx("Press your shortcut…") : (idleLabel ?? tx("Choose my own"))}
+      {recording ? tx("Press your shortcut…") : tx("Change")}
     </Button>
-  );
-}
-
-const KEY_GLYPHS: Readonly<Record<string, string>> = {
-  Control: "⌃",
-  Option: "⌥",
-  Command: "⌘",
-  Shift: "⇧",
-};
-/** The talk shortcut as keys: each key with its Mac glyph and its name, read as one phrase. */
-function TalkKeys({ shortcut }: { shortcut: string }) {
-  const parts = shortcutParts(shortcut);
-  return (
-    <div
-      role="img"
-      aria-label={macShortcut(shortcut)}
-      className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3.5 py-3"
-    >
-      {parts.map((part, i) => (
-        <kbd
-          key={part.label + i}
-          className="flex h-13 min-w-13 flex-col items-center justify-center gap-0.5 rounded-md border border-b-2 bg-background px-2.5 font-sans shadow-xs"
-        >
-          <span aria-hidden className="text-lg leading-none font-medium">
-            {KEY_GLYPHS[part.label] ?? part.label}
-          </span>
-          {KEY_GLYPHS[part.label] && (
-            <span aria-hidden className="text-2xs text-muted-foreground">
-              {part.label}
-            </span>
-          )}
-        </kbd>
-      ))}
-      <span aria-hidden className="ms-1 text-sm text-muted-foreground">
-        {macShortcut(shortcut)}
-      </span>
-    </div>
   );
 }

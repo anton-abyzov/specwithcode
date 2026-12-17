@@ -522,7 +522,50 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         .getAttribute("aria-checked")) === "true"
     )
       failures.push(`voice ${pass} ${width}: spoken replies are on by default`);
+    const expectHeld = async (count) => {
+      await page.waitForFunction(
+        (n) => document.querySelectorAll("kbd[data-held]").length === n,
+        count,
+        { timeout: 3_000 },
+      );
+    };
+    const release = async () => {
+      await page.keyboard.up("Alt");
+      await page.keyboard.up("Control");
+      await expectHeld(0);
+    };
+    const checkTestOnly = async () => {
+      const { starts, practices, guarding } = await page.evaluate(() => window.__talk());
+      if (starts || practices || !guarding)
+        failures.push(
+          `shortcut ${pass} ${width}: starts=${starts} practices=${practices} guarding=${guarding}`,
+        );
+    };
+    await page.keyboard.down("Control");
+    await page.keyboard.down("Alt");
+    await page.keyboard.press("KeyJ");
+    await expectHeld(2);
+    await shot("09a-modifiers", ["Press these keys to test"], ["Shortcut works"]);
+    await page.keyboard.down("KeyH");
+    await page.keyboard.down("KeyH");
+    await expectHeld(3);
+    await shot("09a-held", ["Shortcut works", "This was a test. Nothing started."], ["busy"]);
+    await page.keyboard.up("KeyH");
+    await expectHeld(2);
+    for (let i = 0; i < 8; i++) await page.keyboard.press("KeyH");
+    await release();
+    await shot("09a-released", ["Shortcut works"], ["busy"]);
+    await checkTestOnly();
+    await button("Change").click();
+    await page.keyboard.press("Control+Alt+KeyX");
+    await shot(
+      "09a-taken",
+      ["Control + Option + X is taken", "Change", "Control + Option + H"],
+      ["Shortcut works"],
+    );
     // Change the shortcut in place: the keys follow.
+    await page.keyboard.press("Control+Alt+KeyH");
+    await shot("09a-retained", ["Shortcut works"], ["is taken"]);
     await button("Change").click();
     await shot("09b-voice-recording", ["Press your shortcut…"]);
     await page.keyboard.down("Control");
@@ -531,7 +574,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await page.keyboard.up("Alt");
     await page.keyboard.up("Control");
     await dialog.getByText("Control + Option + K").first().waitFor();
-    await shot("09c-voice-new-shortcut", ["Control + Option + K"]);
+    await page.keyboard.press("Control+Alt+KeyH");
+    await shot("09c-voice-new-shortcut", ["Control + Option + K"], ["Shortcut works", "is taken"]);
+    await page.keyboard.press("Control+Alt+KeyK");
+    await shot("09d-new-tested", ["Shortcut works"], ["is taken"]);
+    await checkTestOnly();
     await button("Continue").click();
     await dialog.getByText("Ready when you are").waitFor();
     await shot("10-review", [
@@ -545,6 +592,9 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "types a password or submits a sign-in",
       "Agree and start",
     ]);
+    await page.keyboard.press("Control+Alt+KeyK");
+    await checkTestOnly();
+    await shot("10a-review-shortcut", ["Shortcut works", "This was a test. Nothing started."]);
     await starLink("the summary");
     await button("More options").click();
     await shot("11-review-more", [
@@ -703,9 +753,23 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     // The first shortcut belongs to another app.
     await open("taken");
     await button("Turn on Persi Jarvis").click();
-    await shot("27-shortcut-taken", ["Control + Option + H is taken", "Choose my own"]);
+    await shot("27-shortcut-taken", ["Control + Option + H is taken", "Change"]);
     await button("Control + Option + K").click();
     await dialog.getByText("Choose a model").waitFor();
+
+    await open("configured", "&lost=1");
+    await shot("27a-saved-taken", ["Control + Option + H is taken", "Change"]);
+    for (const [reason, description] of [
+      ["live_control_on", "Live Control is open"],
+      ["project_call_on", "A project call is in progress"],
+      ["computer_action_on", "A computer action is running"],
+    ]) {
+      await open("configured", `&blocked=${reason}`);
+      await button("Continue").click();
+      await dialog.getByRole("alert").filter({ hasText: description }).waitFor();
+      await shot(`27b-${reason}`, [description, "Wait for", "Check again"], ["is busy"]);
+      await checkTestOnly();
+    }
 
     // The ChatGPT plan: every status the check can report, each with its next step.
     for (const [state, expect] of Object.entries(PLAN_STATES)) {

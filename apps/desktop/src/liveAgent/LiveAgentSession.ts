@@ -272,7 +272,20 @@ export class LiveAgentSessions {
     return true;
   }
 
-  async start(): Promise<StartResult> {
+  // The pipe cannot focus until attach. Join the real result, including any refusal,
+  // while config, the helper or its hello is outstanding.
+  #starting: Promise<StartResult> | null = null;
+
+  start(): Promise<StartResult> {
+    if (this.#starting) return this.#starting;
+    const starting = this.#start().finally(() => {
+      if (this.#starting === starting) this.#starting = null;
+    });
+    this.#starting = starting;
+    return starting;
+  }
+
+  async #start(): Promise<StartResult> {
     // The person can keep the voice check open for up to 55 s. Only wait for short probes
     // or a helper that is already shutting down, a stopped session's too (M-06): a start in
     // its teardown waits for the gate instead of being told something else holds it.
@@ -293,13 +306,18 @@ export class LiveAgentSessions {
     // Taken before the first await, so two starts never both reach the helper.
     const live = this.#newLive(false);
     const refuse = (error: LiveAgentStartRefusal | LiveAgentBridgeError): StartResult => {
-      if (this.#live === live && live.pipe === null) this.#live = null;
+      if (this.#live === live && live.pipe === null) {
+        this.#live = null;
+        live.exited.resolve();
+      }
       return { ok: false, error };
     };
     const config = await this.#deps.server.getConfig(live.controller.signal);
+    if (live.halted) return refuse("unavailable");
     if (!config.ok) return refuse(config.error);
     if (!config.value.enabled) return refuse("disabled");
     const status = await this.#deps.server.status(live.controller.signal);
+    if (live.halted) return refuse("unavailable");
     if (!status.ok) return refuse(status.error);
     if (!status.value.ready) return refuse(refusalFor(status.value.reason));
     live.config = config.value;
@@ -423,7 +441,7 @@ export class LiveAgentSessions {
     const opened = await this.#open(live);
     if (opened !== null) {
       if (this.#live === live) this.#live = null;
-      return { ok: false, error: "busy" };
+      return { ok: false, error: opened };
     }
     let hello = await this.#hello(live);
     let refused = false;
@@ -486,6 +504,7 @@ export class LiveAgentSessions {
 
   stop(): void {
     this.#stops++;
+    this.#starting = null;
     if (this.#live) this.#stop(this.#live);
   }
 
@@ -547,6 +566,7 @@ export class LiveAgentSessions {
   #halt(live: Live): void {
     if (live.halted) return;
     live.halted = true;
+    if (!live.probe && this.#live === live) this.#starting = null;
     live.loop?.close();
     const grant = live.grants.grant;
     live.grants.revoke();

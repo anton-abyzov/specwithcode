@@ -15,6 +15,15 @@ const validPreload = `
 `;
 
 describe("desktop preload bundle verifier", () => {
+  it("runs the Mac window listener registration before bridge exposure", () => {
+    assert.doesNotThrow(() =>
+      verifyPreloadBundle(`
+        window.addEventListener("resize", () => {});
+        ${validPreload}
+      `),
+    );
+  });
+
   it("rejects required API names that only appear in strings", () => {
     assert.throws(
       () =>

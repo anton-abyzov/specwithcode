@@ -71,7 +71,8 @@ const {
   heldInputText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
-const { makeLiveAgentShortcut, shortcutAfter } = await import("./liveAgentShortcut.ts");
+const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
+  await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
 const { askHeldRelease } = await import("../window/heldInputWarning.ts");
 const {
@@ -4246,6 +4247,97 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     return { registry, live };
   }
 
+  it("routes the registered chord only to setup until the last dialog leaves", async () => {
+    const { registry, live } = shortcuts();
+    const tested = vi.fn();
+    const opened = vi.fn();
+    const refused = vi.fn();
+    const show = vi.fn();
+    const pending = Promise.withResolvers<{ ok: true; value: { state: "started" } }>();
+    const start = vi.fn(() => pending.promise);
+    const activation = makeLiveAgentActivation({ start, tested, opened, refused });
+    const keeper = makeLiveAgentShortcut(
+      () => registry,
+      (chord) => activation.press(chord, show),
+      "darwin",
+    );
+    const window = (id: number) =>
+      Object.assign(new NodeEvents.EventEmitter(), { id, isDestroyed: () => false });
+    const first = window(1);
+    const second = window(2);
+    activation.test(first, true);
+    activation.test(second, true);
+    keeper.sync({ enabled: true, shortcut: "Control+Alt+H" });
+    const old = live.get("Control+Alt+H")!;
+    for (let i = 0; i < 10; i++) old();
+    activation.test(first, false);
+    const next = keeper.reserve("Control+Alt+J");
+    expect(next.commit({ enabled: true, shortcut: "Control+Alt+J" })).toBe(true);
+    const press = live.get("Control+Alt+J")!;
+    press();
+    expect(tested).toHaveBeenLastCalledWith("Control+Alt+J");
+    expect(start).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    second.emit("did-navigate");
+    old();
+    expect(start).not.toHaveBeenCalled();
+    for (let i = 0; i < 10; i++) press();
+    expect(start).toHaveBeenCalledTimes(1);
+    pending.resolve({ ok: true, value: { state: "started" } });
+    await pending.promise;
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(refused).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    activation.open(show);
+    await pending.promise;
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(opened).toHaveBeenCalledTimes(1);
+
+    // A real talk press can join a menu start. The menu alone never listens.
+    activation.open(show);
+    press();
+    press();
+    await pending.promise;
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(opened).toHaveBeenCalledTimes(2);
+
+    activation.test(first, true);
+    activation.open(show);
+    press();
+    await pending.promise;
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(opened).toHaveBeenCalledTimes(2);
+    expect(show).toHaveBeenCalledOnce();
+  });
+
+  it("reports an unavailable saved binding and lets the person replace it", async () => {
+    const { registry, live } = shortcuts();
+    const keeper = makeLiveAgentShortcut(() => registry, vi.fn(), "darwin");
+    let stored = { ...config, shortcut: "Control+Alt+K" };
+    const settings = makeLiveAgentSettingsBridge(
+      {
+        getConfig: async () => ({ ok: true, value: stored }),
+        saveConfig: async (patch) => {
+          stored = { ...stored, ...patch };
+          return { ok: true, value: stored };
+        },
+      },
+      keeper,
+      vi.fn(),
+    );
+    expect(await settings.getConfig()).toMatchObject({ ok: true, value: { shortcutTaken: true } });
+    expect(live.size).toBe(0);
+    expect((await settings.saveConfig({ shortcut: "Control+Alt+J" })).ok).toBe(true);
+    expect([...live.keys()]).toEqual(["Control+Alt+J"]);
+    expect(await settings.getConfig()).toEqual({ ok: true, value: stored });
+    await settings.saveConfig({ enabled: false });
+    expect(await settings.saveConfig({ shortcut: "Control+Alt+K" })).toEqual({
+      ok: false,
+      error: "shortcut_taken",
+    });
+    expect(stored.shortcut).toBe("Control+Alt+J");
+  });
+
   it("refuses a shortcut another feature holds and keeps the old one working", () => {
     const { registry, live } = shortcuts();
     registry.register("quick-ask", "Control+Alt+J", () => undefined);
@@ -4939,6 +5031,64 @@ describe("a session on this Mac", () => {
     expect(wire.ops()).toEqual(["hello", "start"]);
     return sessions;
   };
+
+  it("shares one start across repeated presses before the helper connects", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const starts = Array.from({ length: 12 }, () => sessions.start());
+    expect(sessions.focus()).toBe(false);
+    for (const result of await Promise.all(starts))
+      expect(result).toEqual({ ok: true, value: { state: "started" } });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(await sessions.start()).toEqual({ ok: true, value: { state: "focused" } });
+    expect(notify).not.toHaveBeenCalled();
+    cancel.resolve();
+  });
+
+  it("does not join a cancelled start or spawn its helper after stop", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const first = sessions.start();
+    sessions.stop();
+    const next = sessions.start();
+    expect(await first).toEqual({ ok: false, error: "unavailable" });
+    expect(await next).toEqual({ ok: true, value: { state: "started" } });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    cancel.resolve();
+  });
+
+  it("keeps the active owner and identifies it for a start and a setup probe", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const blocked = async (error: string) => {
+      expect(await sessions.start()).toEqual({ ok: false, error });
+      expect(await sessions.permissions()).toEqual({ ok: false, error });
+      expect(spawn).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+    };
+    for (const kind of ["controls", "display"] as const) {
+      expect(liveControlGate.begin(kind)).toBe(true);
+      try {
+        await blocked(kind === "controls" ? "live_control_on" : "project_call_on");
+        expect(liveControlGate.active).toBe(true);
+      } finally {
+        liveControlGate.end();
+      }
+    }
+    await liveControlGate.withAgent(() => blocked("computer_action_on"));
+  });
 
   const pendingScroll = async () => {
     const sessions = await started();

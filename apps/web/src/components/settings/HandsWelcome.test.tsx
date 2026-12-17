@@ -73,7 +73,7 @@ async function mount(
   initial: Partial<LiveAgentConfig> = {},
   granted = true,
   answer: Partial<LiveAgentStatus> = {},
-  extra: Pick<HandsBridge, "planStatus" | "planChoose"> = {},
+  extra: Pick<HandsBridge, "planStatus" | "planChoose" | "testShortcut"> = {},
 ) {
   const events = new EventTarget();
   const suppress = vi.fn(async (_on: boolean) => {});
@@ -197,12 +197,12 @@ it("retries a busy permission read in place without opening the mic or starting 
   await toReview();
   bridge.permissions.mockResolvedValueOnce({ ok: false, error: "busy" });
   await openVoiceOptions();
-  expect(text()).toContain("is busy");
+  expect(text()).toContain("Wait for the current");
   expect(text()).not.toContain("Try Mac voice");
   await click("Check again");
   expect(bridge.permissions).toHaveBeenCalledTimes(3);
   expect(text()).toContain("Try Mac voice");
-  expect(text()).not.toContain("is busy");
+  expect(text()).not.toContain("Wait for the current");
   expect(bridge.permissionAction).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
@@ -544,6 +544,74 @@ it("explains a decision model refusal after consent without starting a session",
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
+it("keeps setup safe across a rebind, a lost shortcut and the final review", async () => {
+  let press!: (shortcut: string, taken: boolean) => void;
+  const release = vi.fn();
+  const testShortcut = vi.fn((receive: typeof press) => {
+    press = receive;
+    return release;
+  });
+  const { bridge, events, click } = await mount(
+    { enabled: true, hasKey: true },
+    true,
+    {},
+    { testShortcut },
+  );
+  await click("Continue");
+  await click("Continue");
+  await click("Continue");
+  const key = (type: string, code: string) => {
+    act(() => {
+      events.dispatchEvent(Object.assign(new Event(type), { code }));
+    });
+  };
+  const held = () => tree.root.findAllByType("kbd").filter((key) => key.props["data-held"]).length;
+  key("keydown", "ControlLeft");
+  key("keydown", "AltRight");
+  expect(held()).toBe(2);
+  act(() => {
+    for (let n = 0; n < 6; n++) press("Control+Alt+H", false);
+  });
+  expect(held()).toBe(3);
+  key("keyup", "AltRight");
+  expect(held()).toBe(1);
+  act(() => {
+    events.dispatchEvent(new Event("blur"));
+  });
+  expect(held()).toBe(0);
+  expect(text()).toContain("Shortcut works");
+  act(() => press("Control+Alt+H", true));
+  expect(text()).not.toContain("Shortcut works");
+  await click("Change");
+  key("keydown", "ControlLeft");
+  key("keydown", "AltLeft");
+  await act(async () => {
+    events.dispatchEvent(Object.assign(new Event("keydown"), { code: "KeyK" }));
+  });
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ enabled: true, shortcut: "Control+Alt+K" });
+  act(() => press("Control+Alt+H", false));
+  expect(text()).not.toContain("Shortcut works");
+  act(() => press("Control+Alt+K", false));
+  expect(text()).toContain("Shortcut works");
+  for (const code of ["KeyH", "KeyK"]) {
+    await click("Change");
+    key("keydown", "ControlLeft");
+    key("keydown", "AltLeft");
+    await act(async () => {
+      events.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+    });
+    expect(text()).not.toContain("Shortcut works");
+  }
+  await click("Continue");
+  act(() => press("Control+Alt+K", false));
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(bridge.permissionAction).not.toHaveBeenCalled();
+  expect(testShortcut).toHaveBeenCalledOnce();
+  expect(release).not.toHaveBeenCalled();
+  await click("Agree and start");
+  expect(bridge.start).toHaveBeenCalledOnce();
+});
+
 it("offers a working replacement when another app owns the shortcut", async () => {
   const { bridge, click } = await mount();
   bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });
@@ -561,7 +629,7 @@ it("shows the latest failure without losing shortcut alternatives", async () => 
     .mockResolvedValueOnce({ ok: false, error: "busy" });
   await click("Turn on Persi Jarvis");
   await click("Control + Option + K");
-  expect(text()).toContain("is busy");
+  expect(text()).toContain("Wait for the current");
   expect(text()).not.toContain("is taken");
   await click("Control + Option + K");
   expect(text()).toContain("Choose a model");
@@ -574,11 +642,11 @@ it("stops offering refused shortcuts and records one in place, never in Settings
   await click("Control + Option + K");
   await click("Control + Option + J");
   const labels = tree.root.findAllByType("button").map((button) => button.children.join(""));
-  expect(labels).toContain("Choose my own");
+  expect(labels).toContain("Change");
   expect(labels.some((label) => label.startsWith("Control + Option"))).toBe(false);
   expect(text()).not.toContain("Settings");
   expect(bridge.permissions).not.toHaveBeenCalled();
-  await act(async () => buttons("Choose my own")[0]!.props.onClick());
+  await act(async () => buttons("Change")[0]!.props.onClick());
   expect(text()).toContain("Press your shortcut");
 });
 
@@ -587,7 +655,7 @@ it("lets the app's shortcuts go while recording, and Escape cancels only the rec
   bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "shortcut_taken" });
   await click("Turn on Persi Jarvis");
   expect(suppress).not.toHaveBeenCalled();
-  await act(async () => buttons("Choose my own")[0]!.props.onClick());
+  await act(async () => buttons("Change")[0]!.props.onClick());
   // Another of the app's chords is recorded, never started.
   expect(suppress).toHaveBeenLastCalledWith(true);
   const press = (code: string) => {
@@ -602,9 +670,9 @@ it("lets the app's shortcuts go while recording, and Escape cancels only the rec
   // The setup window never sees this Escape, so it stays open.
   expect(escape).toEqual({ prevented: true, stopped: true });
   expect(text()).not.toContain("Press your shortcut");
-  expect(text()).toContain("Choose my own");
+  expect(text()).toContain("Change");
   expect(suppress).toHaveBeenLastCalledWith(false);
-  await act(async () => buttons("Choose my own")[0]!.props.onClick());
+  await act(async () => buttons("Change")[0]!.props.onClick());
   expect(suppress).toHaveBeenLastCalledWith(true);
   const saves = bridge.saveConfig.mock.calls.length;
   press("ControlLeft");

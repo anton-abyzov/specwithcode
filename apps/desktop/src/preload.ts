@@ -189,6 +189,17 @@ async function liveAgentCall(channel: string, payload?: unknown): Promise<Deskto
   return { ok: false, error: "unavailable" };
 }
 
+// Serialize the two edges. A strict-mode remount must not be unguarded by a late release.
+let shortcutTests = 0;
+let shortcutEdge = Promise.resolve(true);
+function setShortcutTest(active: boolean) {
+  shortcutEdge = shortcutEdge.then(async () => {
+    const wanted = shortcutTests > 0;
+    if (active !== wanted) return true;
+    return (await liveAgentCall(IpcChannels.LIVE_AGENT_SHORTCUT_TEST_CHANNEL, active)).ok;
+  });
+}
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
@@ -243,7 +254,39 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   ...(clientPlatform === "darwin"
     ? {
         liveAgent: {
-          getConfig: () => liveAgentCall(IpcChannels.LIVE_AGENT_GET_CONFIG_CHANNEL),
+          testShortcut: (listener) => {
+            const channel = IpcChannels.LIVE_AGENT_SHORTCUT_TEST_CHANNEL;
+            const pressed = (_event: Electron.IpcRendererEvent, chord: unknown, taken: unknown) => {
+              if (typeof chord === "string" && typeof taken === "boolean") listener(chord, taken);
+            };
+            ipcRenderer.on(channel, pressed);
+            if (++shortcutTests === 1) setShortcutTest(true);
+            let active = true;
+            return () => {
+              if (!active) return;
+              active = false;
+              ipcRenderer.removeListener(channel, pressed);
+              if (--shortcutTests === 0) setShortcutTest(false);
+            };
+          },
+          onNotice: (listener) => {
+            const channel = IpcChannels.LIVE_AGENT_NOTICE_CHANNEL;
+            const notice = (_event: Electron.IpcRendererEvent, error: unknown) => {
+              if (typeof error === "string") listener(error);
+            };
+            ipcRenderer.on(channel, notice);
+            return () => {
+              ipcRenderer.removeListener(channel, notice);
+            };
+          },
+          getConfig: async () => {
+            // Never invite a test before the main process has accepted this window's claim.
+            if (shortcutTests && !(await shortcutEdge)) {
+              setShortcutTest(true);
+              return { ok: false, error: "unavailable" };
+            }
+            return liveAgentCall(IpcChannels.LIVE_AGENT_GET_CONFIG_CHANNEL);
+          },
           saveConfig: (patch) => liveAgentCall(IpcChannels.LIVE_AGENT_SAVE_CONFIG_CHANNEL, patch),
           visionModels: (version) =>
             liveAgentCall(IpcChannels.LIVE_AGENT_VISION_MODELS_CHANNEL, version),

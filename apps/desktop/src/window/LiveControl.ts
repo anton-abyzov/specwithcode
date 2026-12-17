@@ -175,7 +175,7 @@ async function openOverlay(
       return agent.refused("gate_busy");
     }
     // Synchronous with the checks above: no viewer or controller can slip in between.
-    if (!liveControlGate.begin("agent")) return agent.refused("gate_busy");
+    if (!liveControlGate.begin("agent")) return agent.refused(liveControlGate.agentBlocker);
   } else {
     if (host.platform !== "darwin" || isDesktopOffscreenTest() || display?.signal.aborted) {
       display?.closed();

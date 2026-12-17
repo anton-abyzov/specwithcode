@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
+import { liveControlGate } from "../window/liveControlGate.ts";
 import { DesktopWindow } from "../window/DesktopWindow.ts";
 
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
@@ -40,6 +41,8 @@ import {
   LIVE_AGENT_PLAN_CHOICE_CHANNEL,
   LIVE_AGENT_PLAN_STATUS_CHANNEL,
   LIVE_AGENT_SAVE_CONFIG_CHANNEL,
+  LIVE_AGENT_SHORTCUT_TEST_CHANNEL,
+  LIVE_AGENT_NOTICE_CHANNEL,
   LIVE_AGENT_START_CHANNEL,
   LIVE_AGENT_STATUS_CHANNEL,
   LIVE_AGENT_VISION_MODELS_CHANNEL,
@@ -50,7 +53,12 @@ import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
-import { LIVE_AGENT_SHORTCUT_OWNER, makeLiveAgentShortcut } from "./liveAgentShortcut.ts";
+import { suppressionOwnerOf } from "../snapShot/shortcutSuppression.ts";
+import {
+  LIVE_AGENT_SHORTCUT_OWNER,
+  makeLiveAgentActivation,
+  makeLiveAgentShortcut,
+} from "./liveAgentShortcut.ts";
 
 /** The local timing log, beside the app's other logs. Numbers and verbs only. */
 export const LIVE_AGENT_TIMING_FILE = "live-agent-timings.jsonl";
@@ -78,8 +86,15 @@ export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBrid
       return "This Mac shows another machine's screen. Close that view first.";
     case "voice_check_open":
       return `Click the square to finish the voice check, then start ${LIVE_AGENT_NAME}.`;
+    case "live_control_on":
+      return "Live Control is open. Wait for it to close, then press the shortcut again.";
+    case "project_call_on":
+      return "A project call is in progress. Wait for the call to end, then press the shortcut again.";
+    case "computer_action_on":
+      return "A computer action is running. Wait for it to finish, then press the shortcut again.";
+    case "busy":
     case "gate_busy":
-      return "Stop Live Control, the project call or the running computer action first.";
+      return `Wait for the current ${LIVE_AGENT_NAME} check or session to finish.`;
     case "not_macos":
       return `${LIVE_AGENT_NAME} works on macOS only.`;
     case "rules_hold":
@@ -167,25 +182,42 @@ export const make = Effect.gen(function* () {
   // Never start on the transient enabled state between a write and a shortcut rollback.
   const start = (): Promise<StartResult> =>
     settings.saving() ? Promise.resolve({ ok: false, error: "unavailable" }) : sessions.start();
-  const open = (setup?: () => void) => {
-    if (sessions.focus()) return;
-    void start().then(
-      (result) => {
-        if (result.ok) return;
-        if (setup && ["disabled", "consent_required", "not_configured"].includes(result.error)) {
-          setup();
-          return;
-        }
-        notify(startRefusalMessage(result.error));
-      },
-      () => notify(startRefusalMessage("unavailable")),
-    );
+  // Only app windows receive these messages. A press while Persi is in the background
+  // must not pull focus away from the call or action that owns the screen.
+  const tested = (shortcut: string, taken = false) => {
+    void run(electronWindow.appWindows).then((windows) => {
+      for (const window of windows)
+        if (!window.isDestroyed())
+          window.webContents.send(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, shortcut, taken);
+    });
   };
-
+  let lastNotice: { error: string; at: number } | undefined;
+  const refused = (error: LiveAgentBridgeError) => {
+    // A separate held-input safety prompt is already on screen.
+    if (error === "gate_busy" && liveControlGate.releasePending) return;
+    const at = performance.now();
+    if (lastNotice?.error === error && at - lastNotice.at < 3000) return;
+    lastNotice = { error, at };
+    void run(electronWindow.appWindows).then((windows) => {
+      const available = windows.filter((window) => !window.isDestroyed());
+      const focused = available.find((window) => window.isFocused());
+      (focused ?? available[0])?.webContents.send(LIVE_AGENT_NOTICE_CHANNEL, error);
+      if (!focused && Electron.Notification.isSupported())
+        new Electron.Notification({
+          title: LIVE_AGENT_NAME,
+          body: startRefusalMessage(error),
+          silent: true,
+        }).show();
+    });
+  };
+  const opened = () => {
+    if ("listen" in sessions && typeof sessions.listen === "function") void sessions.listen();
+  };
+  const { open, press, test } = makeLiveAgentActivation({ start, tested, opened, refused });
   const shortcut = makeLiveAgentShortcut(
     appGlobalShortcuts,
-    () =>
-      open(() => {
+    (chord) =>
+      press(chord, () => {
         void run(
           desktop
             .dispatchMenuAction("open-live-agent-settings", { reveal: true })
@@ -229,6 +261,16 @@ export const make = Effect.gen(function* () {
             ),
         }),
       );
+    yield* method(LIVE_AGENT_SHORTCUT_TEST_CHANNEL, async (active, owner) => {
+      if (typeof active !== "boolean") return forbidden;
+      test(suppressionOwnerOf(owner).contents, active);
+      return { ok: true, value: null };
+    });
+    const unsubscribe = appGlobalShortcuts().onLost((owner, chord) => {
+      if (owner !== LIVE_AGENT_SHORTCUT_OWNER) return;
+      tested(chord, true);
+      refused("shortcut_taken");
+    });
     yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
@@ -342,6 +384,7 @@ export const make = Effect.gen(function* () {
       if (cancelled) return;
       const config = await settings.getConfig();
       if (cancelled) return;
+      if (config.ok && config.value.shortcutTaken) refused("shortcut_taken");
       if (config.ok && (!config.value.enabled || !appGlobalShortcuts().isRecordingSuppressed()))
         return;
       if (++tries < 8) retry = setTimeout(() => void first(), 15_000);
@@ -352,6 +395,7 @@ export const make = Effect.gen(function* () {
         cancelled = true;
         clearTimeout(retry);
         sessions.stop();
+        unsubscribe();
         settings.close();
       }),
     );

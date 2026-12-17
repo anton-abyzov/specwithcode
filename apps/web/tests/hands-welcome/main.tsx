@@ -243,14 +243,56 @@ const report = (): LiveAgentPermissionReport => {
     modes: [],
   } as LiveAgentPermissionReport;
 };
+// Mimic macOS consuming the final key before the window sees it. The real app
+// gets a callback even if the setup window is not focused.
+let starts = 0;
+let practices = 0;
+let recording = false;
+let shortcutTest: ((chord: string, taken: boolean) => void) | undefined;
+Object.assign(window, {
+  __talk: () => ({ starts, practices, guarding: !!shortcutTest }),
+});
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (recording || !config.enabled) return;
+    const chord = [
+      event.ctrlKey && "Control",
+      event.altKey && "Alt",
+      event.shiftKey && "Shift",
+      event.metaKey && "Command",
+      event.code.replace(/^Key/, ""),
+    ]
+      .filter(Boolean)
+      .join("+");
+    if (chord !== config.shortcut) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (shortcutTest) shortcutTest(chord, false);
+    else starts++;
+  },
+  true,
+);
 const bridge = {
-  getConfig: async () => ok(config),
+  testShortcut: (listener: (chord: string, taken: boolean) => void) => {
+    shortcutTest = listener;
+    return () => {
+      shortcutTest = undefined;
+    };
+  },
+  getConfig: async () =>
+    ok(
+      params.has("lost") && config.shortcut === "Control+Alt+H"
+        ? { ...config, shortcutTaken: true }
+        : config,
+    ),
   saveConfig: async (patch: LiveAgentConfigPatch) => {
     // "taken": another app already owns the first shortcut.
     if (
-      state === "taken" &&
-      patch.enabled &&
-      (patch.shortcut ?? config.shortcut) === "Control+Alt+H"
+      ((state === "taken" || params.has("lost")) &&
+        patch.enabled &&
+        (patch.shortcut ?? config.shortcut) === "Control+Alt+H") ||
+      patch.shortcut === "Control+Alt+X"
     )
       return { ok: false as const, error: "shortcut_taken" as const };
     const { apiKey, decisionsApiKey, ...rest } = patch;
@@ -274,6 +316,8 @@ const bridge = {
   status: async () => ok(status()),
   // The verifier changes only this stand-in and dispatches focus inside its headless page.
   permissions: async () => {
+    const blocker = params.get("blocked");
+    if (blocker) return { ok: false as const, error: blocker };
     const change = document.documentElement.dataset.probe;
     const initial = report();
     if (change === "pending") return new Promise<never>(() => {});
@@ -295,7 +339,10 @@ const bridge = {
   },
   permissionAction: async (name: string, action: string, practice?: Practice) => {
     if (action === "openPane" || action === "request") granted.add(name);
-    if (practice) return practise(practice);
+    if (practice) {
+      practices++;
+      return practise(practice);
+    }
     return ok(report());
   },
   visionModels: async () =>
@@ -317,10 +364,12 @@ const bridge = {
     return ok(planStatus());
   },
   // Until consent is saved, the sidebar button opens the window, as the Mac bridge does.
-  start: async () =>
-    config.consent
+  start: async () => {
+    starts++;
+    return config.consent
       ? ok({ state: "started" as const })
-      : { ok: false as const, error: "consent_required" as const },
+      : { ok: false as const, error: "consent_required" as const };
+  },
   cancelVoiceCheck: async () => {
     practiceDone?.();
   },
@@ -380,6 +429,9 @@ Object.assign(window, {
   desktopBridge: {
     liveAgent: bridge,
     relaunchForComputerUse: async () => {},
+    setSnapShotShortcutSuppressed: async (active: boolean) => {
+      recording = active;
+    },
     getAppBranding: () => ({ displayName: "Persi" }),
     openExternal: async (url: string) => {
       document.documentElement.dataset.opened = url;

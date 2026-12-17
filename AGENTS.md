@@ -37,6 +37,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 | Server build                | `node apps/server/scripts/cli.ts build`                                                                                  |
 | Chart fences and fallback   | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/ChatMarkdown.output.test.tsx`                       |
 | Coordinator on iOS (Xcode)  | `swift test --package-path apps/ios/SWCKit --filter Coordinator`                                                         |
+| Persi Jarvis talk shortcut  | `node node_modules/vite-plus/bin/vp test run apps/desktop/src/liveAgent/liveAgent.test.ts`                               |
 | Personal chat boundary      | `node node_modules/vite-plus/bin/vp test run apps/server/src/mcp/personalChatBoundary.test.ts`                           |
 | One test file               | `node node_modules/vite-plus/bin/vp test run <file>`                                                                     |
 | Project conversation        | `node node_modules/vite-plus/bin/vp test run apps/web/src/components/studio/ProjectAgent.test.tsx`                       |

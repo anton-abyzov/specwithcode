@@ -234,9 +234,11 @@ model, access, voice and the summary. Nothing opens Settings.
    reopen**. If Accessibility cannot watch for Esc, a **Stop keys** row asks
    for Input Monitoring.
 
-4. Set up voice. The talk shortcut is shown as keys, **Control+Option+H** by
-   default. **Change** records another one; if another app owns it, pick
-   another. **Speech to text** runs **On this Mac** with Apple's recognizer:
+4. Press **Control+Option+H** on the voice page to test the talk shortcut.
+   The keys light up as you hold them. **Shortcut works** confirms the test.
+   While setup is open, the shortcut cannot start a session or turn on the
+   microphone. If another app uses the shortcut, select **Change** and
+   press a new combination. **Speech to text** runs **On this Mac** with Apple's recognizer:
    your audio never leaves the Mac. **Also speak replies** is off by default.
    **Continue** saves your choice and goes on; nothing on this page is
    required.
@@ -349,9 +351,9 @@ Open **Settings → Models → Persi Jarvis** on this Mac to change an existing 
 
 Start a session with the Persi Jarvis icon beside your account, **File → Persi Jarvis…**, the shortcut
 (**Control+Option+H** unless you change it in settings) or **Start** in
-settings. A second start brings the running session to the front. A shortcut
-that another feature or app already uses is not saved, and the old one keeps
-working.
+settings. Presses during startup share one session. A later press brings the
+running session to the front. If Live Control, a project call or a computer
+action is using the screen, wait for it to finish and press the shortcut again.
 
 The **Persi mark** floats above the current action and the Stop button.
 Click the **microphone** beside Stop and wait for **Listening** before

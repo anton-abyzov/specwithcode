@@ -222,11 +222,12 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
     txRef.current = tx;
   }, [tx]);
   const errorText = useCallback((error: string) => liveAgentErrorText(error, txRef.current), []);
-  const [config, setConfig] = useState<LiveAgentConfig | null>(null);
+  const [config, setConfig] = useState<(LiveAgentConfig & { shortcutTaken?: true }) | null>(null);
   const [status, setStatus] = useState<LiveAgentStatus | null>(null);
   const [permissions, setPermissions] = useState<LiveAgentPermissionReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const shortcutField = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [practice, setPractice] = useState<"idle" | "access" | "opened">("idle");
@@ -308,7 +309,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
     void load();
   }, [jevKey, load]);
   // The launcher's tooltip names the shortcut this page last read.
-  const shortcutEnabled = config?.enabled;
+  const shortcutEnabled = config?.shortcutTaken ? false : config?.enabled;
   const shortcutKeys = config?.shortcut;
   useEffect(() => {
     if (shortcutEnabled === undefined || shortcutKeys === undefined) return;
@@ -966,10 +967,19 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{tx("Shortcut")}</summary>
         <TextRow
           id="live-agent-shortcut"
+          fieldRef={shortcutField}
           title={tx("Shortcut")}
-          description={tx("Starts {name} from any app. The default is Control+Option+H.", {
-            name: LIVE_AGENT_NAME,
-          })}
+          description={
+            config.shortcutTaken ? (
+              <span role="alert" className="text-error-foreground">
+                {errorText("shortcut_taken")}
+              </span>
+            ) : (
+              tx("Starts {name} from any app. The default is Control+Option+H.", {
+                name: LIVE_AGENT_NAME,
+              })
+            )
+          }
           key={config.shortcut}
           saved={config.shortcut}
           mono
@@ -977,6 +987,18 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
           valid={(value) => parseConfigPatch({ shortcut: value }) !== null}
           onSave={(shortcut) => save({ shortcut })}
         />
+        <Button
+          variant="link"
+          size="sm"
+          className="mx-4 mb-2"
+          disabled={busy}
+          onClick={() => {
+            shortcutField.current?.focus();
+            shortcutField.current?.select();
+          }}
+        >
+          {tx("Change")}
+        </Button>
       </details>
       <details>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
@@ -1334,6 +1356,7 @@ function ChoiceRow<Value extends string>(props: {
 }
 
 function TextRow(props: {
+  readonly fieldRef?: React.RefObject<HTMLInputElement | null>;
   readonly id: string;
   readonly title: string;
   readonly description: ReactNode;
@@ -1374,6 +1397,7 @@ function TextRow(props: {
       control={
         <Input
           aria-label={props.title}
+          {...(props.fieldRef ? { ref: props.fieldRef } : {})}
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? errorId : undefined}
           size="sm"
