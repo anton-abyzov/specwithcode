@@ -3586,6 +3586,9 @@ final class AgentController {
       fail(id, "start", "no_permission")
       return
     }
+    // After consent and takeover checks, overlap the first local app index
+    // with capture preparation. Dispatch still waits for a running session.
+    AgentAppIndex.shared.start()
     prepareStart(id, recipients: recipients, retries: 1)
   }
 
@@ -3618,8 +3621,6 @@ final class AgentController {
       self.phase = .running
       self.lastRequest = self.now
       self.warmWebAccess()
-      // Built in the background now, so the first spoken app name finds it ready.
-      AgentAppIndex.shared.start()
       self.permissions.hideChecklist()
       self.input.refreshKeyboardLayout()
       self.companion.show(mode: self.mode, possible: AgentPermissionReport.possibleModes(self.lastPermissions),

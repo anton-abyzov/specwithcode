@@ -114,6 +114,7 @@ describe("finding an app by the name people use", () => {
         [shortcut, apple],
         [apple, shortcut],
       ]) {
+        expect(matchApp("Apple Calendar", entries)).toMatchObject({ kind: "one", entry: apple });
         expect(matchApp("Calendar", entries)).toMatchObject({
           kind: "one",
           entry: apple,

@@ -412,7 +412,8 @@ struct AgentTests {
     let proxy = AgentAppEntry.place(path: "/Users/test/Applications (Parallels)/Win/Calendar.app", bundleId: "vm.test")
     expect(proxy == .proxy, "a Windows shortcut can also be identified by its folder")
     expect(opened("Calendar", [windows, calendar]) == calendar.bundleId &&
-           opened("calendar", [calendar, windows]) == calendar.bundleId,
+           opened("calendar", [calendar, windows]) == calendar.bundleId &&
+           opened("Apple Calendar", [windows, calendar]) == calendar.bundleId,
            "running Windows Calendar never beats Mac Calendar")
     expect(opened("Calendar", [windows]) == windows.bundleId, "a unique Windows app is still selectable")
     expect(opened("Calendar", [app("org.one", ["Calendar"], false), app("org.two", ["Calendar"], false)]) == "choose",
@@ -1897,7 +1898,7 @@ struct AgentTests {
            !AgentVoiceCheck.answer("Did you hear Lincoln?").contains("LinkedIn"), "no silent name correction")
     expect(!AgentVoiceCheck.answer("private sample").contains("private"), "never read unknown words out loud")
     var immediate = SpeechEndpoint()
-    for i in 0..<14 { _ = immediate.feed(-19, at: Double(i) * 0.02) }
+    for i in 0..<14 { _ = immediate.feed(i % 3 == 0 ? -28 : -19, at: Double(i) * 0.02) }
     expect(immediate.speaking && immediate.floor < -50, "speech on the first buffer is not the room noise")
     var endpoint = SpeechEndpoint()
     var t = 0.0
@@ -2120,10 +2121,13 @@ struct AgentTests {
     var noisy = SpeechEndpoint()
     var time = 0.0
     while time < 2 {
-      _ = noisy.feed(-40, at: time)
+      let hum: Float = Int(time * 50) % 2 == 0 ? -40 : -42
+      expect(noisy.feed(hum, at: time) == nil, "ambient noise must never start a command")
       time += 0.02
     }
     expect(noisy.threshold > -30 && !noisy.speaking, "the threshold adapts to a loud room")
+    for i in 0..<10 { _ = noisy.feed(-19, at: time + Double(i) * 0.02) }
+    expect(noisy.speaking, "the next request still starts above a loud room")
 
     // A mic gate can close during calibration, then leave a fan above the old
     // absolute threshold after the speaker stops. Do not join two requests.

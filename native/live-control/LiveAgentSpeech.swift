@@ -84,8 +84,23 @@ struct SpeechEndpoint {
         return nil
       }
       let first = above ?? t
+      if above == nil {
+        steadyLow = level
+        steadyHigh = level
+      }
       above = first
+      steadyLow = min(steadyLow, level)
+      steadyHigh = max(steadyHigh, level)
       guard t - first >= Self.attack else { return nil }
+      // Wait for changing levels when the tap starts in an already loud room.
+      // The 350 ms preroll keeps the opening syllable while we distinguish a
+      // steady fan from speech. After calibration use the normal attack alone.
+      if first - start < Self.calibration && steadyHigh - steadyLow <= Self.steadySpread {
+        guard t - first >= 0.2 else { return nil }
+        floor = steadyLow
+        above = nil
+        return nil
+      }
       speaking = true
       began = first
       voice = min(previous, level)

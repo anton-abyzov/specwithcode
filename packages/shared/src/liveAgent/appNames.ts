@@ -129,6 +129,7 @@ export const APP_ALIASES: Readonly<Record<string, readonly string[]>> = {
   appstore: ["com.apple.AppStore"],
   ical: ["com.apple.iCal"],
   calendar: ["com.apple.iCal"],
+  applecalendar: ["com.apple.iCal"],
   addressbook: ["com.apple.AddressBook"],
   contacts: ["com.apple.AddressBook"],
   mail: ["com.apple.mail"],

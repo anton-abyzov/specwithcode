@@ -34,7 +34,10 @@ struct ResolveNames {
       spotlight = AgentAppIndex.spotlightApps()
       done.signal()
     }
-    done.wait()
+    // A real helper services its main loop while Spotlight gathers results.
+    while done.wait(timeout: .now()) != .success {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+    }
     let spotlightMs = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
     let running = NSWorkspace.shared.runningApplications.map(AgentAppIndex.runningFacts)
     let index = AgentAppIndex.build(folders: AgentAppIndex.folders, spotlight: spotlight, running: running)

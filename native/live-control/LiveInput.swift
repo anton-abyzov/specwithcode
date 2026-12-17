@@ -2573,6 +2573,7 @@ enum AgentAppNames {
     "appstore": ["com.apple.AppStore"],
     "ical": ["com.apple.iCal"],
     "calendar": ["com.apple.iCal"],
+    "applecalendar": ["com.apple.iCal"],
     "addressbook": ["com.apple.AddressBook"],
     "contacts": ["com.apple.AddressBook"],
     "mail": ["com.apple.mail"],
@@ -3119,8 +3120,9 @@ final class AgentAppIndex {
       if first { DispatchQueue.main.async(execute: done) }
     }
     waiters.append(once)
+    let needsBuild = !building
     lock.unlock()
-    if !building { rebuild() }
+    if needsBuild { rebuild() }
     DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { once() }
   }
 
