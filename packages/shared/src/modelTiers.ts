@@ -70,7 +70,10 @@ export function tierOfModel(
   }
   // A track the person never saved ranks the built-in models, each standing
   // for every release of its family (the GPT-6.2 Sol entry runs GPT-6.1 Sol
-  // where that is what a source lists).
+  // where that is what a source lists). A Complex track emptied by choice
+  // still claims its built-in models here, on purpose (1934): an unrouted
+  // thread on Fable keeps reading as Complex work, so its limit fallback
+  // never drops to a free Daily model.
   const builtIn = defaultLaneOfModel({ slug: model }, (entry, slug) => {
     if (laneEntryCovers(entry, slug)) return true;
     const [a, b] = [modelFamily(slug), modelFamily(entry)];

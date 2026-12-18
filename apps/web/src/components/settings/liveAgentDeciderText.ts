@@ -1,4 +1,7 @@
-import type { LiveAgentConfig } from "@specweave-studio/shared/liveAgent/protocol";
+import type {
+  LiveAgentConfig,
+  LiveAgentDecider,
+} from "@specweave-studio/shared/liveAgent/protocol";
 
 /**
  * Measured on December 17, 2026 on 71 written steps (server side, p50): Jev on OpenRouter 91 ms
@@ -41,4 +44,23 @@ export function suggestsJev(
     jev.apiKey.length > 0 &&
     jev.model.trim() === ""
   );
+}
+
+/** Whether OpenAI Decisions would need a key of its own: the planner holds no OpenAI key. */
+export function decisionsNeedsOwnKey(
+  config: Pick<LiveAgentConfig, "provider" | "hasKey" | "hasDecisionsKey">,
+): boolean {
+  return config.hasDecisionsKey !== true && !(config.provider === "openai" && config.hasKey);
+}
+
+/**
+ * The check order a setup shows. On the ChatGPT plan, which holds no OpenAI API key, the checks
+ * that need no key come first. A saved choice is never changed by the order.
+ */
+export function deciderOrder(
+  config: Pick<LiveAgentConfig, "provider">,
+): readonly LiveAgentDecider[] {
+  return config.provider === "codex-plan"
+    ? ["planner", "off", "jev", "openai-decisions"]
+    : ["openai-decisions", "jev", "planner", "off"];
 }

@@ -232,7 +232,8 @@ export function scopedSettingFieldMixed(
 /**
  * The change that drops one field from a project's override of `key`: the
  * remaining fields are written back as the whole value (a set replaces the
- * key), and the key is cleared when that field was the last one. Null when
+ * key), and the key is cleared when that field was the last one. The
+ * field's companions are dropped with it. Null when
  * the override does not hold the field, so nothing is written.
  */
 export function projectOverrideFieldClearChange(
@@ -242,8 +243,10 @@ export function projectOverrideFieldClearChange(
 ): ProjectSettingsOverrideChange | null {
   const own: unknown = entry?.[key];
   if (!isPlainObject(own) || !ownsField(own, field)) return null;
+  // A field's companions (Complex's `complexEmpty`) go with it.
+  const dropped = withCompanionFields(key, field);
   const rest = Object.fromEntries(
-    Object.entries(own).filter(([name, value]) => name !== field && value !== undefined),
+    Object.entries(own).filter(([name, value]) => !dropped.includes(name) && value !== undefined),
   );
   return Object.keys(rest).length === 0
     ? { clear: [key] }
@@ -414,13 +417,19 @@ export function planScopedSettingsPatch(
                     ? Object.fromEntries(
                         Object.entries(value).filter(([, field]) => field !== undefined),
                       )
-                    : changedFields(value, base);
+                    : withCompanions(
+                        key as ProjectFieldSettingKey,
+                        value,
+                        changedFields(value, base),
+                      );
                   if (own !== undefined || Object.keys(changed).length > 0)
-                    set[key] = { ...own, ...changed };
+                    set[key] = withoutStrayComplexEmpty(key, { ...own, ...changed });
                   continue;
                 }
                 set[key] =
-                  isPlainObject(value) && isPlainObject(base) ? { ...base, ...value } : value;
+                  isPlainObject(value) && isPlainObject(base)
+                    ? withoutStrayComplexEmpty(key, { ...base, ...value })
+                    : value;
               }
               return {
                 ...(Object.keys(set).length > 0 ? { set: set as ProjectSettingsOverrides } : {}),
@@ -517,6 +526,56 @@ function storesWholeValue(key: ProjectFieldSettingKey, capabilities: MemberCapab
 export interface ProjectPartField {
   readonly key: ProjectFieldSettingKey;
   readonly field: string;
+  /** More fields of the key the part holds: it owns any of them, and a reset clears them all. */
+  readonly also?: readonly string[];
+}
+
+/**
+ * Fields that mean something only beside another field of the key, so they
+ * are written and cleared with it: `complexEmpty` says the project's own
+ * `complex` list is empty by choice (1934).
+ */
+const FIELD_COMPANIONS: Partial<
+  Record<ProjectFieldSettingKey, Readonly<Record<string, readonly string[]>>>
+> = {
+  modelLanes: { complex: ["complexEmpty"] },
+};
+
+/**
+ * A project's tracks without `complexEmpty: true` beside a Complex list: a save
+ * that a server without `emptyComplexTrack` gets carries no flag of its own,
+ * and the kept flag would make a later reset to `[]` empty by choice again.
+ */
+function withoutStrayComplexEmpty(
+  key: string,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  if (key !== "modelLanes" || value.complexEmpty !== true) return value;
+  if (!Array.isArray(value.complex) || value.complex.length === 0) return value;
+  const { complexEmpty: _stray, ...rest } = value;
+  return rest;
+}
+
+/** `field` and the fields that go with it. */
+function withCompanionFields(key: ProjectFieldSettingKey, field: string): readonly string[] {
+  return [field, ...(FIELD_COMPANIONS[key]?.[field] ?? [])];
+}
+
+/**
+ * A changed companion brings its field along, even when that field's value
+ * equals what the project resolves to now: an empty-by-choice Complex saved
+ * over a machine whose list is also `[]` still stores `complex: []`.
+ */
+function withCompanions(
+  key: ProjectFieldSettingKey,
+  value: Record<string, unknown>,
+  changed: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...changed };
+  for (const [field, companions] of Object.entries(FIELD_COMPANIONS[key] ?? {}))
+    if (companions.some((name) => name in changed) && value[field] !== undefined)
+      out[field] = value[field];
+  return out;
 }
 
 /** A machine where resetting one part reset the whole key, and the other parts that went with it. */
@@ -602,9 +661,16 @@ export function planProjectPartsClear(
             for (const key of new Set(parts.map((part) => part.key))) {
               const own: unknown = entry?.[key];
               if (!isPlainObject(own)) continue;
-              const fields = parts
-                .filter((part) => part.key === key && ownsField(own, part.field))
-                .map((part) => part.field);
+              const fields = [
+                ...new Set(
+                  parts
+                    .filter((part) => part.key === key)
+                    .flatMap((part) => [
+                      ...withCompanionFields(key, part.field),
+                      ...(part.also ?? []),
+                    ]),
+                ),
+              ].filter((field) => ownsField(own, field));
               if (fields.length === 0) continue;
               const rest = Object.fromEntries(
                 Object.entries(own).filter(

@@ -1,4 +1,5 @@
 import {
+  isComplexTrackEmpty,
   type ModelSelection,
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
@@ -204,11 +205,21 @@ function resolveProjectOverrides(
   // keeps this machine's Complex and Review orders, and follows later edits to them.
   // A lane or review field the project left out follows the machine; an empty
   // list the project saved is its choice of the built-in order.
+  // An empty-by-choice Complex goes with whichever side supplies the Complex
+  // list; the Daily fallback switch is the project's when it set one.
   if (sources.modelLanes === "project") {
     const own = overrides.modelLanes ?? {};
+    const machine = settings.modelLanes;
+    const complex = own.complex ?? machine.complex;
+    const complexEmpty =
+      complex.length === 0 &&
+      (own.complex !== undefined ? own.complexEmpty === true : isComplexTrackEmpty(machine));
+    const fallsBack = own.complexFallsBackToDaily ?? machine.complexFallsBackToDaily;
     effective.modelLanes = {
-      complex: own.complex ?? settings.modelLanes.complex,
-      routine: own.routine ?? settings.modelLanes.routine,
+      complex,
+      routine: own.routine ?? machine.routine,
+      ...(complexEmpty ? { complexEmpty: true } : {}),
+      ...(fallsBack === undefined ? {} : { complexFallsBackToDaily: fallsBack }),
     };
   }
   if (sources.adversarialReview === "project") {

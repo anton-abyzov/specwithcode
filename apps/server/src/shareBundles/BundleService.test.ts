@@ -34,7 +34,9 @@ const config = ServerConfig.layerTest(process.cwd(), { prefix: "bundle-service-"
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: "bundle-project-" });
+  const project = yield* fs
+    .makeTempDirectoryScoped({ prefix: "bundle-project-" })
+    .pipe(Effect.flatMap(fs.realPath));
   const state = yield* ServerConfig.ServerConfig;
   const file = path.join(project, "index.html");
   yield* fs.writeFileString(file, "first");
@@ -101,6 +103,61 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("BundleService", () => {
+  it.effect("does not warn about a changed key after deleting an own predecessor", () =>
+    Effect.gen(function* () {
+      const { service } = yield* fixture;
+      const { digest } = yield* service.preview(input);
+      const first = yield* service.freeze({ ...input, digest });
+      const replaces = first.manifest.id;
+      const second = yield* service.freeze({ ...input, digest, replaces });
+      const id = second.manifest.id;
+      expect((yield* service.list).bundles.find((row) => row.id === id)).toMatchObject({
+        replaces,
+      });
+      yield* service.delete({ id: replaces });
+      const row = (yield* service.list).bundles.find((row) => row.id === id);
+      expect(row).toMatchObject({ senderKeyChanged: false });
+      expect(row).not.toHaveProperty("replaces");
+      expect((yield* service.get({ id })).senderKeyChanged).toBe(false);
+    }).pipe(Effect.provide(config)),
+  );
+  it.effect("exports, receives and re-exports identical bytes with non-ASCII paths", () =>
+    Effect.gen(function* () {
+      const { service, fs, path, project } = yield* fixture;
+      yield* fs.writeFileString(path.join(project, "café-東京.txt"), "résumé");
+      yield* fs.writeFileString(path.join(project, "résumé.md"), "notes");
+      yield* fs.writeFileString(path.join(project, "empty.txt"), "");
+      yield* fs.makeDirectory(path.join(project, "日本語"));
+      yield* fs.writeFileString(path.join(project, "日本語", "file.txt"), "test");
+      const preview = yield* service.preview(input);
+      const { manifest } = yield* service.freeze({ ...input, digest: preview.digest });
+      const alias = yield* fs.makeTempDirectoryScoped();
+      const downloads = path.join(alias, "Downloads");
+      yield* fs.symlink(project, downloads);
+      const output = path.join(downloads, "book.zip");
+      yield* service.exportZip({ id: manifest.id, path: output });
+      const bytes = yield* fs.readFile(output);
+      yield* service.delete({ id: manifest.id });
+      const received = yield* service.importZip({ path: output });
+      expect(received.manifest).toEqual(manifest);
+      expect(received.local.origin).toBe("received");
+      yield* service.exportZip({ id: manifest.id, path: output });
+      expect(yield* fs.readFile(output)).toEqual(bytes);
+      const copy = { id: manifest.id, projectId, folder: "copy", settings: [], dryRun: false };
+      expect(
+        (yield* service
+          .addToProject({ ...copy, projectId: ProjectId.make("personal") })
+          .pipe(Effect.flip)).code,
+      ).toBe("personal_project");
+      yield* service.addToProject(copy);
+      expect(yield* fs.readFileString(path.join(project, "copy", "empty.txt"))).toBe("");
+      expect(yield* fs.readFileString(path.join(project, "copy", "résumé.md"))).toBe("notes");
+      expect(yield* fs.readFileString(path.join(project, "copy", "日本語", "file.txt"))).toBe(
+        "test",
+      );
+      expect(yield* fs.readFileString(path.join(project, "copy", "café-東京.txt"))).toBe("résumé");
+    }).pipe(Effect.provide(config)),
+  );
   it.effect("scrubs only generated text and exports the exact freeze-time signature twice", () =>
     Effect.gen(function* () {
       const { service, store, fs, path, file, project, state } = yield* fixture;
@@ -451,4 +508,122 @@ it.effect.skipIf(NodeOS.userInfo().uid <= 0)(
         message: "That page could not be read.",
       });
     }).pipe(Effect.provide(config)),
+);
+
+it.effect.each([
+  ["Docs/a.txt", "docs/b.txt"],
+  ["café/a.txt", "cafe\u0301/b.txt"],
+  [".CLAUDE/a.json", ".claude/b.json"],
+] as const)(
+  "reports both folder spellings at preview and freeze for %s and %s",
+  ([first, second]) =>
+    Effect.gen(function* () {
+      const { fs, project, path, service } = yield* fixture;
+      const names = [first, second];
+      for (const name of names) {
+        const target = path.join(project, name);
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+        yield* fs.writeFileString(target, "safe");
+      }
+      const request = {
+        ...input,
+        items: names.map((relativePath) => ({ kind: "path" as const, relativePath })),
+        choices: { addBack: names, remove: [], includeFlagged: [] },
+      };
+      const { conflict, digest } = yield* service.preview(request);
+      expect(conflict?.kind).toBe("folder-spelling");
+      expect([conflict?.first, conflict?.second].sort()).toEqual(names.toSorted());
+      const error = yield* service.freeze({ ...request, digest }).pipe(Effect.flip);
+      expect(error.code).toBe("path_conflict");
+      for (const name of names) expect(error.message).toContain(name);
+      expect((yield* service.list).bundles).toEqual([]);
+    }).pipe(Effect.provide(config)),
+);
+
+it.effect.each([
+  ".git",
+  ".GIT",
+  ".gıt",
+  "AGENTſ.md",
+  ".vſcode",
+  "CLAUDE\u200b.md",
+  "AGENTS.md",
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".CODEX",
+  ".Cursor",
+  ".agents",
+  ".vscode",
+  ".VSCode",
+])("round trips a signed bundle with title %s through a safe top folder", (title) =>
+  Effect.gen(function* () {
+    const { service, fs, path, project } = yield* fixture;
+    yield* fs.makeDirectory(path.join(project, "Docs"));
+    for (const name of ["a.txt", "b.txt"])
+      yield* fs.writeFileString(path.join(project, "Docs", name), name);
+    yield* fs.writeFileString(path.join(project, "settings.json"), "{}");
+    const request = { ...input, title };
+    const { digest, conflict } = yield* service.preview(request);
+    expect(conflict).toBeNull();
+    const { manifest } = yield* service.freeze({ ...request, digest });
+    const output = path.join(project, "book.zip");
+    yield* service.exportZip({ id: manifest.id, path: output });
+    const bytes = yield* fs.readFile(output);
+    const archive = Buffer.from(bytes);
+    const memberName = archive.toString("utf8", 30, 30 + archive.readUInt16LE(26));
+    expect(memberName.split("/")[0]!.toLowerCase()).not.toBe(title.toLowerCase());
+    yield* service.delete({ id: manifest.id });
+    const received = yield* service.importZip({ path: output });
+    expect(received.manifest).toEqual(manifest);
+    expect(received.manifest.title).toBe(title);
+    yield* service.exportZip({ id: manifest.id, path: output });
+    expect(yield* fs.readFile(output)).toEqual(bytes);
+  }).pipe(Effect.provide(config)),
+);
+
+it.effect("retains a missing-record rollback at startup without following links", () =>
+  Effect.gen(function* () {
+    const { fs, path, state, project, file } = yield* fixture;
+    const root = state.stateDir;
+    const old = path.join(root, "share-rollback-aBc123");
+    const copy = path.join(old, "copy");
+    yield* fs.makeDirectory(copy, { recursive: true });
+    yield* fs.writeFileString(path.join(copy, "partial"), "incomplete");
+    yield* fs.symlink(project, path.join(copy, "link"));
+    const link = path.join(root, "share-rollback-link");
+    yield* fs.symlink(project, link);
+    const retained = [
+      path.join(root, "share-rollback-file"),
+      path.join(root, "share-rollback", "keep"),
+      path.join(root, "sibling", "share-rollback-nested", "keep"),
+    ];
+    for (const name of retained) {
+      yield* fs.makeDirectory(path.dirname(name), { recursive: true });
+      yield* fs.writeFileString(name, "safe");
+    }
+    const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 });
+    expect(yield* store.list).toEqual([]);
+    expect(yield* fs.exists(old)).toBe(false);
+    const saved = (yield* fs.readDirectory(root)).filter((name) =>
+      name.startsWith("share-retained-"),
+    );
+    expect(saved).toHaveLength(1);
+    const kept = path.join(root, saved[0]!, "copy");
+    expect(yield* fs.readFileString(path.join(kept, "partial"))).toBe("incomplete");
+    expect(yield* fs.exists(path.join(kept, "link"))).toBe(true);
+    expect(yield* fs.readFileString(file)).toBe("first");
+    expect(yield* fs.exists(link)).toBe(true);
+    for (const name of retained) expect(yield* fs.readFileString(name)).toBe("safe");
+  }).pipe(Effect.provide(config)),
+);
+
+it.effect("starts the store even when the rollback directory cannot be listed", () =>
+  Effect.gen(function* () {
+    const { state, file } = yield* fixture;
+    const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 }).pipe(
+      Effect.provideService(ServerConfig.ServerConfig, { ...state, stateDir: file }),
+    );
+    expect(yield* store.list).toEqual([]);
+  }).pipe(Effect.provide(config)),
 );

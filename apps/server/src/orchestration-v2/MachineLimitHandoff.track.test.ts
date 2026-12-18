@@ -102,6 +102,8 @@ describe("the automatic start when a thread's track is out here (1390 T-13)", ()
           track: "daily",
           driverKind: "claudeAgent",
         });
+        // A Daily thread asks for Daily as its own track, never as a fallback.
+        expect(asked.allowDailyFallback).toBeUndefined();
         // Every pool the track ran out on here, on both providers.
         expect([...asked.accountFingerprints].sort()).toEqual(
           [sourcePool, accountFingerprint(accountPoolKey(codex(stoppedAt, 100))!)].sort(),
@@ -287,6 +289,50 @@ describe("the automatic start when a thread's track is out here (1390 T-13)", ()
       });
       expect(result.requests[0]?.track).toBeUndefined();
       expect(result.shown?.track ?? null).toBeNull();
+    }),
+  );
+});
+
+describe("a Complex thread whose Complex track is empty by choice (1934)", () => {
+  const emptied = (complexFallsBackToDaily?: boolean) => ({
+    ...onTracks,
+    modelLanes: {
+      ...onTracks.modelLanes!,
+      complexEmpty: true,
+      ...(complexFallsBackToDaily === undefined ? {} : { complexFallsBackToDaily }),
+    },
+  });
+
+  itEffect.effect("lets the machine answer with its Daily when the switch is on", () =>
+    Effect.gen(function* () {
+      const result = yield* run({
+        settings: emptied(),
+        thread: { routing: { lane: "complex" } },
+        localSpent: true,
+        machines: [machine(minis, "Minis")],
+        checks: { [minis]: trackAnswer("Minis", trackEvidence()) },
+      });
+      expect(result.checks[0]?.input.threads[0]).toMatchObject({
+        track: "complex",
+        allowDailyFallback: true,
+      });
+    }),
+  );
+
+  itEffect.effect("asks for Complex only when the switch is off", () =>
+    Effect.gen(function* () {
+      const result = yield* run({
+        settings: emptied(false),
+        thread: { routing: { lane: "complex" } },
+        localSpent: true,
+        machines: [machine(minis, "Minis")],
+        checks: { [minis]: trackAnswer("Minis", noRoom) },
+      });
+      expect(result.checks.length).toBeGreaterThan(0);
+      for (const check of result.checks)
+        expect(check.input.threads[0]).toMatchObject({ track: "complex" });
+      for (const check of result.checks)
+        expect(check.input.threads[0]?.allowDailyFallback).toBeUndefined();
     }),
   );
 });

@@ -21,16 +21,23 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
     Effect.gen(function* () {
       const bundles = yield* BundleService;
       const personOnly = (method: string) =>
-        requirePerson(session, {
-          method,
-          log: "shareBundles.refused",
-          refusal: () =>
-            new ShareBundleError({
-              code: "person_only",
-              message:
-                "Only a person using Persi on this machine can preview, make, export or delete a share bundle.",
-            }),
-        });
+        requirePerson(
+          method === WS_METHODS.shareBundlesImportZip
+            ? session.pipe(Effect.map((by) => (by?.route === "own-app" ? by : undefined)))
+            : session,
+          {
+            method,
+            log: "shareBundles.refused",
+            refusal: () =>
+              new ShareBundleError({
+                code: "person_only",
+                message:
+                  method === WS_METHODS.shareBundlesImportZip
+                    ? "Only a person using the Persi desktop app on this machine can import a bundle."
+                    : "Only a person using Persi on this machine can do this.",
+              }),
+          },
+        );
       return {
         [WS_METHODS.shareBundlesPreview]: (input) =>
           bundles.preview(input).pipe(personOnly(WS_METHODS.shareBundlesPreview)),
@@ -40,6 +47,10 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
         [WS_METHODS.shareBundlesGet]: (input) => bundles.get(input),
         [WS_METHODS.shareBundlesExportZip]: (input) =>
           bundles.exportZip(input).pipe(personOnly(WS_METHODS.shareBundlesExportZip)),
+        [WS_METHODS.shareBundlesImportZip]: (input) =>
+          bundles.importZip(input).pipe(personOnly(WS_METHODS.shareBundlesImportZip)),
+        [WS_METHODS.shareBundlesAddToProject]: (input) =>
+          bundles.addToProject(input).pipe(personOnly(WS_METHODS.shareBundlesAddToProject)),
         [WS_METHODS.shareBundlesDelete]: (input) =>
           bundles.delete(input).pipe(personOnly(WS_METHODS.shareBundlesDelete)),
       };

@@ -14,6 +14,10 @@ import {
   type ProjectId,
   type ShareBundleDetail,
   type ShareExportInput,
+  type ShareImportInput,
+  type ShareImportResult,
+  type ShareAddToProjectInput,
+  type ShareAddToProjectResult,
   ShareBundleError,
   type ShareBundleId,
   type ShareBundleIdInput,
@@ -23,6 +27,7 @@ import {
   type SharePreview,
   type SharePreviewInput,
 } from "@specweave-studio/contracts";
+import { shareBundleConflictMessage } from "@specweave-studio/shared/shareBundlePath";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -41,6 +46,8 @@ import { freezePage } from "../artifactSnapshots/SnapshotService.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { bundleSigner } from "./BundleSigning.ts";
 import { generator } from "./kinds.ts";
+import { importZip } from "./ZipImport.ts";
+import { addToProject } from "./addToProject.ts";
 import { exportZip } from "./exportPath.ts";
 import { readBlobs } from "./ZipWriter.ts";
 import * as ServerConfig from "../config.ts";
@@ -165,6 +172,12 @@ export class BundleService extends Context.Service<
     ) => Effect.Effect<ShareBundleDetail, ShareBundleError>;
     readonly list: Effect.Effect<ShareBundleList, ShareBundleError>;
     readonly get: (input: ShareBundleIdInput) => Effect.Effect<ShareBundleDetail, ShareBundleError>;
+    readonly importZip: (
+      input: ShareImportInput,
+    ) => Effect.Effect<ShareImportResult, ShareBundleError>;
+    readonly addToProject: (
+      input: ShareAddToProjectInput,
+    ) => Effect.Effect<ShareAddToProjectResult, ShareBundleError>;
     readonly exportZip: (
       input: ShareExportInput,
     ) => Effect.Effect<ShareBundleIdInput, ShareBundleError>;
@@ -268,7 +281,7 @@ export const make = (options: BundleServiceOptions) =>
           if (seen.conflict)
             return yield* refuse(
               "path_conflict",
-              "Two bundle paths conflict. Remove one of them.",
+              shareBundleConflictMessage(seen.conflict),
               seen.conflict.second,
             );
           if (!entries.length)
@@ -333,6 +346,21 @@ export const make = (options: BundleServiceOptions) =>
       list: store.list.pipe(Effect.map((bundles) => ({ bundles }))),
       get: (input) => store.get(input.id),
       exportZip: save,
+      importZip: (input) =>
+        importZip(input.path, { guard, home, stateDir: config.stateDir }, store),
+      addToProject: (input) =>
+        Effect.gen(function* () {
+          const root = yield* projectRoot(input.projectId);
+          const bundle = yield* store.get(input.id);
+          return yield* addToProject(
+            input,
+            root,
+            bundle,
+            readBlobs(store.blobPath),
+            guard,
+            config.stateDir,
+          );
+        }),
       delete: remove,
     });
   });

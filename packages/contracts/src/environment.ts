@@ -161,6 +161,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server reads a project's `modelLanes` and `adversarialReview` overrides field by
       field; an older server fills a partial one with defaults, so it gets whole values. */
   projectTrackOverrides: Schema.optionalKey(Schema.Boolean),
+  /** Server stores an empty-by-choice Complex track (`modelLanes.complexEmpty`)
+      and the `complexFallsBackToDaily` switch, and keeps both when a write leaves
+      them out. Older servers drop them, so clients offer neither there. */
+  emptyComplexTrack: Schema.optionalKey(Schema.Boolean),
   /** Server understands thread.snooze / thread.unsnooze commands. Same
       version-skew contract as threadSettlement. */
   threadSnooze: Schema.optionalKey(Schema.Boolean),
