@@ -90,6 +90,11 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
               return "ok" as const;
             return yield* sql.withTransaction(
               Effect.gen(function* () {
+                // A revoke can commit during scrypt. Never recreate miss
+                // buckets that were cleared by that transaction.
+                const active =
+                  yield* sql`SELECT 1 FROM share_grants WHERE grant_id=${grantId} AND bundle_id=${target.bundleId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now}`;
+                if (!active.length) return "unknown" as const;
                 const current = yield* check(target, key, previous, now);
                 if (current.blocked) return "locked" as const;
                 const clientLocked = current.failures + 1 >= 5;

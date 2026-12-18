@@ -453,6 +453,10 @@ describe("grant history", () => {
     Effect.gen(function* () {
       const { sharing } = yield* fixture;
       const owner = yield* clientFor(sharing, person);
+      const issued = yield* owner[WS_METHODS.shareBundlesGrant](input);
+      expect(issued.url).toContain("/s/" + issued.grant.grantId + ".");
+      expect(issued.passcode).toBeTruthy();
+      expect((yield* owner[WS_METHODS.shareBundlesGrants]({})).grants[0]).not.toHaveProperty("url");
       const {
         grant: { grantId },
       } = yield* owner[WS_METHODS.shareBundlesGrant]({ ...input, channel: "file" });
@@ -500,7 +504,7 @@ it.effect(
           .grant(pub)
           .pipe(Effect.flip),
       ).toMatchObject({ code: "not-available" });
-      expect(yield* service.grants()).toHaveLength(0);
+      expect((yield* service.grants()).grants).toHaveLength(0);
       const result = yield* service.grant(pub);
       expect(reads).toBe(1);
       expect(result.url).toBe(

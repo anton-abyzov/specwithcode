@@ -416,6 +416,7 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const sql = yield* SqlClient.SqlClient;
     const gate = settings.shareStreamGate ?? makeStreamGate();
+    let lastOrigin: string | null = null;
     const origin = webLinksEnabled(settings, sql).pipe(
       Effect.flatMap((enabled) =>
         enabled
@@ -428,7 +429,8 @@ export const layer = Layer.effect(
       Effect.orElseSucceed(() => null),
       Effect.tap((value) =>
         Effect.sync(() => {
-          if (!value) gate.invalidate();
+          if (!value || (lastOrigin && lastOrigin !== value)) gate.invalidate();
+          lastOrigin = value;
         }),
       ),
     );

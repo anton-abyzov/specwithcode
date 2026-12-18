@@ -247,13 +247,21 @@ export const serveBundle = (
     const entry = manifest.entries.find((e) => e.path === path);
     if (!entry) return unavailable();
     if (parsed.route === "wrapper") {
-      const headers = wrapperHeaders(view);
+      const headers: Record<string, string> = wrapperHeaders(view);
       if (request.method === "HEAD") return HttpServerResponse.empty({ status: 200, headers });
       // Store.get decodes a fresh manifest per request. Reuse its array only on
       // the wrapper branch, after verification, never changing zip member order.
       const rows = manifest.entries as Array<(typeof manifest.entries)[number]>;
       rows.sort(byFolder);
-      const html = wrapperDocument(view, manifest.title, rows, entry.path);
+      // A link must reserve the entire response before headers go out. Count
+      // without buffering a potentially large list or changing in-app headers.
+      const render = () => wrapperDocument(view, manifest.title, rows, entry.path);
+      if (view.appAncestors === undefined) {
+        let length = 0;
+        for (const piece of render()) length += Buffer.byteLength(piece);
+        headers["content-length"] = String(length);
+      }
+      const html = render();
       return HttpServerResponse.stream(
         Stream.fromIterable(html, { chunkSize: 32 }).pipe(Stream.encodeText),
         { headers },

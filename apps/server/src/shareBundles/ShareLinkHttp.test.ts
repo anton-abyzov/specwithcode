@@ -16,6 +16,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter } from "effect/http";
 
@@ -115,7 +116,7 @@ async function fixture() {
   return { manifest, store, dir, temp, archive };
 }
 const setup = Effect.gen(function* () {
-  yield* TestClock.setTime(Date.now());
+  yield* TestClock.setTime(yield* TestClock.withLive(Clock.currentTimeMillis));
   const { manifest, store, dir, archive } = yield* Effect.acquireRelease(
     Effect.promise(fixture),
     ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
@@ -207,6 +208,9 @@ it.effect("shares inline entries through the sandbox only and hides disabled or 
     for (const dest of ["", "worker", "sharedworker", "serviceworker", "object", "embed"])
       expect((yield* request(file, dest ? { "sec-fetch-dest": dest } : {})).status).toBe(403);
     const entry = yield* request(file + "?v=2", frame);
+    expect((yield* sharing.get(link.grant.grantId)).bytesSent).toBe(
+      wrapper.bytes.length + entry.bytes.length,
+    );
     expect(entry.text).toBe("index.html".repeat(300));
     expect(entry.headers.get("access-control-allow-origin")).toBe("null");
     expect(entry.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
@@ -286,5 +290,18 @@ it.effect("keeps private unlocks out of copy actions, redirects and ZIP bytes", 
     expect((yield* request(zip, { ...auth, range: "bytes=999999-" })).status).toBe(416);
     const rows = JSON.stringify(yield* sql`SELECT * FROM share_events`);
     for (const secret of [unlock, url, link.passcode!]) expect(rows).not.toContain(secret);
+  }),
+);
+
+it.effect("limits wrong tokens separately and refuses exhausted grants before responding", () =>
+  Effect.gen(function* () {
+    const { request, grant, sql } = yield* setup;
+    const link = yield* grant("copy");
+    for (let i = 0; i < 30; i++) expect((yield* request(site + "/s/invalid/")).status).toBe(404);
+    expect((yield* request(site + "/s/invalid/")).status).toBe(429);
+    expect((yield* request(link.url!)).status).toBe(200);
+    yield* sql`UPDATE share_access_rollup SET bytes_sent=${5 * 1024 ** 3}`;
+    expect((yield* request(link.url! + "zip")).status).toBe(429);
+    expect((yield* request(link.url!)).status).toBe(429);
   }),
 );
