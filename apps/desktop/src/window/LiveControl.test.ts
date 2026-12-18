@@ -13,6 +13,10 @@ import { liveControlGate } from "./liveControlGate.ts";
 const spawn = vi.fn();
 const execFile = vi.fn();
 const rename = vi.fn();
+// No staged local speech library, so a development build compiles as without it.
+const readFile = vi.fn(async (_file: string) =>
+  Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
+);
 const remove = vi.fn();
 const app = new NodeEvents.EventEmitter();
 const power = Object.assign(new NodeEvents.EventEmitter(), {
@@ -22,6 +26,7 @@ vi.mock("electron", () => ({ app, powerMonitor: power }));
 vi.mock("node:child_process", () => ({ spawn, execFile }));
 vi.mock("node:fs/promises", () => ({
   stat: async (file: string) => ({ mtimeMs: file.endsWith(".swift") ? 2 : 1 }),
+  readFile,
   mkdir: async () => {},
   mkdtemp: async () => "/mock/live-build",
   rename,
@@ -174,6 +179,29 @@ describe("Live Control in the main process", () => {
     expect(remove).toHaveBeenCalledWith("/mock/live-build", { recursive: true, force: true });
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("builds the development helper without local speech while the feature is off", async () => {
+    const previous = process.env.PERSI_LOCAL_SPEECH_BUILD;
+    delete process.env.PERSI_LOCAL_SPEECH_BUILD;
+    readFile.mockClear();
+    let args: string[] = [];
+    execFile.mockImplementationOnce((_file, built: string[], _options, done) => {
+      args = built;
+      done(null);
+    });
+    try {
+      await openLiveControl({ ...mac, isPackaged: false }, notify);
+    } finally {
+      if (previous !== undefined) process.env.PERSI_LOCAL_SPEECH_BUILD = previous;
+    }
+    expect(args).toContain("swiftc");
+    expect(args).not.toContain("LIVE_LOCAL_SPEECH");
+    expect(args.some((arg) => arg.includes("local-speech") || arg.endsWith(".a"))).toBe(false);
+    // A library staged for a developer build is never even read.
+    expect(readFile).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    child.emit("close", 0);
   });
 
   it("ships a separate Mac executable and launches it without arguments, logs or provider credentials", async () => {

@@ -1,12 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  ProjectId,
+  DEFAULT_SERVER_SETTINGS,
   ProviderInstanceId,
   type ScheduledTaskGrantedBy,
   type ScheduledTaskId,
   type ThreadId,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as WorkGrants from "../fleet/WorkGrants.ts";
@@ -22,8 +25,50 @@ import {
   ROUTINE_GRANT_REVOKED_NOTE,
   readRoutineGrant,
   routineGrantRefusal,
+  routineDefinitionAllowed,
 } from "./ScheduledTaskGrantGate.ts";
 import { harness, taskInput } from "./ScheduledTaskService.coordinatorGate.testkit.ts";
+
+it.effect(
+  "judges snapshots by the runner project mode, but never ignores a pin or an empty grant",
+  () =>
+    Effect.gen(function* () {
+      const id = ProjectId.make("runner");
+      const settings = Option.some({
+        getSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          threadModelMode: "model",
+          projectSettingsOverrides: { [id]: { threadModelMode: "tracks" } },
+        }),
+      } as never);
+      const task = taskInput({
+        modelSelection: { instanceId: ProviderInstanceId.make("stale"), model: "opus" },
+      });
+      const listed = { kind: "listed" as const, instanceIds: [ProviderInstanceId.make("codex")] };
+      assert.isTrue(
+        yield* routineDefinitionAllowed(
+          listed,
+          id,
+          { ...task, ownThread: true, modelTrack: "project" },
+          settings,
+        ),
+      );
+      assert.isFalse(
+        yield* routineDefinitionAllowed(listed, id, { ...task, modelPinned: true }, settings),
+      );
+      assert.isFalse(
+        yield* routineDefinitionAllowed(
+          { kind: "none" },
+          id,
+          { ...task, modelTrack: "daily" },
+          settings,
+        ),
+      );
+      assert.isFalse(
+        yield* routineDefinitionAllowed(listed, ProjectId.make("other"), task, settings),
+      );
+    }),
+);
 
 const M4 = "env-m4";
 const AT = "2026-11-09T12:00:00.000Z";
@@ -156,6 +201,17 @@ describe("routineGrantRefusal", () => {
         task,
         ...input,
       });
+    const narrowed = policy({
+      accounts: { kind: "listed", instanceIds: [ProviderInstanceId.make("claude")] },
+    });
+    assert.isNull(refusal({ policy: narrowed, usesTrack: true }));
+    assert.equal(
+      refusal({
+        policy: policy({ accounts: { kind: "listed", instanceIds: [] } }),
+        usesTrack: true,
+      }),
+      ROUTINE_GRANT_ACCOUNT_NOTE,
+    );
     assert.equal(
       refusal({ policy: policy({ accounts: { kind: "none" } }) }),
       ROUTINE_GRANT_ACCOUNT_NOTE,

@@ -25,6 +25,7 @@ describe("AccountHeader", () => {
     const node = render(
       <AccountHeader
         driver="claudeAgent"
+        openModelPreset={null}
         label="Claude"
         plan="Claude Ultra"
         email="dev@example.com"
@@ -35,5 +36,40 @@ describe("AccountHeader", () => {
     const link = node.querySelector("a[data-usage-link]");
     expect(link?.getAttribute("href")).toBe("https://claude.ai/settings/usage");
     expect(link?.getAttribute("aria-label")).toBe("Open Claude usage");
+  });
+
+  it("draws an open model on Claude Code as its vendor, with no Claude usage page", () => {
+    const node = render(
+      <AccountHeader
+        driver="claudeAgent"
+        openModelPreset="deepseek"
+        label="DeepSeek"
+        plan="Pay as you go"
+        subscription
+      />,
+    );
+    expect(node.querySelector("[data-provider-brand]")?.getAttribute("data-provider-brand")).toBe(
+      "deepseek",
+    );
+    expect(node.querySelector("a[data-usage-link]")).toBeNull();
+  });
+
+  it("stacks name, plan and address on a card so none is cut", () => {
+    const node = render(
+      <AccountHeader
+        driver="codex"
+        openModelPreset={null}
+        label="Codex"
+        plan="ChatGPT Pro 500 Subscription"
+        email="robin@example.test"
+        layout="stack"
+      />,
+    );
+    const header = node.querySelector("[data-account-header]");
+    expect(header?.getAttribute("data-layout")).toBe("stack");
+    // The whole plan is shown; the stacked card wraps it instead of shortening it.
+    expect(node.querySelector(".sws-account-plan")?.textContent).toBe(
+      "ChatGPT Pro 500 Subscription",
+    );
   });
 });

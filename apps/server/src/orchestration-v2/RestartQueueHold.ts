@@ -57,6 +57,6 @@ export function holdForPerson(run: OrchestrationV2Run): OrchestrationV2Run {
 }
 
 export function releaseHold(run: OrchestrationV2Run): OrchestrationV2Run {
-  const { queueHeldForRestart: _restart, ...rest } = run;
+  const { queueHeldForRestart: _restart, queueHeldForResolution: _resolved, ...rest } = run;
   return { ...rest, queueHeld: false };
 }

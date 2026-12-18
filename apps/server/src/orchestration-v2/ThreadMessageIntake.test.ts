@@ -1053,3 +1053,32 @@ it.effect(
       ).toBe(true);
     }),
 );
+
+it.effect("only direct apps and paired windows can preserve a held queue on Resolve", () =>
+  Effect.gen(function* () {
+    const captured: OrchestrationV2ServerCommand[] = [];
+    const command = yield* Schema.decodeUnknownEffect(OrchestrationV2Command)({
+      type: "thread.settle",
+      commandId: "settle-worker",
+      threadId: "worker",
+      directResolve: true,
+    });
+    expect("directResolve" in command).toBe(false);
+    for (const [by, expected] of [
+      [OWN_APP, true],
+      [{ presence: "person", route: "paired-window" }, true],
+      [{ presence: "code", route: "fleet-window" }, true],
+      [{ presence: "code", route: "management-key" }, false],
+      [{ presence: "code", route: "worker-grant" }, false],
+      [{ presence: "code", route: "mcp-client" }, false],
+    ] as const) {
+      yield* dispatchCommand(command, Effect.succeed(by)).pipe(
+        Effect.provide(layerFailingDispatch(captured)),
+        Effect.result,
+      );
+      const actual = captured.at(-1);
+      expect(actual?.type).toBe("thread.settle");
+      if (actual?.type === "thread.settle") expect(actual.directResolve === true).toBe(expected);
+    }
+  }).pipe(Effect.provide(layerIntakeTest)),
+);

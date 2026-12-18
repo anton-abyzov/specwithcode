@@ -20,6 +20,8 @@ const liveControlSources = [
   "LiveInk.swift",
   "LivePermissions.swift",
   "LiveAgentSpeech.swift",
+  // The local speech model. Empty unless built with -D LIVE_LOCAL_SPEECH.
+  "LiveLocalSpeech.swift",
   // OpenAI real-time transcription, only when the desktop chooses it.
   "LiveCloudSpeech.swift",
   "LiveListenTurn.swift",
@@ -41,4 +43,107 @@ export function macVoicePrograms(voiceExecutable: string) {
       sources: MAC_LIVE_CONTROL_SOURCES,
     },
   ] as const;
+}
+
+/**
+ * The local speech engine: sherpa-onnx, linked statically into the arm64 slice of
+ * persi-live-control only, and only while macLocalSpeechBuildEnabled is true. The x86_64
+ * slice and every check that does not stage the library compile without it, so
+ * `macVoicePrograms(...).flags` never carry these flags.
+ * Both files are pinned by SHA-256: a moved release asset must fail the build.
+ */
+export const MAC_LOCAL_SPEECH_PINS = {
+  version: "v2.0.4",
+  archiveUrl:
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-osx-arm64-static-no-tts-lib.tar.bz2",
+  archiveSha256: "c59422852f4af8d8efbc797785b9e0c0b09c973b2fc01020b375f33b08e71d2c",
+  /** The archive unpacks to this folder, holding lib/*.a and no headers. */
+  archiveRoot: "sherpa-onnx-v2.0.4-osx-arm64-static-no-tts-lib",
+  /** Tag v2.0.4 is commit 4d40f91e0ddedf4bc7937aee5a2ca5862785a745. */
+  headerUrl:
+    "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.4/sherpa-onnx/c-api/c-api.h",
+  headerSha256: "584fab7e0a2e5efc2655fcf181f5949bf2fb506fbec0994c042cdf57b3ed277b",
+} as const;
+
+/** In the archive, but not linked: Persi records the microphone itself and uses the C API. */
+export const MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES = [
+  "libsherpa-onnx-portaudio_static.a",
+  "libsherpa-onnx-cxx-api.a",
+] as const;
+
+/** A developer build sets this to "1" to link the engine while the feature is off. */
+export const MAC_LOCAL_SPEECH_BUILD_ENV = "PERSI_LOCAL_SPEECH_BUILD";
+
+/**
+ * Whether a helper build stages and links the engine. `feature` is LIVE_AGENT_LOCAL_SPEECH,
+ * passed by the caller so this plain module does not load the shared protocol. While the
+ * feature is off, release builds never download the library and the helper is built
+ * exactly as without local speech, so it does not report `localSpeech`.
+ */
+export function macLocalSpeechBuildEnabled(
+  feature: boolean,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return feature || env[MAC_LOCAL_SPEECH_BUILD_ENV] === "1";
+}
+
+/** The only CPU the published static library is built for. */
+export const MAC_LOCAL_SPEECH_CPU = "arm64";
+
+/** Where development builds and native checks read the staged library (git-ignored). */
+export const MAC_LOCAL_SPEECH_STAGE_DIRECTORY = "apps/desktop/build/sherpa-onnx";
+/** Inside a staged directory. */
+export const MAC_LOCAL_SPEECH_HEADER_PATH = "include/sherpa-onnx/c-api/c-api.h";
+export const MAC_LOCAL_SPEECH_LIBRARY_DIRECTORY = "lib";
+/** Written last, so a staged directory without it is incomplete. */
+export const MAC_LOCAL_SPEECH_STAMP_NAME = ".staged.json";
+
+export interface MacLocalSpeechStamp {
+  readonly version: string;
+  readonly archiveSha256: string;
+  readonly headerSha256: string;
+  /** File names in lib/, sorted. */
+  readonly libraries: ReadonlyArray<string>;
+}
+
+/** Whether a stamp was written for the current pins. */
+export function isCurrentMacLocalSpeechStamp(value: unknown): value is MacLocalSpeechStamp {
+  if (typeof value !== "object" || value === null) return false;
+  const stamp = value as Record<string, unknown>;
+  return (
+    stamp.version === MAC_LOCAL_SPEECH_PINS.version &&
+    stamp.archiveSha256 === MAC_LOCAL_SPEECH_PINS.archiveSha256 &&
+    stamp.headerSha256 === MAC_LOCAL_SPEECH_PINS.headerSha256 &&
+    Array.isArray(stamp.libraries) &&
+    stamp.libraries.length > 0 &&
+    stamp.libraries.every((name) => typeof name === "string" && name.endsWith(".a"))
+  );
+}
+
+/**
+ * The extra swiftc flags for one target. Empty when `enabled` (macLocalSpeechBuildEnabled)
+ * is false and for any CPU but arm64. `header` and `libraries` are absolute paths; the two
+ * excluded archives are dropped by file name.
+ */
+export function macLocalSpeechFlags(input: {
+  readonly enabled: boolean;
+  readonly target: string;
+  readonly header: string;
+  readonly libraries: ReadonlyArray<string>;
+}): string[] {
+  if (!input.enabled || input.target.split("-")[0] !== MAC_LOCAL_SPEECH_CPU) return [];
+  const excluded: ReadonlyArray<string> = MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES;
+  const linked = input.libraries.filter(
+    (library) => library.endsWith(".a") && !excluded.includes(library.split("/").at(-1) ?? ""),
+  );
+  return [
+    "-D",
+    "LIVE_LOCAL_SPEECH",
+    "-import-objc-header",
+    input.header,
+    ...linked.flatMap((library) => ["-Xlinker", library]),
+    "-lc++",
+    "-framework",
+    "Accelerate",
+  ];
 }

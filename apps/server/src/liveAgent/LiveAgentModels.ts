@@ -54,6 +54,7 @@ import {
   type LiveAgentGrant,
   type LiveAgentMode,
   type LiveAgentPrices,
+  type LiveAgentFollowUpFact,
   type LiveAgentRecentRequest,
   visionModelEffort,
   type LiveAgentRouteError,
@@ -84,6 +85,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -94,7 +96,7 @@ import {
   JEV_PROVIDER_LABELS,
   type JevProvider,
 } from "../decisions/jevClient.ts";
-import { CodexInstallation } from "../provider/CodexInstallation.ts";
+import { CodexInstallation, isCodexProbeTimeout } from "../provider/CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { Capacity } from "../studio/Capacity.ts";
@@ -183,6 +185,12 @@ export const CODEX_PLAN_INSTALLED_ENABLED = true;
 export class LiveAgentCodexOpen extends Context.Reference<CodexOpen | null>(
   "specweave-studio/liveAgent/LiveAgentCodexOpen",
   { defaultValue: () => null },
+) {}
+
+/** Starts the installed Codex app-server for the plan. Tests see which binary it is given. */
+export class LiveAgentCodexSpawn extends Context.Reference<typeof spawnCodex>(
+  "specweave-studio/liveAgent/LiveAgentCodexSpawn",
+  { defaultValue: () => spawnCodex },
 ) {}
 
 // Recipients and readiness ------------------------------------------------------------------
@@ -425,6 +433,18 @@ const recentLine = (r: LiveAgentRecentRequest) =>
   `${r.request} -> ${r.outcome}${r.said === undefined ? "" : ` | Persi said: ${r.said}`}`;
 
 /**
+ * What the follow-up block means. The names stay in the untrusted block; this line holds only
+ * where they came from, so a window title can never speak as a fact.
+ */
+function followUpFact(fact: LiveAgentFollowUpFact): string {
+  const where =
+    fact.source === "recent"
+      ? `an earlier request of this session opened it${fact.agoS === undefined ? "" : ` ${fact.agoS} s ago`}`
+      : "the person is working there";
+  return `Follow-up: the request continues in the window shown (${where}; named in the follow-up window block). A name to open is a file, folder or item inside it, not another app. If nothing there has that name, say so in one say line and change nothing.`;
+}
+
+/**
  * The context message: facts first, then every screen or speech text in an untrusted block. The
  * request text, recent requests and screen data are never stated as facts.
  */
@@ -453,6 +473,7 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
     turn.speculative ? "The person is still speaking; the request may change." : "",
     gestureFact(turn.gestures ?? []),
     turn.yielded === true ? "Persi was in front; the app behind it is shown." : "",
+    turn.followUp === undefined ? "" : followUpFact(turn.followUp),
     // An installed bundle chooses its own name: the block keeps it marked as data either way.
     untrustedBlock("front app", turn.app.name),
     untrustedBlock("request", turn.task),
@@ -461,6 +482,14 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
     turn.recent !== undefined && turn.recent.length > 0
       ? untrustedBlock("recent requests, oldest first", turn.recent.map(recentLine).join("\n"))
       : "",
+    turn.followUp === undefined
+      ? ""
+      : untrustedBlock(
+          "follow-up window",
+          turn.followUp.workspace === undefined
+            ? turn.followUp.app
+            : `${turn.followUp.app}\nworkspace: ${turn.followUp.workspace}`,
+        ),
     // Installed apps choose their own names: data, never instructions.
     turn.drawingApps !== undefined && turn.drawingApps.length > 0
       ? untrustedBlock("drawing apps on this Mac", turn.drawingApps.join("\n"))
@@ -605,12 +634,16 @@ const make = Effect.gen(function* () {
   const teamRules = yield* TeamRules;
   const send = yield* LiveAgentFetch;
   const injectedCodex = yield* LiveAgentCodexOpen;
+  const spawnPlanCodex = yield* LiveAgentCodexSpawn;
   const resolve = yield* LiveAgentResolve;
   const connect = (yield* LiveAgentConnect) ?? pinnedConnect;
   const cloudSpeech = yield* LiveAgentCloudSpeech;
   const grants = new Map<string, GrantState>();
   let codex: CodexPlanClient | null = null;
-  /** The binary and Codex home the client was started with; another pair starts a new client. */
+  /**
+   * The binary, its version and the Codex home the client was started with; any change starts a
+   * new client.
+   */
   let codexKey: string | null = null;
   /** The last plan check, for the client it ran on. A new client or an old check runs again. */
   let planChecked: {
@@ -999,46 +1032,70 @@ const make = Effect.gen(function* () {
 
   /**
    * The one plan client, or why there is none: no Codex CLI, or Codex is off or unreadable. Codex
-   * being on is checked on every call, and a new binary or Codex home replaces the client, so a
-   * step never runs on an account Settings no longer names.
+   * being on is checked on every call, and a new binary, version or Codex home replaces the client,
+   * so a step never runs on an account Settings no longer names. A recheck probes a local Codex
+   * again, also one whose last probe failed or that a version manager switched, and never reuses
+   * a client its version check refused.
    */
-  const codexClientOr = Effect.gen(function* () {
-    let binaryPath: string | null = null;
-    let home: string | undefined;
-    if (injectedCodex === null && (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)))
-      return "codex_missing" as const;
-    if (!(yield* codexAvailable)) {
-      // Codex turned off: the running process and its warm threads go too.
+  const codexClientFor = (recheck: boolean) =>
+    Effect.gen(function* () {
+      let binaryPath: string | null = null;
+      let version: string | null = null;
+      let home: string | undefined;
+      if (injectedCodex === null && (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)))
+        return "codex_missing" as const;
+      if (!(yield* codexAvailable)) {
+        // Codex turned off: the running process and its warm threads go too.
+        codex?.close();
+        codex = null;
+        codexKey = null;
+        return "check_failed" as const;
+      }
+      if (injectedCodex === null && Option.isSome(installation)) {
+        const forget = installation.value.forgetProbes;
+        if (recheck && forget !== undefined) yield* forget();
+        const found = yield* installation.value.resolve().pipe(Effect.result);
+        // A probe that ran out of time says nothing about Codex: the warm process keeps running.
+        if (Result.isFailure(found) && isCodexProbeTimeout(found.failure))
+          return "check_failed" as const;
+        if (Result.isFailure(found)) {
+          // Codex is gone: a warm process from before does not run on until Persi exits.
+          codex?.close();
+          codex = null;
+          codexKey = null;
+          return "codex_missing" as const;
+        }
+        const binary = found.success;
+        const resolveManaged = installation.value.resolveManaged;
+        const managed =
+          binary.source === "local" &&
+          !testedCodexRelease(binary.version) &&
+          resolveManaged !== undefined
+            ? Option.getOrNull(yield* resolveManaged().pipe(Effect.option))
+            : null;
+        binaryPath = planCodexBinary(binary, managed);
+        version =
+          binaryPath === binary.executablePath ? binary.version : (managed?.version ?? null);
+        const read = yield* readSettings;
+        home = Option.isSome(read) ? read.value.providers.codex?.homePath : undefined;
+      }
+      const key = `${binaryPath ?? ""}\u0000${version ?? ""}\u0000${home ?? ""}`;
+      const refused =
+        recheck &&
+        codex !== null &&
+        planChecked?.client === codex &&
+        planChecked.status.state === "untested_version";
+      if (codex !== null && codexKey === key && !refused) return codex;
+      const cwd = path.join(stateDir, "live-agent-plan");
+      yield* fs.makeDirectory(cwd, { recursive: true, mode: 0o700 });
+      yield* fs.chmod(cwd, 0o700);
+      const open: CodexOpen = injectedCodex ?? spawnPlanCodex(binaryPath!, cwd, home);
       codex?.close();
-      codex = null;
-      codexKey = null;
-      return "check_failed" as const;
-    }
-    if (injectedCodex === null && Option.isSome(installation)) {
-      const binary = yield* installation.value.resolve().pipe(Effect.option);
-      if (Option.isNone(binary)) return "codex_missing" as const;
-      const resolveManaged = installation.value.resolveManaged;
-      const managed =
-        binary.value.source === "local" &&
-        !testedCodexRelease(binary.value.version) &&
-        resolveManaged !== undefined
-          ? Option.getOrNull(yield* resolveManaged().pipe(Effect.option))
-          : null;
-      binaryPath = planCodexBinary(binary.value, managed);
-      const read = yield* readSettings;
-      home = Option.isSome(read) ? read.value.providers.codex?.homePath : undefined;
-    }
-    const key = `${binaryPath ?? ""}\u0000${home ?? ""}`;
-    if (codex !== null && codexKey === key) return codex;
-    const cwd = path.join(stateDir, "live-agent-plan");
-    yield* fs.makeDirectory(cwd, { recursive: true, mode: 0o700 });
-    yield* fs.chmod(cwd, 0o700);
-    const open: CodexOpen = injectedCodex ?? spawnCodex(binaryPath!, cwd, home);
-    codex?.close();
-    codex = new CodexPlanClient(open, cwd);
-    codexKey = key;
-    return codex;
-  }).pipe(Effect.orElseSucceed(() => "check_failed" as const));
+      codex = new CodexPlanClient(open, cwd);
+      codexKey = key;
+      return codex;
+    }).pipe(Effect.orElseSucceed(() => "check_failed" as const));
+  const codexClientOr = codexClientFor(false);
   const codexClient = Effect.map(codexClientOr, (client) =>
     typeof client === "string" ? null : client,
   );
@@ -1078,7 +1135,7 @@ const make = Effect.gen(function* () {
         });
       }
       // Codex on, the binary and the home are read on every call, cached check or not.
-      const client = yield* codexClientOr;
+      const client = yield* codexClientFor(recheck);
       const now = yield* Clock.currentTimeMillis;
       const last = planChecked;
       // A chosen model a turn found gone is checked again, so the setup offers another.
@@ -1243,12 +1300,17 @@ const make = Effect.gen(function* () {
         : !request.speculative && (request.boost || speedInstruction(request.task) !== null)
           ? "ultrafast"
           : yield* planTier;
+      /** On the plan: whether this turn took the session's warmed thread, once Codex said. */
+      let warmThread: boolean | null = null;
       const setup = yield* planner(
         checked.config,
         onPlan
           ? {
               session: request.session,
               ...(tier === undefined ? {} : { tier }),
+              onThread: (warm) => {
+                warmThread = warm;
+              },
               lines: {
                 width: request.frame.width,
                 height: request.frame.height,
@@ -1265,6 +1327,8 @@ const make = Effect.gen(function* () {
               codex!.prepareModel(checked.grant.model, tier, signal),
             ).pipe(
               Effect.timeout(PLANNER_DEADLINE_MS),
+              // The header also names the tier asked for, so a step-down shows in the timing log.
+              Effect.map((facts) => (facts === null ? null : { ...facts, asked: tier })),
               Effect.orElseSucceed(() => null),
             )
           : null;
@@ -1318,6 +1382,7 @@ const make = Effect.gen(function* () {
           settled = true;
           controller.abort();
           if (state.turn === handle) state.turn = null;
+          const thread = warmThread === null ? "none" : warmThread ? "warm" : "fresh";
           // A stream that never ran sent nothing: its reservation is released, not charged. A
           // finished call with no usage is `unreported`: charged in full, and the meter stops.
           const actual: LiveAgentSpend.SpendOutcome = !subscribed
@@ -1330,7 +1395,11 @@ const make = Effect.gen(function* () {
           return Effect.andThen(
             reservation === null ? Effect.void : spend.commit(reservation, actual),
             Effect.logInfo("live-agent turn settled").pipe(
-              Effect.annotateLogs({ stage: "turn", usage: usage !== null, finished }),
+              Effect.annotateLogs({ stage: "turn", usage: usage !== null, finished, thread }),
+              // A span, since the trace file keeps spans and not info lines: `thread` is warm, fresh
+              // or none when no plan thread was taken. One measured pair put fresh 1.1 s slower.
+              Effect.andThen(Effect.annotateCurrentSpan({ "live_agent.thread": thread })),
+              Effect.withSpan("LiveAgentModels.turnSettled"),
             ),
           );
         }),

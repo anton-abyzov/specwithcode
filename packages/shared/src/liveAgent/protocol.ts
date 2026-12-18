@@ -76,9 +76,10 @@ export const LIVE_AGENT_PROTOCOL_VERSION = 6;
  * Bumped when the consent text changes; older consent no longer covers a session. 2: the product
  * always acts (Guide and Dry run are gone), so people who had chosen either agree again. 3: the
  * text names everything a step sends (the front app, control places, what was said or typed, the
- * pointer and the earlier steps), not only the picture and the request.
+ * pointer and the earlier steps), not only the picture and the request. 4: the setup text also
+ * names the last few requests of the session, which each step already sent.
  */
-export const LIVE_AGENT_CONSENT_VERSION = 3;
+export const LIVE_AGENT_CONSENT_VERSION = 4;
 
 /** Base64 of one JPEG frame. The whole observe record must still fit the record cap. */
 export const LIVE_AGENT_MAX_FRAME_BASE64 = LIVE_AGENT_MAX_RECORD_BYTES - 64 * 1024;
@@ -291,6 +292,14 @@ export type AgentCommand =
    * folder (`isFolderPath`, not a package, not hidden) and that `app` is not denied.
    */
   | { readonly verb: "openFolder"; readonly path: string; readonly app: string | null }
+  /**
+   * Opens one source file (`isFilePath`) in `app`, a code editor's bundle id
+   * (`isFileEditor`), or in the file's default app when null and that app is a code editor.
+   * Only the desktop writes it, with a path it found in the project of the editor in front; no
+   * command line parses to this verb. The helper checks the disk and the app again and never runs
+   * the file: it opens it in the editor or refuses.
+   */
+  | { readonly verb: "openFile"; readonly path: string; readonly app: string | null }
   /**
    * Opens a public https page (`isVisitUrl`) with the default browser, or with `app`: an installed
    * app that handles https and is not denied. An open browser gets a new tab. Needs no keyboard
@@ -559,6 +568,18 @@ export const LIVE_AGENT_CAPABILITIES = [
    */
   "cloudSpeech",
   /**
+   * The helper is built with the local speech model engine: with hello `speechBackend:
+   * "parakeet-v3"` and `speechModel` it turns speech into text on this Mac without Apple's
+   * recognizer, and sends `speechFallback` when the model cannot run. Without it the desktop
+   * never offers or sends that choice.
+   */
+  "localSpeech",
+  /**
+   * Runs `openFile`: one source file in a code editor, never in a terminal, a launcher or a
+   * script runner. Without it the desktop says this Mac can't open files by name yet.
+   */
+  "files",
+  /**
    * Answers `showInput`: the pill opens its text field and takes the keyboard, on the display
    * under the pointer, without activating the helper or changing the front app.
    */
@@ -630,6 +651,12 @@ export interface FrontApp {
 export interface FrontWindow {
   readonly id: number;
   readonly title: string;
+  /**
+   * Capability `files`: the file the window of a code editor shows (`isFolderPath` rules), so
+   * "open the main file" finds its project. Sent only when the observe asked (`document`), never
+   * for another app, never sent to a model or written to a log.
+   */
+  readonly document?: string;
   /**
    * Capability `windowFrame`: the window in frame pixels, sent only when it lies wholly on the
    * observed display. A drag whose drop is outside it gets a `hitTest` first.
@@ -734,6 +761,11 @@ export type HelperRequest =
          * for `openai-realtime`; any other id, or none, is Apple.
          */
         readonly speechBackend?: string;
+        /**
+         * Capability `localSpeech`, with `speechBackend: "parakeet-v3"`: the absolute folder that
+         * holds the downloaded and verified model. The desktop chooses it; a page never does.
+         */
+        readonly speechModel?: string;
       }
     >
   | Req<
@@ -765,6 +797,12 @@ export type HelperRequest =
          * when a denied app is in front. When it cannot, it answers withheld as before.
          */
         readonly yield?: LiveAgentObserveYield;
+        /**
+         * Capability `files`, optional and only ever true: the window of a code editor in front
+         * carries its `document`. A helper attaches it only when asked, so a desktop that never
+         * asks never receives a key it cannot read.
+         */
+        readonly document?: true;
       }
     >
   | Req<
@@ -1213,6 +1251,12 @@ export const LIVE_AGENT_SPEECH_FALLBACK_REASONS = [
   "expired",
   /** OpenAI failed and the recognizer on this Mac had stopped early: nothing ran. */
   "lost",
+  /** `localSpeech`: the model folder is missing or incomplete, so nothing was loaded. */
+  "model_missing",
+  /** `localSpeech`: the model did not load, or stopped answering. Apple's recognizer took over. */
+  "model_failed",
+  /** The helper was built without the engine this backend needs. */
+  "not_built",
 ] as const;
 export type LiveAgentSpeechFallbackReason = (typeof LIVE_AGENT_SPEECH_FALLBACK_REASONS)[number];
 export const LIVE_AGENT_SPEECH_KEY_LOST_REASONS = ["expired", "no_key"] as const;
@@ -1294,15 +1338,20 @@ const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
 /** Path parts that are never opened: app bundles and other packages, caches, dependencies. */
 const FOLDER_PACKAGE =
   /\.(?:app|bundle|framework|plugin|kext|appex|xpc|pkg|mpkg|photoslibrary|musiclibrary|xcarchive|lproj)$/i;
+/**
+ * Lower case, compared without regard to case: macOS folders are case-insensitive, so
+ * `library` is `Library`. Mirrored in LiveInput.swift `AgentFolderPath`.
+ */
 const FOLDER_SKIPPED = new Set([
   "node_modules",
-  "Library",
-  "Caches",
-  "DerivedData",
-  "Pods",
-  ".Trash",
+  "library",
+  "caches",
+  "deriveddata",
+  "pods",
+  ".trash",
 ]);
-const FOLDER_ROOTS = /^\/(?:System|private|dev|bin|sbin|usr|etc|var|tmp|cores|opt|Library)(?:\/|$)/;
+const FOLDER_ROOTS =
+  /^\/(?:System|private|dev|bin|sbin|usr|etc|var|tmp|cores|opt|Library)(?:\/|$)/i;
 
 /**
  * A folder path `openFolder` may carry: absolute, normalised, no hidden part, no package, cache,
@@ -1327,8 +1376,62 @@ export function isFolderPath(path: string): boolean {
       part !== ".." &&
       !part.startsWith(".") &&
       !FOLDER_PACKAGE.test(part) &&
-      !FOLDER_SKIPPED.has(part),
+      !FOLDER_SKIPPED.has(part.toLowerCase()),
   );
+}
+
+/**
+ * File kinds `openFile` may open: source, manifest and text files an editor shows. Scripts a
+ * launcher runs (`sh`, `command`, `scpt`, `app`) are never on it. Lower case, mirrored in
+ * LiveInput.swift `AgentFilePath.extensions`.
+ */
+export const LIVE_AGENT_FILE_EXTENSIONS = [
+  "py",
+  "ts",
+  "tsx",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "go",
+  "rs",
+  "cs",
+  "java",
+  "kt",
+  "swift",
+  "rb",
+  "php",
+  "c",
+  "cpp",
+  "h",
+  "json",
+  "toml",
+  "md",
+  "yaml",
+  "yml",
+  "html",
+  "htm",
+  "css",
+  "scss",
+  "vue",
+  "svelte",
+] as const;
+const FILE_EXTENSION_SET: ReadonlySet<string> = new Set(LIVE_AGENT_FILE_EXTENSIONS);
+
+/** The extension of a file name, lower case, or null when it has none or starts with a dot. */
+export function fileExtension(name: string): string | null {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 || dot === name.length - 1 ? null : name.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * A file path `openFile` may carry: every part passes the folder rules (`isFolderPath`) and the
+ * last part has an extension on `LIVE_AGENT_FILE_EXTENSIONS`. The helper checks the disk again.
+ */
+export function isFilePath(path: string): boolean {
+  if (!isFolderPath(path)) return false;
+  const ext = fileExtension(path.slice(path.lastIndexOf("/") + 1));
+  return ext !== null && FILE_EXTENSION_SET.has(ext);
 }
 const reason = (value: unknown): value is string => typeof value === "string" && REASON.test(value);
 
@@ -1429,6 +1532,13 @@ export function readAgentCommand(value: unknown): AgentCommand | null {
           keys(c, ["verb", "path", "app"]) &&
           typeof c.path === "string" &&
           isFolderPath(c.path) &&
+          (c.app === null || (label(c.app, 255) && BUNDLE_ID.test(c.app)))
+        );
+      case "openFile":
+        return (
+          keys(c, ["verb", "path", "app"]) &&
+          typeof c.path === "string" &&
+          isFilePath(c.path) &&
           (c.app === null || (label(c.app, 255) && BUNDLE_ID.test(c.app)))
         );
       case "visit":
@@ -1778,10 +1888,11 @@ function readRequest(v: Rec): HelperRequest | null {
     switch (v.op) {
       case "hello":
         return (
-          keys(v, ["id", "op", "version", "mode"], ["speechBackend"]) &&
+          keys(v, ["id", "op", "version", "mode"], ["speechBackend", "speechModel"]) &&
           int(v.version, 1, MAX_ID) &&
           oneOf(LIVE_AGENT_MODES, v.mode) &&
-          optional(v.speechBackend, speechBackend)
+          optional(v.speechBackend, speechBackend) &&
+          optional(v.speechModel, speechModelFolder)
         );
       case "speechKey":
         return (
@@ -1818,9 +1929,10 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "observe":
         return (
-          keys(v, ["id", "op", "elements"], ["yield"]) &&
+          keys(v, ["id", "op", "elements"], ["yield", "document"]) &&
           (bool(v.elements) || v.elements === "focus") &&
-          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x))
+          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x)) &&
+          optional(v.document, (x) => x === true)
         );
       case "facts":
         return (
@@ -1970,9 +2082,10 @@ const readFrontApp = (app: unknown) =>
 const readWindow = (window: unknown) =>
   window === null ||
   (isRecord(window) &&
-    keys(window, ["id", "title"], ["frame"]) &&
+    keys(window, ["id", "title"], ["frame", "document"]) &&
     int(window.id, 0, 2 ** 32 - 1) &&
     label(window.title, 200, true) &&
+    optional(window.document, (path) => typeof path === "string" && isFolderPath(path)) &&
     optional(
       window.frame,
       (f) =>
@@ -2956,6 +3069,9 @@ const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHEC
  */
 const SPEECH_BACKEND = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const speechBackend = (v: unknown) => typeof v === "string" && SPEECH_BACKEND.test(v);
+/** An absolute folder on this Mac, with no control characters. */
+const speechModelFolder = (v: unknown) =>
+  typeof v === "string" && v.length <= 1024 && /^\/[^\0-\x1f\x7f]+$/.test(v);
 
 const fieldCheck = (field: string): ((value: unknown) => boolean) | undefined =>
   Object.hasOwn(CONFIG_CHECKS, field)
@@ -3058,7 +3174,17 @@ export function onlyDisplayChanged(before: LiveAgentConfig, after: LiveAgentConf
  */
 export const LIVE_AGENT_CLOUD_SPEECH: boolean = false;
 
-export const LIVE_AGENT_SPEECH_BACKENDS = ["apple", "openai-realtime"] as const;
+/**
+ * The local speech model is offered only while this is true and the helper has `localSpeech`.
+ * It is set from a real download, hash check, load and transcription on a Mac, compared with the
+ * recognizer on this Mac on the same generated speech; when false the choice is not shown and a
+ * saved choice reads as `apple`.
+ */
+export const LIVE_AGENT_LOCAL_SPEECH: boolean = false;
+/** The backend id of the local model, also the model id of the download. */
+export const LIVE_AGENT_LOCAL_SPEECH_BACKEND = "parakeet-v3";
+
+export const LIVE_AGENT_SPEECH_BACKENDS = ["apple", "openai-realtime", "parakeet-v3"] as const;
 export type LiveAgentSpeechBackend = (typeof LIVE_AGENT_SPEECH_BACKENDS)[number];
 
 /** The OpenAI streaming transcription model and its published price per minute of audio sent. */
@@ -3073,8 +3199,12 @@ export const LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE = 0.017;
 export function speechBackendOf(
   config: Pick<LiveAgentConfig, "speechBackend"> | null,
   cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
+  /** Whether the local model can run here: `LIVE_AGENT_LOCAL_SPEECH` and the helper's `localSpeech`. */
+  local: boolean = false,
 ): LiveAgentSpeechBackend {
-  return cloud && config?.speechBackend === "openai-realtime" ? "openai-realtime" : "apple";
+  if (cloud && config?.speechBackend === "openai-realtime") return "openai-realtime";
+  if (local && config?.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) return "parakeet-v3";
+  return "apple";
 }
 
 /** Whether the overlays show in screen recordings and screen sharing; absent means off. */
@@ -3242,6 +3372,27 @@ export interface LiveAgentRecentRequest {
   readonly said?: string;
 }
 
+/** Confirmed targets kept for follow-ups in one Persi Jarvis session: at most this many. */
+export const LIVE_AGENT_FOLLOW_UP_MAX = 5;
+/** A kept target is used for a follow-up only this long after it was confirmed. */
+export const LIVE_AGENT_FOLLOW_UP_TTL_MS = 10 * 60_000;
+/** The app name and the workspace label of a follow-up fact: one short line each. */
+export const LIVE_AGENT_MAX_FOLLOW_UP_TEXT = 120;
+export const LIVE_AGENT_FOLLOW_UP_SOURCES = ["focus", "recent"] as const;
+
+/**
+ * The window a follow-up ("open Chapter 3" after "open VS Code") continues in. It always names
+ * the app already in this turn's picture, and the workspace only when its window is that picture:
+ * nothing beyond the screen goes with it. `focus`: the person's front window; `recent`: the window
+ * an earlier request of this session opened, `agoS` seconds ago. Untrusted text for the model.
+ */
+export interface LiveAgentFollowUpFact {
+  readonly app: string;
+  readonly workspace?: string;
+  readonly source: (typeof LIVE_AGENT_FOLLOW_UP_SOURCES)[number];
+  readonly agoS?: number;
+}
+
 /** No observation id: the server never needs one. Frame, elements and history are untrusted. */
 export interface LiveAgentTurnRequest {
   /** User requested the fastest available plan speed during this task. Never persisted. */
@@ -3268,6 +3419,8 @@ export interface LiveAgentTurnRequest {
   readonly yielded?: true;
   /** Earlier requests of this panel session, oldest first. */
   readonly recent?: readonly LiveAgentRecentRequest[];
+  /** The request continues in the window shown, picked by the follow-up rule. */
+  readonly followUp?: LiveAgentFollowUpFact;
   /**
    * The t83 lines this Mac's helper can run now, from its hello. The planner is told to write
    * `drag`, `draw`, `handwrite`, `text`, `ink` or `place` only when they are listed here.
@@ -3302,6 +3455,17 @@ function readRecent(value: unknown): boolean {
       label(item.request, LIVE_AGENT_MAX_RECENT_TEXT) &&
       label(item.outcome, LIVE_AGENT_MAX_RECENT_TEXT) &&
       optional(item.said, (x) => label(x, LIVE_AGENT_MAX_RECENT_TEXT)),
+  );
+}
+
+function readFollowUp(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    keys(value, ["app", "source"], ["workspace", "agoS"]) &&
+    label(value.app, LIVE_AGENT_MAX_FOLLOW_UP_TEXT) &&
+    optional(value.workspace, (x) => label(x, LIVE_AGENT_MAX_FOLLOW_UP_TEXT)) &&
+    oneOf(LIVE_AGENT_FOLLOW_UP_SOURCES, value.source) &&
+    optional(value.agoS, (x) => int(x, 0, LIVE_AGENT_FOLLOW_UP_TTL_MS / 1000))
   );
 }
 
@@ -3340,13 +3504,14 @@ export function parseTurnRequest(value: unknown): LiveAgentTurnRequest | null {
         "elements",
         "history",
       ],
-      ["feedback", "yielded", "recent", "gestures", "drawingApps", "boost"],
+      ["feedback", "yielded", "recent", "followUp", "gestures", "drawingApps", "boost"],
     )
   )
     return null;
   const { session, turn, of, task, transcripts, speculative, frame, cursor, app, feedback } = value;
   if (value.boost !== undefined && value.boost !== true) return null;
   if (value.recent !== undefined && !readRecent(value.recent)) return null;
+  if (value.followUp !== undefined && !readFollowUp(value.followUp)) return null;
   if (value.yielded !== undefined && value.yielded !== true) return null;
   if (
     value.gestures !== undefined &&
@@ -3785,6 +3950,17 @@ export const LIVE_AGENT_START_REFUSALS = [
   "rules_hold",
 ] as const;
 export type LiveAgentStartRefusal = (typeof LIVE_AGENT_START_REFUSALS)[number];
+
+/**
+ * The refusals whose next step is in the setup window. The sidebar button, the talk shortcut and
+ * the File menu all route these to setup; every other refusal is told as a notice.
+ */
+export const LIVE_AGENT_SETUP_REFUSALS: readonly string[] = [
+  "disabled",
+  "not_configured",
+  "consent_required",
+  "permissions",
+] satisfies readonly LiveAgentStartRefusal[];
 
 export type LiveAgentBridgeResult<T, E extends string = LiveAgentBridgeError> =
   | { readonly ok: true; readonly value: T }

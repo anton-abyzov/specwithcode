@@ -20,6 +20,7 @@
  */
 import { fitCodexSpeed, withTrackEntryCodexSpeed } from "./codexSpeed.ts";
 import {
+  isComplexTrackEmpty,
   type LearnedModelPreference,
   type ModelLane,
   type ModelLanes,
@@ -299,6 +300,12 @@ export interface ResolveLaneRoutingInput {
   readonly heldSelections?: ReadonlySet<string> | undefined;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   readonly runnableInstanceIds?: ReadonlySet<string> | undefined;
+  /**
+   * Complex work with no Complex entry to try is a miss, not "nothing to say":
+   * the result is `found: false` with `emptyLane`, so the caller learns the
+   * lane and can start it on Daily or refuse it (1934). Off by default.
+   */
+  readonly emptyComplexDecides?: boolean | undefined;
 }
 
 const selectionKey = (selection: Pick<ModelSelection, "instanceId" | "model">) =>
@@ -430,6 +437,21 @@ export interface LaneRoutingResult {
   readonly found: boolean;
   /** A prohibited baseline must never be used as an implicit fallback. */
   readonly baselineUnavailable: string | null;
+  /**
+   * The lane had no entry to try: without `emptyComplexDecides` the result
+   * would have been null. Only set on a miss.
+   */
+  readonly emptyLane?: true | undefined;
+  /** Why no entry could take the worker, in words; only set on a miss. */
+  readonly missReason?: string | undefined;
+}
+
+/** Why an empty lane has no entry: emptied by choice, or nothing here lists a built-in model. */
+export function emptyLaneReason(lane: ModelLane, lanes: ModelLanes): string {
+  if (lane === "complex" && isComplexTrackEmpty(lanes)) return "the Complex track has no models";
+  return lane === "complex"
+    ? "no Complex model is installed here"
+    : "no Daily model is installed here";
 }
 
 /**
@@ -511,7 +533,8 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
     seen.add(key);
     ordered.push(selection);
   }
-  if (ordered.length === 0 && avoided.size === 0) return null;
+  const emptyLane = ordered.length === 0 && avoided.size === 0;
+  if (emptyLane && !(input.emptyComplexDecides === true && lane.lane === "complex")) return null;
 
   const decidedAt = DateTime.formatIso(DateTime.makeUnsafe(input.nowMs));
   const skipped: string[] = [
@@ -575,6 +598,12 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
       baselineProvider,
       findModel(baselineProvider, input.baseline.model),
     );
+    const missReason =
+      skipped.length > 0
+        ? skipped.slice(0, 3).join("; ")
+        : ordered.length === 0
+          ? emptyLaneReason(lane.lane, input.lanes)
+          : "nothing to try";
     const decision: TaskRoutingDecision = {
       ...common,
       moved: false,
@@ -583,12 +612,18 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
       escalation: null,
       billing: taskRoutingBilling(baselineDetail),
       modelBilling: baselineDetail,
-      reason: `No ${laneLabel} model can run now (${skipped.slice(0, 3).join("; ")}): kept ${laneEntryLabel(input.providers, input.baseline)}.`,
+      reason: `No ${laneLabel} model can run now (${missReason}): kept ${laneEntryLabel(input.providers, input.baseline)}.`,
     };
     const baselineUnavailable = avoided.has(selectionKey(input.baseline))
       ? "avoided for tasks like this"
       : laneEntryUnavailable(input.baseline, input);
-    return { decision, found: false, baselineUnavailable };
+    return {
+      decision,
+      found: false,
+      baselineUnavailable,
+      ...(emptyLane ? { emptyLane: true as const } : {}),
+      missReason,
+    };
   }
   const provider = input.providers.find((entry) => entry.instanceId === chosen.instanceId);
   const model = findModel(provider, chosen.model);

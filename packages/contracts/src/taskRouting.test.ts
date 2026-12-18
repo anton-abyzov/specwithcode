@@ -4,7 +4,13 @@ import * as Schema from "effect/Schema";
 import { OrchestrationV2SubagentJson } from "./orchestrationV2.ts";
 import { OrchestratorMcpDelegateTaskInput } from "./orchestratorMcp.ts";
 import { ServerSettings } from "./settings.ts";
-import { DEFAULT_TASK_ROUTING_SETTINGS, TaskRoutingDecision } from "./taskRouting.ts";
+import {
+  complexFallsBackToDaily,
+  DEFAULT_TASK_ROUTING_SETTINGS,
+  isComplexTrackEmpty,
+  ModelLaneList,
+  TaskRoutingDecision,
+} from "./taskRouting.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
@@ -60,6 +66,63 @@ describe("taskRouting setting", () => {
       mode: "auto",
     });
     expect(() => decodeServerSettings({ taskRouting: { minimumTier: "cheapest" } })).toThrow();
+  });
+});
+
+describe("an empty Complex track and the Daily fallback switch", () => {
+  const fable = { instanceId: "claudeAgent", model: "claude-fable-5-2" };
+
+  it("decodes a file without them as the built-in order with the fallback on", () => {
+    const lanes = decodeServerSettings({ modelLanes: { complex: [], routine: [] } }).modelLanes;
+    expect(lanes).toEqual({ complex: [], routine: [] });
+    expect(isComplexTrackEmpty(lanes)).toBe(false);
+    expect(complexFallsBackToDaily(lanes)).toBe(true);
+  });
+
+  it("keeps both flags through encode and decode, at machine scope and in a project", () => {
+    const saved = decodeServerSettings({
+      modelLanes: { complexEmpty: true, complexFallsBackToDaily: false },
+      projectSettingsOverrides: {
+        p1: { modelLanes: { complex: [], complexEmpty: true, complexFallsBackToDaily: true } },
+      },
+    });
+    const reloaded = decodeServerSettings(encodeServerSettings(saved));
+    expect(reloaded.modelLanes).toEqual({
+      complex: [],
+      routine: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: false,
+    });
+    expect(isComplexTrackEmpty(reloaded.modelLanes)).toBe(true);
+    expect(complexFallsBackToDaily(reloaded.modelLanes)).toBe(false);
+    expect(Object.values(reloaded.projectSettingsOverrides)[0]?.modelLanes).toEqual({
+      complex: [],
+      complexEmpty: true,
+      complexFallsBackToDaily: true,
+    });
+  });
+
+  it("reads complexEmpty only while the Complex list is empty", () => {
+    expect(isComplexTrackEmpty({ complex: [fable], complexEmpty: true })).toBe(false);
+    expect(isComplexTrackEmpty({ complexEmpty: true })).toBe(true);
+    expect(isComplexTrackEmpty(null)).toBe(false);
+    expect(complexFallsBackToDaily(undefined)).toBe(true);
+  });
+
+  it("does not stop an older build from loading a file that has them", () => {
+    // The lanes shape before the flags existed.
+    const OlderLanes = Schema.Struct({
+      complex: ModelLaneList,
+      routine: ModelLaneList,
+    });
+    expect(
+      Schema.decodeUnknownSync(OlderLanes)({
+        complex: [],
+        routine: [fable],
+        complexEmpty: true,
+        complexFallsBackToDaily: false,
+      }),
+    ).toEqual({ complex: [], routine: [fable] });
   });
 });
 

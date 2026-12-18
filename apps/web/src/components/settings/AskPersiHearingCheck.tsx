@@ -61,6 +61,11 @@ export function hearingCheckCopy(
     /** The feature is already on; the shortcut works now. */
     readonly enabled: boolean;
     readonly phrase: string;
+    /**
+     * Speech to text is the local model on this Mac, not Apple's recognizer: no Dictation or
+     * Speech Recognition is involved.
+     */
+    readonly localSpeech?: boolean;
   },
   tx: Tx,
 ): { readonly title: string; readonly hint: string } {
@@ -123,8 +128,17 @@ export function hearingCheckCopy(
   if (outcome === "noPermission")
     return {
       title,
+      hint: at.localSpeech
+        ? tx("Allow Microphone in System Settings > Privacy & Security, then try again.")
+        : tx(
+            "Allow Microphone and Speech Recognition in System Settings > Privacy & Security, then try again.",
+          ),
+    };
+  if (outcome === "noRecognizer" && at.localSpeech)
+    return {
+      title,
       hint: tx(
-        "Allow Microphone and Speech Recognition in System Settings > Privacy & Security, then try again.",
+        "The local speech model is not ready. Download it, or switch Speech to text to “On this Mac”, then try again.",
       ),
     };
   if (outcome === "noRecognizer")
@@ -142,7 +156,12 @@ export function hearingCheckCopy(
       ),
     };
   if (outcome === "unavailable")
-    return { title, hint: tx("Check your microphone and on-device dictation, then try again.") };
+    return {
+      title,
+      hint: at.localSpeech
+        ? tx("Check your microphone and the local speech model, then try again.")
+        : tx("Check your microphone and on-device dictation, then try again."),
+    };
   if (at.playing)
     return { title, hint: tx("Your microphone is off. Select End playback to finish early.") };
   if (at.page === "sample")

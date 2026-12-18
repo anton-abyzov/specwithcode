@@ -52,6 +52,7 @@ import { createOpenModelEnvironmentAtoms } from "./openModels.ts";
 import { createStorageCleanupCommands } from "./storageCleanup.ts";
 import { createSlackEnvironmentAtoms } from "./slack.ts";
 import { createWritingStyleEnvironmentAtoms } from "./writingStyle.ts";
+import { createSpeechModelEnvironmentAtoms } from "./speechModel.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
@@ -1222,6 +1223,7 @@ export function createServerEnvironmentAtoms<R, E>(
     ...createOpenModelEnvironmentAtoms(runtime),
     ...createSlackEnvironmentAtoms(runtime),
     ...createWritingStyleEnvironmentAtoms(runtime),
+    ...createSpeechModelEnvironmentAtoms(runtime),
     /** The Telegram channel on this host; the bot token never comes back. */
     telegramChannelStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:telegram-channel:status",

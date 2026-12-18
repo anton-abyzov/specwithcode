@@ -20,6 +20,8 @@ import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+// A shared tracks section writes the empty-Complex mark and the Daily switch explicitly (1934).
+const SETUP_FLAGS = { complexEmpty: false, complexFallsBackToDaily: true };
 const state = vi.hoisted(() => ({
   environments: [] as unknown[],
   writable: new Set<string>(),
@@ -203,6 +205,7 @@ describe("SharedModelSetupCard", () => {
     expect(plan.serverWrites[1]!.patch.modelLanes).toEqual({
       complex: [fable, astra],
       routine: [],
+      ...SETUP_FLAGS,
     });
     expect(plan.serverWrites[1]!.patch.sharedModelSetup?.enabled).toBe(true);
     expect(plan.serverWrites[1]!.patch.sharedModelSetup?.target?.mode).toBe("all");
@@ -336,7 +339,11 @@ describe("SharedModelSetupCard", () => {
       }>;
     };
     expect(restore.serverWrites[0]!.environmentId).toBe("m4");
-    expect(restore.serverWrites[0]!.patch.modelLanes).toEqual({ complex: [neon], routine: [] });
+    expect(restore.serverWrites[0]!.patch.modelLanes).toEqual({
+      complex: [neon],
+      routine: [],
+      ...SETUP_FLAGS,
+    });
     expect(restore.serverWrites[0]!.patch.sharedModelSetup?.addLocalOnly).toEqual([
       "tracks",
       "review",
@@ -383,7 +390,11 @@ describe("SharedModelSetupCard", () => {
     };
     expect(addPlan.serverWrites.map((w) => w.environmentId)).toEqual(["M5", "m4", "m3"]);
     const m3Write = addPlan.serverWrites.find((w) => w.environmentId === "m3")!;
-    expect(m3Write.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m3Write.patch.modelLanes).toEqual({
+      complex: [fable, astra],
+      routine: [],
+      ...SETUP_FLAGS,
+    });
     expect(m3Write.patch.sharedModelSetup?.clearSections).toBe(true);
     expect(m3Write.patch.sharedModelSetup?.target?.environmentIds).toEqual(["M5", "m3", "m4"]);
     expect(
@@ -463,6 +474,7 @@ describe("SharedModelSetupCard", () => {
     expect(joinPlan.serverWrites[0]!.patch.modelLanes).toEqual({
       complex: [fable, astra],
       routine: [],
+      ...SETUP_FLAGS,
     });
     expect(joinPlan.serverWrites[0]!.patch.sharedModelSetup?.clearSections).toBe(true);
     expect(joinPlan.serverWrites[0]!.patch.sharedModelSetup?.target?.environmentIds).toEqual([
@@ -545,7 +557,11 @@ describe("SharedModelSetupCard", () => {
       }
     ).serverWrites;
     const m4Write = writes.find((w) => w.environmentId === "m4")!;
-    expect(m4Write.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m4Write.patch.modelLanes).toEqual({
+      complex: [fable, astra],
+      routine: [],
+      ...SETUP_FLAGS,
+    });
     expect(m4Write.patch.sharedModelSetup?.enabled).toBe(true);
     expect(m4Write.patch.sharedModelSetup?.clearSections).toBe(true);
     const m3Write = writes.find((w) => w.environmentId === "m3")!;
@@ -583,7 +599,11 @@ describe("SharedModelSetupCard", () => {
       }
     ).serverWrites;
     const m4JoinWrite = joinWrites.find((w) => w.environmentId === "m4")!;
-    expect(m4JoinWrite.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m4JoinWrite.patch.modelLanes).toEqual({
+      complex: [fable, astra],
+      routine: [],
+      ...SETUP_FLAGS,
+    });
     expect(m4JoinWrite.patch.sharedModelSetup?.enabled).toBe(true);
     expect(m4JoinWrite.patch.sharedModelSetup?.clearSections).toBe(true);
     const m5JoinWrite = joinWrites.find((w) => w.environmentId === "M5")!;

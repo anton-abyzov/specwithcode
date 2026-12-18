@@ -8,6 +8,7 @@
  */
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/shell";
+import { isLeadHandledPendingRequest } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
   subagentExecutionStatus,
   threadAwaitingPerson,
@@ -166,6 +167,8 @@ export interface SubagentEntry {
   readonly kind?: "subagent" | "workflow";
   /** Set while its run is blocked on the person; the row then reads waiting, not working. */
   readonly awaitingPerson?: SubagentAwaitingPerson;
+  /** Its question goes to the agent that started it, not to the person. */
+  readonly leadHandles?: true;
   /** False when the entry came from a parent record whose backing shell was omitted on the wire. */
   readonly shellLoaded?: boolean;
 }
@@ -241,6 +244,10 @@ export function threadSubagentEntries(input: {
       title: agent?.title?.trim() || thread.title || "Subagent",
       status: awaitingPerson !== null && isSubagentEntryActive({ status }) ? "waiting" : status,
       ...(awaitingPerson === null ? {} : { awaitingPerson }),
+      ...(awaitingPerson !== null &&
+      isLeadHandledPendingRequest(thread.source?.pendingRuntimeRequest)
+        ? { leadHandles: true as const }
+        : {}),
       origin: agent?.origin ?? null,
       providerInstanceId: agent?.providerInstanceId ?? thread.modelSelection.instanceId,
       model: agent?.model ?? thread.modelSelection.model,

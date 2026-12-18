@@ -93,13 +93,24 @@ export function accessSummary(report: LiveAgentPermissionReport | null) {
     const first = report
       ? spec.names.find((name) => !allowed(report.permissions[name]))
       : spec.names[0];
+    // The local speech model needs no Speech Recognition: the Hear row never names it then.
+    const localSpeech = spec.id === "hear" && report?.permissions.speech === "notRequired";
     return {
       spec,
-      macName: spec.id === "act" ? screenShareControlListName(report?.controlList) : spec.macName,
+      macName:
+        spec.id === "act"
+          ? screenShareControlListName(report?.controlList)
+          : localSpeech
+            ? "Microphone"
+            : spec.macName,
       granted: !!report && spec.names.every((name) => allowed(report.permissions[name])),
       optional: !!report && !spec.names.some((name) => report.required.includes(name)),
       pending: report && first ? { name: first, state: report.permissions[first] } : null,
-      done: report ? spec.names.filter((name) => allowed(report.permissions[name])) : [],
+      done: report
+        ? spec.names.filter(
+            (name) => allowed(report.permissions[name]) && !(localSpeech && name === "speech"),
+          )
+        : [],
     };
   };
   const groups = ACCESS_GROUPS.map(group);

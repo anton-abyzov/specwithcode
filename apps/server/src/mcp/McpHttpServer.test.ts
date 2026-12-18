@@ -1135,6 +1135,9 @@ it.effect("admits provider and OAuth client credentials and points only clients 
 
       const missing = yield* call(undefined);
       expect(missing.status).toBe(401);
+      expect(yield* missing.json).toMatchObject({
+        message: expect.stringContaining("Provider sign-in does not issue this credential"),
+      });
       expect(missing.headers["www-authenticate"]).toMatch(
         /^Bearer resource_metadata="http:\/\/[^"]+\/\.well-known\/oauth-protected-resource\/mcp"$/,
       );

@@ -17,9 +17,11 @@ import {
   TurnProgress,
   outcomeKey,
   refusalCode,
+  refusalDetail,
   stopText,
   deniedText,
   LIVE_AGENT_HARD_TURNS,
+  type RefusalDetail,
 } from "./progress.ts";
 import {
   encodeHelperMessage,
@@ -494,7 +496,7 @@ describe("plain open requests run with no model", () => {
 });
 
 describe("the step limit is a progress rule", () => {
-  it("stops after two turns that add nothing, well before the hard limit", () => {
+  it("stops when the next turn meets the same refusal, unless that turn proved a new step", () => {
     const progress = new TurnProgress();
     const refused = outcomeKey(
       "press",
@@ -504,14 +506,75 @@ describe("the step limit is a progress rule", () => {
     expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
       go: true,
     });
-    expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
-      go: true,
-    });
+    // Before 1884 this turn went on and a third turn met the same rule again.
     expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
       go: false,
       reason: "stalled",
     });
-    expect(progress.turns).toBe(3);
+    expect(progress.turns).toBe(2);
+    const stale = outcomeKey("click", "stale_target", "stale_target");
+    const moving = new TurnProgress();
+    expect(moving.record({ proven: [], outcomes: [stale], front: "vscode:1" }).go).toBe(true);
+    expect(moving.record({ proven: ["a"], outcomes: [stale], front: "vscode:1" }).go).toBe(true);
+  });
+
+  it("never stops on one repeat after progress, of a transient refusal, or on another target (1884 review)", () => {
+    const at = (target: string, detail: RefusalDetail) => ({ target, detail });
+    const stale = (target: string, detail: RefusalDetail = "element_changed") =>
+      outcomeKey("pressElement", "stale_target", "stale_target", at(target, detail));
+    // The same stale press on the same target, twice, with nothing new: one repeat stops it.
+    const same = new TurnProgress();
+    expect(same.record({ proven: [], outcomes: [stale("t2")], front: "a" }).go).toBe(true);
+    expect(same.record({ proven: [], outcomes: [stale("t2")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
+    // A turn that proved a step is never the first half of a repeat: the next one settles.
+    const settling = new TurnProgress();
+    expect(settling.record({ proven: ["click-1"], outcomes: [stale("t2")], front: "a" }).go).toBe(
+      true,
+    );
+    expect(settling.record({ proven: ["click-1"], outcomes: [stale("t2")], front: "a" }).go).toBe(
+      true,
+    );
+    // The person's input, twice inside the helper's quiet window, is not a repeat.
+    const person = outcomeKey("click", "refused", "person_input", at("t1", "person_input"));
+    const busy = new TurnProgress();
+    expect(busy.record({ proven: [], outcomes: [person], front: "a" }).go).toBe(true);
+    expect(busy.record({ proven: [], outcomes: [person], front: "a" }).go).toBe(true);
+    // Another target, or another reason in the same bucket, is not the same refusal.
+    const moved = new TurnProgress();
+    expect(
+      moved.record({ proven: [], outcomes: [stale("t1", "unlisted_control")], front: "a" }).go,
+    ).toBe(true);
+    expect(moved.record({ proven: [], outcomes: [stale("t9", "no_hit")], front: "a" }).go).toBe(
+      true,
+    );
+    const bucket = (detail: RefusalDetail) =>
+      outcomeKey("click", "refused", "other", at("t1", detail));
+    const bucketed = new TurnProgress();
+    expect(bucketed.record({ proven: [], outcomes: [bucket("other")], front: "a" }).go).toBe(true);
+    expect(bucketed.record({ proven: [], outcomes: [bucket("other")], front: "a" }).go).toBe(true);
+    // Each of them still ends on the stall rule: two turns in a row with nothing new.
+    expect(bucketed.record({ proven: [], outcomes: [bucket("other")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
+  });
+
+  it("never runs longer because a refusal names its target (1884 review)", () => {
+    // A turn that did something new also met a refusal; then the same refusal on other targets.
+    // Without targets the second turn added nothing and the third stalled; it must stay so.
+    const stale = (target: string) =>
+      outcomeKey("click", "stale_target", "stale_target", { target, detail: "no_hit" });
+    const progress = new TurnProgress();
+    const first = { proven: ["open@a"], outcomes: [outcomeKey("open", "ok"), stale("t1")] };
+    expect(progress.record({ ...first, front: "a" }).go).toBe(true);
+    expect(progress.record({ proven: [], outcomes: [stale("t2")], front: "a" }).go).toBe(true);
+    expect(progress.record({ proven: [], outcomes: [stale("t3")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
   });
 
   it("keeps going while turns make progress, up to the hard limit", () => {
@@ -596,6 +659,12 @@ describe("the step limit is a progress rule", () => {
     expect(refusalCode("never draws in a file manager")).toBe("file_manager");
     expect(refusalCode("never clicks or scrolls in a terminal")).toBe("terminal");
     expect(refusalCode("never right or middle clicks in a terminal host")).toBe("terminal");
+    // The detail beside a code is a fixed word too: a reason with a name in it never passes.
+    expect(refusalDetail("ack_timeout")).toBe("ack_timeout");
+    expect(refusalDetail("element_changed")).toBe("element_changed");
+    expect(refusalDetail("never opens this app")).toBe("other");
+    expect(refusalDetail("vscode")).toBe("other");
+    expect(refusalDetail(undefined)).toBe("none");
   });
 
   it("accepts turn requests up to the hard limit", () => {

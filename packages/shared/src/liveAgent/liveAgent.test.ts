@@ -64,6 +64,7 @@ import {
   riskConfirmFor,
   showsInRecordings,
   speechAudioRecipients,
+  speechBackendOf,
   textWindowOf,
   toSayText,
   type AgentCommand,
@@ -408,6 +409,21 @@ describe("safety rules", () => {
   const assess = (c: AgentCommand, over: Partial<SafetyContext> = {}): Assessment =>
     assessCommand(c, { ...base, ...over });
   const verdict = (c: AgentCommand, over: Partial<SafetyContext> = {}) => assess(c, over).verdict;
+  it("opens a file only in a code editor, never in a terminal or a launcher", () => {
+    const file = (app: string | null): AgentCommand => ({
+      verb: "openFile",
+      path: "/Users/someone/work/billing/main.py",
+      app,
+    });
+    for (const app of ["com.apple.Terminal", "com.googlecode.iterm2", "org.python.PythonLauncher"])
+      expect(assess(file(app)), app).toMatchObject({
+        verdict: "deny",
+        reason: "opens files only in a code editor",
+      });
+    expect(verdict(file("com.microsoft.VSCode"))).toBe("allow");
+    expect(verdict(file("com.jetbrains.pycharm"))).toBe("allow");
+  });
+
   it("checks both apps before arranging a pair", () => {
     for (const apps of [
       ["Safari", "Terminal"],
@@ -944,6 +960,11 @@ describe("voice intent", () => {
     expect(voice.onFinal(2, 2, "opening safari now", 1300), "own voice").toEqual([]);
     expect(voice.onFinal(3, 1, "echo", 1700), "within the tail").toEqual([]);
     expect(voice.onFinal(4, 1, "open mail", 1900)).toMatchObject([{ type: "run", utterance: 4 }]);
+    // The next reply and its tail pass the same way, and the request after them still runs.
+    voice.onSpeaking(true, 2000);
+    voice.onSpeaking(false, 2400);
+    expect(voice.onFinal(5, 1, "mail is open", 2900), "own voice again").toEqual([]);
+    expect(voice.onFinal(6, 1, "open calendar", 3100)).toMatchObject([{ type: "run", utterance: 6 }]);
   });
 });
 
@@ -1192,6 +1213,18 @@ describe("helper wire", () => {
     expect(helloReply?.type === "reply" && helloReply.reply).toMatchObject({
       capabilities: ["capture", "cloudSpeech"],
     });
+  });
+});
+
+describe("speech backend choice", () => {
+  it("runs the local model only when this build and the helper can, and never a cloud one for it", () => {
+    const local = { speechBackend: "parakeet-v3" };
+    expect(speechBackendOf(local)).toBe("apple");
+    expect(speechBackendOf(local, true, false)).toBe("apple");
+    expect(speechBackendOf(local, false, true)).toBe("parakeet-v3");
+    expect(speechBackendOf({ speechBackend: "openai-realtime" }, false, true)).toBe("apple");
+    expect(speechBackendOf({ speechBackend: "local-model-2" }, true, true)).toBe("apple");
+    expect(speechBackendOf(null, true, true)).toBe("apple");
   });
 });
 
@@ -1613,6 +1646,42 @@ describe("review round 1 fixes in the shared rules", () => {
     const asked = new VoiceIntent();
     asked.onPartial(1, 1, "Can you fire up Cursor for me", 0);
     expect(asked.onTick(5_000)).toEqual([]);
+  });
+
+  it("never plans a file request of the project in front on partial speech", () => {
+    for (const text of [
+      "open the entry file of this project",
+      "open the main file in Cursor",
+      "show me main.py",
+      "show me the main file",
+      "jump to main.py",
+      "open the main file",
+      "open main.py in Cursor",
+    ]) {
+      const voice = new VoiceIntent();
+      // Growing words, a pause on each, then the final: no plan on any of them.
+      const words = text.split(" ");
+      for (let n = 3; n <= words.length; n++) {
+        voice.onPartial(1, n, words.slice(0, n).join(" "), n * 1_000);
+        expect(voice.onTick(n * 1_000 + 400), words.slice(0, n).join(" ")).toEqual([]);
+      }
+      expect(
+        voice.onFinal(1, 99, `${text}.`, 20_000).map((a) => a.type),
+        text,
+      ).toEqual(["run"]);
+    }
+    // Words that are no file request still plan on a pause.
+    for (const text of [
+      "open the main menu and click Settings",
+      "go to amazon.com and search for shoes",
+    ]) {
+      const voice = new VoiceIntent();
+      voice.onPartial(1, 1, text, 0);
+      expect(
+        voice.onTick(400).map((a) => a.type),
+        text,
+      ).toEqual(["plan"]);
+    }
   });
 
   it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {
@@ -2455,6 +2524,29 @@ describe("pauses, memory and wasted plans", () => {
       "open the mail",
     ])
       expect(parseTurnRequest({ ...turn, recent })).toBeNull();
+  });
+
+  it("accepts a follow-up fact of one short app line and nothing more", () => {
+    const turn = (fixtures.routes.turn[0]!.body ?? {}) as Record<string, unknown>;
+    const fact = {
+      app: "Visual Studio Code",
+      workspace: "Python Test",
+      source: "recent",
+      agoS: 42,
+    };
+    expect(parseTurnRequest({ ...turn, followUp: fact })).not.toBeNull();
+    expect(
+      parseTurnRequest({ ...turn, followUp: { app: "Code", source: "focus" } }),
+    ).not.toBeNull();
+    for (const followUp of [
+      { ...fact, path: "/Users/someone/code" },
+      { ...fact, source: "guess" },
+      { ...fact, agoS: 601 },
+      { ...fact, workspace: "a\nb" },
+      { ...fact, app: "x".repeat(121) },
+      "Visual Studio Code",
+    ])
+      expect(parseTurnRequest({ ...turn, followUp })).toBeNull();
   });
 });
 

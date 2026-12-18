@@ -1,3 +1,4 @@
+import { RoutineTrackPicker } from "../settings/RoutineTrackPicker";
 /**
  * A short form for a reusable routine, started from a template: what it does,
  * what it works from, where the result goes, and when it runs. It runs only
@@ -12,6 +13,7 @@ import {
   ROUTINE_BRIEF_MAX_INPUTS,
   type EnvironmentId,
   type ModelSelection,
+  type ScheduledTaskModelTrack,
   type ProjectId,
   type ScheduledTaskUpsertSchedule,
 } from "@specweave-studio/contracts";
@@ -67,9 +69,10 @@ export function RoutineQuickForm({
   const teamRules = useTeamRules(environmentId);
   const id = useId();
   const upsert = useAtomCommand(serverEnvironment.upsertScheduledTask);
-  // An everyday template runs on the coordinator's provider at its everyday model.
+  // A safe baseline for the definition. The runner resolves the track each time.
   const routineModel = useRoutineModel(environmentId, template, modelSelection);
   const modelsLoading = routineModel.kind === "loading";
+  const [modelTrack, setModelTrack] = useState<ScheduledTaskModelTrack>("project");
   const [title, setTitle] = useState(template.title);
   const [prompt, setPrompt] = useState(template.prompt);
   const [inputs, setInputs] = useState(() =>
@@ -130,6 +133,7 @@ export function RoutineQuickForm({
           threadId: null,
           workspaceStrategy: { type: "root" },
           modelSelection: routineModel.selection,
+          modelTrack,
           runtimeMode: teamRulesClampRoutineMode(teamRules.state, "full-access"),
           interactionMode: "default",
           ownThread: true,
@@ -260,16 +264,10 @@ export function RoutineQuickForm({
         />
         Prepare and draft only: you file, pay and send
       </label>
+      <RoutineTrackPicker value={modelTrack} onChange={setModelTrack} disabled={saving} />
       <p className="project-muted">
-        Runs in a thread of its own, named after the routine; each run continues it.
-        {routineModel.kind === "ready" && routineModel.note !== null ? ` ${routineModel.note}` : ""}
-        {scheduled && routineModel.kind === "ready"
-          ? routineModel.perToken
-            ? " Each scheduled run is billed per token."
-            : routineModel.planBilled
-              ? " Each scheduled run uses your plan's limits."
-              : ""
-          : ""}
+        Each run continues the routine’s own thread. Automatic routing skips models billed per
+        token.
       </p>
       {error ? <p role="alert">{error}</p> : null}
       <div className="project-actions">

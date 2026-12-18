@@ -37,6 +37,11 @@ type PermissionActions = {
   readonly planStatus?: (recheck: boolean) => Promise<LiveAgentBridgeResult<unknown>>;
   /** Saves the plan's speed tier or model; answers the plan status, read with `parsePlanStatus`. */
   readonly planChoose?: (choice: LiveAgentPlanChoice) => Promise<LiveAgentBridgeResult<unknown>>;
+  /**
+   * The sidebar button's start: the same activation as the File menu and the talk shortcut, in
+   * the desktop's main process. Absent on desktop builds before it, which use `start`.
+   */
+  readonly activate?: () => Promise<LiveAgentBridgeResult<unknown>>;
 };
 
 export type HandsBridge = LiveAgentBridge & PermissionActions;
@@ -92,16 +97,28 @@ export const HANDS_WELCOME = "persi-hands-welcome";
 export const HANDS_WELCOME_CLOSED = "persi-hands-welcome-closed";
 type Origin = { x: number; y: number; width: number; height: number };
 let flight: { origin: Origin; at: number } | null = null;
+let resume = false;
 const clock = () => (typeof performance === "undefined" ? Date.now() : performance.now());
-/** Opens the first-run window. `origin` is where the chevron leaves from, on screen. */
-export function showHandsWelcome(origin?: Origin) {
+/**
+ * Opens the first-run window. `origin` is where the chevron leaves from, on screen. `resume`:
+ * the sidebar button, the talk shortcut or the File menu was refused for something setup fixes,
+ * so the window opens on the step still needed, not on Welcome. Settings opens it from the start.
+ */
+export function showHandsWelcome(origin?: Origin, options?: { readonly resume?: boolean }) {
   flight = origin
     ? {
         origin: { x: origin.x, y: origin.y, width: origin.width, height: origin.height },
         at: clock(),
       }
     : null;
+  resume = options?.resume === true;
   window.dispatchEvent(new Event(HANDS_WELCOME));
+}
+/** Whether the window that opens now resumes an activation, once. */
+export function takeHandsResume(): boolean {
+  const taken = resume;
+  resume = false;
+  return taken;
 }
 /** The chevron's starting point, once, if the window opened from it in the last few seconds. */
 export function takeHandsFlight(): Origin | null {

@@ -602,7 +602,10 @@ const serverConfigFixture = await vi.hoisted(async () => {
   const configs = new Map();
   return { atom: Atom.make(configs), configs };
 });
-vi.mock("@effect/atom-react", () => ({
+vi.mock("@effect/atom-react", async () => ({
+  RegistryContext: (await import("react")).createContext({
+    refresh: (id: string) => state.shellRefresh(id),
+  }),
   useAtomValue: (atom: unknown) =>
     atom === serverConfigFixture.atom ? serverConfigFixture.configs : [],
   useAtomRefresh: () => state.shellRefresh,
@@ -1176,4 +1179,4 @@ export {
   recreateRoot,
 };
 
-vi.mock("../../state/shell", () => ({ environmentShell: { stateAtom: () => ({}) } }));
+vi.mock("../../state/shell", () => ({ environmentShell: { stateAtom: (id: string) => id } }));

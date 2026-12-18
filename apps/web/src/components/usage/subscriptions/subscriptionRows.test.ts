@@ -65,6 +65,29 @@ const period = (accountKey: string, endedAt: number, lostPercent: number): Usage
 });
 
 describe("subscriptionRows", () => {
+  it("gives an open model on a shared Claude home no subscription key, renewal or reset loss", () => {
+    const rows = subscriptionRows(
+      [
+        account("claude", claude, "a@x.dev", "m4", { windows: [weekly(30, 2 * DAY)] }),
+        account(
+          "kimi",
+          claude,
+          "a@x.dev",
+          "m4",
+          { windows: [weekly(10, 2 * DAY)] },
+          {
+            openModelPreset: "kimi",
+          },
+        ),
+      ],
+      [period("claudeAgent:a@x.dev", now - DAY, 25)],
+      {},
+      now,
+    );
+    const kimi = rows.find((row) => row.key === "kimi");
+    expect(kimi).toMatchObject({ accountKey: null, renewalKey: null, openModelPreset: "kimi" });
+    expect(rows.find((row) => row.key === "claude")?.accountKey).toBe("claudeAgent:a@x.dev");
+  });
   it("gives each window its length, shortest first, and marks one that caps a single model", () => {
     const { windowDurationMins: _reported, ...unsized } = weekly(10, 2 * DAY);
     const [row] = subscriptionRows(

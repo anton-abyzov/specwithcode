@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- type-only, to adapt a Node Readable into Effect.
 import type * as NodeStream from "node:stream";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- close a transferred descriptor on failed construction.
+import * as NodeFS from "node:fs";
 import * as Yauzl from "yauzl";
 
 /**
@@ -9,7 +11,9 @@ import * as Yauzl from "yauzl";
  * scope to close the archive.
  */
 export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
-  archivePath: string,
+  // A checked descriptor transfers ownership to the archive. Its caller
+  // validates raw names and counts each stream against signed sizes.
+  archivePath: string | number,
   makeError: (detail: string, cause: unknown) => E,
 ) {
   const opened = yield* Effect.acquireRelease(
@@ -21,47 +25,54 @@ export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
       },
       E
     >((resume) => {
-      Yauzl.open(
-        archivePath,
-        { lazyEntries: true, autoClose: false, validateEntrySizes: true, strictFileNames: true },
-        (error, zip) => {
-          if (error || !zip) {
+      const ready = (error: Error | null, zip: Yauzl.ZipFile) => {
+        if (error || !zip) {
+          const fail = () =>
             resume(Effect.fail(makeError("Could not open the verified archive.", error)));
-            return;
-          }
-          let closed = false;
-          let archiveError: E | undefined;
-          zip.on("close", () => {
-            closed = true;
-          });
-          zip.on("error", (cause: unknown) => {
-            archiveError = makeError("The archive could not be read.", cause);
-          });
-          resume(
-            Effect.succeed({
-              zip,
-              error: () => archiveError,
-              close: Effect.callback<void>((finish) => {
-                if (closed) {
-                  finish(Effect.void);
-                  return;
-                }
-                const onClose = () => {
-                  zip.removeListener("error", onError);
-                  finish(Effect.void);
-                };
-                const onError = (cause: unknown) => {
-                  zip.removeListener("close", onClose);
-                  finish(Effect.die(makeError("Could not close the archive.", cause)));
-                };
-                zip.once("close", onClose);
-                zip.once("error", onError);
-                zip.close();
-              }),
+          if (typeof archivePath === "number") NodeFS.close(archivePath, fail);
+          else fail();
+          return;
+        }
+        let closed = false;
+        let archiveError: E | undefined;
+        zip.on("close", () => {
+          closed = true;
+        });
+        zip.on("error", (cause: unknown) => {
+          archiveError = makeError("The archive could not be read.", cause);
+        });
+        resume(
+          Effect.succeed({
+            zip,
+            error: () => archiveError,
+            close: Effect.callback<void>((finish) => {
+              if (closed) {
+                finish(Effect.void);
+                return;
+              }
+              const onClose = () => {
+                zip.removeListener("error", onError);
+                finish(Effect.void);
+              };
+              const onError = (cause: unknown) => {
+                zip.removeListener("close", onClose);
+                finish(Effect.die(makeError("Could not close the archive.", cause)));
+              };
+              zip.once("close", onClose);
+              zip.once("error", onError);
+              zip.close();
             }),
-          );
-        },
-      );
+          }),
+        );
+      };
+      const options = { lazyEntries: true, autoClose: false, strictFileNames: true };
+      if (typeof archivePath === "number")
+        Yauzl.fromFd(
+          archivePath,
+          { ...options, decodeStrings: false, validateEntrySizes: false },
+          ready,
+        );
+      else Yauzl.open(archivePath, options, ready);
     }),
     (opened) => opened.close,
   );
@@ -109,8 +120,14 @@ export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
       }),
       (readable) =>
         Effect.sync(() => {
+          readable.on("error", () => undefined);
           readable.destroy();
         }),
     );
-  return { entryCount: opened.zip.entryCount, next, streamEntry };
+  const localHeader = (entry: Yauzl.Entry) =>
+    Effect.tryPromise({
+      try: () => opened.zip.readLocalFileHeaderPromise(entry),
+      catch: (cause) => makeError("Could not read a local zip header.", cause),
+    });
+  return { entryCount: opened.zip.entryCount, next, streamEntry, localHeader };
 });

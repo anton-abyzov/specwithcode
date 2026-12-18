@@ -440,6 +440,10 @@
       "types": "./src/liveAgent/openRequests.ts",
       "import": "./src/liveAgent/openRequests.ts"
     },
+    "./liveAgent/openFiles": {
+      "types": "./src/liveAgent/openFiles.ts",
+      "import": "./src/liveAgent/openFiles.ts"
+    },
     "./liveAgent/progress": {
       "types": "./src/liveAgent/progress.ts",
       "import": "./src/liveAgent/progress.ts"
@@ -942,6 +946,10 @@
     "./previewEgressProxy": {
       "types": "./src/previewEgressProxy.ts",
       "import": "./src/previewEgressProxy.ts"
+    },
+    "./shareBundlePath": {
+      "types": "./src/shareBundlePath.ts",
+      "import": "./src/shareBundlePath.ts"
     }
   },
   "scripts": {

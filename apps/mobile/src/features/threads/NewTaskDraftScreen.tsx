@@ -476,6 +476,7 @@ export function NewTaskDraftScreen(props: {
       flow.selectedProviderStatus.driver,
       selectedEnvironmentServerConfig?.providers ?? [],
       selectedEnvironmentServerConfig?.usageLimitSources ?? [],
+      flow.selectedProviderStatus.openModelPreset,
     );
   const composerWorkspaceCwd =
     (flow.workspaceMode === "worktree"

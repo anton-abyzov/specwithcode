@@ -253,6 +253,8 @@ export function ResetsTable({
                     <span className="flex min-w-0 items-center gap-2">
                       <ProviderInstanceIcon
                         driverKind={period.driver}
+                        // Reset periods come from subscription windows; an open model has none.
+                        openModelPreset={null}
                         displayName={labelOf(period.accountKey)}
                         showBadge={false}
                         className="size-4 shrink-0"

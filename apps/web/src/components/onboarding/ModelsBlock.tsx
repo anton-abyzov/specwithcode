@@ -6,6 +6,7 @@ import { Fragment, lazy, type ReactNode, Suspense, useMemo, useRef, useState } f
 import { useTx } from "../../i18n";
 import { renderRich } from "../../i18n/rich";
 import {
+  complexEmptyNote,
   firstRunModels,
   type ModelLine,
   type ModelLineEntry,
@@ -109,6 +110,9 @@ function LineBody(props: { readonly line: ModelLine; readonly onAddOne: () => vo
         {tx("None of the ready agents runs a model on this list.")}
       </span>
     );
+  }
+  if (line.kind === "no-models") {
+    return <span className="text-muted-foreground">{tx(complexEmptyNote(line.fallsBack))}</span>;
   }
   if (line.kind === "no-reviewer") {
     const [one, two] = line.examples;

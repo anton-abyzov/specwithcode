@@ -264,6 +264,16 @@
       "valid": true
     },
     {
+      "name": "observe asks for the editor's document",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"yield\":\"persi\",\"document\":true}",
+      "valid": true
+    },
+    {
+      "name": "observe document is only ever true",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"document\":false}",
+      "valid": false
+    },
+    {
       "name": "act",
       "line": "{\"id\":5,\"op\":\"act\",\"obs\":\"o1\",\"command\":{\"verb\":\"click\",\"x\":5,\"y\":6,\"button\":\"left\",\"count\":1},\"dryRun\":false}",
       "valid": true
@@ -746,6 +756,21 @@
     {
       "name": "hello with a speech backend that is not a string",
       "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":true}",
+      "valid": false
+    },
+    {
+      "name": "hello with the local speech model",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"/Users/example/Library/Application Support/Persi/voice/parakeet-tdt-0.6b-v3-int8\"}",
+      "valid": true
+    },
+    {
+      "name": "hello with a relative speech model folder",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":\"voice/parakeet\"}",
+      "valid": false
+    },
+    {
+      "name": "hello with a speech model folder that is not a string",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"mode\":\"act\",\"speechBackend\":\"parakeet-v3\",\"speechModel\":7}",
       "valid": false
     },
     {
@@ -1281,6 +1306,11 @@
       "type": "reply"
     },
     {
+      "name": "hello with the local speech model built in",
+      "line": "{\"id\":1,\"op\":\"hello\",\"version\":6,\"capabilities\":[\"capture\",\"speech\",\"textWindow\",\"localSpeech\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"notRequired\",\"screen\":\"granted\",\"accessibility\":\"granted\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
       "name": "speech key reply",
       "line": "{\"id\":150,\"op\":\"speechKey\",\"ok\":true}",
       "type": "reply"
@@ -1318,6 +1348,21 @@
     {
       "name": "speech fallback with the words lost",
       "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"lost\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a local model that is missing",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"parakeet-v3\",\"reason\":\"model_missing\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a local model that failed",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"parakeet-v3\",\"reason\":\"model_failed\"}",
+      "type": "event"
+    },
+    {
+      "name": "speech fallback from a backend this helper lacks",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-realtime\",\"reason\":\"not_built\"}",
       "type": "event"
     },
     {
@@ -2656,6 +2701,61 @@
       "valid": false
     },
     {
+      "name": "open file in editor",
+      "line": "{\"id\":159,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "open file in its default editor",
+      "line": "{\"id\":160,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/src/index.ts\",\"app\":null},\"dryRun\":false}",
+      "valid": true
+    },
+    {
+      "name": "open file hidden",
+      "line": "{\"id\":161,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/.config/tool/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file script",
+      "line": "{\"id\":162,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/run.sh\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file that is a folder",
+      "line": "{\"id\":163,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file parent step",
+      "line": "{\"id\":164,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/../main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file under node_modules in another case",
+      "line": "{\"id\":166,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/NODE_MODULES/pkg/index.js\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file under library in lower case",
+      "line": "{\"id\":167,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/library/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file under a system root in another case",
+      "line": "{\"id\":168,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/TMP/main.py\",\"app\":\"com.microsoft.VSCode\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open folder under library in upper case",
+      "line": "{\"id\":169,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFolder\",\"path\":\"/Users/someone/LIBRARY/Mail\",\"app\":null},\"dryRun\":false}",
+      "valid": false
+    },
+    {
+      "name": "open file app by name",
+      "line": "{\"id\":165,\"op\":\"act\",\"obs\":\"a\",\"command\":{\"verb\":\"openFile\",\"path\":\"/Users/someone/work/billing/main.py\",\"app\":\"Visual Studio Code\"},\"dryRun\":false}",
+      "valid": false
+    },
+    {
       "name": "one bundle can be opened without a screenshot",
       "line": "{\"id\":103,\"op\":\"facts\",\"openBundle\":\"com.apple.iCal\"}",
       "valid": true
@@ -2791,6 +2891,16 @@
       "name": "facts withheld",
       "line": "{\"id\":5,\"op\":\"facts\",\"withheld\":\"secure_input\"}",
       "type": "reply"
+    },
+    {
+      "name": "observe frame with the editor's document",
+      "line": "{\"id\":170,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":42},\"window\":{\"id\":7,\"title\":\"main.py — billing\",\"document\":\"/Users/someone/work/billing/main.py\"},\"focused\":{\"role\":\"AXTextArea\",\"name\":\"Note\",\"isTextField\":true,\"isSecure\":false},\"elements\":[{\"n\":1,\"role\":\"AXButton\",\"name\":\"New\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+      "type": "reply"
+    },
+    {
+      "name": "observe frame with a hidden document",
+      "line": "{\"id\":171,\"op\":\"observe\",\"obs\":\"o1\",\"frame\":{\"jpeg\":\"AAAA\",\"width\":1280,\"height\":800},\"t\":12.5,\"cursor\":{\"x\":1,\"y\":2},\"app\":{\"name\":\"Code\",\"bundleId\":\"com.microsoft.VSCode\",\"pid\":42},\"window\":{\"id\":7,\"title\":\"main.py — billing\",\"document\":\"/Users/someone/.config/main.py\"},\"focused\":{\"role\":\"AXTextArea\",\"name\":\"Note\",\"isTextField\":true,\"isSecure\":false},\"elements\":[{\"n\":1,\"role\":\"AXButton\",\"name\":\"New\",\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+      "type": null
     }
   ],
   "helperRequestsGestures": [

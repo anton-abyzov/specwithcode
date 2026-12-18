@@ -892,3 +892,18 @@ describe("Antigravity CLI as a Claude source", () => {
     });
   });
 });
+
+describe("an emptied Complex track (1934)", () => {
+  it("has no rows instead of the built-in order", () => {
+    expect(
+      describeTrack({ track: "complex", saved: [], empty: true, providers: all, nowMs: now }),
+    ).toEqual([]);
+    expect(
+      describeTrack({ track: "complex", saved: [], providers: all, nowMs: now }).length,
+    ).toBeGreaterThan(0);
+    // Only Complex can be empty by choice: Daily keeps its built-in order.
+    expect(
+      describeTrack({ track: "daily", saved: [], empty: true, providers: all, nowMs: now }).length,
+    ).toBeGreaterThan(0);
+  });
+});

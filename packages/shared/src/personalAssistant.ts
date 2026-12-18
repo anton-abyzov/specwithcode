@@ -76,7 +76,7 @@ const MEMORY_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /\bya29\.[0-9A-Za-z_-]{20,}\b/,
   /\b1\/\/[0-9A-Za-z_-]{20,}\b/,
   /\bBearer\s+[A-Za-z0-9._-]{20,}\b/i,
-  /^[ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:SECRET|TOKEN|API_KEY|PASSWORD|PRIVATE_KEY|CLIENT_SECRET|ACCESS_KEY)[A-Z0-9_]*[ \t]*=[ \t]*['"]?[^\s'"#]{8,}/m,
+  /^[ \t]*(?:export[ \t]+)?[A-Z0-9_]{0,64}(?:SECRET|TOKEN|API_KEY|PASSWORD|PRIVATE_KEY|CLIENT_SECRET|ACCESS_KEY)[A-Z0-9_]{0,64}[ \t]*=[ \t]*['"]?[^\s'"#]{8,}/m,
   // JSON / YAML / key-value secret fields in snake, kebab or camel case:
   // "refresh_token": "...", clientSecret: ..., api-key = "...". The value needs 12+
   // characters with letters and digits, so prose like "password: ask Anna" stays shared.

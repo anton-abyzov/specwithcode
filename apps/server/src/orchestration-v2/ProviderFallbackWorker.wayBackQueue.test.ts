@@ -142,7 +142,7 @@ const thread = {
   deletedAt: null,
 };
 
-function harness(queued: Run, message: Record<string, unknown>) {
+function harness(queued: Run, message: Record<string, unknown>, first = r1) {
   const dispatched: OrchestrationV2ServerCommand[] = [];
   const deps = Layer.mergeAll(
     Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
@@ -162,7 +162,7 @@ function harness(queued: Run, message: Record<string, unknown>) {
       getThreadShell: () => Effect.succeed(thread as never),
       getThreadRecords: (_threadId, _fields, filter) =>
         Effect.succeed({
-          runs: [r1, moved, queued],
+          runs: [first, moved, queued],
           turnItems: [],
           runtimeRequests: [],
           nodes: [],
@@ -206,6 +206,13 @@ const wake = {
 const send = { createdBy: "user", creationSource: "web", text: "Next.", attachments: [] };
 
 describe("the way back with a queue on the fallback", () => {
+  itEffect.effect("leaves the next selection of a finished routine to its next fire", () =>
+    Effect.gen(function* () {
+      const routine = { ...r1, userMessageId: "scheduled-task-message:guard:1" as never };
+      expect(yield* harness(queuedOn(codexId, "gpt-6"), wake, routine)).toEqual([]);
+    }),
+  );
+
   itEffect.effect("goes back past a delivery that follows the thread", () =>
     Effect.gen(function* () {
       expect(yield* harness(queuedOn(codexId, "gpt-6"), wake)).toEqual(["limit-return:t1:r2"]);

@@ -1001,10 +1001,10 @@ struct CloudSpeechTests {
     expect(AgentController.helloCapabilities(speech: true).contains("cloudSpeech")
       && AgentController.helloCapabilities(speech: false).contains("cloudSpeech"), "hello offers cloudSpeech")
     let hello = AgentWire.parseRequest(#"{"id":1,"op":"hello","version":6,"mode":"act","speechBackend":"openai-realtime"}"#)
-    if case .hello(_, _, let backend)? = hello?.body { expect(backend == "openai-realtime", "hello speechBackend") } else {
+    if case .hello(_, _, let backend, _)? = hello?.body { expect(backend == "openai-realtime", "hello speechBackend") } else {
       expect(false, "hello with speechBackend parses")
     }
-    if case .hello(_, _, let backend)? = AgentWire.parseRequest(#"{"id":1,"op":"hello","version":6,"mode":"act"}"#)?.body {
+    if case .hello(_, _, let backend, _)? = AgentWire.parseRequest(#"{"id":1,"op":"hello","version":6,"mode":"act"}"#)?.body {
       expect(backend == nil, "no speechBackend is the recognizer here")
     } else { expect(false, "plain hello parses") }
     let key = AgentWire.parseRequest(#"{"id":2,"op":"speechKey","secret":"ek_test_SYNTHETIC","model":"gpt-live-transcribe"}"#)

@@ -404,6 +404,42 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("Suggested here");
   });
 
+  it("lists the safety checks that need no key first on the ChatGPT plan, keeping the saved check", async () => {
+    // The radios in page order, which is also keyboard order, and the value the group holds.
+    const checks = () => {
+      const group = renderer.root.find(
+        (node) => typeof node.type !== "string" && node.props["aria-label"] === "Safety check",
+      );
+      const radios = group
+        .findAll((node) => typeof node.type === "string" && node.props["data-radio"] !== undefined)
+        .map((node) => node.props["data-radio"] as string);
+      return { radios, saved: group.props.value as string };
+    };
+    const plan = fakeBridge({
+      ...configured,
+      provider: "codex-plan",
+      hasKey: false,
+      decider: "openai-decisions",
+    });
+    setBridge(plan);
+    await render();
+    expect(checks()).toEqual({
+      radios: ["planner", "off", "jev", "openai-decisions"],
+      saved: "openai-decisions",
+    });
+    expect(text()).toContain(
+      "The model checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+    );
+    expect(text()).not.toContain("No extra key needed.");
+    expect(plan.saveConfig).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+    // With an OpenAI key, OpenAI Decisions stays first.
+    setBridge(fakeBridge({ ...configured, decider: "openai-decisions" }));
+    await render();
+    expect(checks().radios).toEqual(["openai-decisions", "jev", "planner", "off"]);
+    expect(text()).toContain("No extra key needed.");
+  });
+
   it("uses Finder for Input Monitoring without promising a drag card", async () => {
     const bridge = fakeBridge({ ...configured, mode: "act" });
     const report = (await bridge.permissions()).value;
@@ -621,10 +657,42 @@ describe("LiveAgentSettings", () => {
     expect(bridge.start).not.toHaveBeenCalled();
   });
 
-  const SCREEN_ONLY =
-    "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.";
-  const WITH_AUDIO =
-    "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.";
+  // The same list the setup summary shows, so both screens name everything a step sends.
+  const SENT =
+    "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.";
+  const CHECKS = "Checks get the request, action, target and app as text only.";
+  const SCREEN_ONLY = `${SENT} ${CHECKS} Audio, Persi's own windows and password fields are never sent.`;
+  const WITH_AUDIO = `${SENT} ${CHECKS} The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.`;
+
+  it("names everything sent and why it asks again when only the wording changed", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      speechBackend: "apple",
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION - 1 },
+    });
+    setBridge(bridge);
+    await render(true, true);
+    expect(text()).toContain(SCREEN_ONLY);
+    expect(text()).toContain(
+      "The text about what is sent was updated. Agree again before the next start.",
+    );
+    expect(text()).not.toContain("Who receives your screen changed.");
+    expect(button("Start").props.disabled).toBe(true);
+    await click("Agree and allow");
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    expect(button("Start").props.disabled).toBe(false);
+  });
+
+  it("names the checks only when a check runs", async () => {
+    setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "apple", decider: "off" }));
+    await render(true, true);
+    expect(text()).toContain(
+      `${SENT} Audio, Persi's own windows and password fields are never sent.`,
+    );
+    expect(text()).not.toContain(CHECKS);
+  });
 
   it("says audio is never sent while speech runs on this Mac", async () => {
     setBridge(fakeBridge({ ...configured, consent: null, speechBackend: "apple" }));
@@ -974,6 +1042,8 @@ describe("LiveAgentSettings", () => {
     expect(speech).toBeGreaterThan(more);
     expect(text().indexOf("Speak replies")).toBeGreaterThan(speech);
     expect(text()).toContain("Apple speech recognition. Your audio never leaves this Mac.");
+    // Without local speech in this build there is no local model entry anywhere.
+    expect(text()).not.toMatch(/Parakeet|local model/);
     expect(bridge.saveConfig).not.toHaveBeenCalled();
   });
 

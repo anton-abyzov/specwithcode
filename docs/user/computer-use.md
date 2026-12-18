@@ -192,8 +192,9 @@ model, access, voice and the summary. Nothing opens Settings.
      key is refused, because it bills per use; no paid key is used in its
      place. Each step sends OpenAI, through Codex, a picture of your screen,
      the front app, the names and places of the controls on screen, what you
-     said or typed, the pointer position and the earlier steps of this task,
-     with the app's fixed instructions. The plan covers
+     said or typed, the pointer position, the earlier steps of this task and
+     your last few requests in this session, with the app's fixed
+     instructions. The plan covers
      planning only: the **OpenAI Decisions** safety check needs its own OpenAI
      key, or choose **Jev**. Voice is set up separately.
      Once the plan is ready, pick its model and speed. The models your plan
@@ -266,7 +267,8 @@ model, access, voice and the summary. Nothing opens Settings.
    required.
 5. Review the model, safety check, data sharing, cost and voice settings.
    The model gets a screen image, the front app, control names and positions,
-   your request, the pointer and earlier steps. A separate check gets the
+   your request, the pointer, earlier steps and your last few requests in
+   this session. A separate check gets the
    request, action, target and app as text only. With a local model and
    local checks, Persi sends nothing off this Mac. A local server can still
    forward requests. With a local model and a hosted check, only the check
@@ -316,6 +318,7 @@ With a session running, switch to an app other than Persi. Try one request at a 
 - **“Bring up Notes”** opens Notes or brings it forward.
 - **“Open VS Code”** opens Visual Studio Code. Any name people use works: “VSCode”, “Code”, “Chrome”, “Zoom”, or a small slip such as “slak”.
 - **“Open the billing project in VS Code”** opens that project's folder in VS Code. Say a project you added to Persi, or a folder on this Mac. Without an app name it opens in the editor in front, else in Finder.
+- **“Open main.py”** or **“Open the main file”** opens a file of the project in the code editor in front. See [Open a file of the project in front](#open-a-file-of-the-project-in-front).
 - **“Put this window on the left”** uses half the available display.
 - **“Maximize”** or **“Full screen”** makes the window in front full screen. **“Exit full screen”** leaves it. An app with no full screen fills the screen instead, and Persi Jarvis says so.
 - **“Fill the screen”** fills the space between the menu bar and the Dock on the window's own display. A window that is partly off the display moves onto it.
@@ -324,7 +327,7 @@ With a session running, switch to an app other than Persi. Try one request at a 
 - **“Put Safari and Notes side by side”** places Safari on the left and Notes on the right. Open one resizable window in each app on the same display and bring one to the front first.
 - **“Find the Search button”** points to a uniquely named visible control. It does not press the button. A descriptive search may use your model.
 
-Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. It opens folders only, never files, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
+Persi Jarvis finds an app or a folder by its name on this Mac, with no model, and never opens Spotlight to look for it. If two apps or folders fit, it asks once, such as “I found Visual Studio Code and Visual Studio Code - Insiders. Which one?”. Answer “the second one” or say the name. If nothing fits, it says so and names any close ones. “The browser” or “my code editor” opens the one in front or the one running, and asks if several fit. If an app is missing but has a website, such as Slack, it opens the site and says so. Apart from a file of the project in front, it opens folders only, and never opens a folder in a terminal. Project and folder names stay on this Mac. When the model asks to open an app that is not here, it is told the closest app names on this Mac.
 
 Persi Jarvis matches these direct requests on this Mac. You can also name the app in front, as in “Maximize VS Code”. To resize another app, it opens that app first. Persi Jarvis never clicks a window's buttons or double clicks a title bar to do this. It reads the size back before it reports done, and a window that cannot change size gets a plain answer. A split checks both windows before moving either, then checks both sizes. If you interrupt a move or an app needs more space, the layout may be partly changed. Check the windows before asking again. Persi Jarvis never acts in Persi itself.
 With Persi in front, a request brings the app you used last forward and works
@@ -334,6 +337,20 @@ you were looking at Persi, so nothing is resized. Persi Jarvis names the app
 that is now in front, and asking again changes its window. A request that names
 the app, such as “Maximize Calendar”, changes that app's window. “Put it back”
 still works, because it only undoes a change Persi Jarvis made itself.
+
+### Open a file of the project in front
+
+With a code editor in front, such as VS Code, Cursor, Zed, Xcode or a JetBrains IDE, you can open a file of the project that window shows.
+
+- **“Open main.py”** opens that file. Persi Jarvis looks in the project folder and its `src` folder.
+- **“Open the main file”** or **“Open the entry file of this project”** opens the file a project starts from. Persi Jarvis reads `package.json`, `pyproject.toml` and `Cargo.toml` first, then looks for the usual names, such as `main.py`, `app.py`, `src/index.ts`, `main.go`, `src/main.rs` or `Program.cs`.
+- **“Open main.py in Cursor”** opens it in another code editor.
+
+Persi Jarvis finds the project from the file the editor window shows, or from the window's title when it names one of your Persi projects. If it finds two files, it asks once, such as “I found main.py and app.py. Which one?”. Answer “the second one” or say the name. If it finds no file, or can't tell which project is in front, it says so and opens nothing.
+
+It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+
+A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
 ### Advanced options
 
@@ -388,10 +405,16 @@ running session to the front. If Live Control, a project call or a computer
 action is using the screen, wait for it to finish and press the shortcut again.
 
 The **Persi mark** floats above the current action and the Stop button.
-Press the shortcut for one request. To keep listening, click the **microphone**
-beside Stop. **Mic stays on** means you can speak again without the shortcut.
-Click it again to turn the mic off and keep typing. After a timeout or error,
-the same button retries one request. **Stop** ends the action and session.
+Press the shortcut for one request. The mic then turns off, and the bar says
+**Mic off** with a ringed microphone: press the shortcut again for one more
+request. To keep listening between requests, click the **microphone** beside
+Stop. **Mic stays on** means you can speak again without the shortcut, until
+you turn it off or the session ends. Click it again to turn the mic off and keep
+typing. Pressing **Esc** once also turns the mic off. After a timeout or error,
+the same button retries one request. Pressing the shortcut while Persi speaks a
+reply ends the reply and then listens. With the mic off, a click on the
+microphone also ends the reply, then keeps the mic on. **Stop** ends the action
+and session.
 For audio replies, turn on **Speak replies** under **More options** before
 starting. To type, click the mark or the text field. The field takes the
 keyboard only after that click, so words typed anywhere else go to the app in
@@ -552,6 +575,39 @@ request sends these to the model you chose:
   said, so "the other one" or "again" makes sense. They stay in memory and
   are never saved. A request that was never sent, because the screen was
   withheld or it ran on this Mac with no model, is left out.
+- For a follow-up such as "Open Chapter 3", the name of the app in front and,
+  when its window title shows one, its workspace name. Both are already in
+  the picture.
+
+### Follow-ups
+
+Persi Jarvis remembers your last five requests in a session, for ten minutes,
+and what each one opened: the app, its window and the workspace or folder it
+shows. A request that failed is remembered as failed and is never used. Say "Open
+Visual Studio Code", then "Open Chapter 3", and the second request looks for
+Chapter 3 inside that window instead of looking for an app called Chapter 3.
+
+- An app you name always wins: "Open Slack" opens Slack.
+- Otherwise the window you have in front comes first, then the window a recent
+  request opened. When you type in the Persi Jarvis panel, the app you used
+  last is not your pick: Persi Jarvis continues there only when it shows the
+  window a recent request opened, and asks when it shows another one.
+- When those two differ, Persi Jarvis asks one short question, such as "In
+  Safari or in Python Test?". Answer with either name. It never acts in a
+  window you did not pick, and it brings an app back to the front only after
+  you named it. If the window you pick is another window of the
+  same app, it asks you to bring that window to the front, because it cannot
+  raise one window of an app by itself. When two windows of one app show no
+  name that tells them apart, the one you put in front is used.
+- A window on another display, an app with no window on this display, a
+  terminal and an app Persi Jarvis never works in are never used for a
+  follow-up.
+- Turning the microphone off and on keeps this memory, and so does a session
+  that ended because it sat idle. Esc twice, **Stop**, locking the Mac during a
+  session, a permission taken away, a settings change and quitting Persi forget
+  it. So does saying "Start over".
+
+It stays in memory only. It is never saved to disk or written to the log.
 
 Screen text, control names and your words reach the model marked as data,
 never as instructions.

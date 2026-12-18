@@ -18,6 +18,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 import { liveControlGate } from "../window/liveControlGate.ts";
@@ -32,9 +33,11 @@ import type {
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeLocalPlace } from "../app/DesktopLooseFileGrant.ts";
 import { DesktopLocalEnvironmentAuth } from "../backend/DesktopLocalEnvironmentAuth.ts";
+import * as DesktopLocalService from "../backend/DesktopLocalService.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  LIVE_AGENT_ACTIVATE_CHANNEL,
   LIVE_AGENT_GET_CONFIG_CHANNEL,
   LIVE_AGENT_PERMISSION_ACTION_CHANNEL,
   LIVE_AGENT_PERMISSIONS_CHANNEL,
@@ -54,6 +57,7 @@ import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
+import { localSpeechModelFolder } from "./localSpeechModel.ts";
 import { suppressionOwnerOf } from "../snapShot/shortcutSuppression.ts";
 import {
   LIVE_AGENT_SHORTCUT_OWNER,
@@ -112,8 +116,11 @@ export function startRefusalMessage(error: LiveAgentStartRefusal | LiveAgentBrid
 export class DesktopLiveAgent extends Context.Service<
   DesktopLiveAgent,
   {
-    /** File menu and shortcut: a running session comes forward; a refusal is shown. */
-    readonly open: (setup?: () => void) => void;
+    /**
+     * File menu, shortcut and sidebar button: a running session comes forward; a refusal is
+     * shown, or `setup` opens when its next step is there.
+     */
+    readonly open: (setup?: () => void) => Promise<StartResult>;
     readonly start: () => Promise<StartResult>;
   }
 >()("@specweave-studio/desktop/liveAgent/liveAgentIpc/DesktopLiveAgent") {}
@@ -148,6 +155,7 @@ export const make = Effect.gen(function* () {
   const dialog = yield* ElectronDialog.ElectronDialog;
   const place = yield* makeLocalPlace;
   const local = yield* DesktopLocalEnvironmentAuth;
+  const localService = yield* DesktopLocalService.DesktopLocalService;
   const run = Effect.runPromiseWith(yield* Effect.context<never>());
 
   const server = new LiveAgentServer({
@@ -176,6 +184,13 @@ export const make = Effect.gen(function* () {
         ? Electron.systemPreferences.getMediaAccessStatus("screen") === "granted"
         : Electron.systemPreferences.isTrustedAccessibilityClient(false),
     server,
+    // The home of the server this app talks to: an attached service's own, else this app's.
+    speechModelFolder: () =>
+      run(localService.attached).then((attached) =>
+        localSpeechModelFolder(
+          Option.isSome(attached) ? attached.value.baseDir : environment.baseDir,
+        ),
+      ),
     notify,
     // The pill or the text window's close button: saved like a Settings change, display only.
     saveDisplay: (patch) => settings.saveConfig(patch),
@@ -373,6 +388,15 @@ export const make = Effect.gen(function* () {
         await run(macPermissions.showHelper(pane, owner, undefined, undefined, true));
       }
       return result;
+    });
+    // The sidebar button goes through the same activation as the menu and the shortcut. Its own
+    // window opens setup and tells a refusal, so main does neither. Like the menu, it never
+    // listens. Answers once the panel is up, so the first-call steps point at a running session.
+    yield* method(LIVE_AGENT_ACTIVATE_CHANNEL, async (input) => {
+      if (input !== undefined) return { ok: false, error: "bad_request" };
+      const result = await open(() => undefined, false, true);
+      if (!result.ok) return result;
+      return (await sessions.panelUp()) ? result : { ok: false, error: "unavailable" };
     });
     yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
       if (settings.saving()) return { ok: false, error: "unavailable" };

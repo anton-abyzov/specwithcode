@@ -14,7 +14,10 @@ import type {
   ServerProvider,
 } from "@specweave-studio/contracts";
 import { resolveProviderInstanceDisplayName } from "@specweave-studio/client-runtime/state/provider-instance-display";
-import { crossesToDaily } from "@specweave-studio/shared/dailyContinuation";
+import {
+  crossesToDaily,
+  dailyEntryTakesComplexWork,
+} from "@specweave-studio/shared/dailyContinuation";
 import { describeModel, isSameModel } from "@specweave-studio/shared/modelIdentity";
 import {
   canTakeTurn,
@@ -140,18 +143,31 @@ export function limitCardOrder(
   });
   const configured = limitTrackOrder(input);
   const seen = new Set<string>();
-  return [...extras.sameAccount, ...configured, ...extras.otherProviders].filter((entry) => {
-    const key = fallbackSelectionKey(entry.selection);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const order = [...extras.sameAccount, ...configured.order, ...extras.otherProviders].filter(
+    (entry) => {
+      const key = fallbackSelectionKey(entry.selection);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    },
+  );
+  if (configured.crossed.size > 0) CROSSED_DAILY.set(order, configured.crossed);
+  return order;
 }
 
+/**
+ * The Daily entries a card's order lists for a Complex thread, by selection
+ * key: `recommendedLimitChoice` never makes one that may not take complex
+ * work (free, open route or held) the main button. The menu still lists it.
+ */
+const CROSSED_DAILY = new WeakMap<ReadonlyArray<FallbackOrderEntry>, ReadonlySet<string>>();
+
 /** The project's own order: the thread's track, then Daily for a Complex thread on Tracks. */
-function limitTrackOrder(
-  input: OrderInput & { readonly review?: boolean | undefined },
-): ReadonlyArray<FallbackOrderEntry> {
+function limitTrackOrder(input: OrderInput & { readonly review?: boolean | undefined }): {
+  readonly order: ReadonlyArray<FallbackOrderEntry>;
+  /** Keys of the Daily entries listed after a Complex thread's own track. */
+  readonly crossed: ReadonlySet<string>;
+} {
   const own = describeFallbackOrder(input);
   if (
     !crossesToDaily({
@@ -162,12 +178,15 @@ function limitTrackOrder(
       currentModel: input.currentModel,
     })
   )
-    return own;
+    return { order: own, crossed: new Set() };
   const seen = new Set(own.map((entry) => fallbackSelectionKey(entry.selection)));
   const daily = describeFallbackOrder({ ...input, lane: "routine" satisfies ModelLane }).filter(
     (entry) => !seen.has(fallbackSelectionKey(entry.selection)),
   );
-  return [...own, ...daily];
+  return {
+    order: [...own, ...daily],
+    crossed: new Set(daily.map((entry) => fallbackSelectionKey(entry.selection))),
+  };
 }
 
 /**
@@ -175,7 +194,8 @@ function limitTrackOrder(
  * Review work gets none: its menu lists its own track's order, which is not
  * the Review track, so a person picks a reviewer themselves. A model billed
  * per token is never the main button, even when the person named it in the
- * fallback list; it stays in the menu.
+ * fallback list; nor, for a Complex thread, a Daily entry that may not take
+ * complex work (`dailyEntryTakesComplexWork`). Both stay in the menu.
  */
 export function recommendedLimitChoice(
   order: ReadonlyArray<FallbackOrderEntry>,
@@ -186,12 +206,16 @@ export function recommendedLimitChoice(
   },
 ): FallbackOrderEntry | null {
   if (context.review === true) return null;
+  const crossed = CROSSED_DAILY.get(order);
   const free = (entry: FallbackOrderEntry) =>
     choosable(entry) &&
     !isPaidModelOn(
       context.providers.find((provider) => provider.instanceId === entry.selection.instanceId),
       entry.selection.model,
-    );
+    ) &&
+    // A Complex thread's Daily entry is the main button only when it may take complex work.
+    (crossed?.has(fallbackSelectionKey(entry.selection)) !== true ||
+      dailyEntryTakesComplexWork(entry.selection, context.providers));
   return (
     order.find((entry) => entry.unavailable === null && free(entry)) ??
     order.find((entry) => entry.unavailable === "unverified" && free(entry)) ??

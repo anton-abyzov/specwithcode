@@ -8,6 +8,7 @@
  */
 import {
   DEFAULT_MODEL_TRACKS,
+  isComplexTrackEmpty,
   type ModelLanes,
   type ModelSelection,
   type ProviderInstanceId,
@@ -181,6 +182,8 @@ export function reviewOnlyModel(
   const onReviewTrack = reviewTrackLine(rule);
   const builtInLines = new Set<string>();
   const lane = (saved: ReadonlyArray<ModelSelection> | undefined, track: "daily" | "complex") => {
+    // A Complex track emptied by choice has no models: its built-in ones are not regular work.
+    if (track === "complex" && isComplexTrackEmpty(rule.modelLanes)) return [];
     if (saved !== undefined && saved.length > 0) {
       // An entry saved from a built-in row follows its family, so it counts by its line too.
       for (const entry of saved)

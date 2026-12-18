@@ -53,7 +53,12 @@ export function ProviderDirectory({
       ) : value === "cursor" ? (
         <ProviderLogo brand="cursor" className="size-5" />
       ) : (
-        <ProviderInstanceIcon driverKind={value} displayName={label} iconClassName="size-5" />
+        <ProviderInstanceIcon
+          openModelPreset={null}
+          driverKind={value}
+          displayName={label}
+          iconClassName="size-5"
+        />
       ),
     select: () => onDriver(value),
   }));

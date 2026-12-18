@@ -26,6 +26,7 @@ import {
   parseTurnRequest,
   isDisplayOnlyPatch,
   isFolderPath,
+  LIVE_AGENT_LOCAL_SPEECH_BACKEND,
   speechBackendOf,
   type LiveAgentMode,
   type LiveAgentProject,
@@ -64,6 +65,7 @@ import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
+import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -144,6 +146,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const updateHold = yield* ServiceUpdateHold.optional;
     const send = yield* LiveAgentModelsLayer.LiveAgentFetch;
     const cloudSpeech = yield* LiveAgentCloudSpeech;
+    const localSpeech = yield* LiveAgentLocalSpeech;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -317,7 +320,9 @@ export const routeLayer = HttpRouter.use((router) =>
           if (
             patch.speechBackend !== undefined &&
             patch.speechBackend !== "apple" &&
-            !(cloudSpeech && patch.speechBackend === "openai-realtime")
+            !(cloudSpeech && patch.speechBackend === "openai-realtime") &&
+            // The local model runs on this Mac and sends no audio anywhere.
+            !(localSpeech && patch.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND)
           )
             return refuse("bad_request");
           // A check nobody picked follows the planner: OpenAI Decisions where the rules allow it.

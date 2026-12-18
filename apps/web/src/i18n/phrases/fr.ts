@@ -2528,9 +2528,27 @@ export const fr: PhraseCatalog = {
   Prompt: "Prompt",
   "What should the agent do each time this runs?": "Que doit faire l’agent à chaque exécution ?",
   "Use a specific model": "Utiliser un modèle précis",
-  "Every run uses this model.": "Chaque exécution utilise ce modèle.",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "Le fil de la routine démarre sur ce modèle, puis chaque exécution utilise ce que son prochain tour utiliserait, en passant à un fournisseur disposant de marge quand l’un est épuisé.",
+  "Runs wait if this model is already at its limit.":
+    "Si ce modèle a déjà atteint sa limite, la routine attend.",
+  "Persi checks availability before each run, including in an existing thread.":
+    "Persi vérifie la disponibilité avant chaque exécution, même dans un fil existant.",
+  "Routine track": "Parcours de la routine",
+  "Project default": "Par défaut pour ce projet",
+  Lightweight: "Léger",
+  "This reminder follows the conversation’s next model.":
+    "Ce rappel utilise le prochain modèle de la conversation.",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "Ce projet utilise un seul modèle. Choisis un parcours pour faire exception pour cette routine.",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "Ce projet utilise le parcours quotidien. La routine suit les changements du réglage par défaut du projet.",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "Les projets avec parcours utilisent le parcours quotidien. Les projets à modèle unique conservent leur choix.",
+  "Checks the Daily track for an available model on every run.":
+    "Cherche un modèle disponible dans le parcours quotidien à chaque exécution.",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "Essaie Haiku puis Sonnet sur abonnement. Si le changement est autorisé, le parcours quotidien prend le relais.",
+  "Checks the Complex track for an available model on every run.":
+    "Cherche un modèle disponible dans le parcours complexe à chaque exécution.",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "Cette routine utilise un ancien intervalle de moins d’une minute. L’enregistrer le porte à au moins une minute.",
   Schedule: "Planification",

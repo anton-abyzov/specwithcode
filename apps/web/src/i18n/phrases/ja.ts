@@ -2511,9 +2511,27 @@ export const ja: PhraseCatalog = {
   Prompt: "プロンプト",
   "What should the agent do each time this runs?": "実行のたびにエージェントは何をすべきですか？",
   "Use a specific model": "特定のモデルを使用",
-  "Every run uses this model.": "すべての実行でこのモデルを使います。",
-  "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.":
-    "ルーティンのスレッドはこのモデルで始まり、その後の各実行は次のターンが使うモデルを使います。上限に達したら余裕のあるプロバイダーに切り替えます。",
+  "Runs wait if this model is already at its limit.":
+    "このモデルがすでに上限に達している場合、ルーティンは待機します。",
+  "Persi checks availability before each run, including in an existing thread.":
+    "既存のスレッドでも、Persi は実行のたびにモデルが利用可能か確認します。",
+  "Routine track": "ルーティンのトラック",
+  "Project default": "プロジェクトの既定値",
+  Lightweight: "軽量",
+  "This reminder follows the conversation’s next model.":
+    "このリマインダーには、会話の次のターンで使うモデルが適用されます。",
+  "This project uses One model. Choose a track to override it for this routine.":
+    "このプロジェクトでは単一のモデルを使用します。このルーティンだけ別の設定にするにはトラックを選択してください。",
+  "This project uses Daily. The routine follows changes to the project default.":
+    "このプロジェクトは「日常」を使用します。プロジェクトの既定値を変更すると、ルーティンにも反映されます。",
+  "Projects on Tracks use Daily. Projects on One model keep their selection.":
+    "トラックを使うプロジェクトでは「日常」を使用します。単一モデルの場合は選択したモデルを維持します。",
+  "Checks the Daily track for an available model on every run.":
+    "実行のたびに「日常」トラックで利用可能なモデルを探します。",
+  "Tries Haiku, then Sonnet on a subscription. If switching is allowed, Daily is next.":
+    "サブスクリプションの Haiku、Sonnet の順に試します。切り替えが許可されている場合は次に「日常」を試します。",
+  "Checks the Complex track for an available model on every run.":
+    "実行のたびに「複雑」トラックで利用可能なモデルを探します。",
   "This routine uses a legacy interval below one minute. Saving updates it to at least one minute.":
     "このルーティンは 1 分未満の旧形式の間隔を使っています。保存すると 1 分以上に更新されます。",
   Schedule: "スケジュール",

@@ -97,6 +97,7 @@ struct AgentTests {
       takeover()
       speech()
       listenTurn()
+      micNotices()
       capture()
       recordings()
       secureNames()
@@ -563,6 +564,60 @@ struct AgentTests {
       == nil, "an app by bundle id only")
     expect(AgentRules.preview(.openFolder(path: "/Users/someone/work/billing", app: nil), target: nil, app: "")
       == "Open the folder billing", "the pill names the folder, never the path")
+    // openFile: one source file, in a code editor only, never run. The lists mirror the TypeScript.
+    expect(tsList(protocolText, "LIVE_AGENT_FILE_EXTENSIONS") == AgentFilePath.extensions, "file extensions mirror")
+    expect(Set(tsList(names, "FOLDER_EDITOR_BUNDLE_IDS")) == AgentFiles.editors, "editors mirror appNames.ts")
+    expect(AgentFiles.isEditor("com.microsoft.VSCode") && AgentFiles.isEditor("com.jetbrains.pycharm")
+      && !AgentFiles.isEditor("com.apple.Terminal") && !AgentFiles.isEditor("com.apple.Safari"), "code editors")
+    for path in ["/Users/someone/work/billing/main.py", "/Users/someone/work/billing/src/Program.cs"] {
+      expect(AgentFilePath.allowed(path), "a source file: \(path)")
+    }
+    for path in ["/Users/someone/work/billing/run.sh", "/Users/someone/work/billing/tool.command",
+                 "/Users/someone/work/billing", "/Users/someone/.config/main.py", "/Users/someone/work/../main.py",
+                 "/Users/someone/work/Tool.app/main.py", "/tmp/main.py", "/Users/someone/work/.py"] {
+      expect(!AgentFilePath.allowed(path), "not a file to open: \(path)")
+    }
+    expect(LiveInput.fileTarget("/Users/someone/work/billing/main.py", isRegular: true, isPackage: false) == nil,
+           "a plain source file opens")
+    expect(LiveInput.fileTarget("/Users/someone/work/billing/main.py", isRegular: false, isPackage: false)
+      == "not_file", "a folder or a device is never opened as a file")
+    expect(LiveInput.fileTarget("/Users/someone/.ssh/config.json", isRegular: true, isPackage: false) == "not_file",
+           "a link to a hidden file is refused where it leads")
+    expect(LiveInput.fileAppRefusal("com.apple.Terminal") == "terminal"
+      && LiveInput.fileAppRefusal("com.googlecode.iterm2") == "terminal"
+      && LiveInput.fileAppRefusal("com.1password.1password") == "denied_app"
+      && LiveInput.fileAppRefusal("org.python.PythonLauncher") == "no_editor"
+      && LiveInput.fileAppRefusal("com.apple.ScriptEditor2") == "no_editor"
+      && LiveInput.fileAppRefusal("com.apple.Automator") == "no_editor"
+      && LiveInput.fileAppRefusal("com.microsoft.VSCode") == nil
+      && LiveInput.fileAppRefusal("com.todesktop.230313mzl4w4u92") == nil,
+           "files open only in a code editor, never in a terminal, a launcher or a script runner")
+    expect(AgentCommand.read(["verb": "openFile", "path": "/Users/someone/work/billing/main.py",
+                              "app": "com.microsoft.VSCode"])
+      == .openFile(path: "/Users/someone/work/billing/main.py", app: "com.microsoft.VSCode"), "openFile reads")
+    expect(AgentCommand.read(["verb": "openFile", "path": "/Users/someone/work/billing/run.sh", "app": NSNull()])
+      == nil, "a script is never a file to open")
+    expect(AgentRules.preview(.openFile(path: "/Users/someone/work/billing/main.py", app: nil), target: nil, app: "")
+      == "Open the file main.py", "the pill names the file, never the path")
+    expect(AgentFiles.documentPath("file:///Users/someone/work/billing/src/main%20app.py")
+      == "/Users/someone/work/billing/src/main app.py"
+      && AgentFiles.documentPath("/Users/someone/work/billing/main.py") == "/Users/someone/work/billing/main.py"
+      && AgentFiles.documentPath("file:///Users/someone/.ssh/config") == nil
+      && AgentFiles.documentPath("https://example.com/main.py") == nil
+      && AgentFiles.documentPath("") == nil, "an editor's document is a plain path or nothing")
+    // An older desktop never asks for the document, so it never receives a key it cannot read.
+    expect(AgentFiles.readsDocument(asked: true, bundle: "com.microsoft.VSCode")
+      && !AgentFiles.readsDocument(asked: false, bundle: "com.microsoft.VSCode")
+      && !AgentFiles.readsDocument(asked: true, bundle: "com.apple.Safari"), "a document only when asked, only an editor's")
+    if case .observe(_, _, let document)? = AgentWire.parseRequest(
+      #"{"id":4,"op":"observe","elements":false,"yield":"persi","document":true}"#)?.body {
+      expect(document, "observe asks for the editor's document")
+    } else { expect(false, "observe with document parses") }
+    expect(AgentWire.parseRequest(#"{"id":4,"op":"observe","elements":false,"document":false}"#) == nil,
+           "document is only ever true")
+    expect(AgentMessages.window(["id": 7, "title": "main.py", "document": "/Users/someone/work/billing/main.py"])
+      && !AgentMessages.window(["id": 7, "title": "main.py", "document": "/Users/someone/.ssh/config"]),
+           "the observe window carries only a plain document path")
     expect(AgentFolders.pattern("bill*ing?") == "*billing*" && AgentFolders.pattern(" * ") == nil,
            "a folder query is a name, never a pattern")
     expect(AgentFolders.order("billing", ["/Users/a/x/billing-old", "/Users/a/billing", "/Users/a/x/y/billing"])
@@ -1313,6 +1368,7 @@ struct AgentTests {
       let offered = AgentController.helloCapabilities(speech: speech)
       expect(offered.contains("textWindow") && offered.contains("recordable"), "hello offers the text window")
       expect(offered.contains("showInput"), "hello offers Show the bar")
+      expect(offered.contains("files"), "hello offers opening a file in a code editor")
       expect(offered.allSatisfy { AgentWire.capabilities.contains($0) || AgentWire.gestureCapabilities.contains($0) },
              "hello offers only capabilities the contract lists")
     }
@@ -1665,9 +1721,10 @@ struct AgentTests {
     // observe "yield": Persi or, with "any", a protected app in front.
     let plain = AgentWire.parseRequest(#"{"id":1,"op":"observe","elements":true}"#)
     let yielding = AgentWire.parseRequest(#"{"id":2,"op":"observe","elements":false,"yield":"persi"}"#)
-    if case .observe(let elements, let scope)? = plain?.body { expect(elements == .controls && scope == nil, "observe without yield") }
-    else { expect(false, "observe without yield parses") }
-    if case .observe(_, let scope)? = yielding?.body { expect(scope == .persi, "observe with yield") }
+    if case .observe(let elements, let scope, let document)? = plain?.body {
+      expect(elements == .controls && scope == nil && !document, "observe without yield")
+    } else { expect(false, "observe without yield parses") }
+    if case .observe(_, let scope, _)? = yielding?.body { expect(scope == .persi, "observe with yield") }
     else { expect(false, "observe with yield parses") }
     expect(AgentWire.parseRequest(#"{"id":3,"op":"observe","elements":true,"yield":"never"}"#) == nil,
            "an unknown yield is refused")
@@ -1957,6 +2014,41 @@ struct AgentTests {
   }
 
   static func speech() {
+    // The local model decodes the growing clip. These are decodes measured on generated clips.
+    let shown = LocalSpeechWords.shown
+    expect(shown(nil, "Stop.", false) == "" && shown("Stop.", "Stop why?", false) == ""
+      && shown("Stop watch.", "Stop watch stop.", false) == "Stop",
+           "one unfinished word is never shown: \"Stopwatch\" first reads \"Stop.\"")
+    expect(shown("No but", "Nobody repeats.", false) == "" && shown("Nobody repeats.", "Nobody replied.", false) == "",
+           "\"Nobody\" never shows as \"No\"")
+    expect(shown("Nobody replied to the", "Nobody replied to the email.", false) == "Nobody replied to",
+           "agreed words show, less the last")
+    expect(shown(nil, "Stop.", true) == "Stop." && shown("Open.", "Open Safari.", true) == "Open Safari.",
+           "quiet after the word: the decode stands, so a spoken Stop shows at once")
+    expect(LocalSpeechWords.spoken("M") == "" && LocalSpeechWords.spoken("Mm-hmm.") == "" && LocalSpeechWords.spoken("") == ""
+      && LocalSpeechWords.spoken("Mm, stop.") == "Mm, stop." && LocalSpeechWords.spoken("No.") == "No.",
+           "a hum is no request, a word is")
+    var levels = LocalSpeechLevels()
+    levels.add([Float](repeating: 0, count: 4800))
+    expect(!levels.tailQuiet() && levels.loudEnd == 0, "silence alone is not quiet after sound")
+    levels.add((0..<8000).map { Float(sin(Double($0) * 0.3)) * 0.3 })
+    expect(!levels.tailQuiet() && levels.loudEnd >= 12480, "sound is loud to its end")
+    levels.add([Float](repeating: 0.0005, count: 2880))
+    expect(levels.tailQuiet(), "150 ms of quiet after sound")
+    levels.add((0..<8000).map { Float(sin(Double($0) * 0.3)) * 0.3 })
+    let pause = levels.pause(from: 4800, to: 23680, force: false)
+    expect(pause.map { $0 > 12800 && $0 < 15680 } == true, "a pause between two sounds is found inside it")
+    expect(levels.pause(from: 4800, to: 12000, force: false) == nil && levels.pause(from: 4800, to: 12000, force: true) != nil,
+           "no pause in steady sound unless one is forced")
+    levels.drop(14400)
+    expect(levels.loudEnd == 23680 - 14400 - (23680 % 480), "positions follow the committed audio")
+    // A 90 ms tap near full scale, then speech about 28 dB under it: the tap is not the speech level.
+    var tapped = LocalSpeechLevels()
+    tapped.add([Float](repeating: 0.9, count: 1440))
+    tapped.add((0..<9600).map { Float(sin(Double($0) * 0.3)) * 0.05 })
+    expect(!tapped.tailQuiet(), "after a tap, speech is not a quiet tail: \"Stopwatch\" waits for two decodes")
+    tapped.add([Float](repeating: 0.0005, count: 2400))
+    expect(tapped.tailQuiet(), "speech then 150 ms of real quiet is a quiet tail")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone"}"#) != nil,
            "only an explicit mic check can request voice practice")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"screen"}"#) == nil,
@@ -3580,6 +3672,9 @@ struct AgentTests {
            "a field that does not show its text cannot prove it")
     expect(!AgentRules.mayContinueTyping(acked: false, sameFocus: true, before: 0, now: 16, typed: 16),
            "events the tap never saw")
+    expect(AgentRules.typingStop(ackMissed: true) == "ack_timeout"
+      && AgentRules.typingStop(ackMissed: false) == "focus_changed",
+           "typing that stops on a missing ack says so, not that focus moved (1884 review)")
     expect(!AgentRules.mayContinueTyping(acked: true, sameFocus: false, before: 0, now: 16, typed: 16),
            "focus moved")
     // Round 3 "the live check and the mark are one step": a cancel that wins the claim stops the

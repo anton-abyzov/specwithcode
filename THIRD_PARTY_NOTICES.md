@@ -38,6 +38,35 @@ With the user's consent, the app downloads these on first use. They are not dist
 - [Piper](https://github.com/rhasspy/piper) 2023.11.14-2 (MIT License), whose archive includes eSpeak NG (GPL-3.0-or-later) and ONNX Runtime (MIT License);
 - the Piper voice `en_US-lessac-medium`, from `huggingface.co/rhasspy/piper-voices`, under the terms in its model card.
 
+## Mac local speech
+
+When the macOS app is built with local speech, which is off by default, the Persi Jarvis helper (`persi-live-control`) on Apple silicon statically links [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0, Copyright (c) 2023 Xiaomi Corporation) from the release `v2.0.4` static library for macOS arm64, unchanged, with its C header at tag `v2.0.4`. That library includes:
+
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.28.2 (MIT License, Copyright (c) Microsoft Corporation), whose full third-party notices are in that repository's `ThirdPartyNotices.txt`, with these parts compiled into it at the versions its `cmake/deps.txt` pins:
+  - [Protocol Buffers](https://github.com/protocolbuffers/protobuf) 21.12 (BSD-3-Clause, Copyright 2008 Google Inc.);
+  - [RE2](https://github.com/google/re2) 2024-07-02 (BSD-3-Clause, Copyright (c) 2009 The RE2 Authors);
+  - [Abseil](https://github.com/abseil/abseil-cpp) 20250814.0 (Apache License 2.0, Copyright The Abseil Authors);
+  - [FlatBuffers](https://github.com/google/flatbuffers) 23.5.26 (Apache License 2.0, Copyright 2014 Google Inc.);
+  - [ONNX](https://github.com/onnx/onnx) 1.22.0 (Apache License 2.0, Copyright (c) ONNX Project Contributors);
+  - [GSL](https://github.com/microsoft/GSL) 4.2.1 (MIT License, Copyright (c) 2015 Microsoft Corporation);
+  - [SafeInt](https://github.com/dcleblanc/SafeInt) 3.0.28 (MIT License, Copyright (c) 2018 Microsoft);
+  - [date](https://github.com/HowardHinnant/date) 3.0.1 (MIT License, Copyright (c) 2015, 2016, 2017 Howard Hinnant and the other authors named in `date.h`);
+  - [Boost.Mp11](https://github.com/boostorg/mp11) 1.82.0 (Boost Software License 1.0, Copyright 2015 Peter Dimov), header-only;
+- [kaldi-native-fbank](https://github.com/csukuangfj/kaldi-native-fbank), [kaldi-native-io](https://github.com/csukuangfj/kaldi-native-io), [kaldi-decoder](https://github.com/k2-fsa/kaldi-decoder), [kaldi-hmm-gmm](https://github.com/csukuangfj/kaldi-hmm-gmm) and [kaldifst](https://github.com/k2-fsa/kaldifst) (Apache License 2.0, copyright held by their authors as recorded in each repository);
+- [OpenFst](https://github.com/csukuangfj/openfst) 1.8.5 (Apache License 2.0, Copyright 2005-2024 Google LLC);
+- [ssentencepiece](https://github.com/pkufool/simple-sentencepiece) 0.7 (Apache License 2.0);
+- [KISS FFT](https://github.com/mborgerding/kissfft) (BSD-3-Clause, Copyright (c) 2003-2010 Mark Borgerding);
+- [utf8proc](https://github.com/JuliaStrings/utf8proc) 2.12.0 (MIT License, Copyright (c) 2014-2021 Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca and other contributors, and Copyright (c) 2009, 2013 Public Software Group e. V.), with Unicode data under the Unicode license in its `LICENSE.md`;
+- [JSON for Modern C++](https://github.com/nlohmann/json) 3.12.0 (MIT License, Copyright (c) 2013-2026 Niels Lohmann);
+- [hclust-cpp](https://github.com/cdalitz/hclust-cpp) (BSD-2-Clause, Copyright (c) 2011 Daniel Müllner and 2018 Christoph Dalitz);
+- [Eigen](https://gitlab.com/libeigen/eigen) 5.0.1 (Mozilla Public License 2.0), whose source is available from that repository.
+
+Each license text is in its repository's `LICENSE` or `COPYING` file; the Apache License 2.0, MIT, BSD-3-Clause, BSD-2-Clause, Mozilla Public License 2.0 and Boost Software License 1.0 texts for these parts, with their copyright lines, are also in Settings, under open source licenses. The Intel macOS app does not include them.
+
+With the user's consent, the app downloads this model when the user chooses local speech. It is not distributed with Persi and keeps its own terms:
+
+- NVIDIA [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (`nvidia/parakeet-tdt-0.6b-v3`), by NVIDIA, under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0). The app uses a changed form: the ONNX int8 conversion published by the sherpa-onnx project, `huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`, at revision `47ae16ffe8296c615b38407145d645adf5f9e8c0`.
+
 ## Whiteboards
 
 The whiteboard editor embeds [Excalidraw](https://github.com/excalidraw/excalidraw) `@excalidraw/excalidraw` 0.18.0-dabd83c (MIT License, Copyright (c) 2020 Excalidraw), with its bundled fonts served from the app, and the packages it depends on, among them the [Radix UI primitives](https://github.com/radix-ui/primitives) (MIT License, Copyright (c) 2022 WorkOS) and [CodeMirror](https://github.com/codemirror/dev) (MIT License, Copyright (C) 2018-2021 by Marijn Haverbeke and others). Each license text is in its repository's `LICENSE` file; the full list of bundled packages and their notices is in Settings, under open source licenses.

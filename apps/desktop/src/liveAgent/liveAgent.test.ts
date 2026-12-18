@@ -11,9 +11,10 @@ import {
   LIVE_AGENT_MAX_COMMAND_LINE,
   LIVE_AGENT_MAX_RECORD_BYTES,
 } from "@specweave-studio/shared/liveAgent/limits";
-import { notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
+import { deniedText, notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_FOLLOW_UP_TTL_MS,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
   parseHelperRequest,
@@ -38,6 +39,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { rig as screenShareRig } from "../screenShare/screenShareSession.testkit.ts";
 import { HELD_WARNING, liveControlGate } from "../window/liveControlGate.ts";
+import type { StartResult } from "./LiveAgentSession.ts";
 
 const spawn = vi.fn();
 const execFile = vi.fn();
@@ -64,7 +66,6 @@ const {
   OPEN_PEEK_MS,
   SCROLL_END_TEXT,
   UNSURE_TEXT,
-  UNSURE_STOP_TEXT,
   CONFIRM_TIMEOUT_TEXT,
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
@@ -77,6 +78,7 @@ const {
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
+const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
   await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
@@ -94,10 +96,12 @@ const {
   SPEECH_KEY_FORCED_EVERY_MS,
   speechUnavailableText,
 } = await import("./LiveAgentSession.ts");
+const { RecentTargets, targetOf: followUpTarget } = await import("./liveAgentFollowUp.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
 type LoopServer = import("./liveAgentLoop.ts").LoopServer;
 type TimingRow = import("./liveAgentLoop.ts").TimingRow;
+type LoopDeps = import("./liveAgentLoop.ts").LoopDeps;
 type TurnResult = import("./LiveAgentServer.ts").TurnResult;
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -480,6 +484,8 @@ function loopRig(
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
     capabilities?: readonly LiveAgentCapability[];
+    followUp?: InstanceType<typeof RecentTargets>;
+    files?: LoopDeps["files"];
   } = {},
 ) {
   const clock = { now: 1_000 };
@@ -530,6 +536,8 @@ function loopRig(
       server,
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+      ...(options.followUp ? { followUp: options.followUp } : {}),
+      ...(options.files ? { files: options.files } : {}),
       grants: options.grants?.(clock) ?? { grant, check: async () => true },
       speak: false,
       confirmSeconds: 8,
@@ -714,6 +722,24 @@ describe("the turn loop", () => {
       r.loop.close();
     },
   );
+
+  it("keeps the plan header of a turn whose stream fails (1884 review)", async () => {
+    const plan = { model: "gpt-6.1-terra", effort: "low", tier: "faster", asked: "ultrafast" };
+    const server = new LiveAgentServer({
+      place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+      token: async () => "test-token",
+      fetch: async () =>
+        new Response(`${JSON.stringify({ t: "text", v: "click 10 20" })}\n`, {
+          status: 200,
+          headers: {
+            "content-type": "application/x-ndjson",
+            "x-persi-plan-turn": JSON.stringify(plan),
+          },
+        }),
+    });
+    const result = await server.turn({} as never, new AbortController().signal, () => undefined);
+    expect(result).toEqual({ ok: false, error: "no_end", plan });
+  });
 
   it("passes a rejected OpenAI key through as its own word", async () => {
     const answer = (status: number, body: unknown) =>
@@ -1383,20 +1409,45 @@ describe("the turn loop", () => {
     },
   );
 
-  it("never retries an unknown effect and reports it to the next turn", async () => {
+  it("never retries an unknown effect and ends at once with the doubt (H10)", async () => {
     const r = loopRig("act", {
-      answers: { act: () => ({ outcome: "unknown_effect", t: 20 }) },
-      turns: [stream("click 10 20\nclick 30 40\n"), stream("done\n")],
+      answers: { act: () => ({ outcome: "unknown_effect", reason: "ack_timeout", t: 20 }) },
+      turns: [stream("click 10 20\nclick 30 40\n"), stream('say "It opened."\ndone\n')],
     });
     r.typed("show me the first result");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.count("act")).toBe(1);
-    // Initial view, anonymous click focus check, then the post-effect look.
-    expect(r.count("observe")).toBe(3);
-    expect(r.turnRequests[1]?.feedback).toContain("not certain");
-    expect(r.turnRequests[1]?.history.at(-1)).toMatchObject({ outcome: "unknown_effect" });
-    expect(r.rows[0]).toMatchObject({ outcome: "unverified" });
+    // Initial view and the anonymous click focus check. Before 1884 a look-only turn followed,
+    // whose words could never be spoken: 2 planner turns and 3 looks for the same ending.
+    expect(r.count("observe")).toBe(2);
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []))).toEqual([UNSURE_TEXT]);
+    // The log names the helper path beside the code: the tap never saw the last event.
+    expect(r.rows[0]).toMatchObject({
+      outcome: "unverified",
+      turns: 1,
+      refusals: ["unknown_effect"],
+      refusalDetails: ["ack_timeout"],
+    });
   });
+
+  it.each(["focus_changed", "cancelled", "focus_unverified", "typing_deadline", "target_changed"])(
+    "logs an unknown effect as unknown_effect whatever its helper path (%s)",
+    async (reason) => {
+      const r = loopRig("act", {
+        answers: { act: () => ({ outcome: "unknown_effect", reason, t: 20 }) },
+        turns: [stream("click 10 20\n"), stream("done\n")],
+      });
+      r.typed("show me the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("act")).toBe(1);
+      expect(r.rows[0]).toMatchObject({
+        outcome: "unverified",
+        refusals: ["unknown_effect"],
+        refusalDetails: [reason],
+      });
+    },
+  );
 
   it("ends the request on a helper safety refusal or a cut-short step, with no new plan (seam C1, C4, C5)", async () => {
     for (const reason of ["credential_field", "unjudged_control", "changed_between_steps"]) {
@@ -1441,6 +1492,100 @@ describe("the turn loop", () => {
     r.typed("show me the first result");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.rows[0]?.spans.ack).toBe(20);
+  });
+
+  it("writes one timing entry per planner turn: look, plan, check, model and tier (1884)", async () => {
+    const r = loopRig("act", {
+      grants: () => ({ grant: { ...grant, decider: "planner" }, check: async () => true }),
+      server: (base) => ({
+        ...base,
+        decide: async (request: { command: string }) => {
+          r.clock.now += 300;
+          return { command: request.command, score: 0 };
+        },
+      }),
+      answers: {
+        observe: () => {
+          r.clock.now += 40;
+          return frameBody({});
+        },
+      },
+      turns: [
+        async (onChunk) => {
+          r.clock.now += 700;
+          onChunk({ t: "timing", headersMs: 120, firstTokenMs: 650 });
+          onChunk({ t: "text", v: "click 10 20\n" });
+          return {
+            ok: true,
+            end: { reason: "stop" },
+            plan: { model: "gpt-6.1-terra", effort: "low", tier: "faster", asked: "ultrafast" },
+          };
+        },
+        stream('done "Opened it."\n'),
+      ],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows.length).toBeGreaterThan(0));
+    const turns = r.rows[0]?.turnsMs;
+    expect(turns).toHaveLength(2);
+    // Ultrafast was asked for and Faster ran: the step-down is in the log, stage by stage.
+    expect(turns?.[0]?.plan).toBeGreaterThanOrEqual(700);
+    expect(turns?.[0]).toEqual({
+      grant: 0,
+      look: 40,
+      plan: turns?.[0]?.plan,
+      firstText: 700,
+      service: { headers: 120, firstToken: 650 },
+      checks: [300],
+      model: "gpt-6.1-terra",
+      effort: "low",
+      asked: "ultrafast",
+      tier: "faster",
+      end: "stop",
+    });
+    expect(turns?.[1]).toMatchObject({ look: 40, end: "stop" });
+    expect(turns?.[1]).not.toHaveProperty("model");
+
+    // A step that ends the request while the stream still runs leaves no plan time, never a 0.
+    const cut = loopRig("act", {
+      answers: { act: () => ({ outcome: "stopped", t: 20 }) },
+      turns: [
+        async (onChunk, signal) => {
+          onChunk({ t: "text", v: "click 10 20\n" });
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          return { ok: false, error: "aborted" };
+        },
+      ],
+    });
+    cut.typed("show me the first result");
+    await vi.waitFor(() => expect(cut.rows).toHaveLength(1));
+    expect(cut.rows[0]?.outcome).toBe("stopped");
+    expect(cut.rows[0]?.turnsMs).toHaveLength(1);
+    expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("plan");
+    expect(cut.rows[0]?.turnsMs?.[0]).not.toHaveProperty("end");
+  });
+
+  it("keeps the model and tier in the timing entry of a turn whose stream failed (1884 review)", async () => {
+    const r = loopRig("act", {
+      turns: [
+        async (onChunk) => {
+          onChunk({ t: "text", v: "click 10 20\n" });
+          return {
+            ok: false,
+            error: "no_end",
+            plan: { model: "gpt-6.1-terra", effort: "low", tier: "faster" },
+          };
+        },
+      ],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.rows[0]?.turnsMs?.[0]).toMatchObject({
+      model: "gpt-6.1-terra",
+      effort: "low",
+      tier: "faster",
+      end: "no_end",
+    });
   });
 
   it("stops before the next effect when the grant is gone", async () => {
@@ -4609,6 +4754,98 @@ describe("the Ask Persi shortcut (finding 33)", () => {
     expect(show).toHaveBeenCalledOnce();
   });
 
+  it("gives the sidebar button, the menu and the shortcut one activation and one setup routing", async () => {
+    const opened = vi.fn();
+    const refused = vi.fn();
+    const pending: Array<PromiseWithResolvers<StartResult>> = [];
+    const start = vi.fn(() => {
+      const next = Promise.withResolvers<StartResult>();
+      pending.push(next);
+      return next.promise;
+    });
+    const activation = makeLiveAgentActivation({ start, tested: vi.fn(), opened, refused });
+    const menuSetup = vi.fn();
+    const keySetup = vi.fn();
+    const iconSetup = vi.fn();
+    // The three routes, as main wires them: the icon is quiet and never listens.
+    const icon = () => activation.open(iconSetup, false, true);
+    const menu = () => activation.open(menuSetup);
+    const key = () => activation.press("Control+Alt+H", keySetup);
+    const settle = async (result: StartResult) => {
+      pending.shift()!.resolve(result);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    // Ready: each route starts, then brings the running session forward. Nothing opens setup.
+    let clicked = icon();
+    await settle({ ok: true, value: { state: "started" } });
+    expect(await clicked).toEqual({ ok: true, value: { state: "started" } });
+    clicked = icon();
+    await settle({ ok: true, value: { state: "focused" } });
+    expect(await clicked).toEqual({ ok: true, value: { state: "focused" } });
+    menu();
+    await settle({ ok: true, value: { state: "focused" } });
+    key();
+    await settle({ ok: true, value: { state: "focused" } });
+    expect(start).toHaveBeenCalledTimes(4);
+    // Only the talk shortcut asks to listen.
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect([iconSetup, menuSetup, keySetup, refused].map((fn) => fn.mock.calls.length)).toEqual([
+      0, 0, 0, 0,
+    ]);
+
+    // A refusal that setup fixes goes to setup on every route, never to a notice.
+    for (const route of [icon, menu, key]) {
+      const done = route();
+      await settle({ ok: false, error: "consent_required" });
+      if (route === icon) expect(await done).toEqual({ ok: false, error: "consent_required" });
+    }
+    expect([iconSetup, menuSetup, keySetup].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1]);
+    expect(refused).not.toHaveBeenCalled();
+
+    // Any other refusal is told once: by main for the menu and the shortcut, by the icon itself.
+    clicked = icon();
+    await settle({ ok: false, error: "rules_hold" });
+    expect(await clicked).toEqual({ ok: false, error: "rules_hold" });
+    expect(refused).not.toHaveBeenCalled();
+    menu();
+    await settle({ ok: false, error: "rules_hold" });
+    expect(refused.mock.calls).toEqual([["rules_hold"]]);
+    expect(iconSetup).toHaveBeenCalledTimes(1);
+
+    // A click while a shortcut start is pending joins it: one start, one answer for both.
+    const calls = start.mock.calls.length;
+    key();
+    clicked = icon();
+    expect(start).toHaveBeenCalledTimes(calls + 1);
+    await settle({ ok: true, value: { state: "started" } });
+    expect(await clicked).toEqual({ ok: true, value: { state: "started" } });
+    expect(start).toHaveBeenCalledTimes(calls + 1);
+    expect(opened).toHaveBeenCalledTimes(2);
+
+    // A shortcut or menu press that joins a sidebar start keeps its own setup and notice.
+    for (const route of [key, menu]) {
+      const setup = route === key ? keySetup : menuSetup;
+      const shown = setup.mock.calls.length;
+      clicked = icon();
+      void route();
+      await settle({ ok: false, error: "consent_required" });
+      expect(await clicked).toEqual({ ok: false, error: "consent_required" });
+      expect(setup).toHaveBeenCalledTimes(shown + 1);
+      expect(iconSetup).toHaveBeenCalledTimes(1);
+      refused.mockClear();
+      clicked = icon();
+      void route();
+      await settle({ ok: false, error: "rules_hold" });
+      expect(await clicked).toEqual({ ok: false, error: "rules_hold" });
+      expect(refused.mock.calls).toEqual([["rules_hold"]]);
+    }
+    expect(start).toHaveBeenCalledTimes(calls + 5);
+    // A refusal never listens.
+    expect(opened).toHaveBeenCalledTimes(2);
+  });
+
   it("reports the lost saved spelling inline in setup and only notifies outside", () => {
     const { registry } = shortcuts();
     const tested = vi.fn();
@@ -5072,28 +5309,34 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
   });
 
   it("ends the t95 named-tab request without claiming nothing changed after an unknown key", async () => {
-    // t95 go_to_named_tab: stale, stale, then a key whose effect is unknown, and the request
-    // stops as stalled. The first stale press is now read again and tried once more.
+    // t95 go_to_named_tab: stale, then a key whose effect is unknown, and the request ends there
+    // unverified. The stale press is read again and tried once more.
     const r = loopRig("act", {
       answers: {
         observe: () => frameBody({ elements: [tab] }),
         act: (body) =>
           body.op === "act" && body.command.verb === "press"
             ? { outcome: "unknown_effect", t: 30 }
-            : { outcome: "stale_target", t: 15 },
+            : { outcome: "stale_target", reason: "element_changed", t: 15 },
       },
       turns: [
         stream("press #3\n"),
-        stream("press #3\n"),
         stream("press cmd+4\n"),
+        stream("press #3\n"),
         stream("done\n"),
       ],
     });
     r.typed("go to the Expense report tab");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    expect(pressed(r)).toEqual([3, 3, 3]);
-    expect(says(r)).toEqual([UNSURE_STOP_TEXT]);
-    expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    expect(pressed(r)).toEqual([3, 3]);
+    expect(says(r)).toEqual([UNSURE_TEXT]);
+    expect(r.rows[0]).toMatchObject({
+      ended: "unverified",
+      turns: 2,
+      // The helper's stale rule is logged beside its code; no reason at all is `none`.
+      refusals: ["stale_target", "stale_target", "unknown_effect"],
+      refusalDetails: ["element_changed", "element_changed", "none"],
+    });
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
@@ -5488,6 +5731,41 @@ describe("a session on this Mac", () => {
     },
   );
 
+  it.each(["ready", "stop"] as const)(
+    "answers the sidebar button once its panel is up, without listening (%s)",
+    async (result) => {
+      const pending = Promise.withResolvers<Awaited<ReturnType<typeof server.startSession>>>();
+      server.startSession.mockReturnValueOnce(pending.promise);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      // As the activate channel does: the shared start answers after hello, then the panel.
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      const up = vi.fn();
+      const panel = sessions.panelUp().then((value) => {
+        up();
+        return value;
+      });
+      await flush();
+      expect(up).not.toHaveBeenCalled();
+      if (result === "stop") sessions.stop();
+      pending.resolve({ ok: true, value: grant });
+      expect(await panel).toBe(result === "ready");
+      // A second press brings the same panel forward, never a second session.
+      if (result === "ready") {
+        expect(await sessions.start()).toEqual({ ok: true, value: { state: "focused" } });
+        expect(await sessions.panelUp()).toBe(true);
+      }
+      await flush();
+      expect(wire.ops()).not.toContain("listen");
+      sessions.stop();
+      cancel.resolve();
+    },
+  );
+
   it.each(["refusal", "expired", "timeout"] as const)(
     "explains a permission check %s only once",
     async (result) => {
@@ -5591,6 +5869,132 @@ describe("a session on this Mac", () => {
     sessions.stop();
     expect(await sessions.listen()).toBe(false);
     expect(wire.ops().filter((op) => op === "listen")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the helper's idle stop", "idle_timeout", 1],
+    ["Esc twice", "escape", 0],
+    ["the Stop button", "stop_button", 0],
+    ["a permission taken away", "permission_revoked", 0],
+    ["the screen locking", "lock", 0],
+    ["Stop in Persi or a settings change", null, 0],
+    ["Stop in Persi after an idle stop", "then stop", 0],
+    ["a settings save after an idle stop", "then save", 0],
+  ] as const)("keeps follow-ups past %s only when it is a pause", async (_, reason, kept) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const followUp = new RecentTargets(() => 0);
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+      followUp,
+    });
+    expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+    await flush();
+    // A request of this session opened the editor.
+    followUp.confirm(
+      followUpTarget(
+        { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+        null,
+      ),
+    );
+    const idleFirst = reason === "then stop" || reason === "then save";
+    if (reason === null) sessions.stop();
+    else
+      wire.socket.push(
+        encodeHelperMessage({
+          event: "stop",
+          reason: idleFirst ? "idle_timeout" : reason,
+          released: true,
+        })!,
+      );
+    await flush();
+    child.emit("close", null);
+    await flush();
+    if (idleFirst) {
+      expect(followUp.size).toBe(1);
+      expect(sessions.running).toBe(false);
+      if (reason === "then stop") sessions.stop();
+      else sessions.configSaved(config);
+    }
+    expect(followUp.size).toBe(kept);
+  });
+
+  it.each([
+    ["the same settings", 1, 1],
+    ["settings or consent changed elsewhere", 2, 0],
+  ] as const)(
+    "after an idle stop, the next start keeps follow-ups only under %s",
+    async (_, version, kept) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const followUp = new RecentTargets(() => 0);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+        followUp,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      // A request of this session opened the editor.
+      followUp.confirm(
+        followUpTarget(
+          { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+          null,
+        ),
+      );
+      wire.socket.push(
+        encodeHelperMessage({ event: "stop", reason: "idle_timeout", released: true })!,
+      );
+      await flush();
+      child.emit("close", null);
+      await flush();
+      expect(followUp.size).toBe(1);
+      // The next start reads the settings again; it stops before the helper, which is enough.
+      server.getConfig.mockResolvedValueOnce({ ok: true, value: { ...config, version } } as never);
+      server.status.mockResolvedValueOnce({ ok: false, error: "unavailable" } as never);
+      expect(await sessions.start()).toEqual({ ok: false, error: "unavailable" });
+      expect(followUp.size).toBe(kept);
+    },
+  );
+
+  it("forgets follow-ups on a settings save while a settings probe holds the helper", async () => {
+    const followUp = new RecentTargets(() => 0);
+    followUp.confirm(
+      followUpTarget(
+        { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+        null,
+      ),
+    );
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+      followUp,
+    });
+    const reading = sessions.permissions();
+    await flush();
+    expect(wire.ops()).toContain("hello");
+    sessions.configSaved({ ...config, version: 2 });
+    expect(followUp.size).toBe(0);
+    cancel.resolve();
+    await flush();
+    child.emit("close", 0);
+    await reading.catch(() => undefined);
+  });
+
+  it("asks for a new turn on every press after the mic turned off", async () => {
+    const sessions = await started();
+    // One-shot turns end in the helper with the mic off; each press must re-arm it.
+    for (const press of [1, 2, 3]) {
+      expect(await sessions.listen()).toBe(true);
+      wire.socket.push(encodeHelperMessage({ event: "mute", on: true })!);
+      await flush();
+      expect(wire.received.filter((r) => r.op === "listen" && r.on)).toHaveLength(press);
+    }
   });
 
   const pendingScroll = async () => {
@@ -6515,6 +6919,213 @@ describe("a session on this Mac", () => {
     });
   });
 
+  describe("the local speech model at session start", () => {
+    const localConfig: LiveAgentConfig = { ...config, speechBackend: "parakeet-v3" };
+    let home: string;
+    let clock = 0;
+    beforeEach(async () => {
+      home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "jarvis-local-speech-"));
+    });
+    afterEach(async () => {
+      await NodeFSP.rm(home, { recursive: true, force: true });
+    });
+
+    const begin = async (
+      localSpeech: boolean,
+      afterStart?: HelperEvent,
+      permissions: LiveAgentPermissions = granted,
+    ) => {
+      wire = helperWire(cancel.promise, afterStart, permissions);
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: localConfig }) as const),
+        } as never,
+        notify,
+        record: () => undefined,
+        localSpeech,
+        speechModelFolder: () => localSpeechModelFolder(home),
+        now: () => clock,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      return sessions;
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+
+    it("names the backend and the model folder only while the local model may run", async () => {
+      let sessions = await begin(true);
+      expect(hello()).toMatchObject({
+        speechBackend: "parakeet-v3",
+        speechModel: NodePath.join(home, "voice", "parakeet-tdt-0.6b-v3-int8"),
+      });
+      sessions.stop();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await flush();
+
+      cancel = Promise.withResolvers<void>();
+      sessions = await begin(false);
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(Object.hasOwn(hello(), "speechModel")).toBe(false);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("never asks OpenAI for anything and survives a settings refresh that keeps the local model", async () => {
+      // The real helper always offers cloudSpeech, and OpenAI speech is on in this build.
+      wire = helperWire(
+        cancel.promise,
+        { event: "speechFallback", from: "parakeet-v3", reason: "model_missing" },
+        granted,
+        { capabilities: ["cloudSpeech", "localSpeech"] },
+      );
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const speechSecret = vi.fn();
+      const getConfig = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, value: localConfig })
+        .mockResolvedValue({ ok: true, value: { ...localConfig, version: 2 } });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig,
+          startSession: vi.fn(async () => ({ ok: true, value: { ...grant, configVersion: 2 } })),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+        localSpeech: true,
+        speechModelFolder: () => localSpeechModelFolder(home),
+        now: () => clock,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      expect(getConfig).toHaveBeenCalledTimes(2);
+      expect(hello()).toMatchObject({ speechBackend: "parakeet-v3" });
+      expect(wire.ops()).toContain("start");
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("lets setup and its voice check hear through the local model, never OpenAI", async () => {
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["cloudSpeech", "localSpeech"],
+      });
+      child.stdio[3] = wire.socket;
+      const speechSecret = vi.fn();
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: localConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+        localSpeech: true,
+        speechModelFolder: () => localSpeechModelFolder(home),
+      });
+      const reading = sessions.permissions();
+      await flush();
+      expect(hello()).toMatchObject({
+        speechBackend: "parakeet-v3",
+        speechModel: localSpeechModelFolder(home),
+      });
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await reading.catch(() => undefined);
+    });
+
+    it("marks a model that failed to load, says so once, and keeps listening on this Mac", async () => {
+      const folder = localSpeechModelFolder(home);
+      await NodeFSP.mkdir(folder, { recursive: true });
+      const failed = {
+        event: "speechFallback",
+        from: "parakeet-v3",
+        reason: "model_failed",
+      } as const;
+      const sessions = await begin(true, failed);
+      await vi.waitFor(() => NodeFSP.access(NodePath.join(folder, "load-failed")));
+      // A later report of the same failure adds no second note.
+      // The note rides on the next state the pill shows, here an utterance with no words.
+      const silent = (utterance: number) =>
+        wire.socket.push(
+          encodeHelperMessage({
+            event: "final",
+            utterance,
+            revision: 1,
+            text: "",
+            speech: "apple",
+          })!,
+        );
+      silent(1);
+      // Long after the first note left the pill: the local model's note still is not repeated.
+      clock += 30 * SPEECH_NOTE_MS;
+      wire.socket.push(encodeHelperMessage(failed)!);
+      silent(2);
+      await flush();
+      await flush();
+      const labels = wire.received.flatMap((request) =>
+        request.op === "state" && request.label ? [request.label] : [],
+      );
+      expect(labels.filter((label) => label === speechFallbackText("model_failed"))).toHaveLength(
+        1,
+      );
+      expect(speechFallbackText("model_failed")).toMatch(/Using speech recognition on this Mac\.$/);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("asks for Speech Recognition when the recognizer on this Mac may not take over", async () => {
+      const missing = {
+        event: "speechFallback",
+        from: "parakeet-v3",
+        reason: "model_missing",
+      } as const;
+      const sessions = await begin(true, missing, { ...granted, speech: "missing" });
+      wire.socket.push(
+        encodeHelperMessage({
+          event: "final",
+          utterance: 1,
+          revision: 1,
+          text: "",
+          speech: "apple",
+        })!,
+      );
+      await flush();
+      await flush();
+      const labels = wire.received.flatMap((request) =>
+        request.op === "state" && request.label ? [request.label] : [],
+      );
+      expect(labels).toContain(
+        "The local speech model is not downloaded. Allow Speech Recognition or type.",
+      );
+      expect(labels.some((label) => label.includes("Using speech recognition"))).toBe(false);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+  });
+
   it("never sends the text window to a settings probe, so a probe cannot reset its frame", async () => {
     wire = helperWire(cancel.promise, undefined, granted, {
       capabilities: ["textWindow"],
@@ -7100,7 +7711,9 @@ describe("opening by name and the progress rule (t80)", () => {
               ? command.name
               : command.verb === "openFolder"
                 ? (command.app ?? "com.apple.finder")
-                : null;
+                : command.verb === "openFile"
+                  ? command.app
+                  : null;
           if (bundleId) {
             const entry = INDEX.find((app) => app.bundleId === bundleId);
             opened = { pid: 99, bundleId, name: entry?.names[0] ?? bundleId };
@@ -7731,7 +8344,7 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(history).toContain('open folder \\"website\\"');
   });
 
-  it("stops after two turns that add nothing, says why, and never 'ran out of steps'", async () => {
+  it("stops when a turn meets the same refusal again, says why, and never 'ran out of steps'", async () => {
     const same = () => stream("press cmd+p\n");
     const r = openRig({
       answers: {
@@ -7745,8 +8358,8 @@ describe("opening by name and the progress rule (t80)", () => {
     });
     r.typed("find the settings file in the editor");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    // The same refusal three times: the first turn is new, the next two add nothing.
-    expect(r.turnRequests).toHaveLength(3);
+    // The same refusal on the second turn ends the request: 2 planner turns, 3 before 1884.
+    expect(r.turnRequests).toHaveLength(2);
     expect(r.acts()).toHaveLength(0);
     const said = r.says().join(" ");
     expect(said).not.toMatch(/ran out of steps/i);
@@ -7755,10 +8368,94 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.rows[0]).toMatchObject({
       outcome: "budget",
       ended: "stalled",
-      tried: ["press", "press", "press"],
-      refusals: ["terminal_focus_unknown", "terminal_focus_unknown", "terminal_focus_unknown"],
+      tried: ["press", "press"],
+      refusals: ["terminal_focus_unknown", "terminal_focus_unknown"],
     });
-    expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12, 12]);
+    expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12]);
+  });
+
+  describe("one repeat stops only the same refusal on the same target (1884 review)", () => {
+    const clickAt = (body: HelperRequestBody) =>
+      body.op === "act" && body.command.verb === "click" ? body.command.x : null;
+
+    it("stops at the second turn when the same click meets the same stale target", async () => {
+      const r = openRig({
+        answers: { act: () => ({ outcome: "stale_target", reason: "unlisted_control", t: 15 }) },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      r.typed("click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests).toHaveLength(2);
+      expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    });
+
+    it("gives a third turn when the person's input refused both turns", async () => {
+      // Two warm turns can both land inside the helper's 1.5 s quiet window after a pointer move.
+      const r = openRig({
+        answers: { act: () => ({ outcome: "refused", reason: "person_input", t: 15 }) },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      r.typed("click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests.length).toBeGreaterThanOrEqual(3);
+      expect(r.rows[0]?.refusals?.slice(0, 2)).toEqual(["person_input", "person_input"]);
+    });
+
+    it("gives a third turn after a turn that did something new and then met a stale target", async () => {
+      const r = openRig({
+        answers: {
+          act: (body) =>
+            clickAt(body) === null
+              ? { outcome: "done", t: 15 }
+              : { outcome: "stale_target", reason: "element_changed", t: 15 },
+        },
+        turns: [
+          stream("scroll 10 10 0 100\nclick 10 20\n"),
+          ...Array.from({ length: 11 }, () => stream("click 10 20\n")),
+        ],
+      });
+      r.typed("scroll down and click the first result");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.turnRequests).toHaveLength(3);
+      expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    });
+
+    it("gives a third turn when each turn's refusal is on another target or another reason", async () => {
+      const stale = openRig({
+        answers: {
+          act: (body) => ({
+            outcome: "stale_target",
+            reason: clickAt(body) === 500 ? "unlisted_control" : "no_hit",
+            t: 15,
+          }),
+        },
+        turns: [
+          stream("click 500 300\n"),
+          stream("click 620 340\n"),
+          ...Array.from({ length: 10 }, () => stream("click 700 380\n")),
+        ],
+      });
+      stale.typed("click the first result");
+      await vi.waitFor(() => expect(stale.rows).toHaveLength(1));
+      expect(stale.turnRequests.length).toBeGreaterThanOrEqual(3);
+
+      // Two helper refusals with no code of their own share the bucket `other`: never one repeat.
+      let n = 0;
+      const other = openRig({
+        answers: {
+          act: () => ({
+            outcome: "refused",
+            reason: ++n === 1 ? "repeat_act" : "paste_control",
+            t: 15,
+          }),
+        },
+        turns: Array.from({ length: 12 }, () => stream("click 10 20\n")),
+      });
+      other.typed("click the first result");
+      await vi.waitFor(() => expect(other.rows).toHaveLength(1));
+      expect(other.turnRequests.length).toBeGreaterThanOrEqual(3);
+      expect(other.rows[0]?.refusals?.slice(0, 2)).toEqual(["other", "other"]);
+    });
   });
 
   it("keeps going while turns make progress, up to the hard limit", async () => {
@@ -8175,6 +8872,545 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.rows[0]).toMatchObject({ outcome: "asked" });
   });
 
+  describe("a file of the project in front", () => {
+    const B = "/Users/someone/code/billing";
+    /** VS Code in front, already running: the act's `opened` (pid 99) is this same app. */
+    const editor = (title: string) => {
+      let t = 30;
+      return () =>
+        frameBody({
+          t: (t += 10),
+          app: { name: "Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+          window: { id: 3, title },
+        });
+    };
+    /** A fake disk: only these paths exist, all plain files. Nothing real is read. */
+    const files = (paths: readonly string[]) => ({
+      home: "/Users/someone",
+      reader: {
+        kind: async (path: string) => (paths.includes(path) ? ("file" as const) : null),
+        read: async () => null,
+      },
+    });
+    const fileRig = (paths: readonly string[], options: Parameters<typeof openRig>[0] = {}) =>
+      openRig({
+        capabilities: [...ALL, "files"],
+        files: files(paths),
+        answers: { observe: editor("main.py — Billing") },
+        ...options,
+      });
+    /** Nothing ran, typed, pressed or visited, and no model heard the request. */
+    const onlyOpened = (r: ReturnType<typeof openRig>) => {
+      expect(r.acts().every((command) => command.verb === "openFile")).toBe(true);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.server.decide).not.toHaveBeenCalled();
+    };
+
+    it("opens the named file in the editor in front, never the site of that name", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      r.typed("open main.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+      expect(r.rows[0]).toMatchObject({ outcome: "done", resolved: { kind: "file" } });
+    });
+
+    it("settles a spoken file request on this Mac after partial words", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      const words = { utterance: 1, text: "open main.py" };
+      r.loop.handle({ event: "partial", ...words, revision: 1 });
+      r.advance(400);
+      await flush();
+      r.loop.handle({ event: "final", ...words, revision: 2 });
+      await vi.waitFor(() => {
+        r.advance(100);
+        expect(r.rows).toHaveLength(1);
+      });
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+      expect(r.rows[0]).toMatchObject({ source: "voice", outcome: "done" });
+    });
+
+    it("asks about a tie and opens the answer; says plainly what it cannot find", async () => {
+      const r = fileRig([`${B}/main.py`, `${B}/app.py`]);
+      r.typed("open the main file");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      expect(r.acts()).toEqual([]);
+      r.typed("the second one");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/app.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+
+      const missing = fileRig([`${B}/app.py`]);
+      missing.typed("open index.ts");
+      await vi.waitFor(() => expect(missing.rows).toHaveLength(1));
+      expect(missing.says()).toEqual(["I didn't find index.ts in Billing."]);
+      expect(missing.acts()).toEqual([]);
+      onlyOpened(missing);
+    });
+
+    it("opens nothing with two projects, no project, or a helper that cannot", async () => {
+      for (const [options, said] of [
+        [
+          { answers: { observe: editor("Billing — Website") } },
+          "I can't tell if this window is Billing or Website, so I didn't open anything.",
+        ],
+        [{ answers: { observe: editor("Welcome") } }, "I can't tell which project is in front."],
+        [{ answers: { observe: () => frameBody() } }, "I can't tell which project is in front."],
+        [{ capabilities: ALL }, "This Mac can't open files by name yet."],
+      ] as const) {
+        const r = fileRig([`${B}/main.py`], options);
+        r.typed("open main.py");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says()).toEqual([said]);
+        expect(r.acts()).toEqual([]);
+        onlyOpened(r);
+      }
+    });
+
+    it("never visits a file name with an editor in front, even when the file is elsewhere", async () => {
+      const r = fileRig([]);
+      r.typed("open server.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I didn't find server.py in Billing."]);
+      expect(r.acts()).toEqual([]);
+      onlyOpened(r);
+    });
+
+    it("looks past Persi only, and asks for the document only with the files capability", async () => {
+      const firstLook = async (text: string, capabilities?: readonly LiveAgentCapability[]) => {
+        const r = fileRig([`${B}/main.py`], capabilities ? { capabilities } : {});
+        r.typed(text);
+        await vi.waitFor(() => expect(r.sent.some((body) => body.op === "observe")).toBe(true));
+        return r.sent.find((body) => body.op === "observe");
+      };
+      // "Show me docs.rs" may be a page the planner finds: it never looked past a protected app.
+      expect(await firstLook("show me docs.rs")).toMatchObject({ yield: "persi", document: true });
+      expect(await firstLook("open main.py")).toMatchObject({ yield: "persi", document: true });
+      expect(await firstLook("open docs.rs")).toMatchObject({ yield: "persi", document: true });
+      // An older helper never gets a key it would refuse; no other look asks for the document.
+      expect(await firstLook("open main.py", ALL)).not.toHaveProperty("document");
+      expect(await firstLook("scroll down")).not.toHaveProperty("document");
+    });
+
+    /** The usual index and Vivaldi, a browser the site grammar does not visit by itself. */
+    const withVivaldi = () => ({
+      generation: 1,
+      apps: [...INDEX, { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true }],
+    });
+    /** 1Password in front and VS Code behind it: "persi" is refused, "any" brings VS Code forward. */
+    const behindProtected = (
+      paths: readonly string[],
+      locked: () => boolean = () => true,
+      capabilities?: readonly LiveAgentCapability[],
+    ) => {
+      const front = editor("main.py — Billing");
+      return fileRig(paths, {
+        ...(capabilities ? { capabilities } : {}),
+        answers: {
+          apps: withVivaldi,
+          observe: (body) =>
+            !locked()
+              ? front()
+              : body.op === "observe" && body.yield === "any"
+                ? { ...front(), yieldedFrom: "1Password" }
+                : body.op === "observe" && body.yield === undefined
+                  ? front()
+                  : { withheld: "denied_app" },
+        },
+      });
+    };
+
+    it("never pulls a hidden editor from behind a protected app for a file", async () => {
+      for (const text of [
+        "open main.py",
+        "open the main file",
+        "open app.py in Cursor",
+        "open utils.py in Cursor",
+      ]) {
+        const r = behindProtected([`${B}/main.py`, `${B}/app.py`, `${B}/utils.py`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+        expect(r.acts(), text).toEqual([]);
+        expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+        expect(
+          r.sent.some((body) => body.op === "observe" && body.yield === "any"),
+          text,
+        ).toBe(false);
+        onlyOpened(r);
+      }
+    });
+
+    it("never answers a tie in an editor brought from behind a protected app", async () => {
+      let locked = false;
+      const r = behindProtected([`${B}/main.py`, `${B}/app.py`], () => locked);
+      r.typed("open the main file");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      locked = true;
+      r.typed("the second one");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.says().at(-1)).toBe(WITHHELD_TEXT.denied_app);
+      expect(r.acts()).toEqual([]);
+      expect(r.rows[1]).toMatchObject({ outcome: "refused" });
+      onlyOpened(r);
+    });
+
+    it("opens a site, never a file, when a site-like name looks past a protected app", async () => {
+      const r = behindProtected([`${B}/docs.rs`]);
+      r.typed("open docs.rs");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    });
+
+    it("never plans or opens in a window brought from behind a protected app (invariant table)", async () => {
+      // Every request the file grammar or its look touches, with 1Password in front and VS Code
+      // behind it. Only words that settle on this Mac as a site visit look past 1Password; all
+      // else is refused as the look there is, before any planner turn or open.
+      const table: readonly (readonly [text: string, visit: string | null])[] = [
+        ["open main.py", null],
+        ["open main dot py", null],
+        ["open the main file", null],
+        ["open the entry file of this project", null],
+        ["show me main.py", null],
+        ["jump to main.py", null],
+        ["open app.py in Cursor", null],
+        ["open utils.py in Cursor", null],
+        ["open main.py in my code editor", null],
+        ["open the main file in my code editor", null],
+        // A generic editor, and two editors installed: still an editor, never a site.
+        ["open utils.py in the editor", null],
+        ["open utils.py in the code editor", null],
+        ["open utils.py in my code editor", null],
+        ["open utils dot py in the editor", null],
+        ["open utils.py in Code", null],
+        // A browser the site grammar does not visit by itself is the planner's: refused here.
+        ["open docs.rs in Vivaldi", null],
+        ["open docs.rs in the browser", null],
+        ["show me docs.rs", null],
+        ["open docs.rs in my browser", null],
+        // Any other app the words name, known or not.
+        ["open utils.py in Slack", null],
+        ["open docs.rs in Terminal", null],
+        ["open docs.rs in Finder", null],
+        ["open docs.rs in Foobar", null],
+        // A second step is the planner's, which never looks past a protected app.
+        ["open main.py in Cursor and run it", null],
+        ["open the main file in Cursor and save", null],
+        ["open docs.rs in Chrome and search", null],
+        // Settled on this Mac as a site visit: the one look past 1Password a site always had.
+        ["open docs.rs", "https://docs.rs/"],
+        ["open docs.rs in Chrome", "https://docs.rs/"],
+      ];
+      for (const [text, visit] of table) {
+        const r = behindProtected([`${B}/main.py`, `${B}/utils.py`, `${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        const pulled = r.sent.some((body) => body.op === "observe" && body.yield === "any");
+        // The invariant: a look that brought an app forward is never followed by a planner turn
+        // or by anything opened but a site or an app.
+        if (pulled) {
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+          expect(
+            r.acts().every((command) => command.verb === "visit" || command.verb === "open"),
+            text,
+          ).toBe(true);
+        }
+        expect(
+          r.acts().some((command) => command.verb === "openFile" || command.verb === "openFolder"),
+          text,
+        ).toBe(false);
+        if (visit) {
+          expect(r.acts(), text).toMatchObject([{ verb: "visit", url: visit }]);
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+        } else {
+          expect(pulled, text).toBe(false);
+          expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+          expect(r.acts(), text).toEqual([]);
+          expect(r.server.turn, text).not.toHaveBeenCalled();
+          expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+        }
+      }
+    });
+
+    it("refuses launch words that are no site visit behind a protected app, with one look", async () => {
+      // The launch grammar takes these; the site grammar does not. With 1Password in front each
+      // is refused at the first look, with or without the helper's app index.
+      const phrases = [
+        "open up utils.py",
+        "open the utils.py",
+        "open my utils.py",
+        "open our utils.py",
+        "open up docs.rs",
+        "open the docs.rs",
+        "open my docs.rs",
+        "open foo-.py",
+        "switch to utils.py",
+        "switch to docs.rs",
+        "bring up foo-.py",
+        "bring up the docs.rs",
+      ];
+      for (const capabilities of [
+        [...ALL, "files", "openContext"],
+        [...ALL, "files"],
+      ] as const) {
+        for (const text of phrases) {
+          const label = `${text} (${capabilities.includes("openContext") ? "with" : "without"} openContext)`;
+          const r = behindProtected(
+            [`${B}/utils.py`, `${B}/docs.rs`, `${B}/foo-.py`],
+            () => true,
+            capabilities,
+          );
+          r.typed(text);
+          await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+          expect(r.says(), label).toEqual([WITHHELD_TEXT.denied_app]);
+          expect(r.rows[0], label).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+          const looks = r.sent.filter((body) => body.op === "observe");
+          expect(
+            looks.some((body) => body.yield === "any"),
+            label,
+          ).toBe(false);
+          expect(looks, label).toHaveLength(1);
+          expect(r.server.turn, label).not.toHaveBeenCalled();
+          expect(r.acts(), label).toEqual([]);
+        }
+      }
+    });
+
+    it("visits a site in a new tab with an editor in front, never an app called a new tab", async () => {
+      for (const text of [
+        "open docs.rs in a new tab",
+        "open docs.rs in a tab",
+        "open docs.rs in a new Chrome tab",
+      ]) {
+        const r = fileRig([`${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toMatchObject([{ verb: "visit", url: "https://docs.rs/" }]);
+        expect(
+          r.says().some((line) => /couldn't find an app/i.test(line)),
+          text,
+        ).toBe(false);
+        expect(r.server.turn, text).not.toHaveBeenCalled();
+      }
+    });
+
+    it("opens a file in an editor with a five-word name on this Mac", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      r.typed("open main.py in Visual Studio Code - Insiders");
+      // Settled on this Mac: the file opens in Insiders, the editor the words name.
+      await vi.waitFor(() => expect(r.acts()).toHaveLength(1));
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCodeInsiders" },
+      ]);
+    });
+
+    it("refuses a spoken file request behind a protected app as a typed one", async () => {
+      for (const text of ["open utils.py in the editor", "open docs.rs in Vivaldi"]) {
+        const r = behindProtected([`${B}/utils.py`, `${B}/docs.rs`]);
+        r.loop.handle({ event: "final", utterance: 1, revision: 1, text });
+        await vi.waitFor(() => {
+          r.advance(100);
+          expect(r.rows).toHaveLength(1);
+        });
+        expect(
+          r.sent.some((body) => body.op === "observe" && body.yield === "any"),
+          text,
+        ).toBe(false);
+        expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+        expect(r.acts(), text).toEqual([]);
+        expect(r.server.turn, text).not.toHaveBeenCalled();
+      }
+    });
+
+    it("takes the editor or a code editor of two as an editor, never a site", async () => {
+      const safari = () =>
+        frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } });
+      for (const text of ["open utils.py in the editor", "open utils.py in my code editor"]) {
+        const r = fileRig([`${B}/utils.py`], { answers: { observe: safari } });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), text).toEqual(["I can't tell which project is in front."]);
+        onlyOpened(r);
+        expect(r.acts(), text).toEqual([]);
+      }
+      for (const text of ["open utils.py in the editor", "open main.py in my code editor"]) {
+        const r = fileRig([`${B}/utils.py`, `${B}/main.py`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.acts(), text).toEqual([
+          {
+            verb: "openFile",
+            path: `${B}/${text.includes("utils") ? "utils" : "main"}.py`,
+            app: "com.microsoft.VSCode",
+          },
+        ]);
+        onlyOpened(r);
+      }
+    });
+
+    it("leaves a second step after the app to the planner, as before files", async () => {
+      for (const text of [
+        "open main.py in Cursor and run it",
+        "open the main file in Cursor and save",
+        "open docs.rs in Chrome and search",
+      ]) {
+        const r = fileRig([`${B}/main.py`, `${B}/docs.rs`]);
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(
+          r.acts().some((command) => command.verb === "openFile"),
+          text,
+        ).toBe(false);
+        expect(
+          r.says().some((line) => /couldn't find an app|which project/i.test(line)),
+          text,
+        ).toBe(false);
+        expect(r.server.turn, text).toHaveBeenCalled();
+      }
+    });
+
+    it("passes a site that names a browser on, never to the editor in front", async () => {
+      for (const [text, visit] of [
+        ["open docs.rs in Chrome", true],
+        ["open docs.rs in Vivaldi", false],
+        ["open docs.rs in the browser", false],
+      ] as const) {
+        const r = fileRig([`${B}/docs.rs`], {
+          answers: {
+            apps: () => ({
+              generation: 1,
+              apps: [
+                ...INDEX,
+                { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: true },
+              ],
+            }),
+            observe: editor("main.py — Billing"),
+          },
+        });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(
+          r.acts().some((command) => command.verb === "openFile"),
+          text,
+        ).toBe(false);
+        // Chrome is in the site grammar; a browser it does not list is the planner's.
+        if (visit)
+          expect(r.acts(), text).toEqual([
+            { verb: "visit", url: "https://docs.rs/", app: "Google Chrome" },
+          ]);
+        else expect(r.server.turn, text).toHaveBeenCalled();
+      }
+    });
+
+    it("still looks past Persi's own window for a file", async () => {
+      const front = editor("main.py — Billing");
+      const r = fileRig([`${B}/main.py`], {
+        answers: {
+          observe: (body) =>
+            body.op === "observe" && body.yield !== undefined
+              ? { ...front(), yieldedFrom: "Persi" }
+              : front(),
+        },
+      });
+      r.typed("open main.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+    });
+
+    it("settles spoken file requests on this Mac after pauses in growing words", async () => {
+      for (const [text, app] of [
+        ["open the entry file of this project", "com.microsoft.VSCode"],
+        ["open the main file in Cursor", "com.todesktop.230313mzl4w4u92"],
+        ["show me main.py", "com.microsoft.VSCode"],
+        ["jump to main.py", "com.microsoft.VSCode"],
+      ] as const) {
+        // After the act, the editor it opened in is in front.
+        let t = 30;
+        let rig: ReturnType<typeof fileRig> | null = null;
+        const r = (rig = fileRig([`${B}/main.py`], {
+          answers: {
+            observe: () =>
+              frameBody({
+                t: (t += 10),
+                app: rig?.sent.some((body) => body.op === "act")
+                  ? {
+                      name: app === "com.microsoft.VSCode" ? "Code" : "Cursor",
+                      bundleId: app,
+                      pid: 99,
+                    }
+                  : { name: "Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+                window: { id: 3, title: "main.py — Billing" },
+              }),
+          },
+        }));
+        const words = text.split(" ");
+        for (let n = 1; n <= words.length; n++) {
+          r.loop.handle({
+            event: "partial",
+            utterance: 1,
+            text: words.slice(0, n).join(" "),
+            revision: n,
+          });
+          r.advance(400);
+          await flush();
+        }
+        r.loop.handle({ event: "final", utterance: 1, text, revision: words.length + 1 });
+        await vi.waitFor(() => {
+          r.advance(100);
+          expect(r.rows).toHaveLength(1);
+        });
+        expect(r.acts(), text).toEqual([{ verb: "openFile", path: `${B}/main.py`, app }]);
+        onlyOpened(r);
+        expect(r.rows[0], text).toMatchObject({ source: "voice", outcome: "done" });
+      }
+    });
+
+    it("says why the helper refused a file and ends refused", async () => {
+      for (const reason of [
+        "file_not_found",
+        "not_file",
+        "no_editor",
+        "terminal",
+        "denied_app",
+      ] as const) {
+        const r = fileRig([`${B}/main.py`], {
+          answers: {
+            observe: editor("main.py — Billing"),
+            act: () => ({ outcome: "refused", t: 20, reason }),
+          },
+        });
+        r.typed("open main.py");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says(), reason).toEqual([
+          reason === "denied_app" ? deniedText() : notDoneText(reason),
+        ]);
+        expect(r.rows[0], reason).toMatchObject({ outcome: "refused" });
+        onlyOpened(r);
+      }
+    });
+
+    it("keeps a site that ends like a file a site when no editor is in front", async () => {
+      const r = fileRig([], { answers: { observe: () => frameBody() } });
+      r.typed("open docs.rs");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
+    });
+  });
+
   it("keeps today's exact-name lookup for a helper without the index", async () => {
     const r = loopRig("act", { installedApp: async (name) => name === "Notes" });
     r.typed("open Notes");
@@ -8183,6 +9419,472 @@ describe("opening by name and the progress rule (t80)", () => {
       command: { verb: "open", name: "Notes" },
     });
     expect(r.count("apps")).toBe(0);
+  });
+
+  describe("follow-ups after an open", () => {
+    const VSCODE = { name: "Visual Studio Code", bundleId: "com.microsoft.VSCode", pid: 99 };
+    const SLACK = { name: "Slack", bundleId: "com.tinyspeck.slackmacgap", pid: 98 };
+    const SAFARI = { name: "Safari", bundleId: "com.apple.Safari", pid: 7 };
+    const PYTHON = { id: 11, title: "main.py \u2014 Python Test \u2014 Visual Studio Code" };
+    const OTHER = { id: 12, title: "notes.md \u2014 Other Project \u2014 Visual Studio Code" };
+    type Screen = { app: typeof VSCODE; window: { id: number; title: string } | null };
+
+    /** A Mac whose front window follows each open; `screen` is what the person has in front. */
+    function followRig(
+      options: {
+        proveOpen?: boolean;
+        apps?: readonly (typeof INDEX)[number][];
+        capabilities?: readonly LiveAgentCapability[];
+      } = {},
+    ) {
+      let now = () => 0;
+      const record = new RecentTargets(() => now());
+      let t = 40;
+      const state: {
+        screen: Screen;
+        persiFront?: boolean;
+        /** The window the editor shows when it comes forward. */
+        editorWindow?: Screen["window"];
+        /** Same-owner windows on this display, when the helper says. */
+        visibleWindows?: readonly number[];
+        /** The front app's focused window is on another display. */
+        otherDisplay?: boolean;
+        /** A protected app is in front: only a look that may yield past it brings `screen` forward. */
+        protectedFront?: string;
+      } = {
+        screen: { app: SAFARI, window: { id: 5, title: "Start Page" } },
+      };
+      const observes: HelperRequestBody[] = [];
+      // With Persi's panel in front, a look that may yield brings the app used last forward.
+      const look = (body?: HelperRequestBody) => {
+        if (body?.op === "observe") observes.push(body);
+        return frameBody({
+          t: ++t,
+          obs: `obs-${t}`,
+          app: state.screen.app,
+          window: state.screen.window,
+          ...(state.visibleWindows ? { visibleWindows: state.visibleWindows } : {}),
+          ...(state.otherDisplay ? { focusOnOtherDisplay: true } : {}),
+          ...(state.persiFront && body?.op === "observe" && body.yield
+            ? { yieldedFrom: "Persi" }
+            : {}),
+        });
+      };
+      const r = openRig({
+        capabilities: options.capabilities ?? quickOpen,
+        followUp: record,
+        answers: {
+          ...(options.apps ? { apps: () => ({ generation: 1, apps: options.apps }) } : {}),
+          observe: (body) => {
+            const past = state.protectedFront;
+            if (past === undefined || body.op !== "observe") return look(body);
+            if (body.yield !== "any") return { withheld: "denied_app" };
+            delete state.protectedFront;
+            return { ...look(body), yieldedFrom: past };
+          },
+          facts: () => {
+            const { frame: _f, elements: _e, controlsComplete: _c, ...facts } = look();
+            return facts;
+          },
+          act: (body) => {
+            if (body.op !== "act" || body.command.verb !== "open")
+              return { outcome: "done", t: 20 };
+            const app =
+              body.command.name === VSCODE.bundleId
+                ? VSCODE
+                : body.command.name === SAFARI.bundleId
+                  ? SAFARI
+                  : SLACK;
+            state.screen = {
+              app,
+              window:
+                app === VSCODE
+                  ? state.editorWindow === undefined
+                    ? PYTHON
+                    : state.editorWindow
+                  : app === SAFARI
+                    ? { id: 5, title: "Start Page" }
+                    : null,
+            };
+            return {
+              outcome: "done",
+              t: 20,
+              ...(options.proveOpen === false
+                ? {}
+                : { opened: { pid: app.pid, bundleId: app.bundleId } }),
+            };
+          },
+        },
+        turns: [stream('say "Opening Chapter 3."\ndone\n')],
+      });
+      now = () => r.clock.now;
+      const openEditor = async () => {
+        r.typed("Open Visual Studio Code");
+        await flush();
+        r.advance(7_000);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      };
+      return { ...r, record, state, observes, openEditor };
+    }
+
+    it.each(["no quick open", "a takeover"])(
+      "continues a follow-up with %s, from a look with the controls",
+      async (kind) => {
+        const r = followRig(kind === "no quick open" ? { capabilities: ALL } : {});
+        await r.openEditor();
+        expect(r.record.latest()?.target).toMatchObject({ workspace: "Python Test" });
+        r.observes.splice(0);
+        r.typed("Open Chapter 3");
+        if (kind === "a takeover") {
+          // The person takes the mouse before the first look; the request resumes when idle.
+          r.loop.handle({ event: "takeover" });
+          await flush();
+          r.loop.handle({ event: "idle" });
+        }
+        await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+        expect(r.turnRequests[0]).toMatchObject({
+          task: "Open Chapter 3",
+          followUp: { app: "Visual Studio Code", workspace: "Python Test", source: "focus" },
+        });
+        expect(r.says().join(" ")).not.toMatch(/couldn't find/);
+        // The look the follow-up acts on has the controls and never looks past a protected app.
+        const acted = r.observes.at(-1);
+        expect(acted).toMatchObject({ op: "observe", elements: true });
+        expect(r.observes.some((body) => body.op === "observe" && body.yield === "any")).toBe(
+          kind === "no quick open",
+        );
+        expect(acted?.op === "observe" ? acted.yield : undefined).not.toBe("any");
+        r.loop.close();
+      },
+    );
+
+    it("never runs in the editor when it has no window on this display", async () => {
+      const r = followRig();
+      // A cold launch proved the editor before its window showed: app only.
+      r.record.confirm(followUpTarget(VSCODE, null));
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Visual Studio Code?"]));
+      // The editor comes forward with no window here: its windows are on another display.
+      r.state.editorWindow = null;
+      r.state.visibleWindows = [];
+      r.typed("Visual Studio Code");
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Which Visual Studio Code window? Bring it to the front, then say it again.",
+        ),
+      );
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never runs in an editor window whose focus is on another display", async () => {
+      const r = followRig();
+      await r.openEditor();
+      // The person's editor is in front, but its focused window is on the other display.
+      r.state.otherDisplay = true;
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Bring the Python Test window to the front, then say it again.",
+        ),
+      );
+      expect(r.turnRequests).toHaveLength(0);
+      // The editor brought back after a question shows its window on the other display too.
+      r.state.otherDisplay = false;
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says().at(-1)).toBe("In Safari or in Python Test?"));
+      r.state.otherDisplay = true;
+      r.typed("Python Test");
+      await vi.waitFor(() => expect(r.says()).toHaveLength(3));
+      expect(r.says().at(-1)).toBe("Bring the Python Test window to the front, then say it again.");
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never follows up on a window the first look brought from behind Persi without the quick open", async () => {
+      const r = followRig({ capabilities: ALL });
+      await r.openEditor();
+      // The helper brings the editor window that opened forward from behind Persi's panel. That
+      // look may also look past a protected app, so it never leads to a follow-up.
+      r.state.screen = { app: VSCODE, window: PYTHON };
+      r.state.persiFront = true;
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toHaveLength(1));
+      expect(r.says()[0]).toMatch(/couldn't find/);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("dates a recent window from when it opened, not from the question", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.advance(60_000);
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+      r.advance(30_000);
+      r.typed("Python Test");
+      await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+      expect(r.turnRequests[0]?.followUp?.agoS).toBeGreaterThanOrEqual(85);
+      r.loop.close();
+    });
+
+    it.each([
+      ["the quick open", quickOpen],
+      ["no quick open", ALL],
+    ] as const)(
+      "never follows up past a protected app in front, with %s",
+      async (_, capabilities) => {
+        const r = followRig({ capabilities });
+        await r.openEditor();
+        // The editor window that opened is behind the protected app the person is in.
+        r.state.protectedFront = "1Password";
+        r.typed("Open Chapter 3");
+        await vi.waitFor(() => expect(r.says()).toHaveLength(1));
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+        r.loop.close();
+      },
+    );
+
+    it.each([true, false])(
+      "never offers or uses a terminal in front (the person's pick: %s)",
+      async (chosen) => {
+        const r = followRig();
+        await r.openEditor();
+        r.state.screen = {
+          app: { name: "Terminal", bundleId: "com.apple.Terminal", pid: 9 },
+          window: { id: 8, title: "zsh" },
+        };
+        r.state.persiFront = !chosen;
+        r.typed("Open Chapter 3");
+        await vi.waitFor(() => expect(r.says()).toHaveLength(1));
+        expect(r.says()[0]).not.toMatch(/Terminal|Python Test/);
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+        r.loop.close();
+      },
+    );
+
+    it("tells the planner the window is the person's when it brings back the one they named", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+      // The person went back to the editor, then named the window that was in front.
+      r.state.screen = { app: VSCODE, window: PYTHON };
+      r.typed("Safari");
+      await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+      expect(r.acts().at(-1)).toEqual({ verb: "open", name: SAFARI.bundleId });
+      expect(r.turnRequests[0]).toMatchObject({
+        app: { name: "Safari" },
+        followUp: { app: "Safari", source: "focus" },
+      });
+      r.loop.close();
+    });
+
+    it.each(["typed", "voice"])(
+      "continues a %s follow-up in the editor that opened, across a microphone stop",
+      async (source) => {
+        const r = followRig();
+        await r.openEditor();
+        expect(r.acts()).toEqual([{ verb: "open", name: VSCODE.bundleId }]);
+        expect(r.record.latest()?.target).toMatchObject({ windowId: 11, workspace: "Python Test" });
+        r.loop.handle({ event: "mute", on: true });
+        r.loop.handle({ event: "mute", on: false });
+        if (source === "typed") r.typed("Open Chapter 3");
+        else r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "Open Chapter 3" });
+        await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+        expect(r.turnRequests[0]).toMatchObject({
+          task: "Open Chapter 3",
+          followUp: { app: "Visual Studio Code", workspace: "Python Test", source: "focus" },
+        });
+        expect(r.says().join(" ")).not.toMatch(/couldn't find/);
+        // Nothing of the record reaches the log.
+        expect(JSON.stringify([r.rows, r.actRows])).not.toMatch(/Python Test|Chapter|VSCode/);
+        r.loop.close();
+      },
+    );
+
+    it.each(["typed", "voice"])(
+      "asks when another window came forward, then runs only in the one picked (%s answer)",
+      async (source) => {
+        const r = followRig();
+        await r.openEditor();
+        r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+        r.typed("Open Chapter 3");
+        await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+        const answer = "in Visual Studio Code";
+        if (source === "typed") r.typed(answer);
+        else {
+          // The answer is settled on its final words; no plan on partial speech acts in Safari.
+          r.loop.handle({ event: "partial", utterance: 1, revision: 1, text: answer });
+          r.advance(400);
+          await flush();
+          expect(r.turnRequests).toHaveLength(0);
+          r.loop.handle({ event: "final", utterance: 1, revision: 2, text: answer });
+        }
+        await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+        // The editor came back by bundle id, through the gate, before the planner saw it.
+        expect(r.acts()).toEqual([
+          { verb: "open", name: VSCODE.bundleId },
+          { verb: "open", name: VSCODE.bundleId },
+        ]);
+        expect(r.turnRequests[0]).toMatchObject({
+          task: "Open Chapter 3",
+          app: { name: "Visual Studio Code" },
+          followUp: { workspace: "Python Test", source: "recent" },
+        });
+        r.loop.close();
+      },
+    );
+
+    it("never acts in another workspace of the same editor", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app: VSCODE, window: OTHER };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Other Project or in Python Test?"]));
+      r.typed("Python Test");
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Bring the Python Test window to the front, then say it again.",
+        ),
+      );
+      expect(r.acts()).toHaveLength(1);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never reads a known app that is not installed as a follow-up", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.typed("Open Photoshop");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.turnRequests).toHaveLength(0);
+      expect(r.acts()).toHaveLength(1);
+      r.loop.close();
+    });
+
+    it("takes a new request after the question as new, not as the answer", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Python Test?"]));
+      r.typed("Open Notes in Safari");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+      // "Open Chapter 3" never ran: no plan for it, and nothing opened for it.
+      expect(r.turnRequests.map((turn) => turn.task)).not.toContain("Open Chapter 3");
+      expect(r.turnRequests.some((turn) => turn.followUp !== undefined)).toBe(false);
+      // The question and its answer leave no window or request names in the log.
+      expect(JSON.stringify([r.rows, r.actRows])).not.toMatch(/Python Test|Chapter|Safari|Notes/);
+      r.loop.close();
+    });
+
+    it("never runs in an editor window it cannot tell apart from the kept one", async () => {
+      const r = followRig();
+      // A cold launch proved the editor before its window showed: app only.
+      r.record.confirm(followUpTarget(VSCODE, null));
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says()).toEqual(["In Safari or in Visual Studio Code?"]));
+      r.typed("Visual Studio Code");
+      // The editor comes forward, but nothing says its window is the kept one.
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Which Visual Studio Code window? Bring it to the front, then say it again.",
+        ),
+      );
+      expect(r.acts()).toEqual([{ verb: "open", name: VSCODE.bundleId }]);
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never refreshes a kept target with a follow-up that did not succeed", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.advance(5 * 60_000);
+      // The plan says a line and does nothing: the request does not end as done.
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.rows[1]?.outcome).not.toBe("done");
+      expect(r.record.size).toBe(2);
+      // Only the open counts, so the target ages from the open, not from the failed follow-up.
+      r.clock.now += 5 * 60_000 + 1;
+      expect(r.record.latest()).toBeNull();
+      r.loop.close();
+    });
+
+    it("lets a named app win over the follow-up", async () => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Slack");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.acts().at(-1)).toEqual({ verb: "open", name: SLACK.bundleId });
+      expect(r.says()).toEqual([]);
+      r.loop.close();
+    });
+
+    it("remembers the editor Anton's words open on a loose name match", async () => {
+      const r = followRig({
+        apps: INDEX.filter((app) => app.bundleId !== "com.microsoft.VSCodeInsiders"),
+      });
+      r.typed("Open Visual Studio");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "open", name: VSCODE.bundleId }]);
+      expect(r.record.latest()?.target).toMatchObject({ windowId: 11, workspace: "Python Test" });
+      r.loop.close();
+    });
+
+    it.each([
+      ["the editor", VSCODE, PYTHON, null],
+      ["another app", SAFARI, { id: 5, title: "Start Page" }, "In Safari or in Python Test?"],
+    ] as const)("typed in Persi's panel with %s used last", async (_, app, window, question) => {
+      const r = followRig();
+      await r.openEditor();
+      r.state.screen = { app, window };
+      r.state.persiFront = true;
+      r.typed("Open Chapter 3");
+      if (question === null) {
+        await vi.waitFor(() => expect(r.turnRequests).toHaveLength(1));
+        expect(r.turnRequests[0]).toMatchObject({
+          yielded: true,
+          followUp: { workspace: "Python Test", source: "recent" },
+        });
+      } else {
+        // The app used last counts as the person's: nothing is switched without an answer.
+        await vi.waitFor(() => expect(r.says()).toEqual([question]));
+        expect(r.turnRequests).toHaveLength(0);
+        expect(r.acts()).toHaveLength(1);
+      }
+      r.loop.close();
+    });
+
+    it.each(["failed", "expired", "forgotten"] as const)(
+      "keeps no target after an open that %s",
+      async (kind) => {
+        const r = followRig({ proveOpen: kind !== "failed" });
+        await r.openEditor();
+        expect(r.rows[0]?.outcome).toBe(kind === "failed" ? "unverified" : "done");
+        if (kind === "expired") r.advance(LIVE_AGENT_FOLLOW_UP_TTL_MS + 1);
+        if (kind === "forgotten") {
+          r.typed("Start over");
+          await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+        }
+        r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+        r.typed("Open Chapter 3");
+        await vi.waitFor(() =>
+          expect(r.says().at(-1)).toBe("I couldn't find an app called Chapter 3 on this Mac."),
+        );
+        expect(r.turnRequests).toHaveLength(0);
+        r.loop.close();
+      },
+    );
   });
 });
 

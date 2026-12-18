@@ -60,9 +60,11 @@ import {
 } from "./liveAgentBridge";
 import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import { DECIDER_MEASURED, deciderOrder, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
+import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
+import { voiceGrantMet } from "./speechAccess";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -110,7 +112,7 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "openai-decisions",
     label: "OpenAI Decisions",
-    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request.",
+    hint: "GPT-6 Luna takes a quick second look. OpenAI gets the step, its target and your request. Needs an OpenAI API key and bills that API account.",
   },
   {
     value: "jev",
@@ -120,14 +122,31 @@ const DECIDERS: ReadonlyArray<{
   {
     value: "planner",
     label: "Same model",
-    hint: "The model checks its own steps. Nothing extra is sent.",
+    hint: "The model checks its own steps. Nothing extra is sent. No extra key needed.",
   },
   {
     value: "off",
     label: "Built-in rules only",
-    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+    hint: "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in. No key needed.",
   },
 ];
+
+/**
+ * The safety checks in the order setup shows them: on the ChatGPT plan, which holds no OpenAI API
+ * key, the checks that need no key come first. Only the order and wording change; the saved check
+ * stays as it is.
+ */
+function deciderOptions(config: Pick<LiveAgentConfig, "provider">): typeof DECIDERS {
+  return deciderOrder(config).map((value) => {
+    const option = DECIDERS.find((candidate) => candidate.value === value)!;
+    return value === "planner" && config.provider === "codex-plan"
+      ? {
+          ...option,
+          hint: "The model checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+        }
+      : option;
+  });
+}
 
 const PERMISSION_LABELS: Readonly<Record<LiveAgentPermissionName, string>> = {
   microphone: "Microphone",
@@ -929,7 +948,7 @@ function LiveAgentControls({
             "A quick second look before each click, typing or key press. A risky step asks you first.",
           )} ${tx(DECIDER_MEASURED)}`}
           value={config.decider}
-          options={DECIDERS}
+          options={deciderOptions(config)}
           disabled={busy}
           onChange={(decider) => void save({ decider })}
         />
@@ -1031,21 +1050,26 @@ function LiveAgentControls({
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
-        <SpeechBackendChoice
-          config={config}
-          busy={busy}
-          cloud={cloud}
-          save={async (patch) => {
-            const agreed = config.consent !== null;
-            const saved = await save(patch);
-            // The server clears consent when speech moves: the consent row says why it asks again.
-            if (saved && agreed && patch.speechBackend !== undefined) {
-              setSpeechChanged(true);
-              setModelChanged(false);
-            }
-            return saved;
-          }}
-        />
+        <WithLocalSpeech>
+          {(local) => (
+            <SpeechBackendChoice
+              config={config}
+              busy={busy}
+              cloud={cloud}
+              save={async (patch) => {
+                const agreed = config.consent !== null;
+                const saved = await save(patch);
+                // The server clears consent when speech moves: the consent row says why it asks again.
+                if (saved && agreed && patch.speechBackend !== undefined) {
+                  setSpeechChanged(true);
+                  setModelChanged(false);
+                }
+                return saved;
+              }}
+              extra={local ? [localSpeechOption(local, config, tx)] : []}
+            />
+          )}
+        </WithLocalSpeech>
         <SettingsRow
           id="live-agent-speak"
           title={tx("Speak replies")}
@@ -1092,6 +1116,17 @@ function LiveAgentControls({
             recipients={recipients}
             consented={consented}
             changed={config.consent !== null && !consented}
+            outdated={
+              config.consent !== null &&
+              config.consent.version !== LIVE_AGENT_CONSENT_VERSION &&
+              recipients.length > 0 &&
+              consentCovers(
+                { ...config, consent: { ...config.consent, version: LIVE_AGENT_CONSENT_VERSION } },
+                recipients,
+                speechAudioRecipients(config, cloud),
+              )
+            }
+            checks={config.decider !== "off"}
             modelChanged={modelChanged && !consented}
             speechChanged={speechChanged && !consented}
             speech={speech}
@@ -1219,7 +1254,7 @@ function VoiceIllustration() {
 const VOICE_ACCESS = ["microphone", "speech"] as const;
 
 function hasVoiceAccess(report: LiveAgentPermissionReport): boolean {
-  return VOICE_ACCESS.every((name) => report.permissions[name] === "granted");
+  return VOICE_ACCESS.every((name) => voiceGrantMet(report.permissions[name]));
 }
 
 function VoiceIntroduction(props: {
@@ -1246,7 +1281,7 @@ function VoiceIntroduction(props: {
   const opened = props.practice === "opened";
   const missing =
     props.practice === "access" && props.report
-      ? VOICE_ACCESS.filter((name) => props.report?.permissions[name] !== "granted")
+      ? VOICE_ACCESS.filter((name) => !voiceGrantMet(props.report?.permissions[name]))
       : [];
   const sample = tx("Open a new tab in Safari.");
   return (
@@ -1681,9 +1716,15 @@ function PermissionsRow(props: {
       id="live-agent-permissions"
       title={tx("Permissions")}
       literal
-      description={tx(
-        "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
-      )}
+      description={
+        report?.permissions.speech === "notRequired"
+          ? tx(
+              "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone is only needed for voice.",
+            )
+          : tx(
+              "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
+            )
+      }
       control={
         <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onCheck}>
           {tx("Check again")}
@@ -1759,6 +1800,8 @@ function PermissionsRow(props: {
             const state = report.permissions[name];
             const voice = name === "microphone" || name === "speech";
             const needed = !voice && report.required.includes(name);
+            // The local speech model needs no Speech Recognition grant: no row asks for it.
+            if (name === "speech" && state === "notRequired") return null;
             if (
               name === "inputMonitoring" &&
               (state === "notRequired" ||
@@ -1828,6 +1871,10 @@ export function ConsentRow(props: {
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
+  /** Only the consent wording changed since the person agreed: the recipients are the same. */
+  readonly outdated?: boolean;
+  /** A safety check runs, and gets a short text of each action. */
+  readonly checks?: boolean;
   /** The plan's model changed here, which cleared consent. */
   readonly modelChanged?: boolean;
   /** The speech choice changed here, which cleared consent. */
@@ -1847,13 +1894,19 @@ export function ConsentRow(props: {
       title={tx("Who receives your screen")}
       literal
       description={
-        props.speech === "openai-realtime"
+        // The same list the setup summary shows (`HandsWelcome.tsx`): consent covers all of it.
+        tx(
+          "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
+        ) +
+        (props.checks
+          ? " " + tx("Checks get the request, action, target and app as text only.")
+          : "") +
+        " " +
+        (props.speech === "openai-realtime"
           ? tx(
-              "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+              "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
             )
-          : tx(
-              "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.",
-            )
+          : tx("Audio, Persi's own windows and password fields are never sent."))
       }
     >
       <div className="grid gap-2 pb-2">
@@ -1882,9 +1935,15 @@ export function ConsentRow(props: {
                     ? tx("You changed where speech becomes text. Agree again.")
                     : props.modelChanged
                       ? tx("You chose another model. Agree again before the next start.")
-                      : props.changed
-                        ? tx("Who receives your screen changed. Agree again before the next start.")
-                        : tx("Agree before the first start.")}
+                      : props.outdated
+                        ? tx(
+                            "The text about what is sent was updated. Agree again before the next start.",
+                          )
+                        : props.changed
+                          ? tx(
+                              "Who receives your screen changed. Agree again before the next start.",
+                            )
+                          : tx("Agree before the first start.")}
                 </p>
                 <Button
                   size="xs"

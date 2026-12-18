@@ -86,7 +86,8 @@ that message in, the app archives the advisor's child thread; nobody has to ackn
 
 **Advisor model** names the model to try first, then the project's Complex track follows. Left at
 its default, the order is the Complex track alone, which starts with Claude Fable 5.2 when an
-account can run it now. The order never reads the Review track, though a model on both tracks can
+account can run it now. When the Complex track has no models by choice, only a saved **Advisor
+model** advises. The order never reads the Review track, though a model on both tracks can
 still both advise and review. The brief takes the first entry that can run now; Claude's own
 advisor takes the first entry without checking its usage first.
 
