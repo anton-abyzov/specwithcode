@@ -280,6 +280,8 @@ it("opens the model and safety check from the button's own menu, without startin
   );
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
     to: "/settings/models",
+    // This Mac by name, with no project: Settings never opens on another scope.
+    search: { machine: "this-mac", project: undefined, checkout: undefined },
     hash: "live-agent-decider",
     state: { settingsTargetHighlight: true },
   });

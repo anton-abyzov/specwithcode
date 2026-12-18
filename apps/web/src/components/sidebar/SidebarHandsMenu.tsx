@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type RefObject } from "react";
 
 import { useTx } from "../../i18n";
+import { usePrimaryEnvironment } from "../../state/environments";
 import {
   MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE_SHORT,
@@ -12,6 +13,7 @@ import {
 } from "../settings/liveAgentDeciderText";
 import type { HandsBridge } from "../settings/liveAgentBridge";
 import { rememberSettingsOpener } from "../settings/settingsReturnFocus";
+import { handsSettingsLocation } from "../settings/settingsScopeNavigation";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator } from "../ui/menu";
 
 /** Where each entry lands in Settings > Models > Tracks: the row that changes it. */
@@ -47,6 +49,9 @@ export function SidebarHandsMenu({
 }) {
   const tx = useTx();
   const navigate = useNavigate();
+  // Persi Jarvis settings belong to this Mac: the link names it, so Settings never opens on
+  // another machine or a project scope remembered from earlier, where these rows are not shown.
+  const thisMac = usePrimaryEnvironment()?.environmentId ?? null;
   const [config, setConfig] = useState<LiveAgentConfig | "failed" | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -94,7 +99,13 @@ export function SidebarHandsMenu({
     rememberSettingsOpener(anchor.current);
     anchor.current?.focus({ preventScroll: true });
     onOpenChange(false);
-    void navigate({ to: "/settings/models", hash, state: { settingsTargetHighlight: true } });
+    const where = handsSettingsLocation(thisMac);
+    void navigate({
+      to: where.to,
+      search: where.search as never,
+      hash,
+      state: { settingsTargetHighlight: true },
+    });
   };
   return (
     <Menu open={open} onOpenChange={(next) => onOpenChange(next)}>
