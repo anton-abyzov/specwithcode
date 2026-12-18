@@ -935,6 +935,27 @@ type Rpc = { method?: string; id?: number; params?: Record<string, unknown> };
 const TESTED_USER_AGENT =
   "persi_live_agent/0.177.3 (Mac OS 27.2.1; arm64) unknown (persi_live_agent; 1.0.0)";
 
+/**
+ * What a tested client's `config/read` reports under the plan's arguments: every strict setting,
+ * and every feature the arguments turn off, read back set.
+ */
+const STRICT_CONFIG = {
+  model_provider: "openai",
+  forced_login_method: "chatgpt",
+  web_search: "disabled",
+  project_doc_max_bytes: 0,
+  check_for_update_on_startup: false,
+  analytics: { enabled: false },
+  skills: { include_instructions: false, bundled: { enabled: false } },
+  mcp_servers: {},
+  features: Object.fromEntries(
+    codexArgs().flatMap((arg) => {
+      const key = /^features\.(\w+)=false$/.exec(arg)?.[1];
+      return key === undefined ? [] : [[key, false]];
+    }),
+  ),
+};
+
 function stubAppServer(
   script: (turn: string, thread: string) => readonly unknown[],
   account = "chatgpt",
@@ -976,7 +997,7 @@ function stubAppServer(
         }
         const results: Record<string, unknown> = {
           initialize: { userAgent: TESTED_USER_AGENT },
-          "config/read": { config: {} },
+          "config/read": { config: STRICT_CONFIG },
           "account/read": { account: { type: account } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
           // A plan with room left; an unknown limit refuses every step.
@@ -1155,17 +1176,32 @@ it("starts the plan client with every switch the tested client honours turned of
   expect(settings.some((setting) => /=true$/.test(setting))).toBe(false);
 });
 
-it("refuses a plan client whose settings read back with a tool, project docs or skills on", async () => {
+it("refuses a plan client whose settings read back with a tool, project docs or skills on, or leave one out", async () => {
+  const features = (change: Record<string, unknown>) => ({
+    ...STRICT_CONFIG,
+    features: { ...STRICT_CONFIG.features, ...change },
+  });
+  const { memories: _memories, ...withoutMemories } = STRICT_CONFIG.features;
+  const { project_doc_max_bytes: _docs, ...withoutDocs } = STRICT_CONFIG;
+  const { mcp_servers: _servers, ...withoutServers } = STRICT_CONFIG;
   for (const config of [
-    { features: { view_image: true } },
-    { features: { code_mode_host: true } },
-    { features: { memories: true } },
-    { project_doc_max_bytes: 32768 },
-    { skills: { include_instructions: true } },
-    { skills: { bundled: { enabled: true } } },
-    { analytics: { enabled: true } },
+    features({ view_image: true }),
+    features({ code_mode_host: true }),
+    features({ memories: true }),
+    { ...STRICT_CONFIG, project_doc_max_bytes: 32768 },
+    { ...STRICT_CONFIG, skills: { include_instructions: true, bundled: { enabled: false } } },
+    { ...STRICT_CONFIG, skills: { include_instructions: false, bundled: { enabled: true } } },
+    { ...STRICT_CONFIG, analytics: { enabled: true } },
+    { ...STRICT_CONFIG, web_search: "live" },
+    // Missing is refused, never taken as off: a client that renames or drops a setting.
+    {},
+    { ...STRICT_CONFIG, features: withoutMemories },
+    withoutDocs,
+    { ...STRICT_CONFIG, skills: { include_instructions: false } },
+    withoutServers,
   ]) {
-    const stub = stubAppServer(() => [], "chatgpt", { "config/read": { config } });
+    // An answering stub: a client let through ends the step instead of waiting out the test.
+    const stub = stubAppServer(answerScript, "chatgpt", { "config/read": { config } });
     const events = await collect(
       new CodexPlanClient(stub.open, "/Users/example/plan").run(planCall()),
     );
@@ -1720,7 +1756,7 @@ function holdingAppServer(hold: "model/list" | "thread/start" | "turn/start") {
         }
         const results: Record<string, unknown> = {
           initialize: { userAgent: TESTED_USER_AGENT },
-          "config/read": { config: {} },
+          "config/read": { config: STRICT_CONFIG },
           "account/read": { account: { type: "chatgpt" } },
           "model/list": { data: [{ model: "gpt-plan", inputModalities: ["text", "image"] }] },
           "thread/start": { model: "gpt-plan", modelProvider: "openai", thread: { id: "th-1" } },
@@ -3048,7 +3084,11 @@ it("checks the plan and reports exactly one state for each outcome", async () =>
   );
   expect(blind.checked.state).toBe("no_model");
   const unsafe = await checkPlan(
-    planStub({ "config/read": { config: { features: { view_image: true } } } }),
+    planStub({
+      "config/read": {
+        config: { ...STRICT_CONFIG, features: { ...STRICT_CONFIG.features, view_image: true } },
+      },
+    }),
   );
   expect(unsafe.checked.state).toBe("check_failed");
   const limited = await checkPlan(
@@ -3252,22 +3292,27 @@ it.effect("Check again runs the Codex installed now and names the version it ref
   let managed: CodexExecutable | null = null;
   /** Every client started, by the binary it runs. */
   const clients: string[] = [];
+  /** App-server processes not yet closed, and failed probes forgotten. */
+  let running = 0;
+  let forgotten = 0;
   const versionAt = (binary: string) =>
     binary === managed?.executablePath ? managed.version : local.version;
   const h = harness({
     installed: {
       local: () => local,
       managed: () => managed,
-      forgetFailedProbes: () => undefined,
+      forgetFailedProbes: () => void (forgotten += 1),
       spawn: (binary) => {
         clients.push(binary);
         // Each process start reads the version at that path now, as a real start would.
-        return (handlers) =>
-          planStub({
+        return (handlers) => {
+          running += 1;
+          return planStub({
             initialize: {
               userAgent: `persi_live_agent/${versionAt(binary)} (Mac OS 27.2.1; arm64)`,
             },
-          }).open(handlers);
+          }).open({ ...handlers, closed: () => ((running -= 1), handlers.closed()) });
+        };
       },
     },
   });
@@ -3281,12 +3326,14 @@ it.effect("Check again runs the Codex installed now and names the version it ref
       action: "update",
     });
     expect(clients).toEqual(["/usr/local/bin/codex"]);
-    // The refused client is not reused, even with nothing changed.
+    expect(forgotten).toBe(0);
+    // The refused client is not reused, even with nothing changed, and a failed probe is redone.
     expect((yield* recheck()).body).toMatchObject({
       state: "untested_version",
       version: "0.180.0",
     });
     expect(clients).toHaveLength(2);
+    expect(forgotten).toBe(1);
     // A tested Codex now at the same path: Check again starts it and reports it.
     local = codexAt("/usr/local/bin/codex", "0.179.0", "local");
     expect((yield* recheck()).body).toMatchObject({ state: "ready", version: "0.179.0" });
@@ -3296,6 +3343,8 @@ it.effect("Check again runs the Codex installed now and names the version it ref
     managed = codexAt("/persi/tools/codex/0.177.3/codex", "0.177.3", "managed");
     expect((yield* recheck()).body).toMatchObject({ state: "ready", version: "0.177.3" });
     expect(clients.at(-1)).toBe("/persi/tools/codex/0.177.3/codex");
+    // The replaced 0.179.0 process is ended: only Persi's copy runs.
+    expect(running).toBe(1);
   }).pipe(Effect.provide(h.socket));
 });
 

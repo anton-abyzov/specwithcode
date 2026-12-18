@@ -981,14 +981,18 @@ export class CodexPlanClient {
       accountRead.catch(() => undefined);
       const read = await configRead;
       const config = rec(read.config);
+      // Each guarded feature and strict setting must read back as set: one the client leaves out
+      // (renamed, dropped) is refused, never taken as off.
+      const features = config === null ? null : rec(config.features);
       if (
         config === null ||
+        features === null ||
         !codexNativeRouteVerified(config as never) ||
-        GUARDED_FEATURES.some((key) => rec(config.features)?.[key] === true) ||
+        GUARDED_FEATURES.some((key) => features[key] !== false) ||
         !strictSettingsHeld(config)
       )
         throw new CodexRefused("provider_unavailable");
-      const configured = rec(config.mcp_servers ?? {});
+      const configured = rec(config.mcp_servers);
       if (configured === null) throw new CodexRefused("provider_unavailable");
       this.servers = Object.fromEntries(
         Object.keys(configured).map((name) => [name, { enabled: false }]),
@@ -1612,13 +1616,23 @@ export function planCodexBinary(
     : resolved.executablePath;
 }
 
-/** The settings read back must be the strict ones: no project docs, no skills, no analytics. */
+/**
+ * The settings read back must be the strict ones, each present: no project docs, no skills, no
+ * analytics, no update check, no web search, the OpenAI provider and a ChatGPT sign-in. Every
+ * tested release reports all of them, also over a config.toml that sets the opposite.
+ */
 function strictSettingsHeld(config: Rec): boolean {
-  const docBytes = config.project_doc_max_bytes;
-  if (docBytes !== undefined && docBytes !== null && docBytes !== 0) return false;
   const skills = rec(config.skills);
-  if (skills?.include_instructions === true || rec(skills?.bundled)?.enabled === true) return false;
-  return rec(config.analytics)?.enabled !== true;
+  return (
+    config.project_doc_max_bytes === 0 &&
+    skills?.include_instructions === false &&
+    rec(skills.bundled)?.enabled === false &&
+    rec(config.analytics)?.enabled === false &&
+    config.check_for_update_on_startup === false &&
+    config.web_search === "disabled" &&
+    config.model_provider === "openai" &&
+    config.forced_login_method === "chatgpt"
+  );
 }
 
 /** The promise, or a rejection as soon as the signal aborts. */
