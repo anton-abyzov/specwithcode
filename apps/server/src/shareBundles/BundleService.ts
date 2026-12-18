@@ -5,6 +5,12 @@
  * and scan (`Selection.ts`); a freeze streams each file into the store while it
  * is read, then refuses unless what it saw has the digest the owner confirmed.
  */
+import * as Schedule from "effect/Schedule";
+import * as SqlClient from "effect/sql/SqlClient";
+import { readConnectOrigin } from "../cloud/config.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { ServerSettingsService, webLinksEnabled } from "../serverSettings.ts";
+import { makeGrants, type Grants } from "./Grants.ts";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -152,11 +158,10 @@ export interface BundleServiceOptions {
    * manifest.
    */
   readonly sign?: (manifest: ShareBundleManifest) => Promise<Uint8Array>;
-  /** T-08 records the exported event after the atomic rename. */
+  readonly sharing?: Grants;
   readonly onExported?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
   /**
-   * Grants seam (T-08): ends every grant of a bundle before its folder is
-   * removed. Grants do not exist yet, so there is nothing to end.
+   * Test hook for stores without a database.
    */
   readonly revokeGrants?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
 }
@@ -164,6 +169,7 @@ export interface BundleServiceOptions {
 export class BundleService extends Context.Service<
   BundleService,
   {
+    readonly sharing?: Grants;
     /** The exact files that would leave, what is left out and why, and what the scan flagged. Writes nothing. */
     readonly preview: (input: SharePreviewInput) => Effect.Effect<SharePreview, ShareBundleError>;
     /** Keeps the previewed files as a bundle; refused when they no longer match the confirmed digest. */
@@ -339,18 +345,33 @@ export const make = (options: BundleServiceOptions) =>
     const remove = Effect.fn("BundleService.delete")(function* (input: ShareBundleIdInput) {
       yield* Effect.annotateCurrentSpan({ "share_bundle.id": input.id });
       // Revocation needs only the directory id, even if the records are damaged.
-      yield* store.remove(input.id, options.revokeGrants);
+      if (options.sharing) yield* options.sharing.remove(input.id, store.remove);
+      else yield* store.remove(input.id, options.revokeGrants);
       return { id: input.id };
     });
 
     return BundleService.of({
+      ...(options.sharing ? { sharing: options.sharing } : {}),
       preview,
-      freeze,
+      freeze: (input) =>
+        freeze(input).pipe(
+          Effect.tap(({ manifest }) => options.sharing?.audit("made", manifest.id) ?? Effect.void),
+        ),
       list: store.list.pipe(Effect.map((bundles) => ({ bundles }))),
       get: (input) => store.get(input.id),
-      exportZip: save,
-      importZip: (input) =>
-        importZip(input.path, { guard, home, stateDir: config.stateDir }, store),
+      exportZip: (input) =>
+        save(input).pipe(
+          Effect.tap(() => options.sharing?.audit("exported", input.id) ?? Effect.void),
+        ),
+      importZip: (input) => {
+        const publish = importZip(input.path, { guard, home, stateDir: config.stateDir }, store);
+        const sharing = options.sharing;
+        return sharing
+          ? sharing.withImportPermit(
+              publish.pipe(Effect.tap(({ manifest }) => sharing.audit("imported", manifest.id))),
+            )
+          : publish;
+      },
       addToProject: (input) =>
         Effect.gen(function* () {
           const root = yield* projectRoot(input.projectId);
@@ -362,6 +383,12 @@ export const make = (options: BundleServiceOptions) =>
             readBlobs(blobPath),
             guard,
             config.stateDir,
+          ).pipe(
+            Effect.tap(() =>
+              input.dryRun
+                ? Effect.void
+                : (options.sharing?.audit("added_to_project", input.id) ?? Effect.void),
+            ),
           );
         }),
       delete: remove,
@@ -379,6 +406,41 @@ const machineIdentity = (): ScanIdentity => {
   return { homeDirs: [NodeOS.homedir()], userNames };
 };
 
-export const layer = Layer.effect(BundleService, make({ identity: machineIdentity() })).pipe(
-  Layer.provide(ServerSecretStore.layer),
-);
+export const layer = Layer.effect(
+  BundleService,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettingsService;
+    const environment = yield* ServerEnvironment;
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const sql = yield* SqlClient.SqlClient;
+    const linksEnabled = webLinksEnabled(settings, sql).pipe(
+      Effect.flatMap((enabled) =>
+        enabled
+          ? readConnectOrigin.pipe(
+              Effect.provideService(ServerEnvironment, environment),
+              Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+              Effect.map((origin) => origin !== null),
+            )
+          : Effect.succeed(false),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+    const { shareBundlesDir } = yield* ServerConfig.ServerConfig;
+    const sharing = makeGrants(
+      sql,
+      yield* BundleStore.BundleStore,
+      linksEnabled,
+      undefined,
+      Effect.tryPromise({
+        try: async () => new Set(await NodeFSP.readdir(NodePath.join(shareBundlesDir, "bundles"))),
+        catch: () => refuse("failed", "The bundle folders could not be listed."),
+      }),
+    );
+    yield* sharing.sweep.pipe(
+      Effect.catch(() => Effect.logWarning("shareBundles.sweep.failed")),
+      Effect.repeat(Schedule.spaced("1 hour")),
+      Effect.forkScoped,
+    );
+    return yield* make({ identity: machineIdentity(), sharing });
+  }),
+).pipe(Layer.provide(ServerSecretStore.layer));

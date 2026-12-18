@@ -810,7 +810,7 @@ describe("LiveAgentSettings", () => {
     )[0]!;
     await act(async () => speech.props["data-change"]("openai-realtime"));
     expect(bridge.saveConfig).toHaveBeenCalledWith({ speechBackend: "openai-realtime" });
-    expect(text()).toContain("You changed where speech becomes text. Agree again.");
+    expect(text()).toContain("Your speech settings changed. Review them and agree again.");
     expect(text()).toContain(WITH_AUDIO);
     expect(button("Start").props.disabled).toBe(true);
     await click("Agree and allow");
@@ -819,6 +819,28 @@ describe("LiveAgentSettings", () => {
     });
     expect(text()).not.toContain("You changed where speech becomes text.");
     expect(button("Start").props.disabled).toBe(false);
+  });
+
+  it("explains why rotating the OpenAI model key requires a new audio agreement", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      speechBackend: "openai-realtime",
+      consent: { recipients: ["OpenAI"], audio: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    const persist = bridge.saveConfig.getMockImplementation()!;
+    bridge.saveConfig.mockImplementation((patch) =>
+      persist(patch.apiKey === undefined ? patch : { ...patch, consent: null }),
+    );
+    setBridge(bridge);
+    await render(true, true);
+    await click("Replace");
+    const field = hosts((node) => node.type === "input" && node.props.type === "password")[0]!;
+    await act(async () => field.props.onChange({ target: { value: SECRET } }));
+    const form = hosts((node) => node.type === "form")[0]!;
+    await act(async () => form.props.onSubmit({ preventDefault() {} }));
+    expect(bridge.saveConfig).toHaveBeenCalledWith({ apiKey: SECRET });
+    expect(text()).toContain("Your speech settings changed. Review them and agree again.");
+    expect(button("Start").props.disabled).toBe(true);
   });
 
   it("names OpenAI for the microphone audio only when the consent text said so", async () => {
@@ -1174,14 +1196,12 @@ describe("LiveAgentSettings", () => {
     expect(text()).not.toContain("Add an OpenAI API key for OpenAI Decisions");
   });
 
-  it("offers no Guide, Act or Dry run choice and keeps spoken replies off under More options", async () => {
+  it("offers no Guide, Act or Dry run choice and keeps spoken replies off by default", async () => {
     const bridge = fakeBridge(configured);
     setBridge(bridge);
     await render();
     expect(text()).not.toMatch(/Guide|Dry run|Starts in|\bAct\b/);
-    const more = text().indexOf("More options");
-    expect(more).toBeGreaterThan(-1);
-    expect(text().indexOf("Speak replies")).toBeGreaterThan(more);
+    expect(text()).toContain("Speak replies");
     const switches = hosts((node) => node.props.role === "switch");
     // Use Persi Jarvis, Speak replies, Show Persi Jarvis in screen recordings, then Text window.
     expect(switches).toHaveLength(4);
@@ -1192,9 +1212,10 @@ describe("LiveAgentSettings", () => {
     const bridge = fakeBridge(configured);
     setBridge(bridge);
     await render();
-    const more = text().indexOf("More options");
     const speech = text().indexOf("Speech to text");
-    expect(speech).toBeGreaterThan(more);
+    expect(speech).toBeGreaterThan(0);
+    expect(text()).toContain("GPT-Live Transcribe");
+    expect(text()).toContain("$0.017");
     expect(text().indexOf("Speak replies")).toBeGreaterThan(speech);
     expect(text()).toContain("Apple speech recognition. Your audio never leaves this Mac.");
     // Without local speech in this build there is no local model entry anywhere.

@@ -311,6 +311,7 @@ export async function readProjectBoardIncrement(
     readonly incrementId: string;
     readonly includeDone?: boolean;
     readonly now: number;
+    readonly queuedReasons?: ReadonlyMap<string, string>;
   } & BoardCopyOptions,
 ): Promise<ProjectBoardIncrement | null | "invalid"> {
   const copies = await boardCopiesFor(workspaceRoot, input);
@@ -318,7 +319,7 @@ export async function readProjectBoardIncrement(
   // of the planning root, is refused whatever other copies hold.
   const own = await guardedFolder(copies.root, input.incrementId);
   if (own === "invalid") return "invalid";
-  const built = await readBoardCard(copies, input.incrementId, input.now);
+  const built = await readBoardCard(copies, input.incrementId, input.now, input.queuedReasons);
   if (built === null) return null;
   const { card, root } = built;
   const includeDone = input.includeDone === true;

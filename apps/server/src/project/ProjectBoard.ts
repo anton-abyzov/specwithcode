@@ -39,8 +39,13 @@ import {
 import {
   boardWorkKind,
   classifyBoardCardKind,
+  classifyBoardWaitState,
   incrementShelf,
+  isIncrementExecutionAuthorized,
+  isIncrementReadyToPost,
   isParkedIncrementStatus,
+  normalizePublishState,
+  specHasPlaceholders,
 } from "@specweave-studio/shared/specweaveIncrement";
 
 import {
@@ -60,6 +65,7 @@ import {
   boardStatus,
   chooseCopy,
   copyIds,
+  copyMetaOf,
   copyRoot,
   inBatches,
   openBoardCopies,
@@ -96,6 +102,7 @@ interface Detail {
   readonly blockers: ReadonlyArray<ProjectBoardBlocker>;
   readonly pullRequests: ReadonlyArray<string>;
   readonly hasSpec: boolean;
+  readonly hasPlaceholders: boolean;
   /**
    * The ledger's last event, which is newer than metadata.json while work
    * runs. Not the file's time: a checkout stamps every file as new.
@@ -255,6 +262,7 @@ async function readDetail(root: string, folder: string, now: number): Promise<De
     }),
     pullRequests: ledgerText === null ? [] : ledgerPullRequests(ledgerText),
     hasSpec: specText !== null,
+    hasPlaceholders: specHasPlaceholders(specText),
     ledgerAt: ledgerText === null ? null : ledgerLastAt(ledgerText),
     hasTaskEvents: ledgerText === null ? true : ledgerHasTaskEvents(ledgerText),
     authorFamily: ledgerAuthorFamily(ledgerText),
@@ -318,6 +326,7 @@ const NO_DETAIL: Detail = {
   blockers: [],
   pullRequests: [],
   hasSpec: false,
+  hasPlaceholders: false,
   ledgerAt: null,
   hasTaskEvents: true,
   authorFamily: null,
@@ -351,6 +360,7 @@ async function buildCard(
   id: string,
   chosen: IncrementCopy,
   now: number,
+  queuedReasons?: ReadonlyMap<string, string>,
 ): Promise<BuiltCard> {
   const detailOf = (root: string | null) =>
     root === null
@@ -381,9 +391,6 @@ async function buildCard(
     { finished: detail.finished, blocked: detail.blockedTasks, active: detail.active },
   );
   const blockedTasks = closed ? 0 : detail.blockedTasks;
-  const shelf = closed
-    ? null
-    : incrementShelf(meta.status, { pauseKind: meta.pauseKind, pausedReason: meta.pausedReason });
   const updatedAt =
     !closed && detail.ledgerAt !== null && detail.ledgerAt > (meta.updatedAt ?? "")
       ? detail.ledgerAt
@@ -396,6 +403,60 @@ async function buildCard(
     incrementId: id,
     title: meta.title,
   };
+  const workKind = boardWorkKind(classification);
+  const publishState = normalizePublishState(meta.publishState);
+  const allTasksDone = detail.total > 0 && detail.done === detail.total;
+  const readyToPost =
+    !closed &&
+    isIncrementReadyToPost({
+      status: meta.status,
+      workKind,
+      publishState,
+      allTasksDone,
+    });
+  const shelf =
+    closed || readyToPost
+      ? null
+      : incrementShelf(meta.status, {
+          pauseKind: meta.pauseKind,
+          pausedReason: meta.pausedReason,
+          scheduledFor: meta.scheduledFor,
+          nowMs: now,
+        });
+  const authorized = isIncrementExecutionAuthorized(meta);
+  const queuedReason = queuedReasons?.get(id) ?? null;
+  const shouldClassifyWait =
+    !closed &&
+    !readyToPost &&
+    ((column === "planned" && (shelf === null || shelf === "scheduled")) ||
+      meta.stopped === true ||
+      meta.planOnly ||
+      meta.proposal ||
+      meta.approvalRequired ||
+      meta.status === "stopped" ||
+      meta.status === "awaiting-approval");
+  const wait = shouldClassifyWait
+    ? classifyBoardWaitState({
+        status: meta.status,
+        metadata: meta,
+        hasSpec: detail.hasSpec,
+        tasksTotal: detail.total,
+        hasPlaceholders: detail.hasPlaceholders,
+        blocked: blockedTasks > 0,
+        blockedTasks,
+        firstBlockerNote: detail.blockers[0]?.note ?? null,
+        queuedForCapacity: queuedReason !== null,
+        capacityReason: queuedReason,
+        nowMs: now,
+      })
+    : null;
+  const staleActive =
+    !closed &&
+    column === "active" &&
+    detail.active === 0 &&
+    detail.done === 0 &&
+    !detail.hasTaskEvents &&
+    blockedTasks === 0;
   // Only cards about to close need Git. History alone cannot prove the
   // latest changes have been reviewed. Remote snapshots have no checkout.
   let reviewComplete = false;
@@ -418,7 +479,7 @@ async function buildCard(
     incrementId: id,
     title: meta.title,
     kind: classifyBoardCardKind(classification),
-    workKind: boardWorkKind(classification),
+    workKind,
     status: meta.status,
     column,
     tasks: {
@@ -434,6 +495,12 @@ async function buildCard(
     blockedTasks,
     blockers: closed ? [] : [...detail.blockers],
     ...(shelf === null ? {} : { shelf }),
+    ...(wait === null ? {} : { waitState: wait.state, waitReason: wait.reason }),
+    ...(meta.scheduledFor === null ? {} : { scheduledFor: meta.scheduledFor }),
+    ...(readyToPost ? { readyToPost: true } : {}),
+    ...(publishState === null ? {} : { publishState }),
+    ...(authorized ? { authorized: true } : {}),
+    ...(staleActive ? { staleActive: true } : {}),
     columnReason: reason,
     updatedAt,
     ledgerAt: detail.ledgerAt,
@@ -473,13 +540,14 @@ export async function readBoardCard(
   copies: BoardCopies,
   incrementId: string,
   now: number,
+  queuedReasons?: ReadonlyMap<string, string>,
 ): Promise<BuiltCard | null> {
   // Only what the board lists: an increment folder name (never "", ".." or a
   // path). Each checkout lists real folders only, not a link that may lead
   // out of its root.
   if (!INCREMENT_FOLDER.test(incrementId)) return null;
   const copy = await chooseCopy(copies, incrementId);
-  return copy === null ? null : buildCard(copies, incrementId, copy, now);
+  return copy === null ? null : buildCard(copies, incrementId, copy, now, queuedReasons);
 }
 
 const newestFirst = (left: ProjectBoardCard, right: ProjectBoardCard) =>
@@ -492,6 +560,7 @@ export async function readProjectBoard(
     readonly query?: string;
     readonly doneLimit?: number;
     readonly now: number;
+    readonly queuedReasons?: ReadonlyMap<string, string>;
   } & BoardCopyOptions,
 ): Promise<Omit<ProjectBoardResult, "projectId">> {
   const copies = await boardCopiesFor(workspaceRoot, input);
@@ -535,13 +604,25 @@ export async function readProjectBoard(
     shown.filter(({ copy }) => copy.kind === "remote").map(({ id }) => id),
   );
   const cards = (
-    await inBatches(shown, ({ id, copy }) => buildCard(copies, id, copy, input.now))
+    await inBatches(shown, ({ id, copy }) =>
+      buildCard(copies, id, copy, input.now, input.queuedReasons),
+    )
   ).map((built) => built.card);
-  const counts = { planned: 0, active: 0, review: 0, done: closed.length, parked: 0, needsFix: 0 };
+  const counts = {
+    planned: 0,
+    active: 0,
+    review: 0,
+    done: closed.length,
+    parked: 0,
+    needsFix: 0,
+    scheduled: 0,
+    readyToPost: 0,
+  };
   for (const card of cards) {
     if (card.column === "done") continue;
     counts[card.column] += 1;
     if (card.shelf !== undefined) counts[card.shelf] += 1;
+    if (card.readyToPost === true) counts.readyToPost += 1;
   }
   return {
     cards: cards.toSorted(newestFirst),
@@ -813,6 +894,30 @@ export async function moveProjectBoardCard(
     } else {
       // target === "done": only ready-to-close increments may invoke `specweave complete`.
       // `--skip-sync` keeps board closure strictly local under AuthFilesystemWriteScope.
+      const parsedMeta = copyMetaOf(meta);
+      const draftWorkKind = boardWorkKind({
+        kind: parsedMeta.kind,
+        category: parsedMeta.category,
+        type: parsedMeta.type,
+        tags: parsedMeta.tags,
+        incrementId: input.incrementId,
+        title: parsedMeta.title,
+      });
+      if (
+        isIncrementReadyToPost({
+          status: currentStatus,
+          workKind: draftWorkKind,
+          publishState: parsedMeta.publishState,
+          allTasksDone: detail.total > 0 && detail.done === detail.total,
+        })
+      ) {
+        return {
+          ok: false,
+          code: "invalid",
+          detail:
+            "This draft is Ready to post and awaiting owner publish approval. Approve or publish it before closing to Done.",
+        };
+      }
       if (currentPlacement.column !== "review" || meaning === "paused") {
         return {
           ok: false,

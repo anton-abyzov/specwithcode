@@ -379,6 +379,7 @@ const bridge = {
     const {
       apiKey,
       decisionsApiKey,
+      speechApiKey,
       expectedVersion,
       requireVision: _requireVision,
       ...rest
@@ -399,6 +400,8 @@ const bridge = {
       ...(switching || modelChanged ? { consent: null } : {}),
       ...(switching || apiKey !== undefined ? { hasKey: !!apiKey } : {}),
       ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
+      ...(speechApiKey === undefined ? {} : { hasSpeechKey: !!speechApiKey }),
+      ...(patch.speechBackend || speechApiKey !== undefined ? { consent: null } : {}),
       version: config.version + 1,
     };
     if (

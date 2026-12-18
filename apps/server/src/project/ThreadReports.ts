@@ -164,8 +164,27 @@ export async function resolveReportIncrement(
   source: ThreadReportSource,
   text = "",
 ): Promise<string | null> {
-  const root = NodePath.resolve(workspaceRoot);
-  const folders = await incrementFolders(root);
+  return resolveFromFolders(await incrementFolders(NodePath.resolve(workspaceRoot)), source, text);
+}
+
+/** Per progress request only. Share the checked listing, never a thread's checkpoint. */
+export function makeProgressReportResolver() {
+  const listings = new Map<string, Promise<string[]>>();
+  return async (root: string, source: ThreadReportSource) => {
+    let folders = listings.get(root);
+    if (!folders) {
+      folders = incrementFolders(root);
+      listings.set(root, folders);
+    }
+    return resolveFromFolders(await folders, source, "");
+  };
+}
+
+async function resolveFromFolders(
+  folders: ReadonlyArray<string>,
+  source: ThreadReportSource,
+  text: string,
+): Promise<string | null> {
   if (folders.length === 0) return null;
   const recorded = await checkpointIncrement(source.threadId, source.home);
   const candidates: ReportIncrementCandidate[] = [];

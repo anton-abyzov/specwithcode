@@ -210,6 +210,7 @@ describe("BoardPane", () => {
     layout?: "split" | "full";
     columns?: boolean;
     project?: string;
+    openIncrement?: string | null;
   }) {
     // Each render hands the pane new props, so a re-render reads the mocks again.
     "use no memo";
@@ -234,7 +235,7 @@ describe("BoardPane", () => {
         ]}
         onOpenThread={(thread) => opened.push(thread.id)}
         onAsk={props.canAsk === false ? undefined : (prompt) => asked.push(prompt)}
-        openIncrement={open}
+        openIncrement={props.openIncrement !== undefined ? props.openIncrement : open}
         onOpenIncrement={(id, options) => {
           calls.push(options === undefined ? { id } : { id, options });
           setOpen(id);
@@ -245,7 +246,13 @@ describe("BoardPane", () => {
     );
   }
   const render = (
-    extra: { specweave?: boolean; canAsk?: boolean; columns?: boolean; project?: string } = {},
+    extra: {
+      specweave?: boolean;
+      canAsk?: boolean;
+      columns?: boolean;
+      project?: string;
+      openIncrement?: string | null;
+    } = {},
   ) => act(async () => root.render(<Page {...extra} />));
 
   const button = (label: string) =>
@@ -1147,6 +1154,139 @@ describe("BoardPane", () => {
       // No card is offered as free either: its thread may be one that was not read.
       expect(article("0004-d").querySelector(".sws-board-action")).toBeNull();
       expect(article("0001-a").querySelector(".sws-board-action")!.textContent).toBe("Open thread");
+    });
+  });
+
+  describe("scroll persistence, Scheduled drawer, Ready to post, wait states and stale Active", () => {
+    it("persists per-column scroll across refreshes, detail view open/close, and tab switches, resetting on search", async () => {
+      window.sessionStorage.clear();
+      const plannedCards = Array.from({ length: 12 }, (_, idx) =>
+        card(`19${String(idx + 10)}-plan`, "planned", {
+          waitState: "ready",
+          waitReason: "Authorized and ready to start",
+          authorized: true,
+        }),
+      );
+      const activeCards = [card("1950-active-a", "active"), card("1951-active-b", "active")];
+      runtime.reply = board([...plannedCards, ...activeCards]);
+      await render({ columns: true });
+
+      const plannedBody = group("planned").querySelector<HTMLDivElement>(".sws-board-group-body")!;
+      const activeBody = group("active").querySelector<HTMLDivElement>(".sws-board-group-body")!;
+      expect(plannedBody).not.toBeNull();
+      expect(activeBody).not.toBeNull();
+
+      // Scroll Planned independently; Active stays at 0.
+      plannedBody.scrollTop = 240;
+      await act(async () => {
+        plannedBody.dispatchEvent(new Event("scroll"));
+      });
+      expect(activeBody.scrollTop).toBe(0);
+
+      // Simulate 30s refresh returning a new board payload reference.
+      runtime.reply = board([...plannedCards, ...activeCards]);
+      await render({ columns: true });
+      const plannedAfterRefresh =
+        group("planned").querySelector<HTMLDivElement>(".sws-board-group-body")!;
+      expect(plannedAfterRefresh.scrollTop).toBe(240);
+
+      // Open detail view (switches to stack), then close it (returns to columns): Planned scroll restores.
+      await render({ columns: true, openIncrement: "1910-plan" });
+      await render({ columns: true, openIncrement: null });
+      const plannedAfterDetail =
+        group("planned").querySelector<HTMLDivElement>(".sws-board-group-body")!;
+      expect(plannedAfterDetail.scrollTop).toBe(240);
+
+      // Unmount and remount (tab switch): Planned scroll restores from sessionStorage.
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await render({ columns: true });
+      const plannedAfterTab =
+        group("planned").querySelector<HTMLDivElement>(".sws-board-group-body")!;
+      expect(plannedAfterTab.scrollTop).toBe(240);
+
+      // Changing search query resets stored scroll to 0.
+      await type("1910");
+      runtime.reply = board([plannedCards[0]!]);
+      await render({ columns: true });
+      const plannedAfterSearch =
+        group("planned").querySelector<HTMLDivElement>(".sws-board-group-body")!;
+      expect(plannedAfterSearch.scrollTop).toBe(0);
+    });
+
+    it("separates Scheduled drawer, surfaces Ready to post drafts, renders wait-state chips and stale Active badge", async () => {
+      window.sessionStorage.clear();
+      runtime.reply = board(
+        [
+          card("1960-scheduled", "planned", {
+            shelf: "scheduled",
+            waitState: "scheduled",
+            scheduledFor: "2026-12-25T10:00:00.000Z",
+            waitReason: "Scheduled for Dec 25, 10:00 AM",
+          }),
+          card("1961-proposal", "planned", {
+            waitState: "proposal",
+            waitReason: "Proposal waiting for approval",
+          }),
+          card("1962-stale-active", "active", {
+            staleActive: true,
+            tasks: { total: 3, done: 0, active: 0 },
+            hasTaskEvents: false,
+          }),
+          card("1963-social-draft", "review", {
+            kind: "marketing",
+            workKind: "social-post",
+            readyToPost: true,
+            publishState: "ready-to-post",
+            tasks: { total: 2, done: 2 },
+          }),
+          card("1964-code-ready", "review", {
+            tasks: { total: 2, done: 2 },
+          }),
+        ],
+        { planned: 2, active: 1, review: 2, done: 0, scheduled: 1, readyToPost: 1 },
+      );
+      await render({ columns: true });
+
+      // Scheduled increment is in the folded Scheduled drawer, NEVER in Planned.
+      expect(cardIds("planned")).toEqual(["1961-proposal"]);
+      expect(heading("planned")).toBe("Planned1 increment");
+      expect(heading("scheduled")).toBe("Scheduled1 increment");
+
+      // Opening Scheduled drawer reveals the scheduled card with its Scheduled chip + 1-line reason.
+      await act(async () => {
+        group("scheduled").querySelector<HTMLButtonElement>(".sws-board-group-bar")!.click();
+      });
+      expect(cardIds("scheduled")).toEqual(["1960-scheduled"]);
+      expect(
+        article("1960-scheduled").querySelector('[data-wait-state="scheduled"]')!.textContent,
+      ).toBe("Scheduled");
+      expect(
+        article("1960-scheduled").querySelector(".sws-board-wait-reason")!.textContent,
+      ).toContain("Dec 25");
+
+      // Proposal card shows explicit chip + 1-line reason.
+      expect(
+        article("1961-proposal").querySelector('[data-wait-state="proposal"]')!.textContent,
+      ).toBe("Proposal");
+      expect(article("1961-proposal").querySelector(".sws-board-wait-reason")!.textContent).toBe(
+        "Proposal waiting for approval",
+      );
+
+      // Stale Active card with no live runner shows "No active runner" badge.
+      expect(article("1962-stale-active").querySelector("[data-stale-active]")!.textContent).toBe(
+        "No active runner",
+      );
+
+      // Ready to post separates social draft from Ready to close and offers "Review draft".
+      expect(cardIds("readyToPost")).toEqual(["1963-social-draft"]);
+      expect(cardIds("review")).toEqual(["1964-code-ready"]);
+      expect(article("1963-social-draft").querySelector("[data-ready-to-post]")!.textContent).toBe(
+        "Ready to post",
+      );
+      expect(article("1963-social-draft").querySelector(".sws-board-action")!.textContent).toBe(
+        "Review draft",
+      );
     });
   });
 });

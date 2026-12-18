@@ -592,18 +592,35 @@ it("shows the project folder policy condition instead of a generic provider star
     const failure = makeProviderFailure({ cause: wrapped });
     assert.include(failure.message, "additional project folders under the current permissions");
     assert.include(failure.message, "Full access");
+    assert.notInclude(failure.message, "For ACP");
     assert.notInclude(failure.message, "could not start this turn");
   }
-  assert.notInclude(
-    makeProviderFailure({
-      cause: {
-        _tag: "ProjectEnvironmentError",
-        code: "unsupported_provider",
-        message: "private payload",
-      },
-    }).message,
-    "private payload",
+  const detailedCause = new ProviderAdapterTurnStartError({
+    driver: ProviderDriverKind.make("antigravity"),
+    threadId: ThreadId.make("aide"),
+    providerThreadId: ProviderThreadId.make("provider-thread:aide"),
+    runId: RunId.make("run:aide"),
+    cause: new ProjectEnvironmentError({
+      projectId: ProjectId.make("project:aide"),
+      code: "unsupported_provider",
+      detail:
+        "Antigravity needs Full access to use additional project folders, but this thread is set to Supervised.",
+    }),
+  });
+  assert.equal(
+    makeProviderFailure({ cause: Cause.fail(detailedCause) }).message,
+    "Antigravity needs Full access to use additional project folders, but this thread is set to Supervised.",
   );
+  const spoofedMessage = makeProviderFailure({
+    cause: {
+      _tag: "ProjectEnvironmentError",
+      code: "unsupported_provider",
+      detail: "private detail",
+      message: "private payload",
+    },
+  }).message;
+  assert.notInclude(spoofedMessage, "private payload");
+  assert.notInclude(spoofedMessage, "private detail");
 });
 it("retains curated project folder identity errors through startup wrappers", () => {
   const error = new ProjectEnvironmentError({

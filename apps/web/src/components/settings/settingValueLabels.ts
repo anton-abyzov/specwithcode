@@ -1,6 +1,7 @@
 import {
   DEFAULT_ADVISOR_SETTINGS,
   type ServerSettings,
+  type ThreadModelMode,
   type WorktreeSubmodules,
 } from "@specweave-studio/contracts";
 
@@ -18,6 +19,11 @@ const WORKTREE_LOCATION_LABELS: Record<string, string> = {
   managed: "App-managed",
   project: "Inside project",
   custom: "Custom folder",
+};
+
+const THREAD_MODEL_MODE_LABELS: Readonly<Record<ThreadModelMode, string>> = {
+  tracks: "Tracks",
+  model: "One model",
 };
 
 /** Enum values shared by several keys (runtime modes, limit actions, streaming). */
@@ -164,6 +170,9 @@ export function formatSettingValueFor(
       return WORKTREE_SUBMODULES_LABELS[value as WorktreeSubmodules];
     }
     if (key === "worktreeLocationMode") return WORKTREE_LOCATION_LABELS[value] ?? value;
+    if (key === "threadModelMode" && value in THREAD_MODEL_MODE_LABELS) {
+      return THREAD_MODEL_MODE_LABELS[value as ThreadModelMode];
+    }
     if (key === "threadFinishAction" && value in THREAD_FINISH_ACTION_LABELS) {
       return THREAD_FINISH_ACTION_LABELS[value as keyof typeof THREAD_FINISH_ACTION_LABELS];
     }

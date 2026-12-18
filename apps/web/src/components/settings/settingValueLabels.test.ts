@@ -15,3 +15,12 @@ describe("advisor value labels", () => {
     ).toBe("On, 7 consults per run");
   });
 });
+
+describe("threadModelMode value labels", () => {
+  it("formats Tracks and One model for threadModelMode only", () => {
+    expect(formatSettingValueFor("threadModelMode", "tracks")).toBe("Tracks");
+    expect(formatSettingValueFor("threadModelMode", "model")).toBe("One model");
+    expect(formatSettingValueFor("worktreeLocationMode", "model")).toBe("model");
+    expect(formatSettingValueFor("worktreeLocationMode", "tracks")).toBe("tracks");
+  });
+});

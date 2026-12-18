@@ -103,6 +103,7 @@
   background: color-mix(in srgb, var(--shell-working) 14%, transparent);
   color: var(--shell-working);
 }
+.sws-board-view-column[data-column="readyToPost"],
 .sws-board-view-column[data-column="review"] {
   border-color: transparent;
   background: color-mix(in srgb, var(--primary) 12%, transparent);

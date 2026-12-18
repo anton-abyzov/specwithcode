@@ -132,7 +132,7 @@ async function mount(
   const bridge = {
     getConfig: vi.fn(async () => ok(config)),
     saveConfig: vi.fn<HandsBridge["saveConfig"]>(async (p: LiveAgentConfigPatch) => {
-      const { apiKey, decisionsApiKey, requireVision: _requireVision, ...rest } = p;
+      const { apiKey, decisionsApiKey, speechApiKey, requireVision: _requireVision, ...rest } = p;
       config = {
         ...config,
         // As the server does: moving to the plan without a model saves its default model.
@@ -145,6 +145,8 @@ async function mount(
           : {}),
         ...(apiKey ? { hasKey: true } : {}),
         ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
+        ...(speechApiKey !== undefined ? { hasSpeechKey: !!speechApiKey } : {}),
+        ...(p.speechBackend || speechApiKey !== undefined ? { consent: null } : {}),
         version: config.version + 1,
       };
       return ok(config);
@@ -2114,8 +2116,12 @@ it("saves spoken replies from the voice step on Continue, its one way on", async
   await click("Continue");
   await changeVoice();
   expect(text()).toContain("On this Mac");
-  // Without local speech in this build the list is the Mac's own recognizer alone.
-  expect(tree.root.findAll((el) => el.props["data-speech-model"] !== undefined)).toHaveLength(1);
+  expect(
+    tree.root.findByProps({ "data-speech-model": "apple-on-device" }).props["data-state"],
+  ).toBe("in-use");
+  expect(
+    tree.root.findByProps({ "data-speech-model": "openai-realtime" }).props["data-state"],
+  ).toBe("ready");
   expect(text()).not.toMatch(/Parakeet|Download/);
   // No Skip that could drop the switch without a sign.
   expect(buttons("Skip")).toHaveLength(0);
@@ -2150,6 +2156,37 @@ const planReading = (state: string, resetsAtMs: number | null = null) => ({
   checkedAtMs: 1,
   tier: "standard",
   models: [],
+});
+
+it("lets a plan user add a speech-only key and return to the Mac without starting or changing the planner", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planReading("ready")));
+  const { bridge, click } = await mount(onPlan, true, {}, { planStatus });
+  await click("Continue");
+  await changeVoice();
+  expect(text()).toContain("A ChatGPT subscription does not cover it.");
+  expect(text()).toContain("$0.017");
+  await click("Use");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-realtime" });
+  expect(text()).toContain("Until then, speech recognition runs on this Mac.");
+  const input = tree.root.findByType("input");
+  expect(input.props.type).toBe("password");
+  await act(async () => input.props.onChange({ target: { value: "synthetic-speech-only" } }));
+  await act(async () => tree.root.findByType("form").props.onSubmit({ preventDefault() {} }));
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ speechApiKey: "synthetic-speech-only" });
+  expect(text()).not.toContain("synthetic-speech-only");
+  expect(text()).toContain("Speech uses this key.");
+  await click("Use");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ speechBackend: "apple" });
+  expect(await bridge.getConfig()).toMatchObject({
+    value: {
+      provider: "codex-plan",
+      hasKey: false,
+      hasSpeechKey: true,
+      consent: null,
+      speak: false,
+    },
+  });
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("checks a saved plan on the summary, so a reached limit never reads as ready", async () => {
@@ -2229,6 +2266,24 @@ it("opens a finished setup whose consent was cleared on the last page with one l
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("keeps a screen-only agreement separate from microphone audio even with the same recipient", async () => {
+  const { bridge, click } = await resumeAt({
+    ...chosen,
+    speechBackend: "openai-realtime",
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  });
+  expect(text()).toContain("microphone audio");
+  expect(text()).toContain("$0.017");
+  expect(text()).not.toContain("Speech to text on this Mac.");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Agree and start listening");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, audio: ["OpenAI"] },
+  });
+  expect(bridge.start).toHaveBeenCalledOnce();
 });
 
 it("asks only to agree again when the consent text changed since the person agreed", async () => {

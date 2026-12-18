@@ -671,6 +671,20 @@ export interface ProviderAdapterV2SessionRuntime {
    * Compaction thresholds are still discarded. Unknown transitions invalidate usage.
    */
   readonly canReuseContextUsage?: (previous: ModelSelection, next: ModelSelection) => boolean;
+  /** An eager adapter may have opened an unused native session before project folders
+   * were known. Bind its final identity before persisting the attempt or any handoff. */
+  readonly bindProjectFolders?: (
+    input: Pick<
+      ProviderAdapterV2TurnInput,
+      | "appThread"
+      | "threadId"
+      | "runId"
+      | "providerThread"
+      | "runtimePolicy"
+      | "nativeThreadHasTurns"
+      | "projectAdditionalDirectories"
+    >,
+  ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
   readonly ensureThread: (
     input: ProviderAdapterV2EnsureThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;

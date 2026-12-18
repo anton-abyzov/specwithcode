@@ -182,14 +182,23 @@ export const SPEECH_KEY_FORCED_EVERY_MS = 60_000;
 
 const ON_THIS_MAC = "Using speech recognition on this Mac.";
 
-/** The one note a session shows when OpenAI speech was chosen but cannot run. */
+function speechRefusalReason(error: LiveAgentBridgeError): string | null {
+  if (error === "no_speech_key") return "To use OpenAI speech, add an OpenAI API key in Settings.";
+  if (error === "not_configured") return "OpenAI speech is off in Settings.";
+  if (error === "disabled") return "Persi Jarvis is off in Settings.";
+  if (error === "key_rejected") return "OpenAI did not accept the API key.";
+  if (error === "budget") return "This session reached its spending limit.";
+  if (error === "rules_hold") return "Current rules prevent OpenAI speech.";
+  if (error === "consent_required") return "Review screen and audio sharing in Settings first.";
+  if (error === "grant_revoked") return "Permission for this session ended.";
+  return null;
+}
+
+/** At startup there is no previous secret, so the helper is already using this Mac. */
 export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
   if (error === "helper") return `OpenAI speech needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
-  if (error === "no_speech_key" || error === "not_configured")
-    return `OpenAI speech is not available: add an OpenAI API key in Settings. ${ON_THIS_MAC}`;
-  if (error === "key_rejected")
-    return `OpenAI speech is not available: OpenAI did not accept the API key. ${ON_THIS_MAC}`;
-  return `OpenAI speech is not available right now. ${ON_THIS_MAC}`;
+  const reason = speechRefusalReason(error) ?? "OpenAI speech is not available right now.";
+  return `${reason} ${ON_THIS_MAC}`;
 }
 
 /** Speech or typing the helper sends in the moment between its start reply and the loop. */
@@ -263,8 +272,8 @@ interface Live {
   speechWait: (() => void) | null;
   /** Cancels the next speech secret refresh. */
   speechRefresh: (() => void) | null;
-  /** A speech secret is being asked for or sent; a second ask waits for the next turn. */
-  speechMinting: boolean;
+  /** A refusal blocks both scheduled and helper-requested renewals until a new session. */
+  speechMint: "idle" | "pending" | "refused";
   /** Failed speech secrets in a row, for the retry pace. */
   speechFailures: number;
   /** When the helper's last expired or missing secret asked for a new one. */
@@ -683,7 +692,7 @@ export class LiveAgentSessions {
       speechModel: null,
       speechWait: null,
       speechRefresh: null,
-      speechMinting: false,
+      speechMint: "idle",
       speechFailures: 0,
       speechForcedAt: null,
       recordable: false,
@@ -877,19 +886,39 @@ export class LiveAgentSessions {
   }
 
   async #speechKey(live: Live, first: boolean): Promise<void> {
-    if (live.speechMinting) return;
-    live.speechMinting = true;
+    if (live.speechMint !== "idle") return;
+    live.speechMint = "pending";
     live.speechRefresh?.();
     live.speechRefresh = null;
     let sent: LiveAgentBridgeError | number | "over";
     try {
       sent = await this.#sendSpeechKey(live);
     } finally {
-      live.speechMinting = false;
+      live.speechMint = "idle";
     }
     if (sent === "over") return;
     const error = typeof sent === "number" ? null : sent;
-    // A failed secret tries again soon, then at the usual pace. A secret in use is renewed at 45
+    if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
+    // Changing a key or consent ends the grant. Retry only transport and service failures.
+    if (
+      error !== null &&
+      error !== "speech_unavailable" &&
+      error !== "unavailable" &&
+      error !== "timeout" &&
+      error !== "busy" &&
+      error !== "internal"
+    ) {
+      live.speechMint = "refused";
+      // A previous secret may still work until expiry. Only the helper knows when it switches.
+      if (!first) {
+        const reason = speechRefusalReason(error) ?? "Check Settings before your next session.";
+        this.#deps.notify(
+          `${reason} Jarvis won't request OpenAI speech access again this session.`,
+        );
+      }
+      return;
+    }
+    // A transient failure tries again soon, then at the usual pace. A secret in use is renewed at 45
     // minutes, or sooner when it ends sooner, but never within a minute.
     const wait =
       typeof sent === "number"
@@ -903,7 +932,6 @@ export class LiveAgentSessions {
       live.speechRefresh = null;
       if (!live.halted && this.#live === live) void this.#speechKey(live, false);
     });
-    if (first && error !== null) this.#deps.notify(speechUnavailableText(error));
   }
 
   /** When the helper took a new secret, its expiry; "over" when the session ended meanwhile. */
@@ -934,7 +962,7 @@ export class LiveAgentSessions {
       !live.capabilities.includes("cloudSpeech")
     )
       return;
-    if (live.speechMinting) return;
+    if (live.speechMint !== "idle") return;
     const now = this.#now();
     if (live.speechForcedAt !== null && now - live.speechForcedAt < SPEECH_KEY_FORCED_EVERY_MS)
       return;

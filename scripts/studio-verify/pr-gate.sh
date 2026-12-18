@@ -45,7 +45,8 @@
 #            Cannot be combined with --only.
 #
 # Environment: PR_GATE_TIMEOUT (seconds per stage-1 job, default 1200), VITEST_MAX_WORKERS
-# (vitest workers per package suite, default 4). Ctrl-C or a TERM stops every job and shard.
+# (Vitest workers per stage-1 package, default 4, or 1 for local --jobs 1).
+# Ctrl-C or a TERM stops every job and shard.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -291,7 +292,14 @@ if [ "$LIST" -eq 1 ]; then
 fi
 
 echo "PR gate: HEAD $(git -C "$ROOT" rev-parse --short HEAD) against $BASE (merge base $(git -C "$ROOT" rev-parse --short "$MERGE_BASE")); logs in $OUT"
-echo "Stage 1: $(wc -l < "$JOBLIST" | tr -d ' ') jobs$GROUP_NOTE, $JOBS at a time"
+# A single local package can still occupy four cores. Choose the limit before
+# --run-one sets CI, and pass it only to stage 1 so server sharding is unchanged.
+default_workers=4
+if [ "$JOBS" = 1 ] && [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
+  default_workers=1
+fi
+workers="${VITEST_MAX_WORKERS:-$default_workers}"
+echo "Stage 1: $(wc -l < "$JOBLIST" | tr -d ' ') jobs$GROUP_NOTE, $JOBS at a time, Vitest worker limit $workers per package"
 if [ "$(uname -s)" != Darwin ] && [ -z "$ONLY" ]; then
   echo "fleet: not run on $(uname -s); the fleet tests need macOS (checks.yml fleet job, release stage 1)"
 fi
@@ -301,7 +309,7 @@ runner=0
 # GNU xargs runs its command once on empty input, which would fail an empty group; the
 # ungrouped run keeps its old behaviour.
 if [ -s "$JOBLIST" ] || [ "$GROUP" -eq 0 ]; then
-  job_pool "$JOBLIST" "$JOBS" bash "$SELF" --run-one "$OUT" || runner=$?
+  VITEST_MAX_WORKERS="$workers" job_pool "$JOBLIST" "$JOBS" bash "$SELF" --run-one "$OUT" || runner=$?
 fi
 
 stage1_failed=0

@@ -351,6 +351,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Share bundles (1930 AC-18): a preview reads the picked files; a freeze keeps a copy of them.
   [WS_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesList]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesGrant]: AuthSettingsWriteScope,
+  [WS_METHODS.shareBundlesRevoke]: AuthSettingsWriteScope,
+  [WS_METHODS.shareBundlesMoveGrant]: AuthSettingsWriteScope,
+  [WS_METHODS.shareBundlesGrants]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesEvents]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesOpen]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
