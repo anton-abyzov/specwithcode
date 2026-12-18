@@ -96,7 +96,7 @@ export class ElectronDialog extends Context.Service<
     readonly pickSaveFile: (input: {
       owner: Option.Option<Electron.BrowserWindow>;
       defaultPath: string;
-    }) => Effect.Effect<Option.Option<string>, ElectronDialogPickFolderError>;
+    }) => Effect.Effect<Option.Option<string>, ElectronDialogPickFilesError>;
     readonly pickFolder: (
       input: ElectronDialogPickFolderInput,
     ) => Effect.Effect<Option.Option<string>, ElectronDialogPickFolderError>;
@@ -126,7 +126,7 @@ export const make = ElectronDialog.of({
           ? Electron.dialog.showSaveDialog(owner.value, options)
           : Electron.dialog.showSaveDialog(options),
       catch: (cause) =>
-        new ElectronDialogPickFolderError({
+        new ElectronDialogPickFilesError({
           ownerWindowId: Option.isSome(owner) ? owner.value.id : null,
           defaultPath,
           cause,

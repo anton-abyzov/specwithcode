@@ -1,3 +1,4 @@
+import { shareBundlesFr } from "./shareBundles/fr";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupFr } from "./sharedModelSetup/fr";
 import { projectModelsFr } from "./projectModels/fr";
@@ -32,6 +33,7 @@ import { storageReclaimFr } from "./storageReclaim/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
+  ...shareBundlesFr,
   ...sharedModelSetupFr,
   ...projectModelsFr,
   ...settingsAreasFr,

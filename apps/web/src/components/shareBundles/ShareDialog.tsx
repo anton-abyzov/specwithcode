@@ -8,6 +8,7 @@ import {
   shareEntryTypeOf,
   type EnvironmentId,
   type ProjectId,
+  type ShareBundleId,
   type SharePreview,
   type SharePreviewInput,
   type ShareSelectionItem,
@@ -87,6 +88,9 @@ export function useShareSelection(
       const row = lookup.get(id);
       return row && target.projectId ? (
         <Checkbox
+          onMouseDown={(event) => {
+            if (event.shiftKey) event.preventDefault();
+          }}
           aria-label={row.name}
           checked={selection.ids.has(id)}
           onCheckedChange={(_, details) =>
@@ -243,12 +247,12 @@ export function PreviewDetails({
         </p>
       )}
       {p.findings.length > 0 && (
-        <section className="rounded-lg border border-amber-500/50 p-3">
+        <section className="rounded-lg border border-destructive/40 p-3">
           <strong>
             {tx("Findings")} ({p.findings.length})
           </strong>
-          {p.findings.map((f, i) => (
-            <div className={rowClass} key={i}>
+          {p.findings.map((f) => (
+            <div className={rowClass} key={JSON.stringify([f.path, f.finding, f.detail])}>
               <bdi className={pathClass}>{f.path}</bdi>
               <span>
                 {tx(findings[f.finding])} {f.detail} · {tx(scans[f.scan])} ·{" "}
@@ -316,6 +320,10 @@ export function ShareDialog({
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [frozen, setFrozen] = useState<{
+    receipt: Receipt;
+    id: ShareBundleId;
+  } | null>(null);
   const [retry, setRetry] = useState(0);
   const read = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const write = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -336,16 +344,16 @@ export function ShareDialog({
   const [ready, setReady] = useState<typeof input | null>(null);
   const current = read && ready === input ? receipt : null;
   useEffect(() => {
-    setError("");
-    setReceipt(null);
     if (!read || !input.title) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
+      setError("");
+      setReceipt(null);
       const request = { projectId, items, title: input.title, choices };
       const first = unwrap(await preview({ environmentId, input: request }));
       if (signal.aborted) return;
-      const whiteboards = await whiteboardExports(
+      let whiteboards = await whiteboardExports(
         first.files,
         async (relativePath) => {
           const board = unwrap(
@@ -359,13 +367,34 @@ export function ShareDialog({
         signal,
       );
       if (signal.aborted) return;
-      const exact = { ...request, whiteboards };
-      const final = whiteboards.length
-        ? unwrap(await preview({ environmentId, input: exact }))
-        : first;
+      // The server can decline a drawing the browser could export. Drop only
+      // that pair and ask for a new inventory, including the no-image notice.
+      let final = first;
+      while (whiteboards.length && !signal.aborted) {
+        const result = await preview({ environmentId, input: { ...request, whiteboards } });
+        if (result._tag === "Success") {
+          final = result.value;
+          break;
+        }
+        const failure = squashAtomCommandFailure(result);
+        if (
+          !failure ||
+          typeof failure !== "object" ||
+          !("code" in failure) ||
+          failure.code !== "invalid" ||
+          !("path" in failure)
+        )
+          throw failure;
+        const remaining = whiteboards.filter((pair) => pair.path !== failure.path);
+        if (remaining.length === whiteboards.length) throw failure;
+        whiteboards = remaining;
+      }
       if (!signal.aborted) {
         setReady(input);
-        setReceipt({ input: exact, preview: final });
+        setReceipt({
+          input: whiteboards.length ? { ...request, whiteboards } : request,
+          preview: final,
+        });
       }
     }
     const timer = setTimeout(
@@ -387,10 +416,17 @@ export function ShareDialog({
     try {
       const path = await ensureLocalApi().dialogs.pickSaveFile?.(current.input.title);
       if (!path) return;
-      const bundle = unwrap(
-        await freeze({ environmentId, input: confirmedPreview(current.input, current.preview) }),
-      );
-      unwrap(await exportZip({ environmentId, input: { id: bundle.manifest.id, path } }));
+      const id =
+        frozen?.receipt === current
+          ? frozen.id
+          : unwrap(
+              await freeze({
+                environmentId,
+                input: confirmedPreview(current.input, current.preview),
+              }),
+            ).manifest.id;
+      setFrozen({ receipt: current, id });
+      unwrap(await exportZip({ environmentId, input: { id, path } }));
       onClose();
     } catch (e) {
       setError(String(e));
@@ -451,7 +487,7 @@ export function ShareDialog({
             </Button>
           )}
           {["Private link", "Public link", "Share with a person"].map((label) => (
-            <Button size="sm" variant="outline" key={label} disabled>
+            <Button size="sm" variant="ghost-muted" key={label} disabled>
               {tx(label)}
             </Button>
           ))}

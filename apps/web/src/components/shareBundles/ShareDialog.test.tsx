@@ -1,3 +1,4 @@
+import { whiteboardExports } from "./whiteboardExports";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 import type { SharePreview } from "@specweave-studio/contracts";
@@ -43,4 +44,25 @@ it("shows the exact inventory, omissions, findings and four scan counts", () => 
     expect(html).toContain(label);
   expect(html).not.toMatch(/clean/i);
   expect(html.match(/>Include</g)).toHaveLength(1);
+});
+
+it("attempts at most twenty boards and omits failed drawings", async () => {
+  const files = Array.from({ length: 21 }, (_, i) => ({
+    path: i + ".excalidraw",
+    sourcePath: "docs/" + i + ".excalidraw",
+    size: 1,
+    type: "whiteboard" as const,
+    scan: "checked" as const,
+  }));
+  const reads: string[] = [];
+  const pairs = await whiteboardExports(
+    files,
+    async (path) => {
+      reads.push(path);
+      return "invalid";
+    },
+    new AbortController().signal,
+  );
+  expect(reads).toEqual(files.slice(0, 20).map((file) => file.sourcePath));
+  expect(pairs).toEqual([]);
 });

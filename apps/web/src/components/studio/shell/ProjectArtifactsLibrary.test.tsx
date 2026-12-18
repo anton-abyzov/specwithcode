@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import type { EnvironmentId, ThreadId, ProjectId } from "@specweave-studio/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -53,6 +53,7 @@ let frames: FrameRequestCallback[] = [];
 
 const library = (view: "list" | "grid") => (
   <ProjectArtifactsLibrary
+    projectId={"synthetic" as ProjectId}
     environmentId={env}
     workspaceRoot="/work/app"
     artifacts={artifacts}
@@ -137,6 +138,17 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("keeps selection in the header when switching between list and grid", async () => {
+  await render();
+  const checkbox = () => container.querySelector<HTMLElement>('[role="checkbox"]')!;
+  await act(async () => checkbox().click());
+  expect(container.textContent).toContain("Share… (1)");
+  await render("grid");
+  expect(checkbox().getAttribute("aria-checked")).toBe("true");
+  await act(async () => checkbox().click());
+  expect(container.textContent).not.toContain("Share… (1)");
 });
 
 describe("resizable artifact columns", () => {

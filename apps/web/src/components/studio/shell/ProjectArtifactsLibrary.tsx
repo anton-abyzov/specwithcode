@@ -6,7 +6,7 @@
  */
 import { useShareSelection } from "../../shareBundles/ShareDialog";
 import { pathRow, type PickRow } from "../../shareBundles/selectionModel";
-import type { EnvironmentId, ThreadId, ProjectId } from "@specweave-studio/contracts";
+import { type EnvironmentId, ThreadId, type ProjectId } from "@specweave-studio/contracts";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -641,7 +641,20 @@ export function ProjectArtifactsLibrary(props: {
           },
         },
       ];
-    return pathRow(a.id, a.title, a.path);
+    if (a.app && !a.app.source && a.app.environmentId === props.environmentId) {
+      return [
+        {
+          id: a.id,
+          name: a.title,
+          item: {
+            kind: "html-render",
+            threadId: ThreadId.make(a.app.threadId),
+            attachmentId: a.app.attachmentId,
+          },
+        },
+      ];
+    }
+    return pathRow(a.id, a.title, a.path ?? a.design?.ref.path ?? null);
   });
   const share = useShareSelection(
     {
