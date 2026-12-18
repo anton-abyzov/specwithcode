@@ -1,7 +1,8 @@
 // Headless checks of Usage > Machines on invented data (increment 1938). Run after building:
 //   node node_modules/vite-plus/bin/vp build --config apps/web/tests/usage-machines-layout/vite.config.ts
 //   node apps/web/tests/usage-machines-layout/verify.mjs /absolute/owned/report-dir
-// Checks four scenes (loaded, first load, partial, every machine failed) at three widths and
+// Checks six scenes (loaded, first load, partial, refreshing, settling one machine at a time,
+// every machine failed) at three widths and
 // two text sizes: nothing is cut off, split mid-word, wider than the page or drawn over
 // other text; loading never reads as "no use"; identities stay distinct; cost says it is an
 // equivalent. Writes screenshots and problems.txt, and exits non-zero on a miss.
@@ -110,7 +111,7 @@ function layoutProblems() {
   return [...new Set(out)];
 }
 
-const SCENES = ["loaded", "pending", "partial", "failed"];
+const SCENES = ["loaded", "pending", "partial", "refreshing", "settling", "failed"];
 const problems = [];
 for (const scene of SCENES) {
   if (only && scene !== only) continue;
@@ -129,6 +130,20 @@ for (const scene of SCENES) {
         await page.locator("[data-fixture-ready]").waitFor({ timeout: 15_000 });
         await page.evaluate((pct) => (document.documentElement.style.fontSize = `${pct}%`), size);
         await page.waitForTimeout(250);
+        if (scene === "settling") {
+          // Midway, some machines have answered and the rest still read.
+          await page.screenshot({
+            path: NodePath.join(output, `${scene}-midway-${theme}-${width}-${size}.png`),
+            fullPage: true,
+          });
+          const midway = await page.locator("[data-use='reading']").count();
+          if (midway === 0)
+            problems.push(`${scene} ${theme} ${width}px ${size}%: no row reads midway`);
+          await page.waitForFunction(() => !document.querySelector("[data-use='reading']"), null, {
+            timeout: 10_000,
+          });
+          await page.waitForTimeout(150);
+        }
         const tag = `${scene} ${theme} ${width}px ${size}%`;
         for (const p of await page.evaluate(layoutProblems)) problems.push(`${tag}: ${p}`);
         const text = await page.evaluate(
@@ -136,20 +151,68 @@ for (const scene of SCENES) {
         );
         const has = (pattern) => pattern.test(text);
         // Loading and failure never read as no use.
-        if (scene !== "loaded") {
+        // A machine that already answered may say "No use"; one still reading may not. The
+        // refresh and settled scenes have answers on every row that says it.
+        if (scene === "pending" || scene === "partial" || scene === "failed") {
           if (has(/No use in this period/))
             problems.push(`${tag}: says "No use in this period" before every machine answered`);
           if (has(/No subscription use recorded/))
             problems.push(`${tag}: says no use was recorded while machines are reading or failed`);
         }
-        if (scene === "pending" || scene === "partial") {
+        if (scene === "pending") {
+          if ((await page.locator("[data-machines-skeleton]").count()) === 0)
+            problems.push(`${tag}: the first load shows no skeleton`);
+          if ((await page.locator("[aria-busy='true']").count()) === 0)
+            problems.push(`${tag}: the first load is not marked busy`);
+        }
+        if (scene === "refreshing" || scene === "partial") {
+          const status = await page.locator("[role='status']").allInnerTexts();
+          if (!status.some((line) => /Updating: \d+ of \d+ machines answered/.test(line)))
+            problems.push(`${tag}: a refresh does not say how many machines answered`);
+          if ((await page.locator("[data-machines-skeleton]").count()) > 0)
+            problems.push(`${tag}: a refresh hides the loaded view behind a skeleton`);
+        }
+        if (scene === "refreshing") {
+          if ((await page.locator("[data-use='some']").count()) === 0)
+            problems.push(`${tag}: a refresh drops the use already shown`);
+        }
+        if (scene === "settling" && has(/Reading…|Updating/))
+          problems.push(`${tag}: still says reading after every machine answered`);
+        if (scene === "loaded" || scene === "settling") {
+          // Each machine's account rows add up to its report, straight from the cells.
+          const sums = await page.evaluate(() => {
+            const shown = {};
+            for (const row of document.querySelectorAll("[data-machine-row]")) {
+              const use = row.querySelector("[data-use-tokens]");
+              if (!use) continue;
+              const id = row.getAttribute("data-machine-row");
+              shown[id] = (shown[id] ?? 0) + Number(use.getAttribute("data-use-tokens"));
+            }
+            return { shown, held: window.heldTokens };
+          });
+          for (const [id, held] of Object.entries(sums.held))
+            if (Math.abs((sums.shown[id] ?? 0) - held) > 0.5)
+              problems.push(
+                `${tag}: ${id} rows sum to ${sums.shown[id] ?? 0} tokens, report holds ${held}`,
+              );
+        }
+        if (scene === "partial") {
           const busy = await page.locator("[aria-busy='true'], [role='status']").count();
           if (busy === 0) problems.push(`${tag}: nothing tells assistive tech the view is loading`);
           if (/\bno report\b/i.test(text))
             problems.push(`${tag}: a machine still reading says "no report"`);
         }
-        if (scene === "failed" && !has(/could not|couldn['’]t/i))
-          problems.push(`${tag}: a failed read is not named as a failure`);
+        if (scene === "failed") {
+          if (!has(/could not|couldn['’]t/i))
+            problems.push(`${tag}: a failed read is not named as a failure`);
+          const retry = page.getByRole("button", { name: "Try again" });
+          if ((await retry.count()) === 0) problems.push(`${tag}: a failed read offers no retry`);
+          else if (width === 1280 && size === 100 && theme === "light") {
+            await retry.click();
+            const retries = await page.locator("[data-fixture-ready]").getAttribute("data-retries");
+            if (retries !== "1") problems.push(`${tag}: Try again does not read again`);
+          }
+        }
         if (scene === "loaded") {
           if (!has(/#1/) || !has(/#2/))
             problems.push(`${tag}: two accounts that mask alike are not told apart`);
@@ -162,6 +225,26 @@ for (const scene of SCENES) {
           ])
             if (!text.includes(expected)) problems.push(`${tag}: "${expected}" is not shown whole`);
         }
+        if (scene === "loaded") {
+          // The table view: grouped by subscription, each group naming its unit.
+          await page
+            .getByRole("radio", { name: "Table" })
+            .or(page.getByRole("button", { name: "Table" }))
+            .first()
+            .click();
+          await page.waitForTimeout(200);
+          for (const p of await page.evaluate(layoutProblems)) problems.push(`${tag} table: ${p}`);
+          const groups = await page.locator("[data-share-table-group]").allInnerTexts();
+          if (groups.length === 0)
+            problems.push(`${tag} table: rows are not grouped by subscription`);
+          for (const group of groups)
+            if (!/API-equivalent cost|tokens|requests/.test(group))
+              problems.push(`${tag} table: "${group.trim()}" names no unit`);
+          await page.screenshot({
+            path: NodePath.join(output, `${scene}-table-${theme}-${width}-${size}.png`),
+            fullPage: true,
+          });
+        }
         if (errors.length) problems.push(`${tag}: ${errors.join("; ")}`);
         await page.screenshot({
           path: NodePath.join(output, `${scene}-${theme}-${width}-${size}.png`),
@@ -171,6 +254,28 @@ for (const scene of SCENES) {
       }
     }
   }
+}
+// Skeletons pulse only when motion is welcome.
+for (const reducedMotion of ["reduce", "no-preference"]) {
+  if (only && only !== "pending") break;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion });
+  await page.goto(`${origin}/?scene=pending&theme=light`);
+  await page.locator("[data-fixture-ready]").waitFor({ timeout: 15_000 });
+  if ((await page.locator("[data-machines-skeleton]").count()) === 0) {
+    problems.push(`pending ${reducedMotion}: no skeleton to check for motion`);
+    await page.close();
+    continue;
+  }
+  const animated = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-machines-skeleton] *")].some(
+      (element) => getComputedStyle(element).animationName !== "none",
+    ),
+  );
+  if (animated !== (reducedMotion === "no-preference"))
+    problems.push(
+      `pending ${reducedMotion}: skeletons ${animated ? "move" : "stay still"} when motion is ${reducedMotion}`,
+    );
+  await page.close();
 }
 await browser.close();
 server.close();
