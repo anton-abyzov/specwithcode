@@ -10,6 +10,8 @@ import {
   type ShareReceiveLinkResult,
 } from "@specweave-studio/contracts";
 import { parseShareLink } from "@specweave-studio/shared/shareLink";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { publicHttpsGet, TransportFailure } from "../network/publicHttpsGet.ts";
 import type { BundleService } from "./BundleService.ts";
@@ -21,8 +23,12 @@ const refusal = (
   code: ShareBundleError["code"] = "failed",
 ) => new ShareBundleError({ message, code });
 const changed = () => refusal("The share changed, start again.", "changed");
+const isShareError = Schema.is(ShareBundleError);
 class Busy {
-  constructor(readonly seconds: number) {}
+  readonly seconds: number;
+  constructor(seconds: number) {
+    this.seconds = seconds;
+  }
 }
 const wait = (seconds: number, signal: AbortSignal) =>
   NodeTimersPromises.setTimeout(seconds * 1000, undefined, { signal });
@@ -59,7 +65,7 @@ function statusCheck(status: number, after?: string) {
         ? 15
         : /^\d+$/.test(after)
           ? Number(after)
-          : Math.ceil((Date.parse(after) - Date.now()) / 1000);
+          : Math.ceil((Date.parse(after) - DateTime.toEpochMillis(DateTime.nowUnsafe())) / 1000);
     if (!Number.isFinite(seconds) || seconds > 60)
       throw refusal("This share is busy. Try again later.");
     throw new Busy(Math.max(1, seconds));
@@ -197,7 +203,7 @@ export function receiveLink(
     yield* Effect.callback<void, ShareBundleError>((resume, signal) => {
       const finished = download(input.link, input.passcode, path, signal, options).then(
         () => resume(Effect.void),
-        (error) => resume(Effect.fail(error instanceof ShareBundleError ? error : refusal())),
+        (error) => resume(Effect.fail(isShareError(error) ? error : refusal())),
       );
       return Effect.promise(() => finished);
     });

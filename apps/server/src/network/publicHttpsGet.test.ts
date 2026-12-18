@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- ephemeral TLS endpoint, pinned test dialer only.
+import * as DateTime from "effect/DateTime";
 import * as NodeHttps from "node:https";
 import { expect, it, vi } from "@effect/vitest";
 import { createLanCertificate } from "../fleet/folderTransfer/lanCertificate.ts";
@@ -62,8 +63,8 @@ it("refuses non-public, metadata, mapped and mixed answers before dialing", asyn
 it("pins the checked address, verifies the hostname and checks DNS again per connection", async () => {
   const cert = createLanCertificate({
     role: "source",
-    notBefore: new Date("2020-01-01"),
-    notAfter: new Date("2049-01-01"),
+    notBefore: DateTime.toDateUtc(DateTime.makeUnsafe("2020-01-01")),
+    notAfter: DateTime.toDateUtc(DateTime.makeUnsafe("2049-01-01")),
   });
   const server = NodeHttps.createServer(
     { key: cert.keyPem, cert: cert.certificatePem },

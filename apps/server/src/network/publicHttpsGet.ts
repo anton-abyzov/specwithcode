@@ -2,7 +2,6 @@
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
-import * as NodeTimers from "node:timers";
 import * as NodeTls from "node:tls";
 import type * as NodeHttp from "node:http";
 import { isLocal } from "../htmlRender/publicProxy.ts";
@@ -120,11 +119,10 @@ export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.
       );
       // The body can legitimately take over an hour at the sender's minimum
       // transfer rate. DNS and the initial headers have much shorter deadlines.
-      const headersDue = NodeTimers.setTimeout(
-        () => request.destroy(new TransportFailure()),
-        45000,
-      );
-      const clear = () => NodeTimers.clearTimeout(headersDue);
+      const headersDue = AbortSignal.timeout(45000);
+      const stop = () => request.destroy(new TransportFailure());
+      headersDue.addEventListener("abort", stop, { once: true });
+      const clear = () => headersDue.removeEventListener("abort", stop);
       request.once("response", clear);
       request.once("close", clear);
       request.on("error", () => fail(new TransportFailure()));
