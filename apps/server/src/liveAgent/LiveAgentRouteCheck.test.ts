@@ -7,7 +7,10 @@ import {
   LIVE_AGENT_OPENROUTER_BASE_URL,
   LIVE_AGENT_ROUTE_MODELS_MAX,
 } from "@specweave-studio/shared/liveAgent/modelRoutes";
-import { LIVE_AGENT_CONSENT_VERSION } from "@specweave-studio/shared/liveAgent/protocol";
+import {
+  LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
+} from "@specweave-studio/shared/liveAgent/protocol";
 import type { TeamRulesState } from "@specweave-studio/shared/teamRules";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -208,7 +211,11 @@ it.effect(
         apiKey: secret,
         prices: { inputPerM: 1, outputPerM: 2 },
         decider: "planner",
-        consent: { version: LIVE_AGENT_CONSENT_VERSION, recipients: ["example.org"] },
+        consent: {
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+          recipients: ["example.org"],
+        },
       });
       expect(saved.visionCheck).toMatchObject({ baseUrl, model, ok: true });
       expect(saved).not.toHaveProperty("requireVision");

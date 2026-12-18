@@ -78,9 +78,11 @@ export const LIVE_AGENT_PROTOCOL_VERSION = 7;
  * always acts (Guide and Dry run are gone), so people who had chosen either agree again. 3: the
  * text names everything a step sends (the front app, control places, what was said or typed, the
  * pointer and the earlier steps), not only the picture and the request. 4: the setup text also
- * names the last few requests of the session, which each step already sent.
+ * names the last few requests of the session, which each step already sent. 5: the person also
+ * agrees to what is shared, the whole screen or one app's windows (including parts of them that
+ * other windows cover), and consent names that choice: another choice needs agreeing again.
  */
-export const LIVE_AGENT_CONSENT_VERSION = 4;
+export const LIVE_AGENT_CONSENT_VERSION = 5;
 
 /** Base64 of one JPEG frame. The whole observe record must still fit the record cap. */
 export const LIVE_AGENT_MAX_FRAME_BASE64 = LIVE_AGENT_MAX_RECORD_BYTES - 64 * 1024;
@@ -3042,6 +3044,11 @@ export interface LiveAgentConsent {
    * that showed the audio sentence sends it; absent covers speech on this Mac only.
    */
   readonly audio?: readonly string[];
+  /**
+   * What the person agreed to share, as the consent step showed it. Optional on the wire, so an
+   * older saved consent still loads; consent without it, or for another choice, covers nothing.
+   */
+  readonly share?: LiveAgentShare;
 }
 
 /** What GET answers. The key itself never leaves the server; `hasKey` says whether one is set. */
@@ -3340,11 +3347,12 @@ const prices = (value: unknown): value is LiveAgentPrices | null =>
 const consent = (value: unknown): value is LiveAgentConsent | null =>
   value === null ||
   (isRecord(value) &&
-    keys(value, ["recipients", "version"], ["audio"]) &&
+    keys(value, ["recipients", "version"], ["audio", "share"]) &&
     recipientList(value.recipients) &&
     (value.recipients as unknown[]).length > 0 &&
     int(value.version, 1, MAX_ID) &&
-    optional(value.audio, recipientList));
+    optional(value.audio, recipientList) &&
+    optional(value.share, isLiveAgentShare));
 
 export const isVisionCheck = (value: unknown): value is LiveAgentVisionCheck =>
   isRecord(value) &&
@@ -3557,7 +3565,7 @@ export function textWindowOf(config: LiveAgentConfig | null): {
 
 /**
  * The consent on file names every current recipient, every company in `audio` that receives
- * microphone audio, and is for the current text.
+ * microphone audio, the current sharing choice, and is for the current text.
  */
 export function consentCovers(
   config: LiveAgentConfig,
@@ -3568,6 +3576,8 @@ export function consentCovers(
   return (
     given !== null &&
     given.version === LIVE_AGENT_CONSENT_VERSION &&
+    given.share !== undefined &&
+    sameLiveAgentShare(given.share, config.share) &&
     recipients.length > 0 &&
     recipients.every((name) => given.recipients.includes(name)) &&
     audio.every((name) => (given.audio ?? []).includes(name))

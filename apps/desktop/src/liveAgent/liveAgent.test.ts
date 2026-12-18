@@ -16,6 +16,7 @@ import {
 import { deniedText, notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_FOLLOW_UP_TTL_MS,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
@@ -6154,7 +6155,11 @@ const config: LiveAgentConfig = {
   capUsd: 2,
   confirmSeconds: 8,
   shortcut: "Control+Alt+H",
-  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  consent: {
+    recipients: ["OpenAI"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
+  },
 };
 
 function helperWire(
@@ -6320,7 +6325,10 @@ describe("a session on this Mac", () => {
   };
 
   it("starts the helper with the pinned app, then stops when whole screen is selected", async () => {
-    server.getConfig.mockResolvedValueOnce({ ok: true, value: { ...config, share: safariShare } });
+    server.getConfig.mockResolvedValueOnce({
+      ok: true,
+      value: { ...config, share: safariShare, consent: { ...config.consent!, share: safariShare } },
+    });
     server.startSession.mockResolvedValueOnce({
       ok: true,
       value: { ...grant, share: safariShare },
@@ -6332,6 +6340,44 @@ describe("a session on this Mac", () => {
     expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
     expect(wire.ops().at(-1)).toBe("cancel");
     cancel.resolve();
+  });
+
+  const mail = {
+    ...safariShare,
+    name: "Mail",
+    bundleId: "com.apple.mail",
+    path: "/Applications/Mail.app",
+  } as const;
+  it.each([
+    ["one app", "the whole screen", safariShare, LIVE_AGENT_SHARE_SCREEN],
+    ["another app", "Safari", mail, safariShare],
+    ["the whole screen", "Safari", LIVE_AGENT_SHARE_SCREEN, safariShare],
+  ] as const)("never starts %s on an agreement given for %s", async (_, __, share, agreed) => {
+    const saved = server.getConfig.getMockImplementation()!;
+    server.getConfig.mockImplementation(
+      async () =>
+        ({
+          ok: true,
+          value: { ...config, share, consent: { ...config.consent!, share: agreed } },
+        }) as const,
+    );
+    try {
+      server.startSession.mockResolvedValueOnce({ ok: true, value: { ...grant, share } });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      await sessions.start();
+      await flush();
+      expect(wire.ops()).not.toContain("start");
+      expect(server.endSession).toHaveBeenCalledWith(grant.session);
+      expect(notify).toHaveBeenCalledWith("Confirm who receives the screen in Settings first.");
+    } finally {
+      server.getConfig.mockImplementation(saved);
+      cancel.resolve();
+    }
   });
 
   it("does not start from an outdated review even if the saved recipients still match", async () => {

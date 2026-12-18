@@ -1,8 +1,10 @@
 import {
   consentCovers,
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_VISION_MODELS,
+  sameLiveAgentShare,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
   type LiveAgentPermissionReport,
@@ -140,7 +142,18 @@ async function mount(
   const bridge = {
     getConfig: vi.fn(async () => ok(config)),
     saveConfig: vi.fn<HandsBridge["saveConfig"]>(async (p: LiveAgentConfigPatch) => {
-      const { apiKey, decisionsApiKey, speechApiKey, requireVision: _requireVision, ...rest } = p;
+      const {
+        apiKey,
+        decisionsApiKey,
+        speechApiKey,
+        requireVision: _requireVision,
+        expectedVersion,
+        ...rest
+      } = p;
+      // As the server does: a stale draft is refused, and another sharing choice clears consent.
+      if (expectedVersion !== undefined && expectedVersion !== config.version)
+        return { ok: false, error: "bad_request" };
+      const reshared = !!p.share && !sameLiveAgentShare(p.share, config.share);
       config = {
         ...config,
         // As the server does: moving to the plan without a model saves its default model.
@@ -154,7 +167,9 @@ async function mount(
         ...(apiKey ? { hasKey: true } : {}),
         ...(decisionsApiKey ? { hasDecisionsKey: true } : {}),
         ...(speechApiKey !== undefined ? { hasSpeechKey: !!speechApiKey } : {}),
-        ...(p.speechBackend || speechApiKey !== undefined ? { consent: null } : {}),
+        ...(p.speechBackend || speechApiKey !== undefined || (reshared && !p.consent)
+          ? { consent: null }
+          : {}),
         version: config.version + 1,
       };
       return ok(config);
@@ -254,11 +269,20 @@ it("saves a single-app selection once and keeps it selected if the app closes", 
     bundleId: "com.apple.Safari",
     path: "/Applications/Safari.app",
   } as const;
-  const consent = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+  const consent = {
+    recipients: ["OpenAI"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
+  };
   const shareableApps = vi.fn(async () =>
     ok([{ bundleId: share.bundleId, name: share.name, path: share.path, icon: null }]),
   );
-  const { bridge, toReview } = await mount({ ...chosen, consent }, true, {}, { shareableApps });
+  const { bridge, buttons, toReview } = await mount(
+    { ...chosen, consent },
+    true,
+    {},
+    { shareableApps },
+  );
   await toReview();
   const picker = () => tree.root.find((el) => String(el.type) === "share-picker");
   expect(text()).toContain("What leaves this Mac: Whole screen");
@@ -268,9 +292,44 @@ it("saves a single-app selection once and keeps it selected if the app closes", 
   await act(async () => picker().props.onValueChange(option!.props.value));
   expect(bridge.saveConfig.mock.calls).toEqual([[{ share }]]);
   expect(text()).toContain("What leaves this Mac: Only Safari");
-  expect(text()).toContain("even parts behind other apps");
+  expect(text()).toContain("including parts hidden behind other windows");
   expect(text()).toContain("Safari isn't open right now.");
-  expect(await bridge.getConfig()).toMatchObject({ value: { share, consent } });
+  // The agreement was for the whole screen: one app is agreed to again before any start.
+  expect(await bridge.getConfig()).toMatchObject({ value: { share, consent: null } });
+  expect(buttons("Agree and listen once")).toHaveLength(1);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("never saves an agreement for a sharing choice that changed while the page was open", async () => {
+  const safari = {
+    kind: "app",
+    name: "Safari",
+    bundleId: "com.apple.Safari",
+    path: "/Applications/Safari.app",
+  } as const;
+  const shareableApps = vi.fn(async () => ok([]));
+  const { bridge, click, toReview } = await mount(chosen, true, {}, { shareableApps });
+  await toReview();
+  expect(text()).toContain("What leaves this Mac: Whole screen");
+  // Another window picks one app just after this page checked the settings for the last time.
+  const read = bridge.getConfig.getMockImplementation()!;
+  bridge.getConfig.mockImplementationOnce(async () => {
+    const before = await read();
+    await bridge.saveConfig({ share: safari });
+    return before;
+  });
+  await click("Agree and listen once");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
+  });
+  expect(await bridge.getConfig()).toMatchObject({ value: { share: safari, consent: null } });
+  expect(text()).toContain("Setup changed. Review the new choices before starting.");
+  expect(text()).toContain("What leaves this Mac: Only Safari");
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
@@ -467,7 +526,12 @@ it("never preselects a paid model, saves only a listed one with its price and wa
   expect(bridge.start).not.toHaveBeenCalled();
   await click("Agree and listen once");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(bridge.start).toHaveBeenCalledWith({ listen: true });
@@ -2250,7 +2314,11 @@ const onPlan = {
   hasKey: false,
   prices: null,
   decider: "planner" as const,
-  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  consent: {
+    recipients: ["OpenAI"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
+  },
 };
 const planReading = (state: string, resetsAtMs: number | null = null) => ({
   state,
@@ -2370,7 +2438,12 @@ it("opens a finished setup whose consent was cleared on the last page with one l
   expect(bridge.start).not.toHaveBeenCalled();
   await click("Agree and listen once");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
@@ -2380,7 +2453,11 @@ it("keeps a screen-only agreement separate from microphone audio even with the s
   const { bridge, click } = await resumeAt({
     ...chosen,
     speechBackend: "openai-realtime",
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   });
   expect(text()).toContain("microphone audio");
   expect(text()).toContain("$0.017");
@@ -2389,7 +2466,13 @@ it("keeps a screen-only agreement separate from microphone audio even with the s
   expect(bridge.start).not.toHaveBeenCalled();
   await click("Agree and listen once");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, audio: ["OpenAI"] },
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+      audio: ["OpenAI"],
+    },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
 });
@@ -2419,7 +2502,12 @@ it("asks only to agree again when the consent text changed since the person agre
   expect(bridge.start).not.toHaveBeenCalled();
   await click("Agree and listen once");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
@@ -2541,7 +2629,12 @@ it("goes from the resumed model page straight to the last page, without access o
   expect(text()).toContain("Ready when you are");
   await click("Agree and listen once");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();

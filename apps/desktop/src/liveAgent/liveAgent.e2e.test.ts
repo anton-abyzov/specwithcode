@@ -17,6 +17,7 @@ import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@specweave-
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
   parseHelperRequest,
@@ -425,7 +426,11 @@ describe("Ask Persi end to end on this Mac", () => {
     prices: { inputPerM: 1, outputPerM: 1 },
     decider: "planner",
     speak: false,
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   } as const;
 
   /** A session wired to a fake helper process; timers the loop asks for are kept, never run. */
@@ -475,7 +480,12 @@ describe("Ask Persi end to end on this Mac", () => {
       bundleId: "com.example.fixture",
       path: "/Apps/Private/Fixture.app",
     } as const;
-    const saved = await server.saveConfig({ ...ready, mode: "act", share });
+    const saved = await server.saveConfig({
+      ...ready,
+      mode: "act",
+      share,
+      consent: { ...ready.consent, share },
+    });
     expect(saved).toMatchObject({ ok: true, value: { hasKey: true, mode: "act" } });
     expect(JSON.stringify(saved)).not.toContain("sk-e2e-fixture-key");
 

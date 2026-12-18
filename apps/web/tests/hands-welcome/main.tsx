@@ -17,6 +17,7 @@
 // page and screenshots each step.
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_ROUTE_ERRORS,
   LIVE_AGENT_DEFAULT_CONFIG,
   defaultDecider,
@@ -143,7 +144,14 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
   },
   // The plan with no check picked yet: the check follows `defaultDecider`.
   planFresh: { enabled: true, provider: "codex-plan", model: "gpt-6.1-terra", prices: null },
-  revoked: { ...openai, consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION } },
+  revoked: {
+    ...openai,
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
+  },
   // Set up on the ChatGPT plan, then the safety check changed to OpenAI Decisions in Settings:
   // the server cleared consent, and the check has no key of its own yet.
   safetyChanged: { ...chatgptPlan, decider: "openai-decisions" },

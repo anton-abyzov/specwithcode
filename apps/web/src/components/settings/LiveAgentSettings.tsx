@@ -1290,7 +1290,14 @@ function LiveAgentControls({
               config.consent.version !== LIVE_AGENT_CONSENT_VERSION &&
               recipients.length > 0 &&
               consentCovers(
-                { ...config, consent: { ...config.consent, version: LIVE_AGENT_CONSENT_VERSION } },
+                {
+                  ...config,
+                  consent: {
+                    ...config.consent,
+                    version: LIVE_AGENT_CONSENT_VERSION,
+                    share: config.consent.share ?? config.share,
+                  },
+                },
                 recipients,
                 speechAudioRecipients(config, cloud),
               )
@@ -1305,10 +1312,13 @@ function LiveAgentControls({
             onRetry={() => void refreshStatus()}
             onAgree={(audio) => {
               setSpeechChanged(false);
+              // The agreement names what this page shows as shared; a save in between refuses it.
               void save({
+                expectedVersion: config.version,
                 consent: {
                   recipients: [...recipients],
                   version: LIVE_AGENT_CONSENT_VERSION,
+                  share: config.share,
                   ...(audio.length > 0 ? { audio: [...audio] } : {}),
                 },
               });

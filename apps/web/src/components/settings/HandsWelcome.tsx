@@ -942,6 +942,11 @@ export function HandsSteps({
         setError(tx("Couldn’t save this model. Check the connection and picture again."));
         return;
       }
+      if (patch?.consent && patch.expectedVersion !== undefined && saved.error === "bad_request") {
+        // The settings changed after this page read them: show what is saved now, agree to nothing.
+        if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
+        return;
+      }
       if (saved.error === "shortcut_taken" && patch) {
         const chord = patch.shortcut ?? config?.shortcut ?? "";
         setConflicts((previous) => [...previous.filter((item) => item !== chord), chord]);
@@ -1587,10 +1592,14 @@ export function HandsSteps({
     }
     let reviewedVersion = setup.config.version;
     if (!consent) {
+      // The agreement names the choice this page showed. A save in between (another window, the
+      // picker) makes the server refuse it, so it never binds to a choice nobody reviewed.
       const saved = await read({
+        expectedVersion: setup.config.version,
         consent: {
           recipients: [...status.recipients],
           version: LIVE_AGENT_CONSENT_VERSION,
+          share: setup.config.share,
           ...(audio.length > 0 ? { audio: [...audio] } : {}),
         },
       });

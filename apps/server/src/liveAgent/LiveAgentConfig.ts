@@ -14,6 +14,7 @@
  * The OpenAI Decisions check has its own key, bound to OpenAI, so a non-OpenAI planner and the
  * Decisions check can both have a key. OpenAI speech to text has one too, for the same reason.
  * Choosing where speech becomes text (`speechBackend`) moves a recipient, so it clears consent.
+ * Changing what is shared (`share`) clears consent too: consent names the choice it was given for.
  *
  * The safety check follows the planner until someone picks one: OpenAI Decisions for an OpenAI
  * planner when the team rules allow its model, else Same model (`defaultDecider`). The file marks
@@ -40,6 +41,7 @@ import {
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_SHARE_SCREEN,
   isLiveAgentShare,
+  sameLiveAgentShare,
   defaultDecider,
   isDisplayOnlyPatch,
   parseConfig,
@@ -335,7 +337,9 @@ export function applyPatch(
     checked.speechBackend === "openai-realtime" &&
     (patch.speechApiKey !== undefined ||
       (checked.provider === "openai" && patch.apiKey !== undefined));
-  return (changed || speechBillingChanged) && patch.consent === undefined
+  // Consent names what is shared. Another choice, even one agreed to before, is agreed to again.
+  const reshared = !sameLiveAgentShare(checked.share, current.share);
+  return (changed || speechBillingChanged || reshared) && patch.consent === undefined
     ? { ...checked, consent: null }
     : checked;
 }

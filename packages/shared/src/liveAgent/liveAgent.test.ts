@@ -21,6 +21,7 @@ import {
 } from "./instantCommands.ts";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_MAX_ELEMENT_NAME,
   LIVE_AGENT_MAX_ELEMENTS,
@@ -72,6 +73,7 @@ import {
   type AgentCommand,
   type HelperReply,
   type LiveAgentPermissions,
+  type LiveAgentShare,
 } from "./protocol.ts";
 import { TEST_HOST_BUNDLE_IDS } from "./runTests.ts";
 import {
@@ -1317,7 +1319,11 @@ describe("server routes", () => {
   it("asks for consent again when a recipient is new or the text changed", () => {
     const config = {
       ...LIVE_AGENT_DEFAULT_CONFIG,
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     };
     expect(consentCovers(config, ["OpenAI"])).toBe(true);
     expect(consentCovers(config, ["OpenAI", "Jev"])).toBe(false);
@@ -1326,8 +1332,57 @@ describe("server routes", () => {
     ).toBe(false);
   });
 
+  it("asks for consent again for any other sharing choice, and reads consent saved before it", () => {
+    const safari = {
+      kind: "app",
+      bundleId: "com.apple.Safari",
+      name: "Safari",
+      path: "/Applications/Safari.app",
+    } as const;
+    const mail = {
+      ...safari,
+      bundleId: "com.apple.mail",
+      name: "Mail",
+      path: "/Applications/Mail.app",
+    };
+    const agreed = (share: LiveAgentShare | undefined, current: LiveAgentShare) =>
+      consentCovers(
+        {
+          ...LIVE_AGENT_DEFAULT_CONFIG,
+          share: current,
+          consent: {
+            recipients: ["OpenAI"],
+            version: LIVE_AGENT_CONSENT_VERSION,
+            ...(share ? { share } : {}),
+          },
+        },
+        ["OpenAI"],
+      );
+    expect(agreed(safari, safari)).toBe(true);
+    expect(agreed(LIVE_AGENT_SHARE_SCREEN, LIVE_AGENT_SHARE_SCREEN)).toBe(true);
+    expect(agreed(safari, LIVE_AGENT_SHARE_SCREEN)).toBe(false);
+    expect(agreed(LIVE_AGENT_SHARE_SCREEN, safari)).toBe(false);
+    expect(agreed(safari, mail)).toBe(false);
+    expect(agreed(undefined, LIVE_AGENT_SHARE_SCREEN)).toBe(false);
+    // A consent saved before it named the choice still loads; it just covers nothing.
+    const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION - 1 };
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })?.consent).toEqual(older);
+    const named = { ...older, version: LIVE_AGENT_CONSENT_VERSION, share: safari };
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: named })?.consent).toEqual(named);
+    expect(
+      parseConfig({
+        ...LIVE_AGENT_DEFAULT_CONFIG,
+        consent: { ...named, share: { kind: "window" } },
+      }),
+    ).toBeNull();
+  });
+
   it("names who receives microphone audio in consent, and an older consent still reads", () => {
-    const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+    const older = {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    };
     const named = { ...older, audio: ["OpenAI"] };
     // A consent saved before the audio list parses and covers the recognizer on this Mac.
     const saved = parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })!;
