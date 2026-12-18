@@ -93,6 +93,10 @@ export interface ElectronDialogPickFilesInput {
 export class ElectronDialog extends Context.Service<
   ElectronDialog,
   {
+    readonly pickSaveFile: (input: {
+      owner: Option.Option<Electron.BrowserWindow>;
+      defaultPath: string;
+    }) => Effect.Effect<Option.Option<string>, ElectronDialogPickFolderError>;
     readonly pickFolder: (
       input: ElectronDialogPickFolderInput,
     ) => Effect.Effect<Option.Option<string>, ElectronDialogPickFolderError>;
@@ -108,6 +112,28 @@ export class ElectronDialog extends Context.Service<
 
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = ElectronDialog.of({
+  pickSaveFile: Effect.fn("desktop.electron.dialog.pickSaveFile")(function* ({
+    owner,
+    defaultPath,
+  }) {
+    const options: Electron.SaveDialogOptions = {
+      defaultPath,
+      filters: [{ name: "ZIP", extensions: ["zip"] }],
+    };
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        Option.isSome(owner)
+          ? Electron.dialog.showSaveDialog(owner.value, options)
+          : Electron.dialog.showSaveDialog(options),
+      catch: (cause) =>
+        new ElectronDialogPickFolderError({
+          ownerWindowId: Option.isSome(owner) ? owner.value.id : null,
+          defaultPath,
+          cause,
+        }),
+    });
+    return result.canceled ? Option.none() : Option.fromNullishOr(result.filePath);
+  }),
   pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
     const ownerWindowId = Option.match(input.owner, {
       onNone: () => null,

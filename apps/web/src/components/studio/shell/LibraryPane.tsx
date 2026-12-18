@@ -39,6 +39,9 @@ import { useId, useMemo, useRef, useState } from "react";
 
 import { isWebUrl } from "../../../browser/browserLinkTarget";
 import { useOpenLink } from "../../../browser/useOpenLink";
+import { useShareSelection } from "../../shareBundles/ShareDialog";
+import { pathRow, type PickRow } from "../../shareBundles/selectionModel";
+import { useTx } from "../../../i18n";
 import { useEnvironmentScope } from "../../../state/session";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -310,6 +313,7 @@ export function LibraryPane({
     return result;
   }, [artifactCount, data, designs.designs, directory.directories, expanded, onShowArtifacts]);
 
+  const txShare = useTx();
   const needle = query.trim().toLowerCase();
   const visible = rows.filter(
     (row) =>
@@ -320,6 +324,23 @@ export function LibraryPane({
 
   const { openDesign, copyToPlayground } = designActions;
   const showDesignFile = (summary: DesignSummary) => setOpened(designFile(summary));
+  const share = useShareSelection(
+    { environmentId, projectId, workspaceRoot },
+    visible.flatMap((row): PickRow[] =>
+      row.missing || row.kind === "link" ? [] : pathRow(row.id, row.name, row.location),
+    ),
+  );
+  const shareMenu = (row: LibraryRow) => {
+    const item = share.menu(row.id);
+    return item ? (
+      <span className="flex-none [&>button]:size-6! [&>button]:w-6!">
+        <Menu>
+          <MenuTrigger aria-label={txShare("Share…") + " " + row.name}>⋯</MenuTrigger>
+          <MenuPopup>{item}</MenuPopup>
+        </Menu>
+      </span>
+    ) : null;
+  };
   const designMenu = (summary: DesignSummary) => (
     <LibraryDesignMenu
       title={summary.title || "Untitled"}
@@ -422,6 +443,7 @@ export function LibraryPane({
         aria-labelledby="sws-pane-tab-library"
       >
         <div className="sws-library-toolbar">
+          {share.header}
           <Menu>
             <MenuTrigger
               render={<button type="button" className="sws-library-filter" />}
@@ -564,6 +586,10 @@ export function LibraryPane({
           <ul className="sws-library-grid" aria-label="Library">
             {visible.map((row) => (
               <li key={row.id} className="relative">
+                <span className="absolute top-1 left-1 z-10 flex items-center gap-1">
+                  {share.checkbox(row.id)}
+                  {shareMenu(row)}
+                </span>
                 {row.design ? (
                   <span className="absolute top-1 right-1 z-10">{designMenu(row.design)}</span>
                 ) : null}
@@ -613,15 +639,11 @@ export function LibraryPane({
                 data-kind={row.kind}
                 data-missing={row.missing || undefined}
               >
-                <span
-                  role="gridcell"
-                  className={
-                    row.design ? "sws-library-name flex items-center gap-1" : "sws-library-name"
-                  }
-                >
+                <span role="gridcell" className={"sws-library-name flex items-center gap-1"}>
+                  {share.checkbox(row.id)}
                   <button
                     type="button"
-                    className={row.design ? "w-auto! min-w-0 flex-1" : undefined}
+                    className="w-auto! min-w-0 flex-1"
                     style={{ paddingInlineStart: `${row.depth * 16 + 4}px` }}
                     onClick={() => open(row)}
                     aria-description={row.note ?? row.location ?? undefined}
@@ -647,6 +669,7 @@ export function LibraryPane({
                       <ExternalLinkIcon aria-hidden className="sws-library-external" />
                     ) : null}
                   </button>
+                  {shareMenu(row)}
                   {row.design ? (
                     <span className="flex-none [&>button]:size-6! [&>button]:w-6!">
                       {designMenu(row.design)}

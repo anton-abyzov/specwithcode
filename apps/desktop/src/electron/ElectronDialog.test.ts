@@ -15,12 +15,29 @@ const { showMessageBoxMock, showOpenDialogMock, showErrorBoxMock } = vi.hoisted(
 vi.mock("electron", () => ({
   dialog: {
     showMessageBox: showMessageBoxMock,
+    showSaveDialog: showOpenDialogMock,
     showOpenDialog: showOpenDialogMock,
     showErrorBox: showErrorBoxMock,
   },
 }));
 
 describe("ElectronDialog", () => {
+  it.effect("offers a zip destination and respects cancellation", () =>
+    Effect.gen(function* () {
+      const input = { owner: Option.none(), defaultPath: "notes.zip" };
+      showOpenDialogMock
+        .mockResolvedValueOnce({ canceled: true, filePath: "ignored.zip" })
+        .mockResolvedValueOnce({ canceled: false, filePath: "/tmp/notes.zip" });
+      assert.deepStrictEqual(yield* ElectronDialog.make.pickSaveFile(input), Option.none());
+      assert.deepStrictEqual(
+        yield* ElectronDialog.make.pickSaveFile(input),
+        Option.some("/tmp/notes.zip"),
+      );
+      assert.deepStrictEqual(showOpenDialogMock.mock.calls[0], [
+        { defaultPath: "notes.zip", filters: [{ name: "ZIP", extensions: ["zip"] }] },
+      ]);
+    }),
+  );
   beforeEach(() => {
     showMessageBoxMock.mockReset();
     showOpenDialogMock.mockReset();

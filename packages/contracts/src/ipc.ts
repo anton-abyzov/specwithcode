@@ -1586,6 +1586,7 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
+  pickSaveFile?: (title: string) => Promise<string | null>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Optional while older desktop shells can host a newer web client. */
   pickProjectFavicon?: (initialPath?: string) => Promise<string | null>;
@@ -1781,6 +1782,7 @@ export interface ConfirmDialogOptions {
  */
 export interface LocalApi {
   dialogs: {
+    pickSaveFile?: (title: string) => Promise<string | null>;
     pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
     confirm: (message: string, options?: ConfirmDialogOptions) => Promise<boolean>;
   };

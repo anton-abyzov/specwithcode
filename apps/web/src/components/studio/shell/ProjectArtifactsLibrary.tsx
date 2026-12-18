@@ -4,7 +4,9 @@
  * then newest. A search box, a Recent toggle and one chip per type with its
  * count narrow it; the list's headers sort it, or a grid shows the cards.
  */
-import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import { useShareSelection } from "../../shareBundles/ShareDialog";
+import { pathRow, type PickRow } from "../../shareBundles/selectionModel";
+import type { EnvironmentId, ThreadId, ProjectId } from "@specweave-studio/contracts";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -580,6 +582,7 @@ function ArtifactTableHead(props: {
 }
 
 export function ProjectArtifactsLibrary(props: {
+  readonly projectId?: ProjectId | undefined;
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot: string;
   readonly artifacts: ReadonlyArray<ProjectArtifact>;
@@ -624,6 +627,30 @@ export function ProjectArtifactsLibrary(props: {
     now,
   });
   const visible = sortArtifacts(filtered, sort);
+  const rows = visible.flatMap((a): PickRow[] => {
+    if (a.missing || a.otherProject || (a.root && a.root !== props.workspaceRoot)) return [];
+    if (a.report && a.report.environmentId === props.environmentId)
+      return [
+        {
+          id: a.id,
+          name: a.title,
+          item: {
+            kind: "html-render",
+            threadId: a.report.threadId,
+            attachmentId: a.report.attachmentId,
+          },
+        },
+      ];
+    return pathRow(a.id, a.title, a.path);
+  });
+  const share = useShareSelection(
+    {
+      environmentId: props.environmentId,
+      projectId: props.projectId,
+      workspaceRoot: props.workspaceRoot,
+    },
+    rows,
+  );
   const recentCount = props.artifacts.filter((artifact) => isRecentArtifact(artifact, now)).length;
 
   return (
@@ -645,6 +672,7 @@ export function ProjectArtifactsLibrary(props: {
             }}
           />
         </label>
+        {share.header}
         {props.newMenu}
         <div className="sws-library-views" role="group" aria-label="View">
           <Tip label="List">
@@ -726,18 +754,27 @@ export function ProjectArtifactsLibrary(props: {
       ) : props.view === "grid" ? (
         <ul className="sws-artifact-grid" aria-label="Artifacts">
           {visible.map((artifact) => (
-            <ArtifactCard
-              key={artifact.id}
-              artifact={artifact}
-              environmentId={props.environmentId}
-              workspaceRoot={props.workspaceRoot}
-              now={now}
-              onOpen={() => open(artifact, visible)}
-              onPin={(on) => props.onPin(artifact.id, on)}
-              onOpenThread={props.onOpenThread}
-              extraItems={props.extraItems?.(artifact)}
-              windowed
-            />
+            <li key={artifact.id} className="relative min-w-0">
+              <span className="absolute top-2 left-2 z-10">{share.checkbox(artifact.id)}</span>
+              <ul>
+                <ArtifactCard
+                  artifact={artifact}
+                  environmentId={props.environmentId}
+                  workspaceRoot={props.workspaceRoot}
+                  now={now}
+                  onOpen={() => open(artifact, visible)}
+                  onPin={(on) => props.onPin(artifact.id, on)}
+                  onOpenThread={props.onOpenThread}
+                  extraItems={
+                    <>
+                      {share.menu(artifact.id)}
+                      {props.extraItems?.(artifact)}
+                    </>
+                  }
+                  windowed
+                />
+              </ul>
+            </li>
           ))}
         </ul>
       ) : (
@@ -764,7 +801,8 @@ export function ProjectArtifactsLibrary(props: {
               data-missing={artifact.missing || undefined}
               style={{ "--sws-row-index": Math.min(index, 14) } as CSSProperties}
             >
-              <span role="gridcell" className="sws-library-name">
+              <span role="gridcell" className="sws-library-name flex items-center gap-2">
+                {share.checkbox(artifact.id)}
                 <button
                   type="button"
                   disabled={!canOpenArtifact(artifact)}
@@ -849,7 +887,12 @@ export function ProjectArtifactsLibrary(props: {
                   onOpen={() => open(artifact, visible)}
                   onPin={(on) => props.onPin(artifact.id, on)}
                   onOpenThread={props.onOpenThread}
-                  extraItems={props.extraItems?.(artifact)}
+                  extraItems={
+                    <>
+                      {share.menu(artifact.id)}
+                      {props.extraItems?.(artifact)}
+                    </>
+                  }
                 />
               </span>
             </div>

@@ -18,6 +18,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useViewerOverlay, useViewerOverlayStore } from "~/viewerOverlayStore";
 
+import { SharePageButton } from "../shareBundles/ShareDialog";
 import { InstallAsAppButton } from "../artifactApps/InstallAsAppButton";
 import { HtmlRenderDocument, type HtmlRenderFileTarget } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
@@ -188,12 +189,15 @@ function HtmlStageFrame(props: HtmlRenderFrameProps) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {threadRef && !props.replaced ? (
-            <InstallAsAppButton
-              environmentId={threadRef.environmentId}
-              threadId={threadRef.threadId}
-              attachmentId={attachmentId}
-              title={title}
-            />
+            <>
+              <SharePageButton threadRef={threadRef} attachmentId={attachmentId} title={title} />
+              <InstallAsAppButton
+                environmentId={threadRef.environmentId}
+                threadId={threadRef.threadId}
+                attachmentId={attachmentId}
+                title={title}
+              />
+            </>
           ) : null}
           <Button ref={triggerRef} size="sm" onClick={open} disabled={src === null}>
             <PlayIcon aria-hidden className="size-4" /> {tx("Play")}
@@ -396,12 +400,15 @@ function HtmlReportFrame(props: HtmlRenderFrameProps) {
         <div className="flex shrink-0 items-center gap-2">
           {/* An installed page follows this thread, so it needs the thread to follow. */}
           {threadRef && !props.replaced ? (
-            <InstallAsAppButton
-              environmentId={threadRef.environmentId}
-              threadId={threadRef.threadId}
-              attachmentId={attachmentId}
-              title={title}
-            />
+            <>
+              <SharePageButton threadRef={threadRef} attachmentId={attachmentId} title={title} />
+              <InstallAsAppButton
+                environmentId={threadRef.environmentId}
+                threadId={threadRef.threadId}
+                attachmentId={attachmentId}
+                title={title}
+              />
+            </>
           ) : null}
           {threadRef && !props.replaced ? (
             <PinPageButton threadRef={threadRef} htmlRender={props.htmlRender} />

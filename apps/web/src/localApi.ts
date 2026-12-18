@@ -18,6 +18,7 @@ function resolveAgainstPage(url: string): string | null {
 function createBrowserLocalApi(): LocalApi {
   return {
     dialogs: {
+      pickSaveFile: async (title) => window.desktopBridge?.pickSaveFile?.(title) ?? null,
       pickFolder: async (options) => {
         if (!window.desktopBridge) return null;
         return window.desktopBridge.pickFolder(options);
