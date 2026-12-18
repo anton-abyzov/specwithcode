@@ -29,6 +29,7 @@
  */
 import { matchInstant, namedControl, withoutFillers } from "./instantCommands.ts";
 import { parseOpenRequest } from "./openRequests.ts";
+import { parseRunTests } from "./runTests.ts";
 
 export const VOICE_STABLE_MS = 350;
 export const VOICE_MIN_WORDS = 3;
@@ -346,6 +347,8 @@ const isInstantPhrase = (text: string): boolean =>
   // A plain open ("open the billing project in VS Code") is settled on this Mac with no model,
   // from the final words: a plan on its partial would be a model call for nothing.
   parseOpenRequest(text) !== null ||
+  // "Run the test" is a local routine in the editor in front, also settled with no model.
+  parseRunTests(text) !== null ||
   namedControl(text) !== null ||
   // "Put Safari and Notes" may still become a local split, and "maximize" a window step. Wait
   // for the complete phrase.

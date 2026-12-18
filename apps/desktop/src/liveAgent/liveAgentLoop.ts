@@ -86,6 +86,27 @@ import {
   type OpenRequest,
 } from "@specweave-studio/shared/liveAgent/openRequests";
 import {
+  answerRunTests,
+  isTestHost,
+  parseRunTests,
+  type RunTestsScope,
+} from "@specweave-studio/shared/liveAgent/runTests";
+import {
+  TEST_LABEL_FLAGS,
+  TEST_LABEL_MARKS,
+  TEST_LABEL_SKIPS,
+  TEST_TEXT,
+  countsText,
+  inWorkspace,
+  notFoundText,
+  preflight,
+  readTestLabels,
+  resultText,
+  runProgress,
+  type RunProgress,
+  type TestSnapshot,
+} from "@specweave-studio/shared/liveAgent/testRuns";
+import {
   LIVE_AGENT_HARD_TURNS,
   TurnProgress,
   outcomeKey,
@@ -141,6 +162,7 @@ import {
   type ActOutcome,
   type DropExpect,
   type HelperError,
+  type LabelsReply,
   type ScreenElement,
   type WindowAction,
   type WithheldReason,
@@ -205,6 +227,27 @@ import {
   type PendingChoice,
   type PlaceChoice,
 } from "./liveAgentOpen.ts";
+import {
+  TEST_ACTIVITY,
+  TEST_FIRST_READS,
+  TEST_IDLE_READS,
+  TEST_NOTICE_MS,
+  TEST_NOT_RUN_TEXT,
+  TEST_POLL_MS,
+  TEST_READ_MISSES,
+  TEST_STEADY_MS,
+  TEST_WINDOW_CHANGED_TEXT,
+  TEST_WINDOW_CHANGED_WHILE_TEXT,
+  TESTING_SHOW_MS,
+  chordLine,
+  cutText,
+  editorTab,
+  sameTestAnswer,
+  sameTestWindow,
+  testDeadline,
+  testingTab,
+  type TestAnswer,
+} from "./liveAgentTests.ts";
 import {
   PLAN_CHECKED_CODES,
   PLAN_STATUS_WAIT_MS,
@@ -534,6 +577,8 @@ interface Task {
   micSilent: boolean;
   /** The question about a tie this request may answer, taken when it started. */
   readonly choice: PendingChoice | null;
+  /** The question about which tests to run this request may answer, taken when it started. */
+  readonly testsAsk: TestsAsk | null;
   readonly history: LiveAgentHistoryLine[];
   feedback: string | undefined;
   clocks: ActionClocks | null;
@@ -581,6 +626,14 @@ interface Task {
   drawTurns: number;
   /** Drawing apps on this Mac for a drawing request, read once; undefined until then. */
   drawingApps?: readonly string[];
+  /** The test routine's last read of its VS Code window, to name the workspace in what it says. */
+  tests?: TestsSpeech;
+}
+
+/** What the test routine's sentences name: the workspace of its last read, when one was read. */
+interface TestsSpeech {
+  readonly named: boolean;
+  snapshot: TestSnapshot | null;
 }
 
 /** A launch is the only local step independent of screen coordinates. A planner always needs a frame. */
@@ -637,7 +690,44 @@ interface Turn {
    * reached, so later scrolls that way in this turn are skipped. 0 before that.
    */
   scrollEnd: number;
+  /**
+   * A local routine proves this turn's input itself, from what the app shows after it: a posted
+   * step stays unproven here and closes no input. It never makes a step count as done.
+   */
+  ownProof?: boolean;
+  /** The pill's words for this turn's input, in place of the step's own description. */
+  activity?: string;
 }
+
+/**
+ * The question about which tests to run; only the next request may answer it, and only in the
+ * same VS Code process, window, workspace and file it asked about.
+ */
+interface TestsAsk {
+  readonly options: readonly RunTestsScope[];
+  readonly at: number;
+  readonly pid: number;
+  readonly windowId: number;
+  readonly file: string;
+  readonly workspace: string;
+}
+
+/** Where a routine step started in the task's refusals: only what the step added is its own. */
+interface TestMark {
+  readonly refusals: number;
+}
+
+/** How a step of the test routine came out: the window read after it, a last sentence, or gone. */
+type TestStep =
+  | { readonly kind: "ok"; readonly snapshot: TestSnapshot }
+  | { readonly kind: "stop"; readonly text: string; readonly outcome: ActionOutcome }
+  | { readonly kind: "gone" };
+const TEST_GONE: TestStep = { kind: "gone" };
+const TEST_MOVED: TestStep = {
+  kind: "stop",
+  text: TEST_WINDOW_CHANGED_TEXT,
+  outcome: "failed",
+};
 
 /** One line of a shown Guide step, kept so "repeat" and "back" can show it again. */
 export type LessonLine =
@@ -1410,6 +1500,10 @@ export class LiveAgentLoop {
   #projects: { readonly at: number; readonly list: readonly LiveAgentProject[] } | null = null;
   /** The question last asked about a tie of names; only the next request may answer it. */
   #choice: PendingChoice | null = null;
+  /** The question last asked about which tests to run; only the next request may answer it. */
+  #testsAsk: TestsAsk | null = null;
+  /** Test routines started; a routine overtaken by a newer one leaves the switch to it. */
+  #testsRuns = 0;
   /** The helper said the microphone sends no sound (fix 11). */
   #micSilent = false;
   /** The state this loop last showed on the pill. */
@@ -1680,7 +1774,10 @@ export class LiveAgentLoop {
             this.#parked = { utterance: action.utterance, revision: action.revision };
             break;
           }
-          if (this.#choice && answerChoice(action.text, this.#choice) !== null) {
+          if (
+            (this.#choice && answerChoice(action.text, this.#choice) !== null) ||
+            (this.#testsAsk && answerRunTests(action.text, this.#testsAsk.options) !== null)
+          ) {
             // Its final then runs from the start, as after a plan dropped quietly.
             this.#retry = { utterance: action.utterance, revision: action.revision };
             break;
@@ -1717,7 +1814,9 @@ export class LiveAgentLoop {
             (this.#finalCapped ||
               parallelRequest(action.text) ||
               watchPhotoBooth(action.text) ||
-              (task.choice !== null && answerChoice(action.text, task.choice) !== null))
+              (task.choice !== null && answerChoice(action.text, task.choice) !== null) ||
+              (task.testsAsk !== null &&
+                answerRunTests(action.text, task.testsAsk.options) !== null))
           ) {
             // The final words answer the question about a tie, or were cut off at the cap: the
             // plan on partial speech is dropped and the final runs from the start, with the
@@ -1907,6 +2006,8 @@ export class LiveAgentLoop {
     const task = this.#task;
     this.#retry = null;
     this.#parked = null;
+    // "No" or "cancel" after a question about which tests to run: a later "ok" never runs them.
+    this.#testsAsk = null;
     this.#invalidate(true);
     this.#paused = false;
     if (task) this.#finish(task, "stopped");
@@ -1999,6 +2100,7 @@ export class LiveAgentLoop {
     } else if (previous) this.#discard(previous);
     const now = this.#deps.now();
     const taken = this.#takeChoice();
+    const takenTests = this.#takeTestsAsk();
     const carried = utterance !== null && this.#spent?.utterance === utterance ? this.#spent : null;
     // What came before: the plan this one replaces, else the request it finishes.
     const base = inherit ?? carry?.source ?? null;
@@ -2051,6 +2153,11 @@ export class LiveAgentLoop {
         : previous?.speculative && utterance !== null && previous.utterance === utterance
           ? (previous.choice ?? taken)
           : taken,
+      testsAsk: inherit
+        ? inherit.testsAsk
+        : previous?.speculative && utterance !== null && previous.utterance === utterance
+          ? (previous.testsAsk ?? takenTests)
+          : takenTests,
       history: [...(base?.history ?? [])],
       feedback: undefined,
       clocks: null,
@@ -2147,25 +2254,78 @@ export class LiveAgentLoop {
       // @effect-diagnostics-next-line globalDate:off -- A spoken time reads the local wall clock.
       const quick = quickAnswer(task.text, new Date((this.#deps.wallClock ?? Date.now)()));
       if (quick) return this.#quickAnswer(task, quick.kind, quick.text, gen);
+      // A plain request to run tests, or the answer to the question about it, runs VS Code's own
+      // test commands with no model, before any open grammar reads the words.
+      let testsYield: string | undefined;
+      let testsLooked = false;
+      const request = parseRunTests(task.text);
+      if (this.#mode === "act" && this.#can("labels") && this.#can("chords")) {
+        const testsAnswer =
+          request === null && task.testsAsk
+            ? answerRunTests(task.text, task.testsAsk.options)
+            : null;
+        if (testsAnswer === "no") return this.#testsEnd(task, TEST_NOT_RUN_TEXT, "asked", gen);
+        if (request !== null || testsAnswer !== null) {
+          const spent = task.yieldSpent;
+          const look = await this.#observe(
+            task,
+            gen,
+            "persi",
+            this.#can("focusFrame") ? "focus" : false,
+          );
+          if (!look || this.#stale(gen) || task.finished) return;
+          // A request typed in the Persi panel finds VS Code brought forward: it runs there, and
+          // every sentence names the workspace so the person hears which window ran.
+          if (isTestHost(look.app.bundleId) && look.window !== null && !look.focusOnOtherDisplay) {
+            // An answer holds only for the window the question was about.
+            const asked = testsAnswer !== null ? task.testsAsk : null;
+            if (asked && (look.app.pid !== asked.pid || look.window.id !== asked.windowId))
+              return this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "asked", gen);
+            return this.#runTests(
+              task,
+              request ? request.scope : testsAnswer,
+              look,
+              look.yieldedFrom !== undefined,
+              gen,
+              asked,
+            );
+          }
+          // "This file" with VS Code gone is never sent to the planner.
+          if (testsAnswer !== null)
+            return this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "asked", gen);
+          // Not VS Code in front: the request goes on as before, on a full look. Nothing was
+          // brought forward, so the yield is as it was; a window brought forward stays one the
+          // person never saw.
+          if (look.yieldedFrom === undefined) task.yieldSpent = spent;
+          else testsYield = look.yieldedFrom;
+          testsLooked = true;
+        }
+      }
+      // Words that run tests never open an app or match a shortcut, in any mode and with any helper:
+      // "launch the tests" is not an app called "tests".
+      const testWords = testsLooked || request !== null;
       const indexed = this.#mode !== "guide" && this.#can("apps");
       const choice = task.choice;
       const answer = indexed && choice ? answerChoice(task.text, choice) : null;
-      const open = indexed && !answer ? parseOpenRequest(task.text) : null;
+      const open = indexed && !answer && !testWords ? parseOpenRequest(task.text) : null;
       // A request that only opens an app or a site may look past Persi and a protected app: it
       // types and clicks nothing there. Any other request looks past Persi only. Fix 10: with the
       // app index, an open is matched before any element walk; the look it acts on is kept.
       const placeAnswer = answer !== null && choice !== null && "place" in choice;
       // Guide never opens anything, so it never looks past a protected app either.
+      // A request to run tests ("launch the tests") never opens an app.
       let launch =
-        (answer !== null && !placeAnswer) ||
-        open !== null ||
-        (this.#mode !== "guide" && onlyLaunches(task.text));
+        !testWords &&
+        ((answer !== null && !placeAnswer) ||
+          open !== null ||
+          (this.#mode !== "guide" && onlyLaunches(task.text)));
       // A page on the web that is no known site ("the Lincoln page", "LinkedIn profile") is the
       // planner's: it looks past Persi only, with the elements, like any planner request.
       let planner = open !== null && namesPageOnly(open, task.text);
       const focus =
         !launch &&
         !answer &&
+        !testWords &&
         this.#mode === "act" &&
         this.#can("focusFrame") &&
         needsOnlyFocus(
@@ -2231,6 +2391,8 @@ export class LiveAgentLoop {
         },
       );
       if (!first || this.#stale(gen)) return;
+      if (testsYield !== undefined && first.yieldedFrom === undefined)
+        first = { ...first, yieldedFrom: testsYield };
       if (answer && choice && "place" in choice)
         return this.#placeAnswer(task, choice, answer, first, gen);
       if (answer && choice && !("place" in choice)) {
@@ -2267,7 +2429,7 @@ export class LiveAgentLoop {
         if (!this.#stale(gen)) this.#finish(task, "asked");
         return;
       }
-      const candidate = launchTarget(task.text);
+      const candidate = testWords ? null : launchTarget(task.text);
       // Without the helper's index, today's exact-name lookup decides "switch to". With it, an
       // open this lookup could not settle is never sent by its raw name: the planner looks.
       const installed =
@@ -2286,7 +2448,7 @@ export class LiveAgentLoop {
         ...(this.#lastWindowAt === undefined ? {} : { lastWindowAtMs: this.#lastWindowAt }),
         nowMs: this.#deps.now(),
       });
-      let match = matchInstant(task.text, instantContext(first));
+      let match = testWords ? null : matchInstant(task.text, instantContext(first));
       if (
         (light && !(match && match.lines.every((line) => /^(?:open|visit) /.test(line)))) ||
         (focus && !needsOnlyFocus(match))
@@ -2298,7 +2460,7 @@ export class LiveAgentLoop {
         // The window the first look brought forward is still one the person never saw.
         if (yieldedFrom !== undefined && first.yieldedFrom === undefined)
           first = { ...first, yieldedFrom };
-        match = matchInstant(task.text, instantContext(first));
+        match = testWords ? null : matchInstant(task.text, instantContext(first));
       }
       if (match) return this.#instant(task, match, first, gen);
       if (scrollRepeat(task.text)) {
@@ -2346,6 +2508,607 @@ export class LiveAgentLoop {
     if (!this.#stale(gen) && !task.finished) this.#finish(task, "done");
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Running tests in VS Code: no model
+
+  /**
+   * Runs VS Code's own test command for `scope` in the window of the first look, waits for a
+   * result of that run and says it; asks when the words name no scope. Every key goes through the
+   * usual gate. VS Code's accessibility switch is put back on every way out, unless a newer
+   * routine took over: it puts the switch back itself. `asked` is the question this request
+   * answers, and binds it to the file that question was about.
+   */
+  async #runTests(
+    task: Task,
+    scope: RunTestsScope | null,
+    first: ObserveFrame,
+    named: boolean,
+    gen: number,
+    asked: TestsAsk | null = null,
+  ): Promise<void> {
+    task.committed = true;
+    task.local = true;
+    task.tests = { named, snapshot: null };
+    this.#clocks(task, "instant");
+    const mine = ++this.#testsRuns;
+    try {
+      await this.#testRun(task, scope, first, gen, asked);
+    } finally {
+      if (this.#testsRuns === mine) {
+        try {
+          void this.#deps.helper.request({ op: "labels", end: true }).catch(() => null);
+        } catch {
+          // No pipe: the helper puts the switch back when its session ends.
+        }
+      }
+    }
+  }
+
+  /**
+   * Reads the window, checks it, shows the Testing view, puts the keyboard in the editor, checks
+   * again right before the chord, sends it and waits for a steady result. Nothing is pressed after
+   * the result.
+   */
+  async #testRun(
+    task: Task,
+    scope: RunTestsScope | null,
+    first: ObserveFrame,
+    gen: number,
+    asked: TestsAsk | null,
+  ): Promise<void> {
+    const read = await this.#testWindow(task, first, gen);
+    if (read.kind === "gone") return;
+    if (read.kind === "stop") return this.#testsEnd(task, read.text, read.outcome, gen);
+    let snapshot = read.snapshot;
+    if (asked && (snapshot.file !== asked.file || snapshot.workspace !== asked.workspace))
+      return this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "asked", gen);
+    // The file the run is for, fixed here: the read right before the keys must still show it.
+    const file = snapshot.file;
+    if (scope === null)
+      return this.#testsQuestion(task, TEST_TEXT.askScope, ["file", "all"], first, snapshot, gen);
+    const check = preflight(snapshot, scope);
+    if (check.kind === "stop") return this.#testsEnd(task, check.text, check.end, gen);
+    if (check.kind === "ask")
+      return this.#testsQuestion(task, check.text, check.options, first, snapshot, gen);
+    // The Testing view goes up before the run, so nothing is pressed once the result is in.
+    let shownBefore = snapshot.testingShown;
+    if (!shownBefore) {
+      const shown = await this.#showTesting(task, first, snapshot, gen);
+      if (shown === "gone") return;
+      if (shown === "unshown") {
+        // The tab was pressed but the view never read as shown: the keyboard may have moved, so
+        // the read from before the press is not used.
+        const fresh = await this.#testLabels(task, gen);
+        if (fresh === "gone") return;
+        if (fresh === null) return this.#testsEnd(task, TEST_TEXT.unreadable, "failed", gen);
+        if (!sameTestWindow(first, fresh))
+          return this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "failed", gen);
+        snapshot = this.#testRead(task, fresh);
+      } else if (shown !== "skipped") {
+        shownBefore = true;
+        snapshot = shown;
+      }
+    }
+    const ready = await this.#testReady(task, first, snapshot, scope, gen);
+    if (ready === null) return;
+    let retried = false;
+    for (;;) {
+      const chord = await this.#testChord(task, first, scope, file, gen);
+      if (chord === null) return;
+      // What was on screen right before the keys: only a run that is new since then is a result.
+      const waited = await this.#testWait(task, first, chord.before, chord.since, gen);
+      if (!waited) return;
+      if ("end" in waited) return this.#testsEnd(task, waited.end, "unverified", gen);
+      // VS Code answered the keys.
+      this.#provenStep(task, chord.step);
+      const { progress, now } = waited;
+      switch (progress.kind) {
+        case "notFound": {
+          // Tests may not be discovered until the Testing view was open once. When it could not
+          // be shown before the run, show it now and try the same keys one more time. A notice
+          // that was there before the keys is the answer as it stands.
+          if (!retried && progress.where !== "workspace" && !shownBefore && !waited.stale) {
+            retried = true;
+            const shown = await this.#showTesting(task, first, now, gen);
+            if (shown === "gone") return;
+            if (typeof shown === "object") {
+              shownBefore = true;
+              const again = await this.#testReady(task, first, shown, scope, gen);
+              if (again === null) return;
+              continue;
+            }
+          }
+          task.ended = "not_found";
+          return this.#testsEnd(task, notFoundText(progress.where, scope, now), "asked", gen);
+        }
+        case "error":
+          return this.#testsEnd(task, cutText(progress.text, 200), "failed", gen);
+        case "ended":
+          return this.#testsEnd(task, TEST_TEXT.ended, "unverified", gen);
+        case "counts":
+          return this.#testsEnd(task, countsText(progress.passed, progress.total), "done", gen);
+        case "result":
+          // A failing test is still a request done: it was to run the test and say how it went.
+          return this.#testsEnd(
+            task,
+            resultText(progress.rows, scope, now, { named: task.tests?.named ?? false }),
+            "done",
+            gen,
+          );
+      }
+    }
+  }
+
+  /**
+   * The first read of the window, or a read right before the keys: tried again while it gives no
+   * ready labels, since VS Code may still be publishing its window. The read, a last sentence, or
+   * gone when the request ended.
+   */
+  async #testWindow(task: Task, first: ObserveFrame, gen: number): Promise<TestStep> {
+    for (let read = 0; read < TEST_FIRST_READS; read++) {
+      if (read > 0) {
+        await new Promise<void>((resolve) => this.#deps.after(TEST_POLL_MS, resolve));
+        if (this.#stale(gen) || task.finished) return TEST_GONE;
+      }
+      const reply = await this.#testLabels(task, gen);
+      if (reply === "gone") return TEST_GONE;
+      if (reply === null) continue;
+      if (!sameTestWindow(first, reply)) return TEST_MOVED;
+      return { kind: "ok", snapshot: this.#testRead(task, reply) };
+    }
+    return { kind: "stop", text: TEST_TEXT.unreadable, outcome: "failed" };
+  }
+
+  /** A read of the routine's own window, kept so what the routine says names its workspace. */
+  #testRead(task: Task, reply: LabelsReply): TestSnapshot {
+    const snapshot = readTestLabels(reply);
+    if (task.tests) task.tests.snapshot = snapshot;
+    return snapshot;
+  }
+
+  /**
+   * The checks before the keys on `snapshot`, with the keyboard brought to the editor when it is
+   * elsewhere and the checks run again on the read after that. The snapshot to send the keys on,
+   * or null when the request ended here.
+   */
+  async #testReady(
+    task: Task,
+    first: ObserveFrame,
+    snapshot: TestSnapshot,
+    scope: RunTestsScope,
+    gen: number,
+  ): Promise<TestSnapshot | null> {
+    let now = snapshot;
+    for (let round = 0; ; round++) {
+      const check = preflight(now, scope);
+      if (check.kind === "go") return now;
+      if (check.kind === "stop") {
+        await this.#testsEnd(task, check.text, check.end, gen);
+        return null;
+      }
+      if (check.kind === "ask") {
+        await this.#testsQuestion(task, check.text, check.options, first, now, gen);
+        return null;
+      }
+      if (round > 0) {
+        await this.#testsEnd(task, TEST_TEXT.noFocus, "refused", gen);
+        return null;
+      }
+      const focused = await this.#testFocus(task, first, now, gen);
+      if (focused.kind === "gone") return null;
+      if (focused.kind === "stop") {
+        await this.#testsEnd(task, focused.text, focused.outcome, gen);
+        return null;
+      }
+      now = focused.snapshot;
+    }
+  }
+
+  /** The routine's sentence, naming the workspace once its window was read. */
+  #testsText(task: Task, text: string): string {
+    const where = task.tests;
+    return where?.snapshot ? inWorkspace(text, where.snapshot, where.named) : text;
+  }
+
+  /** Says the routine's last sentence and ends the request with `outcome`. */
+  async #testsEnd(task: Task, text: string, outcome: ActionOutcome, gen: number): Promise<void> {
+    task.local = true;
+    if (!task.clocks) this.#clocks(task, "instant");
+    if (outcome === "asked") task.ended ??= "asked";
+    await this.#say(this.#testsText(task, text), gen).catch(() => null);
+    if (!this.#stale(gen) && !task.finished) this.#finish(task, outcome);
+  }
+
+  /**
+   * Asks which tests to run; the next request may answer with no model, in the same window and
+   * file only.
+   */
+  async #testsQuestion(
+    task: Task,
+    text: string,
+    options: readonly RunTestsScope[],
+    first: ObserveFrame,
+    snapshot: TestSnapshot,
+    gen: number,
+  ): Promise<void> {
+    task.ended = "asked";
+    await this.#say(this.#testsText(task, text), gen).catch(() => null);
+    if (this.#stale(gen) || task.finished) return;
+    if (first.window !== null)
+      this.#testsAsk = {
+        options,
+        at: this.#deps.now(),
+        pid: first.app.pid,
+        windowId: first.window.id,
+        file: snapshot.file,
+        workspace: snapshot.workspace,
+      };
+    this.#finish(task, "asked");
+  }
+
+  /** One gated `labels` read: null when it gave no ready labels, `gone` when the request ended. */
+  async #testLabels(task: Task, gen: number): Promise<LabelsReply | null | "gone"> {
+    if (!(await this.#grantOk(task, gen))) return "gone";
+    const reply = await this.#deps.helper
+      .request({
+        op: "labels",
+        marks: TEST_LABEL_MARKS,
+        flags: TEST_LABEL_FLAGS,
+        skips: TEST_LABEL_SKIPS,
+      })
+      .catch(() => null);
+    if (this.#stale(gen) || task.finished) return "gone";
+    if (
+      reply &&
+      (("error" in reply && (reply.error === "stopped" || reply.error === "cancelled")) ||
+        ("withheld" in reply && reply.withheld === "stopped"))
+    ) {
+      this.#finish(task, "stopped");
+      return "gone";
+    }
+    if (!reply || "error" in reply || "withheld" in reply || "ended" in reply || !reply.ready)
+      return null;
+    return reply;
+  }
+
+  /** A line the routine made, run through the same gate as every local command. */
+  async #testLine(
+    task: Task,
+    look: ObserveFrame,
+    line: ParsedLine,
+    gen: number,
+    activity?: string,
+  ): Promise<{ readonly turn: Turn; readonly step: number }> {
+    const turn: Turn = {
+      ...this.#newTurn(look),
+      planned: false,
+      ownProof: true,
+      ...(activity === undefined ? {} : { activity }),
+    };
+    const step = task.steps.length;
+    this.#parsed(task, line);
+    await this.#process(task, turn, { line, decision: null }, gen);
+    return { turn, step };
+  }
+
+  /** `press #N` on a control of `look`, through the gate; null when the line does not parse. */
+  async #testPress(
+    task: Task,
+    look: ObserveFrame,
+    element: ScreenElement,
+    gen: number,
+  ): Promise<{ readonly turn: Turn; readonly step: number } | null> {
+    const text = `press #${element.n}`;
+    const parsed = parseCommandLine(text, look.frame, {
+      elements: look.elements.map(({ n }) => n),
+      capabilities: this.#capabilities,
+    });
+    if (parsed.kind !== "command") return null;
+    return this.#testLine(task, look, { ...parsed, line: text }, gen);
+  }
+
+  /** A step the routine saw take effect in VS Code's own labels. */
+  #provenStep(task: Task, step: number): void {
+    if (task.steps[step] === "unproven") task.steps[step] = "proven";
+  }
+
+  /** Where a step starts in the task's refusals, for `#testsHalted`. */
+  #testMark(task: Task): TestMark {
+    return { refusals: task.refusals.length };
+  }
+
+  /**
+   * What to say when a routine step did not go in, from what the gate and the helper said: `mark`
+   * is where the step started in the task's refusals, so an earlier step's refusal is never read.
+   */
+  #testsHalted(task: Task, fallback: string, mark: TestMark): TestStep {
+    const last = task.history.at(-1);
+    if (last?.outcome === "unknown_effect")
+      return {
+        kind: "stop",
+        text: last.reason === "chord_not_pending" ? TEST_TEXT.noShortcut : UNSURE_TEXT,
+        outcome: "unverified",
+      };
+    // Someone's half-typed shortcut was waiting in VS Code: the helper posted nothing.
+    if (last?.outcome === "refused" && last.reason === "chord_pending")
+      return { kind: "stop", text: TEST_TEXT.chordBusy, outcome: "refused" };
+    // The helper could not tell whether a shortcut was half-typed: it posted nothing.
+    if (last?.outcome === "refused" && last.reason === "chord_unknown")
+      return { kind: "stop", text: TEST_TEXT.chordUnread, outcome: "refused" };
+    if (task.steps.includes("unknown"))
+      return { kind: "stop", text: UNSURE_TEXT, outcome: "unverified" };
+    const code = task.refusals.length > mark.refusals ? task.refusals.at(-1) : undefined;
+    if (code === "terminal") return { kind: "stop", text: TEST_TEXT.terminal, outcome: "refused" };
+    if (code === "app_changed" || code === "persi_front")
+      return { kind: "stop", text: TEST_WINDOW_CHANGED_TEXT, outcome: "failed" };
+    return { kind: "stop", text: fallback, outcome: "refused" };
+  }
+
+  /** Puts the keyboard in the editor by pressing the active file's own tab, then reads again. */
+  async #testFocus(
+    task: Task,
+    first: ObserveFrame,
+    snapshot: TestSnapshot,
+    gen: number,
+  ): Promise<TestStep> {
+    const blocked: TestStep = {
+      kind: "stop",
+      text: snapshot.terminalFocused ? TEST_TEXT.terminal : TEST_TEXT.noFocus,
+      outcome: "refused",
+    };
+    const look = await this.#observe(task, gen, undefined, true);
+    if (!look || this.#stale(gen) || task.finished) return TEST_GONE;
+    if (!sameTestWindow(first, look)) return TEST_MOVED;
+    const tab = editorTab(look.elements, snapshot);
+    if (!tab) return blocked;
+    const mark = this.#testMark(task);
+    const pressed = await this.#testPress(task, look, tab, gen);
+    if (this.#stale(gen) || task.finished) return TEST_GONE;
+    if (!pressed) return blocked;
+    if (pressed.turn.halted || task.steps[pressed.step] !== "unproven")
+      return this.#testsHalted(task, blocked.text, mark);
+    for (let read = 0; read < TEST_READ_MISSES; read++) {
+      if (read > 0) {
+        await new Promise<void>((resolve) => this.#deps.after(TEST_POLL_MS, resolve));
+        if (this.#stale(gen) || task.finished) return TEST_GONE;
+      }
+      const reply = await this.#testLabels(task, gen);
+      if (reply === "gone") return TEST_GONE;
+      if (!reply) continue;
+      if (!sameTestWindow(first, reply)) return TEST_MOVED;
+      const now = this.#testRead(task, reply);
+      if (now.editorFocused) {
+        this.#provenStep(task, pressed.step);
+        return { kind: "ok", snapshot: now };
+      }
+    }
+    return blocked;
+  }
+
+  /**
+   * Reads the window once more and sends the scope's chord on a fresh look of the same window,
+   * only while that read still passes every check: the same `file` for a run in one file, nothing
+   * unsaved, no run going, the keyboard in the editor. The read, the step index and the wall-clock
+   * time the keys went out, or null when the request ended.
+   */
+  async #testChord(
+    task: Task,
+    first: ObserveFrame,
+    scope: RunTestsScope,
+    file: string,
+    gen: number,
+  ): Promise<{
+    readonly before: TestSnapshot;
+    readonly step: number;
+    readonly since: number;
+  } | null> {
+    const read = await this.#testWindow(task, first, gen);
+    if (read.kind === "gone") return null;
+    if (read.kind === "stop") {
+      await this.#testsEnd(task, read.text, read.outcome, gen);
+      return null;
+    }
+    const before = read.snapshot;
+    // Another tab came up since the first read: the keys would run tests nobody asked about.
+    if (scope !== "all" && before.file !== file) {
+      await this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "failed", gen);
+      return null;
+    }
+    const check = preflight(before, scope);
+    if (check.kind === "stop") {
+      await this.#testsEnd(task, check.text, check.end, gen);
+      return null;
+    }
+    if (check.kind === "ask") {
+      await this.#testsQuestion(task, check.text, check.options, first, before, gen);
+      return null;
+    }
+    if (check.kind === "focus") {
+      await this.#testsEnd(task, TEST_TEXT.noFocus, "refused", gen);
+      return null;
+    }
+    // From here only the look and the gate the chord needs come before the keys.
+    const look = await this.#observe(
+      task,
+      gen,
+      undefined,
+      this.#can("focusFrame") ? "focus" : false,
+    );
+    if (!look || this.#stale(gen) || task.finished) return null;
+    if (!sameTestWindow(first, look)) {
+      await this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "failed", gen);
+      return null;
+    }
+    // VS Code's run label is wall-clock time, so the keys are timed on the same clock.
+    const since = (this.#deps.wallClock ?? Date.now)();
+    const mark = this.#testMark(task);
+    const { turn, step } = await this.#testLine(
+      task,
+      look,
+      chordLine(scope),
+      gen,
+      TEST_ACTIVITY[scope],
+    );
+    if (this.#stale(gen) || task.finished) return null;
+    if (turn.halted || task.steps[step] !== "unproven") {
+      const stop = this.#testsHalted(task, TEST_TEXT.noFocus, mark);
+      if (stop.kind === "stop") await this.#testsEnd(task, stop.text, stop.outcome, gen);
+      return null;
+    }
+    return { before, step, since };
+  }
+
+  /**
+   * Reads the window until the run started by the keys has an answer: a result, the counts or a
+   * run that ended the same on two reads in a row, no tests, or an error. An answer no running
+   * state could contradict must stay the same for 2 s. A "no tests" notice that was on screen
+   * before the keys is the answer once 10 s of good reads show no run and nothing new in Test
+   * Results; `stale` marks it. `end` is the sentence when none came in time (a result read but not
+   * confirmed at the deadline has its own), nothing ran for a while after the run was seen, or the
+   * window could not be read; null when the request ended here.
+   */
+  async #testWait(
+    task: Task,
+    first: ObserveFrame,
+    before: TestSnapshot,
+    since: number,
+    gen: number,
+  ): Promise<
+    | {
+        readonly progress: Exclude<RunProgress, { kind: "waiting" }>;
+        readonly now: TestSnapshot;
+        readonly stale?: true;
+      }
+    | { readonly end: string }
+    | null
+  > {
+    const deadline = testDeadline(this.#deps.now(), task.startedAt);
+    let sawRunning = false;
+    // Whether the last good read showed tests running: only then is "still running" true.
+    let lastRunning = false;
+    let misses = 0;
+    // Good reads in a row with nothing running and no answer, once a run was seen.
+    let idle = 0;
+    // An answer read once: it counts only when a later read says the same.
+    let held: TestAnswer | null = null;
+    let heldAt = 0;
+    let lastRead = false;
+    // When the good reads in a row since the last miss began.
+    let goodSince: number | null = null;
+    for (;;) {
+      const left = deadline - this.#deps.now();
+      if (left <= 0) {
+        if (held === null) return { end: lastRunning ? TEST_TEXT.timeout : TEST_TEXT.noResult };
+        // An answer read just before the deadline gets one more read to confirm it. A run that
+        // ended with nothing to read is no result to name.
+        if (lastRead)
+          return {
+            end: held.progress.kind === "ended" ? TEST_TEXT.noResult : TEST_TEXT.unconfirmed,
+          };
+        lastRead = true;
+      }
+      await new Promise<void>((resolve) =>
+        this.#deps.after(left > 0 ? Math.min(TEST_POLL_MS, left) : TEST_POLL_MS, resolve),
+      );
+      if (this.#stale(gen) || task.finished) return null;
+      const reply = await this.#testLabels(task, gen);
+      if (reply === "gone") return null;
+      if (reply === null) {
+        held = null;
+        idle = 0;
+        goodSince = null;
+        if (++misses >= TEST_READ_MISSES) return { end: TEST_TEXT.noResult };
+        continue;
+      }
+      misses = 0;
+      goodSince ??= this.#deps.now();
+      if (!sameTestWindow(first, reply)) return { end: TEST_WINDOW_CHANGED_WHILE_TEXT };
+      const now = this.#testRead(task, reply);
+      lastRunning = now.running;
+      sawRunning ||= now.running;
+      const progress = runProgress(before, now, sawRunning, since);
+      if (progress.kind === "result" || progress.kind === "counts" || progress.kind === "ended") {
+        idle = 0;
+        const answer: TestAnswer = { progress, now };
+        const at = this.#deps.now();
+        if (held !== null && sameTestAnswer(held, answer)) {
+          const steady =
+            progress.kind !== "result" || !now.signals || !held.now.signals
+              ? at - heldAt >= TEST_STEADY_MS
+              : true;
+          if (steady) return answer;
+          continue;
+        }
+        held = answer;
+        heldAt = at;
+        continue;
+      }
+      held = null;
+      if (progress.kind !== "waiting") return { progress, now };
+      // A "no tests" notice from before the keys hides the same notice after them: VS Code shows
+      // it again and starts no run, so after a while with no run seen, the notice is the answer.
+      if (
+        !sawRunning &&
+        this.#deps.now() - goodSince >= TEST_NOTICE_MS &&
+        now.run === before.run &&
+        now.older === before.older &&
+        (now.notice === "here" || now.notice === "file" || now.notice === "workspace")
+      )
+        return { progress: { kind: "notFound", where: now.notice }, now, stale: true };
+      if (now.running) idle = 0;
+      else if (sawRunning && ++idle >= TEST_IDLE_READS) return { end: TEST_TEXT.noResult };
+    }
+  }
+
+  /**
+   * Shows the Testing view through its tab and waits until it is up: the read with it shown,
+   * `skipped` when nothing was pressed (no tab, or the press was refused), `unshown` when the press
+   * went in but the view never read as shown, `gone` when the request ended. Only a press whose
+   * effect is unknown stops the request.
+   */
+  async #showTesting(
+    task: Task,
+    first: ObserveFrame,
+    snapshot: TestSnapshot,
+    gen: number,
+  ): Promise<TestSnapshot | "skipped" | "unshown" | "gone"> {
+    const look = await this.#observe(task, gen, undefined, true);
+    if (!look || this.#stale(gen) || task.finished) return "gone";
+    if (!sameTestWindow(first, look)) return "skipped";
+    const tab = testingTab(look.elements, snapshot);
+    if (!tab) return "skipped";
+    const mark = this.#testMark(task);
+    const pressed = await this.#testPress(task, look, tab, gen);
+    if (this.#stale(gen) || task.finished) return "gone";
+    if (!pressed) return "skipped";
+    if (
+      task.steps[pressed.step] === "unknown" ||
+      task.history.at(-1)?.outcome === "unknown_effect"
+    ) {
+      const stop = this.#testsHalted(task, TEST_TEXT.noFocus, mark);
+      if (stop.kind === "stop") await this.#testsEnd(task, stop.text, stop.outcome, gen);
+      return "gone";
+    }
+    if (pressed.turn.halted || task.steps[pressed.step] !== "unproven") return "skipped";
+    let shown: TestSnapshot | null = null;
+    const until = this.#deps.now() + TESTING_SHOW_MS;
+    // Wait for the view, and for an old "no tests" notice to go: a notice still there would hide
+    // a second miss.
+    while (this.#deps.now() < until && !(shown && shown.notice === "none")) {
+      await new Promise<void>((resolve) => this.#deps.after(TEST_POLL_MS, resolve));
+      if (this.#stale(gen) || task.finished) return "gone";
+      const reply = await this.#testLabels(task, gen);
+      if (reply === "gone") return "gone";
+      if (!reply) continue;
+      if (!sameTestWindow(first, reply)) return "unshown";
+      const now = this.#testRead(task, reply);
+      if (now.testingShown) shown = now;
+    }
+    if (!shown) return "unshown";
+    this.#provenStep(task, pressed.step);
+    return shown;
+  }
+
   /**
    * The pending question about a tie, taken by the next request whether it answers it or not, and
    * only for a while: a later request never answers an old question.
@@ -2354,6 +3117,13 @@ export class LiveAgentLoop {
     const choice = this.#choice;
     this.#choice = null;
     return choice && this.#deps.now() - choice.at <= CHOICE_TTL_MS ? choice : null;
+  }
+
+  /** The pending question about which tests to run, taken like a question about a tie. */
+  #takeTestsAsk(): TestsAsk | null {
+    const ask = this.#testsAsk;
+    this.#testsAsk = null;
+    return ask && this.#deps.now() - ask.at <= CHOICE_TTL_MS ? ask : null;
   }
 
   /**
@@ -2395,6 +3165,7 @@ export class LiveAgentLoop {
   /** A plan on partial speech that never became the request gives its question back. */
   #restoreChoice(task: Task): void {
     if (task.choice && this.#choice === null) this.#choice = task.choice;
+    if (task.testsAsk && this.#testsAsk === null) this.#testsAsk = task.testsAsk;
   }
 
   /** Where names come from for this request: the helper's index, Persi's projects, folders. */
@@ -4405,7 +5176,13 @@ export class LiveAgentLoop {
         ? { ...command, ...centre(found, fresh.frame) }
         : { ...command, n: found.n };
     const canonical = formatCommand(again);
-    const retry: Turn = { ...this.#newTurn(fresh), planned: turn.planned, acted: turn.acted };
+    const retry: Turn = {
+      ...this.#newTurn(fresh),
+      planned: turn.planned,
+      acted: turn.acted,
+      ...(turn.ownProof ? { ownProof: true } : {}),
+      ...(turn.activity === undefined ? {} : { activity: turn.activity }),
+    };
     const retried: Extract<ParsedLine, { kind: "command" }> = {
       ...line,
       command: again,
@@ -4968,7 +5745,7 @@ export class LiveAgentLoop {
     const activity =
       command.verb === "type" || command.verb === "typeElement"
         ? "Enter text"
-        : describeAction(command, context);
+        : (turn.activity ?? describeAction(command, context));
     this.#state("working", undefined, simulated ? "Preview step" : activity);
     // After a pill the app and window are always read again (H-13), however fast the approval
     // came: a dialog or another window may now be where the step would land (round 5 L-02).
@@ -5122,18 +5899,24 @@ export class LiveAgentLoop {
               : reply.effectT >= helperPost && reply.effectT <= reply.t
                 ? reply.effectT
                 : reply.t;
-          await this.#prove(
-            task,
-            turn,
-            gen,
-            command,
-            own,
-            postedAt,
-            helperPost,
-            dispatch,
-            reply.focusedTarget === true,
-            reply.opened,
-          );
+          if (turn.ownProof) {
+            // The routine that made this line reads the app's own answer to it; a quiet screen
+            // here neither proves the step nor closes input.
+            task.steps.push("unproven");
+            turn.lastT = dispatch;
+          } else
+            await this.#prove(
+              task,
+              turn,
+              gen,
+              command,
+              own,
+              postedAt,
+              helperPost,
+              dispatch,
+              reply.focusedTarget === true,
+              reply.opened,
+            );
           if (this.#stale(gen) || task.finished) return;
         } else {
           const name = target?.element?.name.trim();

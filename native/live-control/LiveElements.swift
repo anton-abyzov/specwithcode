@@ -756,6 +756,599 @@ final class AgentWebAccess {
   }
 }
 
+/// What a bounded search of a window learned. `none` only when the search finished with every
+/// read answered; a deadline, a node cap, a read error or no window is `unknown`.
+enum AgentFound: Equatable {
+  case found
+  case none
+  case unknown
+}
+
+/// Electron apps (VS Code) publish their web content to accessibility only after a client sets
+/// `AXManualAccessibility` on the app. Reading it back gives 0 even when it took, so the helper
+/// remembers every process it switched on and switches each off again at `labels` end, at a
+/// cancel, at stop and at exit. An app whose web content is already published had the switch set
+/// by someone else (a screen reader): it is not set and not recorded, so it is never switched off.
+/// When the probe cannot tell, the switch is set but not recorded: it may be someone else's.
+/// Any thread.
+enum AgentElectronAccess {
+  static let attribute = "AXManualAccessibility"
+  /// How long one app may take to answer the switch back on an exit.
+  static let exitTimeout: Float = 0.2
+  /// How long the probe for content someone else already published may take, and how long its
+  /// one retry may take when the first could not tell.
+  static let probeBudget: TimeInterval = 0.5
+  static let probeRetryBudget: TimeInterval = 1.0
+  private static let lock = NSLock()
+  /// Every process a set was sent to, with its app path and whether the set answered success.
+  private static var switched: [pid_t: (path: String, on: Bool)] = [:]
+
+  /// What `switchOn` does for one process.
+  enum Step: Equatable {
+    /// Nothing is set and nothing new is recorded.
+    case leave
+    /// Recorded first, then set.
+    case set
+    /// Set and not recorded, so it is never switched off: it may be someone else's.
+    case setUnrecorded
+  }
+
+  /// `mine`: nil when this helper has no record for the process and app, else whether its set
+  /// answered success. `accessible`: whether the front window already holds a web area with
+  /// content; it is asked only when there is no record. Pure.
+  static func step(mine: Bool?, accessible: () -> AgentFound) -> Step {
+    switch mine {
+    case true?: return .leave
+    // A set of this helper's own that did not answer success is sent again; it stays recorded.
+    case false?: return .set
+    case nil:
+      switch accessible() {
+      case .found: return .leave
+      case .none: return .set
+      case .unknown: return .setUnrecorded
+      }
+    }
+  }
+
+  /// The probe for published content, given `budget` seconds. A first probe that could not tell
+  /// gets one more with a longer budget; only a second unknown is unknown. Pure over `read`.
+  static func probe(_ read: (TimeInterval) -> AgentFound) -> AgentFound {
+    let first = read(probeBudget)
+    return first == .unknown ? read(probeRetryBudget) : first
+  }
+
+  /// Turns the switch on unless this helper already did, or someone else did, for this process.
+  /// Recorded before the set and kept whatever it answers: a set that timed out may still take,
+  /// and an exit during it must still switch it back. Recorded again after the set, so a restore
+  /// that ran during it cannot leave the switch on with no record.
+  static func switchOn(_ app: NSRunningApplication, accessible: () -> AgentFound) {
+    let pid = app.processIdentifier
+    let path = app.bundleURL?.standardizedFileURL.path ?? ""
+    lock.lock()
+    let mine = switched[pid].flatMap { $0.path == path ? $0.on : nil }
+    lock.unlock()
+    // Read outside the lock: it asks the app.
+    switch step(mine: mine, accessible: accessible) {
+    case .leave: return
+    case .setUnrecorded:
+      let element = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(element, 0.5)
+      _ = AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanTrue)
+      return
+    case .set: break
+    }
+    lock.lock()
+    switched[pid] = (path, false)
+    lock.unlock()
+    let element = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(element, 0.5)
+    let on = AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanTrue) == .success
+    lock.lock()
+    switched[pid] = (path, on)
+    lock.unlock()
+  }
+
+  /// Takes the recorded processes; each is switched back at most once, by whichever path runs first.
+  static func take() -> [pid_t: String] {
+    lock.lock()
+    defer { lock.unlock() }
+    let all = switched.mapValues(\.path)
+    switched = [:]
+    return all
+  }
+
+  /// Switches back every recorded process that still runs the same app; a reused pid is left alone.
+  static func restoreSwitched() {
+    for (pid, path) in take() {
+      guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+            (app.bundleURL?.standardizedFileURL.path ?? "") == path else { continue }
+      let element = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(element, exitTimeout)
+      _ = AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanFalse)
+    }
+  }
+}
+
+/// One node of a `labels` answer: the innermost mark it sits under, its role, its visible name and
+/// the indexes of the requested flags its own class list holds.
+struct AgentLabelItem: Equatable {
+  let mark: Int
+  let role: String
+  let name: String
+  let flags: [Int]
+
+  var json: AgentJSONObject { ["mark": mark, "role": role, "name": name, "flags": flags] }
+}
+
+/// What the labels walk learns about one node before it reads any name.
+enum AgentLabelNode: Equatable {
+  /// A secure field: skipped with everything inside it.
+  case secure
+  /// Its role or subrole could not be read: skipped, and the walk is not complete.
+  case unreadable
+  case open(role: String, id: String?, classes: [String])
+}
+
+/// A `labels` answer without its time and app.
+struct AgentLabelRead {
+  var window: (id: UInt32, title: String)?
+  var windows = 0
+  var document = ""
+  var edited: Bool?
+  var focused: AgentFocused?
+  var focusMark = -1
+  var ready = false
+  var complete = true
+  var items: [AgentLabelItem] = []
+
+  var json: AgentJSONObject {
+    ["window": window.map { ["id": Int($0.id), "title": $0.title] as AgentJSONObject } ?? NSNull(),
+     "windows": windows, "document": document, "edited": edited.map { $0 as Any } ?? NSNull(),
+     "focused": focused?.json ?? NSNull(), "focusMark": focusMark, "ready": ready,
+     "complete": complete, "items": ready ? items.map(\.json) : []]
+  }
+}
+
+/// Capability `labels`: the named, visible nodes of a test host's front window that sit under a
+/// node whose DOM id or class is one of the requested marks. Text of fields is never read.
+enum AgentLabels {
+  static let waitLimit: TimeInterval = 2.0
+  static let waitStep: useconds_t = 80_000
+  static let walkBudget: TimeInterval = 1.0
+  static let maxNodes = 8000
+  /// The whole read stays under the desktop's 4 s reply timeout.
+  static let readLimit: TimeInterval = 3.3
+
+  /// A DOM id or class name to look for, as protocol.ts `LABEL_TOKEN` reads it.
+  static func token(_ value: Any?) -> String? {
+    guard let text = value as? String, text.utf16.count <= AgentWire.maxLabelToken,
+          text.range(of: #"^[A-Za-z0-9._-]+\z"#, options: .regularExpression) != nil else { return nil }
+    return text
+  }
+
+  static func tokens(_ value: Any?, _ count: ClosedRange<Int>) -> [String]? {
+    guard let list = value as? [Any], count.contains(list.count) else { return nil }
+    let found = list.compactMap(token)
+    return found.count == list.count ? found : nil
+  }
+
+  /// Only an app of the test host list, never Persi, never a protected app.
+  static func admitsApp(bundle: String, host: Bool, protected: Bool) -> Bool {
+    AgentPolicy.isTestHost(bundle) && !AgentPolicy.isPersi(bundle) && !host && !protected
+  }
+
+  /// The node's DOM id equals one of `skips` or its class list holds one: it and its subtree are
+  /// left out. Whole names only.
+  static func skipped(id: String?, classes: [String], skips: [String]) -> Bool {
+    skips.contains { $0 == id || classes.contains($0) }
+  }
+
+  /// Roles whose content is typed text. The field itself may be listed by its title or
+  /// description; nothing below it is walked, so its text never is read.
+  static let textEntryRoles = LiveElements.textRoles
+
+  /// The first requested mark this node's DOM id equals or its class list holds, or nil.
+  static func mark(id: String?, classes: [String], marks: [String]) -> Int? {
+    marks.firstIndex { $0 == id || classes.contains($0) }
+  }
+
+  /// The indexes of the requested flags the node's own class list holds; whole names only.
+  static func flags(classes: [String], flags: [String]) -> [Int] {
+    flags.indices.filter { classes.contains(flags[$0]) }
+  }
+
+  /// Title, else description, else the value of static text: one line, trimmed, 300 units at most.
+  /// A field's value is never asked for.
+  static func name(role: String, read: (String) -> String?) -> String {
+    var keys = [kAXTitleAttribute as String, kAXDescriptionAttribute as String]
+    if role == "AXStaticText" { keys.append(kAXValueAttribute as String) }
+    for key in keys {
+      let text = AgentText.line(read(key), max: AgentWire.maxLabelName)
+      if !text.isEmpty { return text }
+    }
+    return ""
+  }
+
+  /// A node is listed when it has a name or a flag and takes up space on screen.
+  static func admits(name: String, flags: [Int], frame: () -> CGRect?) -> Bool {
+    guard !name.isEmpty || !flags.isEmpty, let frame = frame() else { return false }
+    return frame.width > 0 && frame.height > 0
+  }
+
+  /// The innermost mark around the focused element, from its path nearest first, or -1.
+  static func focusMark(path: [(id: String?, classes: [String])], marks: [String]) -> Int {
+    for node in path {
+      if let index = mark(id: node.id, classes: node.classes, marks: marks) { return index }
+    }
+    return -1
+  }
+
+  /// Depth first, in document order. A node that matches a mark opens it for itself and its
+  /// subtree; the innermost open mark wins, and a node that matches two takes the first requested.
+  /// Secure nodes and nodes that match a skip are left out with their subtree, the skip checked
+  /// before any mark; a text field's or area's children are not walked. Pure over its closures.
+  static func walk<Node>(_ root: Node, marks: [String], flags wanted: [String], skips: [String] = [],
+                         node: (Node) -> AgentLabelNode,
+                         text: (Node, String) -> String?, frame: (Node) -> CGRect?, children: (Node) -> [Node]?,
+                         expired: () -> Bool, maxNodes: Int = maxNodes, maxItems: Int = AgentWire.maxLabelItems)
+    -> (items: [AgentLabelItem], complete: Bool) {
+    var stack: [(node: Node, mark: Int?)] = [(root, nil)]
+    var items: [AgentLabelItem] = []
+    var visited = 0
+    var complete = true
+    nodes: while let entry = stack.popLast() {
+      let item = entry.node
+      guard visited < maxNodes, !expired() else { complete = false; break }
+      visited += 1
+      let role: String
+      let open: Int?
+      switch node(item) {
+      case .secure: continue
+      case .unreadable:
+        complete = false
+        continue
+      case .open(let found, let id, let classes):
+        if skipped(id: id, classes: classes, skips: skips) { continue }
+        role = found
+        open = mark(id: id, classes: classes, marks: marks) ?? entry.mark
+        if let open {
+          let flagged = flags(classes: classes, flags: wanted)
+          let label = name(role: role, read: { text(item, $0) })
+          let shown = AgentText.line(role, max: AgentWire.maxRole)
+          if !shown.isEmpty, admits(name: label, flags: flagged, frame: { frame(item) }) {
+            guard items.count < maxItems else { complete = false; break nodes }
+            items.append(AgentLabelItem(mark: open, role: shown, name: label, flags: flagged))
+          }
+        }
+      }
+      if textEntryRoles.contains(role) { continue }
+      guard let below = children(item) else { complete = false; continue }
+      stack.append(contentsOf: below.reversed().map { ($0, open) })
+    }
+    return (items, complete)
+  }
+
+  /// The labels of `app`'s focused (else main) window. Switches the app's accessibility on first,
+  /// then waits for its web content. Off the main thread; bounded by `readLimit`.
+  static func read(_ app: NSRunningApplication, marks: [String], flags: [String], skips: [String] = [])
+    -> AgentLabelRead {
+    let started = ProcessInfo.processInfo.systemUptime
+    let pid = app.processIdentifier
+    let element = AXUIElementCreateApplication(pid)
+    AgentElectronAccess.switchOn(app) {
+      AgentElectronAccess.probe { budget in
+        let ax = AgentAX(budget: budget)
+        return frontWindow(element, ax).map { webContent($0, ax) } ?? .unknown
+      }
+    }
+    var result = AgentLabelRead()
+    while !app.isTerminated {
+      let ax = AgentAX(budget: 0.2)
+      if let window = frontWindow(element, ax), webContent(window, ax) == .found {
+        result.ready = true
+        break
+      }
+      if ProcessInfo.processInfo.systemUptime - started >= waitLimit { break }
+      usleep(waitStep)
+    }
+    let ax = AgentAX(budget: 0.4)
+    let window = frontWindow(element, ax)
+    if let window {
+      let title = AgentText.line(ax.string(window, kAXTitleAttribute), max: 200)
+      if let frame = ax.frame(window),
+         let id = LiveElements.windowID(pid: pid, frame: frame, fullScreen: ax.bool(window, "AXFullScreen") == true) {
+        result.window = (id, title)
+      }
+      result.document = AgentJSON.label(ax.string(window, kAXDocumentAttribute), AgentWire.maxLabelDocument,
+                                        allowEmpty: true) ?? ""
+    }
+    // Every standard window of the app, not only the front one: a test run saves every dirty
+    // editor of the instance, and a floating editor window in front shows only its own tabs.
+    // Read before the focus, so a short budget leaves `edited` unknown, never false.
+    var states: [Bool?] = []
+    var standard = 0
+    if case .value(let raw) = ax.read(element, kAXWindowsAttribute), let windows = raw as? [AXUIElement] {
+      for window in windows.prefix(1000) {
+        switch ax.read(window, kAXSubroleAttribute) {
+        case .value(let subrole) where (subrole as? String) == kAXStandardWindowSubrole:
+          standard += 1
+          states.append(windowEdited(window, ax))
+        case .value(let subrole) where subrole is String: continue
+        case .absent: continue
+        default: states.append(nil)
+        }
+      }
+    }
+    // macOS leaves windows on another Space out of that list, a full-screen main window too.
+    // A window list that cannot be read counts as more windows than were read.
+    result.edited = edited(states, listed: listedWindows(pid: pid) ?? Int.max)
+    result.windows = min(1000, standard)
+    let focus = LiveElements.focused(ax, element)
+    result.focused = focus?.report
+    if let focus, let path = LiveElements.chain(from: focus.element, ax) {
+      result.focusMark = focusMark(path: path.map { item -> (id: String?, classes: [String]) in
+        (ax.string(item, "AXDOMIdentifier"), classes(item, ax))
+      }, marks: marks)
+    }
+    guard result.ready, let window else {
+      result.complete = false
+      return result
+    }
+    let walkAX = AgentAX(budget: max(0, min(walkBudget, started + readLimit - ProcessInfo.processInfo.systemUptime)))
+    var cut = false
+    let found = walk(window, marks: marks, flags: flags, skips: skips, node: { item in
+      // A DOM id or class list that failed is read once more per node before the node is left out.
+      var spare = true
+      return classify(role: walkAX.read(item, kAXRoleAttribute), subrole: walkAX.read(item, kAXSubroleAttribute),
+                      id: { retried({ walkAX.read(item, "AXDOMIdentifier") }, spare: &spare) },
+                      classes: { retried({ walkAX.read(item, "AXDOMClassList") }, spare: &spare) })
+    }, text: { walkAX.string($0, $1) }, frame: { walkAX.frame($0) }, children: { item in
+      guard let list = walkAX.childrenIfKnown(item, limit: 1001) else { return nil }
+      if list.count > 1000 { cut = true }
+      return Array(list.prefix(1000))
+    }, expired: { walkAX.expired })
+    result.items = found.items
+    result.complete = found.complete && !cut
+    return result
+  }
+
+  /// `read` once, and once more when it failed and `spare` still allows one retry, which it uses.
+  /// Pure over `read`.
+  static func retried(_ read: () -> AgentAXRead, spare: inout Bool) -> AgentAXRead {
+    let first = read()
+    guard case .unknown = first, spare else { return first }
+    spare = false
+    return read()
+  }
+
+  /// What the walk learns about one node from its reads. A role, subrole, DOM id or class list
+  /// that failed (a timeout, an app that cannot answer) leaves the node and its subtree out and the
+  /// read incomplete: a node whose id or classes are unknown may be one to skip. No value, or an
+  /// attribute the node does not have, is what a native node answers: no id, no classes. Pure.
+  static func classify(role: AgentAXRead, subrole: AgentAXRead, id: () -> AgentAXRead,
+                   classes: () -> AgentAXRead) -> AgentLabelNode {
+    guard case .value(let rawRole) = role, let role = rawRole as? String else { return .unreadable }
+    guard LiveElements.isOpen(role: role, subrole: subrole) else {
+      switch subrole {
+      case .unknown: return .unreadable
+      case .value(let raw) where !(raw is String): return .unreadable
+      default: return .secure
+      }
+    }
+    let domID: String?
+    switch id() {
+    case .value(let raw):
+      guard let text = raw as? String else { return .unreadable }
+      domID = text
+    case .absent: domID = nil
+    case .unknown: return .unreadable
+    }
+    let list: [String]
+    switch classes() {
+    case .value(let raw):
+      guard let names = raw as? [String] else { return .unreadable }
+      list = names
+    case .absent: list = []
+    case .unknown: return .unreadable
+    }
+    return .open(role: role, id: domID, classes: list)
+  }
+
+  /// Whether the app holds unsaved changes, from the close button of each of its standard windows:
+  /// true when any says so, else nil when any could not be read or none was listed, else false.
+  /// Pure.
+  static func edited(_ windows: [Bool?]) -> Bool? {
+    if windows.contains(true) { return true }
+    if windows.isEmpty || windows.contains(where: { $0 == nil }) { return nil }
+    return false
+  }
+
+  /// `edited` checked against the app's windows the window server lists on every Space. When it
+  /// lists more than the standard windows read, one may be dirty and unread: unknown, unless a
+  /// window read says unsaved. Pure.
+  static func edited(_ windows: [Bool?], listed: Int) -> Bool? {
+    let read = edited(windows)
+    return read != true && listed > windows.count ? nil : read
+  }
+
+  /// A window of `pid` that looks like a document window: layer 0, a name, at least 200 by 150
+  /// points. Pure over one window list row.
+  static func isListedWindow(_ row: [String: Any], pid: pid_t) -> Bool {
+    guard row[kCGWindowOwnerPID as String] as? pid_t == pid, row[kCGWindowLayer as String] as? Int == 0,
+          let name = row[kCGWindowName as String] as? String, !name.isEmpty,
+          let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+          let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+    return rect.width >= 200 && rect.height >= 150
+  }
+
+  /// How many such windows `pid` has, on this Space or another, on screen or not; nil when the
+  /// window list cannot be read. Window names need screen recording, which `labels` requires.
+  static func listedWindows(pid: pid_t) -> Int? {
+    guard let rows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else { return nil }
+    return rows.filter { isListedWindow($0, pid: pid) }.count
+  }
+
+  /// One window's close button `AXEdited`, or nil when it could not be read.
+  static func windowEdited(_ window: AXUIElement, _ ax: AgentAX) -> Bool? {
+    guard case .value(let button) = ax.read(window, kAXCloseButtonAttribute),
+          CFGetTypeID(button) == AXUIElementGetTypeID(),
+          case .value(let raw) = ax.read(button as! AXUIElement, "AXEdited") else { return nil }
+    return raw as? Bool
+  }
+
+  static func frontWindow(_ application: AXUIElement, _ ax: AgentAX) -> AXUIElement? {
+    ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
+  }
+
+  static func classes(_ element: AXUIElement, _ ax: AgentAX) -> [String] {
+    ax.value(element, "AXDOMClassList") as? [String] ?? []
+  }
+
+  static let webContentNodes = 400
+
+  /// Whether the window holds a web area with content (the switch took and the page is
+  /// published): `found`; `none` only after every node up to the cap was read and none had it;
+  /// `unknown` on a read error, the deadline or the node cap.
+  static func webContent(_ window: AXUIElement, _ ax: AgentAX) -> AgentFound {
+    var queue = [window]
+    var index = 0
+    while index < queue.count {
+      guard index < webContentNodes, !ax.expired else { return .unknown }
+      let element = queue[index]
+      index += 1
+      switch ax.read(element, kAXRoleAttribute) {
+      case .unknown: return .unknown
+      case .value(let role) where (role as? String) == "AXWebArea":
+        guard let inside = ax.childrenIfKnown(element, limit: 1) else { return .unknown }
+        if !inside.isEmpty { return .found }
+        continue
+      default: break
+      }
+      // A list as long as the cap runs the queue past it, which reads as unknown above.
+      guard let below = ax.childrenIfKnown(element, limit: webContentNodes) else { return .unknown }
+      queue.append(contentsOf: below)
+    }
+    return .none
+  }
+
+  /// Capability `chords`: whether one node shows the label that the app waits for the second key.
+  /// `found` when its title or description holds `pending` and its frame has a width and a height
+  /// above 0; `none` when the text is not there or the node takes no space (VS Code keeps zero-size
+  /// copies of what it announced); `unknown` when the text is there and the frame cannot be read.
+  /// Pure.
+  static func showsPending(title: String?, description: String?, frame: () -> CGRect?, pending: String) -> AgentFound {
+    guard title?.contains(pending) == true || description?.contains(pending) == true else { return .none }
+    guard let frame = frame() else { return .unknown }
+    return frame.width > 0 && frame.height > 0 ? .found : .none
+  }
+
+  /// The end of a full pending search: `none` only when every read answered and the window held
+  /// published web content. A window whose content is not published shows a few native nodes and
+  /// never the label, so finding none there proves nothing. Pure.
+  static func pendingSearched(unsure: Bool, sawContent: Bool) -> AgentFound {
+    unsure || !sawContent ? .unknown : .none
+  }
+
+  /// Whether a node is the one `within` names: its DOM id equals it or its class list holds it.
+  /// A read that failed is no match. Pure.
+  static func isContainer(id: AgentAXRead, classes: AgentAXRead, within: String) -> Bool {
+    if case .value(let raw) = id, (raw as? String) == within { return true }
+    if case .value(let raw) = classes, let names = raw as? [String], names.contains(within) { return true }
+    return false
+  }
+
+  /// A node of `pid`'s focused (else main) window that shows `pending`, searched in the node
+  /// `within` names when it is sent. Each search reads at most `maxNodes` nodes in all.
+  static func pendingShown(pid: pid_t, pending: String, within: String?, _ ax: AgentAX) -> AgentFound {
+    let window = frontWindow(AXUIElementCreateApplication(pid), ax)
+    return pendingSearch(window, pending: pending, within: within, AgentPendingReads<AXUIElement>(
+      role: { element, unreadable in LiveElements.open(ax, element, unreadable: unreadable)?.role },
+      dom: { (ax.read($0, "AXDOMIdentifier"), ax.read($0, "AXDOMClassList")) },
+      text: { ax.read($0, $1) }, frame: { ax.frame($0) },
+      children: { ax.childrenIfKnown($0, limit: 1001) }, expired: { ax.expired }))
+  }
+
+  /// The pending search, pure over its reads. Read only from open elements; last children first,
+  /// as a status bar sits at the end of the page.
+  /// - Without `within`: the whole window. `none` only when the whole window was read and held
+  ///   web content.
+  /// - With `within`: first the node whose DOM id equals it or whose class list holds it, then
+  ///   only that node and its subtree. `none` only when the container was found and its whole
+  ///   subtree was read. A container not found is `unknown`.
+  /// Any read error, the deadline, the node cap or no window is `unknown`, unless a shown label
+  /// was found first.
+  static func pendingSearch<Node>(_ window: Node?, pending: String, within: String?, maxNodes: Int = maxNodes,
+                                  _ reads: AgentPendingReads<Node>) -> AgentFound {
+    guard let window else { return .unknown }
+    var visited = 0
+    guard let within else { return pendingIn(window, pending: pending, scoped: false, maxNodes, &visited, reads) }
+    var stack = [window]
+    while let node = stack.popLast() {
+      guard visited < maxNodes, !reads.expired() else { return .unknown }
+      visited += 1
+      // A secure or unreadable node is not the container and is not walked into.
+      guard reads.role(node, {}) != nil else { continue }
+      let dom = reads.dom(node)
+      if isContainer(id: dom.id, classes: dom.classes, within: within) {
+        return pendingIn(node, pending: pending, scoped: true, maxNodes, &visited, reads)
+      }
+      guard let below = reads.children(node) else { continue }
+      stack.append(contentsOf: below.prefix(1000))
+    }
+    return .unknown
+  }
+
+  /// The label search from `root`. `scoped`: the root is the named container, which is web content
+  /// itself; otherwise a web area with children must be passed.
+  private static func pendingIn<Node>(_ root: Node, pending: String, scoped: Bool, _ maxNodes: Int,
+                                      _ visited: inout Int, _ reads: AgentPendingReads<Node>) -> AgentFound {
+    var stack = [root]
+    var unsure = false
+    var sawContent = scoped
+    while let element = stack.popLast() {
+      guard visited < maxNodes, !reads.expired() else { return .unknown }
+      visited += 1
+      guard let role = reads.role(element, { unsure = true }) else { continue }
+      var texts: [String?] = []
+      for key in [kAXTitleAttribute, kAXDescriptionAttribute] {
+        switch reads.text(element, key) {
+        case .value(let raw): texts.append(raw as? String)
+        case .absent: texts.append(nil)
+        case .unknown:
+          unsure = true
+          texts.append(nil)
+        }
+      }
+      switch showsPending(title: texts[0], description: texts[1], frame: { reads.frame(element) }, pending: pending) {
+      case .found: return .found
+      case .unknown: unsure = true
+      case .none: break
+      }
+      guard let below = reads.children(element) else {
+        unsure = true
+        continue
+      }
+      if below.count > 1000 { unsure = true }
+      if role == "AXWebArea", !below.isEmpty { sawContent = true }
+      stack.append(contentsOf: below.prefix(1000))
+    }
+    return pendingSearched(unsure: unsure, sawContent: sawContent)
+  }
+}
+
+/// What the pending search reads of one node.
+struct AgentPendingReads<Node> {
+  /// The role of an open node; nil for a secure node or one whose role or subrole could not be
+  /// read, which also calls `unreadable`.
+  let role: (Node, _ unreadable: () -> Void) -> String?
+  let dom: (Node) -> (id: AgentAXRead, classes: AgentAXRead)
+  let text: (Node, String) -> AgentAXRead
+  let frame: (Node) -> CGRect?
+  /// Up to 1001 children, so a cut list shows; nil when the list could not be read.
+  let children: (Node) -> [Node]?
+  let expired: () -> Bool
+}
+
 /// One row of the on-screen window list, as `LiveElements.pickWindow` reads it.
 struct AgentWindowRow: Equatable {
   let id: UInt32

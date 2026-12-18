@@ -71,6 +71,7 @@ import {
   type HelperReply,
   type LiveAgentPermissions,
 } from "./protocol.ts";
+import { TEST_HOST_BUNDLE_IDS } from "./runTests.ts";
 import {
   DENYLIST_APP_NAMES,
   DENYLIST_BUNDLE_IDS,
@@ -377,6 +378,7 @@ describe("safety rules", () => {
     expect([...TERMINAL_APP_NAMES]).toEqual(denylist.terminalAppNames);
     expect([...PERSI_BUNDLE_PREFIXES]).toEqual(denylist.persiPrefixes);
     expect([...TERMINAL_HOST_BUNDLE_IDS]).toEqual(denylist.terminalHostBundleIds);
+    expect([...TEST_HOST_BUNDLE_IDS]).toEqual(denylist.testHostBundleIds);
     for (const id of denylist.bundleIds) expect(isDeniedApp(id.toUpperCase())).toBe(true);
     for (const id of denylist.terminalBundleIds) expect(isTerminalApp(id)).toBe(true);
     for (const name of [...denylist.appNames, ...denylist.terminalAppNames]) {
