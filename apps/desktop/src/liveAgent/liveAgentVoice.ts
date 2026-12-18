@@ -183,6 +183,8 @@ type Outgoing =
       readonly m: Exclude<LiveAgentVoiceSend["m"], "audio">;
       readonly item?: number;
       readonly text?: string;
+      /** A released line: true once GPT-Live took it, false when this Mac must speak it. */
+      readonly spoken?: (taken: boolean) => void;
     };
 
 /**
@@ -303,7 +305,8 @@ export class VoiceRelay {
    */
   utteranceOpened(): void {
     // A final still waiting would take the new utterance's words with its own: it uses this Mac's.
-    this.#release(false, true);
+    // No GPT-Live wait ran out, so no slow note.
+    this.#release(false);
     this.#passOver();
     this.open();
   }
@@ -332,17 +335,25 @@ export class VoiceRelay {
   }
 
   /**
-   * A line the planner released. True when it went to GPT-Live to be spoken, so the helper only
-   * shows it; false when the system voice on this Mac should speak it as before.
+   * A line the planner released. True once the server took it for GPT-Live to speak, so the helper
+   * only shows it; false when the system voice on this Mac should speak it as before, also when
+   * the server dropped it or the session ended first.
    */
-  say(text: string): boolean {
+  say(text: string): Promise<boolean> {
     const line = toSayText(text).slice(0, LIVE_AGENT_MAX_SAY_TEXT);
     if (this.#state !== "open" || this.#voice === null || this.#turnItem === null || line === "")
-      return false;
+      return Promise.resolve(false);
     this.#squelched = false;
-    this.#out.push({ kind: "control", m: "say", item: this.#turnItem, text: line });
+    const taken = Promise.withResolvers<boolean>();
+    this.#out.push({
+      kind: "control",
+      m: "say",
+      item: this.#turnItem,
+      text: line,
+      spoken: taken.resolve,
+    });
     this.#pump();
-    return true;
+    return taken.promise;
   }
 
   /** The helper's `voicePlaying`: GPT-Live hears nothing while its reply plays on the Mac. */
@@ -374,8 +385,7 @@ export class VoiceRelay {
     this.#release(false);
     this.#cancelOpenWait?.();
     this.#cancelOpenWait = null;
-    this.#out = [];
-    this.#outAudioBytes = 0;
+    this.#dropOut();
     this.#preroll = [];
     this.#prerollBytes = 0;
     this.#play = [];
@@ -424,8 +434,12 @@ export class VoiceRelay {
         if (chunk.final) {
           this.#unsettled.delete(chunk.item);
           const text = chunk.text.trim();
-          if (text !== "" && !this.#settled.some((entry) => entry.item === chunk.item))
-            this.#settled.push({ item: chunk.item, text });
+          // A corrected final (late words of the same utterance) replaces the words not used yet.
+          if (text !== "")
+            this.#settled = [
+              ...this.#settled.filter((entry) => entry.item !== chunk.item),
+              { item: chunk.item, text },
+            ].sort((a, b) => a.item - b.item);
         } else this.#unsettled.add(chunk.item);
         this.#settle();
         return;
@@ -457,8 +471,7 @@ export class VoiceRelay {
       // Closed for quiet: the next speech or talk press opens a new one.
       this.#state = "closed";
       this.#voice = null;
-      this.#out = [];
-      this.#outAudioBytes = 0;
+      this.#dropOut();
       this.#release(false);
       return;
     }
@@ -468,8 +481,7 @@ export class VoiceRelay {
       // Otherwise the grant ended and nothing reopens on it.
       this.#state = current !== null && current !== this.#streamSession ? "closed" : "over";
       this.#voice = null;
-      this.#out = [];
-      this.#outAudioBytes = 0;
+      this.#dropOut();
       this.#release(false);
       return;
     }
@@ -485,8 +497,7 @@ export class VoiceRelay {
     this.#state = "fallback";
     this.#cancelOpenWait?.();
     this.#cancelOpenWait = null;
-    this.#out = [];
-    this.#outAudioBytes = 0;
+    this.#dropOut();
     this.#preroll = [];
     this.#prerollBytes = 0;
     this.#play = [];
@@ -547,10 +558,23 @@ export class VoiceRelay {
     // What GPT-Live heard so far belonged to this final: no later turn takes it.
     this.#passOver();
     // GPT-Live sent nothing for it yet: its words may still come, as the next utterance.
-    if (owes && this.#state === "open" && held.event.text.trim() !== "")
+    // While the session is still opening, the backlog of this speech goes up once it opens.
+    if (
+      owes &&
+      (this.#state === "open" || this.#state === "opening") &&
+      held.event.text.trim() !== ""
+    )
       this.#owed = held.event.text;
     if (slow) this.#deps.note(VOICE_SLOW_TEXT);
     held.deliver({ ...held.event, ...timing });
+  }
+
+  /** Nothing queued goes up: a released line still waiting is spoken on this Mac. */
+  #dropOut(): void {
+    const out = this.#out;
+    this.#out = [];
+    this.#outAudioBytes = 0;
+    for (const entry of out) if (entry.kind === "control") entry.spoken?.(false);
   }
 
   /** Every GPT-Live utterance seen so far is spent: its late words are dropped. */
@@ -604,13 +628,16 @@ export class VoiceRelay {
           ? { session, voice: this.#voice, m: "say", item: head.item!, text: head.text! }
           : { session, voice: this.#voice, m: head.m };
     }
+    const spoken = head.kind === "control" ? head.spoken : undefined;
     const generation = this.#generation;
     this.#sending = true;
     void this.#deps.server
       .voiceSend(body, this.#abort?.signal)
       .catch(() => null)
-      .then(() => {
+      .then((result) => {
         this.#sending = false;
+        // Taken only when the server answered ok for a session still serving.
+        spoken?.(result?.ok === true && this.#generation === generation);
         if (this.#generation === generation) this.#pump();
       });
   }

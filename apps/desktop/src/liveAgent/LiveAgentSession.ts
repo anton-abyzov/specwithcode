@@ -203,7 +203,7 @@ function speechRefusalReason(error: LiveAgentBridgeError): string | null {
 }
 
 /** GPT-Live was chosen, but the helper on this Mac cannot stream its audio. */
-export const LIVE_VOICE_HELPER_TEXT = `GPT-Live needs a newer ${LIVE_AGENT_NAME} on this Mac. ${ON_THIS_MAC}`;
+export const LIVE_VOICE_HELPER_TEXT = `GPT-Live needs a newer Persi on this Mac. ${ON_THIS_MAC}`;
 
 /** At startup there is no previous secret, so the helper is already using this Mac. */
 export function speechUnavailableText(error: LiveAgentBridgeError | "helper"): string {
@@ -1381,11 +1381,14 @@ export class LiveAgentSessions {
           get actOpen() {
             return pipe.actOpen;
           },
-          // A released line GPT-Live speaks is only shown here: one voice at a time.
-          request: (body) =>
-            body.op === "say" && body.speak && live.voice?.say(body.text)
-              ? pipe.request({ ...body, speak: false })
-              : pipe.request(body),
+          // A released line GPT-Live speaks is only shown here: one voice at a time. A line the
+          // server did not take is spoken on this Mac, so it is never lost.
+          request: async (body) => {
+            const voice = live.voice;
+            if (body.op === "say" && body.speak && voice && (await voice.say(body.text)))
+              return pipe.request({ ...body, speak: false });
+            return pipe.request(body);
+          },
           notify: (body) => {
             live.state = body.state;
             return pipe.notify(body);
