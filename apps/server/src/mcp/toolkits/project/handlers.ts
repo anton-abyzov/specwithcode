@@ -297,32 +297,48 @@ const projectWantsWorktrees = Effect.fn("mcp.projectWantsWorktrees")(function* (
   return projectUsesWorktrees(resolveProjectSettings(settings, project.id, project));
 });
 
-/** A worker in a worktree set learns where its planning stays (the launch notice). */
+/**
+ * A worker in a worktree set learns where its planning stays, and one the
+ * selector put in the project folder learns why (the launch notice).
+ */
 function withWorktreeSetBrief(
   prompt: string,
   strategy: ThreadLaunch.ThreadLaunchWorkspaceStrategy,
   notice: string | undefined,
+  /** A project-folder placement the selector chose: the thread reads why, too. */
+  briefThread = false,
 ): string {
-  if (strategy.type !== "worktree" || (strategy.repositories?.length ?? 0) === 0) return prompt;
+  const worktreeSet = strategy.type === "worktree" && (strategy.repositories?.length ?? 0) > 0;
+  if (!worktreeSet && !(briefThread && strategy.type === "root")) return prompt;
   if (notice === undefined) return prompt;
   return prompt.trim() === "" ? notice : `${prompt}\n\n${notice}`;
 }
 
 /**
- * Whether another thread of the project has a run going in the project folder
- * (no worktree of its own). The caller is left out: a coordinator runs there
- * and only routes work. An unreadable thread list reads as not busy.
+ * Whether a thread of the project other than its coordinator has a run going
+ * or queued in the project folder (no worktree of its own) on this machine.
+ * The coordinator runs there and only routes work; any other thread there,
+ * the caller included, may be editing. A thread run by another machine works
+ * in that machine's copy. An unreadable thread list reads as not busy.
  */
 function projectFolderBusy(
   threads: Pick<ThreadManagement.ThreadManagementServiceShape, "listProjectThreads">,
   projectId: ProjectId,
-  callerId: ThreadId | undefined,
+  coordinatorId: string | null | undefined,
 ): Effect.Effect<boolean> {
   return threads.listProjectThreads({ projectId, includeSubagents: true }).pipe(
     Effect.map((shells) =>
       shells.some(
         (shell) =>
-          shell.id !== callerId && shell.worktreePath === null && shell.activeRunId !== null,
+          shell.id !== coordinatorId &&
+          shell.worktreePath === null &&
+          shell.deletedAt === null &&
+          shell.archivedAt === null &&
+          (shell.executionMachineId === undefined ||
+            shell.executionMachineId === shell.ownerMachineId) &&
+          (shell.activeRunId !== null ||
+            ((shell.latestRunId ?? null) !== null &&
+              (shell.latestRunCompletedAt ?? null) === null)),
       ),
     ),
     Effect.orElseSucceed(() => false),
@@ -358,6 +374,7 @@ const projectLaunchWorkspace = Effect.fn("mcp.projectLaunchWorkspace")(function*
   if (settings === null) return root;
   const resolved = resolveProjectSettings(settings, project.id, project);
   if (!projectUsesWorktrees(resolved)) return root;
+  const separateClones = yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot));
   // Worktrees are for building work; everything else starts in the project folder.
   const incrementKind =
     increment === undefined ? undefined : yield* Effect.promise(() => readIncrementKind(increment));
@@ -368,14 +385,13 @@ const projectLaunchWorkspace = Effect.fn("mcp.projectLaunchWorkspace")(function*
     projectFolderBusy: yield* task.projectFolderBusy,
   });
   if (placement.placement === "root") {
-    const notice = rootPlacementNotice(placement.reason);
-    return notice === undefined ? root : { ...root, notice };
+    const notice = rootPlacementNotice(placement.reason, { separateClones });
+    return notice === undefined ? root : { ...root, notice, briefThread: true as const };
   }
   const git = yield* GitVcsDriver.GitVcsDriver;
   const readStatus = Effect.suspend(() =>
     git.statusDetailsLocal(project.workspaceRoot, { includeDivergence: false }),
   ).pipe(Effect.orElseSucceed(() => null));
-  const separateClones = yield* Effect.promise(() => holdsSeparateClones(project.workspaceRoot));
   const repositories =
     increment === undefined
       ? null
@@ -1239,7 +1255,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               : yield* projectLaunchWorkspace(planProject, increment.increment, {
                   incrementRef: input.increment,
                   taskClass: input.taskClass,
-                  projectFolderBusy: projectFolderBusy(context.threads, planProject.id, caller?.id),
+                  projectFolderBusy: projectFolderBusy(
+                    context.threads,
+                    planProject.id,
+                    planProject.workspaceSettings?.coordinatorThreadId,
+                  ),
                 });
         const workspaceStrategy = workspace.strategy;
         const result = yield* guardTopicLaunch(
@@ -1283,6 +1303,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                         withIncrementBrief(input.message ?? "", increment),
                         workspaceStrategy,
                         "notice" in workspace ? workspace.notice : undefined,
+                        "briefThread" in workspace && workspace.briefThread === true,
                       ),
                       routing ?? null,
                     ),

@@ -129,6 +129,11 @@ it("keeps worktrees for building work and the project folder for everything else
   expect(rootPlacementNotice("new-increment")).toBeUndefined();
   expect(rootPlacementNotice("project-folder-busy")).toBeUndefined();
   expect(rootPlacementNotice("simple-task")).toContain("studio_worktree_handoff");
+  // A folder of separate clones may not be a Git repository: the work is launched again.
+  expect(rootPlacementNotice("simple-task", { separateClones: true })).not.toContain(
+    "studio_worktree_handoff",
+  );
+  expect(rootPlacementNotice("simple-task", { separateClones: true })).toContain('increment "new"');
 });
 
 it("reads an increment's kind as the Board does", async () => {
@@ -145,12 +150,14 @@ it("reads an increment's kind as the Board does", async () => {
   expect(await readIncrementKind({ root, incrementId: "0001-a" })).toBe("social-post");
   expect(await readIncrementKind({ root, incrementId: "0002-b" })).toBe("feature");
   expect(await readIncrementKind({ root, incrementId: "0003-c" })).toBe("fix");
-  expect(await readIncrementKind({ root, incrementId: "0004-tiktok-reel" })).toBe("marketing");
-  // A missing metadata file reads as a feature, or by its title.
+  // Only structured fields count, never the folder name or title.
+  expect(await readIncrementKind({ root, incrementId: "0004-tiktok-reel" })).toBe("feature");
+  write("0005-e", { title: "Release pipeline: add signing", tags: ["linkedin"] });
+  expect(await readIncrementKind({ root, incrementId: "0005-e" })).toBe("marketing");
+  write("0006-f", { title: "LinkedIn OAuth import" });
+  expect(await readIncrementKind({ root, incrementId: "0006-f" })).toBe("feature");
+  // A missing metadata file reads as a feature.
   expect(await readIncrementKind({ root, incrementId: "0009-missing" })).toBe("feature");
-  expect(
-    await readIncrementKind({ root, incrementId: "0009-missing", title: "Instagram reel" }),
-  ).toBe("social-post");
 });
 
 it.effect("a coordinator's launch follows the project's Use worktrees switch", () =>
@@ -299,6 +306,8 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
     expect(simple.at(-1)?.result).toMatchObject({
       workspaceNotice: expect.stringContaining("studio_worktree_handoff"),
     });
+    // The thread itself reads why it works in the project folder.
+    expect(launched[0]?.initialMessage?.text).toContain("this thread works in the project folder");
     expect(statusReads).toEqual([]);
 
     // A new feature gets today's worktree off the checked-out branch.
@@ -348,6 +357,26 @@ it.effect("a coordinator's launch follows the project's Use worktrees switch", (
       { ...peers[0]!, worktreePath: "/elsewhere" },
       { ...peers[0]!, id: ThreadId.make("idle"), activeRunId: null },
     ] as OrchestrationV2ThreadShell[];
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
+    // A queued run that has not started yet holds the folder too.
+    peers = [
+      {
+        ...peers[1]!,
+        latestRunId: "queued-run",
+        latestRunCompletedAt: null,
+      } as unknown as OrchestrationV2ThreadShell,
+    ];
+    yield* handle(base);
+    expect(launched.pop()?.workspaceStrategy).toMatchObject({ type: "worktree" });
+    // So does a run going on in this project's folder, unless a thread runs on another machine.
+    peers = [
+      {
+        ...peers[0]!,
+        ownerMachineId: "here",
+        executionMachineId: "elsewhere",
+      } as unknown as OrchestrationV2ThreadShell,
+    ];
     yield* handle(base);
     expect(launched.pop()?.workspaceStrategy).toEqual({ type: "root" });
     peers = [];

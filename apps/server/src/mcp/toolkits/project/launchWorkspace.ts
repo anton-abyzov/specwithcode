@@ -142,27 +142,37 @@ const ROOT_PLACEMENT_WHY: Record<
 
 /**
  * What a thread the selector started in the project folder reads with its
- * first message: why, and how to move if the work turns out to be building.
+ * first message (and its launcher sees as `workspaceNotice`): why, and how
+ * the work gets a worktree if it turns out to be building work. A project
+ * folder of separate clones may not be a Git repository itself, so
+ * studio_worktree_handoff cannot move a thread there: such work is launched
+ * again instead.
  */
-export function rootPlacementNotice(reason: LaunchPlacementReason): string | undefined {
+export function rootPlacementNotice(
+  reason: LaunchPlacementReason,
+  layout: { readonly separateClones: boolean } = { separateClones: false },
+): string | undefined {
   if (
     reason === "new-increment" ||
     reason === "building-increment" ||
     reason === "project-folder-busy"
   )
     return undefined;
-  return `Use worktrees is on, but this thread works in the project folder because ${ROOT_PLACEMENT_WHY[reason]}: worktrees are kept for building work. Keep the change small and leave the checkout clean. If it grows into a feature, touches many files or needs a pull request that may sit for a while, move yourself into a worktree with studio_worktree_handoff before editing (in a folder of separate clones, then add the repository you change with studio_worktree_add_repository).`;
+  const move = layout.separateClones
+    ? 'stop before editing and report back, so the work is launched again with increment "new" or workspaceStrategy {type:"worktree"}.'
+    : "move into a worktree with studio_worktree_handoff before editing.";
+  return `Use worktrees is on, but this thread works in the project folder because ${ROOT_PLACEMENT_WHY[reason]}: worktrees are kept for building work. Keep the change small and leave the checkout clean. If the work grows into a feature, touches many files or needs a pull request that may sit for a while, ${move}`;
 }
 
 /**
- * The kind of an increment, from its `metadata.json` (`kind`, `category`,
- * `type`, `tags`) and title, as the Board reads it. An unreadable or missing
- * file reads as a feature, the kind every increment had before kinds existed.
+ * The kind of an increment, from the structured fields of its `metadata.json`
+ * (`kind`, `category`, `type`, `tags`) as the Board reads them, never its
+ * title. An unreadable file or one with no kind reads as a feature, the kind
+ * every increment had before kinds existed.
  */
 export async function readIncrementKind(increment: {
   readonly root: string;
   readonly incrementId: string;
-  readonly title?: string | null | undefined;
 }): Promise<BoardWorkKind> {
   const file = NodePath.join(
     increment.root,
@@ -177,20 +187,22 @@ export async function readIncrementKind(increment: {
     if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed))
       metadata = parsed as Record<string, unknown>;
   } catch {
-    // Missing or unreadable: the title alone decides.
+    // Missing or unreadable: a feature.
   }
   const text = (key: string) =>
     typeof metadata[key] === "string" ? (metadata[key] as string) : null;
   const tags = Array.isArray(metadata.tags)
     ? metadata.tags.filter((tag): tag is string => typeof tag === "string")
     : null;
+  // Structured fields only: the Board's title and slug guesses would put
+  // "Release pipeline: add signing" or "LinkedIn OAuth import" in the folder.
   return boardWorkKind({
     kind: text("kind"),
     category: text("category"),
     type: text("type"),
     tags,
-    incrementId: increment.incrementId,
-    title: increment.title ?? text("title"),
+    incrementId: null,
+    title: null,
   });
 }
 

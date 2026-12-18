@@ -83,7 +83,7 @@ describe("projectEnvironmentContext", () => {
 describe("worktreeSwitchLine", () => {
   it("says what a new thread gets for each folder and switch", () => {
     expect(worktreeSwitchLine({ discovery: discovery(), usesWorktrees: true })).toBe(
-      "Use worktrees is on for this project: a new thread gets its own folder with a worktree of each repository its task names by path, and adds others with studio_worktree_add_repository.",
+      'Use worktrees is on for this project, for building work: a new thread launched with increment "new", a feature or fix increment, or while another thread edits the project folder gets its own folder with a worktree of each repository its task names by path, and adds others with studio_worktree_add_repository. Questions, reviews, research, media, marketing, social posts and small fixes (increment "none" or no increment) work in the project folder.',
     );
     expect(
       worktreeSwitchLine({
@@ -91,7 +91,7 @@ describe("worktreeSwitchLine", () => {
         usesWorktrees: true,
       }),
     ).toBe(
-      "Use worktrees is on for this project: a new thread gets its own worktree of the project folder's repository.",
+      'Use worktrees is on for this project, for building work: a new thread launched with increment "new", a feature or fix increment, or while another thread edits the project folder gets its own worktree of the project folder\'s repository. Questions, reviews, research, media, marketing, social posts and small fixes (increment "none" or no increment) work in the project folder.',
     );
     for (const usesWorktrees of [true, false, null])
       expect(
