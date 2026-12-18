@@ -116,7 +116,13 @@ import SWCWire
     for blocker in [
       "none requiring Anton’s action, except the signing key.",
       "None for now. On M5: approve the redirect URI.",
+      "None for now. On M5, reconnect the Work drive for Unreal Engine testing.",
+      "None for now. Apple notarization key expired.",
+      "none for now; Apple notarization key expired",
+      "No user action needed; Apple notarization key expired",
+      "No user action needed. On M5, reconnect the Work drive.",
       "No user action needed, except approving the Stripe live key.",
+      "no action needed from CI. Anton needs to sign in on M5.",
     ] {
       thread.reportedBlocker = blocker
       let realRow = ShellSummaries.threadSummary(

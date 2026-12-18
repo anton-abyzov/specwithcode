@@ -229,6 +229,14 @@ describe("reportBlocker", () => {
       "**Blockers:** none requiring your action right now, but I need your call on AC-03.",
       "**Blockers:** none requiring my action. You still need to approve the deploy.",
       "**Blockers:** no action needed from me. You still need to sign in.",
+      "**Blockers:** no action needed from CI. Anton needs to sign in on M5.",
+      "**Blockers:** none requiring action from agent. You need to approve the deploy.",
+      "**Blockers:** no review needed from CI. Waiting on your sign-off.",
+      "**Blockers:** no action needed from worker. Please pick Option A or B.",
+      "**Blockers:**\n- None for now.\n- On M5, reconnect the Work drive for Unreal Engine testing.",
+      "**Blockers:**\n- None for now.\n- Apple notarization key expired.",
+      "**Blockers:**\n- None for now.\n- Connect the iPhone and unlock it.",
+      "---\nblockers:\n  - none for now\n  - Apple notarization key expired\n---\n\nBody",
       "**Blockers:** none for this check. The thread stays open until Anton answers its approval card.",
       "**Blockers:** none for recording. Two decisions are still Anton's before posting.",
       "**Blockers:** none for the build. The real run needs your answer on the card.",
@@ -262,14 +270,39 @@ describe("reportBlocker", () => {
       "No user action needed, except approving the Stripe live key.",
       "none requiring my action.",
       "None for now. On M5: approve the redirect URI.",
+      "None for now. On M5, reconnect the Work drive for Unreal Engine testing.",
+      "None for now. Apple notarization key expired.",
+      "None for now. Connect the iPhone and unlock it.",
+      "none for now; Apple notarization key expired",
+      "No user action needed; Apple notarization key expired",
+      "No user action needed. On M5, reconnect the Work drive.",
       "No user action needed. On M5: sign in to Apple Developer.",
       "No user action needed. Should we merge PR #1782?",
       "No user action needed. Waiting on your approval for the deploy.",
+      "no action needed from CI. Anton needs to sign in on M5.",
+      "none requiring action from agent. You need to approve the deploy.",
+      "no review needed from CI. Waiting on your sign-off.",
       "two decisions are yours, and neither stops current work.",
       "On M5, reconnect the Work drive for Unreal Engine testing.",
     ]) {
       expect(isNoBlockerText(text), text).toBe(false);
     }
+  });
+
+  it("strips negated list items when returning an open multi-item blocker", () => {
+    expect(
+      reportBlocker(
+        "**Blockers:**\n- None for now.\n- On M5, reconnect the Work drive for Unreal Engine testing.",
+      ),
+    ).toBe("On M5, reconnect the Work drive for Unreal Engine testing.");
+    expect(reportBlocker("**Blockers:**\n- None for now.\n- Apple notarization key expired.")).toBe(
+      "Apple notarization key expired.",
+    );
+    expect(
+      reportBlocker(
+        "---\nblockers:\n  - none for now\n  - Apple notarization key expired\n---\n\nBody",
+      ),
+    ).toBe("Apple notarization key expired");
   });
 
   it("reads a blocker that opens with no as a blocker", () => {

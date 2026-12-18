@@ -18,7 +18,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@specweave-studio/contracts";
-import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { isNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { stringifyJson } from "../json.ts";
@@ -159,6 +159,7 @@ export function workerRank(thread: OrchestrationV2ThreadShell): number {
     // blocker's own words do, as in the clients' attention rules.
     (!running &&
       Boolean(thread.reportedBlocker?.trim()) &&
+      !isNoBlockerText(thread.reportedBlocker ?? "") &&
       reportWaitReason(thread.reportedBlocker ?? "") === null)
   )
     return 0;

@@ -41,22 +41,29 @@ enum ThreadAttention {
   // so a stale negation carried by an older peer build never triggers Needs you.
   private static let noBlockerPatterns: (
     noBlocker: NSRegularExpression,
+    explicitNoHumanAction: NSRegularExpression,
     takenBack: NSRegularExpression,
     clauseEnd: NSRegularExpression,
     loneDash: NSRegularExpression,
+    sentenceBreak: NSRegularExpression,
     trailingMachineStep: NSRegularExpression,
     trailingHumanActionCue: NSRegularExpression
   ) = {
     let actionNoun = "(?:action|actions|decision|decisions|input|attention|approval|approvals|intervention|reply|response|review|sign[- ]?off|confirmation|help|step|steps)"
     let person = "(?:you|(?:the )?(?:user|owner|human|person))"
-    let nonPerson = "(?!my\\b|our\\b|its\\b|me\\b|us\\b|agent\\b|worker\\b|coordinator\\b|bot\\b|assistant\\b|model\\b|server\\b|client\\b|system\\b|ci\\b|build\\b|test\\b|app\\b)"
+    let nonPerson = "(?!my\\b|our\\b|its\\b|me\\b|us\\b|the\\b|agent\\b|worker\\b|coordinator\\b|bot\\b|assistant\\b|model\\b|server\\b|client\\b|system\\b|ci\\b|build\\b|test\\b|app\\b)"
     let personPoss = "(?:your|(?:the )?(?:user|owner|human|person)['’]s|human|user|owner|manual|\(nonPerson)[a-z][a-z0-9-]*['’]s)"
-    let fromPerson = "(?:\(person)|a human|human|(?!me\\b|us\\b|my\\b|our\\b|the\\s+(?:agent|worker|coordinator|bot|assistant|model|server|client|system)\\b)[a-z][a-z0-9-]*)"
-    let when = "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|in this thread|(?:for|on) (?:you|the (?:user|owner)|a human)(?: to (?:decide|act|approve|review|do))?|(?:from|on) (?:you|your side|(?:the )?(?:user|owner)(?:['’]s side)?)|(?:that )?(?:needs?|needing|requires?|requiring|awaits?|awaiting|waiting (?:on|for)|pending) (?:\(person)|a decision|\(personPoss) \(actionNoun)|(?:any )?\(actionNoun) (?:from|by) \(fromPerson)))"
+    let fromPerson = "(?:\(person)|a human|human|\(nonPerson)[a-z][a-z0-9-]*)"
+    let qualifier = "(?:in this thread|(?:for|on) (?:you|the (?:user|owner)|a human)(?: to (?:decide|act|approve|review|do))?|(?:from|on) (?:you|your side|(?:the )?(?:user|owner)(?:['’]s side)?)|(?:that )?(?:needs?|needing|requires?|requiring|awaits?|awaiting|waiting (?:on|for)|pending) (?:\(person)|a decision|\(personPoss) \(actionNoun)|(?:any )?\(actionNoun) (?:from|by) \(fromPerson)))"
+    let when = "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|\(qualifier))"
     let count = "(?:here|left|remain(?:ing)?|found|known|to report|that I know of)"
     let noAction = "no (?:(?:open|outstanding|further|immediate|additional|pending|remaining|current) )?(?:(?:human|user|owner|manual|your) )?\(actionNoun) (?:(?:is|are) )?(?:needed|required|necessary|pending|outstanding|waiting)(?: (?:from|by) \(fromPerson))?"
     let noBlocker = try! NSRegularExpression(
       pattern: "^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:\(when)|\(count))){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?|\(noAction))(?: \(when)){0,2})$",
+      options: [.caseInsensitive]
+    )
+    let explicitNoHumanAction = try! NSRegularExpression(
+      pattern: "^(?:\(noAction)(?:\\s|$)|.*\\s\(qualifier)(?:\\s|$))",
       options: [.caseInsensitive]
     )
     let brk = "[\\s.;:,!?()\\u2014\\u2013-]*"
@@ -66,12 +73,22 @@ enum ThreadAttention {
     )
     let clauseEnd = try! NSRegularExpression(pattern: "[.;:,!?()\\u2014\\u2013]|\\s-\\s")
     let loneDash = try! NSRegularExpression(pattern: "^[-—]+$")
-    let trailingMachineStep = try! NSRegularExpression(pattern: "\\bOn\\s+[A-Z0-9][\\w-]*\\s*:")
+    let sentenceBreak = try! NSRegularExpression(pattern: "^\\s*[.!]+(?:\\s+|$)")
+    let trailingMachineStep = try! NSRegularExpression(pattern: "\\bOn\\s+[A-Z0-9][\\w-]*\\s*[:,]")
     let trailingHumanActionCue = try! NSRegularExpression(
       pattern: "\\?|\\b(?:you|your|you['’]re|yours|anton|user|owner|human|approve|approval|approved|decide|decision|confirm|confirmation|choose|pick|select|reply|sign[ -]?in|log[ -]?in|password|secret|token|credential|permission|billing|payment|checkout|please|action needed|action required|needs? your|waiting on (?:you|the user|the owner|a human))\\b",
       options: [.caseInsensitive]
     )
-    return (noBlocker, takenBack, clauseEnd, loneDash, trailingMachineStep, trailingHumanActionCue)
+    return (
+      noBlocker,
+      explicitNoHumanAction,
+      takenBack,
+      clauseEnd,
+      loneDash,
+      sentenceBreak,
+      trailingMachineStep,
+      trailingHumanActionCue
+    )
   }()
 
   private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
@@ -80,8 +97,8 @@ enum ThreadAttention {
   }
 
   /// Whether an already-extracted `reportedBlocker` string states that no human
-  /// action is needed (including multi-sentence peer-carried text whose trailing
-  /// prose asks nothing of the person).
+  /// action is needed (including multi-sentence peer-carried text whose opening
+  /// explicitly negates human action and trailing prose asks nothing of the person).
   static func isNoBlockerText(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return true }
@@ -100,9 +117,11 @@ enum ThreadAttention {
     let remainder = String(trimmed.dropFirst(opening.count))
     if matches(noBlockerPatterns.takenBack, in: remainder) { return false }
     let trailing = remainder
-      .replacingOccurrences(of: "^[.!]+", with: "", options: .regularExpression)
+      .replacingOccurrences(of: "^\\s*[.!]+", with: "", options: .regularExpression)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     if trailing.isEmpty { return true }
+    guard matches(noBlockerPatterns.sentenceBreak, in: remainder) else { return false }
+    guard matches(noBlockerPatterns.explicitNoHumanAction, in: opening) else { return false }
     return !matches(noBlockerPatterns.trailingMachineStep, in: trailing) &&
       !matches(noBlockerPatterns.trailingHumanActionCue, in: trailing)
   }
