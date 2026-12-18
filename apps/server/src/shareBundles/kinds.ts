@@ -174,7 +174,7 @@ export function generator(
       const view = viewOf(path);
       const chunks: Buffer[] = [];
       return {
-        write: async (chunk) => {
+        write: async (chunk: Uint8Array) => {
           hash?.update(chunk);
           if (view && file.identity.size <= view.limit) chunks.push(Buffer.from(chunk));
           await sink?.write(chunk);
