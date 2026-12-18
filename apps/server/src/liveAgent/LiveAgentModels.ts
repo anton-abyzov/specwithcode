@@ -1268,12 +1268,17 @@ const make = Effect.gen(function* () {
         : !request.speculative && (request.boost || speedInstruction(request.task) !== null)
           ? "ultrafast"
           : yield* planTier;
+      /** On the plan: whether this turn took the session's warmed thread, once Codex said. */
+      let warmThread: boolean | null = null;
       const setup = yield* planner(
         checked.config,
         onPlan
           ? {
               session: request.session,
               ...(tier === undefined ? {} : { tier }),
+              onThread: (warm) => {
+                warmThread = warm;
+              },
               lines: {
                 width: request.frame.width,
                 height: request.frame.height,
@@ -1290,6 +1295,8 @@ const make = Effect.gen(function* () {
               codex!.prepareModel(checked.grant.model, tier, signal),
             ).pipe(
               Effect.timeout(PLANNER_DEADLINE_MS),
+              // The header also names the tier asked for, so a step-down shows in the timing log.
+              Effect.map((facts) => (facts === null ? null : { ...facts, asked: tier })),
               Effect.orElseSucceed(() => null),
             )
           : null;
@@ -1343,6 +1350,7 @@ const make = Effect.gen(function* () {
           settled = true;
           controller.abort();
           if (state.turn === handle) state.turn = null;
+          const thread = warmThread === null ? "none" : warmThread ? "warm" : "fresh";
           // A stream that never ran sent nothing: its reservation is released, not charged. A
           // finished call with no usage is `unreported`: charged in full, and the meter stops.
           const actual: LiveAgentSpend.SpendOutcome = !subscribed
@@ -1355,7 +1363,11 @@ const make = Effect.gen(function* () {
           return Effect.andThen(
             reservation === null ? Effect.void : spend.commit(reservation, actual),
             Effect.logInfo("live-agent turn settled").pipe(
-              Effect.annotateLogs({ stage: "turn", usage: usage !== null, finished }),
+              Effect.annotateLogs({ stage: "turn", usage: usage !== null, finished, thread }),
+              // A span, since the trace file keeps spans and not info lines: `thread` is warm, fresh
+              // or none when no plan thread was taken. One measured pair put fresh 1.1 s slower.
+              Effect.andThen(Effect.annotateCurrentSpan({ "live_agent.thread": thread })),
+              Effect.withSpan("LiveAgentModels.turnSettled"),
             ),
           );
         }),

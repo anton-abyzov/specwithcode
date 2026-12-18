@@ -104,6 +104,14 @@ describe("plan status contract", () => {
     expect(parsePlanTurnHeader(encodePlanTurnHeader(ultraTurn))).toEqual(ultraTurn);
     expect(parsePlanTurnHeader(null)).toBeNull();
     expect(parsePlanTurnHeader('{"model":"m","effort":null}')).toBeNull();
+    const asked = { ...turn, asked: "ultrafast" } as const;
+    expect(parsePlanTurnHeader(encodePlanTurnHeader(asked))).toEqual(asked);
+    expect(parsePlanTurnHeader(JSON.stringify({ ...turn, asked: "priority" }))).toBeNull();
+    // A key a newer service adds is left out; the known fields still reach the timing log.
+    expect(parsePlanTurnHeader(JSON.stringify({ ...asked, thread: "warm" }))).toEqual(asked);
+    expect(
+      parsePlanTurnHeader(JSON.stringify({ ...turn, tier: undefined, thread: "warm" })),
+    ).toBeNull();
   });
 });
 

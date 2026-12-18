@@ -167,9 +167,12 @@ export interface LiveAgentPlanTurn {
   readonly effort: string | null;
   /**
    * The tier the turn actually runs on, which can be lower than the chosen one: Ultrafast steps
-   * down to Faster, then Standard, when the model lacks it.
+   * down to Faster, then Standard, when the model lacks it. It names what Persi asked Codex for;
+   * Codex does not say which tier served the turn.
    */
   readonly tier: LiveAgentPlanTier;
+  /** The tier this turn asked for before any step-down: the saved choice, or Ultrafast on request. */
+  readonly asked?: LiveAgentPlanTier;
 }
 
 /** What the warm route answers: `ready` (a warmed thread waits), `warming`, or `off`. */
@@ -446,7 +449,10 @@ export function parsePlanWarm(value: unknown): LiveAgentPlanWarm | null {
     : null;
 }
 
-/** The turn header value, or null when it is missing or malformed. */
+/**
+ * The turn header value, or null when it is missing or malformed. Only the known fields are read
+ * and checked; a key a newer service adds is left out, never a reason to drop the whole header.
+ */
 export function parsePlanTurnHeader(header: string | null | undefined): LiveAgentPlanTurn | null {
   if (typeof header !== "string" || header.length > 300) return null;
   let value: unknown;
@@ -456,22 +462,28 @@ export function parsePlanTurnHeader(header: string | null | undefined): LiveAgen
     return null;
   }
   if (!isRecord(value)) return null;
-  const names = Object.keys(value);
+  const tiers = LIVE_AGENT_PLAN_TIERS as readonly unknown[];
   const ok =
-    names.length === 3 &&
     typeof value.model === "string" &&
     ID.test(value.model) &&
     (value.effort === null || (typeof value.effort === "string" && ID.test(value.effort))) &&
-    (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(value.tier);
+    tiers.includes(value.tier) &&
+    (value.asked === undefined || tiers.includes(value.asked));
   return ok
     ? {
         model: value.model as string,
         effort: value.effort as string | null,
         tier: value.tier as LiveAgentPlanTier,
+        ...(value.asked === undefined ? {} : { asked: value.asked as LiveAgentPlanTier }),
       }
     : null;
 }
 
 export function encodePlanTurnHeader(turn: LiveAgentPlanTurn): string {
-  return JSON.stringify({ model: turn.model, effort: turn.effort, tier: turn.tier });
+  return JSON.stringify({
+    model: turn.model,
+    effort: turn.effort,
+    tier: turn.tier,
+    ...(turn.asked === undefined ? {} : { asked: turn.asked }),
+  });
 }
