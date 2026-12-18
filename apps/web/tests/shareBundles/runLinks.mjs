@@ -1223,6 +1223,16 @@ async function locks(s) {
   const jobs = [post("192.0.2.22", "wrong"), post("192.0.2.23", "wrong")];
   try {
     await both.promise;
+    const browser = await newPage(s);
+    try {
+      await browser.goto(link.url);
+      await browser.locator("input").fill("synthetic");
+      await button(browser, "Open bundle").click();
+      await browser.getByText("This share is busy. Try again later.", { exact: true }).waitFor();
+      await shot(browser, "passcode-busy");
+    } finally {
+      await browser.close();
+    }
     await dialog(s, link, "busy", message);
   } finally {
     release.resolve();
@@ -1233,10 +1243,22 @@ async function locks(s) {
     NodeAssert.equal((await post(s.readerIp, "wrong")).status, i === 4 ? 429 : 403);
   NodeAssert.equal((await probe(s, link.url, { "x-fixture-recipient": s.readerIp })).status, 429);
   NodeAssert.equal((await probe(s, link.url)).status, 200);
+  const lockedPage = await newPage(s);
+  try {
+    await lockedPage.setExtraHTTPHeaders({ "x-fixture-recipient": s.readerIp });
+    NodeAssert.equal((await lockedPage.goto(link.url)).status(), 429);
+    await lockedPage.getByText("Too many attempts. Try again later.", { exact: true }).waitFor();
+    await shot(lockedPage, "passcode-locked");
+  } finally {
+    await lockedPage.close();
+  }
   // T-13 copy is tracked separately. Assert the actual receiver errors
   // independently of the presentation so a collapsed response cannot pass.
   await dialog(s, link, "locked", "Could not receive this bundle.");
-  NodeAssert.deepEqual(results.busy.requests, Array(3).fill([503, "1"]));
+  NodeAssert.deepEqual(
+    results.busy.requests,
+    Array.from({ length: 3 }, () => [503, "1"]),
+  );
   NodeAssert.deepEqual(results.locked.requests, [[429, null]]);
   NodeAssert.equal(results.busy.receiverMessage, "This share is busy. Try again later.");
   NodeAssert.equal(results.locked.receiverMessage, "Too many attempts. Try again later.");
