@@ -9,7 +9,7 @@ import { useLocation } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useMachineResources } from "../../lib/machineResourcesState";
-import { prefersReducedMotion, scrollPageTo } from "../../lib/scrollWithinPage";
+import { landOnPage, prefersReducedMotion } from "../../lib/scrollWithinPage";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScopeAccess } from "../../state/session";
 import {
@@ -397,16 +397,31 @@ export function MachineResourceLeaderboard(): ReactNode {
   // The pill's "Open leaderboard" link lands here with the hash.
   const hash = useLocation({ select: (location) => location.hash });
   const scrolledFor = useRef<string | null>(null);
+  const endLanding = useRef<() => void>(() => {});
   useEffect(() => {
     if (section === null || hash !== MACHINE_RESOURCES_ANCHOR) {
-      if (hash !== MACHINE_RESOURCES_ANCHOR) scrolledFor.current = null;
+      if (hash !== MACHINE_RESOURCES_ANCHOR) {
+        scrolledFor.current = null;
+        endLanding.current();
+      }
       return;
     }
     if (scrolledFor.current === hash) return;
     scrolledFor.current = hash;
     // Not scrollIntoView: it also scrolls the clipped shell around the page (see the helper).
-    scrollPageTo(section, { smooth: !prefersReducedMotion(), margin: 12 });
+    // The rows may still be loading: the landing waits for them (see the helper).
+    endLanding.current();
+    endLanding.current = landOnPage(section, { smooth: !prefersReducedMotion(), margin: 12 });
   }, [hash, section]);
+  // Leaving the page ends a landing still waiting for rows. Forgetting the hash lets a
+  // remount (React runs effects twice in development) land again.
+  useEffect(
+    () => () => {
+      endLanding.current();
+      scrolledFor.current = null;
+    },
+    [],
+  );
 
   return (
     <section
