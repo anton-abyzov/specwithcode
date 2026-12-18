@@ -3,6 +3,7 @@ import {
   ProjectReadFileError,
   ProjectWorkspaceError,
   PullRequestOperationError,
+  SkillEvalsError,
   ThreadSkillUsesError,
   WS_METHODS,
   type WsRpcGroup,
@@ -62,6 +63,13 @@ const RPC_DEADLINES: { readonly [Tag in WsRpcMethod]?: DeadlineAnswer<Tag> } = {
   [WS_METHODS.projectsThreadSkillUsesRead]: () =>
     Effect.fail(
       new ThreadSkillUsesError({ detail: "Reading the skills used took too long. Try again." }),
+    ),
+  [WS_METHODS.projectsSkillEvalsRead]: () =>
+    Effect.fail(
+      new SkillEvalsError({
+        reason: "read_failed",
+        detail: "Reading the eval cases took too long. Try again.",
+      }),
     ),
   [WS_METHODS.projectsWorkspaceRead]: projectReadFailed,
   [WS_METHODS.pullRequestsLinkedThreads]: () =>

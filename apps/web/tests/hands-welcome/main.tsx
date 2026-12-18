@@ -144,8 +144,10 @@ let planState = (params.get("plan") ?? "ready") as LiveAgentPlanState;
 /** The plan's saved model and speed, as the plan choice route keeps them. */
 let planPicked: { model: string; tier: LiveAgentPlanTier } = {
   model: LIVE_AGENT_PLAN_DEFAULT_MODEL,
-  tier: "standard",
+  tier: (params.get("tier") as LiveAgentPlanTier | null) ?? "standard",
 };
+// &tier=<speed>: a speed saved before. Without it no speed file exists yet.
+let tierSaved = params.has("tier");
 /**
  * The image models a plan offers, as the server lists them after `model/list`: id, label, whether
  * it lists Faster, whether it lists Ultrafast.
@@ -173,6 +175,7 @@ function planStatus() {
     resetsAtMs: planState === "limit_reached" ? Date.now() + 2 * 3_600_000 : null,
     checkedAtMs: Date.now(),
     tier: planPicked.tier,
+    tierSaved,
     models:
       planState === "ready" || planState === "limit_reached"
         ? PLAN_MODELS.map(([id, label, faster, ultrafast]) => ({
@@ -466,6 +469,7 @@ const bridge = {
       config = { ...config, model: choice.model, consent: null, version: config.version + 1 };
     }
     planPicked = { ...planPicked, ...choice };
+    if (choice.tier !== undefined) tierSaved = true;
     return ok(planStatus());
   },
   // Refused while the setup is not ready, as the Mac's start refuses (`refusalFor`).
@@ -638,7 +642,13 @@ createRoot(document.getElementById("root")!).render(
     <Sidebar />
   ) : (
     <LocalSpeechHost>
-      <HandsWelcome onClose={() => {}} />
+      <HandsWelcome
+        onClose={() => {
+          // Kept open, so verify.mjs can count a close and go on from the same page.
+          const counted = window as unknown as { __handsClosed?: number };
+          counted.__handsClosed = (counted.__handsClosed ?? 0) + 1;
+        }}
+      />
     </LocalSpeechHost>
   ),
 );

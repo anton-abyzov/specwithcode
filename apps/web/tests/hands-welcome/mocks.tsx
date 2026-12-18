@@ -82,3 +82,11 @@ export const SettingsRow = () => null;
 export const TeamRulesLabel = () => null;
 export const useTeamRules = () => ({ summary: null, state: null });
 export const teamRulesDecisionModelLock = () => null;
+// The sidebar menu opens Settings through the router; the fixture records where it would go.
+export const useNavigate = () => (to: unknown) => {
+  (window as unknown as { __navigated?: unknown[] }).__navigated = [
+    ...((window as unknown as { __navigated?: unknown[] }).__navigated ?? []),
+    to,
+  ];
+  return Promise.resolve();
+};

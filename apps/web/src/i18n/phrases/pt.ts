@@ -1,3 +1,4 @@
+import { shareBundlesPt } from "./shareBundles/pt";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupPt } from "./sharedModelSetup/pt";
 import { projectModelsPt } from "./projectModels/pt";
@@ -32,6 +33,7 @@ import { storageReclaimPt } from "./storageReclaim/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
+  ...shareBundlesPt,
   ...sharedModelSetupPt,
   ...projectModelsPt,
   ...settingsAreasPt,

@@ -1,3 +1,4 @@
+import { shareBundlesJa } from "./shareBundles/ja";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupJa } from "./sharedModelSetup/ja";
 import { projectModelsJa } from "./projectModels/ja";
@@ -32,6 +33,7 @@ import { storageReclaimJa } from "./storageReclaim/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
+  ...shareBundlesJa,
   ...sharedModelSetupJa,
   ...projectModelsJa,
   ...settingsAreasJa,

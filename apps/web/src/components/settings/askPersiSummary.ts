@@ -52,8 +52,10 @@ export function setupSummary(
           ? tx("Checks each step through {provider}.", { provider: jev })
           : tx("Choose where Jev runs.")
         : decider === "planner"
-          ? tx("Checks its own steps.")
-          : tx("No second model check.");
+          ? config.provider === "codex-plan"
+            ? tx("Rates its own steps for risk. Each checked step uses one more turn of your plan.")
+            : tx("Rates its own steps for risk.")
+          : tx("No risk rating. Built-in rules still ask first.");
 
   // Only the first hop is known. A loopback service may forward data, even if its price is zero.
   const leaves =

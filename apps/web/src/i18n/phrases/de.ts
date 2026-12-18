@@ -1,3 +1,4 @@
+import { shareBundlesDe } from "./shareBundles/de";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupDe } from "./sharedModelSetup/de";
 import { projectModelsDe } from "./projectModels/de";
@@ -32,6 +33,7 @@ import { storageReclaimDe } from "./storageReclaim/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
+  ...shareBundlesDe,
   ...sharedModelSetupDe,
   ...projectModelsDe,
   ...settingsAreasDe,

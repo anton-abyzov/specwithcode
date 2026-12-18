@@ -83,6 +83,13 @@ const chosen = {
   decider: "openai-decisions" as const,
 };
 const text = () => JSON.stringify(tree.toJSON());
+/** Presses a control by the `data-return` name it is found again by after Back. */
+const opener = (name: string) => tree.root.find((el) => el.props["data-return"] === name);
+/** The missing-key line's inline checks, found by their spoken name. */
+const useCheck = (name: string) =>
+  tree.root.findAll((el) => el.type === "button" && el.props["aria-label"] === name);
+/** The summary's Voice row opens the voice step: shortcut, speech to text, spoken replies. */
+const changeVoice = () => act(async () => opener("change-voice").props.onClick());
 const textOf = (el: ReactTestInstance): string =>
   el.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
 
@@ -167,20 +174,24 @@ async function mount(
     ...extra,
   };
   const close = vi.fn();
-  const stepBack = { current: null as (() => boolean) | null };
+  const stepBack = { current: null as ((how?: "close") => boolean) | null };
   await act(async () => {
     tree = create(
       <HandsSteps bridge={bridge} onClose={close} stepBack={stepBack} resume={resume} />,
     );
   });
   /** What Close, Escape and a click outside do: true when an inner page was left instead. */
-  const dismiss = async () => {
-    let stepped = false;
-    await act(async () => {
-      stepped = stepBack.current!();
-    });
-    return stepped;
-  };
+  const dismiss = Object.assign(
+    async () => {
+      let stepped = false;
+      await act(async () => {
+        stepped = stepBack.current!();
+      });
+      return stepped;
+    },
+    /** The window's close button. */
+    { close: () => stepBack.current!("close") },
+  );
   const click = (label: string) =>
     act(async () => {
       const button = tree.root
@@ -267,7 +278,7 @@ it("rehearses the saved sample without a paid synthesis, desktop session or cons
   expect(bridge.start).not.toHaveBeenCalled();
 });
 
-it("keeps an invalid spending limit visible after leaving options and rechecking access", async () => {
+it("keeps More options open to correct an invalid spending limit", async () => {
   const { bridge, click, dismiss, toReview } = await mount(chosen);
   await toReview();
   await click("More options");
@@ -275,6 +286,7 @@ it("keeps an invalid spending limit visible after leaving options and rechecking
   await act(async () => limit.props.onChange({ target: { value: "9999" } }));
   await dismiss();
   expect(text()).toContain("Enter a limit from");
+  expect(text()).toContain("Spending limit");
   expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
@@ -954,14 +966,166 @@ it("closes an inner page back to the page that opened it, and the setup only fro
   await change(0);
   await click("Back");
   expect(text()).toContain("Ready when you are");
-  // Back walks the steps in order: voice, access, then the model, a main page.
+  // Access was already allowed, so this summary came straight from the first page: Back goes
+  // there, never to a step the person did not see.
+  await click("Back");
+  expect(text()).toContain("Welcome to Persi Jarvis");
+  expect(await dismiss()).toBe(false);
+});
+
+it("walks Back through the screens actually seen, inner pages first, keeping every choice", async () => {
+  const { bridge, events, click, report, dismiss } = await mount(chosen, false);
+  await click("Continue");
+  expect(text()).toContain("Allow access on this Mac");
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, ready: true, permissions: { ...report.permissions, screen: "granted" } }),
+  );
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  await click("Continue");
+  expect(text()).toContain("Talk to Persi Jarvis");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  // Voice was the last step. Opening it again from Change must not consume that history.
+  await changeVoice();
+  expect(await dismiss()).toBe(true);
+  expect(text()).toContain("Ready when you are");
+  // Summary, More options, Voice options: each inner page has Back and Done.
+  await click("More options");
+  const footer = () =>
+    tree.root
+      .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
+      .findAllByType("button")
+      .map((el) => `${textOf(el)}|${el.props["aria-label"] ?? ""}`);
+  expect(footer()).toEqual(["Back|Back to the summary", "Done|"]);
+  const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit.props.onChange({ target: { value: "8" } }));
+  await click("Voice options");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ capUsd: 8 });
+  expect(text()).toContain("Hear a sample reply");
+  expect(footer()).toEqual(["Back|Back to More options", "Done|"]);
+  await click("Back");
+  expect(text()).toContain("More options");
+  // The limit typed before Voice options is still there.
+  expect(tree.root.findByProps({ "aria-label": "Spending limit" }).props.value).toBe("8");
+  await click("Done");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ capUsd: 8 });
+  expect(text()).toContain("Ready when you are");
+  // Then the main steps in reverse: voice, access, the first page.
   await click("Back");
   expect(text()).toContain("Talk to Persi Jarvis");
   await click("Back");
   expect(text()).toContain("All set on this Mac");
   await click("Back");
-  expect(text()).toContain("Choose a model");
-  expect(await dismiss()).toBe(false);
+  expect(text()).toContain("Welcome to Persi Jarvis");
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("leaves Voice options during a focus check and ignores the late failure", async () => {
+  const { bridge, events, dismiss, click, close, toReview, openVoiceOptions } = await mount(chosen);
+  await toReview();
+  await openVoiceOptions();
+  const pending = deferredPromise<{ ok: false; error: "busy" }>();
+  bridge.permissions.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+    events.dispatchEvent(new Event("focus"));
+  });
+  const calls = bridge.permissions.mock.calls.length;
+  expect(await dismiss()).toBe(true);
+  expect(text()).toContain("Spending limit");
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => pending.resolve({ ok: false, error: "busy" }));
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls);
+  expect(tree.root.findAllByProps({ role: "alert" })).toHaveLength(0);
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls + 1);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("returns from Change Voice during a focus check and waits for a fresh summary reading", async () => {
+  const { bridge, events, click, toReview, buttons } = await mount(chosen);
+  await toReview();
+  await changeVoice();
+  const pending = deferredPromise<{ ok: false; error: "busy" }>();
+  bridge.permissions.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  const calls = bridge.permissions.mock.calls.length;
+  await click("Back");
+  expect(text()).toContain("Checking access");
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(true);
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls);
+  await act(async () => pending.resolve({ ok: false, error: "busy" }));
+  expect(bridge.permissions).toHaveBeenCalledTimes(calls + 1);
+  expect(text()).toContain("Ready when you are");
+  expect(buttons("Agree and start")[0]!.props.disabled).toBe(false);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("waits for the typed limit before closing and never writes it twice", async () => {
+  const { bridge, dismiss, toReview, click, close, events } = await mount(chosen);
+  await toReview();
+  await click("More options");
+  const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit.props.onChange({ target: { value: "6" } }));
+  const saved = deferredPromise<Awaited<ReturnType<HandsBridge["saveConfig"]>>>();
+  bridge.saveConfig.mockReturnValueOnce(saved.promise);
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  await click("Done");
+  await act(async () => {
+    expect(dismiss.close()).toBe(true);
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(text()).toContain("Spending limit");
+  await act(async () => saved.resolve(ok({ ...LIVE_AGENT_DEFAULT_CONFIG, ...chosen, capUsd: 6 })));
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ capUsd: 6 });
+  expect(close).toHaveBeenCalledOnce();
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("keeps the limit available for retry when Close cannot save it", async () => {
+  const { bridge, dismiss, toReview, click, close } = await mount(chosen);
+  await toReview();
+  await click("More options");
+  const limit = () => tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit().props.onChange({ target: { value: "6" } }));
+  bridge.saveConfig.mockResolvedValueOnce({ ok: false, error: "unavailable" });
+  await act(async () => {
+    expect(dismiss.close()).toBe(true);
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(limit().props.value).toBe("6");
+  await act(async () => {
+    dismiss.close();
+  });
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ capUsd: 6 });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("opens the voice step from the summary and comes back to it on Continue", async () => {
+  const { bridge, click, dismiss, toReview } = await mount(chosen);
+  await toReview();
+  await changeVoice();
+  expect(text()).toContain("Talk to Persi Jarvis");
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
+  // Escape or a click outside goes back the same way, never ending the setup from a Change.
+  await changeVoice();
+  expect(await dismiss()).toBe(true);
+  expect(text()).toContain("Ready when you are");
+  await changeVoice();
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  // Back from the summary still goes where the summary came from, not to the voice step again.
+  await click("Back");
+  expect(text()).toContain("Welcome to Persi Jarvis");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
 it("checks a replaced key even when the chosen model is already saved", async () => {
@@ -1264,7 +1428,9 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
     { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain("Add an OpenAI key for safety checks");
+  expect(textOf(tree.root.findByProps({ "data-missing-check-key": true }))).toBe(
+    "Add an OpenAI key below, or use Same model.",
+  );
   expect(text()).toContain(
     "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
@@ -1273,6 +1439,57 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
   const form = tree.root.findAllByType("form")[0]!;
   await act(async () => form.props.onSubmit({ preventDefault() {} }));
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ decisionsApiKey: "sk-check" });
+});
+
+it("blocks OpenAI Decisions without a key, never switches the check by itself and offers checks that keep the gate", async () => {
+  jevSettings.value = { provider: "openrouter", apiKey: "saved", model: "" };
+  const { bridge, click, buttons } = await mount(
+    { ...chosen, provider: "codex-plan", model: "gpt-6.1-terra", hasKey: false, prices: null },
+    true,
+    { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
+  );
+  await click("Continue");
+  // One line keeps the summary its height: the key field below it, or another check in one click.
+  // On the plan it says why the key is needed and offers the check that needs no key first.
+  // Built-in rules only is never the way around a missing key.
+  expect(textOf(tree.root.findByProps({ "data-missing-check-key": true }))).toBe(
+    "Needs an API key, not your plan. Use Same model or Jev.",
+  );
+  expect(useCheck("Use Jev")).toHaveLength(1);
+  expect(useCheck("Use Same model")).toHaveLength(1);
+  expect(useCheck("Use Built-in rules only")).toHaveLength(0);
+  expect(
+    tree.root.findAllByProps({ "aria-label": "OpenAI API key for safety checks" }),
+  ).not.toEqual([]);
+  // Nothing was saved or started while the key is missing.
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Use Same model");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
+  expect(bridge.start).not.toHaveBeenCalled();
+  // The summary then says what the new check costs, and nothing else goes to OpenAI.
+  expect(text()).toContain(
+    "Rates its own steps for risk. Each checked step uses one more turn of your plan.",
+  );
+  expect(tree.root.findAll((el) => el.props["data-missing-check-key"] === true)).toEqual([]);
+  expect(text()).not.toContain("OpenAI bills the check separately");
+});
+
+it("offers Jev for a missing key only once Jev has a provider and key", async () => {
+  const { bridge, click } = await mount(
+    { ...chosen, provider: "codex-plan", model: "gpt-6.1-terra", hasKey: false, prices: null },
+    true,
+    { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
+  );
+  await click("Continue");
+  expect(useCheck("Use Jev")).toHaveLength(0);
+  expect(useCheck("Use Same model")).toHaveLength(1);
+  // Agreeing still starts nothing while the key is missing, and says why.
+  const agree = tree.root
+    .findAllByType("button")
+    .find((el) => textOf(el).startsWith("Agree and start"))!;
+  await act(async () => agree.props.onClick());
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("offers an explicit restart instead of asking for an applied grant again", async () => {
@@ -1319,7 +1536,7 @@ it("names revoked access after voice options and opens only the affected pane", 
 it("rechecks on review entry after a failed voice read, then queues focus while checking", async () => {
   const { bridge, report, events, buttons, click, toReview } = await mount(chosen);
   await toReview();
-  await click("Back");
+  await changeVoice();
   const focus = () =>
     act(async () => {
       events.dispatchEvent(new Event("focus"));
@@ -1622,12 +1839,220 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
     tier: "ultrafast",
   });
   expect(text()).toContain("All set on this Mac");
+  await click("Continue");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  // From the summary's Change: Back on the model page goes to the summary, but inside Model and
+  // speed it only closes that view, so it does not say it goes to the summary.
+  const back = () =>
+    tree.root
+      .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
+      .findAllByType("button")
+      .find((el) => textOf(el) === "Back")!;
+  await act(async () => opener("change-model").props.onClick());
+  expect(back().props["aria-label"]).toBe("Back to the summary");
+  await act(async () => reopen().props.onClick());
+  expect(back().props["aria-label"]).toBeUndefined();
+  await click("Back");
+  expect(back().props["aria-label"]).toBe("Back to the summary");
+});
+
+/** A plan check answering a ready plan with Terra (Faster, no Ultrafast) and Astra (Standard only). */
+const planAnswer = (tier: "standard" | "faster" | "ultrafast", tierSaved?: boolean) => ({
+  state: "ready",
+  sentence: "",
+  next: "",
+  action: "none",
+  model: "gpt-6.1-terra",
+  effort: "low",
+  version: "0.177.3",
+  resetsAtMs: null,
+  checkedAtMs: 1,
+  tier,
+  ...(tierSaved === undefined ? {} : { tierSaved }),
+  models: [
+    {
+      id: "gpt-6.1-terra",
+      label: "Terra",
+      result: "recommended",
+      note: "Right on every test screen, and the fastest.",
+      faster: true,
+      ultrafast: false,
+    },
+    {
+      id: "gpt-6.3-astra",
+      label: "Astra",
+      result: "tested",
+      note: "Right on every test screen, but slower.",
+      faster: false,
+      ultrafast: false,
+    },
+  ],
+});
+const planLine = () =>
+  textOf(tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!);
+
+it("starts a first plan setup on the recommended Faster speed and saves it on Continue", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async (choice) =>
+    ok({ ...planAnswer(choice.tier ?? "standard", true) }),
+  );
+  const { click, pick } = await mount({ enabled: true }, true, {}, { planStatus, planChoose });
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  expect(planLine()).toBe("Model and speed: Terra, Faster");
+  // Said before Continue, with what it uses, without opening Model and speed.
+  expect(textOf(tree.root.findAll((el) => el.props["data-plan-recommended"] === true)[0]!)).toBe(
+    "Faster is recommended for a new setup and is saved with Continue. Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
+  );
+  await act(async () =>
+    tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!.props.onClick(),
+  );
+  const panel = () => tree.root.findAll((el) => el.props["data-plan-choice"] === true)[0]!;
+  const card = (label: string) =>
+    panel()
+      .findAll((el) => el.type === "button" && el.props.role === "radio")
+      .find((el) => textOf(el).startsWith(label))!;
+  expect(card("Faster").props["aria-checked"]).toBe(true);
+  const recommended = () =>
+    textOf(panel().findAll((el) => el.props["data-plan-recommended-tier"] === true)[0]!);
+  expect(recommended()).toBe("Recommended for Terra: Faster");
+  // Back here only closes Model and speed, so it does not claim to go to the summary.
+  const back = tree.root
+    .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
+    .findAllByType("button")
+    .find((el) => textOf(el) === "Back")!;
+  expect(back.props["aria-label"]).toBeUndefined();
+  // What the chosen speed costs, in one line.
+  expect(textOf(panel())).toContain(
+    "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
+  );
+  // Ultrafast on Terra: the line under the speeds says what runs.
+  await act(async () => card("Ultrafast").props.onClick());
+  expect(textOf(panel())).toContain(
+    "Terra has no Ultrafast tier on your plan, so its steps run at Faster. That is about 2.5 times the Standard rate.",
+  );
+  // A model without Faster: Standard is recommended, and the line says Faster runs at Standard.
+  await act(async () => card("Astra").props.onClick());
+  await act(async () => card("Faster").props.onClick());
+  expect(recommended()).toBe("Recommended for Astra: Standard");
+  expect(textOf(panel())).toContain(
+    "Astra has no faster tier on your plan, so its steps run at Standard. On any speed",
+  );
+  await act(async () => card("Terra").props.onClick());
+  await act(async () => card("Faster").props.onClick());
+  await click("Done");
+  await click("Continue");
+  expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
+});
+
+it("retains the recommended speed if the provider saves but the first speed write fails", async () => {
+  const planStatus = async () => ok(planAnswer("standard", false));
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async () =>
+    ok(planAnswer("faster", true)),
+  );
+  planChoose.mockRejectedValueOnce(new Error("offline"));
+  const { click, pick, bridge } = await mount(
+    { enabled: true },
+    true,
+    {},
+    { planStatus, planChoose },
+  );
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  await click("Continue");
+  expect(planLine()).toBe("Model and speed: Terra, Faster");
+  planChoose.mockResolvedValueOnce(ok({}));
+  await click("Continue");
+  expect(planLine()).toBe("Model and speed: Terra, Faster");
+  await click("Continue");
+  expect(planChoose).toHaveBeenCalledTimes(3);
+  expect(planChoose.mock.calls.every(([choice]) => choice.tier === "faster")).toBe(true);
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ provider: "codex-plan" });
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("saves Standard chosen on purpose in a first plan setup, including on retry", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async (choice) =>
+    ok({ ...planAnswer(choice.tier ?? "standard", true) }),
+  );
+  const { click, pick } = await mount({ enabled: true }, true, {}, { planStatus, planChoose });
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  await act(async () =>
+    tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!.props.onClick(),
+  );
+  const standard = tree.root
+    .findAll((el) => el.props["data-plan-choice"] === true)[0]!
+    .findAll((el) => el.type === "button" && el.props.role === "radio")
+    .find((el) => textOf(el).startsWith("Standard"))!;
+  await act(async () => standard.props.onClick());
+  await click("Done");
+  expect(planLine()).toBe("Model and speed: Terra, Standard");
+  planChoose.mockResolvedValueOnce({ ok: false, error: "unavailable" });
+  await click("Continue");
+  await click("Continue");
+  expect(planChoose.mock.calls).toEqual([[{ tier: "standard" }], [{ tier: "standard" }]]);
+});
+
+it("saves no speed for a first plan setup whose check listed no models", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) =>
+    ok({ ...planAnswer("standard", false), models: [] }),
+  );
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async () =>
+    ok(planAnswer("standard", true)),
+  );
+  const { click, pick } = await mount({ enabled: true }, true, {}, { planStatus, planChoose });
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  await click("Continue");
+  // No speed was on screen to choose, so none is marked as chosen.
+  expect(planChoose).not.toHaveBeenCalled();
+});
+
+it("never changes a saved speed or a plan already in use when the setup opens", async () => {
+  // A speed saved before (Standard on purpose): shown as saved, nothing is sent on Continue.
+  const saved = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", true)));
+  const choose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async () =>
+    ok(planAnswer("standard", true)),
+  );
+  const first = await mount({ enabled: true }, true, {}, { planStatus: saved, planChoose: choose });
+  await first.click("Continue");
+  await first.pick("Your ChatGPT plan");
+  expect(planLine()).toBe("Model and speed: Terra, Standard");
+  await first.click("Continue");
+  expect(choose).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+  // An older server without the mark counts as saved too.
+  const older = vi.fn(async (_recheck: boolean) => ok(planAnswer("ultrafast")));
+  const second = await mount(
+    { enabled: true },
+    true,
+    {},
+    { planStatus: older, planChoose: choose },
+  );
+  await second.click("Continue");
+  await second.pick("Your ChatGPT plan");
+  expect(planLine()).toBe("Model and speed: Terra, Ultrafast (runs at Faster)");
+  act(() => tree.unmount());
+  // The plan already saved, with no speed file: it keeps Standard, the speed it has used.
+  const inUse = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
+  const third = await mount(
+    { enabled: true, provider: "codex-plan", model: "gpt-6.1-terra", prices: null },
+    true,
+    { ready: false, reason: "no_model" },
+    { planStatus: inUse, planChoose: choose },
+  );
+  await third.click("Continue");
+  expect(planLine()).toBe("Model and speed: Terra, Standard");
+  expect(choose).not.toHaveBeenCalled();
 });
 
 it("saves spoken replies from the voice step on Continue, its one way on", async () => {
   const { bridge, click, buttons } = await mount(chosen);
   await click("Continue");
-  await click("Back");
+  await changeVoice();
   expect(text()).toContain("On this Mac");
   // Without local speech in this build the list is the Mac's own recognizer alone.
   expect(tree.root.findAll((el) => el.props["data-speech-model"] !== undefined)).toHaveLength(1);
@@ -1724,6 +2149,17 @@ it("opens a finished setup whose consent was cleared on the last page with one l
   const why = tree.root.findAllByProps({ "data-resume-reason": "consent_required" });
   expect(why).toHaveLength(1);
   expect(textOf(why[0]!)).toBe("One step before Persi Jarvis opens. check setup");
+  // A resumed setup starts here. Entering and leaving a nested choice must not put
+  // the skipped Welcome or microphone practice on the way back to consent.
+  await click("More options");
+  await click("Voice options");
+  await click("Back");
+  expect(text()).toContain("More options");
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
+  expect(
+    tree.root.findByProps({ "data-slot": "hands-footer" }).findAllByType("button").map(textOf),
+  ).toEqual(["Agree and start listening"]);
   // Nothing was agreed or started for the person: only the button does that.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();
@@ -1877,12 +2313,33 @@ it("goes from the resumed model page straight to the last page, without access o
   expect(text()).not.toContain("All set on this Mac");
   expect(text()).not.toContain("Talk to Persi Jarvis");
   expect(bridge.start).not.toHaveBeenCalled();
+  await act(async () => opener("change-model").props.onClick());
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
   await click("Agree and start listening");
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({
     consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("returns from Allow Hear to the voice choice without adding a second summary", async () => {
+  const { bridge, click, report, events, buttons } = await resumeAt(chosen);
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, permissions: { ...report.permissions, microphone: "denied" } }),
+  );
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  await changeVoice();
+  await click("Allow Hear");
+  await click("Continue without Hear");
+  expect(text()).toContain("Talk to Persi Jarvis");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  expect(buttons("Back")).toHaveLength(0);
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("goes from resumed access to the last page once allowed, without the voice step", async () => {
@@ -1959,7 +2416,9 @@ it("shows the no-key checks first beside the ChatGPT plan and keeps a saved Open
   const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
   const titles = ["Same model", "Built-in rules only", "Jev", "OpenAI Decisions (GPT-6 Luna)"];
   expect(cards.map((card, i) => card.startsWith(titles[i]!))).toEqual([true, true, true, true]);
-  expect(cards[0]).toContain("GPT-6.1 Terra checks its own steps on your ChatGPT plan.");
+  expect(cards[0]).toContain(
+    "GPT-6.1 Terra also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan.",
+  );
   expect(cards[0]).toContain("No key needed.");
   expect(cards[1]).toContain("No key needed.");
   expect(cards[3]).toContain(

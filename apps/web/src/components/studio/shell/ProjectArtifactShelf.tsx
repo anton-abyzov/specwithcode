@@ -768,6 +768,7 @@ export function ArtifactCard(props: {
   readonly onShowInLibrary?: (() => void) | undefined;
   /** Menu items only some artifacts have, such as a design's Copy to Playground. */
   readonly extraItems?: ReactNode;
+  readonly selection?: ReactNode;
   /** Hundreds of cards: one far from the view keeps its size and name, and nothing else. */
   readonly windowed?: boolean | undefined;
 }) {
@@ -801,6 +802,7 @@ export function ArtifactCard(props: {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
+      {props.selection}
       <button
         type="button"
         className="sws-artifact-open"

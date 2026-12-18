@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CopyIcon, EllipsisIcon, FileJsonIcon, PanelTopOpenIcon } from "lucide-react";
 
 import { Button } from "../../ui/button";
@@ -9,8 +10,10 @@ export function LibraryDesignMenu({
   canCopy,
   onOpen,
   onCopyToPlayground,
+  extraItems,
   onShowFile,
 }: {
+  extraItems?: ReactNode;
   title: string;
   canCopy: boolean;
   onOpen: () => void;
@@ -44,6 +47,7 @@ export function LibraryDesignMenu({
           <FileJsonIcon aria-hidden />
           Show file
         </MenuItem>
+        {extraItems}
       </MenuPopup>
     </Menu>
   );

@@ -148,6 +148,11 @@ describe("Share bundle RPCs (AC-18)", () => {
       expect(
         yield* client[WS_METHODS.shareBundlesImportZip]({ path: "example.zip" }).pipe(Effect.flip),
       ).toMatchObject({ code: "person_only" });
+      expect(
+        yield* client[WS_METHODS.shareBundlesExportZip]({ id, path: "example.zip" }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ code: "person_only" });
       expect(calls).toEqual([]);
     }).pipe(Effect.scoped),
   );
