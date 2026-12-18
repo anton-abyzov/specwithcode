@@ -205,6 +205,11 @@ describe("resolveOpen", () => {
     expect(await plan("open linked in page", { apps, projects })).toEqual(pass);
     // A place at the site, split the same way, is never that folder opened in Messages.
     expect(await plan("open linked in messages", { apps, projects })).toEqual(pass);
+    // A folder of another name opens in Pages as before.
+    expect(await plan("open billing in Pages", { apps })).toMatchObject({
+      kind: "run",
+      steps: [{ command: { verb: "openFolder", app: "com.apple.iWork.Pages" } }],
+    });
     // A page that is no known site, and a place at one, go to the planner, which can see.
     expect(await plan("open Lincoln page", { apps })).toEqual(pass);
     expect(await plan("open LinkedIn profile", { apps })).toEqual(pass);

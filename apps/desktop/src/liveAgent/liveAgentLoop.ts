@@ -2025,8 +2025,9 @@ export class LiveAgentLoop {
             return this.#openPlan(task, plan, null, gen);
         }
         // Settled with the index: an open that opens nothing and no site goes to the planner.
-        planner =
-          plan.kind === "pass" && plan.resolved !== undefined && matchSite(task.text) === null;
+        // Without the index nothing is settled, and the words alone decide.
+        if (plan.kind !== "pass") planner = false;
+        else if (plan.resolved !== undefined) planner = matchSite(task.text) === null;
       }
       if (planner) launch = false;
       const light = indexed && launch;

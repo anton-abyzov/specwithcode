@@ -27,6 +27,7 @@ import {
 import { quoteText, type PlaceAsk } from "@specweave-studio/shared/liveAgent/commandLines";
 import {
   matchSite,
+  namesSitePlace,
   namesWebPage,
   withoutFillers,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
@@ -247,7 +248,8 @@ export function namesPageOnly(request: OpenRequest, text: string): boolean {
   const step = request.steps[0]!;
   if (step.kind === "app")
     return namesWebPage(step.name) && APP_ALIASES[compactName(step.name)] === undefined;
-  return !step.noun && step.app !== null && namesWebPage(`${step.name} in ${step.app}`);
+  // "Open billing in Pages" stays a folder opened in an app: only a place at a site counts here.
+  return !step.noun && step.app !== null && namesSitePlace(`${step.name} in ${step.app}`);
 }
 
 /**

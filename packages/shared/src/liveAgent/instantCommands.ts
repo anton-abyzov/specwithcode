@@ -424,7 +424,13 @@ const SITE_PLACES =
 export function namesWebPage(name: string): boolean {
   if (typeof name !== "string" || name.length > 100) return false;
   const s = name.toLowerCase().replace(/\s+/g, " ").trim();
-  if (new RegExp(`\\S\\s${WEB_WORDS}$`).test(s)) return true;
+  return new RegExp(`\\S\\s${WEB_WORDS}$`).test(s) || namesSitePlace(s);
+}
+
+/** Whether a name is a place at a known site: "LinkedIn profile", "linked in messages". */
+export function namesSitePlace(name: string): boolean {
+  if (typeof name !== "string" || name.length > 100) return false;
+  const s = name.toLowerCase().replace(/\s+/g, " ").trim();
   const words = s.replace(/^(?:the |my )/, "").split(/[\s-]+/);
   for (let lead = 1; lead <= 2 && lead < words.length; lead++) {
     const site = words.slice(0, lead).join("");

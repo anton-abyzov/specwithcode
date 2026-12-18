@@ -6808,8 +6808,18 @@ describe("opening by name and the progress rule (t80)", () => {
     "sends %s to the planner like any request: one full look, never past a protected app",
     async (text) => {
       const projects = [...PROJECTS, { name: "Linked", path: "/Users/someone/code/linked" }];
-      for (const capabilities of [ALL, quickOpen]) {
-        const vault = openRig({ capabilities, projects, answers: { observe: behindVault() } });
+      // Without the app index the words alone decide, with the quick open as without it.
+      const noIndex = { apps: () => ({ error: "unsupported" }) };
+      for (const [capabilities, index] of [
+        [ALL, {}],
+        [quickOpen, {}],
+        [quickOpen, noIndex],
+      ] as const) {
+        const vault = openRig({
+          capabilities,
+          projects,
+          answers: { observe: behindVault(), ...index },
+        });
         vault.typed(text);
         await vi.waitFor(() => expect(vault.rows).toHaveLength(1));
         expect(vault.sent.filter((body) => body.op === "observe")).toEqual([
@@ -6819,7 +6829,12 @@ describe("opening by name and the progress rule (t80)", () => {
         expect(vault.server.turn).not.toHaveBeenCalled();
         expect(vault.acts()).toEqual([]);
 
-        const r = openRig({ capabilities, projects, turns: [stream("done\n")] });
+        const r = openRig({
+          capabilities,
+          projects,
+          answers: { ...index },
+          turns: [stream("done\n")],
+        });
         r.typed(text);
         await vi.waitFor(() => expect(r.rows).toHaveLength(1));
         expect(r.sent.find((body) => body.op === "observe")).toEqual({
