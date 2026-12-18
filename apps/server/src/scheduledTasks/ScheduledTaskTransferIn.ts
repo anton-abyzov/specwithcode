@@ -202,6 +202,7 @@ export const makeTransferIn = (deps: TransferInDeps) => {
         interactionMode: routine.interactionMode,
         createdBy: routine.createdBy,
         creationSource: "server",
+        modelTrack: routine.modelTrack,
         modelPinned: routine.modelPinned ?? false,
         check: routine.check ?? null,
         brief: routine.brief ?? null,

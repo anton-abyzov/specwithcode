@@ -30,6 +30,7 @@ import {
 import {
   ScheduledTaskBrief,
   ScheduledTaskCheck,
+  ScheduledTaskModelTrack,
   ScheduledTaskDefinitionHash,
   ScheduledTaskRunStatus,
   ScheduledTaskSchedule,
@@ -1343,13 +1344,14 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
     description:
       "Inputs the user named (label and location), the output location and prepareOnly. Every run opens with it and checks the inputs before working.",
   }),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(ScheduledTaskCheck).annotate({
     description:
       "Make this a command routine: run the shell command on each trigger and wake the agent with the prompt (and the command's output) only when it exits 0. Quiet runs use no AI provider. Prefer this for watches such as disk space, a URL's status or a file's existence. For a one-shot watch (a PR merging, a release finishing) set stopAfterPass so the routine turns itself off when the check passes.",
   }),
   modelSelection: Schema.optional(ModelSelection).annotate({
     description:
-      "Pin every run to this provider and model. Omit (recommended) so each run uses the model the thread's next turn would use and never switches its provider.",
+      "Pin every run to this provider and model. Omit for automatic routing. Recurring routines default to Daily on Tracks.",
   }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
@@ -1374,6 +1376,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])).annotate({
     description: "Whether requests must carry a valid signature.",
   }),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(ScheduledTaskCheck),
   brief: Schema.optional(ScheduledTaskBrief),
   ownThread: Schema.optional(Schema.Boolean),
@@ -1417,12 +1420,13 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   brief: Schema.optional(Schema.NullOr(ScheduledTaskBrief)).annotate({
     description: "Set the routine's brief (see schedule_task), or null to remove it.",
   }),
+  modelTrack: Schema.optional(ScheduledTaskModelTrack),
   check: Schema.optional(Schema.NullOr(ScheduledTaskCheck)).annotate({
     description: "Set a shell check (see schedule_task), or null to remove it.",
   }),
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)).annotate({
     description:
-      "Pin runs to this model, or null to unpin so runs follow the thread's next-turn model.",
+      "Pin runs to this model, or null to unpin and use the routine track. Changing the track alone preserves a pin.",
   }),
   definitionHash: Schema.optional(ScheduledTaskDefinitionHash).annotate({
     description:

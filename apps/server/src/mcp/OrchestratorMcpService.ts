@@ -522,6 +522,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.check ? { check: task.check } : {}),
     ...(task.brief ? { brief: task.brief } : {}),
     ...(task.ownThread ? { ownThread: true } : {}),
+    ...(task.modelTrack === undefined ? {} : { modelTrack: task.modelTrack }),
     ...(isModelPinned(task) ? { pinnedModel: task.modelSelection } : {}),
     ...(task.definitionHash === undefined ? {} : { definitionHash: task.definitionHash }),
   };
@@ -3369,6 +3370,7 @@ const make = Effect.gen(function* () {
           interactionMode: limits.interactionMode,
           createdBy: "agent",
           creationSource: "mcp",
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           modelPinned: input.modelSelection !== undefined,
           ...(input.check === undefined ? {} : { check: input.check }),
           ...(input.brief === undefined ? {} : { brief: input.brief }),
@@ -3516,6 +3518,7 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          ...(input.modelTrack === undefined ? {} : { modelTrack: input.modelTrack }),
           ...(input.modelSelection === undefined
             ? {}
             : { modelPinned: input.modelSelection !== null }),

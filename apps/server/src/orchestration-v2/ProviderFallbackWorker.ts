@@ -127,7 +127,12 @@ import {
   preswitchWindowHeld,
 } from "./limitPreswitchGuard.ts";
 import { preswitchWindowResetAt } from "@specweave-studio/shared/threadModelIdentity";
-import { contextRecoveryStep, isContextOverflowFailure } from "./ContextOverflowRecoveryWorker.ts";
+import { unattendedSource } from "../scheduledTasks/ScheduledTaskRouting.ts";
+import {
+  continuedRunId,
+  contextRecoveryStep,
+  isContextOverflowFailure,
+} from "./ContextOverflowRecoveryWorker.ts";
 import { latestRootProviderFailure } from "@specweave-studio/shared/orchestrationV2ThreadError";
 import { isClaudePlanLimitStop } from "../provider/claudeLimitReset.ts";
 import {
@@ -551,6 +556,7 @@ function limitStep(
     readonly openWindow?: number;
     /** The thread's chain of limit stops used its hops: no automatic switch (1460). */
     readonly parked?: boolean;
+    readonly routine?: boolean;
   },
 ):
   | {
@@ -697,14 +703,60 @@ function limitStep(
   return command === null ? null : { type: "switch", command };
 }
 
+/** A fallback's own failure must not lose the routine's billing boundary.
+ * Follow only linked server continuations, never the thread's title or age. */
+export function routineRecovery(
+  threadId: string,
+  latest: string,
+  runs: ReadonlyArray<
+    Pick<
+      OrchestrationV2Run,
+      "id" | "userMessageId" | "startMessageId" | "restartContinuationOfRunId"
+    >
+  >,
+): boolean {
+  const seen = new Set<string>();
+  let id: string | null = latest;
+  while (id !== null && !seen.has(id)) {
+    seen.add(id);
+    const run = runs.find((entry) => entry.id === id);
+    if (!run) return false;
+    const message = orchestrationV2RunStartMessageId(run);
+    if (message.startsWith("scheduled-task-message:")) return true;
+    id = run.restartContinuationOfRunId ?? continuedRunId(threadId, message, runs);
+  }
+  return false;
+}
+
 /** The limit step, held inside a marked review's reviewer lock (see `reviewFallbackLock.ts`). */
 export const providerLimitStep: typeof limitStep = (thread, providers, rule, nowMs, options) => {
+  if (options.routine) {
+    rule = {
+      ...rule,
+      providerLimitSpendCredits: false,
+      providerLimitUseApiCredits: false,
+      providerLimitRedeemResets: false,
+    };
+    options = { ...options, planLimitOutlived: false };
+    providers = providers
+      .map((provider) => ({
+        ...provider,
+        models: provider.models.filter((model) => unattendedSource(provider, model.slug)),
+      }))
+      .filter((provider) => provider.models.length > 0);
+  }
   const proven = lockedProven(thread.routing, providers, options.proven);
   const step = lockedStep(
     thread,
     providers,
     limitStep(thread, providers, rule, nowMs, { ...options, proven }),
   );
+  if (options.routine && step) {
+    if (step.type !== "switch") return null;
+    const pick = "modelSelection" in step.command ? step.command.modelSelection : null;
+    const provider = providers.find((entry) => entry.instanceId === pick?.instanceId);
+    if (!provider || !pick || !unattendedSource(provider, pick.model)) return null;
+  }
   // A parked chain keeps its card: the person picks, nothing hops again (1460).
   // A provider that could not open is no limit hop, and is never parked.
   const unopenable = options.unopenable != null && thread.latestRunId === options.unopenable.runId;
@@ -1684,6 +1736,7 @@ export const makeSweep = Effect.gen(function* () {
   // A failed run's failure code is fixed once it settles: read once per run.
   // A context stop has no open failure behind it, so no provider-ready retry.
   type OpenFailureRead = {
+    readonly routine: boolean;
     readonly failed: OpenFailure | null;
     readonly stop: UnopenableStop | null;
   };
@@ -1727,6 +1780,7 @@ export const makeSweep = Effect.gen(function* () {
       })
       .pipe(Effect.orElseSucceed(() => null));
     if (records === null) return undefined;
+    const routine = routineRecovery(thread.id, thread.latestRunId, records.runs);
     // A session failure can clear the class; any other class is never an open failure.
     const failed =
       thread.lastErrorClass == null || thread.lastErrorClass === "provider_error"
@@ -1735,7 +1789,7 @@ export const makeSweep = Effect.gen(function* () {
     if (failed === null) {
       const stop = yield* readContextStop(thread, records.runs, records.turnItems, providers);
       if (stop === undefined) return undefined;
-      return stop === null ? null : { failed: null, stop };
+      return stop === null ? null : { failed: null, stop, routine };
     }
     let turnItems = records.turnItems;
     // Only a repeat on the same instance makes this failure a stop.
@@ -1748,7 +1802,7 @@ export const makeSweep = Effect.gen(function* () {
       if (earlier === null) return undefined;
       turnItems = [...turnItems, ...earlier.turnItems];
     }
-    return { failed, stop: unopenableStop(thread, records.runs, turnItems) };
+    return { failed, routine, stop: unopenableStop(thread, records.runs, turnItems) };
   });
   const unopenableStops = Effect.fn("ProviderFallbackWorker.unopenableStops")(function* (
     shells: ReadonlyArray<OrchestrationV2ThreadShell>,
@@ -1858,6 +1912,7 @@ export const makeSweep = Effect.gen(function* () {
     );
   });
   const holdRuns = new Map<string, OrchestrationV2Run>();
+  const routineStops = new Set<string>();
   // A model a person picked since the latest run, as opposed to one a
   // pre-switch moved the thread to (its way back is still owed, 1075).
   const pickedSinceRun = (
@@ -1922,14 +1977,32 @@ export const makeSweep = Effect.gen(function* () {
             Effect.map((records) => records.runs.find((entry) => entry.id === thread.latestRunId)),
             Effect.catchCause(() => Effect.succeed(undefined)),
           );
-        if (run !== undefined && (run.status === "completed" || run.status === "failed"))
+        if (run !== undefined && (run.status === "completed" || run.status === "failed")) {
           holdRuns.set(run.id, run);
+          if (run.status === "failed") {
+            const message = orchestrationV2RunStartMessageId(run);
+            if (message?.startsWith("scheduled-task-message:")) routineStops.add(run.id);
+            else if (
+              run.restartContinuationOfRunId ||
+              (message &&
+                (continuedRunId(thread.id, message, []) !== null ||
+                  message.startsWith("limit-resume:")))
+            ) {
+              const linked = yield* projections.getThreadRecords(thread.id, ["runs"]).pipe(
+                Effect.map(({ runs }) => routineRecovery(thread.id, thread.latestRunId!, runs)),
+                Effect.orElseSucceed(() => true),
+              );
+              if (linked) routineStops.add(run.id);
+            }
+          }
+        }
       }
       if (run === undefined) continue;
       const evidence = usageHoldEvidence(thread, run);
       if (evidence !== null) holdThreads.push(evidence);
     }
     for (const runId of holdRuns.keys()) if (!retainedHoldRuns.has(runId)) holdRuns.delete(runId);
+    for (const id of routineStops) if (!retainedHoldRuns.has(id)) routineStops.delete(id);
     const outlivedHolds = new Set<string>();
     for (const thread of holdThreads)
       if (yield* planLimitOutlived(thread, providers)) outlivedHolds.add(thread.id);
@@ -1977,6 +2050,7 @@ export const makeSweep = Effect.gen(function* () {
       workers,
       providers,
     );
+    const openReads = yield* Ref.get(unopenableReads);
     // The selection that could not open counts as tried for the stop it answered.
     yield* Ref.update(failedTargets, (current) => {
       const next = new Map(current);
@@ -2083,6 +2157,10 @@ export const makeSweep = Effect.gen(function* () {
         limited,
         failedTargets: withHeldSources(triedTargets, heldSources),
         parked: limitChainParked(chainsNow.get(thread.id)),
+        routine:
+          thread.latestRunId !== null &&
+          (routineStops.has(thread.latestRunId) ||
+            openReads.get(`${thread.id}:${thread.latestRunId}`)?.routine === true),
         unopenable: failedOpen,
         planLimitOutlived: outlived.has(thread.id),
         stoppedRun: thread.latestRunId === null ? null : (holdRuns.get(thread.latestRunId) ?? null),
@@ -2274,7 +2352,7 @@ export const makeSweep = Effect.gen(function* () {
       // "Continue on" is the one way on (1460 D-04).
       const handoffAt = DateTime.toEpochMillis(yield* DateTime.now);
       const trigger =
-        options.parked && stoppedOnLimit(thread)
+        options.routine || (options.parked && stoppedOnLimit(thread))
           ? null
           : triggerFor(thread, providersFor(thread), resolved, step?.type ?? null, handoffAt);
       // Asked before each target. A Stop made during the fleet probe or an
@@ -2333,7 +2411,7 @@ export const makeSweep = Effect.gen(function* () {
       if (step === null) {
         // A parked chain goes back home only when a person says so, from the
         // card: a reset there is no reason to start hopping again (1460 D-04).
-        if (options.parked && stoppedOnLimit(thread)) continue;
+        if (options.routine || (options.parked && stoppedOnLimit(thread))) continue;
         // Most threads have no way back to send. Judged on the snapshot first,
         // so they cost no lock, settings read or shell re-read each sweep.
         // The rule-off answer is the looser one: it can only find more. A model

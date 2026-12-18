@@ -2,6 +2,7 @@ import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
+  MessageId,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -23,6 +24,7 @@ import {
   makeSweep,
   ProviderFallbackEnv,
   providerFallbackCommand,
+  routineRecovery,
   providerLimitStep,
 } from "./ProviderFallbackWorker.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -241,4 +243,30 @@ describe("automatic fallback continuation authorization", () => {
         }),
     );
   }
+});
+
+it("keeps a routine on subscriptions after a linked fallback stops, without affecting later conversations", () => {
+  const prior = {
+    id: RunId.make("r46"),
+    userMessageId: MessageId.make("scheduled-task-message:watch"),
+  };
+  const move = {
+    id: thread.latestRunId,
+    startMessageId: MessageId.make(`limit-fallback:${thread.id}:${prior.id}`),
+    userMessageId: MessageId.make("steer"),
+  };
+  const runs = [prior, move, { id: RunId.make("r48"), userMessageId: MessageId.make("personal") }];
+  expect(routineRecovery(thread.id, "r48", runs)).toBe(false);
+  const routine = routineRecovery(thread.id, move.id, runs);
+  expect(routine).toBe(true);
+  const key = {
+    ...providers[0]!,
+    auth: { status: "authenticated" as const, type: "apiKey", apiKeyBilling: true },
+  };
+  const options = { resetAttempted: false, planLimitOutlived: true, routine };
+  expect(providerLimitStep(thread, [key], rule, at, options)).toBeNull();
+  expect(providerLimitStep(thread, [key, providers[1]!], rule, at, options)).toMatchObject({
+    type: "switch",
+    command: { modelSelection: target },
+  });
 });

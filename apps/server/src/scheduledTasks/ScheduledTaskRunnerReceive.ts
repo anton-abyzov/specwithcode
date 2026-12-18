@@ -471,6 +471,7 @@ export const makeRunnerReceive = (parts: RunnerReceiveParts) => {
             interactionMode: routine.interactionMode,
             createdBy: task.createdBy,
             creationSource: task.creationSource,
+            modelTrack: routine.modelTrack,
             modelPinned: routine.modelPinned ?? false,
             check: routine.check ?? null,
             brief: routine.brief ?? null,
