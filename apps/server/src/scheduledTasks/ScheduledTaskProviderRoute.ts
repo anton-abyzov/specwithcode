@@ -664,11 +664,19 @@ export const routeRoutineFire = Effect.fn("ScheduledTaskService.routeRoutineFire
     const older = state.runs.filter(
       (r) => r.limitStop && (r.completedAtMs ?? 0) < input.nowMs - STOP_HISTORY_MS,
     );
+    // A local success can release a weekly hold even on a day with no new
+    // stops (the global query has no sources to check on those days).
+    const history =
+      older.length === 0
+        ? state.outcomes
+        : [...state.outcomes, ...older, ...state.runs.filter((r) => r.status === "completed")].sort(
+            (a, b) => (b.completedAtMs ?? 0) - (a.completedAtMs ?? 0),
+          );
     return routineRoute({
       track: routineTrack(input.task, input.rule),
       pinned: input.task.modelPinned === true,
       allowed: input.allowed,
-      cooldowns: routineCooldowns([...state.outcomes, ...older], input.nowMs),
+      cooldowns: routineCooldowns(history, input.nowMs),
       heldSources: yield* heldLimitSources(input.nowMs),
       heldAccounts: yield* heldInstances(input.nowMs),
       providers: input.providers,

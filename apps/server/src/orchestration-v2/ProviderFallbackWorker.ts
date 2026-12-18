@@ -1309,6 +1309,12 @@ export const makeSweep = Effect.gen(function* () {
         .getThreadRecords(thread.id, ["runs"])
         .pipe(Effect.orElseSucceed(() => null));
       if (records === null) return null;
+      // A scheduled turn is selected at fire time. Never rewrite a completed
+      // fallback or resume a failed one via the interactive way back.
+      if (routineMessage(thread.id, thread.latestRunId, records.runs) !== null) {
+        yield* Ref.update(origins, (current) => new Map(current).set(key, null));
+        return null;
+      }
       let found = apiCreditOrigin(
         thread,
         records.runs,
@@ -1832,7 +1838,7 @@ export const makeSweep = Effect.gen(function* () {
     if (failed === null) {
       const stop = yield* readContextStop(thread, records.runs, records.turnItems, providers);
       if (stop === undefined) return undefined;
-      return stop === null ? null : { failed: null, stop, routine };
+      return stop === null && routine === null ? null : { failed: null, stop, routine };
     }
     let turnItems = records.turnItems;
     // Only a repeat on the same instance makes this failure a stop.
@@ -2228,7 +2234,15 @@ export const makeSweep = Effect.gen(function* () {
         if (routineStart !== null) continue;
         if (
           !holdRuns.has(thread.latestRunId) &&
-          idlePreswitchId(thread, providersFor(thread), resolved, now) !== null
+          (idlePreswitchId(thread, providersFor(thread), resolved, now) !== null ||
+            shouldSwitchBeforeTurn({
+              provider: providersFor(thread).find(
+                (p) => p.instanceId === thread.providerInstanceId,
+              ),
+              model: thread.modelSelection.model,
+              rule: resolved,
+              nowMs: now,
+            }))
         ) {
           const latest = yield* projections
             .getThreadRecords(thread.id, ["runs"], { runIds: [thread.latestRunId] })

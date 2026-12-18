@@ -190,6 +190,7 @@ import {
   resolveProjectSettings,
   type ResolvedProjectSettings,
 } from "@specweave-studio/shared/projectSettings";
+import { routineDefinitionAllowed } from "../scheduledTasks/ScheduledTaskGrantGate.ts";
 import { checkAllowedFor, isModelPinned } from "../scheduledTasks/ScheduledTaskCheck.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -1814,11 +1815,14 @@ const make = Effect.gen(function* () {
   const routineGrantOf = (
     work: WorkGrantContext | undefined,
     limits: { readonly runtimeMode: RuntimeMode },
-    modelSelection: ModelSelection,
+    task: ScheduledTaskUpsertInput,
   ) =>
     work === undefined
       ? Effect.succeed(undefined)
-      : assertAccountInGrant(work, modelSelection.instanceId).pipe(
+      : routineDefinitionAllowed(work.grant.accounts, task.projectId, task, serverSettings).pipe(
+          Effect.flatMap((allowed) =>
+            allowed ? Effect.void : assertAccountInGrant(work, task.modelSelection.instanceId),
+          ),
           Effect.as({
             grantedBy: {
               coordinatorEnvironmentId: work.grant.coordinatorEnvironmentId,
@@ -3389,7 +3393,7 @@ const make = Effect.gen(function* () {
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {
-            ...(yield* routineGrantOf(work, limits, modelSelection)),
+            ...(yield* routineGrantOf(work, limits, upsertInput)),
             // An agent's or outside client's save is code (1550 AC-10).
             savedBy: mcpCallerProvenance(parent?.thread.id, scope.client),
           })
@@ -3537,7 +3541,7 @@ const make = Effect.gen(function* () {
             ? {}
             : { expectedDefinition: input.definitionHash }),
         };
-        const grant = yield* routineGrantOf(work, limits, upsertInput.modelSelection);
+        const grant = yield* routineGrantOf(work, limits, { ...existing, ...upsertInput });
         // Own-machine work edits the owner's routine as the owner: it keeps whose it is.
         const { task } = yield* scheduledTasks
           .upsert(upsertInput, {

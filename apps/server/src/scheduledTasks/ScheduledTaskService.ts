@@ -1754,7 +1754,9 @@ export const layer = Layer.effect(
         }),
       );
 
-    const upsert: ScheduledTaskService["Service"]["upsert"] = (input, options) =>
+    const checkBilling = (
+      input: Pick<ScheduledTaskUpsertInput, "enabled" | "modelPinned" | "modelSelection">,
+    ) =>
       Effect.gen(function* () {
         if (input.enabled && input.modelPinned && providerRegistry) {
           const pinnedProvider = (yield* providerRegistry.getProviders).find(
@@ -1765,6 +1767,9 @@ export const layer = Layer.effect(
               "This model bills per use. Select a subscription or a local model for this routine.",
             );
         }
+      });
+    const upsert: ScheduledTaskService["Service"]["upsert"] = (input, options) =>
+      Effect.gen(function* () {
         // A turned-off routine runs nothing, so one saved before the rules can
         // still be edited or switched off. Every enabled save is judged.
         const rules = yield* teamRulesForThread(projects, {
@@ -1823,6 +1828,10 @@ export const layer = Layer.effect(
         // keep their run history, and so real load failures propagate instead
         // of silently resetting an existing row.
         const existingTask = yield* findTask(id);
+        yield* checkBilling({
+          ...input,
+          modelPinned: input.modelPinned ?? existingTask?.modelPinned,
+        });
         // Keep the existing next_run_at when the schedule itself is untouched:
         // editing a title or prompt must not postpone (or resurrect) a due
         // run — only schedule/enabled changes restart the clock.
@@ -1962,6 +1971,7 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         const existing = yield* loadTask(input.id);
         if (existing.enabled === input.enabled) return { task: existing };
+        yield* checkBilling({ ...existing, enabled: input.enabled });
         if (input.enabled) {
           const rules = yield* teamRulesForThread(projects, {
             projectId: ProjectId.make(existing.projectId),

@@ -1,9 +1,14 @@
 import {
   EnvironmentId,
+  type ProjectId,
+  type ScheduledTaskUpsertInput,
   type ScheduledTask,
   type ScheduledTaskGrantedBy,
 } from "@specweave-studio/contracts";
 import type { StudioWorkGrantAccounts } from "@specweave-studio/contracts/studioFleet";
+import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { routineTrack } from "./ScheduledTaskRouting.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -62,6 +67,28 @@ export function routineAccountAllowed(
     ? accounts.kind === "all" || (accounts.kind === "listed" && accounts.instanceIds.length > 0)
     : accountInGrant(accounts, selection.instanceId);
 }
+
+/** Validate the definition with the destination's track mode. If the mode
+ * cannot be read, require the saved sign-in unless the track is explicit. */
+export const routineDefinitionAllowed = Effect.fn("routineDefinitionAllowed")(function* (
+  accounts: StudioWorkGrantAccounts,
+  projectId: ProjectId,
+  task: Pick<
+    ScheduledTaskUpsertInput,
+    "modelSelection" | "schedule" | "modelPinned" | "modelTrack" | "ownThread"
+  >,
+  settings?: Option.Option<ServerSettingsService["Service"]>,
+) {
+  if (accountInGrant(accounts, task.modelSelection.instanceId)) return true;
+  if (task.modelPinned || accounts.kind !== "listed" || !accounts.instanceIds.length) return false;
+  if (routineTrack(task, null) !== null) return true;
+  const service = settings ?? (yield* Effect.serviceOption(ServerSettingsService));
+  if (Option.isNone(service)) return false;
+  const saved = yield* service.value.getSettings.pipe(Effect.orElseSucceed(() => null));
+  return (
+    saved !== null && routineTrack(task, resolveProjectSettings(saved, projectId).settings) !== null
+  );
+});
 
 /** Why a routine recorded under `recorded`'s grant may no longer run, or null. */
 export function routineGrantRefusal(input: {

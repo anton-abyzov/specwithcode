@@ -1513,6 +1513,11 @@ it.effect("refuses an enabled per-token pin before it can schedule a check", () 
           .upsert(taskInput({ modelPinned: true, modelSelection: daily }))
           .pipe(Effect.flip);
         assert.include(error.message, "bills per use");
+        const { task } = yield* service.upsert(
+          taskInput({ modelPinned: true, modelSelection: daily, enabled: false }),
+        );
+        const toggle = yield* service.setEnabled({ id: task.id, enabled: true }).pipe(Effect.flip);
+        assert.include(toggle.message, "bills per use");
         assert.deepEqual(state.sent, []);
       }),
     );

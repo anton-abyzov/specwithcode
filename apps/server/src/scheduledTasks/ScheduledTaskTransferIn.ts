@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { routineAccountAllowed } from "./ScheduledTaskGrantGate.ts";
+import { routineDefinitionAllowed } from "./ScheduledTaskGrantGate.ts";
 import { projectInGrant } from "../fleet/workGrantPolicy.ts";
 import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
 import { exceededDispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
@@ -168,11 +168,10 @@ export const makeTransferIn = (deps: TransferInDeps) => {
         );
       const routine = request.routine;
       if (
-        !routineAccountAllowed(
-          grant.accounts,
-          routine.modelSelection,
-          !routine.modelPinned && !!routine.modelTrack && routine.modelTrack !== "project",
-        )
+        !(yield* routineDefinitionAllowed(grant.accounts, project.id, {
+          ...routine,
+          ownThread: request.ownThread,
+        }))
       )
         return yield* refuse(
           403,

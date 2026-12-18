@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { describe, it, expect } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -27,6 +28,13 @@ describe("routine routing", () => {
     for (const [index, delay] of [1, 2, 4, 5, 5].entries())
       expect(routineCooldowns(recent.slice(0, index + 1), now).get(key)).toBe(now + delay * hour);
     expect(routineCooldowns(recent, now + 5 * hour).size).toBe(0);
+    const weekly = { ...failure, completedAtMs: now - 48 * hour, limitResetAtMs: now + 24 * hour };
+    expect(routineCooldowns([weekly], now).has(key)).toBe(true);
+    expect(
+      routineCooldowns([{ ...failure, status: "completed", limitStop: false }, weekly], now).has(
+        key,
+      ),
+    ).toBe(false);
     expect(routineCooldowns([{ ...failure, limitResetAtMs: now - 1 }, ...recent], now).size).toBe(
       0,
     );
@@ -98,7 +106,7 @@ const plan = (id: string, slug: string, usedPercent = 0, resetIn = 240): ServerP
           kind: "session",
           label: "Session",
           usedPercent,
-          resetsAt: new Date(now + resetIn * 60_000).toISOString(),
+          resetsAt: DateTime.formatIso(DateTime.makeUnsafe(now + resetIn * 60_000)),
         },
       ],
     },

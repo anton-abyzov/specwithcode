@@ -27,7 +27,9 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as DateTime from "effect/DateTime";
 
-type Routine = Pick<ScheduledTask, "schedule" | "modelPinned" | "modelTrack" | "ownThread">;
+type Routine = Pick<ScheduledTask, "modelPinned" | "modelTrack" | "ownThread"> & {
+  readonly schedule: Pick<ScheduledTask["schedule"], "type">;
+};
 
 /** A reminder for an existing conversation keeps the person's choice. */
 export function routineTrack(task: Routine, rule: ProviderFallbackRule | null) {
