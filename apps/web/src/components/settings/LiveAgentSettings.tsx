@@ -33,6 +33,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { modelShareText } from "./askPersiSummary";
+import { SharePicker } from "./SharePicker";
 import { useTx } from "../../i18n";
 import { ArrowRightIcon, MonitorIcon, MousePointer2Icon } from "lucide-react";
 import { PersiMark } from "../PersiMark";
@@ -1279,6 +1280,26 @@ function LiveAgentControls({
             onCheck={() => void refreshPermissions()}
             onAction={(name, action) => void runPermissionAction(name, action)}
           />
+
+          {bridge.shareableApps ? (
+            <SettingsRow
+              id="live-agent-share"
+              title={tx("What {name} sees", { name: LIVE_AGENT_NAME })}
+              literal
+              description={tx(
+                "The whole screen, or only the windows of one app you choose. A new choice asks you to agree again before the next start.",
+              )}
+              control={
+                <SharePicker
+                  bridge={bridge}
+                  share={config.share}
+                  busy={busy || choosingClaude || !!claude}
+                  // The same save as setup: the server ends the old agreement for a new choice.
+                  choose={(share) => void save({ share, expectedVersion: config.version })}
+                />
+              }
+            />
+          ) : null}
 
           <ConsentRow
             share={config.share}

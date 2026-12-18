@@ -3,12 +3,14 @@ import type {
   LiveAgentConfig,
   LiveAgentConfigPatch,
   LiveAgentPermissionReport,
+  LiveAgentShare,
   LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
+  sameLiveAgentShare,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -96,6 +98,15 @@ vi.mock("../ui/select", () => ({
 }));
 // The info buttons are Base UI tooltips, which need a DOM this renderer does not have.
 vi.mock("./AskPersiInfoTip", () => ({ InfoTip: () => null }));
+// The picker's own list is tested with setup; here only what it saves.
+vi.mock("./SharePicker", () => ({
+  SharePicker: (props: { share: LiveAgentShare; choose: (share: LiveAgentShare) => void }) => (
+    <div
+      data-share-picker={props.share.kind === "app" ? props.share.name : "screen"}
+      data-choose={props.choose}
+    />
+  ),
+}));
 /** Jev's settings on this Mac, as the Decision model section saves them. */
 const jevSettings = vi.hoisted(() => ({
   value: { provider: "off", apiKey: "", model: "" } as {
@@ -150,12 +161,15 @@ function fakeBridge(initial: LiveAgentConfig) {
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
     saveConfig: vi.fn(async (patch: LiveAgentConfigPatch) => {
-      const { apiKey, decisionsApiKey, ...rest } = patch;
-      // As the server does: any saved change ends the note about a retired mode.
+      const { apiKey, decisionsApiKey, expectedVersion: _expected, ...rest } = patch;
+      // As the server does: any saved change ends the note about a retired mode, and another
+      // sharing choice ends the agreement.
       const { modeChanged: _modeChanged, ...kept } = config;
+      const reshared = !!patch.share && !sameLiveAgentShare(patch.share, config.share);
       config = {
         ...kept,
         ...rest,
+        ...(reshared && !patch.consent ? { consent: null } : {}),
         version: config.version + 1,
         hasKey: apiKey === undefined ? config.hasKey : apiKey !== "",
         hasDecisionsKey:
@@ -723,6 +737,47 @@ describe("LiveAgentSettings", () => {
     await click("Start");
     expect(bridge.start).toHaveBeenCalledTimes(1);
     expect(text()).toContain("Persi Jarvis started.");
+  });
+
+  it("shows and changes what is shared, and asks to agree again for the new choice", async () => {
+    const safari = {
+      kind: "app",
+      name: "Safari",
+      bundleId: "com.apple.Safari",
+      path: "/Applications/Safari.app",
+    } as const;
+    const bridge = {
+      ...fakeBridge({
+        ...configured,
+        consent: {
+          recipients: ["OpenAI"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
+      }),
+      shareableApps: vi.fn(async () => ({ ok: true as const, value: [] })),
+    };
+    setBridge(bridge);
+    await render();
+    const picker = () => renderer.root.find((el) => el.props["data-share-picker"] !== undefined);
+    expect(picker().props["data-share-picker"]).toBe("screen");
+    expect(button("Start").props.disabled).toBe(false);
+    await act(async () => picker().props["data-choose"](safari));
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ share: safari, expectedVersion: 3 });
+    expect(picker().props["data-share-picker"]).toBe("Safari");
+    expect(button("Start").props.disabled).toBe(true);
+    await click("Agree and allow");
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+      expectedVersion: 4,
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, share: safari },
+    });
+    expect(button("Start").props.disabled).toBe(false);
+  });
+
+  it("shows no sharing choice on a desktop that cannot list apps", async () => {
+    setBridge(fakeBridge(configured));
+    await render();
+    expect(renderer.root.findAll((el) => el.props["data-share-picker"] !== undefined)).toEqual([]);
   });
 
   it("asks again after a change of recipient", async () => {
