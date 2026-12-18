@@ -100,7 +100,9 @@ export function usePlanStatus(bridge: HandsBridge, wanted: boolean) {
         const result = await bridge.planStatus(recheck);
         if (ticket.current !== mine) return;
         const status = result.ok ? parsePlanStatus(result.value) : null;
-        if (status) return setCheck({ kind: "read", status });
+        // A check that could not finish (Codex slow to answer) is a failed one too.
+        if (status && !(quiet && status.state === "check_failed"))
+          return setCheck({ kind: "read", status });
         if (!quiet) setCheck({ kind: "failed", error: result.ok ? "unavailable" : result.error });
       } catch {
         if (ticket.current === mine && !quiet) setCheck({ kind: "failed", error: "unavailable" });

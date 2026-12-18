@@ -1,6 +1,6 @@
 /**
  * The ChatGPT plan check for Ask Persi: one state, one plain sentence and the next action. The
- * server fills it from the installed Codex CLI; the setup page shows it and offers Recheck.
+ * server fills it from the installed Codex CLI; the setup page shows it and offers Check again.
  *
  * The check never reads, copies or logs a credential: it only asks the Codex app-server who is
  * signed in, which models the plan offers and whether a limit is reached. A refused sign-in (an
@@ -197,15 +197,23 @@ export function planCodexTested(version: string): boolean {
   return LIVE_AGENT_PLAN_TESTED_CODEX.includes(version);
 }
 
-/** Whether a Codex release is older than every tested one, so updating Codex is the way out. */
+/** A Codex release ("0.177.3") with an optional pre-release ("-alpha.1"). */
+const CODEX_RELEASE = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]+)?$/u;
+
+/**
+ * Whether a Codex release is older than every tested one, so updating Codex is the way out. A
+ * pre-release of the oldest tested release comes before it; a malformed version is never older.
+ */
 export function planCodexOlderThanTested(version: string): boolean {
-  const parts = (text: string) => text.split(/[.-]/u).slice(0, 3).map(Number);
-  const seen = parts(version);
-  const oldest = parts(LIVE_AGENT_PLAN_TESTED_CODEX[0]!);
-  if (seen.some((part) => !Number.isSafeInteger(part))) return false;
-  for (let index = 0; index < 3; index++)
-    if (seen[index] !== oldest[index]) return seen[index]! < oldest[index]!;
-  return false;
+  const seen = CODEX_RELEASE.exec(version);
+  const oldest = CODEX_RELEASE.exec(LIVE_AGENT_PLAN_TESTED_CODEX[0]!);
+  if (seen === null || oldest === null) return false;
+  for (let index = 1; index <= 3; index++) {
+    const a = Number(seen[index]);
+    const b = Number(oldest[index]);
+    if (a !== b) return a < b;
+  }
+  return seen[4] !== undefined && oldest[4] === undefined;
 }
 
 /** The tested releases as a phrase: "0.177.3, 0.177.4, 0.178.0 and 0.179.0". */
@@ -285,37 +293,37 @@ const TEXT: Record<
   },
   codex_missing: {
     sentence: "The Codex CLI is not installed on this Mac.",
-    next: "Install Codex in Settings > Providers > Codex, then press Recheck.",
+    next: "Install Codex in Settings > Providers > Codex, then press Check again.",
     action: "install",
   },
   signed_out: {
     sentence: "The Codex CLI is not signed in.",
-    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Recheck.",
+    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Check again.",
     action: "sign_in",
   },
   api_key: {
     sentence: `Codex is signed in with an API key, which bills per use, so ${LIVE_AGENT_NAME} will not use it.`,
-    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Recheck.",
+    next: "Run codex login in Terminal, choose Sign in with ChatGPT, then press Check again.",
     action: "sign_in",
   },
   untested_version: {
     sentence: `This Codex CLI version has not been tested with ${LIVE_AGENT_NAME}.`,
-    next: `It was tested with Codex ${planCodexTestedPhrase()}. Choose another model, or press Recheck after a Persi update.`,
+    next: `It was tested with Codex ${planCodexTestedPhrase()}. Choose another model, or press Check again after a Persi update.`,
     action: "update",
   },
   no_model: {
     sentence: "Your ChatGPT plan does not offer the chosen model with picture input.",
-    next: "Choose another model, then press Recheck.",
+    next: "Choose another model, then press Check again.",
     action: "choose_model",
   },
   limit_reached: {
     sentence: "Your ChatGPT plan allowance, shared by ChatGPT and Codex, is reached.",
-    next: "Steps are refused until it resets, so no bought credits are used. Press Recheck then.",
+    next: "Steps are refused until it resets, so no bought credits are used. Press Check again then.",
     action: "wait",
   },
   check_failed: {
     sentence: "Persi could not check your ChatGPT plan.",
-    next: "Check that Codex is turned on in Settings > Providers > Codex, then press Recheck.",
+    next: "Check that Codex is turned on in Settings > Providers > Codex, then press Check again.",
     action: "recheck",
   },
 };
@@ -336,13 +344,13 @@ export function describePlanState(
       ...text,
       sentence: `Codex ${version} has not been tested with ${LIVE_AGENT_NAME}.`,
       next: planCodexOlderThanTested(version)
-        ? `It was tested with Codex ${planCodexTestedPhrase()}. Update Codex, or choose another model, then press Recheck.`
+        ? `It was tested with Codex ${planCodexTestedPhrase()}. Update Codex, or choose another model, then press Check again.`
         : text.next,
     };
   if (state === "limit_reached" && resetLabel !== undefined && resetLabel !== "")
     return {
       ...text,
-      next: `Steps are refused until it resets at ${resetLabel}. Press Recheck after that.`,
+      next: `Steps are refused until it resets at ${resetLabel}. Press Check again after that.`,
     };
   return text;
 }

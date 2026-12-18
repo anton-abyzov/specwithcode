@@ -14,6 +14,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -231,14 +233,110 @@ it.effect.skipIf(windowsHost)(
       );
       expect(Exit.isFailure(yield* Effect.exit(h.installation.resolve()))).toBe(true);
       yield* h.fs.writeFileString(ready, "");
-      // A failed probe stays cached for an unchanged file until it is forgotten.
+      // A failed probe stays cached for an unchanged file until probes are forgotten.
       expect(Exit.isFailure(yield* Effect.exit(h.installation.resolve()))).toBe(true);
-      yield* h.installation.forgetFailedProbes!();
+      yield* h.installation.forgetProbes!();
       expect(yield* h.installation.resolve()).toMatchObject({
         source: "local",
         version: "0.156.1",
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)(
+  "probes a version-manager shim again on recheck when only the Codex behind it changed",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ local: { version: "0.156.1" } });
+      // A static shim: the file itself never changes; the version it dispatches to does.
+      const selected = h.path.join(h.baseDir, "selected");
+      yield* h.fs.writeFileString(selected, "0.156.0");
+      yield* h.fs.writeFileString(
+        h.localBinaryPath,
+        `#!/bin/sh\ncase "$1" in\n--version) printf 'codex-cli %s\\n' "$(cat '${selected}')";;\nesac\n`,
+        { mode: 0o755 },
+      );
+      expect(yield* h.installation.resolve()).toMatchObject({
+        source: "local",
+        version: "0.156.0",
+      });
+      yield* h.fs.writeFileString(selected, "0.156.1");
+      // Unchanged stat fingerprint: a plain resolve keeps the cached probe.
+      expect(yield* h.installation.resolve()).toMatchObject({ version: "0.156.0" });
+      yield* h.installation.forgetProbes!();
+      expect(yield* h.installation.resolve()).toMatchObject({
+        source: "local",
+        version: "0.156.1",
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+/**
+ * A local Codex that answers until a `hang` file appears, then writes `started` and never
+ * answers, as a first start under load can.
+ */
+const hangingLocalCli = (h: {
+  readonly installation: CodexInstallation.CodexInstallation["Service"];
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly baseDir: string;
+  readonly localBinaryPath: string;
+}) =>
+  Effect.gen(function* () {
+    const hang = h.path.join(h.baseDir, "hang");
+    const started = h.path.join(h.baseDir, "started");
+    yield* h.fs.writeFileString(
+      h.localBinaryPath,
+      `#!/bin/sh\nif [ -f '${hang}' ]; then : > '${started}'; exec tail -f /dev/null; fi\ncase "$1" in\n--version) printf '%s\\n' 'codex-cli 0.156.1';;\nesac\n`,
+      { mode: 0o755 },
+    );
+    /** Resolves while the probe hangs, and runs the clock past the probe's 5 s limit. */
+    const resolveTimedOut = Effect.gen(function* () {
+      yield* h.fs.writeFileString(hang, "");
+      const fiber = yield* Effect.forkChild(Effect.exit(h.installation.resolve()));
+      while (!(yield* h.fs.exists(started))) yield* Effect.yieldNow;
+      yield* h.fs.remove(started);
+      yield* TestClock.adjust("5 seconds");
+      const exit = yield* Fiber.join(fiber);
+      yield* h.fs.remove(hang);
+      return exit;
+    });
+    return { hang, started, resolveTimedOut };
+  });
+
+it.effect.skipIf(windowsHost)(
+  "keeps the last probe that worked when a recheck probe runs out of time",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ local: { version: "0.156.1" } });
+      const cli = yield* hangingLocalCli(h);
+      expect(yield* h.installation.resolve()).toMatchObject({ version: "0.156.1" });
+      yield* h.installation.forgetProbes!();
+      const exit = yield* cli.resolveTimedOut;
+      // The recheck says it ran out of time, not that Codex is missing.
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit))
+        expect(
+          CodexInstallation.isCodexProbeTimeout(Option.getOrUndefined(Exit.findErrorOption(exit))),
+        ).toBe(true);
+      // Every later resolve keeps the Codex that worked, without probing it again.
+      yield* h.fs.writeFileString(cli.hang, "");
+      expect(yield* h.installation.resolve()).toMatchObject({
+        source: "local",
+        version: "0.156.1",
+      });
+      expect(yield* h.fs.exists(cli.started)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)("caches no failure for a first probe that runs out of time", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness({ local: { version: "0.156.1" } });
+    const cli = yield* hangingLocalCli(h);
+    expect(Exit.isFailure(yield* cli.resolveTimedOut)).toBe(true);
+    // Once Codex answers, a plain resolve finds it; no recheck is needed.
+    expect(yield* h.installation.resolve()).toMatchObject({ source: "local", version: "0.156.1" });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("rechecks a cached local executable when the shared manifest policy changes", () =>
