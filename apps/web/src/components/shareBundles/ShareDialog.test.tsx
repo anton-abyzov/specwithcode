@@ -373,20 +373,17 @@ it("shares the owning thread's page and hides personal projects", async () => {
 const board = { ...data.files[0]!, type: "whiteboard" as const, path: "a.excalidraw" };
 function drawing(size = 16) {
   vi.stubGlobal("Blob", NodeBuffer.Blob);
-  const loaded = vi.fn();
+  const load = vi.fn();
   vi.spyOn(document.body, "append").mockImplementation((node) => {
     const frame = node as WhiteboardFrameElement;
-    loaded(frame[WHITEBOARD_HOST_PROPERTY]!.text);
     frame[WHITEBOARD_HOST_PROPERTY]!.onReady({
-      load: () => {
-        throw new Error("initial scene already loaded");
-      },
+      load,
       exportPng: async () =>
         new NodeBuffer.Blob([new Uint8Array([137, 80, 78, 71]), new Uint8Array(size - 4)]),
       exportSvg: async () => "<svg/>",
     } as unknown as WhiteboardFrameApi);
   });
-  return loaded;
+  return load;
 }
 it("encodes paired drawings and enforces the total byte budget", async () => {
   drawing(4 * 1024 * 1024);

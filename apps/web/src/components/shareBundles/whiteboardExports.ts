@@ -88,6 +88,9 @@ async function draw(text: string, signal: AbortSignal) {
         onEdit: () => {},
         onError: cancel,
         onReady(api) {
+          // The API can arrive before Excalidraw applies initialData. Exporting
+          // immediately without this load produced a blank 32 x 32 image.
+          api.load(scene);
           void Promise.all([api.exportPng(), api.exportSvg()]).then(
             ([png, svg]) =>
               resolve({
