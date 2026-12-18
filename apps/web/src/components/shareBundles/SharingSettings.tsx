@@ -161,7 +161,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                           )}
                         </p>
                         {"senderKeyChanged" in row && row.senderKeyChanged && (
-                          <p className="text-destructive">
+                          <p className="text-destructive-foreground">
                             {tx(
                               "The sender’s key changed. This bundle is separate from the previous one.",
                             )}

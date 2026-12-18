@@ -22,7 +22,7 @@ export function SenderNotice({ detail }: { detail: ShareBundleDetail }) {
   return (
     <div className="space-y-1 text-sm">
       {detail.senderKeyChanged && (
-        <p role="alert" className="font-medium text-destructive">
+        <p role="alert" className="font-medium text-destructive-foreground">
           {tx("The sender’s key changed. This bundle is separate from the previous one.")}
         </p>
       )}
