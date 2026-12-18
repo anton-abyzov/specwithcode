@@ -3042,7 +3042,7 @@ export class LiveAgentLoop {
           // Tests may not be discovered until the Testing view was open once. When it could not
           // be shown before the run, show it now and try the same keys one more time. A notice
           // that was there before the keys is the answer as it stands.
-          if (!retried && progress.where !== "workspace" && !shownBefore && !waited.stale) {
+          if (!retried && !shownBefore && !waited.stale) {
             retried = true;
             const shown = await this.#showTesting(task, first, now, gen);
             if (shown === "gone") return;
@@ -3448,8 +3448,10 @@ export class LiveAgentLoop {
       if (this.#stale(gen) || task.finished) return null;
       const reply = await this.#testLabels(task, gen);
       if (reply === "gone") return null;
-      if (reply === null) {
+      if (reply && !sameTestWindow(first, reply)) return { end: TEST_WINDOW_CHANGED_WHILE_TEXT };
+      if (reply === null || !reply.complete) {
         held = null;
+        lastRunning = false;
         idle = 0;
         goodSince = null;
         if (++misses >= TEST_READ_MISSES) return { end: TEST_TEXT.noResult };
@@ -3457,10 +3459,9 @@ export class LiveAgentLoop {
       }
       misses = 0;
       goodSince ??= this.#deps.now();
-      if (!sameTestWindow(first, reply)) return { end: TEST_WINDOW_CHANGED_WHILE_TEXT };
       const now = this.#testRead(task, reply);
-      lastRunning = now.running;
-      sawRunning ||= now.running;
+      lastRunning = now.runActive;
+      sawRunning ||= now.runActive;
       const progress = runProgress(before, now, sawRunning, since);
       if (progress.kind === "result" || progress.kind === "counts" || progress.kind === "ended") {
         idle = 0;
@@ -3498,8 +3499,8 @@ export class LiveAgentLoop {
   /**
    * Shows the Testing view through its tab and waits until it is up: the read with it shown,
    * `skipped` when nothing was pressed (no tab, or the press was refused), `unshown` when the press
-   * went in but the view never read as shown, `gone` when the request ended. Only a press whose
-   * effect is unknown stops the request.
+   * went in but the view never read as shown, `gone` when the request ended. A change of
+   * window or an unknown effect stops the request.
    */
   async #showTesting(
     task: Task,
@@ -3509,7 +3510,10 @@ export class LiveAgentLoop {
   ): Promise<TestSnapshot | "skipped" | "unshown" | "gone"> {
     const look = await this.#observe(task, gen, undefined, true);
     if (!look || this.#stale(gen) || task.finished) return "gone";
-    if (!sameTestWindow(first, look)) return "skipped";
+    if (!sameTestWindow(first, look)) {
+      await this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "failed", gen);
+      return "gone";
+    }
     const tab = testingTab(look.elements, snapshot);
     if (!tab) return "skipped";
     const mark = this.#testMark(task);
@@ -3535,7 +3539,10 @@ export class LiveAgentLoop {
       const reply = await this.#testLabels(task, gen);
       if (reply === "gone") return "gone";
       if (!reply) continue;
-      if (!sameTestWindow(first, reply)) return "unshown";
+      if (!sameTestWindow(first, reply)) {
+        await this.#testsEnd(task, TEST_WINDOW_CHANGED_TEXT, "failed", gen);
+        return "gone";
+      }
       const now = this.#testRead(task, reply);
       if (now.testingShown) shown = now;
     }

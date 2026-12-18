@@ -218,10 +218,9 @@ describe("reading VS Code's test labels", () => {
 
 describe("a run this request started", () => {
   it("reports only a run that is new since the keys were sent", () => {
-    // The same passing run still on screen is never a result. Once a run was seen after the
-    // keys, only the Testing view's count may answer: it always belongs to the newest run.
+    // The previous result may stay on screen after a run was cancelled.
     expect(runProgress(PASS, PASS, false)).toEqual({ kind: "waiting" });
-    expect(runProgress(PASS, PASS, true)).toEqual({ kind: "counts", passed: 1, total: 1 });
+    expect(runProgress(PASS, PASS, true)).toEqual({ kind: "waiting" });
     // Pass, then fail, then pass again of the same test.
     const failed = runProgress(PASS, FAIL, true);
     expect(failed).toMatchObject({ kind: "result", rows: [{ state: "failed" }] });
@@ -230,9 +229,9 @@ describe("a run this request started", () => {
       kind: "result",
       rows: [{ state: "passed" }],
     });
-    // Two runs in one second keep the label; the older count still moves.
+    // Same-second results cannot be distinguished from a pinned run.
     const sameSecond = snap([...editor(), ...results("1:39:32 AM", passRow(), 2)]);
-    expect(runProgress(FAIL, sameSecond, true)).toMatchObject({ kind: "result" });
+    expect(runProgress(FAIL, sameSecond, true)).toEqual({ kind: "waiting" });
   });
 
   it("waits while the new run is still going", () => {
@@ -258,7 +257,12 @@ describe("a run this request started", () => {
       ...testingView("4/12", LOADING, "Running"),
       ...results("1:41:00 AM", [...passRow("test_a"), ...passRow("test_b")]),
     ]);
-    expect(spinning).toMatchObject({ running: true, signals: true, testingTabName: "" });
+    expect(spinning).toMatchObject({
+      running: true,
+      runActive: false,
+      signals: true,
+      testingTabName: "",
+    });
     expect(runProgress(PASS, spinning, true)).toEqual({ kind: "waiting" });
   });
 
@@ -292,9 +296,16 @@ describe("a run this request started", () => {
     );
   });
 
-  it("falls back to the Testing view's count only after it saw the run", () => {
+  it("requires a new run and a changed count when the rows are hidden", () => {
     const closed = snap([...editor(), ...testingView("3/4", FAILED, "Failed")]);
-    expect(runProgress(IDLE, closed, true)).toEqual({ kind: "counts", passed: 3, total: 4 });
+    const fresh = snap([
+      ...editor(),
+      ...testingView("3/4", FAILED, "Failed"),
+      ...results("1:41:00 AM", []),
+    ]);
+    expect(runProgress(IDLE, fresh, true)).toEqual({ kind: "counts", passed: 3, total: 4 });
+    expect(runProgress(closed, fresh, true)).toEqual({ kind: "ended" });
+    expect(runProgress(IDLE, closed, true)).toEqual({ kind: "waiting" });
     // An old count with no sign of a run is not a result.
     expect(runProgress(IDLE, closed, false)).toEqual({ kind: "waiting" });
     expect(countsText(3, 4)).toBe(
@@ -315,9 +326,10 @@ describe("before the keys are sent", () => {
       text: "test_calc.py has unsaved changes, and VS Code saves before it runs tests. Save it, then ask again.",
       end: "refused",
     });
-    // The window says unsaved but no tab is flagged: still refused, with the file named.
+    // Another window may contain the dirty editor. Do not name the clean active tab.
     expect(preflight(snap(editor(), { edited: true }), "all")).toMatchObject({
       kind: "stop",
+      text: expect.not.stringContaining("test_calc.py"),
       end: "refused",
     });
     expect(preflight(snap(editor(), { edited: null }), "all")).toMatchObject({
@@ -514,19 +526,18 @@ describe("a read the routine cannot trust", () => {
       ],
       { complete: false },
     );
-    // A new run that is over may answer with the Testing view's count, never with rows.
-    expect(runProgress(PASS, cutFail, true)).toEqual({ kind: "counts", passed: 0, total: 1 });
+    expect(runProgress(PASS, cutFail, true)).toEqual({ kind: "waiting" });
     const cutBare = snap([...editor(), ...results("1:39:32 AM", failRow(), 1)], {
       complete: false,
     });
     expect(runProgress(PASS, cutBare, true)).toEqual({ kind: "waiting" });
     // The same read, whole, is the result.
     expect(runProgress(PASS, FAIL, true)).toMatchObject({ kind: "result" });
-    // With no rows the count may still answer.
+    // A count on its own is no stronger.
     const cutCount = snap([...editor(), ...testingView("3/4", FAILED, "Failed")], {
       complete: false,
     });
-    expect(runProgress(IDLE, cutCount, true)).toEqual({ kind: "counts", passed: 3, total: 4 });
+    expect(runProgress(IDLE, cutCount, true)).toEqual({ kind: "waiting" });
   });
 
   it("takes a run as over only from a read that holds the Testing tab", () => {
@@ -566,10 +577,9 @@ describe("a read the routine cannot trust", () => {
     expect(testRunTime("Test run at 18.12.2026, 01:39:32")).toBeNull();
     expect(testRunTime("Test run at 12/18/2026, 13:39:32 PM")).toBeNull();
 
-    // Only the label differs from the run before the keys: FAIL's label is 1:39:32 AM. With no
-    // count in view, an old run gives nothing.
+    // FAIL's label is 1:39:32 AM. Its counts cannot rescue a stale label.
     const t = at!;
-    const failSame = { ...FAIL, older: PASS.older, counts: null };
+    const failSame = { ...FAIL, older: PASS.older };
     expect(runProgress(PASS, failSame, true, t + 60_000)).toEqual({ kind: "waiting" });
     expect(runProgress(PASS, failSame, true, t + 5_000)).toMatchObject({ kind: "result" });
     expect(runProgress(PASS, failSame, true, t + 6_000)).toEqual({ kind: "waiting" });
@@ -579,16 +589,14 @@ describe("a read the routine cannot trust", () => {
     // A label that does not parse is left to the labels.
     const odd = { ...failSame, run: "Test run at 18.12.2026, 01:39:32" };
     expect(runProgress(PASS, odd, true, t + 60_000)).toMatchObject({ kind: "result" });
-    // A grown count of older results is a new run, whatever label the output pane still shows.
-    expect(runProgress(PASS, FAIL, true, t + 60_000)).toMatchObject({ kind: "result" });
-    expect(runProgress(PASS, { ...FAIL, run: PASS.run }, true, t + 60_000)).toMatchObject({
-      kind: "result",
-    });
+    // A separator can scroll into view without any change of run.
+    expect(runProgress(PASS, FAIL, true, t + 60_000)).toEqual({ kind: "waiting" });
+    expect(runProgress(PASS, { ...PASS, older: 2 }, false, t)).toEqual({ kind: "waiting" });
   });
 
   it("takes a first run in hidden Test Results only when its label is from the keys on", () => {
     const t = testRunTime(PASS.run)!;
-    const pass = { ...PASS, counts: null };
+    const pass = PASS;
     // Someone's run that started before the keys is not this request's.
     expect(runProgress(IDLE, pass, true, t + 3_000)).toEqual({ kind: "waiting" });
     expect(runProgress(IDLE, pass, true, t + 2_000)).toMatchObject({ kind: "result" });
@@ -633,15 +641,36 @@ describe("what Persi Jarvis says when only some rows are in view", () => {
       "failures out of view",
       passes,
       "file",
-      view({ passed: 10, total: 12 }),
+      view({ passed: 10, total: 12 }, { kind: "failed", count: 2 }),
       "2 of 12 tests failed in test_calc.py. Open Test Results in VS Code for the details.",
     ],
     [
       "a failure in view",
       [passes[0]!, fail],
       "all",
-      view({ passed: 10, total: 12 }),
+      view({ passed: 10, total: 12 }, { kind: "failed", count: 2 }),
       "2 of 12 tests failed. First: test_b: ValueError: bad.",
+    ],
+    [
+      "missing rows alone cannot prove failures",
+      passes,
+      "all",
+      view({ passed: 10, total: 12 }),
+      "10 of 12 tests passed. Open Test Results in VS Code for the details.",
+    ],
+    [
+      "skipped tests are not failures",
+      [passes[0]!, row("test_b", "skipped")],
+      "file",
+      view({ passed: 1, total: 2 }),
+      "1 passed and 1 skipped in test_calc.py.",
+    ],
+    [
+      "a stale pass count cannot override a skipped row",
+      [row("test_a", "skipped")],
+      "cursor",
+      view({ passed: 1, total: 1 }),
+      "test_a was skipped.",
     ],
     [
       "a count the rows contradict",
@@ -704,7 +733,7 @@ describe("what Persi Jarvis says when only some rows are in view", () => {
       [row("test_a", "skipped"), row("test_b", "skipped")],
       "all",
       view(null),
-      "All 2 tests were skipped.",
+      "2 tests were skipped, as far as Test Results shows.",
     ],
   ] as const)("%s", (_, rows, scope, snapshot, text) => {
     expect(resultText(rows, scope, snapshot)).toBe(text);

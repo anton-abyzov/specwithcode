@@ -2613,13 +2613,15 @@ enum AgentRules {
     approved && frontPid != observedPid ? "stale_target" : nil
   }
 
-  /// Capability `chords`: the second stroke posts only when the app showed its pending state, it is
-  /// still in front, secure input is off and the system focus is still in that process. Focus may
-  /// sit on another element of it: the app moves focus while it waits for the second key. A search
-  /// that could not finish counts as not found.
+  /// VS Code moves focus to its chord text area. Allow that change only in the original window,
+  /// subject to the same secure-field and terminal checks as the first key.
   static func secondStroke(pending: AgentFound, frontPid: pid_t?, observedPid: pid_t, secureInput: Bool,
-                           focusPid: pid_t?) -> Bool {
-    pending == .found && frontPid == observedPid && !secureInput && focusPid == observedPid
+                           observedWindow: UInt32, focusWindow: UInt32?, focus: AgentFocusFacts,
+                           classes: [String]) -> Bool {
+    guard pending == .found, frontPid == observedPid, !secureInput else { return false }
+    let matches = focusWindow == observedWindow && focus.role == "AXTextArea" && classes.contains("ime-text-area")
+    return keyFocus(typing: false, keys: [], focus: focus, pid: observedPid, terminalHost: true,
+                    binding: .bound(matches: matches)) == nil
   }
 
   /// Capability `chords`: a two-stroke press starts only when a full search found its pending label

@@ -10343,8 +10343,18 @@ describe("running tests in VS Code (1939)", () => {
     },
   );
 
-  it("tries once more after no test was found when the Testing view could not be shown first", async () => {
-    const notice = item(EDITOR, "AXStaticText", "No tests found here");
+  it("stops even if the original window returns after opening Testing", async () => {
+    const r = testsRig([labels(editor()), labels(editor(), { windowId: 10 }), IDLE, RUNNING, PASS]);
+    r.typed("run the test");
+    await wait(r, 2_400);
+    expect(acts(r)).toEqual([{ verb: "pressElement", n: 2 }]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["failed"]);
+    expect(ended(r)).toBe(1);
+    r.loop.close();
+  });
+
+  it("retries workspace discovery once when the Testing view could not be shown first", async () => {
+    const notice = item(EDITOR, "AXStaticText", "No tests found in this workspace");
     let looks = 0;
     // The Testing tab is out of reach until the run said no test was found.
     const noTab = frameBody({
@@ -10370,16 +10380,16 @@ describe("running tests in VS Code (1939)", () => {
       ],
       { observe: () => (++looks <= 3 ? noTab : vscodeFrame()) },
     );
-    r.typed("run the test");
+    r.typed("run all tests");
     await wait(r, 2_400);
     expect(acts(r)).toMatchObject([
-      { verb: "press", then: { keys: ["c"] } },
+      { verb: "press", then: { keys: ["a"] } },
       { verb: "pressElement", n: 2 },
       { verb: "pressElement", n: 1 },
-      { verb: "press", then: { keys: ["c"] } },
+      { verb: "press", then: { keys: ["a"] } },
     ]);
     expect(said(r)).toEqual([
-      "VS Code found no test at the cursor in test_calc.py. If it is a test file, open the Testing view and check that its tests are listed.",
+      "VS Code found no tests in this workspace. It may need a test extension, or test discovery may be off.",
     ]);
     expect(r.rows.map((row) => [row.outcome, row.ended])).toEqual([["asked", "not_found"]]);
     r.loop.close();
@@ -10454,7 +10464,7 @@ describe("running tests in VS Code (1939)", () => {
       IDLE,
       RUNNING,
       labels([
-        ...editor(),
+        ...editor([ACTIVE], "Testing - 2 failed tests"),
         ...testingView("10/12"),
         ...run("1:40:00 AM", [
           ...testRow("test_a", PASSED),
@@ -10538,7 +10548,7 @@ describe("running tests in VS Code (1939)", () => {
     async (_, after, start) => {
       // @effect-diagnostics-next-line globalDate:off -- FAIL's run label, in local time.
       const label = new Date(2026, 11, 18, 1, 39, 32).getTime();
-      // Only the label moves: the count of older results stays, which alone would prove a new run.
+      // Only the label moves. The count of older results cannot prove a run.
       const fail = labels([...editor(), ...testingView("0/1"), ...run("1:39:32 AM", failRow)]);
       const r = testsRig([PASS, PASS, fail], {}, () => label + after);
       r.typed("run the test");
@@ -10851,6 +10861,15 @@ describe("running tests in VS Code (1939)", () => {
     expect(said(r)).toEqual([
       "The run ended without a result I can read. Check Test Results in VS Code.",
     ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    r.loop.close();
+  });
+
+  it("does not turn a cancelled run or a truncated read into a pass", async () => {
+    const r = testsRig([PASS, PASS, RUNNING, labels(FAIL.items, { complete: false }), PASS]);
+    r.typed("run the test");
+    await wait(r, 8_000);
+    expect(said(r)).toEqual([NO_RESULT]);
     expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
     r.loop.close();
   });

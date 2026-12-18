@@ -4095,6 +4095,10 @@ struct AgentTests {
       expect(AgentLabels.pendingSearched(unsure: unsure, sawContent: content) == expected,
              "pending search unsure \(unsure) content \(content)")
     }
+    func chordFocus(_ pid: pid_t = 7, _ role: String = "AXTextArea", _ name: String = "",
+                    secure: Bool = false, known: Bool = true) -> AgentFocusFacts {
+      AgentFocusFacts(pid: pid, role: role, name: name, secure: secure, editable: true, nameKnown: known)
+    }
     for (found, front, secure, focus, allowed) in [
       (AgentFound.found, pid_t(7), false, pid_t(7), true),
       (.none, pid_t(7), false, pid_t(7), false),
@@ -4104,11 +4108,28 @@ struct AgentTests {
       (.found, pid_t(7), false, pid_t(9), false),
     ] {
       expect(AgentRules.secondStroke(pending: found, frontPid: front, observedPid: 7, secureInput: secure,
-                                     focusPid: focus) == allowed,
+                                     observedWindow: 41, focusWindow: 41, focus: chordFocus(focus),
+                                     classes: ["ime-text-area"]) == allowed,
              "second stroke found \(found) front \(front) secure \(secure) focus \(focus)")
     }
-    expect(!AgentRules.secondStroke(pending: .found, frontPid: nil, observedPid: 7, secureInput: false, focusPid: nil),
-           "an unknown front app or focus posts nothing")
+    for (otherWindow, field, why) in [
+      (UInt32?(42), chordFocus(), "a second VS Code window"),
+      (nil, chordFocus(), "no window id"),
+      (41, chordFocus(secure: true), "secure focus"),
+      (41, chordFocus(7, "AXTextArea", "Terminal input"), "terminal focus"),
+      (41, chordFocus(7, "AXTextField"), "another field"),
+      (41, chordFocus(known: false), "unreadable focus"),
+    ] {
+      expect(!AgentRules.secondStroke(pending: .found, frontPid: 7, observedPid: 7, secureInput: false,
+                                      observedWindow: 41, focusWindow: otherWindow, focus: field,
+                                      classes: ["ime-text-area"]),
+             "the second key must not reach \(why)")
+    }
+
+    expect(!AgentRules.secondStroke(pending: .found, frontPid: 7, observedPid: 7, secureInput: false,
+                                    observedWindow: 41, focusWindow: 41, focus: chordFocus(),
+                                    classes: ["native-edit-context"]),
+           "focus returned to the file before the second key")
 
     // Before the first stroke: only a full search that found no waiting chord lets it post. A chord
     // already waiting, or a search that could not finish, refuses with a reason the reply carries.
@@ -4229,12 +4250,11 @@ struct AgentTests {
 
     // The switch is set and recorded only for an app whose web content a full probe found not
     // published, and not by this helper already. An app someone else made accessible is left as
-    // it is and never recorded. When the probe cannot tell, the switch is set but not recorded,
-    // so it is never switched off: it may be someone else's.
+    // it is and never recorded. When the probe cannot tell, neither switch direction is safe.
     for (mine, accessible, step, asks) in [
       (Bool?.none, AgentFound.none, AgentElectronAccess.Step.set, true),
       (Bool?.none, .found, .leave, true),
-      (Bool?.none, .unknown, .setUnrecorded, true),
+      (Bool?.none, .unknown, .leave, true),
       (Bool?.some(true), .none, .leave, false),
       (Bool?.some(true), .found, .leave, false),
       (Bool?.some(true), .unknown, .leave, false),

@@ -365,9 +365,11 @@ What it will not do:
 - **Run with unsaved changes.** VS Code saves your files before a test run. If
   any file in the window has unsaved changes, Persi Jarvis says which one and
   runs nothing. Save it and ask again. It never saves or changes a file itself.
-- **Report an old result.** Green marks, an old traceback in the terminal and
-  results that were on screen before your request are never reported. When it
-  cannot tie a result to the run it started, it says the result is unknown.
+- **Report an old result.** Persi Jarvis looks for a new run in Test Results.
+  Green marks, terminal output and a change in the number of older results
+  cannot confirm a run. If two runs have the same timestamp, or VS Code hides
+  the new result, you may hear that the result is unknown. A skipped test
+  counts as neither a pass nor a failure.
 - **Guess the test.** When the cursor is not inside a test, it asks whether to
   run the tests in the file.
 - **Press keys in the terminal.** If the keyboard is in the terminal and it
@@ -388,10 +390,11 @@ If tests are already running, or VS Code is waiting for the second key of a
 shortcut, Persi Jarvis says so and starts nothing.
 
 It works in Visual Studio Code, VS Code Insiders and VSCodium, in English, with
-VS Code's default test shortcuts (Command+; then C, F or A). If you changed
-those shortcuts, Persi Jarvis says the shortcut did not respond and runs
-nothing. It runs for at most 100 seconds; a longer run gets “The tests are
-still running.” With two VS Code windows it uses the one in front and names
+VS Code's default test shortcuts (Command+; then C, F or A). Custom bindings
+can run a different command. Use the default bindings for these requests.
+Persi Jarvis sends the second key only when the same window shows that it
+is waiting for it and the keyboard focus matches. It waits up to 100 seconds
+for a result. With two VS Code windows it uses the one in front and names
 its workspace. Debug runs, coverage runs and a test picked by name are not
 included.
 

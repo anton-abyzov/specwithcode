@@ -110,6 +110,8 @@ export interface TestSnapshot {
   readonly signals: boolean;
   /** The name of the Testing tab ("Testing - 1 failed tests"), "" when it was not read. */
   readonly testingTabName: string;
+  /** A test is explicitly queued or running. Discovery spinners alone only block input. */
+  readonly runActive: boolean;
   readonly running: boolean;
   /** The newest "Test run at ..." label, "" when none. */
   readonly run: string;
@@ -293,7 +295,7 @@ export function readTestLabels(reply: LabelsReply): TestSnapshot {
       : dirty.length > 0
         ? dirty
         : reply.edited
-          ? [file || "a file"]
+          ? ["A file in VS Code"]
           : [];
   const symbols = under(MARK.breadcrumbs).flatMap((item) => {
     const match = SYMBOL.exec(item.name.trim());
@@ -321,6 +323,9 @@ export function readTestLabels(reply: LabelsReply): TestSnapshot {
   const focused = reply.focused;
   const testingTab = under(MARK.testingTab);
   const testingView = under(MARK.testingView);
+  const runActive =
+    testingTab.some((item) => item.name.includes("Tests are running")) ||
+    results.rows.some((row) => row.state === "queued" || row.state === "running");
   return {
     ready: reply.ready,
     complete,
@@ -336,11 +341,8 @@ export function readTestLabels(reply: LabelsReply): TestSnapshot {
     testingShown: testingView.length > 0,
     signals: testingTab.length > 0 || testingView.length > 0,
     testingTabName: testingTab.map((item) => item.name.trim()).find((name) => name !== "") ?? "",
-    // The tree of tests is skipped, so a spinning icon in the Testing view is its own status.
-    running:
-      testingTab.some((item) => item.name.includes("Tests are running")) ||
-      testingView.some((item) => item.flags.includes(FLAG.loading)) ||
-      results.rows.some((row) => row.state === "queued" || row.state === "running"),
+    runActive,
+    running: runActive || testingView.some((item) => item.flags.includes(FLAG.loading)),
     run: results.run,
     older: results.older,
     rows: results.rows,
@@ -438,11 +440,9 @@ export type RunProgress =
  * Whether a run on screen now is a run this request started. `since` is when the keys were sent,
  * in epoch ms.
  *
- * With a run in Test Results before the keys, a grown "older results" count is a new run: the
- * label sits in the output pane, which may stay on an older run. A changed label is a new run
- * unless its time is more than 5 s before the keys. With no run before the keys, the run must have
- * been seen running, and its label may be at most 2 s before the keys. A label whose time does not
- * parse is judged by the rest.
+ * A pinned run may gain an "older results" separator when the viewport changes. Never use
+ * that separator as an identity, even for two runs in the same second. When the pane was
+ * hidden, also require explicit evidence that tests ran after the shortcut.
  */
 function freshRun(
   before: TestSnapshot,
@@ -450,18 +450,11 @@ function freshRun(
   sawRunning: boolean,
   since: number | undefined,
 ): boolean {
-  const at = since === undefined || now.run === "" ? null : testRunTime(now.run);
-  if (before.run !== "") {
-    if (now.older > before.older) return true;
-    if (now.run === "" || now.run === before.run) return false;
-    return at === null || since === undefined || at >= since - STALE_RUN_MS;
-  }
-  if (now.run === "" || !sawRunning) return false;
-  return at === null || since === undefined || at >= since - FIRST_RUN_SLACK_MS;
+  if (!now.run || now.run === before.run || (!before.run && !sawRunning)) return false;
+  const at = testRunTime(now.run);
+  const slack = before.run ? STALE_RUN_MS : FIRST_RUN_SLACK_MS;
+  return at === null || since === undefined || at >= since - slack;
 }
-
-/** The Testing view's count when it counts at least one test. */
-const someCounted = (counts: TestSnapshot["counts"]) => counts !== null && counts.total > 0;
 
 /**
  * Whether this very read shows that no tests run: it read the Testing tab, which says so while a
@@ -471,10 +464,8 @@ const shownIdle = (now: TestSnapshot) => now.testingTabName !== "" && !now.runni
 
 /**
  * Whether the run this request started has an answer yet. `before` is the look taken before the
- * keys were sent; `sawRunning` is true once any look since showed tests running; `since` is when
- * the keys were sent, in epoch ms. A cut read never gives rows; it may give the Testing view's
- * count of a new run that is over, when the same read holds the Testing tab. A run that ended
- * with nothing to read also needs the tab in that read.
+ * keys were sent. Only a complete read can confirm a new run or a notice. When its rows are
+ * hidden, the Testing count must also have changed and the tab must show that the run stopped.
  */
 export function runProgress(
   before: TestSnapshot,
@@ -482,27 +473,32 @@ export function runProgress(
   sawRunning: boolean,
   since?: number,
 ): RunProgress {
+  if (!before.complete || !now.complete || now.running) return { kind: "waiting" };
   if (freshRun(before, now, sawRunning, since)) {
-    if (now.running) return { kind: "waiting" };
-    if (!now.complete)
-      return shownIdle(now) && someCounted(now.counts)
-        ? { kind: "counts", passed: now.counts!.passed, total: now.counts!.total }
-        : { kind: "waiting" };
-    if (now.rows.length === 0 || now.rows.some((row) => row.state === "unset"))
-      return shownIdle(now) ? { kind: "ended" } : { kind: "waiting" };
+    if (now.rows.length === 0 || now.rows.some((row) => row.state === "unset")) {
+      if (!shownIdle(now)) return { kind: "waiting" };
+      const counts = now.counts;
+      if (
+        now.rows.length === 0 &&
+        sawRunning &&
+        counts &&
+        counts.total > 0 &&
+        counts.passed <= counts.total &&
+        (counts.passed !== before.counts?.passed || counts.total !== before.counts?.total) &&
+        !(counts.passed === counts.total && now.badge && now.badge.kind !== "passed")
+      )
+        return { kind: "counts", passed: counts.passed, total: counts.total };
+      return { kind: "ended" };
+    }
     return now.rows.every((row) => FINAL_STATES.has(row.state))
       ? { kind: "result", rows: now.rows }
       : { kind: "waiting" };
   }
-  if (now.running) return { kind: "waiting" };
   if (now.notice !== before.notice) {
     if (now.notice === "here" || now.notice === "file" || now.notice === "workspace")
       return { kind: "notFound", where: now.notice };
     if (now.notice === "error") return { kind: "error", text: now.noticeText };
   }
-  // The Testing view's count is always the newest run's, and a run was seen after the keys.
-  if (sawRunning && shownIdle(now) && someCounted(now.counts))
-    return { kind: "counts", passed: now.counts!.passed, total: now.counts!.total };
   return { kind: "waiting" };
 }
 
@@ -581,14 +577,19 @@ export function resultText(
   const passed = rows.filter((row) => row.state === "passed");
   const where = scope === "all" || !snapshot.file ? "" : ` in ${snapshot.file}`;
   const badgeFailed = snapshot.badge?.kind === "failed" ? snapshot.badge.count : null;
+  const failures = Math.max(failed.length, badgeFailed ?? 0);
+  const skips = Math.max(
+    skipped.length,
+    snapshot.badge?.kind === "skipped" ? snapshot.badge.count : 0,
+  );
   const counts = snapshot.counts;
   // A count that the rows in view contradict is not used.
   const trusted =
     counts !== null &&
     counts.total > 0 &&
     counts.passed <= counts.total &&
-    passed.length + failed.length <= counts.total &&
-    !(counts.passed === counts.total && failed.length > 0);
+    passed.length <= counts.passed &&
+    counts.passed + failures + skips <= counts.total;
   // After "N tests failed": the first failure in view, or where to find it.
   const first = () =>
     failed.length > 0
@@ -604,12 +605,20 @@ export function resultText(
       counts.total === 1 && rows.length === 1
         ? `${rows[0]!.name} passed.`
         : `All ${counts.total} tests${where} passed.`;
-  } else if (trusted) {
-    const lost = counts.total - counts.passed;
+  } else if (
+    trusted &&
+    failures > 0 &&
+    (badgeFailed !== null || counts.passed + failures + skips === counts.total)
+  ) {
     text =
       counts.total === 1 && failed.length === 1
         ? oneFailure(failed[0]!)
-        : `${lost} of ${counts.total} tests failed${where}. ${first()}`;
+        : `${failures} of ${counts.total} tests failed${where}. ${first()}`;
+  } else if (trusted && failures === 0 && counts.total > 1) {
+    text =
+      skips > 0 && counts.passed + skips === counts.total
+        ? `${counts.passed} passed and ${skips} skipped${where}.`
+        : `${counts.passed} of ${counts.total} tests passed${where}. Open Test Results in VS Code for the details.`;
   } else if (rows.length === 1) {
     const row = rows[0]!;
     if (badgeFailed !== null && badgeFailed > failed.length)
@@ -623,7 +632,7 @@ export function resultText(
   } else if (failed.length > 0 || (badgeFailed ?? 0) > 0) {
     text = `${tests(Math.max(badgeFailed ?? 0, failed.length))} failed${where}. ${first()}`;
   } else if (passed.length === 0) {
-    text = `All ${skipped.length} tests${where} were skipped.`;
+    text = `${tests(skipped.length)}${where} were skipped, as far as Test Results shows.`;
   } else if (skipped.length > 0) {
     text = `${passed.length} passed and ${skipped.length} skipped${where}, as far as Test Results shows.`;
   } else {

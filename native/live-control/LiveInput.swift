@@ -1109,31 +1109,44 @@ final class LiveInput {
   /// the first stroke is unknown. Focus is not bound to the first stroke's element: the app moves
   /// it while it waits.
   private func secondStroke(_ stroke: AgentKeys.Stroke, pending: String, within: String?, pid: pid_t,
-                            token: Int) -> (String, String?) {
+                            window: UInt32, token: Int) -> (String, String?) {
     let until = now + Self.chordWait
     var found = AgentFound.none
     while live(token), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
-      // A search that could not finish is read again, and counts as not found at the end.
-      found = AgentLabels.pendingShown(pid: pid, pending: pending, within: within, AgentAX(budget: 0.4))
-      if found == .found { break }
+      guard SecureInputHold.now() == .off else { break }
+      found = AgentLabels.pendingShown(pid: pid, expectedWindow: window, pending: pending, within: within,
+                                       AgentAX(budget: 0.4))
+      // Only a confirmed absence is transient. A lost window or an incomplete search stops here.
+      if found != .none { break }
       if now >= until { break }
       usleep(Self.chordStep)
     }
     guard live(token) else { return stopped(token) }
     let check = { () -> Bool in
-      AgentRules.secondStroke(pending: found, frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                              observedPid: pid, secureInput: SecureInputHold.now() != .off,
-                              focusPid: LiveElements.systemFocus(AgentAX(budget: 0.2))?.facts.pid)
+      let ax = AgentAX(budget: 0.3)
+      guard found == .found, let focus = LiveElements.systemFocus(ax), !focus.facts.secure else { return false }
+      let focusedWindow = LiveElements.windowID(of: focus.element, ax)
+      let classes = AgentLabels.classes(focus.element, ax)
+      return !ax.expired && AgentRules.secondStroke(
+        pending: found, frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        observedPid: pid, secureInput: SecureInputHold.now() != .off,
+        observedWindow: window, focusWindow: focusedWindow, focus: focus.facts, classes: classes)
     }
     guard check() else { return ("unknown_effect", "chord_not_pending") }
     return outcome(press(stroke, token, before: check), token, changed: "chord_not_pending")
   }
 
   /// The focused element, the app and secure input are still as they were before this segment.
-  private func stillFocused(_ element: AXUIElement?, pid: pid_t, role: String, name: String) -> Bool {
+  private func stillFocused(_ element: AXUIElement?, pid: pid_t, role: String, name: String,
+                            chordWindow: UInt32? = nil) -> Bool {
     guard let element, !IsSecureEventInputEnabled() else { return false }
     let ax = AgentAX(budget: 0.3)
     guard let now = LiveElements.systemFocus(ax), now.facts.pid == pid, !now.facts.secure else { return false }
+    if let chordWindow {
+      guard LiveElements.windowID(of: now.element, ax) == chordWindow,
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            SecureInputHold.now() == .off else { return false }
+    }
     return !ax.expired && CFEqual(now.element, element) && now.facts.role == role && now.facts.name == name
   }
 
@@ -1430,16 +1443,21 @@ final class LiveInput {
       // it out: the first stroke would be read as its second key. Refused before anything posts,
       // a dry run too.
       if let then, let refusal = AgentRules.chordStart(pending: AgentLabels.pendingShown(
-        pid: observation.pid, pending: then.pending, within: then.within, AgentAX(budget: Self.chordCheckBudget))) {
+        pid: observation.pid, expectedWindow: observation.window, pending: then.pending, within: then.within,
+        AgentAX(budget: Self.chordCheckBudget))) {
         return refusal
       }
       if simulate { return ("done", "would_events") }
       guard let element = gate.element, let current = gate.facts else { return ("stale_target", nil) }
       let pid = observation.pid
-      let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
+      let still = { [self] in
+        stillFocused(element, pid: pid, role: current.role, name: current.name,
+                     chordWindow: then == nil ? nil : observation.window)
+      }
       let first = outcome(press(stroke, token, before: still), token, changed: "focus_changed")
       guard first.0 == "done", let then, let next = second ?? nil else { return first }
-      return secondStroke(next, pending: then.pending, within: then.within, pid: pid, token: token)
+      guard let window = observation.window else { return ("unknown_effect", "chord_not_pending") }
+      return secondStroke(next, pending: then.pending, within: then.within, pid: pid, window: window, token: token)
     case .arrange(let layout, let names):
       return arrange(layout, names, observation, token, simulate)
     case .window(let action):

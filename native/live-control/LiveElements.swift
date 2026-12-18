@@ -773,7 +773,7 @@ enum AgentFound: Equatable {
 /// remembers every process it switched on and switches each off again at `labels` end, at a
 /// cancel, at stop and at exit. An app whose web content is already published had the switch set
 /// by someone else (a screen reader): it is not set and not recorded, so it is never switched off.
-/// When the probe cannot tell, the switch is set but not recorded: it may be someone else's.
+/// If both probes are inconclusive, leave the switch alone and let the next read try again.
 /// Any thread.
 enum AgentElectronAccess {
   static let attribute = "AXManualAccessibility"
@@ -793,8 +793,6 @@ enum AgentElectronAccess {
     case leave
     /// Recorded first, then set.
     case set
-    /// Set and not recorded, so it is never switched off: it may be someone else's.
-    case setUnrecorded
   }
 
   /// `mine`: nil when this helper has no record for the process and app, else whether its set
@@ -807,9 +805,8 @@ enum AgentElectronAccess {
     case false?: return .set
     case nil:
       switch accessible() {
-      case .found: return .leave
+      case .found, .unknown: return .leave
       case .none: return .set
-      case .unknown: return .setUnrecorded
       }
     }
   }
@@ -834,11 +831,6 @@ enum AgentElectronAccess {
     // Read outside the lock: it asks the app.
     switch step(mine: mine, accessible: accessible) {
     case .leave: return
-    case .setUnrecorded:
-      let element = AXUIElementCreateApplication(pid)
-      AXUIElementSetMessagingTimeout(element, 0.5)
-      _ = AXUIElementSetAttributeValue(element, attribute as CFString, kCFBooleanTrue)
-      return
     case .set: break
     }
     lock.lock()
@@ -1261,10 +1253,15 @@ enum AgentLabels {
     return false
   }
 
-  /// A node of `pid`'s focused (else main) window that shows `pending`, searched in the node
-  /// `within` names when it is sent. Each search reads at most `maxNodes` nodes in all.
-  static func pendingShown(pid: pid_t, pending: String, within: String?, _ ax: AgentAX) -> AgentFound {
-    let window = frontWindow(AXUIElementCreateApplication(pid), ax)
+  /// Only the observed window may supply the pending label. Resolve the window itself by frame:
+  /// the AXWindow attribute used for a focused child need not exist on the window.
+  static func pendingShown(pid: pid_t, expectedWindow: UInt32?, pending: String, within: String?,
+                           _ ax: AgentAX) -> AgentFound {
+    guard let expectedWindow,
+          let window = ax.element(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute),
+          let frame = ax.frame(window),
+          LiveElements.windowID(pid: pid, frame: frame, fullScreen: ax.bool(window, "AXFullScreen") == true)
+            == expectedWindow else { return .unknown }
     return pendingSearch(window, pending: pending, within: within, AgentPendingReads<AXUIElement>(
       role: { element, unreadable in LiveElements.open(ax, element, unreadable: unreadable)?.role },
       dom: { (ax.read($0, "AXDOMIdentifier"), ax.read($0, "AXDOMClassList")) },
