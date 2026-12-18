@@ -8,6 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import type { CoordinatorStandbyShadowWorker } from "../project/CoordinatorStandbyStore.ts";
+import type { FleetConfig } from "../studioFleet.ts";
 
 import type { FakeToolHandler } from "./fakeStudioMcp.testkit.ts";
 import * as RemoteStudioMcpClient from "./RemoteStudioMcpClient.ts";
@@ -513,11 +514,7 @@ describe("RemoteWorkerFollower", () => {
   it.live(
     "preserves paused_auth rows when studio-fleet.json is absent or has invalidEntries",
     () => {
-      let configOverride: {
-        version: 1;
-        machines: [];
-        invalidEntries?: ReadonlyArray<string>;
-      } | null = null;
+      let configOverride: FleetConfig | null = null;
       const { layer } = setup(
         { studio_thread_wait: () => stillRunning("b-run-1") },
         {},
@@ -555,7 +552,11 @@ describe("RemoteWorkerFollower", () => {
         ).toBe("paused_auth");
 
         // Tolerant parse with invalidEntries must not settle paused_auth rows either.
-        configOverride = { version: 1, machines: [], invalidEntries: ["corrupt machine line"] };
+        configOverride = {
+          version: 1,
+          machines: [],
+          invalidEntries: [{ index: 0, reason: "corrupt machine line" }],
+        };
         yield* follower.recheckAuth;
         expect(
           (yield* store.list).find((row) => row.id === "rwt:paused-missing-config")?.state,

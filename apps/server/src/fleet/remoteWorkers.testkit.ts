@@ -479,23 +479,25 @@ export const setup = (
     Layer.provideMerge(Layer.merge(FleetWorkerGrants.layer, store)),
     Layer.provideMerge(
       Layer.succeed(FleetTargets.FleetTargets, {
-        load: Effect.suspend(() => {
-          if (world.fleetReadFails()) {
-            return Effect.fail(
-              new FleetTargets.FleetConfigReadError({ cause: "The test's file is unreadable." }),
-            );
-          }
-          const custom = fleet.fleetConfig?.();
-          if (custom !== undefined) return Effect.succeed(custom);
-          return Effect.succeed({
-            version: 1 as const,
-            machines: [
-              ...(fleet.isConfigured === undefined || fleet.isConfigured() ? [first] : []),
-              ...(fleet.roles?.more ?? []).map((other) => other.target),
-              ...(fleet.extraTargets ?? []),
-            ],
-          });
-        }),
+        load: Effect.suspend(
+          (): Effect.Effect<FleetConfig | null, FleetTargets.FleetConfigReadError> => {
+            if (world.fleetReadFails()) {
+              return Effect.fail(
+                new FleetTargets.FleetConfigReadError({ cause: "The test's file is unreadable." }),
+              );
+            }
+            const custom = fleet.fleetConfig?.();
+            if (custom !== undefined) return Effect.succeed(custom);
+            return Effect.succeed({
+              version: 1 as const,
+              machines: [
+                ...(fleet.isConfigured === undefined || fleet.isConfigured() ? [first] : []),
+                ...(fleet.roles?.more ?? []).map((other) => other.target),
+                ...(fleet.extraTargets ?? []),
+              ],
+            });
+          },
+        ),
         fetch: fetcher,
       }),
     ),
