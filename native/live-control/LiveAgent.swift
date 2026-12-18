@@ -2981,7 +2981,14 @@ final class AgentController {
       self.emit(["event": "mic", "state": flowing ? "flowing" : "silent"])
     }
     speech.onNoSpeech = { [weak self] in self?.companion.noSpeechYet() }
-    speech.onLevel = { [weak self] db in self?.companion.setInputLevel(db) }
+    speech.onLevel = { [weak self] db in
+      guard let self else { return }
+      self.companion.setInputLevel(db)
+      // An input that goes silent mid-session keeps running: warn, and keep typing open.
+      guard let silent = self.turn.level(db, at: self.now), self.phase == .running, self.listeningEnabled else { return }
+      self.companion.setMicSilent(silent)
+      self.emit(["event": "mic", "state": silent ? "silent" : "flowing"])
+    }
     speech.onFailure = { [weak self] reason in
       guard let self, self.phase == .running else { return }
       self.endVoice(.failure(reason, access: self.permissions.snapshot()))
@@ -3625,7 +3632,7 @@ final class AgentController {
     if let practice { practice.tick(); return }
     capture.expireIfIdle(busy: input.inFlight > 0 || pending.values.contains(where: { $0.op == "act" }))
     if permissions.checklistVisible || phase == .running { checkPermissions() }
-    if phase == .running, let deadline = turn.deadline, now >= deadline {
+    if phase == .running, turn.due(at: now) {
       turn.expire(at: now)
       endVoice(turn.status)
     }

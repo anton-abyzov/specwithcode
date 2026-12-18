@@ -25,7 +25,11 @@ import {
   type NameTier,
 } from "@specweave-studio/shared/liveAgent/appNames";
 import { quoteText, type PlaceAsk } from "@specweave-studio/shared/liveAgent/commandLines";
-import { matchSite, withoutFillers } from "@specweave-studio/shared/liveAgent/instantCommands";
+import {
+  matchSite,
+  namesWebPage,
+  withoutFillers,
+} from "@specweave-studio/shared/liveAgent/instantCommands";
 import {
   parseOpenRequest,
   type OpenRequest,
@@ -294,6 +298,10 @@ export async function resolveOpen(
             };
           }
           if (!request.strict || index > 0) return { kind: "pass", resolved: { kind: "none" } };
+          // "Open the Lincoln page", "open LinkedIn profile": a page on the web is not an app
+          // this Mac lacks. The planner, which can see the screen, finds it.
+          if (request.steps.length === 1 && namesWebPage(step.name))
+            return { kind: "pass", resolved: { kind: "none" } };
           return missing("app", step.name, match);
         }
         entry = match.entry;
@@ -303,6 +311,10 @@ export async function resolveOpen(
       continue;
     }
     if (!lookup.folderOpen) return { kind: "pass" };
+    // Speech writes "LinkedIn" as "linked in": the site the whole request names beats a folder
+    // "linked" opened in an app that resembles "page".
+    if (!step.noun && !chosen.folder && request.steps.length === 1 && matchSite(text) !== null)
+      return { kind: "pass", resolved: { kind: "none" } };
     // A folder step. Without a noun the name may be an app the person wants opened in another
     // way ("open Zoom in Chrome"): that is the planner's.
     if (!step.noun && !chosen.folder) {

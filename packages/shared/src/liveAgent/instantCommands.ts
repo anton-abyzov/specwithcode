@@ -410,11 +410,35 @@ const SITE_HOSTS: ReadonlyMap<string, string> = new Map(
   ]),
 );
 
+/** Words after a name that make it a page on the web: "LinkedIn page", "the Verge web site". */
+const WEB_WORDS = "(?:web ?site|web ?page|home ?page|main page|site|pages?)";
+/** Places inside a site people name after it: "LinkedIn profile", "GitHub notifications". */
+const SITE_PLACES =
+  /^(?:profile|feed|home|inbox|notifications|messages|jobs|settings|account|login|sign in)$/;
+
+/**
+ * Whether a name someone asked to open is a page on the web and not an app: it ends in a web
+ * word ("the Lincoln page", "LinkedIn profile page") or is a place at a known site ("LinkedIn
+ * profile"). Such a name that is no known site is the planner's to find, never "no such app".
+ */
+export function namesWebPage(name: string): boolean {
+  if (typeof name !== "string" || name.length > 100) return false;
+  const s = name.toLowerCase().replace(/\s+/g, " ").trim();
+  if (new RegExp(`\\S\\s${WEB_WORDS}$`).test(s)) return true;
+  const words = s.replace(/^(?:the |my )/, "").split(/[\s-]+/);
+  for (let lead = 1; lead <= 2 && lead < words.length; lead++) {
+    const site = words.slice(0, lead).join("");
+    if (KNOWN_SITES[site] !== undefined && SITE_PLACES.test(words.slice(lead).join(" ")))
+      return true;
+  }
+  return false;
+}
+
 /** A spoken or written site: a known name or a literal domain ("x.com", "x dot com"). */
 export function siteUrl(slot: string): string | null {
   const written = slot
     .toLowerCase()
-    .replace(/\s+(?:website|site|page|web ?site|home ?page)$/, "")
+    .replace(new RegExp(`\\s+${WEB_WORDS}$`), "")
     .replace(/\s+dot\s+/g, ".")
     .trim();
   // "The" and "my" go before a name only: "the verge dot com" is not verge.com.
