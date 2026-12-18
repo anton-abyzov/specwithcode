@@ -64,6 +64,8 @@ const VOICED = Buffer.from(
   Int16Array.from({ length: 480 }, (_, i) => (i % 2 === 0 ? 9000 : -9000)).buffer,
 ).toString("base64");
 const QUIET = Buffer.alloc(960).toString("base64");
+/** 100 ms of GPT-Live's silence, as it streams between replies. */
+const SILENT = Buffer.alloc(4_800).toString("base64");
 
 interface World {
   config: LiveAgentConfig;
@@ -302,6 +304,33 @@ it.effect(
         expect(lines.filter((line) => line.t === "audio")).toHaveLength(3);
       }),
     ),
+);
+
+it.effect("plays a reply from its first spoken chunk inside GPT-Live's unbroken audio", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { lines, send } = yield* read(voice);
+      const [session] = fake.sessions;
+      const audio = () => lines.filter((line) => line.t === "audio");
+      // GPT-Live sends a chunk every 100 ms all session, silent unless it speaks.
+      const chunk = (delta: string) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("100 millis");
+          yield* session!.emit({ type: "session.output_audio.delta", delta });
+          yield* settle;
+        });
+      yield* session!.emit({ type: "session.input_transcript.delta", event_id: "i1", delta: "Hi" });
+      for (let i = 0; i < 10; i += 1) yield* chunk(SILENT);
+      yield* settle;
+      yield* send({ m: "say", item: 1, text: "Opened main.py." });
+      for (let i = 0; i < 3; i += 1) yield* chunk(SILENT);
+      expect(audio()).toHaveLength(0);
+      for (let i = 0; i < 5; i += 1) yield* chunk(VOICED);
+      // A short pause inside the reply plays; the long silence after it does not.
+      for (let i = 0; i < 20; i += 1) yield* chunk(SILENT);
+      expect(audio()).toHaveLength(5 + 4);
+    }),
+  ),
 );
 
 it.effect("a second line while the first reply plays keeps the reply window open", () =>

@@ -63,6 +63,7 @@ import {
   downlinkPieces,
   fromBase64,
   initialUplink,
+  levelDbfs,
   SQUELCH_QUIET_MS,
   stepUplinkAudio,
   toBase64,
@@ -93,6 +94,8 @@ const VOICE_SAY_START_MS = 8_000;
 /** The reply window closes after this long with no reply audio. */
 const VOICE_SAY_GAP_MS = 1_500;
 const SEEN_LIMIT = 512;
+/** A reply chunk at or above this level is speech; GPT-Live's silence chunks sit far below. */
+const VOICE_REPLY_DBFS = -50;
 
 const USD_PER_SECOND = LIVE_AGENT_LIVE_USD_PER_MINUTE / 60;
 /** USD for this many billed seconds of GPT-Live. */
@@ -236,9 +239,12 @@ interface VoiceSession {
   /** The latest delegation GPT-Live created in the current utterance; it starts nothing. */
   delegation: string | null;
   audioSeq: number;
-  /** Open from a released line until its reply audio stops. Audio outside it is dropped. */
+  /**
+   * Open from a released line until its reply stops. Audio outside it is dropped. `lastAudioAt`
+   * is the reply's last spoken chunk, null before it started.
+   */
   speaking: { readonly since: number; lastAudioAt: number | null } | null;
-  /** When the model last sent audio, played or dropped; null before any. */
+  /** When the model last sent a spoken (not silent) chunk, played or dropped; null before any. */
   modelAudioAt: number | null;
   reportedSeconds: number;
   socketAt: number | null;
@@ -382,24 +388,31 @@ const make = Effect.gen(function* () {
         }
         case "session.output_audio.delta": {
           if (typeof event.delta !== "string") return;
+          // GPT-Live streams audio the whole session, silence included (the real-model proof of
+          // December 18, 2026: one unbroken run of chunks from the start to the close). Only a
+          // chunk with sound in it is speech, so quiet is measured by level, not by arrival.
+          const voiced = levelDbfs(fromBase64(event.delta)) >= VOICE_REPLY_DBFS;
           const previous = s.modelAudioAt;
-          s.modelAudioAt = at;
+          if (voiced) s.modelAudioAt = at;
           const window = s.speaking;
           if (window === null) return;
-          // The reply starts with a burst of its own: audio that runs on from before the line came,
-          // with no quiet between, is the model's own answer still playing out.
-          const open =
-            window.lastAudioAt === null
-              ? at - window.since <= VOICE_SAY_START_MS &&
-                (previous === null || at - previous >= SQUELCH_QUIET_MS)
-              : at - window.lastAudioAt <= VOICE_SAY_GAP_MS;
-          // Audio no released line asked for (the model answering by itself) is never played.
-          if (!open) {
-            if (window.lastAudioAt !== null || at - window.since > VOICE_SAY_START_MS)
+          if (window.lastAudioAt === null) {
+            // Audio no released line asked for (the model answering by itself) is never played.
+            if (at - window.since > VOICE_SAY_START_MS) {
               s.speaking = null;
+              return;
+            }
+            // The reply starts with speech after a quiet: speech that runs on from before the line
+            // came is the model's own answer still playing out. Silence before it is not sent.
+            if (!voiced || (previous !== null && at - previous < SQUELCH_QUIET_MS)) return;
+          } else if (at - window.lastAudioAt > VOICE_SAY_GAP_MS) {
+            s.speaking = null;
+            return;
+          } else if (!voiced && at - window.lastAudioAt > SQUELCH_QUIET_MS) {
+            // The pause after the reply: the helper's queue drains and it unmutes.
             return;
           }
-          window.lastAudioAt = at;
+          if (voiced) window.lastAudioAt = at;
           for (const piece of downlinkPieces(event.delta)) {
             s.audioSeq += 1;
             s.emit({ t: "audio", seq: s.audioSeq, pcm: toBase64(piece) });
