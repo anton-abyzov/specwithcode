@@ -139,14 +139,9 @@ export function* wrapperDocument(
       : `<li>${name} (${type.disposition === "attachment" ? "not shown on a view link" : "scripts off"})</li>`;
   }
   if (previous !== undefined) yield "</ul>";
-  // Every entry retains its response CSP sandbox. Only PDFs omit the iframe
-  // sandbox so the browser viewer can start. Other frames allow downloads
-  // for wrapper-initiated attachments, with scripts limited to this viewing.
-  const sandbox =
-    bundleType(open, scripts, view.permission).contentType === "application/pdf"
-      ? ""
-      : scripts
-        ? ' sandbox="allow-scripts allow-downloads"'
-        : ' sandbox="allow-downloads"';
-  yield `</nav><iframe title="${label(open)}"${sandbox} referrerpolicy="no-referrer" src="${escapeHtml(view.files + "/f/" + encodePath(open))}"></iframe></body></html>`;
+  // An iframe sandbox attribute persists across in-frame navigation and blanks
+  // PDFs reached by relative links from HTML entries. Containment comes from
+  // each response's CSP sandbox and the wrapper's path-pinned frame-src.
+  // The browser PDF viewer runs outside that sandbox, so PDF links open on click.
+  yield `</nav><iframe title="${label(open)}" referrerpolicy="no-referrer" src="${escapeHtml(view.files + "/f/" + encodePath(open))}"></iframe></body></html>`;
 }

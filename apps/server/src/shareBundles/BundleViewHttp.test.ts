@@ -504,7 +504,7 @@ it.live(
     }
     const wrapper = await request(own);
     expect(Object.fromEntries(wrapper.headers)).toEqual(wrapperFields(own));
-    expect(await wrapper.text()).toContain(' sandbox="allow-scripts allow-downloads"');
+    expect(await wrapper.text()).not.toContain("sandbox=");
   }),
 );
 it.live(

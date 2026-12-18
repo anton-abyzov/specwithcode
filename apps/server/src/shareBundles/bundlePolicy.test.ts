@@ -57,7 +57,6 @@ it("keeps unlock out of links and escapes titles, groups and paths", () => {
   expect(html.match(/unlock/g)).toHaveLength(1);
   expect(html).toContain("not shown on a view link");
   expect(html).not.toContain("<script");
-  expect(html).toContain(' sandbox="allow-scripts allow-downloads"');
 });
 it("streams 20,000 entries by folder", () => {
   const rows = Array.from({ length: 20000 }, (_, i) => ({ path: (i % 500) + "/" + i + ".html" }));
@@ -129,14 +128,12 @@ it("pins the app wrapper and each script mode to the app ancestors", () => {
   }
 });
 
-it("omits the frame sandbox only for PDFs and pins all other permissions", () => {
-  for (const [open, runScripts, attribute] of [
-    ["file.PDF", false, ""],
-    ["file.pdf", true, ""],
-    ["page.html", false, ' sandbox="allow-downloads"'],
-    ["page.html", true, ' sandbox="allow-scripts allow-downloads"'],
-    ["file.bin", false, ' sandbox="allow-downloads"'],
-    ["file.bin", true, ' sandbox="allow-scripts allow-downloads"'],
+it("keeps the iframe free of a persistent sandbox for relative PDF navigation", () => {
+  for (const [open, runScripts] of [
+    ["lesson1.pdf", false],
+    ["index.html", false],
+    ["index.html", true],
+    ["file.bin", false],
   ] as const) {
     const html = [
       ...wrapperDocument(
@@ -146,8 +143,6 @@ it("omits the frame sandbox only for PDFs and pins all other permissions", () =>
         open,
       ),
     ].join("");
-    expect(html.match(/<iframe[^>]*>/)?.[0]).toBe(
-      `<iframe title="${open}"${attribute} referrerpolicy="no-referrer" src="${files}/f/${open}">`,
-    );
+    expect(html).not.toContain("sandbox=");
   }
 });
