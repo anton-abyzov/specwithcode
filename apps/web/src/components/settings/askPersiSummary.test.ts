@@ -161,6 +161,12 @@ it("discloses speech separately for a local model and a plan, including a missin
   expect(plan.cost).toContain("outside the session cap");
   expect(plan.voice).toContain("GPT-Live Transcribe");
   expect(plan.voice).toContain("Text replies only");
+  // Claude plans and OpenAI transcribes: setup names both, each for what it receives.
+  const claude = summary({ ...config, provider: "anthropic", baseUrl: "", prices: null });
+  expect(claude.destinations).toEqual(["Anthropic", "OpenAI"]);
+  expect(claude.leaves).toContain("Anthropic gets screen images");
+  expect(claude.leaves).toContain("OpenAI receives microphone audio");
+  expect(claude.voice).toContain("Add an OpenAI API key for speech");
   const typing = summary({ ...config, provider: "openai" }, null, false);
   expect(typing.voice).toBe("Type your request. Text replies only.");
   expect(typing.cost).toContain("If you enable the microphone later");

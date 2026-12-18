@@ -139,11 +139,12 @@ const readyStatus = (recipients: readonly string[]): LiveAgentStatus => ({
 /** A desktop bridge that keeps config in memory and names recipients by provider. */
 function fakeBridge(initial: LiveAgentConfig) {
   let config = initial;
+  // As the server's `recipientsOf`: the planner, then OpenAI when it receives the audio.
   const recipients = () =>
     config.provider === "openai-compatible"
       ? ["Local server"]
       : config.provider === "anthropic"
-        ? ["Anthropic"]
+        ? ["Anthropic", ...(config.speechBackend === "openai-realtime" ? ["OpenAI"] : [])]
         : ["OpenAI"];
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
@@ -878,13 +879,15 @@ describe("LiveAgentSettings", () => {
     const list = hosts(
       (node) => node.type === "ul" && node.props["aria-label"] === "Recipients",
     )[0]!;
-    expect(textIn(list)).toContain("Anthropic");
-    expect(textIn(list)).toContain("OpenAI, for microphone audio");
-    expect(text()).toContain("goes to OpenAI for speech to text");
+    expect(list.children.map((item) => (typeof item === "string" ? item : textIn(item)))).toEqual([
+      "Anthropic",
+      "OpenAI",
+    ]);
+    expect(text()).toContain(WITH_AUDIO);
     await click("Agree and allow");
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({
       consent: {
-        recipients: ["Anthropic"],
+        recipients: ["Anthropic", "OpenAI"],
         version: LIVE_AGENT_CONSENT_VERSION,
         audio: ["OpenAI"],
       },

@@ -640,7 +640,8 @@ it("maps Claude service failures without exposing provider details or trying ano
   expect(await collect(billing(claudeCall()))).toEqual([
     { type: "end", reason: "error", code: "provider_billing" },
   ]);
-  // The documented error type decides over the status alone, on 400 and 429 alike.
+  // The documented error type is read on 400 and 429 alike. A billing or service type decides
+  // over the status; a 400 for any other type stays a request the model refused.
   for (const [status, type, error, code] of [
     [400, "billing_error", "provider_billing", "billing"],
     [429, "billing_error", "provider_billing", "billing"],

@@ -5797,6 +5797,9 @@ describe("a session on this Mac", () => {
       await flush();
       if (joined) expect(await joined).toEqual({ ok: false, error: "provider_billing" });
       else expect(await sessions.panelError()).toBe("provider_billing");
+      // After Stop the refusal answers nothing.
+      sessions.stop();
+      expect(await sessions.panelError()).toBe("unavailable");
       expect(notify).toHaveBeenCalledTimes(1);
       expect(notify.mock.calls[0]?.[0]).toMatch(/Anthropic API balance/);
       expect(wire.ops()).not.toContain("start");

@@ -674,6 +674,8 @@ export class LiveAgentSessions {
     // Stop in Persi forgets the follow-ups, also when the helper already stopped for being idle.
     this.#followUp.clear();
     this.#starting = null;
+    // A refusal told before Stop is not the answer to anything after it.
+    this.#answered = null;
     if (this.#live) this.#stop(this.#live);
   }
 
