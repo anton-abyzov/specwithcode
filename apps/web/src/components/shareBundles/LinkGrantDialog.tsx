@@ -203,7 +203,7 @@ export function LinkGrantDialog({
   const isPublic = channel === "public-link";
   // Only the client can require the person to enter the title. The server
   // separately checks that confirmedTitle exactly matches the frozen title.
-  const allowed = enabled && (!isPublic || (!!title && typed === title));
+  const allowed = !!showReceipt && enabled && (!isPublic || (!!title && typed === title));
   async function create() {
     if (!allowed || busy.current || !showReceipt) return;
     busy.current = true;

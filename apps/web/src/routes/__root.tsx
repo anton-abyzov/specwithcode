@@ -14,6 +14,7 @@ import {
 } from "@tanstack/react-router";
 import { Check, Copy } from "lucide";
 import {
+  type ReactNode,
   lazy,
   Suspense,
   useCallback,
@@ -264,7 +265,11 @@ function RootRouteView() {
   // The quick pop-up: one conversation under a slim bar. It reads the same machines and
   // threads as the main window and has none of that window's duties.
   if (isQuickAskWindow()) {
-    return <QuickAskWindowLayout authenticated={primaryEnvironmentAuthenticated} />;
+    return (
+      <QuickAskWindowLayout authenticated={primaryEnvironmentAuthenticated}>
+        <QuickAskWindowShell />
+      </QuickAskWindowLayout>
+    );
   }
 
   if (pathname.startsWith(SCREEN_VIEWER_PATH_PREFIX)) {
@@ -472,7 +477,13 @@ function ArtifactAppLayout({ authenticated }: { readonly authenticated: boolean 
  * the server's welcome. No sidebar, palette, onboarding, captures, notifications or
  * keep-awake: those belong to the main window, which is running beside it.
  */
-function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boolean }) {
+export function QuickAskWindowLayout({
+  authenticated,
+  children,
+}: {
+  readonly authenticated: boolean;
+  readonly children: ReactNode;
+}) {
   if (!authenticated) {
     return (
       <StandalonePage tone="brand">
@@ -484,6 +495,10 @@ function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boole
       </StandalonePage>
     );
   }
+  return <LinkReceipts>{children}</LinkReceipts>;
+}
+
+function QuickAskWindowShell() {
   return (
     <ToastProvider>
       <AnchoredToastProvider>

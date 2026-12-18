@@ -45,11 +45,19 @@ vi.mock("../ui/dialog", () => {
   };
 });
 const run = vi.hoisted(() => vi.fn());
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => run }));
-vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("../../state/use-atom-command", async (load) => ({
+  ...(await load<typeof import("../../state/use-atom-command")>()),
+  useAtomCommand: () => run,
+}));
+vi.mock("../../state/session", async (load) => ({
+  ...(await load<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
+}));
+import { QuickAskWindowLayout } from "../../routes/__root";
 import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
 const state = vi.hoisted(() => ({ phase: "connected", enabled: true, linked: true }));
-vi.mock("../../state/environments", () => ({
+vi.mock("../../state/environments", async (load) => ({
+  ...(await load<typeof import("../../state/environments")>()),
   useEnvironment: () => ({
     connection: { phase: state.phase },
     serverConfig: { settings: { shareWebLinks: state.enabled } },
@@ -67,6 +75,44 @@ const prepare = vi.fn(async () => ({
 }));
 import { ShareBundleId } from "@specweave-studio/contracts";
 const props = { environmentId, title: "Workshop", prepare, onCreated: vi.fn() };
+it("creates a private link and keeps its receipt in the authenticated Quick Ask layout", async () => {
+  run.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { url: "fixture-link", passcode: "fixture-code" },
+  });
+  await act(async () =>
+    root.render(
+      <QuickAskWindowLayout authenticated>
+        <LinkActions {...props} />
+      </QuickAskWindowLayout>,
+    ),
+  );
+  await click("Private link");
+  await click("Create link");
+  expect(run).toHaveBeenCalledOnce();
+  await act(async () =>
+    root.render(
+      <QuickAskWindowLayout authenticated>
+        <p>Another thread</p>
+      </QuickAskWindowLayout>,
+    ),
+  );
+  expect(Array.from(host.querySelectorAll("textarea"), (field) => field.value)).toEqual([
+    "fixture-link",
+    "fixture-code",
+  ]);
+});
+it("disables creation when the window cannot display the receipt", async () => {
+  await act(async () => root.render(<LinkActions {...props} />));
+  await click("Private link");
+  const create = Array.from(host.querySelectorAll("button")).find(
+    (button) => button.textContent === "Create link",
+  );
+  expect(create?.disabled).toBe(true);
+  await click("Create link");
+  expect(prepare).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});
 it("blocks both channels when off or disconnected", async () => {
   for (const [enabled, linked] of [
     [false, true],
