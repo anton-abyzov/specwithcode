@@ -12,6 +12,9 @@
 /** The part of an element these functions use; a DOM element fits it. */
 export interface ScrollBox {
   scrollTop: number;
+  /** Content and window height; a scroller has both. Used to tell a jump that stopped short. */
+  readonly scrollHeight?: number;
+  readonly clientHeight?: number;
   readonly parentElement: ScrollBox | null;
   getBoundingClientRect(): { readonly top: number };
   scrollTo?(options: { top: number; behavior: "auto" | "smooth" }): void;
@@ -78,15 +81,20 @@ export function scrollPageTo(
   return true;
 }
 
-/** How far the scroller is from where a jump to `element` puts it; 0 when it is in place. */
-function landingOffset(scroller: ScrollBox, element: ScrollBox, margin: number): number {
-  const wanted =
+/** Where a jump to `element` wants the scroller, and the furthest the page lets it go now. */
+function landing(scroller: ScrollBox, element: ScrollBox, margin: number) {
+  const wanted = Math.max(
+    0,
     scroller.scrollTop +
-    element.getBoundingClientRect().top -
-    scroller.getBoundingClientRect().top -
-    margin;
-  // A target near the top of the page cannot go higher than the page's start.
-  return Math.max(0, wanted) - scroller.scrollTop;
+      element.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top -
+      margin,
+  );
+  const furthest =
+    scroller.scrollHeight === undefined || scroller.clientHeight === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  return { wanted, reachable: Math.min(wanted, furthest), short: wanted > furthest + 1 };
 }
 
 /** What a landing needs from the browser; tests pass their own. */
@@ -99,23 +107,16 @@ export interface LandingHost {
   after(ms: number, run: () => void): () => void;
 }
 
-/** A page still loading gets this long to grow under a jump. */
+/** A page still loading gets this long to grow under a jump that stopped short. */
 export const LANDING_HOLD_MS = 10_000;
+/** Once the page has grown and the jump moved on, later parts get this long to arrive. */
+export const LANDING_SETTLE_MS = 1_500;
 const USER_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-const domLandingHost: LandingHost = {
+export const domLandingHost: LandingHost = {
   watchLayout(scroller, element, onChange) {
     if (typeof ResizeObserver !== "function") return () => {};
-    // An observer reports every box once when it starts. That first report is not a change,
-    // and acting on it would cut the jump's own animation short, unless the page did grow
-    // in the meantime.
-    const heightAtStart = (scroller as Element).scrollHeight;
-    let started = false;
-    const observer = new ResizeObserver(() => {
-      const first = !started;
-      started = true;
-      if (!first || (scroller as Element).scrollHeight !== heightAtStart) onChange();
-    });
+    const observer = new ResizeObserver(onChange);
     // The target and everything around it up to the scroller: rows loading into the target
     // and content loading above it both change one of these boxes.
     for (let node: ScrollBox | null = element; node !== null && node !== scroller;) {
@@ -141,11 +142,12 @@ const domLandingHost: LandingHost = {
 let releaseLanding: (() => void) | null = null;
 
 /**
- * `scrollPageTo`, then keeps the landing while the page is still loading. A jump made before
- * the rows arrive stops short, because the page is not yet tall enough to bring the target to
- * the top; when it grows, the jump is finished. The hold ends once the target is in place, the
- * moment the user scrolls, clicks or types, on the next landing, or after `LANDING_HOLD_MS`.
- * Returns a function that ends the hold.
+ * `scrollPageTo`, then finishes the jump if the page was too short for it. A jump made before
+ * the rows arrive stops at the page's end, short of the target; when the page grows, the jump
+ * goes on to wherever it can now reach, with the same motion. A jump that reached its target
+ * holds nothing. The hold ends when the target is in place, the moment the user scrolls,
+ * clicks or types, on the next landing, `LANDING_SETTLE_MS` after the page first grew, or
+ * after `LANDING_HOLD_MS`. Returns a function that ends the hold.
  */
 export function landOnPage(
   element: ScrollBox,
@@ -154,36 +156,49 @@ export function landOnPage(
   host: LandingHost = domLandingHost,
 ): () => void {
   releaseLanding?.();
-  if (!scrollPageTo(element, options, overflowOf)) return () => {};
-  const scroller = pageScroller(element, overflowOf)!;
+  const scroller = pageScroller(element, overflowOf);
+  if (scroller === null) return () => {};
   const margin = options.margin ?? 0;
-  const stops: Array<() => void> = [];
+  // Read before the jump: a smooth one has not moved yet, an instant one already has.
+  const start = landing(scroller, element, margin);
+  scrollPageTo(element, options, overflowOf);
+  if (!start.short) return () => {};
+
+  let aimed = start.reachable;
   let held = true;
+  let stopTimer = () => {};
+  const stops: Array<() => void> = [];
   const release = () => {
     if (!held) return;
     held = false;
+    stopTimer();
     for (const stop of stops) stop();
     if (releaseLanding === release) releaseLanding = null;
   };
   const settle = () => {
     if (!held) return;
-    const offset = landingOffset(scroller, element, margin);
-    if (Math.abs(offset) <= 1) {
+    const now = landing(scroller, element, margin);
+    // Nothing new to reach: the jump in flight, or a card that only changed its height.
+    if (Math.abs(now.reachable - aimed) <= 1) {
+      if (!now.short) release();
+      return;
+    }
+    aimed = now.reachable;
+    if (typeof scroller.scrollTo === "function") {
+      scroller.scrollTo({ top: aimed, behavior: options.smooth ? "smooth" : "auto" });
+    } else scroller.scrollTop = aimed;
+    undoClippedScroll(scroller, overflowOf);
+    if (!now.short) {
       release();
       return;
     }
-    // Still short, or pushed away by content that loaded above. No animation: the first jump
-    // already showed the movement.
-    const top = Math.max(0, scroller.scrollTop + offset);
-    if (typeof scroller.scrollTo === "function") scroller.scrollTo({ top, behavior: "auto" });
-    else scroller.scrollTop = top;
-    undoClippedScroll(scroller, overflowOf);
+    // Still short after the page grew. Give the rest a moment, not the whole hold: a list
+    // that stays too short for the jump must not follow every later sample.
+    stopTimer();
+    stopTimer = host.after(LANDING_SETTLE_MS, release);
   };
-  stops.push(
-    host.watchLayout(scroller, element, settle),
-    host.watchUser(scroller, release),
-    host.after(LANDING_HOLD_MS, release),
-  );
+  stops.push(host.watchLayout(scroller, element, settle), host.watchUser(scroller, release));
+  stopTimer = host.after(LANDING_HOLD_MS, release);
   releaseLanding = release;
   return release;
 }
