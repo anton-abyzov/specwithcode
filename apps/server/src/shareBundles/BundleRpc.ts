@@ -4,6 +4,8 @@ import {
   WS_METHODS,
   WsShareBundlesRpcGroup,
 } from "@specweave-studio/contracts";
+import * as Clock from "effect/Clock";
+import { mintView } from "./BundleViewHttp.ts";
 import * as Effect from "effect/Effect";
 
 import { requirePerson } from "../auth/requirePerson.ts";
@@ -39,6 +41,18 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
           },
         );
       return {
+        [WS_METHODS.shareBundlesOpen]: (input) =>
+          Effect.gen(function* () {
+            const { manifest, local } = yield* bundles.get(input);
+            if (local.origin === "received" && input.runScripts)
+              yield* Effect.void.pipe(personOnly(WS_METHODS.shareBundlesOpen));
+            return mintView(
+              manifest,
+              local.origin,
+              input.runScripts === true,
+              yield* Clock.currentTimeMillis,
+            );
+          }),
         [WS_METHODS.shareBundlesPreview]: (input) =>
           bundles.preview(input).pipe(personOnly(WS_METHODS.shareBundlesPreview)),
         [WS_METHODS.shareBundlesFreeze]: (input) =>

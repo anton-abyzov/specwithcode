@@ -5,6 +5,8 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
   ShareBundleDeleteResult,
   ShareBundleDetail,
+  ShareBundleOpenInput,
+  ShareBundleView,
   ShareBundleError,
   ShareBundleIdInput,
   ShareBundleList,
@@ -23,6 +25,7 @@ export const SHARE_BUNDLES_RPC_METHODS = {
   shareBundlesPreview: "shareBundles.preview",
   shareBundlesFreeze: "shareBundles.freeze",
   shareBundlesList: "shareBundles.list",
+  shareBundlesOpen: "shareBundles.open",
   shareBundlesGet: "shareBundles.get",
   shareBundlesExportZip: "shareBundles.exportZip",
   shareBundlesImportZip: "shareBundles.importZip",
@@ -39,6 +42,7 @@ export const shareBundlesRpcs = [
   Rpc.make(M.shareBundlesPreview, { payload: SharePreviewInput, success: SharePreview, error }),
   Rpc.make(M.shareBundlesFreeze, { payload: ShareFreezeInput, success: ShareBundleDetail, error }),
   Rpc.make(M.shareBundlesList, { payload: ShareBundleListInput, success: ShareBundleList, error }),
+  Rpc.make(M.shareBundlesOpen, { payload: ShareBundleOpenInput, success: ShareBundleView, error }),
   Rpc.make(M.shareBundlesGet, { payload: ShareBundleIdInput, success: ShareBundleDetail, error }),
   Rpc.make(M.shareBundlesExportZip, {
     payload: ShareExportInput,
