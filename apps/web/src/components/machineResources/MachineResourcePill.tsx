@@ -68,7 +68,8 @@ export function MachineResourcePill(props: {
     [environmentId, openChat],
   );
   const openLeaderboard = useCallback(() => {
-    void navigate({ to: "/", hash: MACHINE_RESOURCES_ANCHOR });
+    // The leaderboard scrolls itself into place; the router's own jump would move the shell too.
+    void navigate({ to: "/", hash: MACHINE_RESOURCES_ANCHOR, hashScrollIntoView: false });
   }, [navigate]);
   const processSource = useCallback<ProcessSource>(
     (render) => <LiveProcesses environmentId={environmentId} render={render} />,

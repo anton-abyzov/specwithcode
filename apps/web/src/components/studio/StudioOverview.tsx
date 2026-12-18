@@ -105,6 +105,7 @@ import {
 } from "./OverviewRows";
 import { useProviderEntriesByEnvironment } from "./shell/ModelBadge";
 import { MachineResourcePill } from "../machineResources/MachineResourcePill";
+import { prefersReducedMotion, scrollPageTo, undoClippedScroll } from "../../lib/scrollWithinPage";
 import { MachineResourceLeaderboard } from "../machineResources/MachineResourceLeaderboard";
 import "./overview.css";
 import {
@@ -587,8 +588,24 @@ export function StudioOverview() {
     // The chip leaves with the filter; focus goes to the list it was narrowing.
     document.getElementById("studio-attention-title")?.focus();
   };
-  const jump = (id: string) =>
-    document.getElementById(id)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  const jump = (id: string) => {
+    const target = document.getElementById(id);
+    if (target !== null) scrollPageTo(target, { smooth: !prefersReducedMotion(), margin: 12 });
+  };
+  // Focus and jumps elsewhere can still scroll the clipped shell around this page, which no
+  // wheel can undo. Scroll events do not bubble, so listen while they are captured.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (page === null) return;
+    undoClippedScroll(page);
+    const onScroll = (event: Event) => {
+      if (event.target !== page && event.target instanceof Node && event.target.contains(page)) {
+        undoClippedScroll(page);
+      }
+    };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
   const focusFilter = useCallback(() => {
     filterRef.current?.focus();
     filterRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -732,7 +749,7 @@ export function StudioOverview() {
   };
 
   return (
-    <SidebarInset className="studio-desk h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <SidebarInset className="studio-desk h-dvh min-h-0 overflow-clip overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="studio-topbar">
         <span className="studio-topbar-title">{tx("Overview")}</span>
         <MachineResourcePill placement="overview" />

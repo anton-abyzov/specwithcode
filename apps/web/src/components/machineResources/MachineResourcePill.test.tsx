@@ -188,6 +188,10 @@ describe("MachineResourcePill (AC-09)", () => {
     expect(text(button)).toBe("Google Chrome · 6.0 cores · not Persi");
     expect(button.props["aria-label"]).toContain("not started by Persi");
     await act(() => buttonNamed(tree, "Open leaderboard").props.onClick());
-    expect(state.navigate).toHaveBeenCalledWith({ to: "/", hash: "machine-resources" });
+    expect(state.navigate).toHaveBeenCalledWith({
+      to: "/",
+      hash: "machine-resources",
+      hashScrollIntoView: false,
+    });
   });
 });
