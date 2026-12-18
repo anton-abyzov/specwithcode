@@ -61,7 +61,7 @@ const addToProject = (
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const state = yield* fs.makeTempDirectoryScoped();
+    const state = yield* fs.makeTempDirectoryScoped().pipe(Effect.orDie);
     return yield* copyBundle(request, project, detail, source, policy, state);
   });
 const fixture = Effect.gen(function* () {
