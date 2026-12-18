@@ -5,6 +5,7 @@ import {
   type ProjectId,
   ScheduledTaskId,
   type ScheduledTask,
+  type ScheduledTaskModelTrack,
   type ScheduledTaskUpsertSchedule,
   type ModelSelection,
   type RuntimeMode,
@@ -281,9 +282,10 @@ export interface DraftState {
   readonly modelKey: string;
   /**
    * "Use a specific model": runs keep `modelKey` even when its provider is
-   * full. Off, runs follow the model their thread's next turn would use.
+   * full. The saved track applies again once the pin is off.
    */
   readonly modelPinned: boolean;
+  readonly modelTrack: ScheduledTaskModelTrack;
   /** Not editable in the dialog, but preserved so editing an agent-created task keeps its modes. */
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -495,6 +497,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         : "",
     modelKey: `${task.modelSelection.instanceId}:${task.modelSelection.model}`,
     modelPinned: task.modelPinned === true,
+    modelTrack: task.modelTrack ?? "project",
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     baseModelSelection: task.modelSelection,

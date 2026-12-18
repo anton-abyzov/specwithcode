@@ -173,6 +173,10 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 
 Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
 
+### Schedule a routine
+
+In **Settings > Projects > Routines**, [choose a track](docs/user/routine-routing.md) for each routine. Lightweight tries subscription Haiku and Sonnet first. A command check can skip a run without calling a model.
+
 ### The command line
 
 The `thread`, `worktree`, `routine` and `agent-context` commands in this section are on `main` and ship in the release after 1.1.28. The 1.1.28 CLI does not have these commands yet.

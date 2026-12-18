@@ -1,3 +1,5 @@
+import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings";
+import { RoutineTrackPicker } from "./RoutineTrackPicker";
 import { useTx } from "../../i18n";
 import { useAtomValue } from "@effect/atom-react";
 import { Clock3Icon, CopyIcon, PlusIcon } from "lucide-react";
@@ -155,6 +157,7 @@ const EMPTY_DRAFT: DraftState = {
   existingWorktreePath: "",
   modelKey: "",
   modelPinned: false,
+  modelTrack: "project",
   runtimeMode: "full-access",
   interactionMode: "default",
   baseModelSelection: null,
@@ -801,6 +804,7 @@ function ScheduledTaskEditorDialog({
       workspaceStrategy,
       modelSelection,
       modelPinned: draft.modelPinned,
+      modelTrack: draft.modelTrack,
       // The form has no permission picker, so its default starts inside the rules.
       runtimeMode: teamRulesClampRoutineMode(teamRules.state, draft.runtimeMode),
       interactionMode: draft.interactionMode,
@@ -1042,9 +1046,9 @@ function ScheduledTaskEditorDialog({
                   <Label htmlFor="scheduled-task-model-pinned">{tx("Use a specific model")}</Label>
                   <p className="text-sm text-muted-foreground">
                     {draft.modelPinned
-                      ? tx("Every run uses this model.")
+                      ? tx("Runs wait if this model is already at its limit.")
                       : tx(
-                          "The routine's thread starts on this model, then each run uses what its next turn would, switching to a provider with room when one runs out.",
+                          "Persi checks availability before each run, including in an existing thread.",
                         )}
                   </p>
                 </div>
@@ -1073,7 +1077,24 @@ function ScheduledTaskEditorDialog({
                     }
                   />
                 </Field>
-              ) : null}
+              ) : (
+                <RoutineTrackPicker
+                  value={draft.modelTrack}
+                  disabled={saving || !connected}
+                  projectDefault={
+                    draft.scheduleMode === "once" && !draft.ownThread
+                      ? "thread"
+                      : resolveProjectSettings(
+                            settings,
+                            selectedProject?.id ?? null,
+                            selectedProject,
+                          ).settings.threadModelMode === "tracks"
+                        ? "daily"
+                        : "model"
+                  }
+                  onChange={(modelTrack) => setDraft((current) => ({ ...current, modelTrack }))}
+                />
+              )}
             </div>
 
             <div className="space-y-3">
