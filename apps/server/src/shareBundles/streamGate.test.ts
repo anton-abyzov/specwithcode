@@ -537,3 +537,17 @@ it.effect("admits B then both A waiters in order when A is at its client cap", (
     expect(order).toEqual(["B", "A1", "A2"]);
   }),
 );
+
+it.effect("does not charge read-ahead after a writer accepts just one chunk", () =>
+  Effect.gen(function* () {
+    const { start, bytes } = yield* fixture;
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const tx = yield* start(9);
+        const body = Stream.fromIterable([chunk, chunk, chunk], { chunkSize: 1 });
+        yield* tx!.wrap(body).pipe(Stream.take(1), Stream.runDrain);
+      }),
+    );
+    expect(yield* bytes).toBe(3);
+  }),
+);

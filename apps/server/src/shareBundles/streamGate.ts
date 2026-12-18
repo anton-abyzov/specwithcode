@@ -25,8 +25,9 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   const active = new Set<Ticket>();
   // Outstanding accepted chunks are included until their SQLite settlement.
   // Share one daily total across overlapping streams, even when a peer ends.
-  type Account = { used: number; users: number; failed: boolean };
+  type Account = { day: number; used: number; users: number; failed: boolean };
   const accounts = new Map<string, Account>();
+  let latestDay = -1;
   const locked = Semaphore.makeUnsafe(1).withPermits(1);
   type Client = (at: number) => string;
   type Waiter = {
@@ -230,7 +231,14 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
         Effect.gen(function* () {
           if (finished || ticket.stopped) return false;
           if (!account) {
+            const today = day(now);
+            if (today > latestDay) {
+              latestDay = today;
+              for (const [id, old] of accounts)
+                if (!old.users && old.day < today) accounts.delete(id);
+            }
             account = accounts.get(key) ?? {
+              day: today,
               used: yield* events.dailyBytes(grant.grantId, now),
               users: 0,
               failed: false,
@@ -256,7 +264,8 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
               // failed, retain the charge for bytes already delivered.
               account.used -= pendingChunk;
               if (sent) account.failed = true;
-              if (--account.users === 0 && !account.failed) accounts.delete(key);
+              if (--account.users === 0 && (!account.failed || account.day < latestDay))
+                accounts.delete(key);
               account = undefined;
             }
             pendingChunk = 0;
@@ -336,6 +345,14 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       const valid = check(0);
       const wrap = <E>(body: Stream.Stream<Uint8Array, E>) =>
         body.pipe(
+          // interruptWhen uses a merge that can read ahead. Account only
+          // after that buffer, immediately before handing a chunk to HTTP.
+          Stream.interruptWhen(
+            Deferred.await(ticket.stop).pipe(
+              Effect.andThen(finish),
+              Effect.andThen(Effect.fail("Share ended")),
+            ),
+          ),
           Stream.mapEffect((chunk) =>
             Effect.gen(function* () {
               if (!(yield* check(chunk.length))) {
@@ -354,12 +371,6 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
               sent += chunk.length;
               return chunk;
             }),
-          ),
-          Stream.interruptWhen(
-            Deferred.await(ticket.stop).pipe(
-              Effect.andThen(finish),
-              Effect.andThen(Effect.fail("Share ended")),
-            ),
           ),
         );
       return { valid, wrap };
