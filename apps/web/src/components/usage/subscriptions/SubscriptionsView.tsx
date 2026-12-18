@@ -228,11 +228,11 @@ export function SubscriptionsView({
   const running = (driver: string, key: string, lastReadAt: number) =>
     span(driver, key, lastClosed.get(key) ?? Number.NEGATIVE_INFINITY, lastReadAt);
   for (const account of accounts) {
+    // An open model bills per token: its use never shares a subscription's token counts.
+    if (account.openModelPreset) continue;
     running(
       account.driver,
-      (account.openModelPreset
-        ? null
-        : limitAccountKey(account.driver, account.email, account.limits)) ?? account.key,
+      limitAccountKey(account.driver, account.email, account.limits) ?? account.key,
       timeOr(account.limits.checkedAt, now),
     );
   }
@@ -277,10 +277,14 @@ export function SubscriptionsView({
   };
   const colorOf = (accountKey: string) => {
     const account = byKey.get(accountKey);
-    return (
-      account?.accentColor ??
-      (account ? barColor(account.driver, account.openModelPreset) : "var(--foreground)")
-    );
+    return account?.accentColor ?? (account ? barColor(account.driver) : "var(--foreground)");
+  };
+  // A row without a subscription key (an open model) still draws its own colour.
+  const rowColorOf = (row: (typeof rows)[number]) => {
+    const account =
+      (row.accountKey === null ? undefined : byKey.get(row.accountKey)) ??
+      accounts.find((candidate) => candidate.key === row.key);
+    return account?.accentColor ?? barColor(row.driver, row.openModelPreset);
   };
   // Settings patches merge, so one entry is enough and the others stay.
   // Saved under the row's renewal key: the account key, else the subscription Copilot names.
@@ -360,7 +364,7 @@ export function SubscriptionsView({
               <SubscriptionRow
                 key={row.key}
                 row={row}
-                color={colorOf(row.accountKey ?? "") ?? barColor(row.driver, row.openModelPreset)}
+                color={rowColorOf(row)}
                 now={now}
                 onSetDay={setDay}
               />
