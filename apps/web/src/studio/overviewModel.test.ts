@@ -643,6 +643,43 @@ describe("native shells and explicit instance selection", () => {
     expect(stopped?.state).toBe("Interrupted");
     expect(watching?.state).toBe("Waiting on PR #91");
   });
+
+  it("surfaces delegated subagent waits and preserves waiting step duration in Overview", () => {
+    const at = Date.parse("2026-10-15T12:00:00.000Z");
+    const parent = shell({
+      id: "parent-del" as never,
+      title: "Feature Lead",
+      runtime: null,
+    });
+    const subagent = shell({
+      id: "sub-del" as never,
+      title: "Lint Worker",
+      updatedAt: "2026-10-15T11:59:00.000Z",
+      lineage: {
+        rootThreadId: "parent-del" as never,
+        parentThreadId: "parent-del" as never,
+        relationshipToParent: "subagent",
+      },
+      runtime: { status: "running", activeRunId: "r-sub" } as EnvironmentThreadShell["runtime"],
+    });
+    const waitingTurn = shell({
+      id: "waiting-step" as never,
+      title: "Build Step",
+      updatedAt: "2026-10-15T11:45:00.000Z",
+      runtime: { status: "waiting", activeRunId: "r-wait" } as EnvironmentThreadShell["runtime"],
+      activeWork: {
+        kind: "command",
+        label: "pnpm verify",
+        startedAt: "2026-10-15T11:45:00.000Z",
+      },
+    });
+    const views = deriveSessions([parent, subagent, waitingTurn], [], new Set(["host"]), at);
+    expect(views.find((v) => v.thread.id === "parent-del")?.state).toBe("Waiting on Lint Worker");
+    expect(views.find((v) => v.thread.id === "waiting-step")).toMatchObject({
+      state: "Running a command · 15m",
+      stateDetail: "pnpm verify",
+    });
+  });
 });
 
 it("fresh explicit native allowance supports missing windows without treating credit metadata as permission", () => {

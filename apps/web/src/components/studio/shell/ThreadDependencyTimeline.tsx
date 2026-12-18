@@ -6,7 +6,9 @@ import {
   type ThreadDependencySummary,
 } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
-import { GitPullRequestIcon, LayersIcon, TerminalIcon, WorkflowIcon } from "lucide-react";
+import { LayersIcon, TerminalIcon, WorkflowIcon } from "lucide-react";
+import { PullRequestGlyph } from "../../pullRequest/pullRequestIcons";
+import { Tip } from "./Tip";
 import { useMemo } from "react";
 
 export interface ThreadDependencyTimelineProps {
@@ -23,7 +25,7 @@ function rowKindIcon(kind: DependencyTimelineRow["kind"]) {
     case "workflow":
       return <WorkflowIcon aria-hidden className="sws-gantt-kind-icon" />;
     case "pr_watch":
-      return <GitPullRequestIcon aria-hidden className="sws-gantt-kind-icon" />;
+      return <PullRequestGlyph.pullRequest aria-hidden className="sws-gantt-kind-icon" />;
     case "background_task":
       return <TerminalIcon aria-hidden className="sws-gantt-kind-icon" />;
     case "subagent":
@@ -75,6 +77,7 @@ export function ThreadDependencyTimeline({
     barGeometryByRowId.set(row.id, { leftPct, widthPct });
   }
   const edgeByToRowId = new Map(timeline.edges.map((edge) => [edge.toRowId, edge]));
+  const shownRoots = timeline.totalRoots - timeline.hiddenRoots;
 
   return (
     <section className="sws-gantt" aria-label={say("Dependency timeline")} data-dependency-timeline>
@@ -152,18 +155,19 @@ export function ThreadDependencyTimeline({
                 <span className="sws-dot" data-tone={row.tone} aria-hidden="true" />
                 {kindIcon}
                 {clickable ? (
-                  <button
-                    type="button"
-                    className="sws-gantt-link"
-                    onClick={() => onOpen(row.threadId!, row.environmentId!)}
-                    title={`${row.title} · ${row.statusLabel}`}
-                  >
-                    {row.title}
-                  </button>
+                  <Tip label={`${row.title} · ${row.statusLabel}`}>
+                    <button
+                      type="button"
+                      className="sws-gantt-link"
+                      onClick={() => onOpen(row.threadId!, row.environmentId!)}
+                    >
+                      {row.title}
+                    </button>
+                  </Tip>
                 ) : (
-                  <span className="sws-gantt-text" title={`${row.title} · ${row.statusLabel}`}>
-                    {row.title}
-                  </span>
+                  <Tip label={`${row.title} · ${row.statusLabel}`}>
+                    <span className="sws-gantt-text">{row.title}</span>
+                  </Tip>
                 )}
                 <span className="sws-gantt-status" data-tone={row.tone}>
                   {row.statusLabel}
@@ -189,13 +193,19 @@ export function ThreadDependencyTimeline({
                   data-tone={row.tone}
                   data-active={row.isActive ? "true" : undefined}
                   style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                  title={`${row.title} · ${row.statusLabel}`}
                 />
               </div>
             </div>
           );
         })}
       </div>
+      {timeline.hiddenRoots > 0 ? (
+        <div className="sws-gantt-overflow" role="status" data-dependency-timeline-overflow>
+          {say(
+            `Showing ${shownRoots} of ${timeline.totalRoots} threads (active and waiting first).`,
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }

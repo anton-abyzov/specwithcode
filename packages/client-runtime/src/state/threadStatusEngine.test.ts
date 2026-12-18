@@ -10,12 +10,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
+  activeDelegatedParentKeys,
   buildDependencyTimeline,
   buildThreadDependencyGraph,
   CANONICAL_THREAD_GROUPS,
   classifyCanonicalThreadStatus,
   detectOomFailure,
   formatRunFailureReason,
+  hasReportedDependencyWait,
+  isThreadWaitingOnPeerTool,
   resolveIdleReason,
 } from "./threadStatusEngine.ts";
 
@@ -330,9 +333,14 @@ describe("threadStatusEngine", () => {
     expect(detectOomFailure("Process exited with code 137")).toBe(true);
     expect(detectOomFailure("spawn ENOMEM")).toBe(true);
     expect(detectOomFailure("Command timed out and received SIGKILL")).toBe(false);
+    expect(detectOomFailure("Port allocation failed")).toBe(false);
+    expect(detectOomFailure("Process killed by SIGKILL")).toBe(false);
+    expect(detectOomFailure("OOMKilled (SIGKILL)")).toBe(true);
     expect(detectOomFailure("Network timeout")).toBe(false);
     expect(formatRunFailureReason("401 Unauthorized: token_expired")).toContain("sign-in expired");
-    expect(formatRunFailureReason("killed by signal 9")).toContain("Out of memory");
+    expect(formatRunFailureReason("Container killed by signal 9 (OOMKilled)")).toContain(
+      "Out of memory",
+    );
   });
 
   it("builds cycle-safe multi-hop dependency chains (thread A -> peer B -> subagent C) and Gantt timeline", () => {
@@ -604,5 +612,269 @@ describe("threadStatusEngine", () => {
     });
     const keys = graph.get(`${ENV}:multi-pr`)!.nodes.map((n) => n.key);
     expect(new Set(keys).size).toBe(2);
+  });
+
+  it("classifies a running turn blocked in studio_thread_wait (activeWork.waitThreadId) as Waiting", () => {
+    const blockingPeer = makeThread({
+      id: "peer-run" as ThreadId,
+      title: "Peer Runner",
+      runtime: {
+        status: "running",
+        activeRunId: "run-peer" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+    });
+    const waiter = makeThread({
+      id: "waiter-running" as ThreadId,
+      title: "Lead Thread",
+      runtime: {
+        status: "running",
+        activeRunId: "run-lead" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+      activeWork: {
+        kind: "thread",
+        label: "Waiting on Peer Runner",
+        startedAt: "2026-12-18T16:55:00.000Z",
+        waitThreadId: "peer-run",
+      },
+    });
+    expect(isThreadWaitingOnPeerTool(waiter)).toBe(true);
+    const graph = buildThreadDependencyGraph({
+      roots: [waiter],
+      shells: [waiter, blockingPeer],
+      nowMs: NOW,
+    });
+    const status = classifyCanonicalThreadStatus({
+      thread: waiter,
+      dependencies: graph.get(`${ENV}:waiter-running`),
+    });
+    expect(status.group).toBe("Waiting");
+    expect(status.ownWorking).toBe(false);
+    expect(status.waitingOnDependencies).toBe(true);
+    expect(status.waitLabel).toBe("Waiting on Peer Runner");
+  });
+
+  it("does not let a settled subagent question pin its lead in Waiting", () => {
+    const lead = makeThread({
+      id: "lead-settled" as ThreadId,
+      title: "Lead Thread",
+      latestRun: {
+        runId: "run-lead-2" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T16:40:00.000Z",
+        startedAt: "2026-12-18T16:40:05.000Z",
+        completedAt: "2026-12-18T16:45:00.000Z",
+        assistantMessageId: null,
+      },
+    });
+    const childWithStaleQuestion = makeThread({
+      id: "child-stale-q" as ThreadId,
+      title: "Answered Helper",
+      lineage: {
+        rootThreadId: "lead-settled" as ThreadId,
+        parentThreadId: "lead-settled" as ThreadId,
+        relationshipToParent: "subagent",
+      },
+      hasPendingUserInput: true,
+      latestRun: {
+        runId: "run-child-1" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-18T16:20:00.000Z",
+        startedAt: "2026-12-18T16:20:05.000Z",
+        completedAt: "2026-12-18T16:30:00.000Z",
+        assistantMessageId: null,
+      },
+      source: {
+        pendingRuntimeRequest: {
+          kind: "user_input",
+          id: "req-1",
+          prompt: "Which file?",
+          createdAt: "2026-12-18T16:25:00.000Z",
+        },
+      } as unknown as EnvironmentThreadShell["source"],
+    });
+    const graph = buildThreadDependencyGraph({
+      roots: [lead],
+      shells: [lead, childWithStaleQuestion],
+      nowMs: NOW,
+    });
+    const dep = graph.get(`${ENV}:lead-settled`)!;
+    expect(dep.activeCount).toBe(0);
+    expect(dep.nodes.find((n) => n.threadId === "child-stale-q")?.status).toBe("completed");
+    expect(classifyCanonicalThreadStatus({ thread: lead, dependencies: dep }).group).toBe("Idle");
+  });
+
+  it("computes multi-hop activeDelegatedParentKeys and suppresses stale subagent reportedWait", () => {
+    const rootThread = makeThread({ id: "root-del" as ThreadId, title: "Root" });
+    const midSub = makeThread({
+      id: "mid-sub" as ThreadId,
+      title: "Mid",
+      lineage: {
+        rootThreadId: "root-del" as ThreadId,
+        parentThreadId: "root-del" as ThreadId,
+        relationshipToParent: "subagent",
+      },
+    });
+    const leafSub = makeThread({
+      id: "leaf-sub" as ThreadId,
+      title: "Leaf",
+      lineage: {
+        rootThreadId: "root-del" as ThreadId,
+        parentThreadId: "mid-sub" as ThreadId,
+        relationshipToParent: "subagent",
+      },
+      runtime: {
+        status: "running",
+        activeRunId: "run-leaf" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        updatedAt: "2026-12-18T16:59:00.000Z",
+      },
+    });
+    const parents = activeDelegatedParentKeys([rootThread, midSub, leafSub], { nowMs: NOW });
+    expect(parents.has(`${ENV}:mid-sub`)).toBe(true);
+    expect(parents.has(`${ENV}:root-del`)).toBe(true);
+
+    expect(
+      hasReportedDependencyWait({
+        reportedWait: "Waiting for CI",
+        lineage: midSub.lineage,
+        latestRun: { status: "completed" },
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps non-owner usage_limit as Idle reason kind limited rather than failed", () => {
+    const remoteLimited = makeThread({
+      id: "remote-limit" as ThreadId,
+      runtime: {
+        status: "failed",
+        activeRunId: null,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: "Usage limit reached",
+        lastErrorClass: "usage_limit",
+        updatedAt: "2026-12-18T16:50:00.000Z",
+      } as unknown as EnvironmentThreadShell["runtime"],
+    });
+    expect(resolveIdleReason(remoteLimited)).toMatchObject({
+      kind: "limited",
+      label: "Usage limit reached",
+    });
+  });
+
+  it("classifies a failed native subagent without app runtime as failed (not completed)", () => {
+    const parent = makeThread({ id: "native-parent" as ThreadId, title: "Parent" });
+    const failedNative = makeThread({
+      id: "native-fail" as ThreadId,
+      title: "Native Worker",
+      lineage: {
+        rootThreadId: "native-parent" as ThreadId,
+        parentThreadId: "native-parent" as ThreadId,
+        relationshipToParent: "subagent",
+      },
+      runtime: null,
+      source: {
+        nativeSubagentStatus: "failed",
+      } as unknown as EnvironmentThreadShell["source"],
+    });
+    const graph = buildThreadDependencyGraph({
+      roots: [parent],
+      shells: [parent, failedNative],
+      nowMs: NOW,
+    });
+    expect(
+      graph.get(`${ENV}:native-parent`)!.nodes.find((n) => n.threadId === "native-fail")?.status,
+    ).toBe("failed");
+  });
+
+  it("keeps live timeline window focused when an old PR-watch root exists and reports hiddenRoots", () => {
+    const live = makeThread({
+      id: "live-1" as ThreadId,
+      title: "Live Worker",
+      runtime: {
+        status: "running",
+        activeRunId: "run-live" as RunId,
+        providerInstanceId: "claudeAgent" as ProviderInstanceId,
+        providerName: "Claude",
+        lastError: null,
+        updatedAt: "2026-12-18T16:58:00.000Z",
+      },
+      latestRun: {
+        runId: "run-live" as RunId,
+        status: "running",
+        requestedAt: "2026-12-18T16:50:00.000Z",
+        startedAt: "2026-12-18T16:50:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+    const oldPrWatch = makeThread({
+      id: "old-pr" as ThreadId,
+      title: "Old PR Watch",
+      createdAt: "2026-12-10T10:00:00.000Z",
+      latestRun: {
+        runId: "run-old-pr" as RunId,
+        status: "completed",
+        requestedAt: "2026-12-10T10:00:00.000Z",
+        startedAt: "2026-12-10T10:00:00.000Z",
+        completedAt: "2026-12-10T10:20:00.000Z",
+        assistantMessageId: null,
+      },
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "org/repo",
+          number: 77,
+          url: "https://github.com/org/repo/pull/77",
+          source: "agent",
+          linkedAt: "2026-12-10T10:15:00.000Z",
+          snapshot: { state: "open", isDraft: false },
+          stack: null,
+          watch: {
+            startedAt: "2026-12-10T10:15:00.000Z",
+            failedChecks: [],
+            passed: false,
+            conflicting: false,
+          },
+        } as unknown as ThreadPullRequestLink,
+      ],
+    });
+    const graph = buildThreadDependencyGraph({
+      roots: [live, oldPrWatch],
+      shells: [live, oldPrWatch],
+      nowMs: NOW,
+    });
+    const statuses = new Map([
+      [
+        `${ENV}:live-1`,
+        classifyCanonicalThreadStatus({ thread: live, dependencies: graph.get(`${ENV}:live-1`) }),
+      ],
+      [
+        `${ENV}:old-pr`,
+        classifyCanonicalThreadStatus({
+          thread: oldPrWatch,
+          dependencies: graph.get(`${ENV}:old-pr`),
+        }),
+      ],
+    ]);
+    const timeline = buildDependencyTimeline({
+      threads: [live, oldPrWatch],
+      statuses,
+      dependencies: graph,
+      nowMs: NOW,
+      maxRoots: 1,
+    });
+    expect(timeline.minMs).toBe(Date.parse("2026-12-18T16:50:00.000Z"));
+    expect(timeline.totalRoots).toBe(2);
+    expect(timeline.hiddenRoots).toBe(1);
   });
 });

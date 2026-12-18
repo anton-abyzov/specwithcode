@@ -2419,5 +2419,56 @@ describe("Working shelf (beta)", () => {
         unsnooze: false,
       });
     });
+
+    it("maps running peer-wait tools and active delegated subagents to waiting and ignores stale finished-subagent reportedWait", () => {
+      const runningPeerWait = {
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        runtime: {
+          status: "running" as const,
+          activeRunId: RunId.make("run-wait"),
+          providerName: "Claude",
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          lastError: null,
+          updatedAt: "2026-12-18T16:00:00.000Z",
+        },
+        activeWork: {
+          kind: "thread" as const,
+          label: "Waiting on Worker",
+          startedAt: "2026-12-18T15:55:00.000Z",
+          waitThreadId: "worker-1",
+        },
+      };
+      expect(resolveSidebarThreadStatus(runningPeerWait)).toBe("waiting");
+
+      const parentWithDelegated = {
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        runtime: null,
+      };
+      expect(
+        resolveSidebarThreadStatus(parentWithDelegated, { hasActiveDelegatedWork: true }),
+      ).toBe("waiting");
+      expect(
+        resolveSidebarThreadStatus(
+          { ...parentWithDelegated, settledOverride: "settled" as const },
+          { hasActiveDelegatedWork: true },
+        ),
+      ).toBe("ready");
+
+      const finishedSubagentWithStaleWait = {
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        runtime: null,
+        reportedWait: "Waiting on CI",
+        latestRun: makeLatestRun(),
+        lineage: {
+          rootThreadId: ThreadId.make("root-1"),
+          parentThreadId: ThreadId.make("root-1"),
+          relationshipToParent: "subagent" as const,
+        },
+      };
+      expect(resolveSidebarThreadStatus(finishedSubagentWithStaleWait)).toBe("ready");
+    });
   });
 });

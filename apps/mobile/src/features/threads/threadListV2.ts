@@ -1,8 +1,10 @@
 import { threadBackgroundWait } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
+  activeDelegatedParentKeys,
   activeWatchedPullRequests,
   hasReportedDependencyWait,
   isThreadStopped,
+  isThreadWaitingOnPeerTool,
 } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { threadPullRequestSearchTerms } from "@specweave-studio/shared/threadPullRequests";
 import {
@@ -193,18 +195,24 @@ export function resolveThreadListV2Status(
     Parameters<typeof threadBackgroundWait>[0] & {
       readonly activeWork?: EnvironmentThreadShell["activeWork"] | undefined;
       readonly source?: EnvironmentThreadShell["source"] | undefined;
+      readonly lineage?: EnvironmentThreadShell["lineage"] | undefined;
       readonly pullRequests?: EnvironmentThreadShell["pullRequests"] | undefined;
       readonly archivedAt?: EnvironmentThreadShell["archivedAt"] | undefined;
       readonly deletedAt?: EnvironmentThreadShell["deletedAt"] | undefined;
       readonly latestRun?: EnvironmentThreadShell["latestRun"] | undefined;
       readonly reportedWait?: EnvironmentThreadShell["reportedWait"] | undefined;
+      readonly hasActiveDelegatedWork?: boolean | undefined;
     },
+  options?: { readonly hasActiveDelegatedWork?: boolean | undefined },
 ): ThreadListV2Status {
   if (thread.hasPendingApprovals) {
     return "approval";
   }
   if (thread.hasPendingUserInput) {
     return "input";
+  }
+  if (isThreadWaitingOnPeerTool(thread)) {
+    return "waiting";
   }
   const hasExternalWait =
     thread.archivedAt == null &&
@@ -213,10 +221,16 @@ export function resolveThreadListV2Status(
     (thread.heldQueuedCount ?? 0) === 0 &&
     thread.hasActionableProposedPlan !== true &&
     !isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null }) &&
-    (hasReportedDependencyWait({
-      reportedWait: thread.reportedWait,
-      reportedBlocker: thread.reportedBlocker,
-    }) ||
+    (options?.hasActiveDelegatedWork === true ||
+      thread.hasActiveDelegatedWork === true ||
+      hasReportedDependencyWait({
+        reportedWait: thread.reportedWait,
+        reportedBlocker: thread.reportedBlocker,
+        lineage: thread.lineage,
+        source: thread.source,
+        runtime: thread.runtime,
+        latestRun: thread.latestRun ?? null,
+      }) ||
       activeWatchedPullRequests({
         pullRequests: thread.pullRequests ?? [],
         archivedAt: thread.archivedAt ?? null,
@@ -307,6 +321,8 @@ export interface ThreadListV2Item {
   readonly snoozed: boolean;
   /** Pinned-block row: renders the pin glyph and offers Unpin. */
   readonly pinned: boolean;
+  /** True when at least one delegated subagent in this thread's subtree is active. */
+  readonly hasActiveDelegatedWork?: boolean;
   readonly isLast: boolean;
 }
 
@@ -445,6 +461,8 @@ export function threadListV2ListItemsAreEqual(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        (previous.item.hasActiveDelegatedWork === true) ===
+          (item.item.hasActiveDelegatedWork === true) &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
         previous.snoozePresetMinute === item.snoozePresetMinute &&
@@ -497,7 +515,10 @@ function resolveThreadListV2ItemTimeLabel(
   if (showSnoozeWakeLabel) return "";
   if (
     variant === "card" &&
-    (resolveThreadListV2Status(thread) !== "ready" || threadHasUnseenCompletion(thread))
+    (resolveThreadListV2Status(thread, {
+      hasActiveDelegatedWork: item.hasActiveDelegatedWork,
+    }) !== "ready" ||
+      threadHasUnseenCompletion(thread))
   )
     return "";
   const settledTimestamp =
@@ -702,6 +723,10 @@ export function buildThreadListV2Items(input: {
     ? new Set(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
     : null;
 
+  const nowMs = parseTimestampMs(now);
+  const activeDelegatedParents = activeDelegatedParentKeys(input.threads, {
+    nowMs: nowMs > 0 ? nowMs : undefined,
+  });
   const workingShelfEnabled = input.workingShelfEnabled === true;
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -798,6 +823,8 @@ export function buildThreadListV2Items(input: {
         );
 
   const items: ThreadListV2Item[] = [];
+  const hasDelegatedWork = (thread: EnvironmentThreadShell) =>
+    activeDelegatedParents.has(`${thread.environmentId}:${thread.id}`);
   for (const thread of applyPendingThreadOrder(
     sortPinnedThreadsByOrderKey(pinned),
     "pinned",
@@ -808,6 +835,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: true,
+      hasActiveDelegatedWork: hasDelegatedWork(thread),
       isLast: false,
     });
   }
@@ -817,6 +845,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      hasActiveDelegatedWork: hasDelegatedWork(thread),
       isLast: false,
     });
   }
@@ -827,6 +856,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      hasActiveDelegatedWork: hasDelegatedWork(thread),
       isLast: false,
     });
   }
@@ -837,6 +867,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: true,
       pinned: false,
+      hasActiveDelegatedWork: hasDelegatedWork(thread),
       isLast: false,
     });
   }
@@ -847,6 +878,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: false,
       pinned: false,
+      hasActiveDelegatedWork: hasDelegatedWork(thread),
       isLast: false,
     });
   }
