@@ -122,6 +122,7 @@ export function ShareBar({
       role="group"
       aria-label={`Split by machine: ${view.segments.map(describe).join("; ")}`}
       className="usage-machines-bar"
+      data-share-bar
     >
       {view.segments.map((segment) => {
         const identity = segment.machineId === null ? null : identityOf(segment.machineId);
@@ -134,6 +135,7 @@ export function ShareBar({
                   className="usage-machines-part"
                   data-share-kind={segment.kind}
                   data-share-part={segment.key}
+                  data-share={segment.share}
                   {...machineColor(segment.machineId, identityOf)}
                   aria-label={describe(segment)}
                   aria-pressed={

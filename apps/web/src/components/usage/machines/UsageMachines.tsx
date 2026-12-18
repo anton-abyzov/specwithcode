@@ -109,7 +109,11 @@ function EstimateLine({
   );
 }
 
-function machineDetail(machine: SubscriptionMachine, measure: ShareMeasure): string {
+function machineDetail(
+  machine: SubscriptionMachine,
+  measure: ShareMeasure,
+  state: MachineReadState | undefined,
+): string {
   const parts: string[] = [];
   const app = measureOf(machine.app, measure);
   const native = measureOf(machine.native, measure);
@@ -117,7 +121,12 @@ function machineDetail(machine: SubscriptionMachine, measure: ShareMeasure): str
   if (app > 0) parts.push(`in Persi ${formatMeasure(app, measure)}`);
   if (native > 0) parts.push(`outside the app ${formatMeasure(native, measure)}`);
   if (unsplit > 0) parts.push(`not split ${formatMeasure(unsplit, measure)}`);
-  if (parts.length === 0) return machine.holds ? "Signed in, no use in this period" : "No use";
+  if (parts.length === 0) {
+    // Nothing recorded means no use only when the machine reported; otherwise say why it is unknown.
+    if (state && (!state.hasReport || state.kind === "reading"))
+      return `Use not known: ${state.words.toLowerCase()}`;
+    return machine.holds ? "Signed in, no use in this period" : "No use";
+  }
   return parts.join(" · ");
 }
 
@@ -126,10 +135,12 @@ function SubscriptionCard({
   measure,
   unpriced,
   identityOf,
+  states,
   open,
   onToggle,
 }: {
   readonly view: SubscriptionView;
+  readonly states: ReadonlyMap<string, MachineReadState>;
   readonly measure: ShareMeasure;
   /** Cost was asked for and this subscription's use has no price, so it shows tokens. */
   readonly unpriced: boolean;
@@ -226,7 +237,7 @@ function SubscriptionCard({
                 </span>
               </span>
               <span className="usage-share-machine-detail text-muted-foreground">
-                {machineDetail(machine, measure)}
+                {machineDetail(machine, measure, states.get(machine.machineId))}
                 {silent ? " · did not report the whole period" : ""}
               </span>
             </li>
@@ -560,15 +571,29 @@ export function UsageMachines({
   const states = [...machineStates.values()];
   const pendingMachines = inputs.filter((input) => machineStates.get(input.machineId)?.pending);
   const anyReport = states.some((state) => state.hasReport);
-  const firstLoad = pendingMachines.length > 0 && !anyReport;
-  const refreshing = pendingMachines.length > 0 && anyReport;
+  // A report kept from an out-of-reach machine alone is not enough to draw totals from while
+  // the others read: they would look final. The first load waits for a machine read now.
+  const anyRead = states.some((state) => state.hasReport && state.kind !== "outOfReach");
+  const firstLoad = pendingMachines.length > 0 && !anyRead;
+  const refreshing = pendingMachines.length > 0 && anyRead;
+  const failedMachines = inputs.filter(
+    (input) => machineStates.get(input.machineId)?.kind === "failed",
+  );
   const allFailed =
-    inputs.length > 0 &&
-    pendingMachines.length === 0 &&
-    !anyReport &&
-    states.some((state) => state.kind === "failed");
-  // An account a machine still reading holds may yet show use: it waits, it is not idle.
-  const waitingKeys = new Set(pendingMachines.flatMap((input) => input.heldAccountKeys));
+    inputs.length > 0 && pendingMachines.length === 0 && !anyReport && failedMachines.length > 0;
+  // Some reads failed, and kept reports or other machines fill in: say so, and offer a retry.
+  const someFailed = pendingMachines.length === 0 && !allFailed && failedMachines.length > 0;
+  // An account held by a machine still reading, or with no report at all, may have use
+  // nobody can see yet: it is not listed as idle.
+  const waitingKeys = new Set(
+    inputs
+      .filter(
+        (input) =>
+          !machineStates.get(input.machineId)?.hasReport ||
+          machineStates.get(input.machineId)?.pending,
+      )
+      .flatMap((input) => input.heldAccountKeys),
+  );
   const kept = views.filter((view) =>
     keepsProviderKey(drivers, providerKeyOf(view.accountKey, view.provider)),
   );
@@ -658,6 +683,25 @@ export function UsageMachines({
         </p>
       ) : null}
 
+      {someFailed ? (
+        <div
+          className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+          role="status"
+          data-machines-some-failed
+        >
+          <span>
+            Could not read{" "}
+            {failedMachines.length <= 3
+              ? failedMachines.map((input) => identityOf(input.machineId).name).join(", ")
+              : `${failedMachines.length} machines`}
+            . Their use is from their last report, or not known.
+          </span>
+          <Button size="xs" variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
       {firstLoad ? (
         <UsageMachinesSkeleton machines={inputs.length} />
       ) : allFailed ? (
@@ -693,7 +737,9 @@ export function UsageMachines({
                   ? "No machine to ask."
                   : pendingMachines.length > 0
                     ? "No use reported yet. Some machines are still reading."
-                    : "No subscription use recorded on these machines in this period."}
+                    : states.some((state) => !state.hasReport)
+                      ? "No use in the reports that arrived. Machines without a report are listed above."
+                      : "No subscription use recorded on these machines in this period."}
               </p>
             ) : layout === "table" ? (
               <ShareTable views={used} identityOf={identityOf} measure={measure} />
@@ -705,6 +751,7 @@ export function UsageMachines({
                   measure={view.measure}
                   unpriced={view.measure !== measure}
                   identityOf={identityOf}
+                  states={machineStates}
                   open={open.has(view.accountKey)}
                   onToggle={() => {
                     const next = new Set(open);

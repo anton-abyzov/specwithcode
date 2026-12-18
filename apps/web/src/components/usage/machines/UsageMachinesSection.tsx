@@ -29,13 +29,18 @@ import {
 } from "./machineShareView";
 import { keptCoversStart } from "./keptReport";
 import { machineReadState } from "./machineReadState";
+import {
+  keptMayStandIn,
+  type MachineAnswer,
+  type MachineReadRound,
+  settleReadRound,
+  startReadRound,
+} from "./machineReadRound";
 import { accountProviderKeyResolver } from "../usageProviderFilter";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
-type Answer =
-  | { readonly kind: "report"; readonly report: UsageMachineReport }
-  | { readonly kind: "failed" };
+type Answer = MachineAnswer;
 
 /**
  * Usage > Machines with live data: asks every selected machine what it
@@ -74,12 +79,7 @@ export function UsageMachinesSection({
   );
   // Answers for one range. A refresh keeps them while the new round reads; each machine's
   // answer lands on its own, and one from an older round is dropped.
-  const [read, setRead] = useState<{
-    readonly rangeKey: string;
-    readonly round: number;
-    readonly answers: ReadonlyMap<string, Answer>;
-    readonly reading: ReadonlySet<string>;
-  } | null>(null);
+  const [read, setRead] = useState<MachineReadRound | null>(null);
   const round = useRef(0);
   const [retryKey, setRetryKey] = useState(0);
   const [histories, setHistories] = useState<ReadonlyArray<ReadonlyArray<UsageLimitHistorySeries>>>(
@@ -131,16 +131,8 @@ export function UsageMachinesSection({
     const ids = askKey === "" ? [] : (askKey.split("\n") as EnvironmentId[]);
     const key = `${range.sinceDay}|${range.untilDay}`;
     const mine = (round.current += 1);
-    setRead((previous) => ({
-      rangeKey: key,
-      round: mine,
-      // A refresh of the same range keeps what is shown until each machine answers again.
-      answers:
-        previous?.rangeKey === key
-          ? new Map([...previous.answers].filter(([id]) => ids.includes(id as EnvironmentId)))
-          : new Map(),
-      reading: new Set(ids),
-    }));
+    // A refresh of the same range keeps what is shown until each machine answers again.
+    setRead((previous) => startReadRound(previous, { rangeKey: key, round: mine, ids }));
     for (const environmentId of ids) {
       void Promise.resolve(
         readReport({
@@ -163,15 +155,10 @@ export function UsageMachinesSection({
         .catch((): Answer => ({ kind: "failed" }))
         .then((answer) => {
           if (round.current !== mine) return;
-          setRead((previous) => {
-            if (previous === null || previous.round !== mine) return previous;
-            const answers = new Map(previous.answers);
-            // A failed refresh falls back to the kept report, named as such.
-            answers.set(environmentId, answer);
-            const reading = new Set(previous.reading);
-            reading.delete(environmentId);
-            return { ...previous, answers, reading };
-          });
+          // A failed refresh falls back to the kept report, named as such.
+          setRead((previous) =>
+            settleReadRound(previous, { round: mine, machineId: environmentId, answer }),
+          );
           if (answer.kind === "report") {
             saveMachineReports(new Map([[environmentId, answer.report]]), Date.now());
           }
@@ -220,7 +207,7 @@ export function UsageMachinesSection({
         // and never while this range is still being read.
         kept: (() => {
           const kept = cache[machineId]?.report ?? null;
-          if (kept === null || (answer === undefined && asked.has(machineId))) return null;
+          if (kept === null || !keptMayStandIn(answer, asked.has(machineId))) return null;
           if (followReset) return kept;
           return keptCoversStart(kept, pageRange.sinceDay) ? kept : null;
         })(),

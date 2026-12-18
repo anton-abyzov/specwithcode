@@ -292,7 +292,7 @@ describe("buildAccountGrid", () => {
       readAt: "2026-11-28T09:00:00.000Z",
       cells: [
         {
-          accounts: [{ email: "a••••@ex••••le.com", signIn: "in" }],
+          accounts: [{ email: "a••••@ex••••le.com", signIn: "reported" }],
           usage: { costUsd: 4, tokens: 10 },
         },
       ],

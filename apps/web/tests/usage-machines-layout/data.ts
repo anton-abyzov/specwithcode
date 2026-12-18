@@ -194,7 +194,7 @@ export const MACHINES: readonly FixtureMachine[] = [
   },
   {
     id: "env-cloud",
-    name: "cloud-runner-env-b67b7f29",
+    name: "cloud-runner-env-0a1b2c3d",
     short: "CR",
     color: "orange",
     connected: false,

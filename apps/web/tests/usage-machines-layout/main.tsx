@@ -1,5 +1,8 @@
 // Usage > Machines on invented data (increment 1938), wired the way UsageMachinesSection
-// wires it. Query: ?scene=loaded|pending|partial|refreshing|settling|failed&theme=light|dark.
+// wires it. Query: ?scene=<scene>&theme=light|dark, scene one of loaded, pending (a first
+// visit), warm-pending (reading, with only an out-of-reach machine's kept report), partial,
+// refreshing, settling, failed (first visit), failed-warm (every read failed, kept reports
+// stand in) and needs-update (Studio Mac cannot report; others answer).
 // settling answers one machine every 400 ms, the way a slow read lands.
 import type { UsageMachineReport } from "@specweave-studio/contracts";
 import { usageAccountKey } from "@specweave-studio/shared/usageAccountKey";
@@ -25,7 +28,9 @@ type Answer = UsageMachineReport | "failed" | null;
 function answerOf(index: number, settled: number): Answer {
   const machine = MACHINES[index]!;
   if (!machine.connected) return null;
-  if (scene === "pending") return null;
+  if (scene === "pending" || scene === "warm-pending") return null;
+  if (scene === "failed-warm") return "failed";
+  if (scene === "needs-update" && index === 0) return null;
   if (scene === "settling") return index < settled ? reportOf(machine, index) : null;
   if (scene === "failed") return "failed";
   if (scene === "partial")
@@ -78,7 +83,7 @@ function Harness() {
   const readingOf = (index: number): boolean => {
     const machine = MACHINES[index]!;
     if (!machine.connected) return false;
-    if (scene === "pending" || scene === "refreshing") return true;
+    if (scene === "pending" || scene === "warm-pending" || scene === "refreshing") return true;
     if (scene === "settling") return index >= settled;
     if (scene === "partial") return index > 3;
     return false;
@@ -90,14 +95,19 @@ function Harness() {
           machineId: machine.id,
           name: machine.name,
           connected: machine.connected,
-          canReport: true,
+          canReport: !(scene === "needs-update" && index === 0),
           permitted: true,
           heldAccountKeys: machine.providers
             .filter((entry) => entry.auth.status === "authenticated")
             .map((entry) => usageAccountKey(entry)),
           answer: answerOf(index, settled),
           // pending and failed are a first visit: nothing was kept from before.
-          kept: machine.connected || scene === "pending" || scene === "failed" ? null : KEPT_REPORT,
+          kept:
+            scene === "failed-warm"
+              ? KEPT_REPORT
+              : machine.connected || scene === "pending" || scene === "failed"
+                ? null
+                : KEPT_REPORT,
           summary: null,
         }),
       ),

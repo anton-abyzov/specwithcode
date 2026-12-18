@@ -30,7 +30,8 @@ import {
 /** A driver that hosts many agents: each agent is its own column, named by the instance. */
 const HOST_DRIVERS = new Set<string>([REGISTRY_DRIVER]);
 
-export type GridSignIn = "in" | "out" | "unknown";
+/** `reported`: known only from the machine's report, so not a sign-in seen now. */
+export type GridSignIn = "in" | "out" | "unknown" | "reported";
 
 export interface GridAccount {
   /** Partly hidden, as everywhere on the Usage page; null when the provider names no account. */
@@ -173,7 +174,7 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
         account: {
           email: name,
           plan: null,
-          signIn: "in",
+          signIn: "reported",
           instance: maskedAccountText(account.label),
           perToken: false,
         },
@@ -183,7 +184,7 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
   });
 }
 
-const SIGN_IN_ORDER: Record<GridSignIn, number> = { in: 0, unknown: 1, out: 2 };
+const SIGN_IN_ORDER: Record<GridSignIn, number> = { in: 0, reported: 1, unknown: 2, out: 3 };
 
 interface GridPeriod {
   readonly sinceDay: string;

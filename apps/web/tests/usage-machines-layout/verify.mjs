@@ -111,7 +111,17 @@ function layoutProblems() {
   return [...new Set(out)];
 }
 
-const SCENES = ["loaded", "pending", "partial", "refreshing", "settling", "failed"];
+const SCENES = [
+  "loaded",
+  "pending",
+  "warm-pending",
+  "partial",
+  "refreshing",
+  "settling",
+  "failed",
+  "failed-warm",
+  "needs-update",
+];
 const problems = [];
 for (const scene of SCENES) {
   if (only && scene !== only) continue;
@@ -132,6 +142,11 @@ for (const scene of SCENES) {
         await page.waitForTimeout(250);
         if (scene === "settling") {
           // Midway, some machines have answered and the rest still read.
+          await page
+            .locator("[data-use='reading']")
+            .first()
+            .waitFor({ timeout: 10_000 })
+            .catch(() => {});
           await page.screenshot({
             path: NodePath.join(output, `${scene}-midway-${theme}-${width}-${size}.png`),
             fullPage: true,
@@ -139,9 +154,14 @@ for (const scene of SCENES) {
           const midway = await page.locator("[data-use='reading']").count();
           if (midway === 0)
             problems.push(`${scene} ${theme} ${width}px ${size}%: no row reads midway`);
-          await page.waitForFunction(() => !document.querySelector("[data-use='reading']"), null, {
-            timeout: 10_000,
-          });
+          await page.waitForFunction(
+            () =>
+              !document.querySelector(
+                "[data-use='reading'], [data-machines-skeleton], [data-machines-updating]",
+              ),
+            null,
+            { timeout: 10_000 },
+          );
           await page.waitForTimeout(150);
         }
         const tag = `${scene} ${theme} ${width}px ${size}%`;
@@ -153,13 +173,13 @@ for (const scene of SCENES) {
         // Loading and failure never read as no use.
         // A machine that already answered may say "No use"; one still reading may not. The
         // refresh and settled scenes have answers on every row that says it.
-        if (scene === "pending" || scene === "partial" || scene === "failed") {
-          if (has(/No use in this period/))
+        if (["pending", "warm-pending", "partial", "failed"].includes(scene)) {
+          if (has(/no use in this period/i))
             problems.push(`${tag}: says "No use in this period" before every machine answered`);
           if (has(/No subscription use recorded/))
             problems.push(`${tag}: says no use was recorded while machines are reading or failed`);
         }
-        if (scene === "pending") {
+        if (scene === "pending" || scene === "warm-pending") {
           if ((await page.locator("[data-machines-skeleton]").count()) === 0)
             problems.push(`${tag}: the first load shows no skeleton`);
           if ((await page.locator("[aria-busy='true']").count()) === 0)
@@ -201,6 +221,32 @@ for (const scene of SCENES) {
           if (busy === 0) problems.push(`${tag}: nothing tells assistive tech the view is loading`);
           if (/\bno report\b/i.test(text))
             problems.push(`${tag}: a machine still reading says "no report"`);
+        }
+        if (scene === "failed-warm") {
+          if ((await page.locator("[data-machines-some-failed]").count()) === 0)
+            problems.push(`${tag}: reads that failed behind kept reports are not named`);
+          if ((await page.getByRole("button", { name: "Try again" }).count()) === 0)
+            problems.push(`${tag}: reads that failed behind kept reports offer no retry`);
+        }
+        if (scene === "needs-update") {
+          // DeepSeek is held by Studio Mac (no report) and Office iMac (no use): its use is not known.
+          const idle = await page.locator("[data-share-idle]").allInnerTexts();
+          if (idle.some((line) => /DeepSeek/.test(line)))
+            problems.push(`${tag}: an account held by a machine with no report is called idle`);
+        }
+        if (["loaded", "refreshing", "needs-update"].includes(scene)) {
+          // Each subscription's machine shares and the estimate make up the whole bar.
+          const sums = await page.evaluate(() =>
+            [...document.querySelectorAll("[data-share-bar]")].map((bar) =>
+              [...bar.querySelectorAll("[data-share]")].reduce(
+                (sum, part) => sum + Number(part.getAttribute("data-share")),
+                0,
+              ),
+            ),
+          );
+          if (sums.length === 0) problems.push(`${tag}: no subscription bar to check`);
+          for (const sum of sums)
+            if (Math.abs(sum - 1) > 1e-6) problems.push(`${tag}: a bar's shares sum to ${sum}`);
         }
         if (scene === "failed") {
           if (!has(/could not|couldn['’]t/i))

@@ -19,12 +19,14 @@ const SIGN_IN_WORDS: Record<GridAccount["signIn"], string> = {
   in: "Signed in",
   out: "Signed out",
   unknown: "Not checked",
+  reported: "Seen in its report",
 };
 
 const SIGN_IN_DOT: Record<GridAccount["signIn"], string> = {
   in: "bg-success",
   out: "bg-muted-foreground/40",
   unknown: "bg-warning",
+  reported: "border border-muted-foreground/60",
 };
 
 const UNIT: Record<ShareMeasure, string> = {
@@ -57,7 +59,35 @@ function providerMeasure(cells: readonly (GridCell | null)[], measure: ShareMeas
   return !priced && used ? "tokens" : "cost";
 }
 
-function AccountLine({ account, several }: { account: GridAccount; several: boolean }) {
+/** A machine's accounts for one provider, with sign-ins that read the same folded into one line. */
+function accountLines(
+  accounts: readonly GridAccount[],
+): readonly { readonly key: string; readonly account: GridAccount; readonly count: number }[] {
+  const lines = new Map<string, { key: string; account: GridAccount; count: number }>();
+  for (const account of accounts) {
+    const key = [
+      accountName(account),
+      account.signIn,
+      account.instance ?? "",
+      account.plan ?? "",
+      account.perToken,
+    ].join("\u0000");
+    const line = lines.get(key);
+    if (line) line.count += 1;
+    else lines.set(key, { key, account, count: 1 });
+  }
+  return [...lines.values()];
+}
+
+function AccountLine({
+  account,
+  several,
+  count,
+}: {
+  account: GridAccount;
+  several: boolean;
+  count: number;
+}) {
   const name = accountName(account);
   const details = [
     // The name already says "Signed out" when nothing else is known.
@@ -66,6 +96,7 @@ function AccountLine({ account, several }: { account: GridAccount; several: bool
     several && account.instance !== null && account.instance !== name ? account.instance : null,
     account.plan,
     account.perToken ? "Billed per token" : null,
+    count > 1 ? `${count} sign-ins` : null,
   ].filter((part): part is string => part !== null && part.length > 0);
   return (
     <div className="flex min-w-0 items-start gap-1.5" data-account-line>
@@ -214,11 +245,12 @@ function ProviderGroup({
           <li key={row.machineId} className="usage-accounts-row" data-machine-row={row.machineId}>
             <MachineCell row={row} identityOf={identityOf} state={states.get(row.machineId)} />
             <div className="flex min-w-0 flex-col gap-1.5">
-              {cell.accounts.map((account, accountIndex) => (
+              {accountLines(cell.accounts).map((line, _index, lines) => (
                 <AccountLine
-                  key={`${account.email ?? ""}:${account.instance ?? ""}:${accountIndex}`}
-                  account={account}
-                  several={cell.accounts.length > 1}
+                  key={line.key}
+                  account={line.account}
+                  several={lines.length > 1}
+                  count={line.count}
                 />
               ))}
             </div>
