@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The helper's fd 3 is a Node duplex socket.
+import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -7455,6 +7456,45 @@ describe("concurrent requests and sampled Guide", () => {
       t: 10 + n,
       frame: { width: 1280, height: 800, jpeg: n < 3 ? "AAAA" : "BBBB" },
     });
+  it.each([1, 2])(
+    "stops before sending off-display sample %i even if pixels match",
+    async (offDisplay) => {
+      let samples = 0;
+      const r = loopRig("guide", {
+        grants: planGrants,
+        answers: {
+          observe: () => ({ ...booth(1), focusOnOtherDisplay: ++samples === offDisplay }),
+        },
+        turns: [stream("done\n")],
+      });
+      r.typed("Hey Persi, watch Photo Booth");
+      await flush();
+      r.advance(1000);
+      await flush();
+      expect(r.sent.filter((body) => body.op === "observe").map((body) => body.yield)).toEqual(
+        offDisplay === 1 ? ["persi"] : ["persi", undefined],
+      );
+      expect(r.turnRequests).toHaveLength(offDisplay - 1);
+      expect(r.rows[0]?.outcome).toBe("asked");
+    },
+  );
+  it("handles wake words without adding them to a reviewed message", () => {
+    expect(parallelRequest("Hey Jarvis, please play chess while you draft a report")).toEqual({
+      foreground: "play chess",
+      background: "draft a report",
+    });
+    expect(pendingWatch("Hey Persi, monitor")).toBe(true);
+    expect(watchPhotoBooth("Hey Jarvis, please watch Photo Boost")).toBe(true);
+  });
+  it.each(["dont start", "dont", "start?"])(
+    "does not dispatch ambiguous speech ending in %s",
+    (tail) => {
+      expect(parallelRequest("Play chess while you draft a report and " + tail)).toBeNull();
+      const words = "Watch Photo Booth and " + tail;
+      expect(watchPhotoBooth(words)).toBe(false);
+      expect(pendingWatch(words)).toBe(false);
+    },
+  );
   it("skips duplicate screens, filters actions and stops before sending another app", async () => {
     let n = 0;
     const r = loopRig("guide", {

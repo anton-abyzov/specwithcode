@@ -2037,7 +2037,9 @@ export class LiveAgentLoop {
         return;
       }
       task.committed = true;
-      return this.#run(task, gen, null);
+      const preview = await this.#observe(task, gen, "persi");
+      if (!preview || this.#stale(gen) || task.finished) return;
+      return this.#run(task, gen, preview);
     }
     const lesson = this.#mode === "guide" ? lessonCommand(task.text) : null;
     if (lesson && !task.speculative) return this.#lessonStep(task, lesson, gen);
@@ -2920,12 +2922,13 @@ export class LiveAgentLoop {
     if (task.watch) {
       const key = frontKey(obs) + ":" + obs.app.pid;
       if (
+        obs.focusOnOtherDisplay ||
         obs.app.bundleId.toLowerCase() !== "com.apple.photobooth" ||
         obs.window?.id == null ||
         (task.watch.target && task.watch.target !== key)
       ) {
         await this.#say(
-          "Keep the same Photo Booth window in front to watch its preview.",
+          "Keep the same Photo Booth window in front on the shared display.",
           gen,
         ).catch(() => null);
         if (!this.#stale(gen)) this.#finish(task, "asked");
@@ -3104,6 +3107,7 @@ export class LiveAgentLoop {
         const next = await this.#observe(task, gen);
         if (!next || this.#stale(gen) || task.finished) return "end";
         if (
+          next.focusOnOtherDisplay ||
           next.app.pid !== obs.app.pid ||
           frontKey(next) !== frontKey(obs) ||
           (next.t > obs.t && next.frame.jpeg !== obs.frame.jpeg)
