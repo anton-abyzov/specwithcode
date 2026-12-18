@@ -92,7 +92,7 @@ import { canHostVoiceCall } from "../../studio/voiceCallSupport";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { StarOnGitHubButton } from "../github/StarOnGitHub";
 import { VoiceSettings } from "../studio/VoiceSettings";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -104,7 +104,13 @@ import { macShortcut } from "./HandsArtwork";
 import { holdAppShortcuts } from "./appShortcutHold";
 import { ShortcutWorks, TalkKeys, useShortcutTest } from "./TalkShortcut";
 import { statusReasonText } from "./LiveAgentSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import {
+  DECIDER_MEASURED,
+  JEV_SUGGESTED,
+  deciderOrder,
+  decisionsNeedsOwnKey,
+  suggestsJev,
+} from "./liveAgentDeciderText";
 import {
   HANDS_WELCOME_CLOSED,
   readLiveAgentBridge,
@@ -166,22 +172,49 @@ export function friendlyModel(id: string): string {
   return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
 }
 
-/** What each safety check does, in one line. */
-function deciderLine(decider: LiveAgentDecider, config: LiveAgentConfig, tx: Tx): string {
+/**
+ * What each safety check does, in one line, and whether it needs a key. `planner` is the
+ * planner's name for people (the plan's own label on the ChatGPT plan).
+ */
+function deciderLine(
+  decider: LiveAgentDecider,
+  config: LiveAgentConfig,
+  tx: Tx,
+  planner: string = friendlyModel(config.model),
+): string {
   switch (decider) {
     case "openai-decisions":
-      return tx("{model} takes a quick second look before each click.", {
-        model: friendlyModel(OPENAI_DECISIONS_MODEL),
-      });
+      return (
+        tx("{model} takes a quick second look before each click.", {
+          model: friendlyModel(OPENAI_DECISIONS_MODEL),
+        }) +
+        (config.provider !== "openai" && decisionsNeedsOwnKey(config)
+          ? " " +
+            (config.provider === PLAN
+              ? tx(
+                  "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
+                )
+              : tx("Needs its own OpenAI API key."))
+          : "")
+      );
     case "jev":
       return tx("A very fast, low-cost check through OpenRouter or TypeSafe.");
     case "planner":
-      return tx("{model} checks its own steps. Nothing extra is sent.", {
-        model: friendlyModel(config.model) || tx("Your model"),
-      });
+      return config.provider === PLAN
+        ? tx(
+            "{model} checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+            {
+              model: planner || tx("Your model"),
+            },
+          )
+        : tx("{model} checks its own steps. Nothing extra is sent.", {
+            model: planner || tx("Your model"),
+          }) + (config.provider === "openai" ? "" : " " + tx("No extra key needed."));
     case "off":
-      return tx(
-        "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+      return (
+        tx(
+          "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
+        ) + (config.provider === "openai" ? "" : " " + tx("No key needed."))
       );
   }
 }
@@ -191,7 +224,6 @@ const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
   planner: "Same model",
   off: "Built-in rules only",
 };
-const DECIDER_ORDER: readonly LiveAgentDecider[] = ["openai-decisions", "jev", "planner", "off"];
 
 export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const primary = usePrimaryEnvironment();
@@ -1681,6 +1713,14 @@ export function HandsSteps({
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
+  // OpenAI Decisions takes only an OpenAI API key, never the plan sign-in; Same model needs no key.
+  const planNoKey = needsCheckKey && config?.provider === PLAN;
+  // The plan's own label for the Same model card, never the raw id.
+  const plannerLabel = config
+    ? ((config.provider === PLAN
+        ? planShown?.models.find((entry) => entry.id === config.model)?.label
+        : undefined) ?? friendlyModel(config.model))
+    : "";
   // Jev chosen without a provider or key: it is finished right in the summary.
   const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
   // The Voice row uses the same Hear reading as the Start button.
@@ -1755,7 +1795,7 @@ export function HandsSteps({
       <p className="text-xs text-muted-foreground">{tx(DECIDER_MEASURED)}</p>
       {jevSuggested && <p className="text-sm">{tx(JEV_SUGGESTED)}</p>}
       <div role="radiogroup" aria-label={tx("Safety check")} className="grid gap-2">
-        {DECIDER_ORDER.map((decider) => (
+        {deciderOrder(config).map((decider) => (
           <ChoiceCard
             key={decider}
             checked={config.decider === decider}
@@ -1771,7 +1811,7 @@ export function HandsSteps({
                 ? `${tx(DECIDER_LABELS[decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
                 : tx(DECIDER_LABELS[decider])
             }
-            note={deciderLine(decider, config, tx)}
+            note={deciderLine(decider, config, tx, plannerLabel)}
           />
         ))}
       </div>
@@ -1779,7 +1819,21 @@ export function HandsSteps({
       {needsCheckKey && checkKeyField}
     </div>
   );
-  const deciderDetail = needsCheckKey ? (
+  const deciderDetail = planNoKey ? (
+    <>
+      <span role="alert">{summary?.safety}</span>{" "}
+      <InlineButton
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            await read({ decider: "planner" });
+          })
+        }
+      >
+        {tx("Use Same model")}
+      </InlineButton>
+    </>
+  ) : needsCheckKey ? (
     <span role="alert">{summary?.safety}</span>
   ) : needsJev ? (
     <span role="alert">

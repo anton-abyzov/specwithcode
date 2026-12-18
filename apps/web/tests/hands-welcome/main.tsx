@@ -117,11 +117,24 @@ const STATES: Record<string, Partial<LiveAgentConfig>> = {
     prices: null,
     decider: "planner",
   },
+  // A saved OpenAI Decisions choice beside the plan, with no OpenAI key for checks.
+  planDecisions: {
+    enabled: true,
+    provider: "codex-plan",
+    model: "gpt-6.1-terra",
+    prices: null,
+    hasKey: false,
+    decider: "openai-decisions",
+  },
+  // The plan with no check picked yet: the check follows `defaultDecider`.
+  planFresh: { enabled: true, provider: "codex-plan", model: "gpt-6.1-terra", prices: null },
   revoked: { ...openai, consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION } },
 };
 let config: LiveAgentConfig = { ...LIVE_AGENT_DEFAULT_CONFIG, version: 1, ...STATES[state] };
 /** As the server keeps it: until someone picks a check, the check follows `defaultDecider`. */
 let deciderPicked = STATES[state]?.decider !== undefined;
+if (!deciderPicked && config.provider === "codex-plan")
+  config = { ...config, decider: defaultDecider(config, true) };
 let planState = (params.get("plan") ?? "ready") as LiveAgentPlanState;
 /** The plan's saved model and speed, as the plan choice route keeps them. */
 let planPicked: { model: string; tier: LiveAgentPlanTier } = {
