@@ -135,9 +135,13 @@ export const domLandingHost: LandingHost = {
     return () => observer.disconnect();
   },
   watchScroll(scroller, onScroll) {
-    const target = scroller as Partial<EventTarget>;
+    type Listen = (name: "scroll", run: () => void, options: { passive: boolean }) => void;
+    const target = scroller as ScrollBox & {
+      readonly addEventListener?: Listen;
+      readonly removeEventListener?: Listen;
+    };
     if (typeof target.addEventListener !== "function") return () => {};
-    const options = { passive: true } as const;
+    const options = { passive: true };
     target.addEventListener("scroll", onScroll, options);
     return () => target.removeEventListener?.("scroll", onScroll, options);
   },
