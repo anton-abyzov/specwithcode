@@ -205,6 +205,37 @@ describe("share bundle selection (1930 AC-01, AC-02)", () => {
     expect(pathsOf(added)).toEqual(["b.txt"]);
   });
 
+  it.each([".env/production", ".env.production/settings", ".envs/.production/.postgres"])(
+    "never descends into or adds back an environment directory or its picked child %s",
+    async (file) => {
+      const root = project({ [file]: "DB_PASSWORD=synthetic", "ok.txt": "public" });
+      const folder = file.split("/")[0]!;
+      for (const addBack of [[], [folder, file]]) {
+        const walked = await preview(root, pick("."), { addBack });
+        expect(pathsOf(walked)).toEqual(["ok.txt"]);
+        expect(walked.excluded).toEqual([
+          { path: folder, reason: "secret-name", override: "never" },
+        ]);
+        const direct = await preview(root, pick(file), { addBack });
+        expect(direct.files).toEqual([]);
+        expect(direct.excluded).toEqual([{ path: file, reason: "secret-name", override: "never" }]);
+      }
+    },
+  );
+
+  it.each([
+    "Library/Application Support/glab-cli/config.yml",
+    "AppData/Roaming/Cyborus/forgejo-cli/data/keys.json",
+    "Library/Preferences/.wrangler/config/default.toml",
+  ])("protects platform credential names in backups regardless of case: %s", async (name) => {
+    for (const file of [name, name.toUpperCase(), name.toLowerCase()]) {
+      const path = "home-backup/" + file;
+      const root = project({ [path]: "fixture" });
+      const result = await preview(root, pick(path), { addBack: [path] });
+      expect(result.excluded).toEqual([{ path, reason: "secret-name", override: "never" }]);
+    }
+  });
+
   it("matches .GIT and .Env in upper case, and lists an excluded folder once", async () => {
     const root = project({
       "course/index.html": "x",

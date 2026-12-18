@@ -62,17 +62,21 @@ export const ShareSelectionItem = Schema.Union([
 ]);
 export type ShareSelectionItem = typeof ShareSelectionItem.Type;
 
+const ChoicePaths = Schema.Array(RelativePath).check(
+  Schema.isMaxLength(SHARE_BUNDLE_LIMITS.maxEntries),
+);
+
 /**
  * What the owner changed in the preview, each by project-relative path as the
  * preview listed it. Nothing here can bring back a secret-named path or a link.
  */
 export const ShareSelectionChoices = Schema.Struct({
   /** Excluded paths to include after all. */
-  addBack: Schema.Array(RelativePath),
+  addBack: ChoicePaths,
   /** Included paths to leave out. */
-  remove: Schema.Array(RelativePath),
+  remove: ChoicePaths,
   /** Files with a token finding whose name the owner typed to include them. */
-  includeFlagged: Schema.Array(RelativePath),
+  includeFlagged: ChoicePaths,
 });
 export type ShareSelectionChoices = typeof ShareSelectionChoices.Type;
 
@@ -392,7 +396,15 @@ export const ShareBundleSummary = Schema.Struct({
 export type ShareBundleSummary = typeof ShareBundleSummary.Type;
 
 export const ShareBundleListInput = Schema.Struct({});
-export const ShareBundleList = Schema.Struct({ bundles: Schema.Array(ShareBundleSummary) });
+export const DamagedShareBundle = Schema.Struct({
+  id: ShareBundleId,
+  damaged: Schema.Literal(true),
+  totalBytes: NonNegativeInt,
+});
+export type DamagedShareBundle = typeof DamagedShareBundle.Type;
+export const ShareBundleList = Schema.Struct({
+  bundles: Schema.Array(Schema.Union([ShareBundleSummary, DamagedShareBundle])),
+});
 export type ShareBundleList = typeof ShareBundleList.Type;
 
 export const ShareBundleIdInput = Schema.Struct({ id: ShareBundleId });

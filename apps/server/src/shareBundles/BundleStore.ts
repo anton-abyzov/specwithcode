@@ -26,6 +26,8 @@ import {
   SHARE_BUNDLE_ID_PATTERN,
   SHARE_BUNDLE_LIMITS,
   SHARE_BUNDLE_SHA256_PATTERN,
+  type DamagedShareBundle,
+  type ShareBundleSummary,
   type ShareBundleDetail,
   type ShareBundleEntry,
   ShareBundleError,
@@ -131,6 +133,29 @@ const exists = (path: string) =>
   );
 const removeTree = (path: string) => NodeFSP.rm(path, { recursive: true, force: true });
 
+const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary => ({
+  id: manifest.id,
+  title: manifest.title,
+  createdAt: manifest.createdAt,
+  origin: local.origin,
+  entryCount: manifest.entries.length,
+  totalBytes: manifest.entries.reduce((total, entry) => total + entry.size, 0),
+  rootHash: manifest.rootHash,
+  ...(local.origin === "own" ? { projectId: local.source.projectId } : {}),
+  ...(manifest.replaces === undefined ? {} : { replaces: manifest.replaces }),
+});
+
+/** Count the files still present without following links in a damaged folder. */
+async function folderBytes(folder: string): Promise<number> {
+  let total = 0;
+  for (const entry of await NodeFSP.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    const path = NodePath.join(folder, entry.name);
+    if (entry.isDirectory()) total += await folderBytes(path);
+    else total += (await exists(path))?.size ?? 0;
+  }
+  return total;
+}
+
 export class BundleStore extends Context.Service<
   BundleStore,
   {
@@ -142,10 +167,16 @@ export class BundleStore extends Context.Service<
     readonly put: <E, R>(
       make: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>,
     ) => Effect.Effect<ShareBundleDetail, E | ShareBundleError, R>;
-    /** Every whole bundle, newest first; a folder without readable records is left out. */
-    readonly list: Effect.Effect<ReadonlyArray<ShareBundleDetail>, ShareBundleError>;
+    /** Healthy bundles newest first, followed by damaged folders identified by their directory name. */
+    readonly list: Effect.Effect<
+      ReadonlyArray<ShareBundleSummary | DamagedShareBundle>,
+      ShareBundleError
+    >;
     readonly get: (id: ShareBundleId) => Effect.Effect<ShareBundleDetail, ShareBundleError>;
-    readonly remove: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>;
+    readonly remove: (
+      id: ShareBundleId,
+      revokeGrants?: (id: ShareBundleId) => Effect.Effect<void, ShareBundleError>,
+    ) => Effect.Effect<void, ShareBundleError>;
     /** Where a file's bytes are, for readers inside the server. Null for anything but a SHA-256. */
     readonly blobPath: (sha256: string) => string | null;
   }
@@ -191,19 +222,18 @@ export const make = (limits: BundleStoreLimits) =>
       }
     };
 
-    /** Every bundle folder's records; `whole` is false when a folder under an id could not be read. */
     const readAll = async () => {
-      const names = (await NodeFSP.readdir(bundlesDir)).filter((name) =>
-        SHARE_BUNDLE_ID_PATTERN.test(name),
-      );
       const bundles: Array<ShareBundleDetail> = [];
-      let whole = true;
-      for (const name of names) {
-        const bundle = await readBundle(name);
-        if (bundle === null) whole = false;
-        else bundles.push(bundle);
+      const damaged: Array<DamagedShareBundle> = [];
+      for (const entry of await NodeFSP.readdir(bundlesDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !SHARE_BUNDLE_ID_PATTERN.test(entry.name)) continue;
+        const id = entry.name as ShareBundleId;
+        const bundle = await readBundle(id);
+        if (bundle === null) {
+          damaged.push({ id, damaged: true, totalBytes: await folderBytes(folderOf(id)!) });
+        } else bundles.push(bundle);
       }
-      return { bundles, whole };
+      return { bundles, damaged };
     };
 
     /** The distinct files the given bundles name, by hash. */
@@ -216,8 +246,8 @@ export const make = (limits: BundleStoreLimits) =>
 
     /** Removes every stored file no bundle names. Skipped when a bundle could not be read. */
     const sweepBlobs = async () => {
-      const { bundles, whole } = await readAll();
-      if (!whole) return false;
+      const { bundles, damaged } = await readAll();
+      if (damaged.length) return false;
       const referenced = referencedBy(bundles);
       for (const shard of await NodeFSP.readdir(blobsDir)) {
         const shardDir = NodePath.join(blobsDir, shard);
@@ -250,20 +280,25 @@ export const make = (limits: BundleStoreLimits) =>
       },
       catch: () => failed("The share bundle folder could not be created."),
     });
+    const logSweep = (swept: boolean) =>
+      swept
+        ? Effect.void
+        : Effect.logWarning("shareBundles.sweep.skipped", { reason: "unreadable-bundle" });
     yield* Effect.tryPromise(sweep).pipe(
-      Effect.flatMap((swept) =>
-        swept
-          ? Effect.void
-          : Effect.logWarning("shareBundles.sweep.skipped", { reason: "unreadable-bundle" }),
-      ),
+      Effect.flatMap(logSweep),
       Effect.catch((cause) => Effect.logWarning("shareBundles.sweep.failed", { cause })),
     );
 
     const list = Effect.tryPromise({
-      try: async () =>
-        (await readAll()).bundles.toSorted((left, right) =>
-          byCodeUnit(right.manifest.createdAt, left.manifest.createdAt),
-        ),
+      try: async () => {
+        const { bundles, damaged } = await readAll();
+        return [
+          ...bundles
+            .map(summaryOf)
+            .sort((left, right) => byCodeUnit(right.createdAt, left.createdAt)),
+          ...damaged,
+        ];
+      },
       catch: () => failed("The share bundle folder could not be read."),
     });
 
@@ -278,11 +313,27 @@ export const make = (limits: BundleStoreLimits) =>
       );
 
     /** One write in progress: its staging folders, and what it has added so far. */
-    const openWrite = async (id: ShareBundleId, used: ReadonlyMap<string, number>) => {
+    const openWrite = async (id: ShareBundleId, existing: Awaited<ReturnType<typeof readAll>>) => {
+      const used = referencedBy(existing.bundles);
+      // Unknown references prevent sweeping. Count retained blobs once, even
+      // when no readable manifest names them, plus the damaged records.
+      if (existing.damaged.length > 0) {
+        for (const shard of await NodeFSP.readdir(blobsDir, { withFileTypes: true })) {
+          if (!shard.isDirectory() || !/^[0-9a-f]{2}$/.test(shard.name)) continue;
+          for (const name of await NodeFSP.readdir(NodePath.join(blobsDir, shard.name))) {
+            if (used.has(name) || !name.startsWith(shard.name)) continue;
+            const path = blobPath(name);
+            if (path === null) continue;
+            const stat = await exists(path);
+            if (stat?.isFile()) used.set(name, stat.size);
+          }
+        }
+      }
+      const damagedBytes = existing.damaged.reduce((sum, row) => sum + row.totalBytes, 0);
       const blobStaging = NodePath.join(blobsDir, `${STAGING_PREFIX}${id}`);
       const bundleStaging = NodePath.join(bundlesDir, `${STAGING_PREFIX}${id}`);
       await NodeFSP.mkdir(blobStaging, { mode: 0o700 });
-      const usedBytes = [...used.values()].reduce((total, size) => total + size, 0);
+      const usedBytes = [...used.values()].reduce((total, size) => total + size, damagedBytes);
       /** Files this write put under their hash, and whether they were there before. */
       const added = new Map<string, { readonly size: number; readonly created: boolean }>();
       let addedBytes = 0;
@@ -419,11 +470,11 @@ export const make = (limits: BundleStoreLimits) =>
             try: readAll,
             catch: () => failed("The share bundle folder could not be read."),
           });
-          if (!existing.whole) return yield* failed("The share bundle quota could not be checked.");
-          if (existing.bundles.length >= limits.maxBundles) return yield* quotaRefusal(limits);
+          if (existing.bundles.length + existing.damaged.length >= limits.maxBundles)
+            return yield* quotaRefusal(limits);
           const id = NodeCrypto.randomBytes(16).toString("hex") as ShareBundleId;
           const write = yield* Effect.tryPromise({
-            try: () => openWrite(id, referencedBy(existing.bundles)),
+            try: () => openWrite(id, existing),
             catch: () => failed("The bundle could not be saved."),
           });
           return yield* Effect.gen(function* () {
@@ -454,12 +505,13 @@ export const make = (limits: BundleStoreLimits) =>
         }),
       );
 
-    const remove = (id: ShareBundleId) =>
+    const remove: BundleStore["Service"]["remove"] = (id, revokeGrants) =>
       writes.withPermits(1)(
         Effect.gen(function* () {
           const folder = folderOf(id);
-          if (folder === null || (yield* Effect.promise(() => exists(folder))) === null)
+          if (folder === null || !(yield* Effect.promise(() => exists(folder)))?.isDirectory())
             return yield* notFound();
+          if (revokeGrants) yield* revokeGrants(id);
           const deleting = NodePath.join(bundlesDir, `${DELETING_PREFIX}${id}`);
           yield* Effect.tryPromise({
             try: () => NodeFSP.rename(folder, deleting),
@@ -468,8 +520,9 @@ export const make = (limits: BundleStoreLimits) =>
           // Gone from the list once renamed; what is left is removed at the next start at the latest.
           yield* Effect.tryPromise(async () => {
             await removeTree(deleting);
-            await sweepBlobs();
+            return sweepBlobs();
           }).pipe(
+            Effect.flatMap(logSweep),
             Effect.catch((cause) => Effect.logWarning("shareBundles.remove.failed", { cause })),
           );
         }),

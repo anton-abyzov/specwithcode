@@ -26,7 +26,7 @@ const fixture = Effect.gen(function* () {
   const state = yield* ServerConfig.ServerConfig;
   const file = path.join(project, "index.html");
   yield* fs.writeFileString(file, "first");
-  const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 });
+  const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 * 1024 });
   const opened: string[] = [];
   const revoked: string[] = [];
   const service = yield* BundleService.make({
@@ -35,13 +35,11 @@ const fixture = Effect.gen(function* () {
       opened.push(name);
     },
     revokeGrants: (id) =>
-      store.get(id).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            revoked.push(id);
-          }),
-        ),
-        Effect.asVoid,
+      store.list.pipe(
+        Effect.map((rows) => {
+          expect(rows.some((row) => row.id === id)).toBe(true);
+          revoked.push(id);
+        }),
       ),
   }).pipe(
     Effect.provide(
@@ -140,6 +138,44 @@ describe("BundleService", () => {
         const blobs = path.join(state.shareBundlesDir, "blobs");
         for (const shard of yield* fs.readDirectory(blobs))
           expect(yield* fs.readDirectory(path.join(blobs, shard))).toEqual([]);
+      }).pipe(Effect.provide(config)),
+  );
+
+  it.effect.each(["truncated manifest", "version 2", "id mismatch", "truncated local"])(
+    "lists and deletes a damaged bundle without blocking another freeze: %s",
+    (damage) =>
+      Effect.gen(function* () {
+        const { service, fs, state, path, store, file, revoked } = yield* fixture;
+        const freeze = Effect.gen(function* () {
+          const { digest } = yield* service.preview(input);
+          return yield* service.freeze({ ...input, digest, title: "Fixture" });
+        });
+        const { manifest } = yield* freeze;
+        const { id } = manifest;
+        const folder = path.join(state.shareBundlesDir, "bundles", id);
+        const oldBlob = store.blobPath(manifest.entries[0]!.sha256)!;
+        const record = damage === "truncated local" ? "local.json" : "manifest.json";
+        const replacement =
+          damage === "version 2"
+            ? JSON.stringify({ ...manifest, version: 2 })
+            : damage === "id mismatch"
+              ? JSON.stringify({ ...manifest, id: "a".repeat(32) })
+              : "{";
+        yield* fs.writeFileString(path.join(folder, record), replacement);
+        const totalBytes =
+          Number((yield* fs.stat(path.join(folder, "local.json"))).size) +
+          Number((yield* fs.stat(path.join(folder, "manifest.json"))).size);
+        expect((yield* service.list).bundles).toEqual([{ id, damaged: true, totalBytes }]);
+        expect((yield* service.get({ id }).pipe(Effect.flip)).code).toBe("not_found");
+        yield* fs.writeFileString(file, "second");
+        const next = yield* freeze;
+        expect((yield* service.list).bundles).toHaveLength(2);
+        expect(yield* fs.exists(oldBlob)).toBe(true);
+        yield* service.delete({ id });
+        expect(revoked).toEqual([id]);
+        expect(yield* fs.exists(folder)).toBe(false);
+        expect(yield* fs.exists(oldBlob)).toBe(false);
+        expect(yield* service.get({ id: next.manifest.id })).toEqual(next);
       }).pipe(Effect.provide(config)),
   );
 

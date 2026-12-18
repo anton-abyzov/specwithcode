@@ -17,7 +17,6 @@ import {
   type ShareBundleIdInput,
   type ShareBundleList,
   type ShareBundleManifest,
-  type ShareBundleSummary,
   type ShareFreezeInput,
   type SharePreview,
   type SharePreviewInput,
@@ -65,18 +64,6 @@ const refusalOf = (cause: unknown): ShareBundleError => {
   if (cause instanceof SelectionRefusal) return refuse(cause.code, cause.message, cause.path);
   return refuse("failed", "The selection could not be read.");
 };
-
-const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary => ({
-  id: manifest.id,
-  title: manifest.title,
-  createdAt: manifest.createdAt,
-  origin: local.origin,
-  entryCount: manifest.entries.length,
-  totalBytes: manifest.entries.reduce((total, entry) => total + entry.size, 0),
-  rootHash: manifest.rootHash,
-  ...(local.origin === "own" ? { projectId: local.source.projectId } : {}),
-  ...(manifest.replaces === undefined ? {} : { replaces: manifest.replaces }),
-});
 
 const countBy = <T>(values: ReadonlyArray<T>, key: (value: T) => string) => {
   const counts: Record<string, number> = {};
@@ -296,17 +283,15 @@ export const make = (options: BundleServiceOptions) =>
 
     const remove = Effect.fn("BundleService.delete")(function* (input: ShareBundleIdInput) {
       yield* Effect.annotateCurrentSpan({ "share_bundle.id": input.id });
-      yield* store.get(input.id);
-      // Its grants end first, so no link serves a bundle that is being removed (AC-04).
-      if (options.revokeGrants !== undefined) yield* options.revokeGrants(input.id);
-      yield* store.remove(input.id);
+      // Revocation needs only the directory id, even if the records are damaged.
+      yield* store.remove(input.id, options.revokeGrants);
       return { id: input.id };
     });
 
     return BundleService.of({
       preview,
       freeze,
-      list: store.list.pipe(Effect.map((bundles) => ({ bundles: bundles.map(summaryOf) }))),
+      list: store.list.pipe(Effect.map((bundles) => ({ bundles }))),
       get: (input) => store.get(input.id),
       delete: remove,
     });

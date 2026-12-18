@@ -43,6 +43,36 @@ const scanOf = (
 };
 
 describe("share bundle content scan (1930 AC-03)", () => {
+  it("scans a 2 MiB line of repeated TOKEN in under a second", () => {
+    const data = bytes("TOKEN".repeat(420_000).slice(0, 2 * 1024 * KIB));
+    const start = performance.now();
+    expect(scanOf(data)).toEqual({ state: "checked", findings: [] });
+    // oxlint-disable-next-line studio/no-wall-clock-in-tests -- 1 s CPU regression budget for the 2 MiB adversarial line.
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("finds a late assignment and secrets across a scan window edge", () => {
+    for (const text of [
+      "x".repeat(100_000) + " API_KEY=syntheticValue12345",
+      " ".repeat(1019) + '"client_secret": "syntheticValue12345"',
+    ]) {
+      expect(scanOf(bytes(text)).findings).toEqual([
+        { finding: "token", detail: "secret-like text" },
+      ]);
+    }
+  });
+
+  it("distinguishes sentence punctuation from dots inside a user name", () => {
+    const identity = { userNames: ["anton"], homeDirs: ["/Users/anton"] };
+    expect(scanText("Notes by anton.", identity)).toEqual([{ finding: "user-name", detail: null }]);
+    expect(scanText("ssh anton.abyzov@host", identity)).toEqual([]);
+    expect(scanText("ssh other.anton@host", identity)).toEqual([]);
+    expect(scanText("cd /Users/anton.", identity)).toContainEqual({
+      finding: "home-path",
+      detail: null,
+    });
+  });
+
   it("finds a token past the first 256 KiB of a text file, across two reads", () => {
     const filler = "lesson text\n".repeat(Math.ceil((300 * KIB) / 12));
     const data = bytes(`${filler}token = ${GITHUB_TOKEN}\n`);

@@ -299,7 +299,7 @@ export async function planSelection(
       const name = rel.slice(rel.lastIndexOf("/") + 1);
       const folded = foldPath(rel);
       if (!shareBundlePath(name).ok) return exclude(rel, "unsafe-name");
-      if (isSecretName(folded, kind)) return exclude(rel, "secret-name");
+      if (isSecretName(rel, kind)) return exclude(rel, "secret-name");
       if (denied(absolute, folded)) return exclude(rel, "protected");
       if (removed.has(rel)) return exclude(rel, "removed");
       if (!addBack.has(rel)) {
@@ -460,7 +460,7 @@ const readOne = async <Stored>(
     const short = sink === null ? !scan.satisfied : position !== size;
     if (short || !sameIdentity(identityOf(after), file.identity)) throw changed(file);
     await verifyPath();
-    const result = scan.finish();
+    const result = await scan.finishFile();
     const token = result.findings.some((finding) => finding.finding === "token");
     if (token && !context.includeFlagged.has(file.sourcePath)) {
       await sink?.discard();

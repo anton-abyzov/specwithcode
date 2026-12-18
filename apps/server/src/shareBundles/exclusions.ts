@@ -83,21 +83,33 @@ export function nameExclusion(
   return null;
 }
 
-/**
- * True when a project-relative path reads as a credential by its name, whatever
- * Git says about it: `.env*`, keys, sign-in and credential files, `.mcp.json`,
- * `settings.local.json`, per-stack secret config. For a folder, true when
- * everything inside it is refused (`.ssh`, `.aws`).
- */
-export function isSecretName(foldedPath: string, kind: ShareEntryKind): boolean {
-  if (kind === "folder") return isSecretLikeProjectPath(`${foldedPath}/x`);
-  const name = foldedPath.split("/").at(-1) ?? "";
-  return (
-    name.startsWith(".env") ||
-    EXTRA_SECRET_NAMES.has(name) ||
-    isSecretLikeProjectPath(foldedPath) ||
-    isUntrackedSecretConfigPath(foldedPath)
-  );
+// The shared lists use platform spellings. Restore just those segments for
+// case-insensitive matches without copying the credential lists here.
+const platformNames = new Map(
+  [
+    "Library",
+    "Application Support",
+    "Preferences",
+    "AppData",
+    "Roaming",
+    "Local",
+    "Cyborus",
+    "Cyborus.forgejo-cli",
+  ].map((name) => [foldPath(name), name] as const),
+);
+
+export function isSecretName(path: string, kind: ShareEntryKind): boolean {
+  const folded = foldPath(path);
+  const parts = folded.split("/");
+  if (parts.some((part) => part.startsWith(".env"))) return true;
+  if (kind === "file" && EXTRA_SECRET_NAMES.has(parts.at(-1)!)) return true;
+  const denied = (candidate: string) => {
+    const file = kind === "folder" ? candidate + "/x" : candidate;
+    return isSecretLikeProjectPath(file) || isUntrackedSecretConfigPath(file);
+  };
+  if (denied(path) || (path !== folded && denied(folded))) return true;
+  const platform = parts.map((part) => platformNames.get(part) ?? part).join("/");
+  return platform !== path && platform !== folded && denied(platform);
 }
 
 /** How the owner can bring an excluded path back. A secret, a link and a path Persi protects never come back. */

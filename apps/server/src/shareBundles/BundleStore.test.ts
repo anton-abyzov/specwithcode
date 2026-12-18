@@ -138,7 +138,7 @@ describe("BundleStore (1930 AC-04)", () => {
           ).toEqual(LOCAL);
 
           expect(yield* store.get(manifest.id)).toEqual(kept);
-          expect((yield* store.list).map((bundle) => bundle.manifest.id)).toEqual([manifest.id]);
+          expect((yield* store.list).map((bundle) => bundle.id)).toEqual([manifest.id]);
         }),
       ),
   );
@@ -303,6 +303,31 @@ describe("BundleStore (1930 AC-04)", () => {
   );
 
   it.effect(
+    "counts damaged folders and retained blobs until the last damaged bundle is deleted",
+    () =>
+      Effect.gen(function* () {
+        const root = (yield* ServerConfig.ServerConfig).shareBundlesDir;
+        const initial = yield* BundleStore.make(roomy);
+        const first = yield* initial.put(draftOf({ "a.txt": "a" }));
+        const second = yield* initial.put(draftOf({ "b.txt": "b" }));
+        for (const { manifest } of [first, second]) {
+          const folder = NodePath.join(root, "bundles", manifest.id);
+          for (const name of ["manifest.json", "local.json"])
+            NodeFS.writeFileSync(NodePath.join(folder, name), "{");
+        }
+        // Four bytes of records and two distinct blob bytes leave one byte.
+        const store = yield* BundleStore.make({ maxStoreBytes: 7, maxBundles: 3 });
+        expect((yield* store.put(draftOf({ large: "ab" })).pipe(Effect.flip)).code).toBe("quota");
+        yield* store.put(draftOf({ new: "c" }));
+        expect((yield* store.put(draftOf({ same: "c" })).pipe(Effect.flip)).code).toBe("quota");
+        yield* store.remove(first.manifest.id);
+        expect(blobsOn(root)).toHaveLength(3);
+        yield* store.remove(second.manifest.id);
+        expect(blobsOn(root)).toEqual([sha256Of("c")]);
+      }).pipe(Effect.provide(layerConfig)),
+  );
+
+  it.effect(
     "sweeps leftovers and unreferenced files at start, and keeps every file while a bundle is unreadable",
     () =>
       Effect.gen(function* () {
@@ -336,7 +361,7 @@ describe("BundleStore (1930 AC-04)", () => {
         expect(
           NodeFS.readdirSync(NodePath.join(root, "blobs")).filter((name) => name.startsWith(".")),
         ).toEqual([]);
-        expect((yield* second.list).map((bundle) => bundle.manifest.id).toSorted()).toEqual(
+        expect((yield* second.list).map((bundle) => bundle.id).toSorted()).toEqual(
           [kept.manifest.id, other.manifest.id].toSorted(),
         );
       }).pipe(Effect.provide(layerConfig)),

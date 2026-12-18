@@ -73,9 +73,9 @@ export function isTextHead(head: Uint8Array, wholeFile: boolean): boolean {
 }
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** A path or name ends where a letter, digit, dot, underscore or hyphen does not follow. */
-const NAME_END = String.raw`(?![A-Za-z0-9._-])`;
-const NAME_START = String.raw`(?<![A-Za-z0-9._-])`;
+/** A dot joins two parts of a name only between name characters. */
+const NAME_END = String.raw`(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])`;
+const NAME_START = String.raw`(?<![A-Za-z0-9_-]|[A-Za-z0-9_-]\.)`;
 
 const homePatterns = (homeDirs: ReadonlyArray<string>): ReadonlyArray<RegExp> => {
   const spellings = new Set<string>();
@@ -98,12 +98,38 @@ const userPatterns = (userNames: ReadonlyArray<string>): ReadonlyArray<RegExp> =
     (name) => new RegExp(`${NAME_START}${escapeRegExp(name)}${NAME_END}`),
   );
 
+// Keep the shared assignment matcher off unbounded lines. The overlap
+// preserves a token split at a window edge. For assignments embedded deep
+// in a line, also start a bounded check at the key (the matcher uses ^).
+const WINDOW = 1024;
+const OVERLAP = 256;
+function memorySecretInText(text: string): boolean {
+  for (const [line] of text.matchAll(/[^\r\n]+/g)) {
+    for (let start = 0; start < line.length; start += WINDOW - OVERLAP) {
+      const window = line.slice(start, start + WINDOW);
+      // With no separator the anchored assignment patterns cannot match.
+      // A non-word prefix skips their backtracking and keeps token boundaries.
+      const candidate = /[:=]/.test(window) ? window : "!" + window;
+      if (containsMemorySecret(candidate)) return true;
+      if (start + WINDOW >= line.length) break;
+    }
+    if (line.length > WINDOW && line.includes("=")) {
+      for (const match of line.matchAll(
+        /(?:SECRET|TOKEN|API_KEY|PASSWORD|PRIVATE_KEY|ACCESS_KEY)[ \t]*=/g,
+      )) {
+        if (containsMemorySecret(line.slice(match.index, match.index + WINDOW))) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The findings in one stretch of text: at most one of each kind. */
 export function scanText(text: string, identity: ScanIdentity): ReadonlyArray<ScanFinding> {
   const findings: Array<ScanFinding> = [];
   const token = tokenKindInHead(text);
   if (token !== null) findings.push({ finding: "token", detail: token });
-  else if (containsMemorySecret(text))
+  else if (memorySecretInText(text))
     findings.push({ finding: "token", detail: "secret-like text" });
   if (homePatterns(identity.homeDirs).some((pattern) => pattern.test(text)))
     findings.push({ finding: "home-path", detail: null });
@@ -187,6 +213,12 @@ export class FileScan {
     this.#chunks.length = 0;
     this.#held = 0;
     this.#want = 0;
+  }
+
+  /** Give other server work a turn between synchronous scans. */
+  async finishFile(): Promise<FileScanResult> {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return this.finish();
   }
 
   /** The file's state and findings. Call after the last byte the caller read. */

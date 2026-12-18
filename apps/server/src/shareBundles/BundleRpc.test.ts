@@ -8,10 +8,13 @@ import {
   ProjectId,
   ShareBundleError,
   ShareBundleId,
+  ShareSelectionChoices,
+  SHARE_BUNDLE_LIMITS,
   WS_METHODS,
   WsShareBundlesRpcGroup,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 import {
@@ -75,6 +78,15 @@ const restricted = (client: Effect.Success<ReturnType<typeof clientFor>>) => [
   }).pipe(Effect.asVoid),
   client[WS_METHODS.shareBundlesDelete]({ id }).pipe(Effect.asVoid),
 ];
+const validChoices = Schema.is(ShareSelectionChoices);
+it.each(["addBack", "remove", "includeFlagged"])("caps %s at 20,000 paths", (field) => {
+  const paths = Array<string>(SHARE_BUNDLE_LIMITS.maxEntries).fill("fixture.txt");
+  const choices = { addBack: [], remove: [], includeFlagged: [], [field]: paths };
+  expect(validChoices(choices)).toBe(true);
+  paths.push("extra.txt");
+  expect(validChoices(choices)).toBe(false);
+});
+
 describe("Share bundle RPCs (AC-18)", () => {
   it.effect.each([
     { name: "agent", by: session({ subject: "mcp-client" }) },
