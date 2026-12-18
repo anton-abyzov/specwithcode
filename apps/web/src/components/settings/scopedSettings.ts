@@ -414,7 +414,11 @@ export function planScopedSettingsPatch(
                     ? Object.fromEntries(
                         Object.entries(value).filter(([, field]) => field !== undefined),
                       )
-                    : changedFields(value, base);
+                    : withCompanions(
+                        key as ProjectFieldSettingKey,
+                        value,
+                        changedFields(value, base),
+                      );
                   if (own !== undefined || Object.keys(changed).length > 0)
                     set[key] = { ...own, ...changed };
                   continue;
@@ -517,6 +521,41 @@ function storesWholeValue(key: ProjectFieldSettingKey, capabilities: MemberCapab
 export interface ProjectPartField {
   readonly key: ProjectFieldSettingKey;
   readonly field: string;
+  /** More fields of the key the part holds: it owns any of them, and a reset clears them all. */
+  readonly also?: readonly string[];
+}
+
+/**
+ * Fields that mean something only beside another field of the key, so they
+ * are written and cleared with it: `complexEmpty` says the project's own
+ * `complex` list is empty by choice (1934).
+ */
+const FIELD_COMPANIONS: Partial<
+  Record<ProjectFieldSettingKey, Readonly<Record<string, readonly string[]>>>
+> = {
+  modelLanes: { complex: ["complexEmpty"] },
+};
+
+/** `field` and the fields that go with it. */
+function withCompanionFields(key: ProjectFieldSettingKey, field: string): readonly string[] {
+  return [field, ...(FIELD_COMPANIONS[key]?.[field] ?? [])];
+}
+
+/**
+ * A changed companion brings its field along, even when that field's value
+ * equals what the project resolves to now: an empty-by-choice Complex saved
+ * over a machine whose list is also `[]` still stores `complex: []`.
+ */
+function withCompanions(
+  key: ProjectFieldSettingKey,
+  value: Record<string, unknown>,
+  changed: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...changed };
+  for (const [field, companions] of Object.entries(FIELD_COMPANIONS[key] ?? {}))
+    if (companions.some((name) => name in changed) && value[field] !== undefined)
+      out[field] = value[field];
+  return out;
 }
 
 /** A machine where resetting one part reset the whole key, and the other parts that went with it. */
@@ -602,9 +641,16 @@ export function planProjectPartsClear(
             for (const key of new Set(parts.map((part) => part.key))) {
               const own: unknown = entry?.[key];
               if (!isPlainObject(own)) continue;
-              const fields = parts
-                .filter((part) => part.key === key && ownsField(own, part.field))
-                .map((part) => part.field);
+              const fields = [
+                ...new Set(
+                  parts
+                    .filter((part) => part.key === key)
+                    .flatMap((part) => [
+                      ...withCompanionFields(key, part.field),
+                      ...(part.also ?? []),
+                    ]),
+                ),
+              ].filter((field) => ownsField(own, field));
               if (fields.length === 0) continue;
               const rest = Object.fromEntries(
                 Object.entries(own).filter(

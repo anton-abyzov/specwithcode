@@ -6,7 +6,7 @@ import { providers, settings } from "./fixtureData";
 
 const environment = {
   environmentId: "mac",
-  serverConfig: { providers, settings },
+  serverConfig: { providers, settings, environment: { capabilities: { emptyComplexTrack: true } } },
 };
 export const EMPTY_SERVER_PROVIDERS: ReadonlyArray<never> = [];
 export const serverEnvironment = { refreshProviders: {} };
@@ -22,7 +22,17 @@ export const useOptionalSettingsScope = useSettingsScope;
 export const useScopedSettings = () => settings;
 export const useScopedSettingsMixed = () => false;
 export const useUpdateScopedSettings = () => () => undefined;
-export const PolicyTooltip = () => null;
+// The info button the page draws, with its words as a hover title; no popup machinery.
+export const PolicyTooltip = (props: { readonly label?: string; readonly children: string }) => (
+  <span
+    role="img"
+    aria-label={props.label}
+    title={props.children}
+    className="inline-flex size-4 items-center justify-center rounded-full border border-muted-foreground/50 text-3xs text-muted-foreground"
+  >
+    i
+  </span>
+);
 export const SETTINGS_PICKER_TRIGGER_CLASSNAME = "";
 export function useRelativeTimeTick(intervalMs = 1_000) {
   const [nowMs, setNowMs] = useState(() => Date.now());

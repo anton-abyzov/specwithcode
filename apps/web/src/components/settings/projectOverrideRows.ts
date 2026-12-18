@@ -4,7 +4,11 @@ import type {
   ProjectScopedServerSettingKey,
   ServerSettings,
 } from "@specweave-studio/contracts";
-import { PROJECT_SCOPED_SERVER_SETTING_KEYS } from "@specweave-studio/contracts";
+import {
+  complexFallsBackToDaily,
+  isComplexTrackEmpty,
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
+} from "@specweave-studio/contracts";
 import * as Equal from "effect/Equal";
 
 import { formatSettingValueFor } from "./settingValueLabels";
@@ -85,6 +89,7 @@ export const PROJECT_OVERRIDE_PARTS: Partial<
   modelLanes: [
     { field: "routine", label: "Daily track" },
     { field: "complex", label: "Complex track" },
+    { field: "complexFallsBackToDaily", label: "Use Daily when Complex has no model" },
   ],
   adversarialReview: [
     { field: "reviewers", label: "Reviewer order" },
@@ -98,8 +103,12 @@ const REVIEW_DEPTH: Readonly<Record<string, string>> = {
   frontier: "Frontier model",
 };
 
-/** One part's value as people read it: model names in order, On or Off, the depth's name. */
-export function formatOverridePartValue(value: unknown): string {
+/**
+ * One part's value as people read it: model names in order, On or Off, the
+ * depth's name. `emptyByChoice`: the list is a Complex track saved with no models.
+ */
+export function formatOverridePartValue(value: unknown, emptyByChoice = false): string {
+  if (Array.isArray(value) && value.length === 0 && emptyByChoice) return "No models";
   if (Array.isArray(value))
     return value.length === 0
       ? "Built-in order"
@@ -169,11 +178,20 @@ export function groupProjectSettingOverrides(
   for (const key of PROJECT_SCOPED_SERVER_SETTING_KEYS) {
     const parts = PROJECT_OVERRIDE_PARTS[key];
     for (const part of parts ?? [undefined]) {
-      const lines: Array<ProjectOverrideLine & { machines: ProjectOverrideMachine[] }> = [];
+      const lines: Array<
+        ProjectOverrideLine & {
+          machines: ProjectOverrideMachine[];
+          emptied: boolean;
+          appEmptied: boolean;
+        }
+      > = [];
       const read = (value: unknown) =>
         part === undefined
           ? value
           : (value as Record<string, unknown> | null | undefined)?.[part.field];
+      // A Complex list saved empty by choice reads "No models", not the built-in order (1934).
+      const emptied = (value: unknown) =>
+        part?.field === "complex" && isComplexTrackEmpty(value as never);
       for (const checkout of checkouts) {
         const environment = environments.find(
           (candidate) => candidate.environmentId === checkout.environmentId,
@@ -183,7 +201,11 @@ export function groupProjectSettingOverrides(
         if (!environment || !settings || !entry || !Object.hasOwn(entry, key)) continue;
         const rawValue = read(entry[key]);
         if (part !== undefined && rawValue === undefined) continue;
-        const rawAppValue = read(settings[key]);
+        // The machine's Daily switch is on unless it saved it off.
+        const rawAppValue =
+          part?.field === "complexFallsBackToDaily"
+            ? complexFallsBackToDaily(settings[key] as never)
+            : read(settings[key]);
         const machine = {
           environmentId: checkout.environmentId,
           environmentLabel: environment.label,
@@ -191,10 +213,14 @@ export function groupProjectSettingOverrides(
           rawValue,
           ...(part === undefined ? {} : { rawKeyValue: entry[key] as unknown }),
         };
+        const own = emptied(entry[key]);
+        const app = emptied(settings[key]);
         const line = lines.find(
           (candidate) =>
             Equal.equals(candidate.rawValue, rawValue) &&
-            Equal.equals(candidate.rawAppValue, rawAppValue),
+            Equal.equals(candidate.rawAppValue, rawAppValue) &&
+            candidate.emptied === own &&
+            candidate.appEmptied === app,
         );
         if (line) {
           line.machines.push(machine);
@@ -208,25 +234,28 @@ export function groupProjectSettingOverrides(
           value:
             part === undefined
               ? formatSettingValueFor(key, rawValue, namer)
-              : formatOverridePartValue(rawValue),
+              : formatOverridePartValue(rawValue, own),
           appValue:
             part === undefined
               ? formatSettingValueFor(key, rawAppValue, namer)
-              : formatOverridePartValue(rawAppValue),
-          sameAsApp: Equal.equals(rawValue, rawAppValue),
+              : formatOverridePartValue(rawAppValue, app),
+          sameAsApp: Equal.equals(rawValue, rawAppValue) && own === app,
+          emptied: own,
+          appEmptied: app,
         });
       }
       if (lines.length === 0) continue;
+      const shown = lines.map(({ emptied: _own, appEmptied: _app, ...line }) => line);
       groups.push(
         part === undefined
-          ? { id: key, key, ...PROJECT_OVERRIDE_LABELS[key], lines }
+          ? { id: key, key, ...PROJECT_OVERRIDE_LABELS[key], lines: shown }
           : {
               id: `${key}.${part.field}`,
               key,
               field: part.field,
               label: part.label,
               page: PROJECT_OVERRIDE_LABELS[key].page,
-              lines,
+              lines: shown,
             },
       );
     }
