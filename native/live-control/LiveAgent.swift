@@ -52,7 +52,7 @@ enum AgentWire {
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
                              "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
-                             "localSpeech", "files"]
+                             "localSpeech", "labels", "chords", "files"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -64,7 +64,8 @@ enum AgentWire {
   static let stopReasons = ["escape", "stop_button", "lock", "sleep", "user_switch", "quit", "tap_lost",
                             "pipe_closed", "permission_revoked", "idle_timeout", "error"]
   static let ops = ["hello", "permissions", "start", "observe", "act", "waitChange", "fly", "ink", "confirm",
-                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow", "speechKey"]
+                    "handoff", "say", "state", "cancel", "apps", "folders", "facts", "recordable", "listen", "textWindow", "speechKey",
+                    "labels"]
   // t83 gestures: kept in their own lists, as protocol.ts keeps them, and joined where read.
   static let gestureCapabilities = ["drag", "draw", "inkText", "inkPath", "inkStay", "place", "hitTest", "windowFrame"]
   static let gestureOps = ["hitTest"]
@@ -129,6 +130,15 @@ enum AgentWire {
     return text
   }
   static let maxFolderResults = 20
+  // Capability `labels` and `chords`; AgentTests compares each with protocol.ts.
+  static let maxLabelMarks = 12
+  static let maxLabelFlags = 16
+  static let maxLabelToken = 64
+  static let maxLabelSkips = 8
+  static let maxLabelItems = 400
+  static let maxLabelName = 300
+  static let maxLabelDocument = 2048
+  static let maxChordPending = 80
   static let maxFolderQuery = 100
   static let maxFolderPath = 1024
 
@@ -520,6 +530,51 @@ enum AgentPlaceDisplay: Equatable {
   case index(Int)
 }
 
+/// Capability `labels`: the reads whose walk still runs off the main queue, answered or not, and
+/// whether an end that came during one of them is owed when the last of them finishes. An end
+/// never switches accessibility off under a running read. Main queue only.
+struct AgentLabelsSwitch: Equatable {
+  private(set) var running = Set<Int>()
+  private(set) var endOwed = false
+
+  /// A read starts. It takes over an end owed to an older read: its own end switches back.
+  mutating func start(_ id: Int) {
+    running.insert(id)
+    endOwed = false
+  }
+
+  /// An end came: true when it switches back now. Otherwise it is owed to the running reads.
+  mutating func end() -> Bool {
+    guard running.isEmpty else {
+      endOwed = true
+      return false
+    }
+    return true
+  }
+
+  /// A read's walk ended: true when the switch goes back now. That is when no other read still
+  /// runs and either an end is owed or this read was cancelled or stopped while it ran (its
+  /// cancel may have switched back before this read switched on).
+  mutating func finish(_ id: Int, abandoned: Bool) -> Bool {
+    running.remove(id)
+    guard running.isEmpty, endOwed || abandoned else { return false }
+    endOwed = false
+    return true
+  }
+
+  /// A stop switches back itself; nothing stays owed.
+  mutating func stop() { endOwed = false }
+}
+
+/// The second stroke of a two-stroke shortcut and the label that shows the app waits for it.
+/// `within`: the DOM id or class of the node the label is searched in (VS Code's status bar);
+/// nil searches the whole front window.
+struct AgentChord: Equatable {
+  let keys: [String]
+  let pending: String
+  var within: String? = nil
+}
+
 struct AgentPlaceTarget: Equatable {
   let bundleId: String
   let title: String?
@@ -532,7 +587,8 @@ enum AgentCommand: Equatable {
   case click(x: Int, y: Int, button: AgentButton, count: Int)
   case scroll(x: Int, y: Int, dx: Int, dy: Int)
   case type(String)
-  case press([String])
+  /// `then`, capability `chords`: a second stroke posted only after its pending state shows.
+  case press([String], then: AgentChord? = nil)
   case wait(Int)
   case open(String)
   /// A plain folder (`AgentFolderPath.allowed`) in the app with this bundle id, or Finder when nil.
@@ -608,7 +664,11 @@ enum AgentCommand: Equatable {
       return ["verb": verb, "x": x, "y": y, "button": button.rawValue, "count": count]
     case .scroll(let x, let y, let dx, let dy): return ["verb": verb, "x": x, "y": y, "dx": dx, "dy": dy]
     case .type(let text): return ["verb": verb, "text": text]
-    case .press(let keys): return ["verb": verb, "keys": keys]
+    case .press(let keys, let then):
+      guard let then else { return ["verb": verb, "keys": keys] }
+      var second: AgentJSONObject = ["keys": then.keys, "pending": then.pending]
+      if let within = then.within { second["within"] = within }
+      return ["verb": verb, "keys": keys, "then": second]
     case .wait(let ms): return ["verb": verb, "ms": ms]
     case .open(let name): return ["verb": verb, "name": name]
     case .openFolder(let path, let app): return ["verb": verb, "path": path, "app": app ?? NSNull()]
@@ -674,12 +734,15 @@ enum AgentCommand: Equatable {
       guard J.keys(c, ["verb", "text"]), let text = J.text(c["text"], AgentWire.maxTypeText) else { return nil }
       return .type(text)
     case "press":
-      guard J.keys(c, ["verb", "keys"]), let keys = c["keys"] as? [Any], (1...5).contains(keys.count) else {
-        return nil
-      }
-      let names = keys.compactMap { $0 as? String }
-      guard names.count == keys.count, names.allSatisfy(AgentWire.isCanonicalKey) else { return nil }
-      return .press(names)
+      guard J.keys(c, ["verb", "keys"], ["then"]), let names = keyList(c["keys"], max: 5) else { return nil }
+      guard c["then"] != nil else { return .press(names) }
+      guard let t = c["then"] as? AgentJSONObject, J.keys(t, ["keys", "pending"], ["within"]),
+            let second = keyList(t["keys"], max: 3),
+            let pending = J.label(t["pending"], AgentWire.maxChordPending) else { return nil }
+      // Sent means one token of the label mark rule: empty, null or a bad token is refused.
+      guard t["within"] != nil else { return .press(names, then: AgentChord(keys: second, pending: pending)) }
+      guard let within = AgentLabels.token(t["within"]) else { return nil }
+      return .press(names, then: AgentChord(keys: second, pending: pending, within: within))
     case "wait":
       guard J.keys(c, ["verb", "ms"]), let ms = J.int(c["ms"], 0, AgentWire.maxWaitMs) else { return nil }
       return .wait(ms)
@@ -726,6 +789,14 @@ enum AgentCommand: Equatable {
     default:
       return nil
     }
+  }
+
+  /// 1...max canonical key names.
+  static func keyList(_ raw: Any?, max: Int) -> [String]? {
+    guard let keys = raw as? [Any], (1...max).contains(keys.count) else { return nil }
+    let names = keys.compactMap { $0 as? String }
+    guard names.count == keys.count, names.allSatisfy(AgentWire.isCanonicalKey) else { return nil }
+    return names
   }
 
   /// Mirror of `readDrag`: every limit of a `drag` line again, the plan's time included.
@@ -1068,6 +1139,11 @@ struct AgentRequest {
     case textWindow(visible: Bool, font: String, size: Int, reset: Int)
     /// Capability `cloudSpeech`: a short-lived secret for a cloud speech backend. Never logged.
     case speechKey(secret: String, model: String)
+    /// Capability `labels`: the named nodes under `marks` in a test host's front window. A node
+    /// that matches one of `skips` is left out with its subtree; empty when none was sent.
+    case labels(marks: [String], flags: [String], skips: [String])
+    /// Puts back the accessibility switch of every process `labels` switched on.
+    case labelsEnd
   }
 
   let id: Int
@@ -1096,6 +1172,7 @@ struct AgentRequest {
     case .listen: return "listen"
     case .textWindow: return "textWindow"
     case .speechKey: return "speechKey"
+    case .labels, .labelsEnd: return "labels"
     }
   }
 
@@ -1189,6 +1266,11 @@ struct AgentRequest {
     case .speechKey(let secret, let model):
       result["secret"] = secret
       result["model"] = model
+    case .labels(let marks, let flags, let skips):
+      result["marks"] = marks
+      result["flags"] = flags
+      if !skips.isEmpty { result["skips"] = skips }
+    case .labelsEnd: result["end"] = true
     }
     return result
   }
@@ -1356,6 +1438,17 @@ struct AgentRequest {
       guard J.keys(v, ["id", "op", "obs", "x", "y"]), let obs = obsID(v["obs"]), let x = coord(v["x"]),
             let y = coord(v["y"]) else { return nil }
       return make(.hitTest(obs: obs, x: x, y: y))
+    case "labels":
+      if v["end"] != nil { return J.keys(v, ["id", "op", "end"]) && J.bool(v["end"]) == true ? make(.labelsEnd) : nil }
+      guard J.keys(v, ["id", "op", "marks", "flags"], ["skips"]),
+            let marks = AgentLabels.tokens(v["marks"], 1...AgentWire.maxLabelMarks),
+            let flags = AgentLabels.tokens(v["flags"], 0...AgentWire.maxLabelFlags) else { return nil }
+      // Sent means 1...8 tokens: an empty list, null or a bad token is refused.
+      guard v["skips"] == nil else {
+        guard let skips = AgentLabels.tokens(v["skips"], 1...AgentWire.maxLabelSkips) else { return nil }
+        return make(.labels(marks: marks, flags: flags, skips: skips))
+      }
+      return make(.labels(marks: marks, flags: flags, skips: []))
     default:
       return nil
     }
@@ -1507,6 +1600,7 @@ enum AgentMessages {
         && J.bool(v["released"]) != nil && J.optional(v["held"], { heldList($0) })
         && !(v["held"] != nil && J.bool(v["released"]) == true)
     case "facts": return facts(v)
+    case "labels": return labels(v)
     case "hitTest":
       if v["withheld"] != nil {
         return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
@@ -1585,6 +1679,30 @@ enum AgentMessages {
       && AgentRequest.obsID(v["obs"]) != nil && J.num(v["t"], 0, AgentWire.maxT) != nil
       && (v["cursor"] is NSNull || point(v["cursor"])) && frontApp(v["app"]) && window(v["window"])
       && focused(v["focused"]) && J.optional(v["focusOnOtherDisplay"], { J.bool($0) != nil })
+  }
+
+  /// A `labels` answer: ready labels, withheld, or the end of the switch. Not ready has no items.
+  static func labels(_ v: AgentJSONObject) -> Bool {
+    if v["withheld"] != nil {
+      return J.keys(v, ["id", "op", "withheld"]) && J.oneOf(AgentWire.withheld, v["withheld"]) != nil
+    }
+    if v["ended"] != nil { return J.keys(v, ["id", "op", "ended"]) && J.bool(v["ended"]) == true }
+    guard J.keys(v, ["id", "op", "t", "app", "window", "windows", "document", "edited", "focused", "focusMark",
+                     "ready", "complete", "items"]),
+          J.num(v["t"], 0, AgentWire.maxT) != nil, frontApp(v["app"]), window(v["window"]),
+          J.int(v["windows"], 0, 1000) != nil,
+          J.label(v["document"], AgentWire.maxLabelDocument, allowEmpty: true) != nil,
+          v["edited"] is NSNull || J.bool(v["edited"]) != nil, focused(v["focused"]),
+          J.int(v["focusMark"], -1, AgentWire.maxLabelMarks - 1) != nil, let ready = J.bool(v["ready"]),
+          J.bool(v["complete"]) != nil, let items = v["items"] as? [Any], items.count <= AgentWire.maxLabelItems,
+          ready || items.isEmpty else { return false }
+    return items.allSatisfy { raw in
+      guard let item = raw as? AgentJSONObject, J.keys(item, ["mark", "role", "name", "flags"]),
+            J.int(item["mark"], 0, AgentWire.maxLabelMarks - 1) != nil, J.label(item["role"], AgentWire.maxRole) != nil,
+            J.label(item["name"], AgentWire.maxLabelName, allowEmpty: true) != nil,
+            let flags = item["flags"] as? [Any], flags.count <= AgentWire.maxLabelFlags else { return false }
+      return flags.allSatisfy { J.int($0, 0, AgentWire.maxLabelFlags - 1) != nil }
+    }
   }
 
   /// Held input as a stop names it: at most 16 of `key:<code>` or `button:left|right|middle`.
@@ -1851,6 +1969,7 @@ enum LiveAgentEntry {
     let restored = DispatchSemaphore(value: 0)
     DispatchQueue.global(qos: .userInteractive).async {
       AgentWebAccess.restoreSwitched()
+      AgentElectronAccess.restoreSwitched()
       restored.signal()
     }
     if let channel, record != nil { channel.flush(timeout: 0.3) }
@@ -1887,6 +2006,7 @@ enum LiveAgentEntry {
     // Drain off the main queue: a stream may answer there.
     DispatchQueue.global(qos: .userInteractive).async {
       AgentWebAccess.restoreSwitched()
+      AgentElectronAccess.restoreSwitched()
       CaptureExit.exit(0)
     }
     dispatchMain()
@@ -2384,8 +2504,9 @@ enum AgentRules {
     case .typeElement(let n, _), .focusElement(let n): return outcome == "done" ? .element(n) : .unknown
     case .click, .pressElement, .open, .openFolder, .openFile, .visit, .arrange, .window, .drag, .draw, .place:
       return .unknown
-    case .press(let keys):
-      guard outcome == "done" else { return .unknown }
+    case .press(let keys, let then):
+      // The second stroke of a chord runs a command nobody named here.
+      guard outcome == "done", then == nil else { return .unknown }
       // A caret move or Select All still targets the same editor. For Find,
       // Open Location and other shortcuts, bind the next input to a new look.
       if caretChords.contains(keys.joined(separator: "+")) { return .keep }
@@ -2492,6 +2613,28 @@ enum AgentRules {
     approved && frontPid != observedPid ? "stale_target" : nil
   }
 
+  /// VS Code moves focus to its chord text area. Allow that change only in the original window,
+  /// subject to the same secure-field and terminal checks as the first key.
+  static func secondStroke(pending: AgentFound, frontPid: pid_t?, observedPid: pid_t, secureInput: Bool,
+                           observedWindow: UInt32, focusWindow: UInt32?, focus: AgentFocusFacts,
+                           classes: [String]) -> Bool {
+    guard pending == .found, frontPid == observedPid, !secureInput else { return false }
+    let matches = focusWindow == observedWindow && focus.role == "AXTextArea" && classes.contains("ime-text-area")
+    return keyFocus(typing: false, keys: [], focus: focus, pid: observedPid, terminalHost: true,
+                    binding: .bound(matches: matches)) == nil
+  }
+
+  /// Capability `chords`: a two-stroke press starts only when a full search found its pending label
+  /// not shown. When it is shown, someone's half-typed chord waits and the first stroke would finish
+  /// it; when the search could not finish, that cannot be ruled out.
+  static func chordStart(pending: AgentFound) -> (String, String?)? {
+    switch pending {
+    case .none: return nil
+    case .found: return ("refused", "chord_pending")
+    case .unknown: return ("refused", "chord_unknown")
+    }
+  }
+
   /// A confirmation pill stays up only while the app it was asked for stays in front.
   static func confirmSurvives(activated: pid_t, observed: pid_t) -> Bool { activated == observed }
 
@@ -2560,7 +2703,9 @@ enum AgentRules {
     case .focusElement: step = "Focus \(named ?? "the field")"
     case .typeElement(_, let text): step = "Type \(quoted(text)) into \(named ?? "the field")"
     case .type(let text): step = "Type \(quoted(text)) into \(named ?? "the focused field")"
-    case .press(let keys): step = "Press \(keys.joined(separator: "+"))" + (named.map { " on \($0)" } ?? "")
+    case .press(let keys, let then):
+      step = "Press \(keys.joined(separator: "+"))" + (then.map { " then \($0.keys.joined(separator: "+"))" } ?? "")
+        + (named.map { " on \($0)" } ?? "")
     case .click(let x, let y, let button, let count):
       step = "\(clickVerb(button, count)) at \(x), \(y)" + (named.map { " on \($0)" } ?? "")
     case .scroll(let x, let y, let dx, let dy): step = "Scroll \(dx), \(dy) at \(x), \(y)"
@@ -2991,6 +3136,8 @@ final class AgentController {
   private enum Phase { case hello, ready, starting, running, stopped }
   private struct Pending {
     let op: String
+    /// A `labels` end: answered at a stop like any request, never a read that makes another busy.
+    var end = false
     let abort: () -> Void
   }
 
@@ -3007,6 +3154,10 @@ final class AgentController {
   private var seen = Set<Int>()
   private var answered = Set<Int>()
   private var pending: [Int: Pending] = [:]
+  private var labelSwitch = AgentLabelsSwitch()
+  /// Every switch back of `labels` in flight. A read starts after them, so its probe never finds a
+  /// switch that is about to go off and leaves it unrecorded.
+  private let labelRestores = DispatchGroup()
   private var observations: [String: AgentObservation] = [:]
   private var observationOrder: [String] = []
   private var observationCount = 0
@@ -3451,6 +3602,15 @@ final class AgentController {
     case .facts(let bundle, let frontOnly):
       if bundle != nil || frontOnly { appIdentity(id, opening: bundle) }
       else { facts(id) }
+    case .labels(let marks, let flags, let skips): labels(id, marks: marks, flags: flags, skips: skips)
+    case .labelsEnd:
+      // Never switched off under a running read: the end is answered now and owed to it.
+      guard labelSwitch.end() else {
+        reply(id, "labels", ["ended": true])
+        return
+      }
+      pending[id] = Pending(op: "labels", end: true) { [weak self] in self?.fail(id, "labels", "stopped") }
+      restoreLabelSwitch { [weak self] in self?.reply(id, "labels", ["ended": true]) }
     case .fly(let obs, let x, let y, let label):
       guard let observation = current(id, "fly", obs) else { return }
       guard x < observation.map.frameWidth, y < observation.map.frameHeight else {
@@ -3738,6 +3898,69 @@ final class AgentController {
     }
   }
 
+  /// Capability `labels`: VS Code's front window made readable and read for one local routine.
+  /// Withheld as `observe` is; an app outside the test host list is unsupported. It never brings
+  /// an app forward, and the labels go only to the desktop.
+  private func labels(_ id: Int, marks: [String], flags: [String], skips: [String]) {
+    guard !pending.values.contains(where: { $0.op == "labels" && !$0.end }) else {
+      fail(id, "labels", "busy")
+      return
+    }
+    if let reason = withheldReason() {
+      reply(id, "labels", ["withheld": reason])
+      return
+    }
+    guard let front = NSWorkspace.shared.frontmostApplication, !front.isTerminated,
+          AgentLabels.admitsApp(bundle: front.bundleIdentifier ?? "",
+                                host: AgentExclusions.isHost(pid: front.processIdentifier,
+                                                             bundle: front.bundleIdentifier ?? "", url: front.bundleURL),
+                                protected: AgentExclusions.isProtected(front)) else {
+      fail(id, "labels", "unsupported")
+      return
+    }
+    pending[id] = Pending(op: "labels") { [weak self] in self?.fail(id, "labels", "stopped") }
+    let pid = front.processIdentifier
+    let app: AgentJSONObject = ["name": AgentText.line(front.localizedName, max: 200),
+                                "bundleId": AgentText.line(front.bundleIdentifier, max: 255), "pid": Int(pid)]
+    let started = helperTime
+    labelSwitch.start(id)
+    labelRestores.notify(queue: .global(qos: .userInitiated)) { [weak self] in
+      let read = AgentLabels.read(front, marks: marks, flags: flags, skips: skips)
+      DispatchQueue.main.async {
+        guard let self else { AgentElectronAccess.restoreSwitched(); return }
+        // Settled here for every answer below. A stop or cancel that ran during the read may have
+        // restored the switch before this read set it, and an end may be owed to it: switch back,
+        // unless another read still runs and needs it.
+        let abandoned = self.pending[id] == nil
+        if self.labelSwitch.finish(id, abandoned: abandoned) { self.restoreLabelSwitch() }
+        guard !abandoned else { return }
+        if let reason = self.withheldReason() {
+          self.reply(id, "labels", ["withheld": reason])
+          return
+        }
+        // The front app changed during the read: these labels would name the wrong app.
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+          self.fail(id, "labels", "stale_observation")
+          return
+        }
+        var body = read.json
+        body["t"] = started
+        body["app"] = app
+        self.reply(id, "labels", body)
+      }
+    }
+  }
+
+  /// Switches back every process `labels` switched on, off the main queue, then runs `done` on it.
+  private func restoreLabelSwitch(then done: (() -> Void)? = nil) {
+    labelRestores.enter()
+    DispatchQueue.global(qos: .userInitiated).async { [labelRestores] in
+      AgentElectronAccess.restoreSwitched()
+      labelRestores.leave()
+      if let done { DispatchQueue.main.async(execute: done) }
+    }
+  }
+
   /// Fix 1: the acted element's value or title changed since just before the act. Polled while
   /// the change wait runs; the values stay in memory as hashes and never cross the pipe.
   /// An AX element handed to a background read. AX calls are thread safe; the element is only
@@ -3816,6 +4039,8 @@ final class AgentController {
     capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
     // The local speech model is in this build. Without it the desktop never offers the choice.
     if AgentController.localSpeechBuilt { capabilities.append("localSpeech") }
+    // VS Code's own test commands: its labels, read only for that routine, and two-stroke shortcuts.
+    capabilities += ["labels", "chords"]
     // files: `openFile` in a code editor, and a code editor's document in the observe window.
     capabilities.append("files")
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
@@ -4675,6 +4900,8 @@ final class AgentController {
     // Practice is exclusive. Cancel it even if the caller used a lower request ID.
     abortPending(before: practice == nil ? id : Int.max)
     cancelStart(before: id)
+    // A cancel ends the request that read labels: VS Code's switch goes back now, not at stop.
+    restoreLabelSwitch()
     companion.cancelAll()
     ink.clear()
     takeover.setWorking(false)
@@ -4737,6 +4964,8 @@ final class AgentController {
     cloudSpeech?.link.close()
     capture.stop()
     webAccess.restore()
+    labelSwitch.stop()
+    restoreLabelSwitch()
     ink.clearAll()
     companion.hide()
     textWindow.stop()

@@ -404,6 +404,59 @@ It checks only those few places. It never searches the disk, never looks in anot
 
 A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
+### Run tests in VS Code
+
+With Visual Studio Code in front, say or type one of these.
+
+- **“Run the test”** or **“Run this test”** runs the test under the cursor.
+- **“Run the tests in this file”** runs every test in the file you have open.
+- **“Run all tests”** runs the whole suite.
+- **“Run the tests”** gets one question: “The tests in this file, or all tests?”. Answer “this file” or “all”.
+
+Persi Jarvis opens the Testing view, starts the run with VS Code's own test
+commands and waits for the result of that run. Then it says what happened,
+such as “test_adds_two_numbers passed.” or “2 of 12 tests failed in
+test_calc.py. First: test_adds_two_numbers: AssertionError: 5 != 6.” A failing
+test is a result, not an error. No model is used for any of this.
+
+What it will not do:
+
+- **Run with unsaved changes.** VS Code saves your files before a test run. If
+  any file in the window has unsaved changes, Persi Jarvis says which one and
+  runs nothing. Save it and ask again. It never saves or changes a file itself.
+- **Report an old result.** Persi Jarvis looks for a new run in Test Results.
+  Green marks, terminal output and a change in the number of older results
+  cannot confirm a run. If two runs have the same timestamp, or VS Code hides
+  the new result, you may hear that the result is unknown. A skipped test
+  counts as neither a pass nor a failure.
+- **Guess the test.** When the cursor is not inside a test, it asks whether to
+  run the tests in the file.
+- **Press keys in the terminal.** If the keyboard is in the terminal and it
+  cannot move it to the editor through the file's tab, it asks you to click in
+  the test file.
+
+If VS Code finds no test, Persi Jarvis says so. Open the Testing view and
+check that your tests are listed: VS Code needs a test extension for your
+language, such as Python, and test discovery turned on.
+
+To read the result, the helper asks VS Code for the names of its tabs,
+breadcrumbs, Testing view and Test Results while the request runs, and turns
+that off again when it ends. If another tool, such as a screen reader, had
+already turned it on, Persi Jarvis leaves it as it was. It reads names and
+states only, never the text of your files, and none of it leaves this Mac.
+
+If tests are already running, or VS Code is waiting for the second key of a
+shortcut, Persi Jarvis says so and starts nothing.
+
+It works in Visual Studio Code, VS Code Insiders and VSCodium, in English, with
+VS Code's default test shortcuts (Command+; then C, F or A). Custom bindings
+can run a different command. Use the default bindings for these requests.
+Persi Jarvis sends the second key only when the same window shows that it
+is waiting for it and the keyboard focus matches. It waits up to 100 seconds
+for a result. With two VS Code windows it uses the one in front and names
+its workspace. Debug runs, coverage runs and a test picked by name are not
+included.
+
 ### Advanced options
 
 Open **Settings → Persi Jarvis** on this Mac to change an existing setup.

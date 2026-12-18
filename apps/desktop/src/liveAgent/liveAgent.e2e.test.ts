@@ -316,6 +316,7 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "recordable":
       case "textWindow":
       case "speechKey":
+      case "labels":
         return { id, op: request.op, error: "unsupported" };
     }
   };

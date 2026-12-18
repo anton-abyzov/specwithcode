@@ -282,7 +282,22 @@ export type AgentCommand =
       readonly dy: number;
     }
   | { readonly verb: "type"; readonly text: string }
-  | { readonly verb: "press"; readonly keys: readonly string[] }
+  /**
+   * `then`, capability `chords`: a second stroke the helper posts only after it reads `pending` in
+   * the front window of the same process, with secure input off and focus still there. `within`,
+   * one DOM id or class like a `labels` mark, is the subtree where `pending` must show; without it
+   * the whole window is searched. No command line parses to it; only a local routine of the
+   * desktop builds it. Rules judge it as `keys`.
+   */
+  | {
+      readonly verb: "press";
+      readonly keys: readonly string[];
+      readonly then?: {
+        readonly keys: readonly string[];
+        readonly pending: string;
+        readonly within?: string;
+      };
+    }
   | { readonly verb: "wait"; readonly ms: number }
   | { readonly verb: "open"; readonly name: string }
   /**
@@ -574,6 +589,13 @@ export const LIVE_AGENT_CAPABILITIES = [
    * never offers or sends that choice.
    */
   "localSpeech",
+  /**
+   * Answers `labels`: the named nodes under the marks a local routine asks for, in an app of the
+   * test host list only, with the app's accessibility switch set for that routine.
+   */
+  "labels",
+  /** Runs `press` with `then`: the second stroke of a two-stroke shortcut, after its pending state. */
+  "chords",
   /**
    * Runs `openFile`: one source file in a code editor, never in a terminal, a launcher or a
    * script runner. Without it the desktop says this Mac can't open files by name yet.
@@ -929,7 +951,24 @@ export type HelperRequest =
    * Capability `cloudSpeech`: a short-lived OpenAI client secret, before `start` and again while
    * the session runs. Never logged, echoed in a reply, or sent in an event.
    */
-  | Req<"speechKey", { readonly secret: string; readonly model: string }>;
+  | Req<"speechKey", { readonly secret: string; readonly model: string }>
+  /**
+   * Capability `labels`: the named, visible nodes of the front window under a node whose DOM id
+   * or class is one of `marks`, each with the indexes of the `flags` (class names) it carries.
+   * Only for an app of the test host list; it never brings an app forward. A node whose DOM id
+   * is one of `skips`, or whose class list holds one, is never an item and its subtree is not
+   * walked; the skip check comes before the mark check. `end` puts back the accessibility switch
+   * for every process the helper switched on.
+   */
+  | Req<
+      "labels",
+      {
+        readonly marks: readonly string[];
+        readonly flags: readonly string[];
+        readonly skips?: readonly string[];
+      }
+    >
+  | Req<"labels", { readonly end: true }>;
 
 export const LIVE_AGENT_OBSERVE_YIELDS = ["persi", "any"] as const;
 export type LiveAgentObserveYield = (typeof LIVE_AGENT_OBSERVE_YIELDS)[number];
@@ -957,6 +996,7 @@ export const LIVE_AGENT_HELPER_OPS = [
   "listen",
   "textWindow",
   "speechKey",
+  "labels",
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
@@ -1014,6 +1054,51 @@ export interface LiveAgentFolderEntry {
   readonly name: string;
   readonly path: string;
 }
+
+/**
+ * One node of a `labels` answer. `mark` is the index of the innermost mark it sits under, `flags`
+ * the indexes of the requested flags its own class list holds. `name` is untrusted, one line.
+ */
+export interface LabelItem {
+  readonly mark: number;
+  readonly role: string;
+  readonly name: string;
+  readonly flags: readonly number[];
+}
+
+/** A ready `labels` answer. */
+export type LabelsReply = Req<
+  "labels",
+  {
+    readonly t: number;
+    readonly app: FrontApp;
+    readonly window: FrontWindow | null;
+    /** Standard windows of the app. */
+    readonly windows: number;
+    /** The window's document URL, or "". */
+    readonly document: string;
+    /** The window's unsaved flag; null when it cannot be read. */
+    readonly edited: boolean | null;
+    readonly focused: FocusedElement | null;
+    /** The innermost mark around the focused element, or -1. */
+    readonly focusMark: number;
+    /** False when the web content never appeared; `items` is then empty. */
+    readonly ready: boolean;
+    /** False when the walk hit its time, node or item limit. */
+    readonly complete: boolean;
+    readonly items: readonly LabelItem[];
+  }
+>;
+
+export const LIVE_AGENT_MAX_LABEL_MARKS = 12;
+export const LIVE_AGENT_MAX_LABEL_FLAGS = 16;
+export const LIVE_AGENT_MAX_LABEL_SKIPS = 8;
+export const LIVE_AGENT_MAX_LABEL_TOKEN = 64;
+export const LIVE_AGENT_MAX_LABEL_ITEMS = 400;
+export const LIVE_AGENT_MAX_LABEL_NAME = 300;
+export const LIVE_AGENT_MAX_LABEL_DOCUMENT = 2048;
+/** The pending label a two-stroke press waits for. */
+export const LIVE_AGENT_MAX_CHORD_PENDING = 80;
 
 export const LIVE_AGENT_MAX_FOLDER_RESULTS = 20;
 export const LIVE_AGENT_MAX_FOLDER_QUERY = 100;
@@ -1115,6 +1200,10 @@ export type HelperReply =
   | Req<"textWindow", { readonly visible: boolean }>
   /** The secret is in use for the next connection. */
   | Req<"speechKey", { readonly ok: true }>
+  | LabelsReply
+  | Req<"labels", { readonly withheld: WithheldReason }>
+  /** Every switch the helper set is back. */
+  | Req<"labels", { readonly ended: true }>
   | Req<HelperReplyOp, { readonly error: HelperError }>;
 
 // Practice has no planner, screen or server. No audio crosses its boundary. The words of an inline
@@ -1466,6 +1555,13 @@ function recipientList(value: unknown): value is readonly string[] {
   return list.every((item) => label(item, 100)) && new Set(list).size === list.length;
 }
 
+/** 1..max canonical key names. */
+const keyList = (value: unknown, max: number): boolean =>
+  Array.isArray(value) &&
+  value.length >= 1 &&
+  value.length <= max &&
+  (value as unknown[]).every((key) => typeof key === "string" && isCanonicalKey(key));
+
 /** Structural check of a command on the wire; the line parser already checked the real frame. */
 export function readAgentCommand(value: unknown): AgentCommand | null {
   if (!isRecord(value) || typeof value.verb !== "string") return null;
@@ -1494,11 +1590,17 @@ export function readAgentCommand(value: unknown): AgentCommand | null {
         return keys(c, ["verb", "text"]) && text(c.text, LIVE_AGENT_MAX_TYPE_TEXT);
       case "press":
         return (
-          keys(c, ["verb", "keys"]) &&
-          Array.isArray(c.keys) &&
-          c.keys.length >= 1 &&
-          c.keys.length <= 5 &&
-          (c.keys as unknown[]).every((key) => typeof key === "string" && isCanonicalKey(key))
+          keys(c, ["verb", "keys"], ["then"]) &&
+          keyList(c.keys, 5) &&
+          optional(
+            c.then,
+            (t) =>
+              isRecord(t) &&
+              keys(t, ["keys", "pending"], ["within"]) &&
+              keyList(t.keys, 3) &&
+              label(t.pending, LIVE_AGENT_MAX_CHORD_PENDING) &&
+              optional(t.within, (x) => typeof x === "string" && LABEL_TOKEN.test(x)),
+          )
         );
       case "wait":
         return keys(c, ["verb", "ms"]) && int(c.ms, 0, LIVE_AGENT_MAX_WAIT_MS);
@@ -2016,6 +2118,14 @@ function readRequest(v: Rec): HelperRequest | null {
         return keys(v, ["id", "op"], ["since"]) && optional(v.since, (x) => int(x, 0, MAX_ID));
       case "hitTest":
         return keys(v, ["id", "op", "obs", "x", "y"]) && obsId(v.obs) && coord(v.x) && coord(v.y);
+      case "labels":
+        if (Object.hasOwn(v, "end")) return keys(v, ["id", "op", "end"]) && v.end === true;
+        return (
+          keys(v, ["id", "op", "marks", "flags"], ["skips"]) &&
+          labelTokens(v.marks, 1, LIVE_AGENT_MAX_LABEL_MARKS) &&
+          labelTokens(v.flags, 0, LIVE_AGENT_MAX_LABEL_FLAGS) &&
+          optional(v.skips, (x) => labelTokens(x, 1, LIVE_AGENT_MAX_LABEL_SKIPS))
+        );
       case "folders":
         return (
           keys(v, ["id", "op", "query", "limit"]) &&
@@ -2029,6 +2139,15 @@ function readRequest(v: Rec): HelperRequest | null {
   })();
   return ok ? (v as unknown as HelperRequest) : null;
 }
+
+const LABEL_TOKEN = new RegExp(`^[A-Za-z0-9._-]{1,${LIVE_AGENT_MAX_LABEL_TOKEN}}$`);
+
+/** DOM ids or class names to look for: min..max tokens. */
+const labelTokens = (value: unknown, min: number, max: number): boolean =>
+  Array.isArray(value) &&
+  value.length >= min &&
+  value.length <= max &&
+  value.every((x) => typeof x === "string" && LABEL_TOKEN.test(x));
 
 const HELD_ENTRY = /^(?:key:(?:0|[1-9]\d{0,2})|button:(?:left|right|middle))$/;
 
@@ -2164,6 +2283,57 @@ function readFacts(v: Rec): boolean {
   );
 }
 
+function readLabelItem(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    keys(value, ["mark", "role", "name", "flags"]) &&
+    int(value.mark, 0, LIVE_AGENT_MAX_LABEL_MARKS - 1) &&
+    label(value.role, LIVE_AGENT_MAX_ROLE) &&
+    label(value.name, LIVE_AGENT_MAX_LABEL_NAME, true) &&
+    Array.isArray(value.flags) &&
+    value.flags.length <= LIVE_AGENT_MAX_LABEL_FLAGS &&
+    value.flags.every((x) => int(x, 0, LIVE_AGENT_MAX_LABEL_FLAGS - 1))
+  );
+}
+
+/** A labels answer: ready labels, withheld, or the end of the switch. */
+function readLabels(v: Rec): boolean {
+  if (Object.hasOwn(v, "withheld"))
+    return keys(v, ["id", "op", "withheld"]) && oneOf(LIVE_AGENT_WITHHELD, v.withheld);
+  if (Object.hasOwn(v, "ended")) return keys(v, ["id", "op", "ended"]) && v.ended === true;
+  return (
+    keys(v, [
+      "id",
+      "op",
+      "t",
+      "app",
+      "window",
+      "windows",
+      "document",
+      "edited",
+      "focused",
+      "focusMark",
+      "ready",
+      "complete",
+      "items",
+    ]) &&
+    num(v.t, 0, MAX_T) &&
+    readFrontApp(v.app) &&
+    readWindow(v.window) &&
+    int(v.windows, 0, 1000) &&
+    label(v.document, LIVE_AGENT_MAX_LABEL_DOCUMENT, true) &&
+    (v.edited === null || bool(v.edited)) &&
+    readFocused(v.focused) &&
+    int(v.focusMark, -1, LIVE_AGENT_MAX_LABEL_MARKS - 1) &&
+    bool(v.ready) &&
+    bool(v.complete) &&
+    Array.isArray(v.items) &&
+    v.items.length <= LIVE_AGENT_MAX_LABEL_ITEMS &&
+    (v.ready === true || v.items.length === 0) &&
+    (v.items as unknown[]).every(readLabelItem)
+  );
+}
+
 function readReply(v: Rec): HelperReply | null {
   if (!int(v.id, 1, MAX_ID)) return null;
   if (Object.hasOwn(v, "error")) {
@@ -2197,6 +2367,8 @@ function readReply(v: Rec): HelperReply | null {
         return readObserve(v);
       case "facts":
         return readFacts(v);
+      case "labels":
+        return readLabels(v);
       case "act":
         return (
           keys(

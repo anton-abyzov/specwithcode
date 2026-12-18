@@ -469,6 +469,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
   speechKey: () => ({ error: "unsupported" }),
+  labels: () => ({ error: "unsupported" }),
 };
 
 function loopRig(
@@ -480,6 +481,8 @@ function loopRig(
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
     capabilities?: readonly LiveAgentCapability[];
+    /** Wall-clock ms from the rig's clock; real time when left out. */
+    wallClock?: (now: number) => number;
     followUp?: InstanceType<typeof RecentTargets>;
     files?: LoopDeps["files"];
   } = {},
@@ -538,6 +541,7 @@ function loopRig(
       speak: false,
       confirmSeconds: 8,
       now: () => clock.now,
+      ...(options.wallClock ? { wallClock: () => options.wallClock!(clock.now) } : {}),
       after: (ms, run) => {
         const timer = { at: clock.now + ms, run, live: true };
         timers.push(timer);
@@ -10247,6 +10251,1012 @@ describe("OpenAI speech in the turn loop", () => {
     expect(r.turnRequests).toHaveLength(0);
     expect(r.labels).toEqual([speechFallbackText("timeout")]);
     expect(spoken(r)).toEqual([]);
+    r.loop.close();
+  });
+});
+
+describe("running tests in VS Code (1939)", () => {
+  // Labels as the helper lists them for a scratch Python project in VS Code 1.151.0. Marks and
+  // flags are indexes into TEST_LABEL_MARKS and TEST_LABEL_FLAGS.
+  const [EDITOR, TABS, CRUMBS, RESULTS, TESTING_TAB, TESTING_VIEW] = [0, 1, 2, 3, 4, 5];
+  const [ACTIVE, DIRTY, ROW, PASSED, FAILED] = [0, 1, 2, 3, 4];
+  const QUEUED = 7;
+  const item = (mark: number, role: string, name: string, flags: number[] = []) => ({
+    mark,
+    role,
+    name,
+    flags,
+  });
+  const PLACE = "TestAdd \u2039 test_calc.py \u2039 scratch-tests";
+  const FAILURE = "test_calc.TestAdd.test_adds_two_numbers failed: <class 'AssertionError'> 5 != 6";
+  const vscode = { name: "Code", bundleId: "com.microsoft.VSCode", pid: 4242 };
+  const window = { id: 9, title: "test_calc.py \u2014 scratch-tests" };
+  const editorFocus = {
+    role: "AXTextArea",
+    name: "The editor is not accessible at this time.",
+    isTextField: true,
+    isSecure: false,
+  };
+  const terminalFocus = {
+    role: "AXTextField",
+    name: "Terminal 1, zsh",
+    isTextField: true,
+    isSecure: false,
+  };
+  /** The editor of test_calc.py, and the activity bar's Testing icon unless `testing` is "". */
+  const editor = (tab: number[] = [ACTIVE], testing = "Testing") => [
+    ...(testing ? [item(TESTING_TAB, "AXGroup", testing)] : []),
+    item(TABS, "AXRadioButton", "test_calc.py", tab),
+    item(CRUMBS, "AXGroup", "/tmp/scratch-tests/test_calc.py"),
+    item(CRUMBS, "AXGroup", "TestAdd (class)"),
+    item(CRUMBS, "AXGroup", "test_adds_two_numbers (method)"),
+    item(EDITOR, "AXTextArea", editorFocus.name),
+  ];
+  const testingView = (count: string) => [
+    item(TESTING_VIEW, "AXStaticText", count),
+    item(TESTING_VIEW, "AXRow", "scratch-tests", [ROW]),
+  ];
+  const run = (at: string, rows: ReturnType<typeof item>[], older = 0) => [
+    item(RESULTS, "AXGroup", `Test run at 12/18/2026, ${at}`, [ROW]),
+    item(RESULTS, "AXRow", "Running Tests for Workspace(s): /tmp/scratch-tests", [ROW]),
+    ...rows,
+    ...(older > 0 ? [item(RESULTS, "AXRow", `${older} older result`, [ROW])] : []),
+  ];
+  const passRow = [
+    item(RESULTS, "AXRow", "test_adds_two_numbers", [ROW]),
+    item(RESULTS, "AXGroup", "", [PASSED]),
+    item(RESULTS, "AXStaticText", "test_adds_two_numbers"),
+    item(RESULTS, "AXStaticText", PLACE),
+  ];
+  const failRow = [
+    item(RESULTS, "AXRow", FAILURE, [ROW]),
+    item(RESULTS, "AXGroup", "", [FAILED]),
+    item(RESULTS, "AXStaticText", "test_adds_two_numbers"),
+    item(RESULTS, "AXStaticText", `${FAILURE} @ ${PLACE}`),
+  ];
+  /** A row of Test Results for one test, by its state icon. */
+  const testRow = (name: string, state: number, message = "") => [
+    item(RESULTS, "AXRow", message || name, [ROW]),
+    item(RESULTS, "AXGroup", "", [state]),
+    item(RESULTS, "AXStaticText", name),
+    item(RESULTS, "AXStaticText", message ? `${message} @ ${PLACE}` : PLACE),
+  ];
+  const labels = (
+    items: ReturnType<typeof item>[],
+    over: {
+      focused?: typeof editorFocus;
+      focusMark?: number;
+      windowId?: number;
+      complete?: boolean;
+    } = {},
+  ) => ({
+    t: 1,
+    app: vscode,
+    window: { ...window, id: over.windowId ?? window.id },
+    windows: 1,
+    document: "file:///tmp/scratch-tests/test_calc.py",
+    edited: false,
+    focused: over.focused ?? editorFocus,
+    focusMark: over.focusMark ?? EDITOR,
+    ready: true,
+    complete: over.complete ?? true,
+    items,
+  });
+  const IDLE = labels([...editor(), ...testingView("1/1")]);
+  /** The run is going: Test Results was hidden before the keys, so this is the first sign of it. */
+  const RUNNING = labels([
+    ...editor([ACTIVE], "Testing - Tests are running"),
+    ...testingView("1/1"),
+  ]);
+  const PASS = labels([...editor(), ...testingView("1/1"), ...run("1:38:51 AM", passRow)]);
+  const FAIL = labels([...editor(), ...testingView("0/1"), ...run("1:39:32 AM", failRow, 1)]);
+  const vscodeFrame = (focused: typeof editorFocus | null = editorFocus) =>
+    frameBody({
+      app: vscode,
+      window,
+      focused,
+      elements: [
+        { n: 1, role: "AXRadioButton", name: "test_calc.py", x: 300, y: 40, w: 120, h: 30 },
+        { n: 2, role: "AXRadioButton", name: "Testing", x: 10, y: 300, w: 40, h: 40 },
+      ],
+    });
+
+  /** A rig whose helper offers labels and chords; `labels` answers in turn, the last one stays. */
+  function testsRig(
+    script: object[],
+    answers: Partial<Record<HelperReplyOp, Answer>> = {},
+    // By default the wall clock is the rig's, near 1970: no run label is ever too old by it.
+    wallClock: (now: number) => number = (now) => now,
+  ) {
+    const queue = [...script];
+    return loopRig("act", {
+      capabilities: ["labels", "chords", "focusFrame"],
+      wallClock,
+      answers: {
+        observe: () => vscodeFrame(),
+        labels: (body) =>
+          body.op === "labels" && "end" in body
+            ? { ended: true }
+            : queue.length > 1
+              ? queue.shift()!
+              : queue[0]!,
+        ...answers,
+      },
+    });
+  }
+  /** Lets the routine read the window `ms` long, one poll at a time. */
+  async function wait(r: ReturnType<typeof loopRig>, ms: number) {
+    for (let spent = 0; spent <= ms; spent += 400) {
+      await flush();
+      r.advance(400);
+    }
+    await flush();
+  }
+  const said = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+  const acts = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "act" ? [body.command] : []));
+  const ended = (r: ReturnType<typeof loopRig>) =>
+    r.sent.filter((body) => body.op === "labels" && "end" in body).length;
+
+  it("runs the test at the cursor with VS Code's chord and says it passed", async () => {
+    // The first read, the read right before the keys, then the run.
+    const r = testsRig([IDLE, IDLE, RUNNING, PASS]);
+    r.typed("run the test");
+    await wait(r, 1_600);
+    // The helper looks for the pending label in the status bar only.
+    expect(acts(r)).toEqual([
+      {
+        verb: "press",
+        keys: ["cmd", ";"],
+        then: {
+          keys: ["c"],
+          pending: "Waiting for second key of chord",
+          within: "workbench.parts.statusbar",
+        },
+      },
+    ]);
+    expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+    expect(r.labels).toContain("Run the test at the cursor");
+    expect(r.server.turn).not.toHaveBeenCalled();
+    expect(r.server.decide).not.toHaveBeenCalled();
+    expect(ended(r)).toBe(1);
+    // Every read leaves out the test tree, the terminal output, the tab and editor toolbars, the
+    // chat and the status bar.
+    const reads = r.sent.filter((body) => body.op === "labels" && !("end" in body));
+    expect(reads.length).toBeGreaterThan(1);
+    for (const body of reads)
+      expect(body).toMatchObject({
+        skips: [
+          "test-explorer-tree",
+          "xterm",
+          "tab-actions",
+          "editor-actions",
+          "workbench.panel.chat",
+          "workbench.parts.statusbar",
+        ],
+      });
+    r.loop.close();
+  });
+
+  it("never reports a run that was on screen before the keys", async () => {
+    // The old passing run stays: nothing new ever shows, and the screen never changes.
+    const r = testsRig([PASS]);
+    r.typed("run this test");
+    await wait(r, 120_000);
+    expect(r.count("act")).toBe(1);
+    expect(said(r).join(" ")).not.toMatch(/passed/);
+    expect(said(r)).toEqual([
+      "I started the run but saw no new result, so I can't say how it went. Check Test Results in VS Code.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    expect(ended(r)).toBe(1);
+    r.loop.close();
+  });
+
+  it("says which test failed and why, and the request is still done", async () => {
+    const r = testsRig([PASS, PASS, FAIL]);
+    r.typed("rerun the test");
+    await wait(r, 1_200);
+    expect(said(r)).toEqual(["test_adds_two_numbers failed: AssertionError: 5 != 6."]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+    r.loop.close();
+  });
+
+  it("runs nothing while a file has unsaved changes", async () => {
+    const r = testsRig([labels([...editor([ACTIVE, DIRTY]), ...testingView("1/1")])]);
+    r.typed("run the tests in this file");
+    await wait(r, 400);
+    expect(r.count("act")).toBe(0);
+    expect(said(r)).toEqual([
+      "test_calc.py has unsaved changes, and VS Code saves before it runs tests. Save it, then ask again.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    expect(ended(r)).toBe(1);
+    r.loop.close();
+  });
+
+  it("leaves the request to the planner when VS Code is not in front", async () => {
+    const r = testsRig([IDLE], { observe: () => frameBody() });
+    r.typed("run all tests");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("labels")).toBe(0);
+    expect(r.turnRequests[0]?.task).toBe("run all tests");
+    const looks = r.sent.flatMap((body) => (body.op === "observe" ? [body.elements] : []));
+    // The routine's light look, then the planner's full one.
+    expect(looks.slice(0, 2)).toEqual(["focus", true]);
+    r.loop.close();
+  });
+
+  it("asks which tests to run and takes the short answer with no model", async () => {
+    const r = testsRig([IDLE, IDLE, IDLE, RUNNING, PASS]);
+    r.typed("run the tests");
+    await wait(r, 0);
+    expect(said(r)).toEqual(["The tests in this file, or all tests?"]);
+    expect(r.count("act")).toBe(0);
+    r.typed("this file");
+    await wait(r, 1_600);
+    expect(acts(r)).toMatchObject([{ verb: "press", keys: ["cmd", ";"], then: { keys: ["f"] } }]);
+    expect(said(r).at(-1)).toBe("test_adds_two_numbers passed.");
+    expect(r.rows.map((row) => row.outcome)).toEqual(["asked", "done"]);
+    expect(r.server.turn).not.toHaveBeenCalled();
+    r.loop.close();
+  });
+
+  it("says the shortcut did not respond when VS Code never showed the chord", async () => {
+    const r = testsRig([IDLE], {
+      act: () => ({ outcome: "unknown_effect", reason: "chord_not_pending", t: 20 }),
+    });
+    r.typed("run the test");
+    await wait(r, 400);
+    expect(said(r)).toEqual([
+      "VS Code's test shortcut didn't respond, so I sent nothing more. If VS Code still says it is waiting for a second key, press Escape there.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    // The first read, the read before the keys, and the end.
+    expect(r.count("labels")).toBe(3);
+    expect(ended(r)).toBe(1);
+    r.loop.close();
+  });
+
+  it("claims nothing when the window changes while the tests run", async () => {
+    const r = testsRig([IDLE, IDLE, labels(PASS.items, { windowId: 10 })]);
+    r.typed("run the test");
+    await wait(r, 800);
+    expect(said(r)).toEqual([
+      "VS Code's window changed while the tests ran, so I can't say how they went.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    r.loop.close();
+  });
+
+  it.each([
+    [
+      "done",
+      [
+        { verb: "pressElement", n: 2 },
+        { verb: "pressElement", n: 1 },
+      ],
+    ],
+    ["refused", [{ verb: "pressElement", n: 2 }]],
+  ] as const)(
+    "shows the Testing view before the chord and presses nothing after the result (its press %s)",
+    async (outcome, before) => {
+      const shown = labels([...editor(), ...testingView("1/1")]);
+      const r = testsRig(
+        [
+          labels(editor()),
+          // The Testing view is up and has the keyboard; the tab press puts it back.
+          ...(outcome === "done"
+            ? [
+                labels([...editor(), ...testingView("1/1")], {
+                  focused: { ...editorFocus, role: "AXOutline" },
+                  focusMark: TESTING_VIEW,
+                }),
+                shown,
+              ]
+            : []),
+          // The read right before the keys.
+          shown,
+          RUNNING,
+          labels([...editor(), ...testingView("1/1"), ...run("1:38:51 AM", passRow)]),
+        ],
+        {
+          act: (body) => ({
+            outcome:
+              body.op === "act" && body.command.verb === "pressElement" && body.command.n === 2
+                ? outcome
+                : "done",
+            t: 20,
+          }),
+        },
+      );
+      r.typed("run the test");
+      await wait(r, 2_400);
+      expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+      expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+      // The chord is the last thing sent to VS Code.
+      expect(acts(r)).toMatchObject([...before, { verb: "press", then: { keys: ["c"] } }]);
+      r.loop.close();
+    },
+  );
+
+  it("stops even if the original window returns after opening Testing", async () => {
+    const r = testsRig([labels(editor()), labels(editor(), { windowId: 10 }), IDLE, RUNNING, PASS]);
+    r.typed("run the test");
+    await wait(r, 2_400);
+    expect(acts(r)).toEqual([{ verb: "pressElement", n: 2 }]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["failed"]);
+    expect(ended(r)).toBe(1);
+    r.loop.close();
+  });
+
+  it("retries workspace discovery once when the Testing view could not be shown first", async () => {
+    const notice = item(EDITOR, "AXStaticText", "No tests found in this workspace");
+    let looks = 0;
+    // The Testing tab is out of reach until the run said no test was found.
+    const noTab = frameBody({
+      app: vscode,
+      window,
+      focused: editorFocus,
+      elements: [
+        { n: 1, role: "AXRadioButton", name: "test_calc.py", x: 300, y: 40, w: 120, h: 30 },
+      ],
+    });
+    const r = testsRig(
+      [
+        labels(editor()),
+        labels(editor()),
+        labels([...editor(), notice]),
+        labels([...editor(), ...testingView("0/0")], {
+          focused: { ...editorFocus, role: "AXWebArea" },
+          focusMark: -1,
+        }),
+        labels([...editor(), ...testingView("0/0")]),
+        labels([...editor(), ...testingView("0/0")]),
+        labels([...editor(), ...testingView("0/0"), notice]),
+      ],
+      { observe: () => (++looks <= 3 ? noTab : vscodeFrame()) },
+    );
+    r.typed("run all tests");
+    await wait(r, 2_400);
+    expect(acts(r)).toMatchObject([
+      { verb: "press", then: { keys: ["a"] } },
+      { verb: "pressElement", n: 2 },
+      { verb: "pressElement", n: 1 },
+      { verb: "press", then: { keys: ["a"] } },
+    ]);
+    expect(said(r)).toEqual([
+      "VS Code found no tests in this workspace. It may need a test extension, or test discovery may be off.",
+    ]);
+    expect(r.rows.map((row) => [row.outcome, row.ended])).toEqual([["asked", "not_found"]]);
+    r.loop.close();
+  });
+
+  it("never runs the tests on a yes after the question was turned down", async () => {
+    const r = testsRig([labels([item(TABS, "AXRadioButton", "test_calc.py", [ACTIVE])])]);
+    r.typed("run the test");
+    await wait(r, 0);
+    expect(said(r)).toEqual([
+      "The cursor isn't inside a test in test_calc.py. Should I run the tests in this file?",
+    ]);
+    r.typed("no");
+    r.typed("ok");
+    await wait(r, 800);
+    expect(r.count("act")).toBe(0);
+    r.loop.close();
+  });
+
+  it("ends at once when no test was found with the Testing view already shown", async () => {
+    const notice = item(EDITOR, "AXStaticText", "No tests found here");
+    const r = testsRig([IDLE, IDLE, labels([...editor(), ...testingView("1/1"), notice])]);
+    r.typed("run the test");
+    await wait(r, 2_400);
+    expect(acts(r)).toMatchObject([{ verb: "press", then: { keys: ["c"] } }]);
+    expect(r.rows.map((row) => [row.outcome, row.ended])).toEqual([["asked", "not_found"]]);
+    r.loop.close();
+  });
+
+  it("runs in VS Code brought forward for a request typed in Persi, and names the workspace", async () => {
+    let looks = 0;
+    const r = testsRig([IDLE, IDLE, RUNNING, PASS], {
+      observe: () => (++looks === 1 ? { ...vscodeFrame(), yieldedFrom: "Persi" } : vscodeFrame()),
+    });
+    r.typed("run the test");
+    await wait(r, 1_600);
+    expect(acts(r)).toMatchObject([{ verb: "press", then: { keys: ["c"] } }]);
+    expect(said(r)).toEqual(["In scratch-tests: test_adds_two_numbers passed."]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+    expect(r.server.turn).not.toHaveBeenCalled();
+    r.loop.close();
+  });
+
+  it("never takes an old run that shows up in hidden Test Results for this one", async () => {
+    // Test Results showed no run before the keys; the old passing run appears, never running.
+    const r = testsRig([IDLE, IDLE, PASS]);
+    r.typed("run the test");
+    await wait(r, 120_000);
+    expect(r.count("act")).toBe(1);
+    expect(said(r)).toEqual([
+      "I started the run but saw no new result, so I can't say how it went. Check Test Results in VS Code.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    r.loop.close();
+  });
+
+  it("runs nothing on a cut read of the window", async () => {
+    const r = testsRig([labels([...editor(), ...testingView("1/1")], { complete: false })]);
+    r.typed("run the test");
+    await wait(r, 400);
+    expect(r.count("act")).toBe(0);
+    expect(said(r)).toEqual([
+      "I can't tell whether files are saved in VS Code, so I didn't run the tests.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    r.loop.close();
+  });
+
+  it("takes the totals from the Testing view when Test Results shows only some rows", async () => {
+    const r = testsRig([
+      IDLE,
+      IDLE,
+      RUNNING,
+      labels([
+        ...editor([ACTIVE], "Testing - 2 failed tests"),
+        ...testingView("10/12"),
+        ...run("1:40:00 AM", [
+          ...testRow("test_a", PASSED),
+          ...testRow("test_b", PASSED),
+          ...testRow("test_c", PASSED),
+        ]),
+      ]),
+    ]);
+    r.typed("run the tests in this file");
+    await wait(r, 1_600);
+    expect(said(r)).toEqual([
+      "2 of 12 tests failed in test_calc.py. Open Test Results in VS Code for the details.",
+    ]);
+    r.loop.close();
+  });
+
+  it("stops when VS Code is still waiting for the second key of someone's shortcut", async () => {
+    const r = testsRig([IDLE], {
+      act: () => ({ outcome: "refused", reason: "chord_pending", t: 20 }),
+    });
+    r.typed("run the test");
+    await wait(r, 400);
+    expect(said(r)).toEqual([
+      "VS Code is waiting for the second key of a shortcut. Press Escape there, then ask again.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    expect(ended(r)).toBe(1);
+    r.loop.close();
+  });
+
+  it("says a result only once two reads in a row agree", async () => {
+    // One finished row is drawn before the rest of the run is listed.
+    const at = "1:41:00 AM";
+    const r = testsRig([
+      IDLE,
+      IDLE,
+      RUNNING,
+      labels([...editor(), ...run(at, testRow("test_a", PASSED))]),
+      labels([
+        ...editor(),
+        ...run(at, [...testRow("test_a", PASSED), ...testRow("test_b", QUEUED)]),
+      ]),
+      labels([
+        ...editor(),
+        ...run(at, [...testRow("test_a", PASSED), ...testRow("test_b", FAILED, FAILURE)]),
+      ]),
+    ]);
+    r.typed("run the tests in this file");
+    await wait(r, 2_400);
+    expect(said(r)).toEqual([
+      "1 test failed in test_calc.py. First: test_b: AssertionError: 5 != 6.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+    r.loop.close();
+  });
+
+  it("reads the window again when the Testing view never showed after its tab was pressed", async () => {
+    // The press went in and took the keyboard, but the view never read as shown.
+    const r = testsRig([
+      labels(editor()),
+      labels(editor(), { focused: { ...editorFocus, role: "AXGroup" }, focusMark: -1 }),
+    ]);
+    r.typed("run the test");
+    await wait(r, 8_000);
+    expect(acts(r)).toMatchObject([
+      { verb: "pressElement", n: 2 },
+      { verb: "pressElement", n: 1 },
+    ]);
+    expect(said(r)).toEqual([
+      "I couldn't put the keyboard in the editor. Click in the test file, then ask again.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    r.loop.close();
+  });
+
+  it.each([
+    ["minutes", 120_000, "I started the run but saw no new result"],
+    ["seconds", 2_000, "test_adds_two_numbers failed"],
+  ] as const)(
+    "judges a new run label by its time, keys sent %s after it",
+    async (_, after, start) => {
+      // @effect-diagnostics-next-line globalDate:off -- FAIL's run label, in local time.
+      const label = new Date(2026, 11, 18, 1, 39, 32).getTime();
+      // Only the label moves. The count of older results cannot prove a run.
+      const fail = labels([...editor(), ...testingView("0/1"), ...run("1:39:32 AM", failRow)]);
+      const r = testsRig([PASS, PASS, fail], {}, () => label + after);
+      r.typed("run the test");
+      await wait(r, 120_000);
+      expect(said(r)).toHaveLength(1);
+      expect(said(r)[0]).toMatch(new RegExp(`^${start}`));
+      r.loop.close();
+    },
+  );
+
+  it("puts the keyboard back in the editor through its tab before the chord", async () => {
+    let looks = 0;
+    const r = testsRig(
+      [
+        labels([...editor(), ...testingView("1/1")], { focused: terminalFocus, focusMark: -1 }),
+        IDLE,
+        IDLE,
+        RUNNING,
+        PASS,
+      ],
+      {
+        // The first two looks see the terminal; after the tab press the editor has the keys.
+        observe: () => vscodeFrame(++looks <= 2 ? terminalFocus : editorFocus),
+        // Neither press changes what a screenshot shows: the routine reads its own proof.
+        waitChange: () => ({ changed: false, t: 30 }),
+      },
+    );
+    r.typed("run the test");
+    await wait(r, 1_600);
+    expect(acts(r)).toMatchObject([
+      { verb: "pressElement", n: 1 },
+      { verb: "press", keys: ["cmd", ";"], then: { keys: ["c"] } },
+    ]);
+    expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+    r.loop.close();
+  });
+
+  const WINDOW_CHANGED = "The window changed before I could run the tests, so I stopped.";
+  const UNSAVED =
+    "test_calc.py has unsaved changes, and VS Code saves before it runs tests. Save it, then ask again.";
+  const NO_RESULT =
+    "I started the run but saw no new result, so I can't say how it went. Check Test Results in VS Code.";
+  /** Labels for another file of the same window: helpers.py, in no test. */
+  const HELPERS = {
+    ...labels([
+      item(TESTING_TAB, "AXGroup", "Testing"),
+      item(TABS, "AXRadioButton", "helpers.py", [ACTIVE]),
+      item(EDITOR, "AXTextArea", editorFocus.name),
+      ...testingView("1/1"),
+    ]),
+    document: "file:///tmp/scratch-tests/helpers.py",
+    window: { ...window, title: "helpers.py \u2014 scratch-tests" },
+  };
+  const NOT_READY = { ...labels([]), window: null, ready: false, focused: null, focusMark: -1 };
+
+  it.each([
+    ["another window", { ...vscodeFrame(), window: { ...window, id: 10 } }, IDLE],
+    ["another file", vscodeFrame(), HELPERS],
+  ] as const)(
+    "never takes a yes for a window or file the question was not about: %s",
+    async (_, look, now) => {
+      let looks = 0;
+      const r = testsRig([IDLE, now], { observe: () => (++looks === 1 ? vscodeFrame() : look) });
+      r.typed("run the tests");
+      await wait(r, 0);
+      expect(said(r)).toEqual(["The tests in this file, or all tests?"]);
+      r.typed("this file");
+      await wait(r, 1_600);
+      expect(r.count("act")).toBe(0);
+      expect(said(r).at(-1)).toBe(WINDOW_CHANGED);
+      expect(r.rows.map((row) => row.outcome)).toEqual(["asked", "asked"]);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      r.loop.close();
+    },
+  );
+
+  it("names the workspace when a request typed in Persi stops on an unsaved file", async () => {
+    let looks = 0;
+    const r = testsRig([labels([...editor([ACTIVE, DIRTY]), ...testingView("1/1")])], {
+      observe: () => (++looks === 1 ? { ...vscodeFrame(), yieldedFrom: "Persi" } : vscodeFrame()),
+    });
+    r.typed("run the test");
+    await wait(r, 400);
+    expect(r.count("act")).toBe(0);
+    expect(said(r)).toEqual([`In scratch-tests: ${UNSAVED}`]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    r.loop.close();
+  });
+
+  it.each([
+    ["runs once VS Code shows its window", [NOT_READY, NOT_READY, IDLE, IDLE, RUNNING, PASS]],
+    ["gives up after three tries", [NOT_READY, NOT_READY, NOT_READY, IDLE]],
+  ] as const)("reads the window again while VS Code is not ready: %s", async (name, script) => {
+    const r = testsRig([...script]);
+    r.typed("run the test");
+    await wait(r, 2_400);
+    if (name === "gives up after three tries") {
+      expect(r.count("act")).toBe(0);
+      expect(said(r)).toEqual(["I can't read the VS Code window, so I didn't run anything."]);
+      expect(r.rows.map((row) => row.outcome)).toEqual(["failed"]);
+      expect(r.count("labels")).toBe(3 + 1);
+    } else {
+      expect(acts(r)).toMatchObject([{ verb: "press", then: { keys: ["c"] } }]);
+      expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+    }
+    r.loop.close();
+  });
+
+  it("sends no keys on a yes when another file is in front by the read before the keys", async () => {
+    const r = testsRig([IDLE, IDLE, HELPERS]);
+    r.typed("run the tests");
+    await wait(r, 0);
+    expect(said(r)).toEqual(["The tests in this file, or all tests?"]);
+    r.typed("this file");
+    await wait(r, 1_200);
+    expect(r.count("act")).toBe(0);
+    expect(said(r).at(-1)).toBe(WINDOW_CHANGED);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["asked", "failed"]);
+    r.loop.close();
+  });
+
+  it("sends no keys when another file is in front by the read before the keys", async () => {
+    // helpers.py is saved and has the keyboard, so every other check passes.
+    const r = testsRig([IDLE, HELPERS]);
+    r.typed("run the tests in this file");
+    await wait(r, 1_200);
+    expect(r.count("act")).toBe(0);
+    expect(said(r)).toEqual([WINDOW_CHANGED]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["failed"]);
+    r.loop.close();
+  });
+
+  it.each([
+    [
+      "a result",
+      testRow("test_a", PASSED),
+      "A result appeared just as time ran out, so I can't confirm it. Check Test Results in VS Code.",
+    ],
+    ["a run that ended with nothing to read", [], NO_RESULT],
+  ] as const)("at the deadline says it could not confirm %s", async (_, rows, text) => {
+    // The activity bar is hidden and the Testing view closed, so a result must hold for 2 s. An
+    // ended run always must.
+    const bare = (items: ReturnType<typeof item>[], at: string, older: number, testing = "") =>
+      labels([...editor([ACTIVE], testing), ...run(at, items, older)]);
+    const old = bare(passRow, "1:38:51 AM", 0);
+    const done = bare([...rows], "1:41:00 AM", 1, rows.length === 0 ? "Testing" : "");
+    let sentAt = 0;
+    let reads = 0;
+    const r = testsRig([old], {
+      act: () => {
+        sentAt = r.clock.now;
+        return { outcome: "done", t: 20 };
+      },
+      labels: (body) =>
+        "end" in body
+          ? { ended: true }
+          : ++reads <= 2
+            ? old
+            : r.clock.now < sentAt + 100_000
+              ? RUNNING
+              : done,
+    });
+    r.typed("run the tests in this file");
+    await wait(r, 120_000);
+    expect(said(r)).toEqual([text]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    r.loop.close();
+  });
+
+  it("takes a no-tests notice from before the keys as the answer after 10 s with no run", async () => {
+    // VS Code shows the same notice again and starts no run, so no read ever differs.
+    const notice = item(EDITOR, "AXStaticText", "No tests found in this file");
+    const r = testsRig([labels([...editor(), ...testingView("1/1"), notice])]);
+    r.typed("run the tests in this file");
+    await wait(r, 8_800);
+    expect(said(r)).toEqual([]);
+    await wait(r, 1_600);
+    expect(r.count("act")).toBe(1);
+    expect(said(r)).toEqual(["VS Code found no tests in test_calc.py."]);
+    expect(r.rows.map((row) => [row.outcome, row.ended])).toEqual([["asked", "not_found"]]);
+    r.loop.close();
+  });
+
+  it("keeps waiting with no notice and no run seen", async () => {
+    const r = testsRig([IDLE]);
+    r.typed("run the tests in this file");
+    await wait(r, 20_000);
+    expect(said(r)).toEqual([]);
+    expect(r.rows).toHaveLength(0);
+    r.loop.close();
+  });
+
+  it("never takes an old notice as the answer once a new run shows in Test Results", async () => {
+    // No Testing tab and no rows yet: the new run may still be collecting its tests.
+    const notice = item(EDITOR, "AXStaticText", "No tests found in this file");
+    const before = labels([...editor([ACTIVE], ""), ...testingView("1/1"), notice]);
+    const collecting = labels([
+      ...editor([ACTIVE], ""),
+      ...testingView("1/1"),
+      notice,
+      ...run("1:41:00 AM", []),
+    ]);
+    const r = testsRig([before, before, collecting]);
+    r.typed("run the tests in this file");
+    await wait(r, 12_000);
+    expect(said(r)).toEqual([]);
+    expect(r.rows).toHaveLength(0);
+    r.loop.close();
+  });
+
+  it("sends the chord once when a notice from before the keys stays and the view was not shown", async () => {
+    const notice = item(EDITOR, "AXStaticText", "No tests found in this file");
+    const r = testsRig([labels([...editor(), notice])]);
+    r.typed("run the tests in this file");
+    await wait(r, 16_000);
+    // The Testing tab press, then one chord: no second chord for a notice already there.
+    expect(acts(r)).toMatchObject([
+      { verb: "pressElement", n: 2 },
+      { verb: "press", then: { keys: ["f"] } },
+    ]);
+    expect(said(r)).toEqual(["VS Code found no tests in test_calc.py."]);
+    r.loop.close();
+  });
+
+  it("sends no keys when a file became unsaved after the checks", async () => {
+    const r = testsRig([IDLE, labels([...editor([ACTIVE, DIRTY]), ...testingView("1/1")])]);
+    r.typed("run the test");
+    await wait(r, 1_200);
+    expect(r.count("act")).toBe(0);
+    expect(said(r)).toEqual([UNSAVED]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    r.loop.close();
+  });
+
+  it("sends no keys while tests are already running", async () => {
+    const r = testsRig([RUNNING]);
+    r.typed("run all tests");
+    await wait(r, 400);
+    expect(r.count("act")).toBe(0);
+    expect(said(r)).toEqual(["Tests are already running in VS Code. Ask again when they finish."]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    r.loop.close();
+  });
+
+  it.each([
+    ["still running", true, "The tests are still running. Check Test Results in VS Code."],
+    ["over with nothing to read", false, NO_RESULT],
+  ] as const)(
+    "at the deadline says the tests are still running only when they are: %s",
+    async (_, runs, text) => {
+      // The run goes on until 4 s before the deadline, then shows nothing.
+      const quiet = labels(editor());
+      let sentAt = 0;
+      let reads = 0;
+      const r = testsRig([IDLE], {
+        act: () => {
+          sentAt = r.clock.now;
+          return { outcome: "done", t: 20 };
+        },
+        labels: (body) =>
+          "end" in body
+            ? { ended: true }
+            : ++reads <= 2
+              ? IDLE
+              : runs || r.clock.now < sentAt + 96_000
+                ? RUNNING
+                : quiet,
+      });
+      r.typed("run the test");
+      await wait(r, 120_000);
+      expect(said(r)).toEqual([text]);
+      expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+      r.loop.close();
+    },
+  );
+
+  it("reads once more to confirm a result first read at the deadline", async () => {
+    let sentAt = 0;
+    let reads = 0;
+    const r = testsRig([IDLE], {
+      act: () => {
+        sentAt = r.clock.now;
+        return { outcome: "done", t: 20 };
+      },
+      // The run finishes on the last read before the 100 s deadline.
+      labels: (body) =>
+        "end" in body
+          ? { ended: true }
+          : ++reads <= 2
+            ? IDLE
+            : r.clock.now < sentAt + 100_000
+              ? RUNNING
+              : PASS,
+    });
+    r.typed("run the test");
+    await wait(r, 120_000);
+    expect(said(r)).toEqual(["test_adds_two_numbers passed."]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["done"]);
+    r.loop.close();
+  });
+
+  it("says the run ended with nothing to read once that holds for 2 s", async () => {
+    // A new run label with only the task row, and no count: the runner died.
+    const r = testsRig([IDLE, IDLE, RUNNING, labels([...editor(), ...run("1:41:00 AM", [])])]);
+    r.typed("run the tests in this file");
+    await wait(r, 1_600);
+    expect(said(r)).toEqual([]);
+    await wait(r, 2_000);
+    expect(said(r)).toEqual([
+      "The run ended without a result I can read. Check Test Results in VS Code.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    r.loop.close();
+  });
+
+  it("does not turn a cancelled run or a truncated read into a pass", async () => {
+    const r = testsRig([PASS, PASS, RUNNING, labels(FAIL.items, { complete: false }), PASS]);
+    r.typed("run the test");
+    await wait(r, 8_000);
+    expect(said(r)).toEqual([NO_RESULT]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    r.loop.close();
+  });
+
+  it("stops waiting 6 s after the run was seen to stop with no result", async () => {
+    const r = testsRig([IDLE, IDLE, RUNNING, labels(editor())]);
+    r.typed("run the test");
+    await wait(r, 5_600);
+    expect(said(r)).toEqual([]);
+    await wait(r, 1_200);
+    expect(said(r)).toEqual([NO_RESULT]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["unverified"]);
+    // Well before the 100 s deadline.
+    expect(r.count("labels")).toBeLessThan(25);
+    r.loop.close();
+  });
+
+  it("holds a result for 2 s when the read shows neither the Testing tab nor the view", async () => {
+    // The activity bar is hidden and the Testing view closed: nothing can show a run going.
+    const bare = (rows: ReturnType<typeof item>[], at: string, older: number) =>
+      labels([...editor([ACTIVE], ""), ...run(at, rows, older)]);
+    const one = bare(testRow("test_a", PASSED), "1:41:00 AM", 1);
+    const two = bare(
+      [...testRow("test_a", PASSED), ...testRow("test_b", FAILED, FAILURE)],
+      "1:41:00 AM",
+      1,
+    );
+    const old = bare(passRow, "1:38:51 AM", 0);
+    // Two equal reads 400 ms apart, then the rest of the run shows.
+    const r = testsRig([old, old, one, one, two]);
+    r.typed("run the tests in this file");
+    await wait(r, 3_600);
+    expect(said(r)).toEqual([
+      "1 test failed in test_calc.py. First: test_b: AssertionError: 5 != 6.",
+    ]);
+    r.loop.close();
+  });
+
+  it("leaves the switch to a newer routine that took over", async () => {
+    const r = testsRig([IDLE, IDLE, RUNNING]);
+    r.typed("run the test");
+    await wait(r, 1_200);
+    expect(r.count("act")).toBe(1);
+    r.typed("run all tests");
+    await wait(r, 1_200);
+    // The newer request found tests running and stopped; only it put the switch back.
+    expect(said(r)).toEqual(["Tests are already running in VS Code. Ask again when they finish."]);
+    expect(ended(r)).toBe(1);
+    expect(r.sent.at(-1)).toMatchObject({ op: "labels", end: true });
+    r.loop.close();
+  });
+
+  it("never presses an editor tab named like the Testing tab", async () => {
+    // The activity bar is hidden, and a file called "Testing - notes.md" is open.
+    const noBar = labels(editor([ACTIVE], ""));
+    const r = testsRig([noBar, noBar, RUNNING, PASS], {
+      observe: () =>
+        frameBody({
+          app: vscode,
+          window,
+          focused: editorFocus,
+          elements: [
+            { n: 1, role: "AXRadioButton", name: "test_calc.py", x: 300, y: 40, w: 120, h: 30 },
+            {
+              n: 3,
+              role: "AXRadioButton",
+              name: "Testing - notes.md",
+              x: 420,
+              y: 40,
+              w: 160,
+              h: 30,
+            },
+          ],
+        }),
+    });
+    r.typed("run the test");
+    await wait(r, 1_600);
+    expect(acts(r)).toMatchObject([{ verb: "press", then: { keys: ["c"] } }]);
+    r.loop.close();
+  });
+
+  it("presses the Testing tab by the exact name the labels read", async () => {
+    // The Testing view is closed; an editor tab "Testing - notes.md" is open beside the tab.
+    const closed = labels(editor());
+    const r = testsRig([closed, closed, IDLE, IDLE, RUNNING, PASS], {
+      observe: () =>
+        frameBody({
+          app: vscode,
+          window,
+          focused: editorFocus,
+          elements: [
+            { n: 1, role: "AXRadioButton", name: "test_calc.py", x: 300, y: 40, w: 120, h: 30 },
+            { n: 2, role: "AXRadioButton", name: "Testing", x: 10, y: 300, w: 40, h: 40 },
+            {
+              n: 3,
+              role: "AXRadioButton",
+              name: "Testing - notes.md",
+              x: 420,
+              y: 40,
+              w: 160,
+              h: 30,
+            },
+          ],
+        }),
+    });
+    r.typed("run the test");
+    await wait(r, 2_400);
+    expect(acts(r)).toMatchObject([
+      { verb: "pressElement", n: 2 },
+      { verb: "press", then: { keys: ["c"] } },
+    ]);
+    r.loop.close();
+  });
+
+  it("sends nothing when the helper cannot tell whether a shortcut is half-typed", async () => {
+    const r = testsRig([IDLE], {
+      act: () => ({ outcome: "refused", reason: "chord_unknown", t: 20 }),
+    });
+    r.typed("run the test");
+    await wait(r, 400);
+    expect(said(r)).toEqual([
+      "I couldn't read VS Code's status bar, so I didn't send the shortcut. Ask again in a moment.",
+    ]);
+    expect(r.rows.map((row) => row.outcome)).toEqual(["refused"]);
+    r.loop.close();
+  });
+});
+
+describe("words that run tests never open an app (1939)", () => {
+  it.each([
+    ["act", ["apps", "openContext", "focusFrame"]],
+    ["act", ["labels", "chords", "focusFrame"]],
+    ["act", []],
+    ["dry-run", ["apps", "openContext", "focusFrame"]],
+    ["dry-run", []],
+  ] as const)("%s with %j: launch the tests", async (mode, capabilities) => {
+    const installedApp = vi.fn(async () => true);
+    const r = loopRig(mode, { capabilities, installedApp });
+    r.typed("launch the tests");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    const opens = r.sent.filter(
+      (body) =>
+        body.op === "act" && (body.command.verb === "open" || body.command.verb === "visit"),
+    );
+    expect(opens).toEqual([]);
+    expect(installedApp).not.toHaveBeenCalled();
+    expect(r.count("apps")).toBe(0);
+    expect(r.turnRequests[0]?.task).toBe("launch the tests");
     r.loop.close();
   });
 });
