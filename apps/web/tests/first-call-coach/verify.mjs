@@ -70,6 +70,19 @@ const VIEWS = [
   },
   { name: "coach-3", query: "view=coach&step=3", expect: ["Try it, 3 of 3", "Highlight", HOW] },
   {
+    name: "coach-1-open",
+    query: "view=coach&step=1&bar=open",
+    expect: ["Show the bar"],
+    press: "The bar is open, but it could not take the keyboard. Click in it to type.",
+  },
+  {
+    name: "coach-1-failed",
+    query: "view=coach&step=1&bar=failed",
+    expect: ["Show the bar"],
+    press:
+      "Persi Jarvis could not show the bar. If you don't see it, click the Persi Jarvis button.",
+  },
+  {
     name: "coach-2-no-shortcut",
     query: "view=coach&step=2&shortcut=0",
     expect: ["Or click the microphone in the bar and say it."],
@@ -107,6 +120,16 @@ for (const theme of ["light", "dark"]) {
         await page.getByRole("button", { name: "Show the bar" }).click();
         const calls = await page.evaluate(() => window.showBar.length);
         if (calls !== 1) problems.push(`Show the bar sent ${calls} requests`);
+      }
+      if (view.press) {
+        // The line after a press that did not reach the bar, shot with the card.
+        await page.getByRole("button", { name: "Show the bar" }).click();
+        await page
+          .getByText(view.press)
+          .waitFor({ timeout: 5_000 })
+          .catch(() => {
+            problems.push(`${theme} ${view.name}: missing "${view.press}"`);
+          });
       }
     }
     // Cropped to the popup with a small margin, never the whole page.

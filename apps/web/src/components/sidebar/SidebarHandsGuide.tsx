@@ -19,6 +19,9 @@ function closeOnEscape(onClose: () => void) {
   };
 }
 
+/** What "Show the bar" came to; see `FirstCallCoach`'s `onShowBar`. */
+export type ShowBarResult = "shown" | "open" | "failed";
+
 /**
  * How to reach Persi Jarvis, true as built: typing goes to the bar only after a click in it (the
  * bar never takes the keyboard by itself, so the window in front keeps it), and the talk shortcut
@@ -109,15 +112,19 @@ export function FirstCallCoach({
   onDone: () => void;
   /** The talk shortcut as an accelerator, when known; null while it does nothing. */
   shortcut?: string | null | undefined;
-  /** Opens the bar's text field with the keyboard in it; resolves whether the Mac could. */
-  onShowBar?: (() => Promise<boolean>) | undefined;
+  /**
+   * Opens the bar's text field with the keyboard in it. Resolves "shown" when the field has the
+   * keyboard, "open" when the bar runs but the field could not take it (an older helper), and
+   * "failed" when the Mac could not say, so the bar may not be on screen.
+   */
+  onShowBar?: (() => Promise<ShowBarResult>) | undefined;
   initialStep?: number;
 }) {
   const tx = useTx();
   const title = useId();
   const [step, setStep] = useState(initialStep);
-  // Only the latest press speaks, and only when the Mac could not open the bar.
-  const [shown, setShown] = useState<"idle" | "busy" | "missed">("idle");
+  // Only the latest press speaks, and only when the keyboard did not reach the bar.
+  const [shown, setShown] = useState<"idle" | "busy" | "open" | "failed">("idle");
   const how = useHowToAsk(shortcut);
   const steps = [
     {
@@ -145,12 +152,17 @@ export function FirstCallCoach({
     },
   ];
   const current = steps[Math.min(Math.max(step, 0), steps.length - 1)]!;
+  // A line about an earlier press belongs to the step it was pressed on.
+  const go = (next: number) => {
+    setShown("idle");
+    setStep(next);
+  };
   const last = step >= steps.length - 1;
   const showBar = onShowBar
     ? async () => {
         setShown("busy");
-        const ok = await onShowBar().catch(() => false);
-        setShown(ok ? "idle" : "missed");
+        const result = await onShowBar().catch((): ShowBarResult => "failed");
+        setShown(result === "shown" ? "idle" : result);
       }
     : undefined;
   return (
@@ -202,9 +214,16 @@ export function FirstCallCoach({
                   {tx("Show the bar")}
                 </Button>
               </div>
-              {shown === "missed" && (
+              {(shown === "open" || shown === "failed") && (
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {tx("The bar could not open from here. Click in it to type.")}
+                  {shown === "open"
+                    ? tx(
+                        "The bar is open, but it could not take the keyboard. Click in it to type.",
+                      )
+                    : tx(
+                        "{name} could not show the bar. If you don't see it, click the {name} button.",
+                        { name: LIVE_AGENT_NAME },
+                      )}
                 </p>
               )}
             </div>
@@ -227,11 +246,11 @@ export function FirstCallCoach({
             </div>
             <div className="flex gap-2">
               {step > 0 && (
-                <Button size="sm" variant="outline" onClick={() => setStep(step - 1)}>
+                <Button size="sm" variant="outline" onClick={() => go(step - 1)}>
                   {tx("Back")}
                 </Button>
               )}
-              <Button size="sm" onClick={() => (last ? onDone() : setStep(step + 1))}>
+              <Button size="sm" onClick={() => (last ? onDone() : go(step + 1))}>
                 {last ? tx("Done") : tx("Next")}
               </Button>
             </div>

@@ -22,7 +22,7 @@ import {
 import { SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { FirstCallCoach, FirstCallHint } from "./SidebarHandsGuide";
+import { FirstCallCoach, FirstCallHint, type ShowBarResult } from "./SidebarHandsGuide";
 
 /** Only the Mac app showing its own machine can start a session. */
 export function useHandsOnThisMac(): boolean {
@@ -254,9 +254,10 @@ export function SidebarHands() {
    * "Show the bar" in the steps: the bar's text field takes the keyboard, so the words go to
    * Persi Jarvis and never to Persi's own chat. The microphone is left as it is.
    */
-  const showBar = async (): Promise<boolean> => {
+  const showBar = async (): Promise<ShowBarResult> => {
     const result = await bridge.start({ input: true }).catch(() => null);
-    return !!result?.ok && result.value.input === true;
+    if (!result?.ok) return "failed";
+    return result.value.input === true ? "shown" : "open";
   };
 
   const label = showProgress ? tx("Opening…") : tx("Open {name}", { name: LIVE_AGENT_NAME });

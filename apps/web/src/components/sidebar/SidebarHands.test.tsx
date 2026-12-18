@@ -259,16 +259,24 @@ it("Show the bar asks the Mac to put the keyboard in the bar, and says so when i
   expect(bridge.start).toHaveBeenCalledWith({ input: true });
   // Never a listen: the microphone stays as he left it.
   expect(bridge.start.mock.calls[0]![0]).not.toHaveProperty("listen");
-  expect(text()).not.toContain("could not open");
-  // An older helper answers input false; a refused start answers ok false.
-  for (const answer of [
-    { ok: true, value: { state: "focused", input: false } },
-    { ok: false, error: "unavailable" },
-  ]) {
-    bridge.start.mockResolvedValue(answer);
-    await press("Show the bar");
-    expect(text()).toContain("The bar could not open from here. Click in it to type.");
-  }
+  expect(text()).not.toMatch(/could not (?:show|take)/);
+  // An older helper answers input false: the bar runs, only the keyboard did not reach it.
+  bridge.start.mockResolvedValue({ ok: true, value: { state: "focused", input: false } });
+  await press("Show the bar");
+  expect(text()).toContain(
+    "The bar is open, but it could not take the keyboard. Click in it to type.",
+  );
+  // A refused start: the bar may not be on screen, so the card never says it is.
+  bridge.start.mockResolvedValue({ ok: false, error: "unavailable" });
+  await press("Show the bar");
+  expect(text()).toContain(
+    "Persi Jarvis could not show the bar. If you don't see it, click the Persi Jarvis button.",
+  );
+  expect(text()).not.toContain("The bar is open");
+  // The line belongs to the step it was pressed on.
+  await press("Next");
+  await press("Next");
+  expect(text()).not.toMatch(/could not (?:show|take)/);
   // The coach is still open: pressing it never ends the steps.
   expect(guide("coach")).toHaveLength(1);
 });
