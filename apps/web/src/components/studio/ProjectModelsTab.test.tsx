@@ -30,6 +30,7 @@ function machine(
     global?: Partial<ServerSettings>;
     own?: ProjectSettingsOverrides;
     connected?: boolean;
+    overrideCap?: boolean;
     trackOverrides?: boolean;
   } = {},
 ) {
@@ -49,8 +50,8 @@ function machine(
       } as ServerSettings,
       environment: {
         capabilities: {
-          projectSettingsOverrides: true,
-          projectSettingsOverrideChanges: true,
+          projectSettingsOverrides: options.overrideCap !== false,
+          projectSettingsOverrideChanges: options.overrideCap !== false,
           projectTrackOverrides: options.trackOverrides !== false,
           advisor: true,
         },
@@ -370,13 +371,21 @@ describe("Project settings > Models", () => {
     expect(lastWrites()).toEqual({ M5: { set: { adversarialReview: { reviewers: [opus] } } } });
   });
 
-  it("says which machines a save cannot reach", async () => {
-    await render([machine("M5"), machine("m3", { connected: false })]);
+  it("says which machines a save cannot reach without calling outdated connected machines disconnected", async () => {
+    await render([
+      machine("M5"),
+      machine("old-mac", { overrideCap: false }),
+      machine("m3", { connected: false }),
+    ]);
     expect(container.textContent).toContain("Not connected, so not shown or changed here: m3.");
+    expect(container.textContent).not.toContain("old-mac and m3");
     await click(customize());
     await click(container.querySelector('[data-auto="off"]'));
     expect(Object.keys(lastWrites())).toEqual(["M5"]);
     expect((state.run.mock.calls[0]![1] as { description: string }).description).toContain("m3");
+    expect((state.run.mock.calls[0]![1] as { description: string }).description).toContain(
+      "old-mac",
+    );
   });
 
   it("shows the project mode even when the machine uses the opposite mode", async () => {

@@ -20,6 +20,7 @@ import { SettingsGroup } from "../settings/SettingsGroup";
 import { AUTO_REVIEW_COVERAGE_NOTE } from "../settings/slowerWorkNotes";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { formatSettingValueFor } from "../settings/settingValueLabels";
+import { summarizeThreadModelModeMachines } from "../settings/threadModelModeBreakdown";
 import { ThreadModelModeSetting } from "../settings/ThreadModelModeSetting";
 import {
   projectPartNotice,
@@ -127,6 +128,7 @@ export function ProjectModelsTab(props: {
     tx(projectModelPartLine(part, value, modelName, formatSettingValueFor));
 
   const unreachable = unreachableScopeMachines(scope, environments);
+  const disconnected = summarizeThreadModelModeMachines(scope, environments, targets).disconnected;
   const undoFor = (keys: Parameters<typeof snapshotProjectOverrideEdits>[2]) =>
     planProjectOverrideEdits(environments, snapshotProjectOverrideEdits(scope, environments, keys));
   const confirm = async (message: string, confirmLabel: string) =>
@@ -394,10 +396,10 @@ export function ProjectModelsTab(props: {
           </ProjectModelPart>
         );
       })}
-      {unreachable.length > 0 ? (
+      {disconnected.length > 0 ? (
         <p className="project-muted">
           {tx("Not connected, so not shown or changed here: {machines}.", {
-            machines: machineNameWords(unreachable, locale).title,
+            machines: machineNameWords(disconnected, locale).title,
           })}
         </p>
       ) : null}
