@@ -31,6 +31,7 @@ import {
 import { clerkTokenFilePath, withOwnerOnlyTokenFile } from "./DesktopClerkTokenStorage.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { holdsInstanceLock, macInstanceLockTiming } from "./macInstanceLock.ts";
 
 declare const __STUDIO_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -112,7 +113,8 @@ export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
 
-  // The SDK bridge acquires Electron's profile-scoped single-instance lock.
+  // The SDK bridge acquires Electron's profile-scoped single-instance lock off
+  // macOS; an installed Mac app takes it here (macInstanceLock.ts).
   // Must not yield: the bridge registers a scheme Electron rejects once ready.
   const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
   yield* electronApp.setPath("userData", userDataPath);
@@ -138,11 +140,20 @@ export const make = Effect.gen(function* () {
           }),
       }).pipe(Effect.orDie),
   );
+  // After userData is set: Electron keys the lock on the profile folder.
+  const isPrimaryInstance =
+    bridge.isPrimaryInstance &&
+    (macInstanceLockTiming({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+    }) !== "early" ||
+      holdsInstanceLock(Electron.app));
   // Chromium opens its GPU caches at the first event-loop turn, before ready, so
   // this runs here, synchronously. Only the instance holding the profile lock
   // may touch them; outside Electron (tests) there is no version to key on.
   const electronVersion: string | undefined = process.versions.electron;
-  if (bridge.isPrimaryInstance && electronVersion !== undefined) {
+  if (isPrimaryInstance && electronVersion !== undefined) {
     yield* DesktopUserData.clearStaleGpuCaches({ userDataPath, electronVersion });
   }
 
@@ -156,10 +167,11 @@ export const make = Effect.gen(function* () {
 
       // The SDK bridge holds Electron's single-instance lock (acquired at
       // bridge creation) so OAuth deep-link callbacks on Windows/Linux are
-      // forwarded to the running app. In a secondary instance the bridge has
-      // already begun quitting the app; app.quit() is asynchronous, so stop
-      // bootstrap here before whenReady can fire.
-      if (!bridge.isPrimaryInstance) {
+      // forwarded to the running app; an installed Mac app took it above, so
+      // a second launch gives one Dock icon, not two. A secondary instance
+      // quits (the first one's second-instance handler shows its window);
+      // app.quit() is asynchronous, so stop bootstrap before whenReady fires.
+      if (!isPrimaryInstance) {
         yield* electronApp.quit;
         return yield* Effect.interrupt;
       }

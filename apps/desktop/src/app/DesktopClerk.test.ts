@@ -12,10 +12,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { createClerkBridgeMock, electronMock, storageAdapter, storageMock } = vi.hoisted(() => {
+const { createClerkBridgeMock, electronMock, macLock, storageAdapter, storageMock } = vi.hoisted(() => {
   type Listener = (...args: any[]) => unknown;
   const handlers = new Map<string, Listener>();
   const listeners = new Map<string, Listener[]>();
+  // Electron's profile lock on macOS, and when macInstanceLock.ts says to take it.
+  const macLock = {
+    timing: "skip" as "skip" | "early" | "after-install",
+    granted: true,
+    requests: [] as string[],
+  };
   // Electron's ipcMain and app, as far as the Clerk wiring touches them.
   const electronMock = {
     handlers,
@@ -32,6 +38,11 @@ const { createClerkBridgeMock, electronMock, storageAdapter, storageMock } = vi.
       },
     },
     app: {
+      hasSingleInstanceLock: () => false,
+      requestSingleInstanceLock: () => {
+        macLock.requests.push("requestSingleInstanceLock");
+        return macLock.granted;
+      },
       on: (name: string, listener: Listener) => {
         listeners.set(name, [...(listeners.get(name) ?? []), listener]);
       },
@@ -45,6 +56,7 @@ const { createClerkBridgeMock, electronMock, storageAdapter, storageMock } = vi.
   };
   return {
     electronMock,
+    macLock,
     createClerkBridgeMock: vi.fn(),
     storageAdapter: {
       getItem: vi.fn(),
@@ -63,6 +75,11 @@ vi.mock("@clerk/electron", () => ({
 
 vi.mock("@clerk/electron/storage", () => ({
   storage: storageMock,
+}));
+
+vi.mock("./macInstanceLock.ts", async (importActual) => ({
+  ...(await importActual<typeof import("./macInstanceLock.ts")>()),
+  macInstanceLockTiming: () => macLock.timing,
 }));
 
 import * as Option from "effect/Option";
@@ -121,6 +138,9 @@ const layerDesktopClerk = (
 
 describe("DesktopClerk", () => {
   beforeEach(() => {
+    macLock.timing = "skip";
+    macLock.granted = true;
+    macLock.requests.length = 0;
     createClerkBridgeMock.mockReset();
     storageMock.mockReset();
     electronMock.handlers.clear();
@@ -255,6 +275,100 @@ describe("DesktopClerk", () => {
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provideService(DesktopWindow.DesktopWindow, desktopWindow),
     );
+  });
+});
+
+describe("DesktopClerk on an installed Mac app", () => {
+  beforeEach(() => {
+    macLock.granted = true;
+    macLock.requests.length = 0;
+    createClerkBridgeMock.mockReset();
+    storageMock.mockReset();
+    electronMock.handlers.clear();
+    electronMock.listeners.clear();
+  });
+
+  const configureWith = (events: string[] = []) => {
+    storageMock.mockReturnValue(storageAdapter);
+    // The Clerk bridge never locks on macOS, so it always calls itself primary there.
+    createClerkBridgeMock.mockImplementation(() => {
+      events.push("createClerkBridge");
+      return { cleanup: vi.fn(), isPrimaryInstance: true };
+    });
+    const quit = vi.fn();
+    const registeredEvents: string[] = [];
+    const electronApp = {
+      quit: Effect.sync(quit),
+      on: (eventName: string) =>
+        Effect.sync(() => {
+          registeredEvents.push(eventName);
+        }),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+    return {
+      quit,
+      registeredEvents,
+      run: Effect.gen(function* () {
+        const clerk = yield* DesktopClerk.DesktopClerk;
+        return yield* Effect.exit(Effect.scoped(clerk.configure));
+      }).pipe(
+        Effect.provide(layerDesktopClerk(false, events, "darwin")),
+        Effect.provideService(ElectronApp.ElectronApp, electronApp),
+        Effect.provideService(ElectronWindow.ElectronWindow, {} as ElectronWindow.ElectronWindow["Service"]),
+        Effect.provideService(DesktopWindow.DesktopWindow, desktopWindow),
+      ),
+    };
+  };
+
+  it.effect("a second Persi with the same profile on macOS quits before startup", () => {
+    macLock.timing = "early";
+    macLock.granted = false;
+    const { quit, registeredEvents, run } = configureWith();
+    return Effect.gen(function* () {
+      const exit = yield* run;
+      // One Dock icon: this launch stops, and the first Persi's second-instance handler shows it.
+      assert.isTrue(Exit.hasInterrupts(exit));
+      assert.equal(quit.mock.calls.length, 1);
+      assert.deepEqual(registeredEvents, []);
+      assert.deepEqual(macLock.requests, ["requestSingleInstanceLock"]);
+    });
+  });
+
+  it.effect("the first Persi on macOS takes the lock after choosing its profile folder", () => {
+    macLock.timing = "early";
+    const events: string[] = [];
+    const { quit, registeredEvents, run } = configureWith(events);
+    return Effect.gen(function* () {
+      const exit = yield* run;
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.equal(quit.mock.calls.length, 0);
+      // The lock lives in the profile folder, so it is taken after userData is set.
+      assert.deepEqual(events, ["setPath:userData:/tmp/app-data/SpecWithCode", "createClerkBridge"]);
+      assert.deepEqual(macLock.requests, ["requestSingleInstanceLock"]);
+      assert.deepEqual(registeredEvents, ["open-url", "second-instance"]);
+    });
+  });
+
+  it.effect("leaves a disk-image copy's lock to the install step", () => {
+    macLock.timing = "after-install";
+    macLock.granted = false;
+    const { quit, run } = configureWith();
+    return Effect.gen(function* () {
+      const exit = yield* run;
+      // Its "Install Persi" dialogs must still show; DesktopApp takes the lock after them.
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.equal(quit.mock.calls.length, 0);
+      assert.deepEqual(macLock.requests, []);
+    });
+  });
+
+  it.effect("leaves Windows, Linux and development builds to the Clerk bridge", () => {
+    macLock.timing = "skip";
+    const { run } = configureWith();
+    return Effect.gen(function* () {
+      const exit = yield* run;
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.deepEqual(macLock.requests, []);
+    });
   });
 });
 
