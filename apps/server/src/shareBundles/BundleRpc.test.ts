@@ -59,6 +59,8 @@ const clientFor = (
             BundleService.of({
               preview: () => record("preview"),
               freeze: () => record("freeze"),
+              importZip: () => record("importZip"),
+              addToProject: () => record("addToProject"),
               exportZip: () => record("exportZip"),
               delete: () => record("delete"),
               list: record("list"),
@@ -78,6 +80,14 @@ const restricted = (client: Effect.Success<ReturnType<typeof clientFor>>) => [
     digest: "0".repeat(64),
   }).pipe(Effect.asVoid),
   client[WS_METHODS.shareBundlesDelete]({ id }).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesImportZip]({ path: "example.zip" }).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesAddToProject]({
+    id,
+    projectId: input.projectId,
+    folder: "copy",
+    dryRun: true,
+    settings: [],
+  }).pipe(Effect.asVoid),
   client[WS_METHODS.shareBundlesExportZip]({ id, path: "example.zip" }).pipe(Effect.asVoid),
 ];
 const validChoices = Schema.is(ShareSelectionChoices);
@@ -96,7 +106,7 @@ describe("Share bundle RPCs (AC-18)", () => {
     { name: "another machine's key", by: session({ principal }) },
     { name: "system", by: Effect.succeed(systemAnswerProvenance()) },
     { name: "missing provenance", by: Effect.sync(() => undefined) },
-  ])("refuses $name for preview, freeze, export and delete and allows list and get", ({ by }) =>
+  ])("refuses $name for preview and writes and allows list and get", ({ by }) =>
     Effect.gen(function* () {
       const calls: string[] = [];
       const client = yield* clientFor(by, calls);
@@ -106,6 +116,16 @@ describe("Share bundle RPCs (AC-18)", () => {
       yield* client[WS_METHODS.shareBundlesList]({}).pipe(Effect.flip);
       yield* client[WS_METHODS.shareBundlesGet]({ id }).pipe(Effect.flip);
       expect(calls).toEqual(["list", "get"]);
+    }).pipe(Effect.scoped),
+  );
+  it.effect("refuses a desktop path from a paired browser even for a person", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const client = yield* clientFor(session({ subject: "one-time-token" }), calls);
+      expect(
+        yield* client[WS_METHODS.shareBundlesImportZip]({ path: "example.zip" }).pipe(Effect.flip),
+      ).toMatchObject({ code: "person_only" });
+      expect(calls).toEqual([]);
     }).pipe(Effect.scoped),
   );
   it.effect("checks provenance again for every call on one connection", () =>
@@ -120,7 +140,14 @@ describe("Share bundle RPCs (AC-18)", () => {
       person = false;
       for (const action of restricted(client))
         expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
-      expect(calls).toEqual(["preview", "freeze", "delete", "exportZip"]);
+      expect(calls).toEqual([
+        "preview",
+        "freeze",
+        "delete",
+        "importZip",
+        "addToProject",
+        "exportZip",
+      ]);
     }).pipe(Effect.scoped),
   );
   it.effect("enforces the coordinator scope gate before dispatch even with person provenance", () =>

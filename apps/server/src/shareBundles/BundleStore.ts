@@ -146,7 +146,9 @@ const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary =
   totalBytes: manifest.entries.reduce((total, entry) => total + entry.size, 0),
   rootHash: manifest.rootHash,
   ...(local.origin === "own" ? { projectId: local.source.projectId } : {}),
-  ...(manifest.replaces === undefined ? {} : { replaces: manifest.replaces }),
+  ...(manifest.replaces === undefined || (local.origin === "received" && local.senderKeyChanged)
+    ? {}
+    : { replaces: manifest.replaces }),
 });
 
 /** Count the files still present without following links in a damaged folder. */
@@ -170,6 +172,7 @@ export class BundleStore extends Context.Service<
      */
     readonly put: <E, R>(
       make: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>,
+      received?: ShareBundleManifest,
     ) => Effect.Effect<ShareBundleDetail, E | ShareBundleError, R>;
     /** Healthy bundles newest first, followed by damaged folders identified by their directory name. */
     readonly list: Effect.Effect<
@@ -488,7 +491,10 @@ export const make = (
       return null;
     };
 
-    const put = <E, R>(build: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>) =>
+    const put = <E, R>(
+      build: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>,
+      received?: ShareBundleManifest,
+    ) =>
       writes.withPermits(1)(
         Effect.gen(function* () {
           const existing = yield* Effect.tryPromise({
@@ -497,42 +503,53 @@ export const make = (
           });
           if (existing.bundles.length + existing.damaged.length >= limits.maxBundles)
             return yield* quotaRefusal(limits);
-          const id = NodeCrypto.randomBytes(16).toString("hex") as ShareBundleId;
-          const write = yield* Effect.tryPromise({
-            try: () => openWrite(id, existing),
-            catch: () => failed("The bundle could not be saved."),
-          });
-          return yield* Effect.gen(function* () {
-            const draft = yield* build({ id, openBlob: write.openBlob });
-            // Received manifests may refer to a version never imported here.
-            if (
-              draft.local.origin === "own" &&
-              draft.replaces !== undefined &&
-              !existing.bundles.some(({ manifest }) => manifest.id === draft.replaces)
-            )
-              return yield* notFound();
-            const refusal = entryRefusal(draft.entries, write.known);
-            if (refusal !== null) return yield* refusal;
-            const manifest: ShareBundleManifest = {
-              version: 1,
-              id,
-              title: draft.title,
-              createdAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-              entries: draft.entries.toSorted((left, right) => byCodeUnit(left.path, right.path)),
-              ...(draft.startPage === undefined ? {} : { startPage: draft.startPage }),
-              ...(draft.replaces === undefined ? {} : { replaces: draft.replaces }),
-              rootHash: shareBundleRootHash(draft.entries),
-            };
-            yield* Effect.tryPromise({
-              try: () => write.finish(manifest, draft),
-              catch: () => failed("The bundle could not be saved."),
-            });
-            return { manifest, local: draft.local };
-          }).pipe(
-            // Never release the writer permit or roll back blobs while a file
-            // operation is still in flight, especially the final rename.
-            Effect.onError(() => Effect.promise(write.abandon)),
-            Effect.uninterruptible,
+          // A signed id and timestamp cannot be regenerated on receipt.
+          const id = received?.id ?? (NodeCrypto.randomBytes(16).toString("hex") as ShareBundleId);
+          if (received && (!folderOf(id) || (yield* Effect.promise(() => exists(folderOf(id)!)))))
+            return yield* refuse("invalid", "This bundle id is already on this machine.");
+          return yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const write = yield* Effect.tryPromise({
+                try: () => openWrite(id, existing),
+                catch: () => failed("The bundle could not be saved."),
+              });
+              return yield* Effect.gen(function* () {
+                const makeDraft = build({ id, openBlob: write.openBlob });
+                const draft = yield* received ? Effect.interruptible(makeDraft) : makeDraft;
+                // Received manifests may refer to a version never imported here.
+                if (
+                  draft.local.origin === "own" &&
+                  draft.replaces !== undefined &&
+                  !existing.bundles.some(({ manifest }) => manifest.id === draft.replaces)
+                )
+                  return yield* notFound();
+                const refusal = entryRefusal(draft.entries, write.known);
+                if (refusal !== null) return yield* refusal;
+                const manifest: ShareBundleManifest = received ?? {
+                  version: 1,
+                  id,
+                  title: draft.title,
+                  createdAt: DateTime.formatIso(
+                    DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+                  ),
+                  entries: draft.entries.toSorted((left, right) =>
+                    byCodeUnit(left.path, right.path),
+                  ),
+                  ...(draft.startPage === undefined ? {} : { startPage: draft.startPage }),
+                  ...(draft.replaces === undefined ? {} : { replaces: draft.replaces }),
+                  rootHash: shareBundleRootHash(draft.entries),
+                };
+                yield* Effect.tryPromise({
+                  try: () => write.finish(manifest, draft),
+                  catch: () => failed("The bundle could not be saved."),
+                });
+                return { manifest, local: draft.local };
+              }).pipe(
+                // Never release the writer permit or roll back blobs while a file
+                // operation is still in flight, especially the final rename.
+                Effect.onError(() => Effect.promise(write.abandon)),
+              );
+            }),
           );
         }),
       );

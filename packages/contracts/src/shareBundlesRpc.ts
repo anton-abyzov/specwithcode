@@ -11,6 +11,10 @@ import {
   ShareBundleListInput,
   ShareFreezeInput,
   ShareExportInput,
+  ShareImportInput,
+  ShareImportResult,
+  ShareAddToProjectInput,
+  ShareAddToProjectResult,
   SharePreview,
   SharePreviewInput,
 } from "./shareBundles.ts";
@@ -21,6 +25,8 @@ export const SHARE_BUNDLES_RPC_METHODS = {
   shareBundlesList: "shareBundles.list",
   shareBundlesGet: "shareBundles.get",
   shareBundlesExportZip: "shareBundles.exportZip",
+  shareBundlesImportZip: "shareBundles.importZip",
+  shareBundlesAddToProject: "shareBundles.addToProject",
   shareBundlesDelete: "shareBundles.delete",
 } as const;
 
@@ -37,6 +43,16 @@ export const shareBundlesRpcs = [
   Rpc.make(M.shareBundlesExportZip, {
     payload: ShareExportInput,
     success: ShareBundleIdInput,
+    error,
+  }),
+  Rpc.make(M.shareBundlesImportZip, {
+    payload: ShareImportInput,
+    success: ShareImportResult,
+    error,
+  }),
+  Rpc.make(M.shareBundlesAddToProject, {
+    payload: ShareAddToProjectInput,
+    success: ShareAddToProjectResult,
     error,
   }),
   Rpc.make(M.shareBundlesDelete, {

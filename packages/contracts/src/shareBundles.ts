@@ -410,6 +410,8 @@ export const ShareBundleLocalRecord = Schema.Union([
     origin: Schema.Literal("received"),
     signerFingerprint: Schema.String,
     importedAt: IsoDateTime,
+    /** Ignore the signed replacement claim locally if the previous key differs. */
+    senderKeyChanged: Schema.optional(Schema.Boolean),
   }),
 ]);
 export type ShareBundleLocalRecord = typeof ShareBundleLocalRecord.Type;
@@ -493,3 +495,33 @@ export const ShareExportInput = Schema.Struct({
   path: Schema.String.check(Schema.isMinLength(1)),
 });
 export type ShareExportInput = typeof ShareExportInput.Type;
+
+export const ShareImportInput = Schema.Struct({ path: ShareExportInput.fields.path });
+export type ShareImportInput = typeof ShareImportInput.Type;
+export const ShareImportResult = Schema.Struct({
+  ...ShareBundleDetail.fields,
+  senderKeyChanged: Schema.Boolean,
+});
+export type ShareImportResult = typeof ShareImportResult.Type;
+
+export const ShareAddToProjectInput = Schema.Struct({
+  id: ShareBundleId,
+  projectId: ProjectId,
+  folder: RelativePath,
+  dryRun: Schema.Boolean,
+  settings: ChoicePaths,
+});
+export type ShareAddToProjectInput = typeof ShareAddToProjectInput.Type;
+export const ShareAddToProjectResult = Schema.Struct({
+  folder: RelativePath,
+  title: Schema.String,
+  origin: ShareBundleOrigin,
+  risks: Schema.Array(
+    Schema.Struct({
+      path: RelativePath,
+      kind: Schema.Literals(["html", "script", "settings"]),
+    }),
+  ),
+  written: Schema.Array(RelativePath),
+});
+export type ShareAddToProjectResult = typeof ShareAddToProjectResult.Type;
