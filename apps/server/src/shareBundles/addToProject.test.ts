@@ -52,7 +52,7 @@ const read: BlobReader = async function* () {
 };
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const root = yield* fs.makeTempDirectoryScoped();
+  const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
   const folder = NodePath.join(root, input.folder);
   return { fs, root, folder };
 });
@@ -202,5 +202,32 @@ it.effect("waits for rollback when interrupted between chunks", () =>
     resume.resolve();
     yield* Fiber.join(interrupt);
     expect(yield* fs.exists(folder)).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("checks protected files during preview and accepts a trailing project separator", () =>
+  Effect.gen(function* () {
+    const { root, folder, fs } = yield* fixture;
+    const detail = bundle([entry("ok"), entry("protected")]);
+    const policy = {
+      ...guard,
+      isDenied: (path: string) => NodePath.basename(path) === "protected",
+    };
+    for (const dryRun of [true, false]) {
+      const error = yield* addToProject({ ...input, dryRun }, root, detail, read, policy).pipe(
+        Effect.flip,
+      );
+      expect(error.message).toContain("protected");
+      expect(yield* fs.exists(folder)).toBe(false);
+    }
+    const alias = NodePath.join(root, "alias");
+    yield* fs.symlink(root, alias);
+    yield* fs.makeDirectory(NodePath.join(root, "nested"));
+    yield* addToProject(input, NodePath.join(alias, "nested"), detail, read, guard).pipe(
+      Effect.flip,
+    );
+    expect(yield* fs.exists(NodePath.join(root, "nested", "copy"))).toBe(false);
+    yield* addToProject(input, root + NodePath.sep, detail, read, guard);
+    expect(yield* fs.readFileString(NodePath.join(folder, "ok"))).toBe("ab");
   }).pipe(Effect.provide(NodeServices.layer)),
 );

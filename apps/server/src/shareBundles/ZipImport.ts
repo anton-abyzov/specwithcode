@@ -43,14 +43,14 @@ type Policy = Parameters<typeof exportPath>[1];
 async function openChecked(path: string, policy: Policy) {
   const denied = () =>
     refuse("Choose a regular .zip file outside protected folders, without links.", "invalid");
-  if (!NodePath.isAbsolute(path) || path.split(NodePath.sep).includes("..")) throw denied();
+  if (!NodePath.isAbsolute(path) || path.split(/[\\/]/).includes("..")) throw denied();
   const stat = (name: string) => NodeFSP.lstat(name, { bigint: true });
   const state = await NodeFSP.stat(policy.stateDir, { bigint: true });
   const home = await NodeFSP.stat(policy.home, { bigint: true });
   const same = (a: NodeFS.BigIntStats, b: NodeFS.BigIntStats) => a.dev === b.dev && a.ino === b.ino;
   const check = async () => {
     let folder = NodePath.parse(path).root;
-    const parts = path.slice(folder.length).split(NodePath.sep);
+    const parts = path.slice(folder.length).split(NodePath.sep === "\\" ? /[\\/]/ : "/");
     for (const [i, part] of parts.entries()) {
       const parent = await stat(folder);
       if (
@@ -72,50 +72,64 @@ async function openChecked(path: string, policy: Policy) {
       throw denied();
     if (info.size > BigInt(maxBytes + framing))
       throw refuse("The archive exceeds 4 GiB plus 64 MiB of framing.", "too_large");
-    return info;
+    const parent = await stat(NodePath.dirname(target));
+    if (!parent.isDirectory() || !same(parent, await stat(NodePath.dirname(path)))) throw denied();
+    return { info, parent, target };
   };
   const before = await check();
   const fd = await NodeUtil.promisify(NodeFS.open)(
-    path,
+    before.target,
     NodeFS.constants.O_RDONLY |
       (NodeFS.constants.O_NOFOLLOW ?? 0) |
       (NodeFS.constants.O_NONBLOCK ?? 0),
   );
   try {
     const opened = await NodeUtil.promisify(NodeFS.fstat)(fd, { bigint: true });
+    const after = await check();
     if (
       !opened.isFile() ||
-      !same(before, opened) ||
-      !same(opened, await check()) ||
+      !same(before.info, opened) ||
+      !same(opened, after.info) ||
+      !same(before.parent, after.parent) ||
       opened.nlink !== 1n ||
-      opened.size !== before.size
+      opened.size !== before.info.size
     )
       throw denied();
     return fd;
   } catch (cause) {
-    await NodeUtil.promisify(NodeFS.close)(fd);
+    await NodeUtil.promisify(NodeFS.close)(fd).catch(() => undefined);
     throw cause;
   }
 }
 
-async function consume(
-  entry: Entry,
+export async function consumeZipEntry(
+  entry: Pick<Entry, "compressedSize" | "uncompressedSize">,
   stream: NodeStream.Readable,
   limit: number,
   write: (chunk: Buffer) => Promise<void>,
   signal: AbortSignal,
 ) {
-  let size = 0;
-  for await (const chunk of stream) {
+  const abort = () => {
+    stream.destroy();
+  };
+  signal.addEventListener("abort", abort, { once: true });
+  try {
     signal.throwIfAborted();
-    size += chunk.length;
-    if (size > entry.compressedSize * 200)
-      throw refuse("A zip entry expands beyond 200 times its compressed size.", "too_large");
-    if (size > limit) throw refuse("A zip entry exceeds its allowed size.", "too_large");
-    await write(chunk);
+    let size = 0;
+    for await (const chunk of stream) {
+      signal.throwIfAborted();
+      size += chunk.length;
+      if (size > entry.compressedSize * 200)
+        throw refuse("A zip entry expands beyond 200 times its compressed size.", "too_large");
+      if (size > limit) throw refuse("A zip entry exceeds its allowed size.", "too_large");
+      await write(chunk);
+    }
+    signal.throwIfAborted();
+    if (size !== entry.uncompressedSize || size !== limit)
+      throw refuse("A zip entry does not match its declared size.");
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
-  if (size !== entry.uncompressedSize || size !== limit)
-    throw refuse("A zip entry does not match its declared size.");
 }
 
 const decode = Schema.decodeUnknownSync(ShareBundleManifest, { onExcessProperty: "error" });
@@ -230,7 +244,7 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
         return yield* Effect.tryPromise({
           try: async (signal) => {
             const chunks: Buffer[] = [];
-            await consume(
+            await consumeZipEntry(
               member,
               stream,
               member.uncompressedSize,
@@ -297,7 +311,7 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
                   const copy = async () => {
                     const blob = await writer.openBlob();
                     try {
-                      await consume(
+                      await consumeZipEntry(
                         entry,
                         stream,
                         file.size,

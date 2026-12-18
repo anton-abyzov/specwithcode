@@ -32,7 +32,9 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
               new ShareBundleError({
                 code: "person_only",
                 message:
-                  "Only a person using Persi on this machine can do this. Import requires the desktop app.",
+                  method === WS_METHODS.shareBundlesImportZip
+                    ? "Only a person using the Persi desktop app on this machine can import a bundle."
+                    : "Only a person using Persi on this machine can do this.",
               }),
           },
         );

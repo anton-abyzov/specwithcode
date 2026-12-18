@@ -17,7 +17,8 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../config.ts";
 import { signedBytes } from "./BundleSigning.ts";
 import { make, shareBundleRootHash } from "./BundleStore.ts";
-import { importZip } from "./ZipImport.ts";
+import * as NodeStream from "node:stream";
+import { consumeZipEntry, importZip } from "./ZipImport.ts";
 
 interface Member {
   name: string;
@@ -116,7 +117,7 @@ const config = ServerConfig.layerTest(process.cwd(), { prefix: "import-" }).pipe
 );
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const home = yield* fs.makeTempDirectoryScoped();
+  const home = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
   const { stateDir, shareBundlesDir } = yield* ServerConfig.ServerConfig;
   const path = NodePath.join(home, "book.zip");
   const guard = {
@@ -295,6 +296,54 @@ it.effect("waits for a pending commit and removes its blob on interruption", () 
     yield* Effect.yieldNow;
     resume.resolve();
     yield* Fiber.join(interrupt);
+    yield* empty;
+  }).pipe(Effect.provide(config)),
+);
+
+it("aborts a stalled zip stream without waiting for another chunk", async () => {
+  const started = Promise.withResolvers<void>();
+  const stream = new NodeStream.Readable({
+    read() {
+      started.resolve();
+    },
+  });
+  const controller = new AbortController();
+  const pending = consumeZipEntry(
+    { compressedSize: 1, uncompressedSize: 1 },
+    stream,
+    1,
+    async () => {},
+    controller.signal,
+  );
+  await started.promise;
+  controller.abort();
+  await expect(pending).rejects.toThrow();
+  expect(stream.destroyed).toBe(true);
+});
+it("refuses any output for zero compressed bytes before passing it to staging", async () => {
+  let written = false;
+  await expect(
+    consumeZipEntry(
+      { compressedSize: 0, uncompressedSize: 1 },
+      NodeStream.Readable.from([Buffer.from("x")]),
+      1,
+      async () => {
+        written = true;
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("200 times");
+  expect(written).toBe(false);
+});
+it.effect("refuses an archive below a symlinked ancestor", () =>
+  Effect.gen(function* () {
+    const { fs, path, policy, store, home, empty } = yield* fixture;
+    yield* fs.writeFile(path, archive([data, signed]));
+    const alias = NodePath.join(home, "alias");
+    yield* fs.symlink(home, alias);
+    expect(
+      (yield* importZip(NodePath.join(alias, "book.zip"), policy, store).pipe(Effect.flip)).code,
+    ).toBe("invalid");
     yield* empty;
   }).pipe(Effect.provide(config)),
 );

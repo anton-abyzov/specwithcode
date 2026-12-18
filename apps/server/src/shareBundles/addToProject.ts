@@ -17,7 +17,7 @@ import {
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { SensitivePathGuard } from "../workspace/WorkspaceSensitivePaths.ts";
+import { realpathNative, type SensitivePathGuard } from "../workspace/WorkspaceSensitivePaths.ts";
 import type { BlobReader } from "./ZipWriter.ts";
 
 const isBundleError = Schema.is(ShareBundleError);
@@ -58,7 +58,7 @@ type Guard = Pick<SensitivePathGuard, "isDenied" | "matchesProtectedIdentity">;
 async function copy(
   platform: NodeJS.Platform,
   input: ShareAddToProjectInput,
-  root: string,
+  projectPath: string,
   { manifest, local }: ShareBundleDetail,
   read: BlobReader,
   guard: Guard,
@@ -68,7 +68,8 @@ async function copy(
   const safe = (name: string) =>
     shareBundlePath(name).ok && !shareBundlePathKey(name).split("/").includes(".git");
   if (
-    !NodePath.isAbsolute(root) ||
+    !NodePath.isAbsolute(projectPath) ||
+    projectPath.split(/[\\/]/).includes("..") ||
     !safe(folder) ||
     folder.includes("/") ||
     settingsFolders.has(shareBundlePathKey(folder))
@@ -93,6 +94,7 @@ async function copy(
   const written: string[] = [];
   const result = { folder, title: manifest.title, origin: local.origin, risks, written };
   const identities = new Map<string, Identity>();
+  const root = NodePath.resolve(projectPath);
   const destination = NodePath.join(root, folder);
   const ancestors = (path: string) => {
     const chain = [path];
@@ -114,11 +116,14 @@ async function copy(
       if (!expected || !same(expected, await stat(dir))) throw changed();
     }
   };
-  if (
-    guard.isDenied(destination, "write") ||
-    (await guard.matchesProtectedIdentity(root, new Map(), "write"))
-  )
+  const canonical = await realpathNative(root);
+  if (!same(identities.get(root)!, await stat(canonical))) throw changed();
+  const denied = (relative: string) =>
+    guard.isDenied(NodePath.join(destination, relative), "write") ||
+    guard.isDenied(NodePath.join(canonical, folder, relative), "write");
+  if (denied("") || (await guard.matchesProtectedIdentity(root, new Map(), "write")))
     throw refuse("Choose a project outside protected folders.");
+  for (const entry of files) if (denied(entry.path)) throw refuse("A destination is protected.");
   const exists = await stat(destination).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -132,7 +137,11 @@ async function copy(
     const dir = await pin(platform, parent, identities.get(parent)!);
     try {
       const name = NodePath.join(dir.path, NodePath.basename(path));
-      await NodeFSP.mkdir(name, { mode: 0o700 });
+      await NodeFSP.mkdir(name, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "EEXIST" && path === destination)
+          throw refuse("That folder already exists.");
+        throw error;
+      });
       const created = await stat(name);
       if (!created.isDirectory()) throw changed();
       identities.set(path, created);
@@ -145,7 +154,7 @@ async function copy(
     await createFolder(destination);
     for (const entry of files) {
       const target = NodePath.join(destination, entry.path);
-      if (guard.isDenied(target, "write")) throw refuse("A destination is protected.");
+      if (denied(entry.path)) throw refuse("A destination is protected.");
       const parent = NodePath.dirname(target);
       for (const path of ancestors(parent)) if (!identities.has(path)) await createFolder(path);
       await check(parent);
@@ -192,23 +201,32 @@ async function copy(
     return result;
   } catch (error) {
     // Never recursively remove a replacement at the requested name.
-    const original = identities.get(destination);
-    if (
-      original &&
-      same(identities.get(root)!, await NodeFSP.stat(project.path, { bigint: true }))
-    ) {
-      for (const name of new Set([folder, ...(await NodeFSP.readdir(project.path))])) {
-        const candidate = NodePath.join(project.path, name);
-        const current = await stat(candidate).catch(() => null);
-        if (current?.isDirectory() && same(current, original)) {
+    try {
+      const original = identities.get(destination);
+      if (original) {
+        if (!same(identities.get(root)!, await NodeFSP.stat(project.path, { bigint: true })))
+          throw changed();
+        const removeOriginal = async (name: string) => {
+          const candidate = NodePath.join(project.path, name);
+          const current = await stat(candidate).catch(() => null);
+          if (!current?.isDirectory() || !same(current, original)) return false;
           await NodeFSP.rm(candidate, { recursive: true, force: true });
-          break;
+          return true;
+        };
+        if (!(await removeOriginal(folder))) {
+          // Search siblings only when the folder was renamed mid-copy.
+          for (const name of await NodeFSP.readdir(project.path)) {
+            if (await removeOriginal(name)) break;
+          }
         }
       }
+    } catch {
+      const reason = isBundleError(error) ? error.message : "Persi could not copy the bundle.";
+      throw refuse(reason + " The new folder may still contain files.");
     }
     throw error;
   } finally {
-    await project.close();
+    await project.close().catch(() => undefined);
   }
 }
 

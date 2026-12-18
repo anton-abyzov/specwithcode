@@ -34,7 +34,9 @@ const config = ServerConfig.layerTest(process.cwd(), { prefix: "bundle-service-"
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: "bundle-project-" });
+  const project = yield* fs
+    .makeTempDirectoryScoped({ prefix: "bundle-project-" })
+    .pipe(Effect.flatMap(fs.realPath));
   const state = yield* ServerConfig.ServerConfig;
   const file = path.join(project, "index.html");
   yield* fs.writeFileString(file, "first");
