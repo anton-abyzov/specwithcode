@@ -139,6 +139,7 @@ export * from "./skillPublication.ts";
 export * from "./workflowCapabilities.ts";
 export * from "./threadIncrementProgress.ts";
 export * from "./threadSkillUses.ts";
+export * from "./skillEvals.ts";
 
 export * from "./machineHandoff.ts";
 export * from "./handoffMode.ts";

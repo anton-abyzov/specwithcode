@@ -14,6 +14,7 @@ import * as SlackSendCards from "./mcp/toolkits/slack/sendApproval.ts";
 import * as CoordinatorMessageOutbox from "./project/CoordinatorMessageOutbox.ts";
 import * as CoordinatorMessageRpc from "./project/CoordinatorMessageRpc.ts";
 import * as AssistantReachRpc from "./project/AssistantReachRpc.ts";
+import * as SkillEvalsRpc from "./skillEvals/SkillEvalsRpc.ts";
 import { teamRulesReachOff, teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules, watchTeamRules } from "./teamRules/TeamRules.ts";
 import * as Scheduler from "./scheduling/Scheduler.ts";
@@ -1174,6 +1175,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // The assistant's "Use all my projects" button (1687) needs the same
   // ProjectActionRequests and ProjectService instances layerOrchestrationApplication provides below.
   Layer.merge(ReplayMarkers.layer, AssistantReachRpc.layerRpcHandlers),
+  // Skill evals (1928): one run tracker for every connection.
+  SkillEvalsRpc.layerRpcHandlers,
 ).pipe(
   // Core Services
   Layer.provideMerge(layerOrchestrationApplication),

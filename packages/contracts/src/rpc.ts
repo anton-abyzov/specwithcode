@@ -56,6 +56,7 @@ import {
   projectPlanningRpcs,
   projectKnowledgeRpcs,
   projectSkillsActionRpcs,
+  skillEvalsRpcs,
   ProjectAssistantReachProposeRpc,
   ProjectCoordinatorMessagesRpc,
   projectWorkspaceRpcs,
@@ -2783,6 +2784,11 @@ export const WsCoordinatorMessagesRpcGroup = RpcGroup.make(
   ProjectCoordinatorMessagesRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** Skill evals (1928); its own group for the same depth reason. */
+export const WsSkillEvalsRpcGroup = RpcGroup.make(...skillEvalsRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** The assistant's "Use all my projects" card (1687); its own group for the same depth reason. */
 export const WsAssistantReachRpcGroup = RpcGroup.make(ProjectAssistantReachProposeRpc).middleware(
   RpcScopeAuthorization,
@@ -2835,4 +2841,5 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
   .merge(WsCoordinatorMessagesRpcGroup)
   .merge(WsAssistantReachRpcGroup)
+  .merge(WsSkillEvalsRpcGroup)
   .merge(WsDocumentSessionRpcGroup);

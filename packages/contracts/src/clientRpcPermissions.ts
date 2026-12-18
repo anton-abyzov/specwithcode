@@ -62,6 +62,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Installs on other machines, like a fleet update.
   [WS_METHODS.projectsSkillsFleetPush]: AuthEnvironmentMaintainScope,
   [WS_METHODS.projectsSkillAuthoring]: AuthFilesystemWriteScope,
+  // Skill evals (1928). Save and draft widen below; a run spends model calls.
+  [WS_METHODS.projectsSkillEvalsSaveCases]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsSkillEvalsDraftCases]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsSkillEvalsStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsSkillEvalsCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsSkillsStudioLink]: AuthOrchestrationOperateScope,
   // Skill repos, search and updates on this machine. Each widens per operation below.
   [WS_METHODS.projectsSkillRepos]: AuthOrchestrationReadScope,
@@ -564,6 +569,17 @@ export function clientRpcRequiredScopes(
       return [AuthFilesystemWriteScope, AuthTerminalOperateScope];
     return [AuthFilesystemWriteScope];
   }
+  // A preview reads the skill folder; a confirmed save writes it.
+  if (method === WS_METHODS.projectsSkillEvalsSaveCases)
+    return (input as { confirm?: unknown } | null | undefined)?.confirm === true
+      ? [AuthFilesystemReadScope, AuthFilesystemWriteScope]
+      : [AuthFilesystemReadScope];
+  // Drafting and running read the skill and spend model calls.
+  if (
+    method === WS_METHODS.projectsSkillEvalsDraftCases ||
+    method === WS_METHODS.projectsSkillEvalsStart
+  )
+    return [AuthFilesystemReadScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.projectsSkillCopies) {
     const operation = (input as { operation?: unknown } | undefined)?.operation;
     return operation === "read" || operation === "preview"
