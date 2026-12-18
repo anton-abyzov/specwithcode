@@ -83,14 +83,21 @@ describe("RemoteWorkerStore", () => {
       yield* store.modify("rwt:following-old", () =>
         row({ id: "rwt:following-old", state: "following", updatedAt: old }),
       );
+      yield* store.modify("rwt:paused-old", () =>
+        row({ id: "rwt:paused-old", state: "paused_auth", updatedAt: old }),
+      );
+      yield* store.modify("rwt:paused-new", () =>
+        row({ id: "rwt:paused-new", state: "paused_auth", updatedAt: "2026-10-11T00:00:00.000Z" }),
+      );
       yield* store.modify("rwt:idle-new", () =>
         row({ id: "rwt:idle-new", state: "idle", updatedAt: "2026-10-11T00:00:00.000Z" }),
       );
       const removed = yield* store.prune(Date.parse("2026-10-12T00:00:00.000Z"));
-      expect(removed).toBe(1);
+      expect(removed).toBe(2);
       expect((yield* store.list).map((worker) => worker.id).toSorted()).toEqual([
         "rwt:following-old",
         "rwt:idle-new",
+        "rwt:paused-new",
       ]);
     }).pipe(Effect.provide(layer)),
   );

@@ -21,6 +21,8 @@ import {
   StudioFleetTailscaleSignInInput,
   StudioFleetTailscaleSignInResult,
   StudioFleetTailscaleStatus,
+  StudioFleetRemoteWorkerDismissInput,
+  StudioFleetRemoteWorkerDismissResult,
   StudioFleetRemoteWorkersResult,
   StudioFleetWorkersAccountJoinInput,
   StudioFleetWorkersAllowInput,
@@ -1446,6 +1448,19 @@ class EnvironmentStudioFleetHttpApi extends HttpApiGroup.make("studioFleet")
       query: StudioFleetRemoteWorkersQuery,
       success: StudioFleetRemoteWorkersResult,
       error: [...EnvironmentScopedOperationErrors, EnvironmentHttpInternalServerError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("dismissRemoteWorker", "/api/studio/fleet/remote-workers/dismiss", {
+      headers: OptionalBearerHeaders,
+      payload: StudioFleetRemoteWorkerDismissInput,
+      success: StudioFleetRemoteWorkerDismissResult,
+      error: [
+        ...EnvironmentScopedOperationErrors,
+        EnvironmentHttpBadRequestError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

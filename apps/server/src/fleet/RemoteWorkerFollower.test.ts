@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
@@ -7,6 +8,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import type { CoordinatorStandbyShadowWorker } from "../project/CoordinatorStandbyStore.ts";
+import type { FleetConfig } from "../studioFleet.ts";
 
 import type { FakeToolHandler } from "./fakeStudioMcp.testkit.ts";
 import * as RemoteStudioMcpClient from "./RemoteStudioMcpClient.ts";
@@ -435,6 +437,143 @@ describe("RemoteWorkerFollower", () => {
       );
     }).pipe(Effect.provide(layer));
   });
+
+  it.live(
+    "settles paused_auth rows for removed machines and lets dismissWorker stop paused_auth only",
+    () => {
+      const { layer } = setup({
+        studio_thread_wait: () => stillRunning("b-run-1"),
+      });
+      return Effect.gen(function* () {
+        const store = yield* RemoteWorkerStore.RemoteWorkerStore;
+        const follower = yield* RemoteWorkerFollower.RemoteWorkerFollower;
+        const workers = yield* RemoteWorkers.RemoteWorkers;
+
+        const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        const baseRow = (
+          id: string,
+          machineId: string,
+          state: RemoteWorkerStore.RemoteWorkerRecord["state"],
+        ) => ({
+          id,
+          callerThreadId: "coordinator",
+          projectId: "project-1",
+          machineId,
+          environmentId: "env-" + machineId,
+          remoteProjectId: "remote-project",
+          remoteThreadId: "b-thread-1",
+          title: "Watch battery fix",
+          launchStartedAt: nowIso,
+          followedRunId: "b-run-1",
+          reportBack: true,
+          state,
+          lastStatus: null,
+          deliveredRunIds: [],
+          lostContactNotified: false,
+          lastError: state === "paused_auth" ? "revoked" : null,
+          updatedAt: nowIso,
+        });
+
+        yield* store.modify("rwt:removed-machine", () =>
+          baseRow("rwt:removed-machine", "gone-machine", "paused_auth"),
+        );
+        yield* store.modify("rwt:known-paused", () =>
+          baseRow("rwt:known-paused", "m1", "paused_auth"),
+        );
+        yield* store.modify("rwt:known-following", () =>
+          baseRow("rwt:known-following", "m1", "following"),
+        );
+
+        yield* follower.recheckAuth;
+        const afterRecheck = yield* store.list;
+        expect(afterRecheck.find((row) => row.id === "rwt:removed-machine")).toMatchObject({
+          state: "stopped",
+          lastError: "This machine is no longer configured.",
+        });
+        // Known machine with revoked/not_allowed grant stays paused_auth until allowed or dismissed.
+        expect(afterRecheck.find((row) => row.id === "rwt:known-paused")?.state).toBe(
+          "paused_auth",
+        );
+
+        // dismissWorker transitions paused_auth -> stopped and refuses non-paused_auth rows.
+        expect(yield* workers.dismissWorker!("rwt:known-paused")).toBe(true);
+        expect(yield* workers.dismissWorker!("rwt:known-paused")).toBe(false);
+        expect(yield* workers.dismissWorker!("rwt:known-following")).toBe(false);
+        const afterDismiss = yield* store.list;
+        expect(afterDismiss.find((row) => row.id === "rwt:known-paused")).toMatchObject({
+          state: "stopped",
+          lastError: "Stopped following.",
+        });
+        expect(afterDismiss.find((row) => row.id === "rwt:known-following")?.state).toBe(
+          "following",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.live(
+    "preserves paused_auth rows when studio-fleet.json is absent or has invalidEntries",
+    () => {
+      let configOverride: FleetConfig | null = null;
+      const { layer } = setup(
+        { studio_thread_wait: () => stillRunning("b-run-1") },
+        {},
+        { fleetConfig: () => configOverride },
+      );
+      return Effect.gen(function* () {
+        const store = yield* RemoteWorkerStore.RemoteWorkerStore;
+        const follower = yield* RemoteWorkerFollower.RemoteWorkerFollower;
+        const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        yield* store.modify("rwt:paused-missing-config", () => ({
+          id: "rwt:paused-missing-config",
+          callerThreadId: "coordinator",
+          projectId: "project-1",
+          machineId: "m1",
+          environmentId: "env-m1",
+          remoteProjectId: "remote-project",
+          remoteThreadId: "b-thread-1",
+          title: "Watch battery fix",
+          launchStartedAt: nowIso,
+          followedRunId: "b-run-1",
+          reportBack: true,
+          state: "paused_auth" as const,
+          lastStatus: null,
+          deliveredRunIds: [],
+          lostContactNotified: false,
+          lastError: "revoked",
+          updatedAt: nowIso,
+        }));
+
+        // Absent studio-fleet.json (null) must not settle paused_auth rows to stopped.
+        configOverride = null;
+        yield* follower.recheckAuth;
+        expect(
+          (yield* store.list).find((row) => row.id === "rwt:paused-missing-config")?.state,
+        ).toBe("paused_auth");
+
+        // Tolerant parse with invalidEntries must not settle paused_auth rows either.
+        configOverride = {
+          version: 1,
+          machines: [],
+          invalidEntries: [{ index: 0, reason: "corrupt machine line" }],
+        };
+        yield* follower.recheckAuth;
+        expect(
+          (yield* store.list).find((row) => row.id === "rwt:paused-missing-config")?.state,
+        ).toBe("paused_auth");
+
+        // Clean empty config (all machines removed) settles the row to stopped.
+        configOverride = { version: 1, machines: [] };
+        yield* follower.recheckAuth;
+        expect(
+          (yield* store.list).find((row) => row.id === "rwt:paused-missing-config"),
+        ).toMatchObject({
+          state: "stopped",
+          lastError: "This machine is no longer configured.",
+        });
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.live("tells the caller once per outage that its worker's machine is gone", () => {
     let down = true;

@@ -306,6 +306,23 @@ export function requestRemoteWorkers(prepared: PreparedConnection, projectId: Pr
     });
   });
 }
+/** Stops following a paused_auth remote worker so its card no longer pins as active. */
+export function requestDismissRemoteWorker(prepared: PreparedConnection, id: string) {
+  return Effect.gen(function* () {
+    const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+    const remoteAuthorization = yield* Effect.serviceOption(RemoteEnvironmentAuthorization);
+    return yield* executeAuthenticatedEnvironmentHttpRequest({
+      prepared,
+      signer,
+      remoteAuthorization,
+      group: "studioFleet",
+      method: "POST",
+      url: (base) => environmentEndpointUrl(base, "/api/studio/fleet/remote-workers/dismiss"),
+      timeoutMs: 15000,
+      request: ({ client, headers }) => client.dismissRemoteWorker({ headers, payload: { id } }),
+    });
+  });
+}
 /**
  * Removes a machine from this server's list and gives up what this server
  * holds there: its worker grant and the management token from the invitation.

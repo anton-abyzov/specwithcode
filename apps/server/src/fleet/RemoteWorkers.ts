@@ -338,6 +338,10 @@ export interface RemoteWorkersShape {
   readonly localMachineFacts?: Effect.Effect<CachedMachineFacts>;
   readonly recordLaunch?: (machineId: string, peerObservedAt?: string) => Effect.Effect<void>;
   readonly forgetMachineProfile?: (environmentId: string) => Effect.Effect<void>;
+  readonly dismissWorker?: (
+    id: string,
+  ) => Effect.Effect<boolean, RemoteWorkerStore.RemoteWorkerStoreError>;
+  readonly recheckAuth?: Effect.Effect<void>;
 }
 
 /** A thread link's environment (for another machine's thread) and decoded thread id. */
@@ -386,6 +390,8 @@ const disabled: RemoteWorkersShape = {
   localMachineFacts: Effect.succeed({}),
   recordLaunch: () => Effect.void,
   forgetMachineProfile: () => Effect.void,
+  dismissWorker: () => Effect.succeed(false),
+  recheckAuth: Effect.void,
 };
 
 export { remoteFailure };
@@ -1458,6 +1464,23 @@ const make = Effect.gen(function* () {
   const workersForProject: RemoteWorkersShape["workersForProject"] = (projectId) =>
     Effect.map(workersForProjects([projectId]), ([project]) => project?.workers ?? []);
 
+  const dismissWorker: NonNullable<RemoteWorkersShape["dismissWorker"]> = (id) =>
+    Effect.gen(function* () {
+      const updatedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+      let dismissed = false;
+      yield* store.modify(id, (current) => {
+        if (current?.state !== "paused_auth") return undefined;
+        dismissed = true;
+        return {
+          ...current,
+          state: "stopped",
+          lastError: "Stopped following.",
+          updatedAt,
+        };
+      });
+      return dismissed;
+    });
+
   const machineLabels: RemoteWorkersShape["machineLabels"] = machines.pipe(
     Effect.map(
       (configured) =>
@@ -1494,6 +1517,8 @@ const make = Effect.gen(function* () {
     coordinatorWorkerMachine,
     workersForProject,
     workersForProjects,
+    dismissWorker,
+    recheckAuth: follower.recheckAuth,
   } satisfies RemoteWorkersShape;
 });
 

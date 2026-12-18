@@ -482,6 +482,130 @@ describe("RemoteStudioMcpClient over Persi", () => {
     }),
   );
 
+  it.effect(
+    "treats transient invalid_dpop_proof 401 and 503 as unreachable without revoking the grant",
+    () =>
+      Effect.gen(function* () {
+        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-mcp-dpop-"));
+        const key = yield* Effect.promise(() => loadOrCreateFleetProofKey(baseDir));
+        const grant = studioToken({ sid: "grant-dpop", jkt: key.thumbprint });
+        const remote = fakeStudioMcp({
+          origin: ORIGIN,
+          alsoAnswersOn: [CONNECT_ORIGIN],
+          offline: new Set([ORIGIN]),
+          environmentId: "env-m1",
+          tokens: [grant],
+          tools: { studio_thread_read: () => ({ result: { thread: remoteThread } }) },
+        });
+        let override: Response | null = null;
+        const fetcher = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.pathname === "/mcp" && override !== null) {
+            const next = override;
+            override = null;
+            return next;
+          }
+          return remote.fetcher(input, init);
+        }) as typeof fetch;
+        const machine = { ...target, connectUrl: CONNECT_ORIGIN };
+        const rejected: string[] = [];
+        const layer = RemoteStudioMcpClient.layer.pipe(
+          Layer.provide(
+            Layer.mock(FleetWorkerGrants.FleetWorkerGrants)({
+              credential: () =>
+                Effect.succeed({
+                  target: machine,
+                  accessToken: grant,
+                  access: "auto" as const,
+                  expiresAt: "2026-11-11T00:00:00.000Z",
+                }),
+              reportRejected: (_machineId, accessToken) =>
+                Effect.sync(() => {
+                  rejected.push(accessToken);
+                }),
+              reportAccepted: () => Effect.void,
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(FleetTargets.FleetTargets, {
+              load: Effect.succeed({ version: 1 as const, machines: [machine] }),
+              fetch: fetcher,
+              link: makeFleetLink({ fetch: fetcher, baseDir }),
+            }),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const client = yield* RemoteStudioMcpClient.RemoteStudioMcpClient;
+          // Transient invalid_dpop_proof during initial connect (with no reason body) never revokes.
+          override = new Response(JSON.stringify({ error: "invalid_dpop_proof" }), {
+            status: 401,
+            headers: {
+              "content-type": "application/json",
+              "www-authenticate": 'DPoP error="invalid_dpop_proof"',
+            },
+          });
+          expect((yield* failureOnly(read(client))).reason).toBe("unreachable");
+          expect(rejected).toEqual([]);
+          expect(yield* read(client)).toEqual({ thread: remoteThread });
+
+          for (const reason of ["time_window", "replay", "request_mismatch"] as const) {
+            override = new Response(
+              JSON.stringify({
+                error: "invalid_dpop_proof",
+                dpopFailureReason: reason,
+                message: "proof failed",
+              }),
+              {
+                status: 401,
+                headers: {
+                  "content-type": "application/json",
+                  "www-authenticate": 'DPoP error="invalid_dpop_proof"',
+                },
+              },
+            );
+            const error = yield* failureOnly(read(client));
+            expect(error.reason).toBe("unreachable");
+            expect(rejected).toEqual([]);
+            // Next call opens a fresh session and succeeds.
+            expect(yield* read(client)).toEqual({ thread: remoteThread });
+          }
+
+          // HTTP 503 auth_unavailable never revokes the grant.
+          override = new Response(JSON.stringify({ error: "auth_unavailable" }), {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          });
+          expect((yield* failureOnly(read(client))).reason).toBe("unreachable");
+          expect(rejected).toEqual([]);
+          expect(yield* read(client)).toEqual({ thread: remoteThread });
+
+          // Permanent key_mismatch still marks the local grant rejected.
+          override = new Response(
+            JSON.stringify({
+              error: "invalid_dpop_proof",
+              dpopFailureReason: "key_mismatch",
+              message: "wrong key",
+            }),
+            {
+              status: 401,
+              headers: {
+                "content-type": "application/json",
+                "www-authenticate": 'DPoP error="invalid_dpop_proof"',
+              },
+            },
+          );
+          const permanent = yield* failureOnly(read(client));
+          expect(permanent.reason).toBe("not_authorized");
+          expect(rejected).toEqual([grant]);
+        }).pipe(
+          Effect.provide(layer),
+          Effect.ensuring(
+            Effect.sync(() => NodeFS.rmSync(baseDir, { recursive: true, force: true })),
+          ),
+        );
+      }),
+  );
+
   it.effect("never takes a bearer grant to the Connect address", () =>
     Effect.gen(function* () {
       const remote = fakeStudioMcp({

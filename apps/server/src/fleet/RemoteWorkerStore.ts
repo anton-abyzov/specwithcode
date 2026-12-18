@@ -241,8 +241,9 @@ const make = Effect.gen(function* () {
         const workers = yield* read;
         const kept = workers.filter(
           (worker) =>
-            !["idle", "stopped", "disposed", "launch_unknown"].includes(worker.state) ||
-            now - Date.parse(worker.updatedAt) < Duration.toMillis(PRUNE_AFTER),
+            !["idle", "stopped", "disposed", "launch_unknown", "paused_auth"].includes(
+              worker.state,
+            ) || now - Date.parse(worker.updatedAt) < Duration.toMillis(PRUNE_AFTER),
         );
         if (kept.length !== workers.length) yield* write(kept);
         return workers.length - kept.length;
