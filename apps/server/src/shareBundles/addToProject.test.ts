@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- synthetic destination swaps and links.
+import * as NodeCrypto from "node:crypto";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -28,7 +30,7 @@ const entry = (path: string, role: ShareBundleEntry["role"] = "original"): Share
   role,
   type: "file",
   size: 2,
-  sha256: "a".repeat(64),
+  sha256: NodeCrypto.createHash("sha256").update("ab").digest("hex"),
   crc32: "00000000",
 });
 const bundle = (entries: ShareBundleEntry[]): ShareBundleDetail => ({
@@ -74,7 +76,8 @@ it.effect(
         "AGENTS.md",
         "Claude.MD",
       ].map((path) => "sub/" + path);
-      const html = ["a.HTML", "b.htm"];
+      const html = ["a.HTML", "b.htm", "c.XHTML", "d.xht"];
+      scripts.push("image.SVG", "file.jſ");
       const detail = bundle(
         [...scripts, ...html, ...settings]
           .map((path) => entry(path))
@@ -133,7 +136,7 @@ it.effect(
       );
       const alias = NodePath.join(root, "alias");
       yield* fs.symlink(root, alias);
-      yield* addToProject(input, alias, detail, read, guard).pipe(Effect.flip);
+      yield* addToProject({ ...input, dryRun: true }, alias, detail, read, guard);
       expect(yield* fs.exists(folder)).toBe(false);
       yield* fs.symlink(root, folder);
       yield* addToProject(input, root, detail, read, guard).pipe(Effect.flip);
@@ -150,7 +153,7 @@ it.effect.each(["symlink", "hard link", "renamed parent", "short read", "read fa
       let count = 0;
       const source: BlobReader = async function* () {
         if (++count === 1) {
-          yield Buffer.from("ok");
+          yield Buffer.from("ab");
           return;
         }
         const dir = NodePath.join(folder, "nested");
@@ -174,7 +177,12 @@ it.effect.each(["symlink", "hard link", "renamed parent", "short read", "read fa
         source,
         guard,
       ).pipe(Effect.flip);
-      expect(yield* fs.exists(folder)).toBe(false);
+      expect(yield* fs.exists(NodePath.join(folder, "first"))).toBe(false);
+      if (attack === "symlink" || attack === "renamed parent") {
+        // Preserve a foreign replacement. Never recursively delete the folder around it.
+        expect(yield* fs.exists(NodePath.join(folder, "nested"))).toBe(true);
+        expect(yield* fs.exists(NodePath.join(folder, "nested-old"))).toBe(false);
+      } else expect(yield* fs.exists(folder)).toBe(false);
       expect(yield* fs.readFileString(outside)).toBe("safe");
       if (attack === "hard link")
         expect(yield* fs.readFileString(NodePath.join(root, "linked"))).toBe("");
@@ -223,11 +231,71 @@ it.effect("checks protected files during preview and accepts a trailing project 
     const alias = NodePath.join(root, "alias");
     yield* fs.symlink(root, alias);
     yield* fs.makeDirectory(NodePath.join(root, "nested"));
-    yield* addToProject(input, NodePath.join(alias, "nested"), detail, read, guard).pipe(
-      Effect.flip,
-    );
-    expect(yield* fs.exists(NodePath.join(root, "nested", "copy"))).toBe(false);
+    yield* addToProject(input, NodePath.join(alias, "nested"), detail, read, guard);
+    expect(yield* fs.readFileString(NodePath.join(root, "nested", "copy", "ok"))).toBe("ab");
     yield* addToProject(input, root + NodePath.sep, detail, read, guard);
     expect(yield* fs.readFileString(NodePath.join(folder, "ok"))).toBe("ab");
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rejects settings and Git imitations even if ticked", () =>
+  Effect.gen(function* () {
+    const { root, folder, fs } = yield* fixture;
+    for (const path of [
+      "AGENTſ.md",
+      ".mcp.jſon",
+      ".vſcode/settings.json",
+      ".agentſ/x",
+      ".GIT/config",
+      ".gıt/config",
+    ]) {
+      yield* addToProject(
+        { ...input, settings: [path] },
+        root,
+        bundle([entry(path)]),
+        read,
+        guard,
+      ).pipe(Effect.flip);
+    }
+    expect(yield* fs.exists(folder)).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+it.effect("rolls back a same-length blob whose SHA-256 differs", () =>
+  Effect.gen(function* () {
+    const { root, folder, fs } = yield* fixture;
+    const detail = bundle([entry("good"), { ...entry("bad"), sha256: "0".repeat(64) }]);
+    expect((yield* addToProject(input, root, detail, read, guard).pipe(Effect.flip)).code).toBe(
+      "integrity",
+    );
+    expect(yield* fs.exists(folder)).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+it.effect.each(["file", "directory"])(
+  "undoes a %s created through a swapped parent and keeps unrelated entries",
+  (kind) =>
+    Effect.gen(function* () {
+      const { fs, root, folder } = yield* fixture;
+      const outside = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
+      const sentinel = NodePath.join(outside, "keep");
+      yield* fs.writeFileString(sentinel, "unrelated");
+      const detail = bundle([entry(kind === "file" ? "parent/new" : "parent/new/item")]);
+      const parent = NodePath.join(folder, "parent");
+      let swapped = false;
+      const swap = async (path: string) => {
+        if (NodePath.basename(path) !== "new") return;
+        await NodeFSP.rename(parent, parent + "-old");
+        await NodeFSP.symlink(outside, parent, "junction");
+        swapped = true;
+      };
+      // Exercise the non-procfs branch even when this test runs on Linux.
+      yield* addToProject(input, root, detail, read, guard, swap).pipe(
+        Effect.provideService(HostProcessPlatform, "darwin"),
+        Effect.flip,
+      );
+      expect(swapped).toBe(true);
+      expect(yield* fs.readDirectory(outside)).toEqual(["keep"]);
+      expect(yield* fs.readFileString(sentinel)).toBe("unrelated");
+      expect(yield* fs.exists(parent + "-old")).toBe(false);
+      expect((yield* Effect.promise(() => NodeFSP.lstat(parent))).isSymbolicLink()).toBe(true);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

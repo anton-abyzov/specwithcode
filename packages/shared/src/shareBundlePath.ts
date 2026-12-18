@@ -73,7 +73,32 @@ export const isShareBundlePath = (path: string): boolean => shareBundlePath(path
  * The key two paths share on a disk that ignores case and normalization:
  * `Notes/Café.md` and `notes/café.MD` are one file there.
  */
-export const shareBundlePathKey = (path: string): string => path.normalize("NFC").toLowerCase();
+// Preserve dotless i as a distinct letter. Reject its Git lookalike separately
+// instead of making unrelated Turkish names collide.
+export const shareBundlePathKey = (path: string): string =>
+  path
+    .normalize("NFKC")
+    .split("ı")
+    .map((part) => part.toUpperCase().toLowerCase())
+    .join("ı")
+    .normalize("NFC")
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+
+const settingsFolders = new Set([".claude", ".codex", ".cursor", ".agents", ".vscode"]);
+const settingsFiles = new Set([".mcp.json", "agents.md", "claude.md"]);
+export const isShareSettingsFolder = (name: string) =>
+  settingsFolders.has(shareBundlePathKey(name));
+export function sharePathPolicy(path: string) {
+  const key = shareBundlePathKey(path);
+  const segments = key.split("/");
+  const git = segments.includes(".git");
+  const leaf = segments.pop()!;
+  const settings = settingsFiles.has(leaf) || segments.some((part) => settingsFolders.has(part));
+  const imitates =
+    ((git || settings) && key !== path.normalize("NFC").toLowerCase()) ||
+    key.split("/").includes(".gıt");
+  return { key, git, settings, imitates };
+}
 
 /** The exported manifest occupies this path, so it cannot also be a folder. */
 export const occupiesShareManifestPath = (path: string): boolean =>
@@ -88,7 +113,7 @@ export interface ShareBundlePathConflict {
 
 /**
  * The first pair of entry paths that cannot both be written on every disk: two
- * that are equal after NFC and lower-case folding, or one that is a folder
+ * that are equal after compatibility and case folding, or one that is a folder
  * prefix of another (`a/b` beside `a/b/c`). Null when the list is safe.
  */
 export function shareBundlePathConflict(

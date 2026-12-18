@@ -6,6 +6,7 @@ import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  ProjectId,
   ShareBundleId,
   type ShareBundleManifest,
   type ShareBundleEntry,
@@ -15,7 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as ServerConfig from "../config.ts";
-import { signedBytes } from "./BundleSigning.ts";
+import { canonicalJson, signedBytes } from "./BundleSigning.ts";
 import { make, shareBundleRootHash } from "./BundleStore.ts";
 import * as NodeStream from "node:stream";
 import { consumeZipEntry, importZip } from "./ZipImport.ts";
@@ -103,7 +104,7 @@ function header(record = manifest, key = keys, signer = key) {
   return {
     name: "Book/persi-share.json",
     bytes: Buffer.from(
-      JSON.stringify({
+      canonicalJson({
         ...record,
         publicKey: key.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
         signature: NodeCrypto.sign(null, signedBytes(record), signer.privateKey).toString("base64"),
@@ -112,6 +113,17 @@ function header(record = manifest, key = keys, signer = key) {
   };
 }
 const signed = header();
+const text = signed.bytes.toString();
+const noncanonical = [
+  ["duplicate title", text.replace("{", '{"title":"PAYLOAD",')],
+  ["leading whitespace", " " + text],
+  ["trailing whitespace", text + "\n"],
+  ["BOM", "\ufeff" + text],
+  [
+    "reordered keys",
+    JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(text)).toReversed())),
+  ],
+] as const;
 const config = ServerConfig.layerTest(process.cwd(), { prefix: "import-" }).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
@@ -180,6 +192,22 @@ const bad: Array<[string, Member[], string]> = [
     "200 times",
   ],
 ];
+for (const [label, value] of noncanonical)
+  bad.push([label, [data, { ...signed, bytes: Buffer.from(value) }], "canonical form"]);
+for (const path of [
+  "AGENTſ.md",
+  ".mcp.jſon",
+  ".vſcode/settings.json",
+  ".agentſ/x",
+  ".gıt/config",
+  ".g\u200bit/config",
+  "AGENTS.\uFEFFmd",
+])
+  bad.push([
+    "settings imitation " + path,
+    [{ name: "Book/" + path }, signed],
+    "imitates a settings path",
+  ]);
 for (const mode of [0o120000, 0o060000, 0o020000, 0o010000, 0o140000])
   bad.push(["special mode " + mode.toString(8), [{ ...data, mode }, signed], "link, device"]);
 it.effect.each(bad.map(([label, members, reason]) => ({ label, members, reason })))(
@@ -345,5 +373,73 @@ it.effect("refuses an archive below a symlinked ancestor", () =>
       (yield* importZip(NodePath.join(alias, "book.zip"), policy, store).pipe(Effect.flip)).code,
     ).toBe("invalid");
     yield* empty;
+  }).pipe(Effect.provide(config)),
+);
+
+it.effect("resolves replacements on each read in either arrival order and after deletion", () =>
+  Effect.gen(function* () {
+    const { load, store } = yield* fixture;
+    const same = { ...manifest, id: ShareBundleId.make("b".repeat(32)), replaces: manifest.id };
+    const different = { ...same, id: ShareBundleId.make("c".repeat(32)) };
+    for (const item of [same, different]) {
+      const received = yield* load([data, header(item, item === same ? keys : other)]);
+      expect(received.senderKeyChanged).toBe(true);
+      expect(received.local).not.toHaveProperty("senderKeyChanged");
+    }
+    const check = (id: typeof same.id, changed: boolean) =>
+      Effect.gen(function* () {
+        const row = (yield* store.list).find((row) => row.id === id);
+        expect((yield* store.get(id)).senderKeyChanged).toBe(changed);
+        if (changed) {
+          expect(row).toMatchObject({ senderKeyChanged: true });
+          expect(row).not.toHaveProperty("replaces");
+        } else expect(row).toMatchObject({ replaces: manifest.id });
+      });
+    yield* check(same.id, true);
+    yield* load([data, signed]);
+    yield* check(same.id, false);
+    yield* check(different.id, true);
+    yield* store.remove(manifest.id);
+    yield* check(same.id, true);
+  }).pipe(Effect.provide(config)),
+);
+
+it.effect("checks a replacement against the frozen key of an own bundle", () =>
+  Effect.gen(function* () {
+    const { store, load } = yield* fixture;
+    const own = yield* store.put((writer) =>
+      Effect.promise(async () => {
+        const blob = await writer.openBlob();
+        await blob.write(data.bytes);
+        await blob.commit();
+        return {
+          title: "Book",
+          entries: [file],
+          sign: async (record: ShareBundleManifest) => header(record).bytes,
+          local: {
+            origin: "own" as const,
+            source: {
+              projectId: ProjectId.make("fixture"),
+              items: [{ kind: "path" as const, relativePath: "a" }],
+              choices: { addBack: [], remove: [], includeFlagged: [] },
+            },
+            exclusions: {},
+            findings: {},
+            scan: { checked: 1, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
+          },
+        };
+      }),
+    );
+    const next = { ...manifest, replaces: own.manifest.id };
+    const changed = yield* load([data, header(next, other)]);
+    expect(changed.senderKeyChanged).toBe(true);
+    const row = (yield* store.list).find((row) => row.id === next.id);
+    expect(row).toMatchObject({ senderKeyChanged: true });
+    expect(row).not.toHaveProperty("replaces");
+    const same = { ...next, id: ShareBundleId.make("d".repeat(32)) };
+    expect((yield* load([data, header(same)])).senderKeyChanged).toBe(false);
+    expect((yield* store.list).find((row) => row.id === same.id)).toMatchObject({
+      replaces: own.manifest.id,
+    });
   }).pipe(Effect.provide(config)),
 );

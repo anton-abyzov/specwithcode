@@ -49,6 +49,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { canonicalJson, verifyManifest } from "./BundleSigning.ts";
 import * as ServerConfig from "../config.ts";
 
 const BLOBS_DIR = "blobs";
@@ -137,7 +138,14 @@ const exists = (path: string) =>
   );
 const removeTree = (path: string) => NodeFSP.rm(path, { recursive: true, force: true });
 
-const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary => ({
+export const signerKeyFingerprint = (publicKey: string) =>
+  NodeCrypto.createHash("sha256").update(Buffer.from(publicKey, "base64")).digest("hex");
+
+const summaryOf = ({
+  manifest,
+  local,
+  senderKeyChanged,
+}: ShareBundleDetail): ShareBundleSummary => ({
   id: manifest.id,
   title: manifest.title,
   createdAt: manifest.createdAt,
@@ -146,9 +154,11 @@ const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary =
   totalBytes: manifest.entries.reduce((total, entry) => total + entry.size, 0),
   rootHash: manifest.rootHash,
   ...(local.origin === "own" ? { projectId: local.source.projectId } : {}),
-  ...(manifest.replaces === undefined || (local.origin === "received" && local.senderKeyChanged)
+  ...(manifest.replaces === undefined
     ? {}
-    : { replaces: manifest.replaces }),
+    : senderKeyChanged
+      ? { senderKeyChanged: true }
+      : { replaces: manifest.replaces }),
 });
 
 /** Count the files still present without following links in a damaged folder. */
@@ -235,6 +245,38 @@ export const make = (
       }
     };
 
+    // An own bundle's frozen signature identifies the machine key at creation,
+    // even after key rotation. Never mint a new key just to read the list.
+    const fingerprint = async ({ manifest, local }: ShareBundleDetail) => {
+      if (local.origin === "received") return local.signerFingerprint;
+      try {
+        const bytes = await NodeFSP.readFile(
+          NodePath.join(folderOf(manifest.id)!, SIGNED_MANIFEST_FILE),
+        );
+        const verified = verifyManifest(bytes);
+        if (!verified || canonicalJson(verified) !== canonicalJson(manifest)) return null;
+        return signerKeyFingerprint(JSON.parse(bytes.toString("utf8")).publicKey);
+      } catch {
+        return null;
+      }
+    };
+    const withRelationship = async (
+      bundle: ShareBundleDetail,
+      lookup: (id: ShareBundleId) => Promise<ShareBundleDetail | null>,
+      cache = new Map<ShareBundleId, string | null>(),
+    ): Promise<ShareBundleDetail> => {
+      const { id, replaces } = bundle.manifest;
+      if (!replaces) return bundle;
+      const previous = id === replaces ? null : await lookup(replaces);
+      const keyOf = async (detail: ShareBundleDetail) => {
+        const key = detail.manifest.id;
+        if (!cache.has(key)) cache.set(key, await fingerprint(detail));
+        return cache.get(key);
+      };
+      const signer = previous && (await keyOf(previous));
+      return { ...bundle, senderKeyChanged: !signer || signer !== (await keyOf(bundle)) };
+    };
+
     const readAll = async () => {
       const bundles: Array<ShareBundleDetail> = [];
       const damaged: Array<DamagedShareBundle> = [];
@@ -314,10 +356,16 @@ export const make = (
     const list = Effect.tryPromise({
       try: async () => {
         const { bundles, damaged } = await readAll();
+        const byId = new Map(bundles.map((bundle) => [bundle.manifest.id, bundle]));
+        const cache = new Map<ShareBundleId, string | null>();
+        const summaries: ShareBundleSummary[] = [];
+        for (const bundle of bundles) {
+          summaries.push(
+            summaryOf(await withRelationship(bundle, async (id) => byId.get(id) ?? null, cache)),
+          );
+        }
         return [
-          ...bundles
-            .map(summaryOf)
-            .sort((left, right) => byCodeUnit(right.createdAt, left.createdAt)),
+          ...summaries.sort((left, right) => byCodeUnit(right.createdAt, left.createdAt)),
           ...damaged,
         ];
       },
@@ -326,7 +374,10 @@ export const make = (
 
     const get = (id: ShareBundleId) =>
       Effect.tryPromise({
-        try: () => readBundle(id),
+        try: async () => {
+          const bundle = await readBundle(id);
+          return bundle && withRelationship(bundle, readBundle);
+        },
         catch: () => failed("That bundle could not be read."),
       }).pipe(
         Effect.flatMap((bundle) =>
@@ -543,7 +594,9 @@ export const make = (
                   try: () => write.finish(manifest, draft),
                   catch: () => failed("The bundle could not be saved."),
                 });
-                return { manifest, local: draft.local };
+                return yield* Effect.promise(() =>
+                  withRelationship({ manifest, local: draft.local }, readBundle),
+                );
               }).pipe(
                 // Never release the writer permit or roll back blobs while a file
                 // operation is still in flight, especially the final rename.

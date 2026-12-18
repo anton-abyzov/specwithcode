@@ -410,8 +410,6 @@ export const ShareBundleLocalRecord = Schema.Union([
     origin: Schema.Literal("received"),
     signerFingerprint: Schema.String,
     importedAt: IsoDateTime,
-    /** Ignore the signed replacement claim locally if the previous key differs. */
-    senderKeyChanged: Schema.optional(Schema.Boolean),
   }),
 ]);
 export type ShareBundleLocalRecord = typeof ShareBundleLocalRecord.Type;
@@ -430,6 +428,7 @@ export const ShareBundleSummary = Schema.Struct({
   rootHash: ShareBundleSha256,
   /** The project an own bundle was made from. */
   projectId: Schema.optional(ProjectId),
+  senderKeyChanged: Schema.optional(Schema.Boolean),
   replaces: Schema.optional(ShareBundleId),
 });
 export type ShareBundleSummary = typeof ShareBundleSummary.Type;
@@ -452,6 +451,8 @@ export type ShareBundleIdInput = typeof ShareBundleIdInput.Type;
 export const ShareBundleDetail = Schema.Struct({
   manifest: ShareBundleManifest,
   local: ShareBundleLocalRecord,
+  /** Computed on read. The portable manifest retains the original signed claim. */
+  senderKeyChanged: Schema.optional(Schema.Boolean),
 });
 export type ShareBundleDetail = typeof ShareBundleDetail.Type;
 

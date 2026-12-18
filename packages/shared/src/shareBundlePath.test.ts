@@ -104,3 +104,17 @@ describe("shareBundlePathConflict (1930 AC-05)", () => {
     expect(shareBundlePathConflict(["A/B/c", "a/b"])?.kind).toBe("folder-and-file");
   });
 });
+
+it("folds compatibility forms and default ignorables for duplicates and prefixes", () => {
+  for (const mark of ["\u200b", "\u200c", "\u200d", "\ufeff", "\u00ad", "\ufe0f"]) {
+    expect(shareBundlePathKey("AGENT" + mark + "ſ.md")).toBe("agents.md");
+  }
+  expect(shareBundlePathConflict(["K/ſ", "k/S"])?.kind).toBe("same-name");
+  expect(shareBundlePathConflict([".vſcode", ".VSCode/settings.json"])?.kind).toBe(
+    "folder-and-file",
+  );
+  // Turkish dotless i has no default case fold to i. Its Git lookalike
+  // is separately refused at the policy boundary.
+  expect(shareBundlePathKey(".gıt")).not.toBe(shareBundlePathKey(".GIT"));
+  expect(shareBundlePathConflict(["ı.txt", "i.txt"])).toBeNull();
+});

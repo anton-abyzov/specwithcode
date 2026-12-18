@@ -3,7 +3,6 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 import type { Entry } from "yauzl";
 import type * as NodeStream from "node:stream";
@@ -14,7 +13,7 @@ import {
 } from "@specweave-studio/contracts";
 import {
   shareBundlePath,
-  shareBundlePathKey,
+  sharePathPolicy,
   shareBundlePathConflict,
   SHARE_BUNDLE_MANIFEST_NAME as manifestName,
 } from "@specweave-studio/shared/shareBundlePath";
@@ -25,8 +24,8 @@ import * as Schema from "effect/Schema";
 import { openZipArchive } from "../zipArchive.ts";
 import { isHomeSecretPathRefused } from "../workspace/WorkspaceSensitivePaths.ts";
 import { exportPath } from "./exportPath.ts";
-import { verifyManifest } from "./BundleSigning.ts";
-import { type BundleStore, shareBundleRootHash } from "./BundleStore.ts";
+import { canonicalJson, verifyManifest } from "./BundleSigning.ts";
+import { type BundleStore, shareBundleRootHash, signerKeyFingerprint } from "./BundleStore.ts";
 
 const { maxBytes, maxEntries } = SHARE_BUNDLE_LIMITS;
 const framing = 64 * 1024 ** 2;
@@ -136,29 +135,30 @@ const decode = Schema.decodeUnknownSync(ShareBundleManifest, { onExcessProperty:
 function signedManifest(bytes: Buffer) {
   const malformed = () => refuse("The bundle manifest is malformed.");
   let publicKey: string;
+  let signature: string;
   try {
     const {
       publicKey: key,
-      signature,
+      signature: sig,
       ...fields
     } = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (typeof key !== "string" || typeof signature !== "string") throw malformed();
+    if (typeof key !== "string" || typeof sig !== "string") throw malformed();
     publicKey = key;
+    signature = sig;
     decode(fields);
   } catch {
     throw malformed();
   }
   const manifest = verifyManifest(bytes);
   if (!manifest) throw refuse("The bundle signature does not verify.");
+  if (!bytes.equals(Buffer.from(canonicalJson({ ...manifest, publicKey, signature }))))
+    throw refuse("The signed manifest is not in canonical form.");
   if (!manifest.entries.length || !manifest.title.trim()) throw malformed();
   if (manifest.entries.length > maxEntries)
     throw refuse("The manifest lists more than 20,000 files.", "too_many_entries");
   if (shareBundleRootHash(manifest.entries) !== manifest.rootHash)
     throw refuse("The bundle root hash does not match.");
-  const signerFingerprint = NodeCrypto.createHash("sha256")
-    .update(Buffer.from(publicKey, "base64"))
-    .digest("hex");
-  return { manifest, signerFingerprint };
+  return { manifest, signerFingerprint: signerKeyFingerprint(publicKey) };
 }
 
 export const importZip = (path: string, policy: Policy, store: BundleStore["Service"]) =>
@@ -202,8 +202,12 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       });
       const [folder, ...parts] = name.split("/");
       const relative = parts.join("/");
-      const folded = shareBundlePathKey(name).split("/");
-      if (folded.includes(".git")) return yield* refuse("A zip path contains .git.");
+      const policy = sharePathPolicy(relative);
+      const outer = sharePathPolicy(folder ?? "");
+      if (policy.imitates || outer.imitates)
+        return yield* refuse("A file name imitates a settings path.");
+      const folded = (parts.length ? policy : outer).key.split("/");
+      if (policy.git || outer.git) return yield* refuse("A zip path contains .git.");
       if (folded.at(-1) === manifestName && (relative !== manifestName || (top && folder !== top)))
         return yield* refuse("The manifest must be directly inside the top folder.");
       if (!folder || !shareBundlePath(folder).ok || !shareBundlePath(relative).ok)
@@ -269,8 +273,9 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
     for (const name of names) {
       if (!shareBundlePath(name).ok)
         return yield* refuse("A manifest path is unsafe.", "path_conflict");
-      if (shareBundlePathKey(name).split("/").includes(".git"))
-        return yield* refuse("A manifest path contains .git.");
+      const policy = sharePathPolicy(name);
+      if (policy.imitates) return yield* refuse("A file name imitates a settings path.");
+      if (policy.git) return yield* refuse("A manifest path contains .git.");
     }
     if (shareBundlePathConflict(names))
       return yield* refuse("The manifest lists conflicting paths.", "path_conflict");
@@ -284,22 +289,9 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
         return yield* refuse("The archive contains a file outside the manifest.");
     const total = manifest.entries.reduce((n, e) => n + e.size, 0);
     if (total > maxBytes) return yield* refuse("The manifest total exceeds 4 GiB.", "too_large");
-    let senderKeyChanged = false;
     const detail = yield* store.put(
       (writer) =>
         Effect.gen(function* () {
-          if (manifest.replaces) {
-            const previous = yield* store
-              .get(manifest.replaces)
-              .pipe(
-                Effect.catch((error) =>
-                  error.code === "not_found" ? Effect.succeed(null) : Effect.fail(error),
-                ),
-              );
-            senderKeyChanged =
-              previous?.local.origin === "received" &&
-              previous.local.signerFingerprint !== signerFingerprint;
-          }
           let written = 0;
           for (const file of manifest.entries) {
             const entry = files.get(file.path)!;
@@ -351,12 +343,11 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
             local: {
               origin: "received" as const,
               signerFingerprint,
-              senderKeyChanged,
               importedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
             },
           };
         }),
       manifest,
     );
-    return { ...detail, senderKeyChanged };
+    return { ...detail, senderKeyChanged: detail.senderKeyChanged ?? false };
   }).pipe(Effect.scoped);

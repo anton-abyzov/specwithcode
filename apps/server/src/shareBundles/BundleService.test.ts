@@ -107,6 +107,9 @@ describe("BundleService", () => {
     Effect.gen(function* () {
       const { service, fs, path, project } = yield* fixture;
       yield* fs.writeFileString(path.join(project, "café-東京.txt"), "résumé");
+      yield* fs.writeFileString(path.join(project, "résumé.md"), "notes");
+      yield* fs.makeDirectory(path.join(project, "日本語"));
+      yield* fs.writeFileString(path.join(project, "日本語", "file.txt"), "test");
       const preview = yield* service.preview(input);
       const { manifest } = yield* service.freeze({ ...input, digest: preview.digest });
       const output = path.join(project, "book.zip");
@@ -125,6 +128,10 @@ describe("BundleService", () => {
           .pipe(Effect.flip)).code,
       ).toBe("personal_project");
       yield* service.addToProject(copy);
+      expect(yield* fs.readFileString(path.join(project, "copy", "résumé.md"))).toBe("notes");
+      expect(yield* fs.readFileString(path.join(project, "copy", "日本語", "file.txt"))).toBe(
+        "test",
+      );
       expect(yield* fs.readFileString(path.join(project, "copy", "café-東京.txt"))).toBe("résumé");
     }).pipe(Effect.provide(config)),
   );
