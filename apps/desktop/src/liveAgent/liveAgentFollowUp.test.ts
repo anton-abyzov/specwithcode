@@ -183,6 +183,8 @@ describe("follow-up words and facts", () => {
     ["open the chapter 3 folder", null],
     ["open chapter 3 in VS Code", null],
     ["open the Foo app", null],
+    ["Open Photoshop", null],
+    ["open Teams", null],
   ])("takes %j as a follow-up open", (text, name) => {
     expect(followUpOpen(text)).toBe(name);
   });

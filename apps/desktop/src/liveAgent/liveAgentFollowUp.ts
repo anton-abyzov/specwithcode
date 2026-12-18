@@ -317,6 +317,8 @@ export function followUpOpen(text: string): string | null {
   const step = open?.steps.length === 1 ? open.steps[0] : null;
   if (!open?.strict || step?.kind !== "app") return null;
   if (/\b(?:app|application)$/i.test(step.name.trim())) return null;
+  // A known app name ("Photoshop", "Teams") names an app even when it is not installed here.
+  if (APP_ALIASES[compactName(step.name)] !== undefined) return null;
   return step.name;
 }
 
