@@ -2137,4 +2137,65 @@ describe("Working section beta", () => {
       "settled",
     ]);
   });
+
+  it("classifies peer waits, reportedWait, and watched open PRs as waiting in mobile thread list", () => {
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("peer-wait"),
+          title: "Peer wait",
+          activeWork: {
+            kind: "wait",
+            label: "Waiting on peer",
+            startedAt: NOW,
+            waitThreadId: ThreadId.make("worker-1"),
+          } as never,
+          runtime: {
+            ...running,
+            status: "waiting",
+            activeRunId: null,
+          } as never,
+        }),
+      ),
+    ).toBe("waiting");
+
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("pr-wait"),
+          title: "PR wait",
+          pullRequests: [
+            {
+              number: 12,
+              watch: { startedAt: NOW, nextCheckAt: NOW },
+              snapshot: { state: "open" },
+            },
+          ] as never,
+        }),
+      ),
+    ).toBe("waiting");
+
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("reported-wait"),
+          title: "Reported wait",
+          reportedWait: "Waiting on CI",
+        }),
+      ),
+    ).toBe("waiting");
+
+    expect(
+      resolveThreadListV2Status(
+        makeThread({
+          id: ThreadId.make("bg-waiting-turn"),
+          title: "Waiting on background task",
+          runtime: {
+            ...running,
+            status: "waiting",
+          } as never,
+        }),
+      ),
+    ).toBe("waiting");
+  });
 });

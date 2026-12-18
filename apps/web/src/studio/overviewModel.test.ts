@@ -598,6 +598,51 @@ describe("native shells and explicit instance selection", () => {
     expect(reconnected.find((view) => view.thread.id === "working")?.state).toBe("Working");
     expect(reconnected.find((view) => view.thread.id === "approval")?.attention).toBe("approval");
   });
+
+  it("surfaces Out of memory, Stopped, and watched PR wait labels in Overview", () => {
+    const views = deriveSessions(
+      [
+        shell({
+          id: ThreadId.make("oom"),
+          runtime: {
+            status: "failed",
+            lastError: "JavaScript heap out of memory (exit code 137)",
+          } as EnvironmentThreadShell["runtime"],
+        }),
+        shell({
+          id: ThreadId.make("stopped"),
+          latestRun: {
+            runId: "run-stop",
+            status: "interrupted",
+            requestedAt: recent,
+            startedAt: recent,
+            completedAt: recent,
+            assistantMessageId: null,
+          } as never,
+        }),
+        shell({
+          id: ThreadId.make("watching"),
+          pullRequests: [
+            {
+              number: 91,
+              watch: { startedAt: recent, nextCheckAt: recent },
+              snapshot: { state: "open" },
+            },
+          ] as never,
+        }),
+      ],
+      [],
+      new Set(["host"]),
+      now,
+    );
+    const oom = views.find((view) => view.thread.id === "oom");
+    const stopped = views.find((view) => view.thread.id === "stopped");
+    const watching = views.find((view) => view.thread.id === "watching");
+    expect(oom?.state).toBe("Out of memory");
+    expect(oom?.stateDetail).toContain("Out of memory");
+    expect(stopped?.state).toBe("Interrupted");
+    expect(watching?.state).toBe("Waiting on PR #91");
+  });
 });
 
 it("fresh explicit native allowance supports missing windows without treating credit metadata as permission", () => {

@@ -1,11 +1,15 @@
 import { isNoBlockerText } from "@specweave-studio/shared/reportDocument";
-import { classifyProjectActions } from "@specweave-studio/shared/projectAttention";
 import {
-  observeProjectThread,
   reportsToParentAgent,
-  subagentQuestionWait,
   threadDependencyWait,
+  type AttentionRoot,
 } from "@specweave-studio/client-runtime/state/projectAttention";
+import type { ThreadDelegationState } from "@specweave-studio/client-runtime/state/thread-delegation";
+import {
+  CANONICAL_THREAD_GROUPS,
+  classifyCanonicalThreadStatus,
+  type ThreadDependencySummary,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import {
   isMachineReachDown,
   type EnvironmentConnectionPresentation,
@@ -27,13 +31,7 @@ import {
   studioThreadLinkLabel,
 } from "./studioThreadLinks";
 
-export const PROJECT_THREAD_GROUPS = [
-  "Needs you",
-  "Working",
-  "Offline",
-  "Idle",
-  "Resolved",
-] as const;
+export const PROJECT_THREAD_GROUPS = CANONICAL_THREAD_GROUPS;
 export type ProjectThreadGroup = (typeof PROJECT_THREAD_GROUPS)[number];
 
 /** Attention and lifecycle remain independent in storage; grouping is only a view. */
@@ -86,22 +84,22 @@ export function projectThreadGroup(
   context: {
     readonly lead?: EnvironmentThreadShell | undefined;
     readonly coordinatorThreadId?: string | null;
+    readonly attentionRoot?: AttentionRoot | undefined;
+    readonly delegation?: ThreadDelegationState | undefined;
+    readonly runningSubagents?: number | undefined;
+    readonly dependencies?: ThreadDependencySummary | undefined;
   } = {},
 ): ProjectThreadGroup {
-  if (thread.archivedAt !== null) return "Resolved";
-  if (hostOffline) return thread.settledOverride === "settled" ? "Resolved" : "Offline";
-  const coordinatorThreadId = context.coordinatorThreadId ?? null;
-  const question = subagentQuestionWait(thread, context.lead, coordinatorThreadId);
-  if (
-    classifyProjectActions(
-      observeProjectThread(thread, "live", question !== null, coordinatorThreadId),
-    ).length > 0
-  )
-    return "Needs you";
-  if (thread.settledOverride === "settled") return "Resolved";
-  if (threadDependencyWait(thread)) return "Working";
-  if (threadRuntimeIsActive(thread.runtime)) return "Working";
-  return "Idle";
+  return classifyCanonicalThreadStatus({
+    thread,
+    hostOffline,
+    lead: context.lead,
+    coordinatorThreadId: context.coordinatorThreadId,
+    attentionRoot: context.attentionRoot,
+    delegation: context.delegation,
+    runningSubagents: context.runningSubagents,
+    dependencies: context.dependencies,
+  }).group;
 }
 
 /**
