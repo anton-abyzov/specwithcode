@@ -52,7 +52,7 @@ export function makeGrants(
         Effect.gen(function* () {
           const [row] =
             yield* sql`SELECT 1 FROM share_grants WHERE grant_id=${args[0].grantId} AND deleted_at IS NULL`;
-          if (row) yield* events.recordAccess(...args);
+          return row ? yield* events.recordAccess(...args) : undefined;
         }),
       ),
   };

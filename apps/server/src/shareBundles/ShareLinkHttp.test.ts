@@ -531,28 +531,23 @@ it.effect("requires a tunnel peer and rejects a frame prefix on a public link", 
     expect(yield* request(link.url!, { "cf-connecting-ip": "192.0.2.7" })).toEqual(missing);
   }),
 );
-it.effect(
-  "isolates wrapper and ZIP starts per grant from per-client entries and ranges",
-  () =>
-    Effect.gen(function* () {
-      const { request, grant } = yield* setup;
-      const url = (yield* grant("copy")).url!;
-      for (let i = 0; i < 120; i++) expect((yield* request(url, {}, "HEAD")).status).toBe(200);
-      expect((yield* request(url)).status).toBe(429);
-      expect((yield* request(url + "zip")).status).toBe(429);
-      expect((yield* request((yield* grant("view")).url!)).status).toBe(200);
-      expect((yield* request(url + "zip", { range: "bytes=0-3" })).status).toBe(206);
-      const file = url + "f/index.html";
-      for (let i = 0; i < 1199; i++)
-        expect((yield* request(file, frame, i < 200 ? "GET" : "HEAD")).status).toBe(200);
-      expect((yield* request(file, frame)).status).toBe(429);
-      expect((yield* request(file, { ...frame, "cf-connecting-ip": "192.0.2.8" })).status).toBe(
-        200,
-      );
-      yield* TestClock.adjust("1 minute");
-      expect((yield* request(file, frame)).status).toBe(200);
-    }),
-  30000,
+it.effect("isolates wrapper and ZIP starts per grant from per-client entries and ranges", () =>
+  Effect.gen(function* () {
+    const { request, grant } = yield* setup;
+    const url = (yield* grant("copy")).url!;
+    for (let i = 0; i < 120; i++) expect((yield* request(url)).status).toBe(200);
+    expect((yield* request(url)).status).toBe(429);
+    expect((yield* request(url + "zip")).status).toBe(429);
+    expect((yield* request((yield* grant("view")).url!)).status).toBe(200);
+    expect((yield* request(url + "zip", { range: "bytes=0-3" })).status).toBe(206);
+    const file = url + "f/index.html";
+    for (let i = 0; i < 1199; i++)
+      expect((yield* request(file, frame, i < 200 ? "GET" : "HEAD")).status).toBe(200);
+    expect((yield* request(file, frame)).status).toBe(429);
+    expect((yield* request(file, { ...frame, "cf-connecting-ip": "192.0.2.8" })).status).toBe(200);
+    yield* TestClock.adjust("1 minute");
+    expect((yield* request(file, frame)).status).toBe(200);
+  }),
 );
 it.effect("denies a failed transfer.valid before either a streamed or empty access", () =>
   Effect.gen(function* () {

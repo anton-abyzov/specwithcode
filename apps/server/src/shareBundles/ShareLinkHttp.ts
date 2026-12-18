@@ -130,17 +130,14 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
           const head = request.method === "HEAD";
           const live = links.origin.pipe(Effect.map((current) => current === origin));
           if (request.method === "POST" && privateLink && route === "wrapper" && query < 0) {
-            if (signer.expiry(id, unlockCookie(request), now))
-              return Response.redirect(wrapper + "/", { status: 303, headers: refusalHeaders });
             if (yield* limits.blocked(target, keyAt, now)) return unavailable(429);
             const code = yield* readForm(request);
             if (typeof code === "number") return unavailable(code);
-            const result = yield* limits.attempt(
-              target,
-              keyAt,
-              yield* Clock.currentTimeMillis,
-              code,
-            );
+            const submitted = yield* Clock.currentTimeMillis;
+            if (ticket.stopped || submitted >= grant.expiresAt) return unavailable();
+            if (signer.expiry(id, unlockCookie(request), submitted))
+              return Response.redirect(wrapper + "/", { status: 303, headers: refusalHeaders });
+            const result = yield* limits.attempt(target, keyAt, submitted, code);
             const at = yield* Clock.currentTimeMillis;
             if (result === "unknown" || !(yield* live) || ticket.stopped || at >= grant.expiresAt)
               return unavailable();

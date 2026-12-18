@@ -61,6 +61,10 @@ it.effect("blocks the whole grant at 100 misses and limits requests independentl
       );
     expect(yield* limits.blocked(target, key("192.0.2.155"), 101)).toBe(true);
     expect(yield* limits.blocked(target, key("192.0.2.155"), 900100)).toBe(false);
+    expect(yield* limits.attempt(target, key("192.0.2.155"), 900100, "bad")).toBe("locked");
+    expect(yield* sql`SELECT failures FROM share_link_misses WHERE client_key='all'`).toEqual([
+      { failures: 101 },
+    ]);
     for (let i = 0; i < 120; i++) expect(limits.requests("id", 0)).toBe(true);
     expect(limits.requests("id", 59999)).toBe(false);
     expect(limits.requests("id", 60000)).toBe(true);
@@ -96,8 +100,28 @@ it.effect("keeps hourly misses across a lock and resets only after the hour", ()
     for (let i = 0; i < 5; i++) yield* limits.attempt(target, client, 0, "bad");
     expect(yield* limits.attempt(target, client, 900000, "bad")).toBe("locked");
     expect(yield* sql`SELECT failures,window_start FROM share_link_misses`).toEqual(
-      Array(2).fill({ failures: 6, window_start: 0 }),
+      Array.from({ length: 2 }, () => ({ failures: 6, window_start: 0 })),
     );
     expect(yield* limits.attempt(target, client, 3600000, "bad")).toBe("miss");
+  }),
+);
+
+it.effect("bounds client buckets without evicting live counters", () =>
+  Effect.gen(function* () {
+    const limits = makeLinkLimits(yield* fixture);
+    for (let i = 0; i < 2048; i++) expect(limits.requests("link", 0, String(i))).toBe(true);
+    expect(limits.requests("link", 0, "overflow")).toBe(false);
+    expect(limits.requests("link", 0)).toBe(true);
+    expect(limits.requests("link", 60000, "overflow")).toBe(true);
+  }),
+);
+it.effect("keeps the successful unlock ceiling across UTC midnight", () =>
+  Effect.gen(function* () {
+    const limits = makeLinkLimits(yield* fixture, async () => true);
+    const client = key("192.0.2.6");
+    for (let i = 0; i < 10; i++)
+      expect(yield* limits.attempt(target, client, dayMs - 1, "code")).toBe("ok");
+    expect(yield* limits.attempt(target, client, dayMs, "code")).toBe("locked");
+    expect(yield* limits.attempt(target, client, dayMs + 900000, "code")).toBe("ok");
   }),
 );

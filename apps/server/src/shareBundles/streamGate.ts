@@ -184,7 +184,10 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
             }),
           ),
           Stream.interruptWhen(
-            Deferred.await(ticket.stop).pipe(Effect.andThen(Effect.fail("Share ended"))),
+            Deferred.await(ticket.stop).pipe(
+              Effect.andThen(finish),
+              Effect.andThen(Effect.fail("Share ended")),
+            ),
           ),
         );
       return { valid, wrap };

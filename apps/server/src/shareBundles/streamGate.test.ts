@@ -15,7 +15,7 @@ import { makeStreamGate } from "./streamGate.ts";
 const grant = {
   grantId: "a".repeat(32),
   bundleId: ShareBundleId.make("b".repeat(32)),
-  expiresAt: 100,
+  expiresAt: 120000,
 } as ShareGrant;
 const fixture = Effect.gen(function* () {
   const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
@@ -23,7 +23,7 @@ const fixture = Effect.gen(function* () {
   const events = shareEvents(Context.get(db, SqlClient.SqlClient));
   const gate = makeStreamGate(10);
   let linked = true;
-  const start = (expected: number) =>
+  const start = (expected: number, abort?: () => void) =>
     Effect.gen(function* () {
       const ticket = yield* gate.register(grant.grantId);
       return yield* gate.transfer(
@@ -34,6 +34,8 @@ const fixture = Effect.gen(function* () {
         "file",
         expected,
         Effect.sync(() => linked),
+        grant.expiresAt,
+        abort,
       );
     });
   return {
@@ -109,7 +111,7 @@ it.effect.each(["expiry", "unlink", "revoke"])("stops on the next chunk after %s
         const tx = yield* start(6);
         const stop =
           reason === "expiry"
-            ? TestClock.setTime(100)
+            ? TestClock.setTime(grant.expiresAt)
             : Effect.sync(() => (reason === "unlink" ? unlink() : gate.invalidate(grant.grantId)));
         const body = Stream.concat(
           Stream.succeed(chunk),
@@ -181,7 +183,6 @@ it.effect.each(["revoke", "idle"])(
         yield* TestClock.adjust("1 second");
       } else gate.invalidate(grant.grantId);
       expect(yield* Fiber.join(fiber)).toBe("Share ended");
-      yield* Effect.yieldNow;
       expect(yield* bytes).toBe(3);
       for (let i = 0; i < 7; i++) expect(yield* start(0)).not.toBeNull();
       expect(yield* start(7)).not.toBeNull();
@@ -231,5 +232,31 @@ it.effect("keeps the admitted reservation ahead of a competing request at hour r
     yield* Deferred.succeed(resume, undefined);
     yield* Fiber.join(transfer);
     expect(yield* Fiber.join(competing)).toBeNull();
+  }),
+);
+
+it.effect("closes a stalled writer after 60 seconds from its last accepted chunk", () =>
+  Effect.gen(function* () {
+    const { start, bytes } = yield* fixture;
+    const closed = yield* Deferred.make<void>();
+    const writing = yield* Deferred.make<void>();
+    const tx = yield* start(10, () => Deferred.doneUnsafe(closed, Effect.void));
+    yield* TestClock.adjust("30 seconds");
+    const stalled = yield* Effect.forkChild(
+      tx!.wrap(Stream.succeed(chunk)).pipe(
+        Stream.runForEach(() =>
+          Deferred.succeed(writing, undefined).pipe(Effect.andThen(Deferred.await(closed))),
+        ),
+        Effect.exit,
+      ),
+    );
+    yield* Deferred.await(writing);
+    yield* TestClock.adjust("59 seconds");
+    expect(yield* Deferred.isDone(closed)).toBe(false);
+    yield* TestClock.adjust("1 second");
+    expect(yield* Deferred.isDone(closed)).toBe(true);
+    yield* Fiber.join(stalled);
+    expect(yield* start(7)).not.toBeNull();
+    expect(yield* bytes).toBe(3);
   }),
 );

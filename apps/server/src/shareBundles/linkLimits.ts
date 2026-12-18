@@ -37,8 +37,13 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
   // passcode counters. Fail closed until space expires instead of resetting hot keys.
   const windowFor = (period: number) => {
     const buckets = new Map<string, number[]>();
-    return (key: string, now: number) => {
+    return (key: string, now: number, previous?: string) => {
       let times = buckets.get(key);
+      if (!times && previous && buckets.has(previous)) {
+        times = buckets.get(previous)!;
+        buckets.delete(previous);
+        buckets.set(key, times);
+      }
       if (!times) {
         if (buckets.size >= 2048) {
           for (const [id, values] of buckets)
@@ -91,8 +96,9 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           const previous = keyAt(now - dayMs);
           const state = yield* check(target, key, previous, now);
           const local = grantId + ":" + key;
-          const unlocked = successes(local, now);
-          const inFlight = pending.get(local) ?? 0;
+          const prior = grantId + ":" + previous;
+          const unlocked = successes(local, now, prior);
+          const inFlight = (pending.get(local) ?? 0) + (pending.get(prior) ?? 0);
           if (!unlocked || unlocked.length + inFlight >= 10) return "locked" as const;
           if (
             state.blocked ||
