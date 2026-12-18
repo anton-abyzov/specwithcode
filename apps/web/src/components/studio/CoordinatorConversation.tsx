@@ -101,7 +101,7 @@ import { ProjectThreadCard, ProjectThreadChip } from "./ProjectThreadCards";
 import { RemoteWorkerCardList } from "./RemoteWorkerCards";
 import { CoordinatorAccessWaiting } from "./CoordinatorAccessWaiting";
 import { accessWaitingThreads } from "../../studio/accessWaiting";
-import { useProjectRemoteWorkers } from "../../studio/fleet";
+import { dismissStudioRemoteWorker, useProjectRemoteWorkers } from "../../studio/fleet";
 import { placeRemoteWorkers } from "../../studio/remoteWorkerCards";
 import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
 import {
@@ -574,6 +574,16 @@ export function CoordinatorConversation({
   // Each worker started on another machine sits under the reply of the turn that
   // started it, so later messages follow it rather than stacking under it.
   const remote = useProjectRemoteWorkers(project.environmentId, project.id);
+  const handleDismissRemoteWorker = useMemo(
+    () =>
+      canChange
+        ? (workerId: string) =>
+            dismissStudioRemoteWorker(project.environmentId, project.id, workerId).then(
+              () => undefined,
+            )
+        : undefined,
+    [canChange, project.environmentId, project.id],
+  );
   const peer = useConversationCoordinatorMessages(project, onOpenThread, timestampFormat, [
     ...workers,
     ...remoteWorkerThreads,
@@ -971,6 +981,7 @@ export function CoordinatorConversation({
             <RemoteWorkerCardList
               workers={remotePlacement.byMessage.get(row.message.id) ?? []}
               onOpenThread={onOpenThread}
+              onDismiss={handleDismissRemoteWorker}
             />
             <CoordinatorOutgoingMessages
               {...peerCard}
@@ -980,7 +991,11 @@ export function CoordinatorConversation({
         ))}
         {peerOnly ? null : <CoordinatorOutgoingMessages {...peerCard} messages={outgoing.rest} />}
         {peerOnly ? null : <CoordinatorMessageCard {...peerCard} messages={incomingRest} />}
-        <RemoteWorkerCardList workers={remotePlacement.live} onOpenThread={onOpenThread} />
+        <RemoteWorkerCardList
+          workers={remotePlacement.live}
+          onOpenThread={onOpenThread}
+          onDismiss={handleDismissRemoteWorker}
+        />
         <CoordinatorAccessWaiting
           entries={accessWaiting}
           onOpenThread={(waiting) => onOpenThread(waiting.id, waiting.environmentId)}

@@ -50,6 +50,7 @@ import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts
 import * as ProjectService from "./project/ProjectService.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as FleetWorkerGrants from "./fleet/FleetWorkerGrants.ts";
+import * as RemoteWorkers from "./fleet/RemoteWorkers.ts";
 import * as FleetHttp from "./studioFleetHttp.ts";
 import * as FleetDiskRoom from "./fleet/fleetDiskRoom.ts";
 import * as FleetSkills from "./fleet/fleetSkills.ts";
@@ -154,6 +155,8 @@ async function api(
     readonly subject?: string;
     /** The device the session's client says it is. */
     readonly deviceType?: string;
+    /** Optional override for RemoteWorkers methods (dismissWorker / recheckAuth). */
+    readonly remoteWorkers?: Partial<RemoteWorkers.RemoteWorkersShape>;
   } = {},
 ) {
   const secrets: Record<string, string> =
@@ -274,6 +277,14 @@ async function api(
             FleetTargets.layer.pipe(
               Layer.provide(Layer.succeed(FetchHttpClient.Fetch, globalThis.fetch)),
             ),
+            ...(options.remoteWorkers === undefined
+              ? []
+              : [
+                  Layer.succeed(RemoteWorkers.RemoteWorkers, {
+                    ...RemoteWorkers.RemoteWorkers.defaultValue(),
+                    ...options.remoteWorkers,
+                  }),
+                ]),
           ),
         ),
       ),
@@ -495,6 +506,20 @@ async function api(
         },
       ),
     );
+  const dismissRemoteWorker = (
+    body: object,
+    headers: Record<string, string> = {
+      authorization: "Bearer synthetic-session",
+      origin: "http://localhost:8319",
+    },
+  ) =>
+    handler(
+      new Request("http://localhost:8319/api/studio/fleet/remote-workers/dismiss", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "localhost:8319", ...headers },
+        body: JSON.stringify(body),
+      }),
+    );
   const diskRoom = (query: string) =>
     handler(
       new Request(`http://localhost:8319/api/studio/fleet/disk-room?${query}`, {
@@ -513,6 +538,7 @@ async function api(
   };
   return {
     request,
+    dismissRemoteWorker,
     diskRoom,
     workers,
     add,
@@ -2020,6 +2046,78 @@ describe("a fleet primary asking this machine to install a skill", () => {
       expect(asked).toEqual([]);
     } finally {
       await service.dispose();
+    }
+  });
+
+  it("dismisses a paused remote worker only for operate-scoped trusted requests and triggers auth recheck on allow", async () => {
+    const dismissedIds: string[] = [];
+    let rechecks = 0;
+    const remoteWorkers: Partial<RemoteWorkers.RemoteWorkersShape> = {
+      dismissWorker: (id) =>
+        Effect.sync(() => {
+          dismissedIds.push(id);
+          return id === "rwt:paused-1";
+        }),
+      recheckAuth: Effect.sync(() => {
+        rechecks += 1;
+      }),
+    };
+
+    const readOnly = await api(
+      [AuthOrchestrationReadScope],
+      false,
+      ORIGIN,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { remoteWorkers },
+    );
+    const operator = await api(
+      [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthAccessWriteScope],
+      false,
+      ORIGIN,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { remoteWorkers },
+    );
+    const machine = fakeMachine();
+    vi.stubGlobal("fetch", machine.fetcher);
+    try {
+      // Missing operate scope -> 403 refusal.
+      expect((await readOnly.dismissRemoteWorker({ id: "rwt:paused-1" })).status).toBe(403);
+      expect(dismissedIds).toEqual([]);
+
+      // Untrusted cross-origin browser request -> 403 refusal.
+      expect(
+        (
+          await operator.dismissRemoteWorker(
+            { id: "rwt:paused-1" },
+            {
+              authorization: "Bearer synthetic-session",
+              origin: "https://evil.example.test",
+            },
+          )
+        ).status,
+      ).toBe(403);
+      expect(dismissedIds).toEqual([]);
+
+      // Trusted operate-scoped request -> 200 with no-store and dismissed result.
+      const ok = await operator.dismissRemoteWorker({ id: "rwt:paused-1" });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("cache-control")).toBe("no-store");
+      expect(await ok.json()).toEqual({ id: "rwt:paused-1", dismissed: true });
+      expect(dismissedIds).toEqual(["rwt:paused-1"]);
+
+      // Allowing workers triggers immediate auth recheck for paused_auth rows.
+      const allowed = await operator.workers("allow", { id: "m1", access: "auto" });
+      expect(allowed.status).toBe(200);
+      expect(rechecks).toBe(1);
+    } finally {
+      await readOnly.dispose();
+      await operator.dispose();
     }
   });
 

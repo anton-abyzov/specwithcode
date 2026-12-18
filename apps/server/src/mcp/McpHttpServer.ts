@@ -6,7 +6,7 @@ import * as NodeHttp from "node:http";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { ProjectConnectionsToolkit } from "./toolkits/projectConnections/tools.ts";
 import { GoogleToolkit } from "./toolkits/google/tools.ts";
-import { TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
+import { DpopFailureReason, TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
 import * as GoogleHandlers from "./toolkits/google/handlers.ts";
 import { SlackToolkit } from "./toolkits/slack/tools.ts";
 import * as SlackHandlers from "./toolkits/slack/handlers.ts";
@@ -181,6 +181,42 @@ const unauthorized = (input: {
   );
 };
 
+const TRANSIENT_DPOP_FAILURE_REASONS = new Set<DpopFailureReason>([
+  "time_window",
+  "replay",
+  "request_mismatch",
+]);
+
+/** Proof-bound grant verified, but its DPoP proof failed verification (RFC 9449). */
+const invalidDpopProof = (reason: DpopFailureReason) =>
+  HttpServerResponse.jsonUnsafe(
+    {
+      error: "invalid_dpop_proof",
+      dpopFailureReason: reason,
+      message: "The request's DPoP proof could not be verified.",
+    },
+    {
+      status: 401,
+      headers: {
+        "cache-control": "no-store",
+        "www-authenticate": 'DPoP error="invalid_dpop_proof"',
+      },
+    },
+  );
+
+/** Transient server-side error while verifying credentials; never a rejected grant. */
+const authUnavailable = () =>
+  HttpServerResponse.jsonUnsafe(
+    {
+      error: "auth_unavailable",
+      message: "Authentication is temporarily unavailable. Try again shortly.",
+    },
+    {
+      status: 503,
+      headers: { "cache-control": "no-store" },
+    },
+  );
+
 /** Too many failed credentials from this client: refused before any lookup. */
 const tooManyRequests = (retryAfterSeconds: number) =>
   HttpServerResponse.jsonUnsafe(
@@ -317,6 +353,18 @@ export class McpTeamRulesRefused extends Schema.TaggedError<McpTeamRulesRefused>
   { refusal: Schema.String },
 ) {}
 
+/** The presented proof-bound token verified, but the DPoP proof failed. */
+export class McpDpopProofFailed extends Schema.TaggedError<McpDpopProofFailed>()(
+  "McpDpopProofFailed",
+  { reason: DpopFailureReason },
+) {}
+
+/** Transient internal error during credential verification (never invalidates a grant). */
+export class McpAuthUnavailable extends Schema.TaggedError<McpAuthUnavailable>()(
+  "McpAuthUnavailable",
+  {},
+) {}
+
 export class McpClientAuthenticator extends Context.Service<
   McpClientAuthenticator,
   {
@@ -324,7 +372,11 @@ export class McpClientAuthenticator extends Context.Service<
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<
       McpInvocationContext.McpInvocationScope | undefined,
-      McpDeviceReapprovalRequired | McpCredentialStale | McpTeamRulesRefused
+      | McpDeviceReapprovalRequired
+      | McpCredentialStale
+      | McpTeamRulesRefused
+      | McpDpopProofFailed
+      | McpAuthUnavailable
     >;
   }
 >()("specweave-studio/mcp/McpHttpServer/McpClientAuthenticator") {}
@@ -380,18 +432,37 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       (dpopToken.length === 0 ? yield* registry.resolve(token) : undefined) ??
       (Option.isSome(clients) && presented
         ? yield* clients.value.authenticate(request).pipe(
-            Effect.catchTag("McpDeviceReapprovalRequired", () =>
-              Effect.succeed("reapproval" as const),
-            ),
-            Effect.catchTag("McpCredentialStale", () => Effect.succeed("stale" as const)),
-            Effect.catchTag("McpTeamRulesRefused", (error) => Effect.succeed(error)),
+            Effect.catchTags({
+              McpDeviceReapprovalRequired: () => Effect.succeed("reapproval" as const),
+              McpCredentialStale: () => Effect.succeed("stale" as const),
+              McpTeamRulesRefused: (error) => Effect.succeed(error),
+              McpDpopProofFailed: (error) => Effect.succeed(error),
+              McpAuthUnavailable: (error) => Effect.succeed(error),
+            }),
           )
         : undefined);
     if (typeof resolved === "object" && "_tag" in resolved) {
-      return HttpServerResponse.jsonUnsafe(
-        { error: "team_rules", message: resolved.refusal },
-        { status: 403, headers: { [TEAM_RULES_REFUSED_HEADER]: "1" } },
-      );
+      if (resolved._tag === "McpTeamRulesRefused") {
+        return HttpServerResponse.jsonUnsafe(
+          { error: "team_rules", message: resolved.refusal },
+          { status: 403, headers: { [TEAM_RULES_REFUSED_HEADER]: "1" } },
+        );
+      }
+      if (resolved._tag === "McpAuthUnavailable") {
+        return authUnavailable();
+      }
+      if (!TRANSIENT_DPOP_FAILURE_REASONS.has(resolved.reason)) {
+        const blocked = yield* gateRequest(request).pipe(
+          Effect.as(undefined),
+          Effect.catch((error) => Effect.succeed(error)),
+        );
+        if (blocked !== undefined) return tooManyRequests(blocked.retryAfterSeconds);
+        yield* recordRequestFailure(request);
+      }
+      yield* Effect.logWarning("rejected MCP request with invalid DPoP proof", {
+        reason: resolved.reason,
+      });
+      return invalidDpopProof(resolved.reason);
     }
     const invocation = resolved === "stale" ? undefined : resolved;
     if (invocation === "reapproval")

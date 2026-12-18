@@ -23,6 +23,7 @@ import type { ConnectDevicesApproveResult } from "@specweave-studio/contracts/co
 import type {
   StudioFleetAddResult,
   StudioFleetInviteProblem,
+  StudioFleetRemoteWorkerDismissResult,
   StudioFleetRemoteWorkersResult,
   StudioFleetRemoveResult,
   StudioFleetInviteResult,
@@ -47,6 +48,7 @@ import {
   requestFleetWorkersAllow,
   requestFleetWorkersIncoming,
   requestFleetWorkersStop,
+  requestDismissRemoteWorker,
   requestRemoteWorkers,
   requestWorkGrantChange,
   requestWorkGrants,
@@ -537,6 +539,39 @@ export async function joinAccountMachineForWorkers(input: {
         input.coordinatorLabel,
         prepared.httpAuthorization?._tag === "Dpop",
       ),
+    );
+  }
+  return result.value;
+}
+
+/** Stops following a paused_auth remote worker and refreshes the project's worker list. */
+export async function dismissStudioRemoteWorker(
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  id: string,
+): Promise<StudioFleetRemoteWorkerDismissResult> {
+  const prepared = readPreparedConnection(environmentId);
+  if (
+    !prepared ||
+    !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+    appAtomRegistry.get(environmentPresentations.presentationAtom(environmentId))?.connection
+      .phase !== "connected"
+  ) {
+    throw new Error("Stopping a remote worker requires operate access on this server.");
+  }
+  const action = connectionAtomRuntime.atom(requestDismissRemoteWorker(prepared, id));
+  const result = await executeAtomQuery(appAtomRegistry, action, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  appAtomRegistry.refresh(remoteWorkersAtom(JSON.stringify({ environmentId, projectId })));
+  if (result._tag === "Failure") {
+    throw new Error(
+      messageOfDeclared(result.cause, [
+        "EnvironmentHttpBadRequestError",
+        "EnvironmentHttpForbiddenError",
+        "EnvironmentHttpInternalServerError",
+      ]) ?? "Could not stop following this worker. Refresh, then retry.",
     );
   }
   return result.value;

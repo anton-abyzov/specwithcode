@@ -183,6 +183,8 @@ export class RemoteWorkerFollower extends Context.Service<
     ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
     /** Picks rows back up after a restart; run once at boot. */
     readonly resume: Effect.Effect<void>;
+    /** Re-checks paused_auth rows immediately after grants or configured machines change. */
+    readonly recheckAuth: Effect.Effect<void>;
   }
 >()("specweave-studio/fleet/RemoteWorkerFollower") {}
 
@@ -1388,6 +1390,52 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * Resumes paused_auth rows whose machine grant is allowed again, and settles
+   * paused_auth rows whose machine is no longer configured.
+   */
+  const recheckAuth: RemoteWorkerFollower["Service"]["recheckAuth"] = Effect.gen(function* () {
+    const rows = yield* store.list.pipe(Effect.orElseSucceed(() => []));
+    const paused = rows.filter((candidate) => candidate.state === "paused_auth");
+    if (paused.length === 0) return;
+    const knownMachines = yield* targets.load.pipe(
+      Effect.map((config) => new Set((config?.machines ?? []).map((machine) => machine.id))),
+      Effect.orElseSucceed(() => undefined),
+    );
+    for (const row of paused) {
+      if (knownMachines !== undefined && !knownMachines.has(row.machineId)) {
+        const updatedAt = yield* isoNow;
+        yield* store
+          .modify(row.id, (current) =>
+            current?.state === "paused_auth"
+              ? {
+                  ...current,
+                  state: "stopped",
+                  lastError: "This machine is no longer configured.",
+                  updatedAt,
+                }
+              : undefined,
+          )
+          .pipe(Effect.ignore);
+        continue;
+      }
+      const workers = yield* grants.status(row.machineId);
+      if (workers.status === "allowed" || workers.status === "expiring") {
+        yield* client.forget(row.machineId);
+        const updatedAt = yield* isoNow;
+        let resumed = false;
+        yield* store
+          .modify(row.id, (current) => {
+            if (current?.state !== "paused_auth") return undefined;
+            resumed = true;
+            return { ...current, state: "following", lastError: null, updatedAt };
+          })
+          .pipe(Effect.ignore);
+        if (resumed) yield* follow(row.id);
+      }
+    }
+  });
+
+  /**
    * Resumes rows parked on a revoked or expired grant once the user allows
    * workers again, and settles launches nothing here is carrying out anymore.
    */
@@ -1411,14 +1459,7 @@ const make = Effect.gen(function* () {
         yield* recheckUnconfirmed(row.id);
       }
     }
-    for (const row of rows.filter((candidate) => candidate.state === "paused_auth")) {
-      const workers = yield* grants.status(row.machineId);
-      if (workers.status === "allowed" || workers.status === "expiring") {
-        yield* client.forget(row.machineId);
-        yield* update(row.id, () => ({ state: "following", lastError: null }));
-        yield* follow(row.id);
-      }
-    }
+    yield* recheckAuth;
   });
 
   /**
@@ -1472,6 +1513,7 @@ const make = Effect.gen(function* () {
       Ref.get(reachability).pipe(Effect.map((current) => current.get(machineId) ?? true)),
     trackLaunch,
     resume,
+    recheckAuth,
   });
 });
 
