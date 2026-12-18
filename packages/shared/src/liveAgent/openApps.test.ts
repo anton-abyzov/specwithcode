@@ -494,7 +494,7 @@ describe("plain open requests run with no model", () => {
 });
 
 describe("the step limit is a progress rule", () => {
-  it("stops after two turns that add nothing, well before the hard limit", () => {
+  it("stops when the next turn meets the same refusal, unless that turn proved a new step", () => {
     const progress = new TurnProgress();
     const refused = outcomeKey(
       "press",
@@ -504,14 +504,16 @@ describe("the step limit is a progress rule", () => {
     expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
       go: true,
     });
-    expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
-      go: true,
-    });
+    // Before 1884 this turn went on and a third turn met the same rule again.
     expect(progress.record({ proven: [], outcomes: [refused], front: "vscode:1" })).toEqual({
       go: false,
       reason: "stalled",
     });
-    expect(progress.turns).toBe(3);
+    expect(progress.turns).toBe(2);
+    const stale = outcomeKey("click", "stale_target", "stale_target");
+    const moving = new TurnProgress();
+    expect(moving.record({ proven: [], outcomes: [stale], front: "vscode:1" }).go).toBe(true);
+    expect(moving.record({ proven: ["a"], outcomes: [stale], front: "vscode:1" }).go).toBe(true);
   });
 
   it("keeps going while turns make progress, up to the hard limit", () => {

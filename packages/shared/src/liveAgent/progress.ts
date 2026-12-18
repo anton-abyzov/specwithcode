@@ -101,6 +101,7 @@ export function refusalCode(reason: string | undefined): RefusalCode {
   return "other";
 }
 
+
 /** What one finished turn produced, in codes, counts and opaque keys only. */
 export interface TurnFacts {
   /**
@@ -132,12 +133,17 @@ const isRefusalKey = (key: string) => key.split(":").length >= 3;
  * again is not new), brings a window to the front that no earlier turn had, or has an outcome no
  * earlier turn had. Only the first new refusal of a request counts: a planner that fails each
  * time in another way, or toggles between two windows, stalls like one that repeats itself.
+ * A turn that meets the very refusal the turn before it met (same verb, outcome and code), on the
+ * same window and with nothing else new, stops the request at once: another turn would plan the
+ * same step into the same rule.
  */
 export class TurnProgress {
   #turns = 0;
   #idle = 0;
   #front: string | null = null;
   #refusalCredited = false;
+  /** The refusal keys of the turn before, for the repeat rule. */
+  #lastRefusals: ReadonlySet<string> = new Set();
   readonly #seen = new Set<string>();
   readonly #provenSeen = new Set<string>();
   readonly #fronts = new Set<string>();
@@ -168,6 +174,12 @@ export class TurnProgress {
       this.#front !== null && facts.front !== this.#front && !this.#fronts.has(facts.front);
     this.#fronts.add(facts.front);
     let newOutcome = fresh.some((key) => !isRefusalKey(key));
+    const repeated =
+      !newStep &&
+      !newFront &&
+      !newOutcome &&
+      facts.outcomes.some((key) => isRefusalKey(key) && this.#lastRefusals.has(key));
+    this.#lastRefusals = new Set(facts.outcomes.filter(isRefusalKey));
     if (!newOutcome && !this.#refusalCredited && fresh.some(isRefusalKey)) {
       this.#refusalCredited = true;
       newOutcome = true;
@@ -175,7 +187,7 @@ export class TurnProgress {
     const progressed = newStep || newFront || newOutcome;
     this.#front = facts.front;
     this.#idle = progressed ? 0 : this.#idle + 1;
-    if (this.#idle >= this.#stall) return { go: false, reason: "stalled" };
+    if (repeated || this.#idle >= this.#stall) return { go: false, reason: "stalled" };
     if (this.#turns >= this.#hard) return { go: false, reason: "turn_limit" };
     return { go: true };
   }

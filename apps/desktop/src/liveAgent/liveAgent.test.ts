@@ -4882,8 +4882,8 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
   });
 
   it("ends the t95 named-tab request without claiming nothing changed after an unknown key", async () => {
-    // t95 go_to_named_tab: stale, stale, then a key whose effect is unknown, and the request
-    // stops as stalled. The first stale press is now read again and tried once more.
+    // t95 go_to_named_tab: stale, then a key whose effect is unknown, then a step that may not
+    // run, and the request stops as stalled. The stale press is read again and tried once more.
     const r = loopRig("act", {
       answers: {
         observe: () => frameBody({ elements: [tab] }),
@@ -4894,16 +4894,16 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
       },
       turns: [
         stream("press #3\n"),
-        stream("press #3\n"),
         stream("press cmd+4\n"),
+        stream("press #3\n"),
         stream("done\n"),
       ],
     });
     r.typed("go to the Expense report tab");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    expect(pressed(r)).toEqual([3, 3, 3]);
+    expect(pressed(r)).toEqual([3, 3]);
     expect(says(r)).toEqual([UNSURE_STOP_TEXT]);
-    expect(r.rows[0]).toMatchObject({ ended: "stalled" });
+    expect(r.rows[0]).toMatchObject({ ended: "unverified", turns: 3 });
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
@@ -7718,7 +7718,7 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(history).toContain('open folder \\"website\\"');
   });
 
-  it("stops after two turns that add nothing, says why, and never 'ran out of steps'", async () => {
+  it("stops when a turn meets the same refusal again, says why, and never 'ran out of steps'", async () => {
     const same = () => stream("press cmd+p\n");
     const r = openRig({
       answers: {
@@ -7732,8 +7732,8 @@ describe("opening by name and the progress rule (t80)", () => {
     });
     r.typed("find the settings file in the editor");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
-    // The same refusal three times: the first turn is new, the next two add nothing.
-    expect(r.turnRequests).toHaveLength(3);
+    // The same refusal on the second turn ends the request: 2 planner turns, 3 before 1884.
+    expect(r.turnRequests).toHaveLength(2);
     expect(r.acts()).toHaveLength(0);
     const said = r.says().join(" ");
     expect(said).not.toMatch(/ran out of steps/i);
@@ -7742,10 +7742,10 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.rows[0]).toMatchObject({
       outcome: "budget",
       ended: "stalled",
-      tried: ["press", "press", "press"],
-      refusals: ["terminal_focus_unknown", "terminal_focus_unknown", "terminal_focus_unknown"],
+      tried: ["press", "press"],
+      refusals: ["terminal_focus_unknown", "terminal_focus_unknown"],
     });
-    expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12, 12]);
+    expect(r.turnRequests.map((turn) => turn.of)).toEqual([12, 12]);
   });
 
   it("keeps going while turns make progress, up to the hard limit", async () => {
