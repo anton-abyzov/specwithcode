@@ -181,3 +181,9 @@ export function watchAgentReply(input: {
     else observe();
   });
 }
+
+/** The Ask Persi button's tooltip names the project it asks about. */
+export function askPersiTip(projectName: string | null | undefined): string {
+  const name = projectName?.trim();
+  return name ? `Ask Persi about ${name}` : "Ask Persi about this project";
+}

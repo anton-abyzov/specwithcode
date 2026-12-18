@@ -41,18 +41,19 @@ import {
   VoiceCallBar,
   type VoiceCall,
 } from "./VoiceCall";
+import { paneWords } from "../../studio/assistantTerms";
 
 let root: Root;
 let container: HTMLDivElement;
 let call: VoiceCall;
 let bridge: NonNullable<Window["desktopBridge"]>;
 const ready = { supported: true, microphone: "granted" as const, reason: null };
-function Harness({ project }: { project?: string }) {
+function Harness({ project, personal }: { project?: string; personal?: boolean }) {
   call = useVoiceCall(async () => null, null, project);
   return (
     <>
       <VoiceCallButton call={call} disabled={false} />
-      <VoiceCallBar call={call} />
+      <VoiceCallBar call={call} say={paneWords(personal)} />
     </>
   );
 }
@@ -96,6 +97,17 @@ it("a fresh user can use free macOS speech with no ElevenLabs key, after consent
   expect(state.update).toHaveBeenCalledWith({ voiceCallsAllowed: true });
   expect(state.openMicrophone).toHaveBeenCalledOnce();
   expect(call.state.phase).toBe("listening");
+  expect(container.textContent).toContain("Say something to the coordinator.");
+});
+
+it("asks the person to talk to Persi on the personal page", async () => {
+  await act(async () => {
+    root.render(<Harness personal />);
+  });
+  await act(async () => call.start());
+  await act(async () => call.allow());
+  expect(call.state.phase).toBe("listening");
+  expect(container.textContent).toContain("Say something to Persi.");
 });
 
 /** One spoken phrase through the open microphone: a second of voice, then the silence that ends it. */

@@ -701,7 +701,14 @@ export function VoiceCallButton({ call, disabled }: { call: VoiceCall; disabled:
 }
 
 /** The live call strip above the composer: animated dots, what was heard, controls. */
-export function VoiceCallBar({ call }: { call: VoiceCall }) {
+export function VoiceCallBar({
+  call,
+  say = (text) => text,
+}: {
+  call: VoiceCall;
+  /** Rewords for the page, such as `paneWords` on the personal Persi page. */
+  say?: (text: string) => string;
+}) {
   const { state } = call;
   if (state.phase === "idle" || state.phase === "ended") return null;
   if (state.phase === "error") {
@@ -746,7 +753,7 @@ export function VoiceCallBar({ call }: { call: VoiceCall }) {
         ? `“${state.heard}”`
         : call.projectName
           ? "Ask Persi about this project."
-          : "Say something to the coordinator.");
+          : say("Say something to the coordinator."));
   return (
     <div
       className="sws-voice-call"
