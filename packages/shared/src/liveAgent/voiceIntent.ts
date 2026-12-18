@@ -28,6 +28,7 @@
  * older than the last partial closes the utterance without running it.
  */
 import { matchInstant, namedControl, withoutFillers } from "./instantCommands.ts";
+import { mayBeFileRequest, parseFileRequest } from "./openFiles.ts";
 import { parseOpenRequest } from "./openRequests.ts";
 
 export const VOICE_STABLE_MS = 350;
@@ -346,6 +347,11 @@ const isInstantPhrase = (text: string): boolean =>
   // A plain open ("open the billing project in VS Code") is settled on this Mac with no model,
   // from the final words: a plan on its partial would be a model call for nothing.
   parseOpenRequest(text) !== null ||
+  // "Open the entry file of this project", "show me main.py": a file of the project in front is
+  // found on this Mac with no model, and so is the start of one ("open the main", "show me main
+  // dot"). A plan on its partial would send the screen to a model for nothing.
+  parseFileRequest(text) !== null ||
+  mayBeFileRequest(text) ||
   namedControl(text) !== null ||
   // "Put Safari and Notes" may still become a local split, and "maximize" a window step. Wait
   // for the complete phrase.

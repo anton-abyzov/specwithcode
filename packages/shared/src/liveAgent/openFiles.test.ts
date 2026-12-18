@@ -2,8 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ENTRY_FILE_HOSTS, matchInstant, matchSite } from "./instantCommands.ts";
 import {
+  answerFile,
   ENTRY_FILES,
   manifestHints,
+  mayBeFileRequest,
   parseFileRequest,
   pickEntry,
   titleParts,
@@ -68,6 +70,52 @@ describe("parseFileRequest", () => {
     expect(instant("open linkedin.com", chrome)).toEqual(['visit "https://www.linkedin.com/"']);
     expect(instant("open x.com", chrome)).toEqual(['visit "https://x.com/"']);
     expect(instant("open docs.rs", chrome)).toEqual(['visit "https://docs.rs/"']);
+  });
+
+  it("keeps a site-like name unsure whatever app it names, so a browser pass-through is reachable", () => {
+    // The instant grammar knows none of these browsers or verbs: the app decides on the desktop.
+    for (const text of [
+      "open docs.rs in Vivaldi",
+      "open docs.rs in Brave Browser",
+      "open docs.rs in the browser",
+      "open up docs.rs in Chrome",
+      "show me docs.rs in Chrome",
+      "open utils.py in Cursor",
+    ])
+      expect(parseFileRequest(text), text).toMatchObject({ kind: "named", sure: false });
+    // A real source file name stays a file, with or without an app.
+    expect(parseFileRequest("open main.py in Chrome")).toMatchObject({ sure: true });
+    expect(parseFileRequest("open the utils.py file in Vivaldi")).toMatchObject({ sure: true });
+  });
+
+  it("knows the start of a file request on partial speech", () => {
+    for (const text of [
+      "open the main",
+      "open the entry",
+      "show me main dot",
+      "show me main.p",
+      "jump to main.py",
+      "open this project's main",
+      "please open the file",
+    ])
+      expect(mayBeFileRequest(text), text).toBe(true);
+    for (const text of [
+      "open Notes.",
+      "click the Search button",
+      "scroll down a bit",
+      "open Safari",
+    ])
+      expect(mayBeFileRequest(text), text).toBe(false);
+  });
+});
+
+describe("answerFile", () => {
+  it("takes a unique exact path before a base name or stem", () => {
+    expect(answerFile("main.py", ["main.py", "src/main.py"])).toBe("main.py");
+    expect(answerFile("src/main.py", ["main.py", "src/main.py"])).toBe("src/main.py");
+    // A stem still names the one file it fits, and two fits are no answer.
+    expect(answerFile("app", ["main.py", "app.py"])).toBe("app.py");
+    expect(answerFile("main", ["main.py", "src/main.py"])).toBeNull();
   });
 });
 

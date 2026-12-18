@@ -605,6 +605,16 @@ struct AgentTests {
       && AgentFiles.documentPath("file:///Users/someone/.ssh/config") == nil
       && AgentFiles.documentPath("https://example.com/main.py") == nil
       && AgentFiles.documentPath("") == nil, "an editor's document is a plain path or nothing")
+    // An older desktop never asks for the document, so it never receives a key it cannot read.
+    expect(AgentFiles.readsDocument(asked: true, bundle: "com.microsoft.VSCode")
+      && !AgentFiles.readsDocument(asked: false, bundle: "com.microsoft.VSCode")
+      && !AgentFiles.readsDocument(asked: true, bundle: "com.apple.Safari"), "a document only when asked, only an editor's")
+    if case .observe(_, _, let document)? = AgentWire.parseRequest(
+      #"{"id":4,"op":"observe","elements":false,"yield":"persi","document":true}"#)?.body {
+      expect(document, "observe asks for the editor's document")
+    } else { expect(false, "observe with document parses") }
+    expect(AgentWire.parseRequest(#"{"id":4,"op":"observe","elements":false,"document":false}"#) == nil,
+           "document is only ever true")
     expect(AgentMessages.window(["id": 7, "title": "main.py", "document": "/Users/someone/work/billing/main.py"])
       && !AgentMessages.window(["id": 7, "title": "main.py", "document": "/Users/someone/.ssh/config"]),
            "the observe window carries only a plain document path")
@@ -1710,9 +1720,10 @@ struct AgentTests {
     // observe "yield": Persi or, with "any", a protected app in front.
     let plain = AgentWire.parseRequest(#"{"id":1,"op":"observe","elements":true}"#)
     let yielding = AgentWire.parseRequest(#"{"id":2,"op":"observe","elements":false,"yield":"persi"}"#)
-    if case .observe(let elements, let scope)? = plain?.body { expect(elements == .controls && scope == nil, "observe without yield") }
-    else { expect(false, "observe without yield parses") }
-    if case .observe(_, let scope)? = yielding?.body { expect(scope == .persi, "observe with yield") }
+    if case .observe(let elements, let scope, let document)? = plain?.body {
+      expect(elements == .controls && scope == nil && !document, "observe without yield")
+    } else { expect(false, "observe without yield parses") }
+    if case .observe(_, let scope, _)? = yielding?.body { expect(scope == .persi, "observe with yield") }
     else { expect(false, "observe with yield parses") }
     expect(AgentWire.parseRequest(#"{"id":3,"op":"observe","elements":true,"yield":"never"}"#) == nil,
            "an unknown yield is refused")

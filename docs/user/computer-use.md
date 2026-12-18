@@ -339,7 +339,9 @@ With a code editor in front, such as VS Code, Cursor, Zed, Xcode or a JetBrains 
 
 Persi Jarvis finds the project from the file the editor window shows, or from the window's title when it names one of your Persi projects. If it finds two files, it asks once, such as “I found main.py and app.py. Which one?”. Answer “the second one” or say the name. If it finds no file, or can't tell which project is in front, it says so and opens nothing.
 
-It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. No model hears these requests, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+
+A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser, as in “Open docs.rs in Vivaldi” or “in the browser”, to open the site.
 
 ### Advanced options
 

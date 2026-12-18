@@ -8,7 +8,6 @@
  * A file is opened in a code editor and never run. A name here is the person's words, untrusted:
  * it is one file name, never a path, and only a fixed list of extensions counts.
  */
-import { matchSite } from "./instantCommands.ts";
 import { plainOpen } from "./openRequests.ts";
 import { fileExtension, LIVE_AGENT_FILE_EXTENSIONS } from "./protocol.ts";
 
@@ -142,12 +141,24 @@ export function parseFileRequest(text: string): FileRequest | null {
   if (!name) return null;
   const saidFile = named[1] !== undefined || named[3] !== undefined;
   const ext = fileExtension(name)!;
-  const sure =
-    saidFile ||
-    !SITE_LIKE_EXTENSIONS.has(ext) ||
-    ENTRY_NAMES.has(name.toLowerCase()) ||
-    (app !== null && matchSite(text) === null);
+  // "Open docs.rs in Vivaldi" stays unsure whatever the app: the desktop takes it as a file only
+  // when that app is a code editor, or with no app named and a code editor in front.
+  const sure = saidFile || !SITE_LIKE_EXTENSIONS.has(ext) || ENTRY_NAMES.has(name.toLowerCase());
   return { kind: "named", name, app, sure };
+}
+
+/**
+ * Words that may still become a file request as more is said: "open the main", "show me main
+ * dot", "open the file". Speech waits for the final words instead of planning on them; it only
+ * costs a planner head start, never what runs.
+ */
+const MAYBE_FILE = new RegExp(
+  `^(?:(?:please|can|could|would|will|you|hey|ok|okay)\\s+)*${VERB}\\s+(?:(?:the|this|my|our)\\s+)?(?:${PROJECT}'?s\\s+)?(?:file\\b|(?:main|entry|start|startup|starting)\\b|[A-Za-z0-9_][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9]|\\s+dot\\b))`,
+  "i",
+);
+
+export function mayBeFileRequest(text: string): boolean {
+  return typeof text === "string" && text.length <= 300 && MAYBE_FILE.test(text.trim());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -162,7 +173,7 @@ function manifestPath(raw: unknown): string | null {
     return null;
   if (parts.some((part) => part.includes(".."))) return null;
   // Build output is not where a person edits the entry.
-  if (/^(?:dist|build|out|target|bin)$/.test(parts[0]!) && parts.length > 1) return null;
+  if (/^(?:dist|build|out|target|bin)$/i.test(parts[0]!) && parts.length > 1) return null;
   const ext = fileExtension(parts.at(-1)!);
   return ext !== null && FILE_EXTENSIONS.has(ext) ? path : null;
 }
@@ -350,6 +361,9 @@ export function answerFile(text: string, paths: readonly string[]): string | nul
     .trim()
     .toLowerCase();
   if (!said) return null;
+  // "main.py" when main.py and src/main.py tie: the whole relative path said is that one file.
+  const exact = paths.filter((path) => path.toLowerCase() === said);
+  if (exact.length === 1) return exact[0]!;
   const stem = (name: string) => name.replace(/\.[^.]+$/, "");
   const found = paths.filter((path) => {
     const lower = path.toLowerCase();

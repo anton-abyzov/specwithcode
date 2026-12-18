@@ -1042,7 +1042,9 @@ struct AgentRequest {
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
     /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
-    case observe(elements: AgentLookDetail, yield: AgentYield? = nil)
+    /// `document`: capability `files`, the desktop asks for a code editor's document. A desktop
+    /// that never asks never receives one.
+    case observe(elements: AgentLookDetail, yield: AgentYield? = nil, document: Bool = false)
     /// `focusObs`: a newer look (often a focus recheck) whose focus keys and text must go to.
     case act(obs: String, command: AgentCommand, dryRun: Bool, actId: String?, focusObs: String? = nil)
     /// `obs` with `region` (frame pixels of that look) or `element`: the acted place (fix 1).
@@ -1115,9 +1117,10 @@ struct AgentRequest {
       result["mode"] = mode.rawValue
       result["speak"] = speak
       result["recipients"] = recipients
-    case .observe(let elements, let scope):
+    case .observe(let elements, let scope, let document):
       result["elements"] = elements.json
       if let scope { result["yield"] = scope.rawValue }
+      if document { result["document"] = true }
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       result["obs"] = obs
       result["command"] = command.json
@@ -1252,9 +1255,11 @@ struct AgentRequest {
       else { return nil }
       return make(.start(mode: mode, speak: speak, recipients: recipients))
     case "observe":
-      guard J.keys(v, ["id", "op", "elements"], ["yield"]), let elements = AgentLookDetail(v["elements"]),
-            J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }) else { return nil }
-      return make(.observe(elements: elements, yield: (v["yield"] as? String).flatMap(AgentYield.init(rawValue:))))
+      guard J.keys(v, ["id", "op", "elements"], ["yield", "document"]), let elements = AgentLookDetail(v["elements"]),
+            J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }),
+            J.optional(v["document"], { J.bool($0) == true }) else { return nil }
+      return make(.observe(elements: elements, yield: (v["yield"] as? String).flatMap(AgentYield.init(rawValue:)),
+                           document: v["document"] != nil))
     case "act":
       guard J.keys(v, ["id", "op", "obs", "command", "dryRun"], ["actId", "focusObs"]), let obs = obsID(v["obs"]),
             let command = AgentCommand.read(v["command"]), let dryRun = J.bool(v["dryRun"]),
@@ -3396,7 +3401,7 @@ final class AgentController {
       case .off: endVoice()
       }
       reply(id, "listen", ["listening": turn.status.live])
-    case .observe(let elements, let scope): observe(id, elements: elements, yield: scope)
+    case .observe(let elements, let scope, let document): observe(id, elements: elements, yield: scope, document: document)
     case .act(let obs, let command, let dryRun, let actId, let focusObs):
       act(id, obs: obs, command: command, dryRun: dryRun, actId: actId, focusObs: focusObs)
     case .waitChange(let after, let timeout, let obs, let region, let element):
@@ -4134,7 +4139,7 @@ final class AgentController {
                                deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
   }
 
-  private func observe(_ id: Int, elements: AgentLookDetail, yield scope: AgentYield? = nil) {
+  private func observe(_ id: Int, elements: AgentLookDetail, yield scope: AgentYield? = nil, document: Bool = false) {
     // An approval is for the step on the frame it was shown on; a new look ends it. The desktop's
     // recheck just before input (no elements) is not a new look, so the approved step survives it.
     if AgentRules.observeEndsApproval(elements: elements) {
@@ -4169,12 +4174,14 @@ final class AgentController {
           self.capture.flush()
           return
         }
-        self.look(id, elements: elements, yieldedFrom: from, deadline: AgentObserveRetry.deadline(started: started, now: self.now))
+        self.look(id, elements: elements, yieldedFrom: from, document: document,
+                  deadline: AgentObserveRetry.deadline(started: started, now: self.now))
       }
       return
     }
     pending[id] = Pending(op: "observe") { [weak self] in self?.fail(id, "observe", "stopped") }
-    look(id, elements: elements, yieldedFrom: nil, deadline: AgentObserveRetry.deadline(started: started, now: now))
+    look(id, elements: elements, yieldedFrom: nil, document: document,
+         deadline: AgentObserveRetry.deadline(started: started, now: now))
   }
 
   /// The name sent as `yieldedFrom`: the app that was in front, or Persi for this helper's own panel.
@@ -4233,7 +4240,7 @@ final class AgentController {
 
   /// One try for a frame. A transient miss tries again with a fresh stream until `deadline`, and
   /// only then answers `no_frame`.
-  private func look(_ id: Int, elements: AgentLookDetail, yieldedFrom: String?, deadline: TimeInterval,
+  private func look(_ id: Int, elements: AgentLookDetail, yieldedFrom: String?, document: Bool, deadline: TimeInterval,
                     baseline: UInt64? = nil, acts known: Int? = nil) {
     guard phase == .running, pending[id] != nil else { return }
     if let reason = withheldReason() {
@@ -4249,7 +4256,8 @@ final class AgentController {
     let warm = webAccess.prepare(NSWorkspace.shared.frontmostApplication, now: now)
     if warm > 0, deadline - now - warm >= AgentObserveRetry.minimumTry {
       DispatchQueue.main.asyncAfter(deadline: .now() + warm) { [weak self] in
-        self?.look(id, elements: elements, yieldedFrom: yieldedFrom, deadline: deadline, baseline: baseline, acts: known)
+        self?.look(id, elements: elements, yieldedFrom: yieldedFrom, document: document, deadline: deadline,
+                   baseline: baseline, acts: known)
       }
       return
     }
@@ -4270,7 +4278,8 @@ final class AgentController {
       DispatchQueue.main.async {
         guard self.pending[id] != nil else { return }
         self.capture.invalidate()
-        self.look(id, elements: elements, yieldedFrom: yieldedFrom, deadline: deadline, baseline: baseline, acts: acts)
+        self.look(id, elements: elements, yieldedFrom: yieldedFrom, document: document, deadline: deadline,
+                  baseline: baseline, acts: acts)
       }
     }
     capture.exclusions = AgentExclusions.current()
@@ -4282,13 +4291,13 @@ final class AgentController {
       self.capture.latest(for: display.displayID, wait: AgentObserveRetry.frameWait(now: self.now, deadline: deadline)) {
         frame in
         self.observed(id, elements: elements, frame: frame, inputs: baseline, acts: acts, yieldedFrom: yieldedFrom,
-                      retry: retry)
+                      document: document, retry: retry)
       }
     }
   }
 
   private func observed(_ id: Int, elements: AgentLookDetail, frame: AgentFrame?, inputs: UInt64, acts: Int,
-                        yieldedFrom: String?, retry: @escaping (String) -> Void) {
+                        yieldedFrom: String?, document: Bool, retry: @escaping (String) -> Void) {
     guard pending[id] != nil else { return }
     if let reason = withheldReason() {
       reply(id, "observe", ["withheld": reason])
@@ -4323,7 +4332,7 @@ final class AgentController {
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45,
                                            keepWindowFrame: elements == .focus,
-                                           document: AgentFiles.isEditor(bundle))
+                                           document: AgentFiles.readsDocument(asked: document, bundle: bundle))
       let jpeg = LiveCapture.encode(frame.image, budget: AgentWire.maxFrameBase64 - 16 * 1024)
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }

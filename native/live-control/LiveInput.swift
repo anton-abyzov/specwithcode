@@ -3027,8 +3027,10 @@ enum AgentFolderPath {
   static let maxPath = 1024
   static let packages = ["app", "bundle", "framework", "plugin", "kext", "appex", "xpc", "pkg", "mpkg",
                          "photoslibrary", "musiclibrary", "xcarchive", "lproj"]
-  static let skipped: Set<String> = ["node_modules", "Library", "Caches", "DerivedData", "Pods", ".Trash"]
-  static let roots = ["System", "private", "dev", "bin", "sbin", "usr", "etc", "var", "tmp", "cores", "opt", "Library"]
+  /// Lower case, compared without regard to case: macOS folders are case-insensitive, so `library`
+  /// is `Library`. Mirror of `FOLDER_SKIPPED` and `FOLDER_ROOTS` in protocol.ts.
+  static let skipped: Set<String> = ["node_modules", "library", "caches", "deriveddata", "pods", ".trash"]
+  static let roots = ["system", "private", "dev", "bin", "sbin", "usr", "etc", "var", "tmp", "cores", "opt", "library"]
 
   static func isPackage(_ part: String) -> Bool {
     guard let dot = part.lastIndex(of: "."), dot != part.startIndex else { return false }
@@ -3041,10 +3043,10 @@ enum AgentFolderPath {
     guard units >= 2, units <= maxPath, path.hasPrefix("/"), !path.hasSuffix("/"),
           !AgentJSON.controlled(path, allowBreaks: false) else { return false }
     let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-    if let first = parts.first, roots.contains(first) { return false }
+    if let first = parts.first, roots.contains(first.lowercased()) { return false }
     return parts.allSatisfy { part in
       !part.isEmpty && part != "." && part != ".." && !part.hasPrefix(".") && !isPackage(part)
-        && !skipped.contains(part)
+        && !skipped.contains(part.lowercased())
     }
   }
 }
@@ -3080,6 +3082,12 @@ enum AgentFiles {
   static func isEditor(_ bundle: String) -> Bool {
     let id = bundle.lowercased()
     return editors.contains(id) || id.hasPrefix("com.jetbrains.")
+  }
+
+  /// Whether a look reads the front window's document: only when the desktop asked for it
+  /// (`observe.document`) and only for a code editor. A desktop that never asks never gets one.
+  static func readsDocument(asked: Bool, bundle: String) -> Bool {
+    asked && isEditor(bundle)
   }
 
   /// The path an editor window's `AXDocument` names (a file URL, or a path), when it passes

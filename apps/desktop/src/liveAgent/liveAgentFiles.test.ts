@@ -247,6 +247,79 @@ describe("resolveFileOpen", () => {
     expect((await plan("open docs.rs in Chrome", {})).plan).toEqual({ kind: "pass" });
   });
 
+  it("passes a site-like name with a browser the instant grammar does not list", async () => {
+    const apps = async () => [
+      ...APPS,
+      { bundleId: "com.vivaldi.Vivaldi", names: ["Vivaldi"], running: false },
+      { bundleId: "com.brave.Browser", names: ["Brave Browser"], running: false },
+    ];
+    const safari = { front: { bundleId: "com.apple.Safari", name: "Safari" } };
+    for (const text of [
+      "open docs.rs in Vivaldi",
+      "open docs.rs in Brave Browser",
+      "open docs.rs in the browser",
+      "open up docs.rs in Chrome",
+      "show me docs.rs in Chrome",
+    ])
+      for (const over of [{ apps }, { apps, ...safari }])
+        expect((await plan(text, { [`${B}/docs.rs`]: "file" }, over)).plan, text).toEqual({
+          kind: "pass",
+        });
+    // A code editor named makes it a file; a real source file name stays a file in an editor.
+    expect(
+      (await plan("open utils.py in Cursor", { [`${B}/utils.py`]: "file" }, { apps })).plan,
+    ).toMatchObject({ kind: "run", step: { command: { path: `${B}/utils.py` } } });
+    expect((await plan("open utils.py in Cursor", {}, { apps, ...safari })).plan).toMatchObject({
+      kind: "ask",
+      text: NO_PROJECT_TEXT,
+    });
+    expect((await plan("open main.py in Chrome", { [`${B}/main.py`]: "file" })).plan).toMatchObject(
+      { kind: "ask", text: "I open files only in a code editor." },
+    );
+    expect((await plan("open utils.py in Terminal", {})).plan).toMatchObject({
+      kind: "ask",
+      text: "I open files only in a code editor.",
+    });
+  });
+
+  it("never offers a file under a skipped or system folder in another case", async () => {
+    const { plan: found } = await plan("open the main file", {
+      [`${B}/package.json`]: JSON.stringify({ main: "NODE_MODULES/pkg/index.js" }),
+      [`${B}/NODE_MODULES`]: "directory",
+      [`${B}/NODE_MODULES/pkg`]: "directory",
+      [`${B}/NODE_MODULES/pkg/index.js`]: "file",
+      [`${B}/library`]: "directory",
+      [`${B}/library/main.py`]: "file",
+    });
+    expect(found).toMatchObject({ kind: "ask", text: "I didn't find an entry file in Billing." });
+    const { plan: library } = await plan(
+      "open main.py",
+      { [`${HOME}/library/tool/main.py`]: "file", [`${HOME}/library/tool/.git`]: "directory" },
+      { title: "", document: `${HOME}/library/tool/main.py` },
+    );
+    expect(library).toMatchObject({ kind: "ask", text: NO_PROJECT_TEXT });
+  });
+
+  it("names two projects of one name once", async () => {
+    const projects = async () => [
+      { name: "Billing", path: `${HOME}/code/billing` },
+      { name: "billing", path: `${HOME}/work/billing` },
+    ];
+    const same = await plan("open main.py", { [`${B}/main.py`]: "file" }, { projects });
+    expect(same.plan).toMatchObject({ kind: "ask", text: NO_PROJECT_TEXT });
+    const three = await plan(
+      "open main.py",
+      { [`${B}/main.py`]: "file" },
+      {
+        title: "Billing — Website",
+        projects: async () => [...PROJECTS, { name: "billing", path: `${HOME}/work/billing` }],
+      },
+    );
+    expect(three.plan).toMatchObject({
+      text: "I can't tell if this window is Billing or Website, so I didn't open anything.",
+    });
+  });
+
   it("names two projects only when it found two", async () => {
     // The title names Billing; the document is outside it and in no project.
     const one = await plan(

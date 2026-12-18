@@ -1648,6 +1648,30 @@ describe("review round 1 fixes in the shared rules", () => {
     expect(asked.onTick(5_000)).toEqual([]);
   });
 
+  it("never plans a file request of the project in front on partial speech", () => {
+    for (const text of [
+      "open the entry file of this project",
+      "open the main file in Cursor",
+      "show me main.py",
+      "show me the main file",
+      "jump to main.py",
+      "open the main file",
+      "open main.py in Cursor",
+    ]) {
+      const voice = new VoiceIntent();
+      // Growing words, a pause on each, then the final: no plan on any of them.
+      const words = text.split(" ");
+      for (let n = 3; n <= words.length; n++) {
+        voice.onPartial(1, n, words.slice(0, n).join(" "), n * 1_000);
+        expect(voice.onTick(n * 1_000 + 400), words.slice(0, n).join(" ")).toEqual([]);
+      }
+      expect(
+        voice.onFinal(1, 99, `${text}.`, 20_000).map((a) => a.type),
+        text,
+      ).toEqual(["run"]);
+    }
+  });
+
   it("promotes a plan only when the final has the same sign and punctuation (finding 17)", () => {
     const voice = new VoiceIntent({ isInstant: () => false });
     voice.onPartial(1, 1, "Set the value to -1", 0);

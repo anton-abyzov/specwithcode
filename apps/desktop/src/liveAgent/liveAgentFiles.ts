@@ -15,6 +15,7 @@ import * as NodeFS from "node:fs";
 
 import {
   BROWSER_BUNDLE_IDS,
+  genericKind,
   isFolderEditor,
   matchApp,
   nameReply,
@@ -292,16 +293,24 @@ async function editorFor(request: FileRequest, lookup: FileLookup): Promise<AppE
 
 /**
  * The plan for a file request. Words that may be a site ("open docs.rs") pass to the usual grammar
- * with no code editor in front, or when they name a browser ("open docs.rs in Chrome"). Anything
+ * when they name a browser ("open docs.rs in Vivaldi", "in the browser"), or with no code editor in
+ * front unless they name one ("open utils.py in Cursor"). Anything
  * else is answered here and never goes to a planner: with an editor in front, "open server.py"
  * never becomes a web address, even when the file is not found.
  */
 export async function resolveFileOpen(request: FileRequest, lookup: FileLookup): Promise<FilePlan> {
-  if (!request.sure && !isFolderEditor(lookup.front.bundleId)) return { kind: "pass" };
-  if (!request.sure && request.app !== null) {
-    const match = matchApp(request.app, (await lookup.apps()) ?? [], lookup.front.bundleId);
-    if (match.kind === "one" && BROWSER_BUNDLE_IDS.has(match.entry.bundleId.toLowerCase()))
-      return { kind: "pass" };
+  if (!request.sure) {
+    // "Open docs.rs in Vivaldi", "in the browser": a browser the words name is the usual
+    // grammar's, whatever is in front. A code editor they name makes them a file.
+    if (request.app !== null) {
+      if (genericKind(request.app) === "browser") return { kind: "pass" };
+      const match = matchApp(request.app, (await lookup.apps()) ?? [], lookup.front.bundleId);
+      if (match.kind === "one" && BROWSER_BUNDLE_IDS.has(match.entry.bundleId.toLowerCase()))
+        return { kind: "pass" };
+      if (match.kind === "one" && isFolderEditor(match.entry.bundleId))
+        return settleFileOpen(request, lookup);
+    }
+    if (!isFolderEditor(lookup.front.bundleId)) return { kind: "pass" };
   }
   return settleFileOpen(request, lookup);
 }
@@ -316,13 +325,19 @@ async function settleFileOpen(request: FileRequest, lookup: FileLookup): Promise
   // A title that names a project the document is not in is no project it can name.
   if (project.kind === "none" || (project.kind === "two" && project.names.length < 2))
     return ask(NO_PROJECT_TEXT);
-  if (project.kind === "two")
+  if (project.kind === "two") {
+    // Two projects of one name ("Billing" and "billing") are one name to the person.
+    const names = project.names
+      .map((name) => spokenName(name))
+      .filter(
+        (name, i, all) =>
+          all.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === i,
+      );
+    if (names.length < 2) return ask(NO_PROJECT_TEXT);
     return ask(
-      `I can't tell if this window is ${spokenList(
-        project.names.slice(0, 4).map((name) => spokenName(name)),
-        "or",
-      )}, so I didn't open anything.`,
+      `I can't tell if this window is ${spokenList(names.slice(0, 4), "or")}, so I didn't open anything.`,
     );
+  }
   const name = spokenName(project.name);
   if (request.kind === "named") {
     const paths = namedPaths(request.name);

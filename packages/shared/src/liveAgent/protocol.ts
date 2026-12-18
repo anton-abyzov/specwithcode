@@ -647,8 +647,8 @@ export interface FrontWindow {
   readonly title: string;
   /**
    * Capability `files`: the file the window of a code editor shows (`isFolderPath` rules), so
-   * "open the main file" finds its project. Never sent for another app, never sent to a model
-   * or written to a log.
+   * "open the main file" finds its project. Sent only when the observe asked (`document`), never
+   * for another app, never sent to a model or written to a log.
    */
   readonly document?: string;
   /**
@@ -791,6 +791,12 @@ export type HelperRequest =
          * when a denied app is in front. When it cannot, it answers withheld as before.
          */
         readonly yield?: LiveAgentObserveYield;
+        /**
+         * Capability `files`, optional and only ever true: the window of a code editor in front
+         * carries its `document`. A helper attaches it only when asked, so a desktop that never
+         * asks never receives a key it cannot read.
+         */
+        readonly document?: true;
       }
     >
   | Req<
@@ -1318,15 +1324,20 @@ const BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$/;
 /** Path parts that are never opened: app bundles and other packages, caches, dependencies. */
 const FOLDER_PACKAGE =
   /\.(?:app|bundle|framework|plugin|kext|appex|xpc|pkg|mpkg|photoslibrary|musiclibrary|xcarchive|lproj)$/i;
+/**
+ * Lower case, compared without regard to case: macOS folders are case-insensitive, so
+ * `library` is `Library`. Mirrored in LiveInput.swift `AgentFolderPath`.
+ */
 const FOLDER_SKIPPED = new Set([
   "node_modules",
-  "Library",
-  "Caches",
-  "DerivedData",
-  "Pods",
-  ".Trash",
+  "library",
+  "caches",
+  "deriveddata",
+  "pods",
+  ".trash",
 ]);
-const FOLDER_ROOTS = /^\/(?:System|private|dev|bin|sbin|usr|etc|var|tmp|cores|opt|Library)(?:\/|$)/;
+const FOLDER_ROOTS =
+  /^\/(?:System|private|dev|bin|sbin|usr|etc|var|tmp|cores|opt|Library)(?:\/|$)/i;
 
 /**
  * A folder path `openFolder` may carry: absolute, normalised, no hidden part, no package, cache,
@@ -1351,7 +1362,7 @@ export function isFolderPath(path: string): boolean {
       part !== ".." &&
       !part.startsWith(".") &&
       !FOLDER_PACKAGE.test(part) &&
-      !FOLDER_SKIPPED.has(part),
+      !FOLDER_SKIPPED.has(part.toLowerCase()),
   );
 }
 
@@ -1904,9 +1915,10 @@ function readRequest(v: Rec): HelperRequest | null {
         );
       case "observe":
         return (
-          keys(v, ["id", "op", "elements"], ["yield"]) &&
+          keys(v, ["id", "op", "elements"], ["yield", "document"]) &&
           (bool(v.elements) || v.elements === "focus") &&
-          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x))
+          optional(v.yield, (x) => oneOf(LIVE_AGENT_OBSERVE_YIELDS, x)) &&
+          optional(v.document, (x) => x === true)
         );
       case "facts":
         return (
