@@ -59,13 +59,13 @@ Jarvis 需要 Apple 芯片和 macOS 14 或更高版本，默认关闭。语音�
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
 3. 打开一个项目文件夹，选择服务和模型，先交给它一个便于检查的小改动。
 
-在 Apple 芯片 Mac 或 Linux（x64 或 arm64，需要 glibc 和 systemd）上，也可以只安装本地服务（不含桌面应用）：
+在配备 Apple 芯片的 Mac 上，以下命令会打开已安装的 Persi，或下载并验证桌面应用。在 Linux 上，它会安装服务器并启动后台服务，需要 x64 或 arm64、glibc、systemd 和 GnuPG。
 
 ```sh
-curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash
+curl -fsSL https://persi.dev/install.sh | bash
 ```
 
-运行前请先阅读[安装脚本做了什么](docs/user/install.md#command-line)。
+在 `bash` 后加上 `-s -- --dry-run` 可以先预览步骤。在 Mac 上只安装服务器，请使用[命令行安装程序](docs/user/install.md#command-line)。
 
 如果它对你有用，欢迎[在 GitHub 上点个 Star](https://github.com/anton-abyzov/persi)，方便以后找到它。
 

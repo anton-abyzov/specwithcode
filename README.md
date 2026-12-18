@@ -160,7 +160,7 @@ Open a project and choose **Ask Persi** beside the voice menu. Type a task or en
 
 ### Find a control on your Mac
 
-Open **File → Live Control** (⌃⌘L) on Mac. The floating microphone listens for local commands like “Make it bigger.” Choose a supported window to type instead. Persi points to the match and asks for a separate click before each supported press. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
+Open **File → Live Control** (⌃⌘L) on Mac. Choose a supported window and type the name of a control, or turn on the microphone. Check the highlighted match. Each supported press needs a separate click. [See supported apps, models and privacy](docs/user/computer-use.md#live-control-on-mac).
 
 ### Schedule a routine
 
@@ -225,11 +225,13 @@ Persi is developed in Persi. Between November 7 and December 4, 2026: 1,171 pull
 
 ## Install
 
+On an Apple silicon Mac, this command opens Persi or downloads and verifies the desktop app. On Linux, it installs the server as a background service. Linux needs x64 or arm64, glibc, systemd and GnuPG.
+
 ```sh
-curl -fsSL https://specwithcode.com/install.sh | bash
+curl -fsSL https://persi.dev/install.sh | bash
 ```
 
-<p align="center"><sub>On an Apple silicon Mac with macOS 13 or later: if the app is already in Applications it is opened; otherwise the line downloads the desktop app from the latest release, checks it against the release's SHA256SUMS and the Apple Developer ID signature, and opens it, and the app offers to install itself into Applications. On Linux it runs the release's server installer (x64 or arm64, with glibc and systemd), not the desktop app. Add <code>-s -- --dry-run</code> after <code>bash</code> to see the plan. <a href="docs/user/install.md">Install details</a>.</sub></p>
+To preview the steps, add `-s -- --dry-run` after `bash`. For the server alone on a Mac, use the [command-line installer](docs/user/install.md#command-line).
 
 1. **Mac.** Download [Persi-arm64.dmg](https://persi.dev/download/Persi-arm64.dmg) and drag the app to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
 2. **Windows and Linux.** Choose your system on the [download page](https://persi.dev/download/). Each platform gets its own latest available build. Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).

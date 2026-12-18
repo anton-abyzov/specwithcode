@@ -19,25 +19,19 @@ The desktop app starts the local service for you.
 
 ### macOS
 
-Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/persi/releases/latest/download/SpecWithCode-arm64.dmg),
-the latest release, and drag Persi to Applications. It runs on Apple
-silicon Macs with macOS 13 or later. Releases are signed with an Apple Developer ID and notarized,
-so the app opens without a security override. The desktop app starts the local service for you.
-There is no Intel Mac build.
+Download [Persi-arm64.dmg](https://persi.dev/download/Persi-arm64.dmg), open it and drag Persi to Applications. The app is signed with an Apple Developer ID and notarized. Jarvis needs macOS 14 or later.
 
-Or get it from a terminal with one line:
+You can also use Terminal.
 
-```bash
-curl -fsSL https://specwithcode.com/install.sh | bash
+```sh
+curl -fsSL https://persi.dev/install.sh | bash
 ```
 
-It downloads the same `SpecWithCode-arm64.dmg`, checks it against the release's `SHA256SUMS`, the
-Apple Developer ID signature and notarization, and opens the app, which offers to install itself into
-Applications. On a Mac that already has Persi it only opens it. Add `-s -- --dry-run` after
-`bash` to see what it would do. On Linux the same line runs the [command-line installer](#command-line)
-below, which sets up the server and not the desktop app.
+On a Mac with Persi already in Applications, the script checks the app’s signing identity and opens it. Otherwise it downloads `Persi-arm64.dmg`, verifies its SHA-256 checksum, checks the Developer ID signature and notarization, and opens the app. Choose **Install** to move it into Applications. Add `-s -- --dry-run` after `bash` to preview the steps.
 
-With [Homebrew](https://brew.sh):
+On Linux this same command installs the server and background service. It needs GnuPG to verify the signed checksum list before it runs the server installer. For a graphical app, choose a [Linux desktop package](#linux).
+
+To use [Homebrew](https://brew.sh), run this command.
 
 ```bash
 brew install --cask anton-abyzov/tap/specwithcode
@@ -50,15 +44,9 @@ unless you pass `--greedy`. Remove it with `brew uninstall --cask specwithcode`.
 
 ### Windows
 
-Download [Persi-x64.exe](https://persi.dev/download/Persi-x64.exe)
-(or [Persi-arm64.exe](https://persi.dev/download/Persi-arm64.exe)
-for Windows on Arm), the latest release, and run it. Older releases have only the versioned
-`SpecWithCode-<version>-x64.exe` on the [releases page](https://github.com/anton-abyzov/persi/releases). It
-installs for your user only, so it needs no administrator, into
-`%LOCALAPPDATA%\Programs\studio`, and adds Start menu and desktop shortcuts. It runs on
-64-bit Windows 10 and 11. For a silent install, run it with `/S`.
-Each platform is released on its own: a new release gets its Windows and Linux files 20 to 60
-minutes after the Mac ones. Until then these links serve the newest release that has them.
+Download [Persi-x64.exe](https://persi.dev/download/Persi-x64.exe) or [Persi-arm64.exe](https://persi.dev/download/Persi-arm64.exe) for Windows on Arm. Run the installer. It adds Start menu and desktop shortcuts and installs in `%LOCALAPPDATA%\Programs\studio` for the current user. No administrator access is needed. It runs on 64-bit Windows 10 and 11. For a silent install, run it with `/S`.
+
+Windows and Linux builds can arrive after the Mac release. Each download link serves the newest available build for that platform.
 
 Releases are signed by **EasyChamp, Inc.** with Azure Trusted Signing: the installer's
 **Properties** > **Digital Signatures** tab names the publisher, and later updates must carry the
@@ -66,9 +54,7 @@ same one. To check a download, see [Verify a download](#verify-a-download).
 
 ### Linux
 
-Download one of these from the latest release (x64 or arm64, glibc 2.35 or newer). Each link
-always fetches the newest one; the [releases page](https://github.com/anton-abyzov/persi/releases)
-also has them under their versioned names (`Persi-<version>-amd64.deb`; `SpecWithCode-<version>-amd64.deb` before the rename).
+Choose a desktop package for x64 or arm64 with glibc 2.35 or newer. Each link opens the newest available build for that architecture. The [releases page](https://github.com/anton-abyzov/persi/releases) lists versioned downloads.
 
 - [Persi-amd64.deb](https://persi.dev/download/Persi-amd64.deb)
   (or [Persi-arm64.deb](https://persi.dev/download/Persi-arm64.deb))
@@ -96,7 +82,7 @@ macOS: the app is signed with an Apple Developer ID and notarized.
 
 ```sh
 spctl -a -vv /Applications/Persi.app   # source=Notarized Developer ID
-shasum -a 256 SpecWithCode-arm64.dmg          # compare with SHA256SUMS
+shasum -a 256 Persi-arm64.dmg         # compare with SHA256SUMS
 ```
 
 Newer releases also carry a detached signature of `SHA256SUMS`, `SHA256SUMS.asc`, made with the same
@@ -105,8 +91,8 @@ release key as the Linux files below: `gpg --verify SHA256SUMS.asc SHA256SUMS`.
 Windows (PowerShell): the status must be `Valid` and the signer `EasyChamp, Inc.`.
 
 ```powershell
-Get-AuthenticodeSignature .\SpecWithCode-x64.exe | Format-List Status, SignerCertificate
-Get-FileHash .\SpecWithCode-x64.exe   # compare with SHA256SUMS-windows-linux
+Get-AuthenticodeSignature .\Persi-x64.exe | Format-List Status, SignerCertificate
+Get-FileHash .\Persi-x64.exe   # compare with SHA256SUMS-windows-linux
 ```
 
 Linux: each AppImage and `.deb`, and `SHA256SUMS-windows-linux`, has a detached GPG signature
@@ -151,18 +137,19 @@ machines**; on 1.0.43, [one Terminal command](./add-a-machine.md#desktop-app-104
 
 ## Command line
 
-On an Apple silicon Mac, or on Linux (x64 or arm64, with glibc and systemd), install Persi
-and start it as a [background service](./background-service.md) with one line:
+Use this server installer on an Apple silicon Mac or on Linux (x64 or arm64, with glibc and systemd). It starts a [background service](./background-service.md). For the Mac desktop app, use the [macOS installer](#macos).
 
 ```bash
-curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash
+curl -fsSL https://persi.dev/download/install.sh | bash
 ```
 
 It downloads the server archive and `SHA256SUMS` from the latest release, checks the archive,
 and unpacks it under `~/.specwithcode/runtime`. The archive needs Node.js 22, so a private copy
-of Node.js 22.20.0 from nodejs.org, checked against a pinned SHA-256, goes beside it; pass
-`--node /path/to/node` to use your own Node.js 22.20 or later 22.x instead. It puts `specwithcode`
-in `~/.local/bin` and tells you if that folder is not on your `PATH`. Your projects, threads and
+of Node.js 22.20.0 from nodejs.org, checked against a pinned SHA-256, goes beside it. Pass
+`--node /path/to/node` to use your own Node.js 22.20 or later 22.x instead.
+
+The installer puts `specwithcode` in `~/.local/bin` and adds `persi` when that name is available.
+It warns if the folder is missing from your `PATH`. Your projects, threads and
 settings are not touched, and it leaves a Mac alone that already runs the desktop app or a managed
 service. Run the same line again to move to a newer release. Add `-s -- --dry-run` after `bash`
 to see what it would do, or `-s -- --no-service` to skip the service. Releases up to 1.0.43 do not
@@ -189,7 +176,7 @@ later). To only reach this machine from your other devices, run `specwithcode co
 see [Remote access](./remote-access.md#remote-access-through-persi).
 
 ```bash
-curl -fsSL https://github.com/anton-abyzov/persi/releases/latest/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
+curl -fsSL https://persi.dev/download/install.sh | bash -s -- --join --coordinator '<main-machine-environment-id>'
 ```
 
 1. It sets up [Tailscale](https://tailscale.com/download) first, the route this installer uses.
@@ -228,7 +215,7 @@ the Node.js that ran the install.
 Once `specwithcode` is on your `PATH` (from the installer, npm, built from source, or the desktop
 app's **Settings > Machines > Command line > Install command-line tool**; see
 [The command line](./command-line.md)), these commands cover the basics.
-The same tool is also installed under its original name, `specweave-studio`, so older scripts keep working.
+Existing scripts can keep using `specwithcode` and `specweave-studio`.
 
 | Task                                                      | Command                                                             |
 | --------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -292,11 +279,11 @@ take longer.
 With the desktop app already running on the same machine:
 
 ```bash
-specwithcode app
+persi app
 ```
 
 This opens a new thread for the current directory, adding the project if needed.
-Pass a path, such as `specwithcode app ../my-project`, to open another directory. It requires
+Pass a path, such as `persi app ../my-project`, to open another directory. It requires
 the desktop app, so a standalone server or an SSH session is not enough. If the
 command cannot reach the app, start or update the desktop app and try again.
 
