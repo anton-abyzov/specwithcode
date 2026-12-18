@@ -35,6 +35,11 @@ import {
   withWorkspaceLease,
   withWorkspaceLeases,
 } from "../workspace/workspaceLease.ts";
+import {
+  boardAutoStartQueuedReasonsByProject as queuedReasonsByProject,
+  clearBoardAutoStartQueuedReasons,
+  getBoardAutoStartQueuedReasons,
+} from "./BoardAutoStartQueuedReasons.ts";
 import * as CoordinatorRole from "./CoordinatorRole.ts";
 import * as CoordinatorWakeGate from "./CoordinatorWakeGate.ts";
 import * as ProjectAdmission from "./ProjectAdmission.ts";
@@ -151,19 +156,7 @@ export interface BoardAutoStartSweepResult {
   }>;
 }
 
-/** Shared live queue map read by `projects.board` so capacity-held cards display `Queued`. */
-const queuedReasonsByProject = new Map<ProjectId, Map<string, string>>();
-
-export function getBoardAutoStartQueuedReasons(
-  projectId: ProjectId,
-): ReadonlyMap<string, string> | undefined {
-  const map = queuedReasonsByProject.get(projectId);
-  return map && map.size > 0 ? map : undefined;
-}
-
-export function clearBoardAutoStartQueuedReasons(): void {
-  queuedReasonsByProject.clear();
-}
+export { clearBoardAutoStartQueuedReasons, getBoardAutoStartQueuedReasons };
 
 /** Whether `workerLaunchWithRoom` found a provider with active room right now. */
 export function hasWorkerLaunchRoom(reason: WorkerLaunchSelectionReason): boolean {

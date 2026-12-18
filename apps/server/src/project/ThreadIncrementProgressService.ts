@@ -55,7 +55,7 @@ import {
   withWorkspaceLease,
   withWorkspaceLeases,
 } from "../workspace/workspaceLease.ts";
-import { getBoardAutoStartQueuedReasons } from "./BoardAutoStartService.ts";
+import { getBoardAutoStartQueuedReasons } from "./BoardAutoStartQueuedReasons.ts";
 import { canonicalRootPath, moveProjectBoardCard, readProjectBoard } from "./ProjectBoard.ts";
 import { readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
 import * as SpecweaveSetup from "./SpecweaveSetup.ts";
