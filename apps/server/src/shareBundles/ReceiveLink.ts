@@ -203,7 +203,7 @@ export function receiveLink(
     yield* Effect.callback<void, ShareBundleError>((resume, signal) => {
       const finished = download(input.link, input.passcode, path, signal, options).then(
         () => resume(Effect.void),
-        (error) => resume(Effect.fail(isShareError(error) ? error : refusal())),
+        (error: unknown) => resume(Effect.fail(isShareError(error) ? error : refusal())),
       );
       return Effect.promise(() => finished);
     });
