@@ -349,6 +349,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
   [WS_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
   [WS_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesImportZip]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesAddToProject]: AuthFilesystemWriteScope,
   [WS_METHODS.shareBundlesDelete]: AuthFilesystemWriteScope,
 
   // Approving a mod lets its code run in every client of this host.

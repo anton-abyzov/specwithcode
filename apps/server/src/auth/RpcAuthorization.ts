@@ -526,6 +526,8 @@ const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.shareBundlesPreview,
   WS_METHODS.shareBundlesFreeze,
   WS_METHODS.shareBundlesExportZip,
+  WS_METHODS.shareBundlesImportZip,
+  WS_METHODS.shareBundlesAddToProject,
   WS_METHODS.shareBundlesDelete,
 ];
 

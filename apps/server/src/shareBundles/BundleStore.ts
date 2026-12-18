@@ -36,9 +36,11 @@ import {
   ShareBundleManifest,
 } from "@specweave-studio/contracts";
 import {
+  SHARE_BUNDLE_MANIFEST_NAME,
   occupiesShareManifestPath,
   shareBundlePath,
   shareBundlePathConflict,
+  shareBundleConflictMessage,
 } from "@specweave-studio/shared/shareBundlePath";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -49,6 +51,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { sweepShareRollbacks } from "./addToProject.ts";
+import { canonicalJson, verifyManifest } from "./BundleSigning.ts";
 import * as ServerConfig from "../config.ts";
 
 const BLOBS_DIR = "blobs";
@@ -80,7 +84,7 @@ export interface StagedBlob {
    */
   readonly write: (chunk: Uint8Array) => Promise<void>;
   /** Keeps the bytes written under their SHA-256. */
-  readonly commit: () => Promise<StoredBlob>;
+  readonly commit: (expected?: Pick<StoredBlob, "sha256" | "crc32">) => Promise<StoredBlob>;
   readonly discard: () => Promise<void>;
 }
 
@@ -137,7 +141,16 @@ const exists = (path: string) =>
   );
 const removeTree = (path: string) => NodeFSP.rm(path, { recursive: true, force: true });
 
-const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary => ({
+export const signerKeyFingerprint = (publicKey: string) =>
+  NodeCrypto.createHash("sha256").update(Buffer.from(publicKey, "base64")).digest("hex");
+
+const summaryOf = ({
+  detail: { manifest, local, senderKeyChanged },
+  linked,
+}: {
+  detail: ShareBundleDetail;
+  linked: boolean;
+}): ShareBundleSummary => ({
   id: manifest.id,
   title: manifest.title,
   createdAt: manifest.createdAt,
@@ -146,7 +159,11 @@ const summaryOf = ({ manifest, local }: ShareBundleDetail): ShareBundleSummary =
   totalBytes: manifest.entries.reduce((total, entry) => total + entry.size, 0),
   rootHash: manifest.rootHash,
   ...(local.origin === "own" ? { projectId: local.source.projectId } : {}),
-  ...(manifest.replaces === undefined ? {} : { replaces: manifest.replaces }),
+  ...(manifest.replaces === undefined
+    ? {}
+    : linked
+      ? { replaces: manifest.replaces }
+      : { senderKeyChanged: senderKeyChanged ?? false }),
 });
 
 /** Count the files still present without following links in a damaged folder. */
@@ -170,6 +187,7 @@ export class BundleStore extends Context.Service<
      */
     readonly put: <E, R>(
       make: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>,
+      received?: ShareBundleManifest,
     ) => Effect.Effect<ShareBundleDetail, E | ShareBundleError, R>;
     /** Healthy bundles newest first, followed by damaged folders identified by their directory name. */
     readonly list: Effect.Effect<
@@ -200,7 +218,7 @@ export const make = (
   } = {},
 ) =>
   Effect.gen(function* () {
-    const root = (yield* ServerConfig.ServerConfig).shareBundlesDir;
+    const { shareBundlesDir: root, stateDir } = yield* ServerConfig.ServerConfig;
     const blobsDir = NodePath.join(root, BLOBS_DIR);
     const bundlesDir = NodePath.join(root, BUNDLES_DIR);
     // One writer at a time, so two freezes cannot both fit under the quota or race a sweep.
@@ -230,6 +248,43 @@ export const make = (
       } catch {
         return null;
       }
+    };
+
+    // An own bundle's frozen signature identifies the machine key at creation,
+    // even after key rotation. Never mint a new key just to read the list.
+    const fingerprint = async ({ manifest, local }: ShareBundleDetail) => {
+      if (local.origin === "received") return local.signerFingerprint;
+      try {
+        const bytes = await NodeFSP.readFile(
+          NodePath.join(folderOf(manifest.id)!, SIGNED_MANIFEST_FILE),
+        );
+        const verified = verifyManifest(bytes);
+        if (!verified || canonicalJson(verified) !== canonicalJson(manifest)) return null;
+        return signerKeyFingerprint(JSON.parse(bytes.toString("utf8")).publicKey);
+      } catch {
+        return null;
+      }
+    };
+    const withRelationship = async (
+      bundle: ShareBundleDetail,
+      lookup: (id: ShareBundleId) => Promise<ShareBundleDetail | null>,
+      cache = new Map<ShareBundleId, string | null>(),
+    ) => {
+      const { id, replaces } = bundle.manifest;
+      if (!replaces) return { detail: bundle, linked: false };
+      const previous = id === replaces ? null : await lookup(replaces);
+      const keyOf = async (detail: ShareBundleDetail) => {
+        const key = detail.manifest.id;
+        if (!cache.has(key)) cache.set(key, await fingerprint(detail));
+        return cache.get(key);
+      };
+      const signer = previous && (await keyOf(previous));
+      const current = signer && (await keyOf(bundle));
+      const known = Boolean(signer && current);
+      return {
+        detail: { ...bundle, senderKeyChanged: known && signer !== current },
+        linked: known && signer === current,
+      };
     };
 
     const readAll = async () => {
@@ -302,6 +357,7 @@ export const make = (
         : Effect.logWarning("shareBundles.sweep.skipped", { reason: "unreadable-bundle" });
     // Startup finishes before the store is exposed. An interrupted startup
     // must also finish sweeping before a replacement instance can start.
+    yield* sweepShareRollbacks(stateDir);
     yield* Effect.tryPromise(sweep).pipe(
       Effect.uninterruptible,
       Effect.flatMap(logSweep),
@@ -311,10 +367,16 @@ export const make = (
     const list = Effect.tryPromise({
       try: async () => {
         const { bundles, damaged } = await readAll();
+        const byId = new Map(bundles.map((bundle) => [bundle.manifest.id, bundle]));
+        const cache = new Map<ShareBundleId, string | null>();
+        const summaries: ShareBundleSummary[] = [];
+        for (const bundle of bundles) {
+          summaries.push(
+            summaryOf(await withRelationship(bundle, async (id) => byId.get(id) ?? null, cache)),
+          );
+        }
         return [
-          ...bundles
-            .map(summaryOf)
-            .sort((left, right) => byCodeUnit(right.createdAt, left.createdAt)),
+          ...summaries.sort((left, right) => byCodeUnit(right.createdAt, left.createdAt)),
           ...damaged,
         ];
       },
@@ -323,7 +385,10 @@ export const make = (
 
     const get = (id: ShareBundleId) =>
       Effect.tryPromise({
-        try: () => readBundle(id),
+        try: async () => {
+          const bundle = await readBundle(id);
+          return bundle && (await withRelationship(bundle, readBundle)).detail;
+        },
         catch: () => failed("That bundle could not be read."),
       }).pipe(
         Effect.flatMap((bundle) =>
@@ -355,6 +420,7 @@ export const make = (
       const usedBytes = [...used.values()].reduce((total, size) => total + size, damagedBytes);
       /** Files this write put under their hash, and whether they were there before. */
       const added = new Map<string, { readonly size: number; readonly created: boolean }>();
+      const createdShards = new Set<string>();
       let addedBytes = 0;
       let counter = 0;
 
@@ -386,10 +452,16 @@ export const make = (
             }
             size += chunk.byteLength;
           },
-          commit: async () => {
+          commit: async (expected) => {
             const sha256 = hash.digest("hex");
+            const crc32 = (crc >>> 0).toString(16).padStart(8, "0");
             // Only a completed hash tells us whether these bytes cost any quota.
             try {
+              // Imported bytes must verify before even creating a live shard.
+              if (expected && sha256 !== expected.sha256)
+                throw refuse("integrity", "A file SHA-256 does not match the manifest.");
+              if (expected && crc32 !== expected.crc32)
+                throw refuse("integrity", "A file CRC-32 does not match the manifest.");
               if (
                 !used.has(sha256) &&
                 !added.has(sha256) &&
@@ -406,14 +478,18 @@ export const make = (
               // The same bytes are already kept.
               await NodeFSP.rm(temp, { force: true });
             } else {
-              await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
+              const shard = await NodeFSP.mkdir(NodePath.dirname(target), {
+                recursive: true,
+                mode: 0o700,
+              });
+              if (expected && shard !== undefined) createdShards.add(shard);
               await NodeFSP.rename(temp, target);
             }
             if (!used.has(sha256) && !added.has(sha256)) {
               added.set(sha256, { size, created: present === null });
               addedBytes += size;
             }
-            return { sha256, crc32: (crc >>> 0).toString(16).padStart(8, "0"), size };
+            return { sha256, crc32, size };
           },
           discard: async () => {
             await close();
@@ -430,6 +506,7 @@ export const make = (
           if (blob.created)
             await NodeFSP.rm(blobPath(sha256)!, { force: true }).catch(() => undefined);
         }
+        for (const shard of createdShards) await NodeFSP.rmdir(shard).catch(() => undefined);
       };
 
       /** Writes the records and renames the bundle's folder into place. */
@@ -456,6 +533,7 @@ export const make = (
     const entryRefusal = (
       entries: ReadonlyArray<ShareBundleEntry>,
       known: (sha256: string) => number | undefined,
+      checked: readonly string[] | undefined,
     ): ShareBundleError | null => {
       for (const entry of entries) {
         if (occupiesShareManifestPath(entry.path))
@@ -476,63 +554,94 @@ export const make = (
             `${entry.path} was not stored whole, so the bundle was not made.`,
           );
       }
+      if (checked) {
+        if (
+          checked.length !== entries.length ||
+          entries.some((entry, i) => checked[i] !== entry.path)
+        )
+          return refuse("path_conflict", "The received file list changed during import.");
+        return null;
+      }
       const conflict = shareBundlePathConflict(entries.map((entry) => entry.path));
       if (conflict !== null)
-        return refuse(
-          "path_conflict",
-          conflict.kind === "same-name"
-            ? `${conflict.first} and ${conflict.second} are one file on a disk that ignores case, so the bundle was not made. Remove one of them.`
-            : `${conflict.first} is a file and also a folder of ${conflict.second}, so the bundle was not made. Remove one of them.`,
-          conflict.second,
-        );
+        return refuse("path_conflict", shareBundleConflictMessage(conflict), conflict.second);
       return null;
     };
 
-    const put = <E, R>(build: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>) =>
+    const put = <E, R>(
+      build: (writer: BundleWriter) => Effect.Effect<BundleDraft, E, R>,
+      received?: ShareBundleManifest,
+    ) =>
       writes.withPermits(1)(
         Effect.gen(function* () {
+          // Check received names before opening staging. Snapshot the exact
+          // sequence so a changed draft cannot reuse this validation.
+          const checked = received?.entries.map((entry) => entry.path);
+          if (checked) {
+            const conflict = shareBundlePathConflict([...checked, SHARE_BUNDLE_MANIFEST_NAME]);
+            if (conflict)
+              return yield* refuse(
+                "path_conflict",
+                shareBundleConflictMessage(conflict),
+                conflict.second,
+              );
+          }
           const existing = yield* Effect.tryPromise({
             try: readAll,
             catch: () => failed("The share bundle folder could not be read."),
           });
           if (existing.bundles.length + existing.damaged.length >= limits.maxBundles)
             return yield* quotaRefusal(limits);
-          const id = NodeCrypto.randomBytes(16).toString("hex") as ShareBundleId;
-          const write = yield* Effect.tryPromise({
-            try: () => openWrite(id, existing),
-            catch: () => failed("The bundle could not be saved."),
-          });
-          return yield* Effect.gen(function* () {
-            const draft = yield* build({ id, openBlob: write.openBlob });
-            // Received manifests may refer to a version never imported here.
-            if (
-              draft.local.origin === "own" &&
-              draft.replaces !== undefined &&
-              !existing.bundles.some(({ manifest }) => manifest.id === draft.replaces)
-            )
-              return yield* notFound();
-            const refusal = entryRefusal(draft.entries, write.known);
-            if (refusal !== null) return yield* refusal;
-            const manifest: ShareBundleManifest = {
-              version: 1,
-              id,
-              title: draft.title,
-              createdAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-              entries: draft.entries.toSorted((left, right) => byCodeUnit(left.path, right.path)),
-              ...(draft.startPage === undefined ? {} : { startPage: draft.startPage }),
-              ...(draft.replaces === undefined ? {} : { replaces: draft.replaces }),
-              rootHash: shareBundleRootHash(draft.entries),
-            };
-            yield* Effect.tryPromise({
-              try: () => write.finish(manifest, draft),
-              catch: () => failed("The bundle could not be saved."),
-            });
-            return { manifest, local: draft.local };
-          }).pipe(
-            // Never release the writer permit or roll back blobs while a file
-            // operation is still in flight, especially the final rename.
-            Effect.onError(() => Effect.promise(write.abandon)),
-            Effect.uninterruptible,
+          // A signed id and timestamp cannot be regenerated on receipt.
+          const id = received?.id ?? (NodeCrypto.randomBytes(16).toString("hex") as ShareBundleId);
+          if (received && (!folderOf(id) || (yield* Effect.promise(() => exists(folderOf(id)!)))))
+            return yield* refuse("invalid", "This bundle id is already on this machine.");
+          return yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const write = yield* Effect.tryPromise({
+                try: () => openWrite(id, existing),
+                catch: () => failed("The bundle could not be saved."),
+              });
+              return yield* Effect.gen(function* () {
+                const makeDraft = build({ id, openBlob: write.openBlob });
+                const draft = yield* received ? Effect.interruptible(makeDraft) : makeDraft;
+                // Received manifests may refer to a version never imported here.
+                if (
+                  draft.local.origin === "own" &&
+                  draft.replaces !== undefined &&
+                  !existing.bundles.some(({ manifest }) => manifest.id === draft.replaces)
+                )
+                  return yield* notFound();
+                const refusal = entryRefusal(draft.entries, write.known, checked);
+                if (refusal !== null) return yield* refusal;
+                const manifest: ShareBundleManifest = received ?? {
+                  version: 1,
+                  id,
+                  title: draft.title,
+                  createdAt: DateTime.formatIso(
+                    DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+                  ),
+                  entries: draft.entries.toSorted((left, right) =>
+                    byCodeUnit(left.path, right.path),
+                  ),
+                  ...(draft.startPage === undefined ? {} : { startPage: draft.startPage }),
+                  ...(draft.replaces === undefined ? {} : { replaces: draft.replaces }),
+                  rootHash: shareBundleRootHash(draft.entries),
+                };
+                yield* Effect.tryPromise({
+                  try: () => write.finish(manifest, draft),
+                  catch: () => failed("The bundle could not be saved."),
+                });
+                return yield* Effect.promise(
+                  async () =>
+                    (await withRelationship({ manifest, local: draft.local }, readBundle)).detail,
+                );
+              }).pipe(
+                // Never release the writer permit or roll back blobs while a file
+                // operation is still in flight, especially the final rename.
+                Effect.onError(() => Effect.promise(write.abandon)),
+              );
+            }),
           );
         }),
       );
