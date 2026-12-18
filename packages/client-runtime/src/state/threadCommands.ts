@@ -455,6 +455,8 @@ export function createThreadEnvironmentAtoms<R, E>(
     settle: optimistic.wrap(commands.settle, (thread, _input, now, accepted) =>
       !accepted &&
       (thread.pendingRuntimeRequest !== null ||
+        (thread.heldQueuedCount ?? 0) > 0 ||
+        thread.status === "failed" ||
         ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
         ? thread
         : {

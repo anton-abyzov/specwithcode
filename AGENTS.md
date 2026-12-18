@@ -20,6 +20,8 @@ Independent, MIT-licensed workbench for native coding agents. SpecWeave owns por
 
 ## Architecture
 
+- Keep Resolve deterministic. Only a direct, authorized user action can settle held work. Preserve queued messages across reload, Reopen and scheduled deliveries. Show any refusal in the originating thread.
+
 WebSocket request -> command -> pure orchestrator -> events -> atomic sink (events, projections, receipts, outbox) -> effect worker does I/O and feeds results back as commands.
 
 - Mutations use `createEnvironmentRpcCommand`; protected methods go in `CLIENT_GUARDED_RPC_SCOPES`; the destination machine checks grants at execution. Test both the UI gate and the server refusal.
