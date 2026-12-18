@@ -1,7 +1,10 @@
 import { ProjectAgent } from "./ProjectAgent";
 import { ComposerVoiceMenu } from "./ComposerVoiceMenu";
 import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAttention";
-import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
+import {
+  answeredRuntimeRequestCopy,
+  supersededMessageUserInputRequest,
+} from "@specweave-studio/shared/projectAttention";
 import * as DateTime from "effect/DateTime";
 import { environmentShell } from "../../state/shell";
 import { PageHiddenContext } from "../../state/shownPage";
@@ -1647,7 +1650,12 @@ export function ProjectWorkspaceSurface({
       (request) =>
         request.kind === "user_input" &&
         request.status === "pending" &&
-        !answeredRuntimeRequestCopy(request, coordinatorThread!.projection.runtimeRequests),
+        !answeredRuntimeRequestCopy(request, coordinatorThread!.projection.runtimeRequests) &&
+        !supersededMessageUserInputRequest(request, {
+          runs: coordinatorThread!.projection.runs ?? [],
+          nodes: coordinatorThread!.projection.nodes ?? [],
+          runtimeRequests: coordinatorThread!.projection.runtimeRequests ?? [],
+        }),
     );
   // The shell owns every project badge. Refresh that shared read model when
   // current detail disproves an old flag; do not ask the person to clear it.
@@ -2685,6 +2693,7 @@ export function ProjectWorkspaceSurface({
                     }
                     threads={workers}
                     reviewCandidates={projectShells}
+                    coordinatorIds={coordinatorIds}
                     machineLabels={machineLabels}
                     onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
                     filterRoute={boardIncrement}

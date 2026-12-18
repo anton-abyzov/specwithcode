@@ -75,6 +75,19 @@ describe("alertQuestion", () => {
     );
     expect(alertQuestion({ pendingRuntimeRequest: null, reportedBlocker: "  " })).toBeNull();
     expect(
+      alertQuestion({
+        pendingRuntimeRequest: null,
+        reportedBlocker: "none requiring Anton’s action.",
+      }),
+    ).toBeNull();
+    expect(
+      alertQuestion({
+        pendingRuntimeRequest: null,
+        reportedBlocker:
+          "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+      }),
+    ).toBeNull();
+    expect(
       alertQuestion({ pendingRuntimeRequest: {}, reportedBlocker: "Pick A or B?" }),
     ).toBeNull();
   });

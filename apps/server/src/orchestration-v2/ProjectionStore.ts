@@ -1,5 +1,8 @@
 import { withReadSnapshot } from "@specweave-studio/shared/nodeSqliteClient";
-import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
+import {
+  answeredRuntimeRequestCopy,
+  supersededMessageUserInputRequest,
+} from "@specweave-studio/shared/projectAttention";
 import {
   limitFallbackPairing,
   threadModelIdentity,
@@ -97,7 +100,11 @@ import { selectArchivedThreads } from "./ShellCompaction.ts";
 import { lostBackgroundWorkField, lostBackgroundWorkLabels } from "./ShellLostBackgroundWork.ts";
 import { cancelledForUpdate } from "./RestartQueueHold.ts";
 import { isDismissedAtTurnEnd, isDismissedTurnEndCard } from "./ClaudeFormResponses.ts";
-import { parsePendingQuestionSource, pendingRequestPrompt } from "./pendingQuestionPrompt.ts";
+import {
+  parsePendingQuestionSource,
+  pendingRequestPrompt,
+  pendingRequestUnreadablePage,
+} from "./pendingQuestionPrompt.ts";
 import { reportGoesToParentAgent } from "./openDecisionNote.ts";
 import {
   REPORT_BLOCKER_CARRY_SINCE,
@@ -1725,9 +1732,11 @@ function buildVisibleTurnItems(input: {
  * runtime request of their own; this stands one in for the shell summary
  * only, keyed by the card's turn item.
  */
-function secretRequestAsPendingInput(
-  item: OrchestrationV2TurnItem | null,
-): OrchestrationV2ThreadProjection["runtimeRequests"][number] | null {
+function secretRequestAsPendingInput(item: OrchestrationV2TurnItem | null):
+  | (OrchestrationV2ThreadProjection["runtimeRequests"][number] & {
+      readonly secretRequest?: true;
+    })
+  | null {
   if (
     (item?.type !== "secret_request" && item?.type !== "access_request") ||
     item.nodeId === null
@@ -1745,6 +1754,7 @@ function secretRequestAsPendingInput(
     responseCapability: { type: "message" },
     createdAt: item.startedAt ?? item.updatedAt,
     resolvedAt: null,
+    ...(item.type === "secret_request" ? { secretRequest: true as const } : {}),
     ...(item.type === "access_request"
       ? {
           access: {
@@ -1823,7 +1833,12 @@ export function threadShellFromProjection(
       .filter(
         (request) =>
           request.status === "pending" &&
-          !answeredRuntimeRequestCopy(request, projection.runtimeRequests),
+          !answeredRuntimeRequestCopy(request, projection.runtimeRequests) &&
+          !supersededMessageUserInputRequest(request, {
+            runs: projection.runs,
+            nodes: projection.nodes,
+            runtimeRequests: projection.runtimeRequests,
+          }),
       )
       .toSorted(
         (left, right) =>
@@ -1979,13 +1994,20 @@ export function threadShellFromProjection(
             ...(pendingRuntimeRequest.access === undefined
               ? {}
               : { access: pendingRuntimeRequest.access }),
-            ...pendingRequestPrompt(
-              pendingRuntimeRequest,
-              projection.turnItems.find(
+            ...("secretRequest" in pendingRuntimeRequest &&
+            pendingRuntimeRequest.secretRequest === true
+              ? { secretRequest: true }
+              : {}),
+            ...(() => {
+              const source = projection.turnItems.find(
                 (item) =>
                   item.type === "user_input_request" && item.requestId === pendingRuntimeRequest.id,
-              ),
-            ),
+              );
+              return {
+                ...pendingRequestPrompt(pendingRuntimeRequest, source),
+                ...pendingRequestUnreadablePage(pendingRuntimeRequest, source),
+              };
+            })(),
           },
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2149,9 +2171,15 @@ type ShellThreadState = {
   readonly lastError: string | null;
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
-  readonly pendingRuntimeRequest: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null;
+  readonly pendingRuntimeRequest:
+    | (OrchestrationV2ThreadProjection["runtimeRequests"][number] & {
+        readonly secretRequest?: true;
+      })
+    | null;
   /** The open question card in a row's words; see pendingRequestPrompt. */
   readonly pendingQuestionPrompt?: string | undefined;
+  /** True when a payment probe only reports an unreadable page; see pendingRequestUnreadablePage. */
+  readonly pendingUnreadablePage?: true | undefined;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -2472,6 +2500,10 @@ function shellFromState(input: {
             ...(input.state.pendingQuestionPrompt === undefined
               ? {}
               : { prompt: input.state.pendingQuestionPrompt }),
+            ...(input.state.pendingUnreadablePage === true ? { unreadablePage: true } : {}),
+            ...(input.state.pendingRuntimeRequest.secretRequest === true
+              ? { secretRequest: true }
+              : {}),
           },
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
@@ -4453,6 +4485,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               SELECT request.payload_json
               FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
               ORDER BY request.created_at DESC, request.runtime_request_id DESC
               LIMIT 1
             ) AS pending_request_payload_json,
@@ -4464,6 +4605,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ON owner.thread_id = t.thread_id
                 AND json_extract(owner.payload_json, '$.rootNodeId') = request.node_id
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
               ORDER BY request.created_at DESC, request.runtime_request_id DESC
               LIMIT 1
             ) AS pending_request_run_id,
@@ -6625,6 +6875,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       AND (json_extract(answered.payload_json, '$.decision') IS NOT NULL AND json_extract(answered.payload_json, '$.decision') <> 'cancel'
                         OR json_extract(answered.payload_json, '$.answers') NOT IN ('{}', 'null') AND json_extract(answered.payload_json, '$.answers') IS NOT NULL)
                   ))
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
                 ORDER BY request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
@@ -6645,7 +7004,124 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   AND request.status = 'pending'
                   AND request.kind = 'user_input'
                   AND (request.runtime_request_id LIKE 'ask-user:%'
-                    OR request.runtime_request_id LIKE 'update-reopen%')
+                    OR request.runtime_request_id LIKE 'update-reopen%'
+                    OR request.runtime_request_id LIKE 'payment:%')
+                  AND (request.runtime_request_id NOT LIKE 'update-reopen%' OR NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runtime_requests answered
+                    WHERE answered.thread_id = request.thread_id AND answered.status = 'resolved'
+                      AND REPLACE(REPLACE(answered.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                      AND (json_extract(answered.payload_json, '$.decision') IS NOT NULL AND json_extract(answered.payload_json, '$.decision') <> 'cancel'
+                        OR json_extract(answered.payload_json, '$.answers') NOT IN ('{}', 'null') AND json_extract(answered.payload_json, '$.answers') IS NOT NULL)
+                  ))
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
                   AND question.thread_id = t.thread_id
                   AND question.type = 'user_input_request'
                   AND json_extract(question.payload_json, '$.requestId') = request.runtime_request_id
@@ -7103,6 +7579,115 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                  AND NOT (
+                    request.kind = 'user_input'
+                    AND json_extract(request.payload_json, '$.responseCapability.type') IS 'message'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_runtime_requests origin
+                      LEFT JOIN orchestration_v2_projection_nodes origin_node
+                        ON origin_node.node_id = origin.node_id
+                      LEFT JOIN orchestration_v2_projection_runs asking_run
+                        ON asking_run.thread_id = request.thread_id
+                        AND (
+                          asking_run.run_id = origin_node.run_id
+                          OR json_extract(asking_run.payload_json, '$.rootNodeId') = origin.node_id
+                        )
+                      WHERE origin.thread_id = request.thread_id
+                        AND (
+                          origin.runtime_request_id = request.runtime_request_id
+                          OR (
+                            request.runtime_request_id LIKE 'update-reopen%'
+                            AND origin.runtime_request_id = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                          )
+                        )
+                        AND (
+                          (
+                            asking_run.run_id IS NOT NULL
+                            AND asking_run.status IN ('completed', 'failed', 'cancelled', 'interrupted', 'rolled_back')
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND later.ordinal > asking_run.ordinal
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                          OR (
+                            asking_run.run_id IS NULL
+                            AND EXISTS (
+                              SELECT 1
+                              FROM orchestration_v2_projection_runs later
+                              WHERE later.thread_id = request.thread_id
+                                AND later.status = 'completed'
+                                AND julianday(COALESCE(json_extract(later.payload_json, '$.startedAt'), later.completed_at)) > julianday(origin.created_at)
+                                AND json_extract(later.payload_json, '$.restartContinuationOfRunId') IS NULL
+                                AND json_extract(later.payload_json, '$.usageLimitContinuationOfRunId') IS NULL
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.startMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-resume:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-fallback:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-reset:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-credits:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-billing:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-api:%'
+                                AND COALESCE(json_extract(later.payload_json, '$.userMessageId'), '') NOT LIKE 'limit-return:%'
+                                AND json_extract(later.payload_json, '$.delegatedCompletion') IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM orchestration_v2_projection_runtime_requests reasked
+                                  LEFT JOIN orchestration_v2_projection_nodes reasked_node
+                                    ON reasked_node.node_id = reasked.node_id
+                                  WHERE reasked.thread_id = request.thread_id
+                                    AND reasked.runtime_request_id <> request.runtime_request_id
+                                    AND reasked.runtime_request_id NOT LIKE 'update-reopen%'
+                                    AND REPLACE(REPLACE(reasked.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '') = REPLACE(REPLACE(request.runtime_request_id, 'update-reopen:', ''), 'update-reopen-approval:', '')
+                                    AND (
+                                      reasked_node.run_id = later.run_id
+                                      OR json_extract(later.payload_json, '$.rootNodeId') = reasked.node_id
+                                    )
+                                )
+                            )
+                          )
+                        )
+                    )
+                  )
               )
               -- A provider-native subagent working without a run is busy too.
               AND NOT (
@@ -7344,10 +7929,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             latestRunStatus,
           ),
           pendingRuntimeRequest,
-          pendingQuestionPrompt: pendingRequestPrompt(
-            pendingRuntimeRequest,
-            parsePendingQuestionSource(row.pending_question_json),
-          ).prompt,
+          ...(() => {
+            const source = parsePendingQuestionSource(row.pending_question_json);
+            return {
+              pendingQuestionPrompt: pendingRequestPrompt(pendingRuntimeRequest, source).prompt,
+              pendingUnreadablePage: pendingRequestUnreadablePage(pendingRuntimeRequest, source)
+                .unreadablePage,
+            };
+          })(),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

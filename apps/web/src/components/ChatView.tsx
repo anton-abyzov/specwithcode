@@ -199,6 +199,8 @@ import {
   TerminalOpenInput,
   type WorktreeSetupSnapshot,
   isInlineRunTerminalId,
+  isPersonOnlyPendingUserInput,
+  isUnreadablePagePaymentCard,
   projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
@@ -2004,6 +2006,7 @@ function useChatViewState(props: ChatViewProps) {
     layoutMode = "workspace",
     reviewOnly = false,
     transcriptOnly = false,
+    allowPendingRequestActions = false,
     suspendShortcuts = false,
     embeddedHeaderToolsTarget = null,
     forceExpandedMobileComposer = false,
@@ -4159,10 +4162,16 @@ function useChatViewState(props: ChatViewProps) {
     () => derivePendingApprovals(pendingRequests.approvals),
     [pendingRequests.approvals],
   );
-  const pendingUserInputs = useMemo(
-    () => derivePendingUserInputs(pendingRequests.userInputs),
-    [pendingRequests.userInputs],
-  );
+  const pendingUserInputs = useMemo(() => {
+    const derived = derivePendingUserInputs(pendingRequests.userInputs);
+    if (!transcriptOnly || !allowPendingRequestActions) return derived;
+    return derived.filter((request) =>
+      isPersonOnlyPendingUserInput({
+        id: request.requestId,
+        unreadablePage: isUnreadablePagePaymentCard(request.requestId, request.questions),
+      }),
+    );
+  }, [allowPendingRequestActions, pendingRequests.userInputs, transcriptOnly]);
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const activePendingRequestKey = JSON.stringify([
     environmentId,
@@ -5305,8 +5314,12 @@ function useChatViewState(props: ChatViewProps) {
   // A provider-native subagent cannot take messages: a status bar replaces the
   // composer and its strips. Its approvals and questions are asked on the
   // top-level parent thread.
+  const hasPendingRequestControls =
+    activePendingApproval !== null || pendingUserInputs.length > 0 || pendingAccessRequest !== null;
+  const showPendingOnlyOverlay =
+    transcriptOnly && allowPendingRequestActions && hasPendingRequestControls;
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const composerMounted = !showProviderSubagentBar || showPendingOnlyOverlay;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report a dated id or alias (claude-haiku-4-5-20251001).
   const providerSubagentModelSlug = selectedProviderEntry
@@ -5341,24 +5354,31 @@ function useChatViewState(props: ChatViewProps) {
       activeEnvironment: activeEnvironmentOption,
       canPickEnvironment: stripEnvironments.length > 1,
     });
-  const mountComposerContextStrip = shouldShowComposerContextStrip({
-    isDraftHeroState,
-    persistInActiveThreads: settings.persistComposerContextStrip,
-    hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-    isGitRepo,
-    showEnvironmentIndicator: showComposerEnvironmentIndicator,
-    hostsRestingComposerControls: routeKind === "server",
-  });
-  const showComposerContextStrip = shouldShowComposerContextStrip({
-    isDraftHeroState,
-    persistInActiveThreads: settings.persistComposerContextStrip,
-    hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-    isGitRepo,
-    showEnvironmentIndicator: showComposerEnvironmentIndicator,
-    hostsRestingComposerControls: routeKind === "server" && restingComposerControlsVisible,
-  });
+  const mountComposerContextStrip =
+    !showPendingOnlyOverlay &&
+    shouldShowComposerContextStrip({
+      isDraftHeroState,
+      persistInActiveThreads: settings.persistComposerContextStrip,
+      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      isGitRepo,
+      showEnvironmentIndicator: showComposerEnvironmentIndicator,
+      hostsRestingComposerControls: routeKind === "server",
+    });
+  const showComposerContextStrip =
+    !showPendingOnlyOverlay &&
+    shouldShowComposerContextStrip({
+      isDraftHeroState,
+      persistInActiveThreads: settings.persistComposerContextStrip,
+      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      isGitRepo,
+      showEnvironmentIndicator: showComposerEnvironmentIndicator,
+      hostsRestingComposerControls: routeKind === "server" && restingComposerControlsVisible,
+    });
   const mountComposerModelStrip =
-    routeKind === "server" && !mountComposerContextStrip && !showProviderSubagentBar;
+    !showPendingOnlyOverlay &&
+    routeKind === "server" &&
+    !mountComposerContextStrip &&
+    !showProviderSubagentBar;
   const showComposerModelStrip = mountComposerModelStrip && restingComposerControlsVisible;
   const terminalShortcutLabelOptions = useMemo(
     () => ({
@@ -5744,6 +5764,7 @@ function useChatViewState(props: ChatViewProps) {
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
+    showPendingOnlyOverlay,
     showProviderSubagentBar,
     showScrollToBottom,
     splitTerminalShortcutLabel,
@@ -10445,6 +10466,7 @@ export default function ChatView(props: ChatViewProps) {
     showComposerModelStrip,
     showOpenInPicker,
     showPlanFollowUpPrompt,
+    showPendingOnlyOverlay,
     showProviderSubagentBar,
     showScrollToBottom,
     splitTerminalShortcutLabel,
@@ -16675,8 +16697,8 @@ export default function ChatView(props: ChatViewProps) {
             {/* Input bar — centered for an empty draft, docked after sending. */}
             <div
               ref={setComposerOverlayElement}
-              inert={isRevertingCheckpoint || transcriptOnly}
-              hidden={transcriptOnly}
+              inert={isRevertingCheckpoint || (transcriptOnly && !showPendingOnlyOverlay)}
+              hidden={transcriptOnly && !showPendingOnlyOverlay}
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
@@ -16754,7 +16776,7 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                 />
                               ) : null}
-                              {showProviderSubagentBar ? (
+                              {showProviderSubagentBar && !showPendingOnlyOverlay ? (
                                 <ProviderSubagentBar
                                   provider={selectedProviderEntry ?? null}
                                   showInstanceBadge={
@@ -16778,6 +16800,7 @@ export default function ChatView(props: ChatViewProps) {
                               <QuestionLiveStatus announcement={answerAnnouncement} />
                               {!composerMounted ? null : (
                                 <ChatComposer
+                                  pendingRequestOnly={showPendingOnlyOverlay}
                                   dictationSuspended={suspendChatInput}
                                   allowManualCodexCredits={!routesViaCoordinator(projectRouting)}
                                   canOperateThread={canOperateThread}

@@ -32,11 +32,24 @@ describe("openDecisionOf", () => {
     ).toBe(ask);
   });
 
-  it("is nothing for a wait, an empty blocker or a report an agent reads", () => {
+  it("is nothing for a wait, an empty blocker, a sole no-blocker statement, or a report an agent reads", () => {
     expect(openDecisionOf(null)).toBeNull();
     expect(openDecisionOf({ reportedBlocker: null, lineage: lineage(null) })).toBeNull();
     expect(
       openDecisionOf({ reportedBlocker: "Waiting for CI on #1440.", lineage: lineage(null) }),
+    ).toBeNull();
+    expect(
+      openDecisionOf({
+        reportedBlocker: "none requiring Anton’s action.",
+        lineage: lineage(null),
+      }),
+    ).toBeNull();
+    expect(
+      openDecisionOf({
+        reportedBlocker:
+          "No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+        lineage: lineage(null),
+      }),
     ).toBeNull();
     expect(
       openDecisionOf({
@@ -98,6 +111,12 @@ describe("topicShowsNothingOpen", () => {
   const quiet = { activeRunId: null, pendingRuntimeRequest: null, reportedBlocker: null };
   it("is true only for a readable topic with no card, no Blockers and no running turn", () => {
     expect(topicShowsNothingOpen(quiet)).toBe(true);
+    expect(
+      topicShowsNothingOpen({
+        ...quiet,
+        reportedBlocker: "No user action needed. Merge and live verification remain pending.",
+      }),
+    ).toBe(true);
     expect(topicShowsNothingOpen(null)).toBe(false);
     expect(topicShowsNothingOpen({ ...quiet, reportedBlocker: "Stop the helper?" })).toBe(false);
     expect(topicShowsNothingOpen({ ...quiet, reportedBlocker: "Waiting for CI." })).toBe(false);

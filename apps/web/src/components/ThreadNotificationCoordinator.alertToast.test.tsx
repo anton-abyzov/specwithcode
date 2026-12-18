@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   settled: false,
   deleted: false,
   present: true,
+  extraThreads: [] as unknown[],
   blocker: null as string | null,
 
   active: { environmentId: "env-1", threadId: "other-thread" },
@@ -151,7 +152,9 @@ function mockThreadShell() {
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: () => ({
     status: state.live ? "live" : "disconnected",
-    snapshot: Option.some({ threads: state.present ? [mockThreadShell()] : [] }),
+    snapshot: Option.some({
+      threads: state.present ? [...state.extraThreads, mockThreadShell()] : [],
+    }),
   }),
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -284,6 +287,7 @@ beforeEach(() => {
     settled: false,
     deleted: false,
     present: true,
+    extraThreads: [],
     blocker: null,
     active: { environmentId: "env-1", threadId: "other-thread" },
     focused: true,
@@ -378,6 +382,26 @@ describe("needs-you toasts stay until answered or opened (1552)", () => {
     await render();
     expect(state.close).not.toHaveBeenCalled();
     state.active = { environmentId: "env-1", threadId: "thread-1" };
+    await render();
+    expect(state.close).toHaveBeenCalledWith("toast-1");
+  });
+
+  it("closes a nested subagent approval toast when its host thread opens", async () => {
+    state.subagent = true;
+    state.creationSource = "mcp";
+    state.approval = true;
+    const host = {
+      ...mockThreadShell(),
+      id: "parent",
+      lineage: { rootThreadId: "parent", parentThreadId: null, relationshipToParent: null },
+      pendingRuntimeRequest: null,
+      status: "running",
+    };
+    state.extraThreads = [host];
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    expect(state.close).not.toHaveBeenCalled();
+    state.active = { environmentId: "env-1", threadId: "parent" };
     await render();
     expect(state.close).toHaveBeenCalledWith("toast-1");
   });

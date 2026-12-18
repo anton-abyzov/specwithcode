@@ -29,6 +29,7 @@ describe("projectThreadAwarenessV2", () => {
         | "pendingRuntimeRequest"
         | "lineage"
         | "creationSource"
+        | "purpose"
       >
     > = {},
   ) => ({
@@ -135,12 +136,24 @@ describe("projectThreadAwarenessV2", () => {
     parentThreadId: "parent" as ThreadId,
     relationshipToParent: "subagent" as const,
   };
+  const coordinatorWorkerLineage = {
+    rootThreadId: "project-coordinator:proj-1" as ThreadId,
+    parentThreadId: "project-coordinator:proj-1" as ThreadId,
+    relationshipToParent: "subagent" as const,
+  };
 
   it.each([
-    ["a secret", "user_input", "waiting_for_input"],
-    ["an access request", "permission", "waiting_for_approval"],
-    ["a command approval", "command", "waiting_for_approval"],
-  ] as const)("tells the owner when a delegated worker waits on %s", (_case, kind, phase) => {
+    ["a secret", "user_input", "turn-item:secret-request:worker:1", "waiting_for_input"],
+    [
+      "a checkout payment review",
+      "user_input",
+      "payment:v1:" + "b".repeat(64) + ":1",
+      "waiting_for_input",
+    ],
+    ["a cloud delete confirmation", "user_input", "cloud-delete:v1:1", "waiting_for_input"],
+    ["an access request", "permission", "turn-item:access-request:1", "waiting_for_approval"],
+    ["a command approval", "command", "request-worker", "waiting_for_approval"],
+  ] as const)("tells the owner when a nested subagent waits on %s", (_case, kind, id, phase) => {
     expect(
       projectThreadAwarenessV2({
         environmentId: "env-1" as EnvironmentId,
@@ -149,13 +162,94 @@ describe("projectThreadAwarenessV2", () => {
           creationSource: "mcp",
           lineage: delegatedLineage,
           pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("request-worker"),
+            id: RuntimeRequestId.make(id),
             kind,
             createdAt: updatedAt,
           },
         }),
       }),
     ).toMatchObject({ phase, threadId: "thread-2" });
+  });
+
+  it("keeps nested subagents quiet on ordinary user_input questions, unreadable-page cards, and advisor consults", () => {
+    for (const thread of [
+      v2Thread({
+        creationSource: "mcp",
+        lineage: delegatedLineage,
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("ask-user:nested:1"),
+          kind: "user_input",
+          createdAt: updatedAt,
+        },
+      }),
+      v2Thread({
+        creationSource: "mcp",
+        lineage: delegatedLineage,
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("payment:v1:" + "a".repeat(64) + ":1"),
+          kind: "user_input",
+          unreadablePage: true,
+          createdAt: updatedAt,
+        },
+      }),
+      {
+        ...v2Thread({
+          creationSource: "mcp",
+          lineage: coordinatorWorkerLineage,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("ask-user:advisor:1"),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+        purpose: "advisor" as const,
+      },
+    ]) {
+      expect(
+        projectThreadAwarenessV2({
+          environmentId: "env-1" as EnvironmentId,
+          project,
+          thread,
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("tells the owner when a direct coordinator worker asks an ordinary user_input question", () => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          creationSource: "mcp",
+          lineage: coordinatorWorkerLineage,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("ask-user:worker:1"),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({ phase: "waiting_for_input", threadId: "thread-2" });
+    // Custom coordinator id configured on project workspaceSettings also counts.
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project: {
+          ...project,
+          workspaceSettings: { coordinatorThreadId: "parent" as ThreadId },
+        },
+        thread: v2Thread({
+          creationSource: "mcp",
+          lineage: delegatedLineage,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("ask-user:worker:custom"),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({ phase: "waiting_for_input", threadId: "thread-2" });
   });
 
   it("keeps a delegated worker quiet while it refreshes authentication", () => {
@@ -210,5 +304,74 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toBeNull();
+  });
+
+  it("keeps an advisor thread quiet for ordinary questions and run lifecycle while surfacing genuine person-only approvals", () => {
+    const advisorBase = {
+      creationSource: "mcp" as const,
+      purpose: "advisor" as const,
+      lineage: {
+        parentThreadId: "project-coordinator:proj-1" as ThreadId,
+        rootThreadId: "project-coordinator:proj-1" as ThreadId,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("ask-user:advisor:ordinary"),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toBeNull();
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make(`payment:v1:${"a".repeat(64)}:1`),
+            kind: "user_input",
+            unreadablePage: true,
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toBeNull();
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("cmd:advisor:1"),
+            kind: "command",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({ phase: "waiting_for_approval", threadId: "thread-2" });
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          ...advisorBase,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make(`payment:v1:${"b".repeat(64)}:1`),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toMatchObject({ phase: "waiting_for_input", threadId: "thread-2" });
   });
 });

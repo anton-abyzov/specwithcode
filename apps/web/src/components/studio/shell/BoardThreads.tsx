@@ -12,6 +12,7 @@ import {
   type ThreadId,
   type ThreadIncrementProgress,
 } from "@specweave-studio/contracts";
+import { attentionLeadThreadId } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { LaptopIcon, WifiOffIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -179,6 +180,7 @@ export function useBoardThreads(input: {
   readonly environmentId: EnvironmentId;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly machineLabels?: ReadonlyMap<string, string> | undefined;
+  readonly coordinatorIds?: ReadonlySet<string> | undefined;
 }): {
   readonly byIncrement: ReadonlyMap<string, ReadonlyArray<BoardThread>>;
   /**
@@ -197,7 +199,7 @@ export function useBoardThreads(input: {
   readonly multiMachine: boolean;
   readonly loaders: ReactNode;
 } {
-  const { threads, machineLabels } = input;
+  const { threads, machineLabels, coordinatorIds } = input;
   // The thread list is a new array on every update of any thread. A page whose
   // threads and newest change are the same keeps its object, so its loader rests.
   const held = useRef(new Map<string, BoardThreadPage>());
@@ -275,6 +277,9 @@ export function useBoardThreads(input: {
     };
     const fullName = (id: string, fallbackLabel?: string | null) =>
       labels.get(id) ?? fallbackLabel ?? name(id);
+    const threadByKey = new Map<string, EnvironmentThreadShell>(
+      threads.map((item) => [`${item.environmentId}\u0000${item.id}`, item]),
+    );
     const grouped = new Map<string, BoardThread[]>();
     const machines = new Set<string>();
     for (const thread of threads) {
@@ -291,12 +296,17 @@ export function useBoardThreads(input: {
       if (!link) continue;
       const incrementId = link.incrementId;
       const offline = machine.state === "unknown";
+      const leadId = attentionLeadThreadId(thread);
+      const lead =
+        leadId === null ? undefined : threadByKey.get(`${thread.environmentId}\u0000${leadId}`);
+      const coordinatorThreadId = leadId !== null && coordinatorIds?.has(leadId) ? leadId : null;
       const held = grouped.get(incrementId) ?? [];
       held.push({
         thread,
         tone: threadTone(thread, offline),
-        needsYou: projectThreadGroup(thread, offline) === "Needs you",
-        wait: boardThreadWait(thread, offline),
+        needsYou:
+          projectThreadGroup(thread, offline, { lead, coordinatorThreadId }) === "Needs you",
+        wait: boardThreadWait(thread, offline, { lead, coordinatorThreadId }),
         status: threadStatusWord(
           thread,
           offline,
@@ -319,6 +329,7 @@ export function useBoardThreads(input: {
       multiMachine: machines.size > 1 || (machineLabels?.size ?? 0) > 1,
     };
   }, [
+    coordinatorIds,
     environments,
     identity,
     links,

@@ -37,6 +37,95 @@ enum ThreadAttention {
   nonisolated(unsafe) private static let mergeDependency = /(?i)(?:(?:the|a)\s+)?(?:PRs?|pull requests?)(?:\b|$)|(?:the\s+)?merge\b|#[0-9]+.*\bmerg/
   nonisolated(unsafe) private static let subagentDependency = /(?i)(?:the\s+|my\s+)?(?:subagents?|agents?|workers?)(?:\b|$)/
 
+  // Mirrors `isNoBlockerText` from `@specweave-studio/shared/reportDocument`
+  // so a stale negation carried by an older peer build never triggers Needs you.
+  private static let noBlockerPatterns: (
+    noBlocker: NSRegularExpression,
+    explicitNoHumanAction: NSRegularExpression,
+    takenBack: NSRegularExpression,
+    clauseEnd: NSRegularExpression,
+    loneDash: NSRegularExpression,
+    sentenceBreak: NSRegularExpression,
+    trailingMachineStep: NSRegularExpression,
+    trailingHumanActionCue: NSRegularExpression
+  ) = {
+    let actionNoun = "(?:action|actions|decision|decisions|input|attention|approval|approvals|intervention|reply|response|review|sign[- ]?off|confirmation|help|step|steps)"
+    let person = "(?:you|(?:the )?(?:user|owner|human|person))"
+    let nonPerson = "(?!my\\b|our\\b|its\\b|me\\b|us\\b|the\\b|agent\\b|worker\\b|coordinator\\b|bot\\b|assistant\\b|model\\b|server\\b|client\\b|system\\b|ci\\b|build\\b|test\\b|app\\b)"
+    let personPoss = "(?:your|(?:the )?(?:user|owner|human|person)['’]s|human|user|owner|manual|\(nonPerson)[a-z][a-z0-9-]*['’]s)"
+    let fromPerson = "(?:\(person)|a human|human|\(nonPerson)[a-z][a-z0-9-]*)"
+    let qualifier = "(?:in this thread|(?:for|on) (?:you|the (?:user|owner)|a human)(?: to (?:decide|act|approve|review|do))?|(?:from|on) (?:you|your side|(?:the )?(?:user|owner)(?:['’]s side)?)|(?:that )?(?:needs?|needing|requires?|requiring|awaits?|awaiting|waiting (?:on|for)|pending) (?:\(person)|a decision|\(personPoss) \(actionNoun)|(?:any )?\(actionNoun) (?:from|by) \(fromPerson)))"
+    let when = "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|\(qualifier))"
+    let count = "(?:here|left|remain(?:ing)?|found|known|to report|that I know of)"
+    let noAction = "no (?:(?:open|outstanding|further|immediate|additional|pending|remaining|current) )?(?:(?:human|user|owner|manual|your) )?\(actionNoun) (?:(?:is|are) )?(?:needed|required|necessary|pending|outstanding|waiting)(?: (?:from|by) \(fromPerson))?"
+    let noBlocker = try! NSRegularExpression(
+      pattern: "^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:\(when)|\(count))){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?|\(noAction))(?: \(when)){0,2})$",
+      options: [.caseInsensitive]
+    )
+    let explicitNoHumanAction = try! NSRegularExpression(
+      pattern: "^(?:\(noAction)(?:\\s|$)|.*\\s\(qualifier)(?:\\s|$))",
+      options: [.caseInsensitive]
+    )
+    let brk = "[\\s.;:,!?()\\u2014\\u2013-]*"
+    let takenBack = try! NSRegularExpression(
+      pattern: "^\(brk)(?:(?:\(when)|\(count))\(brk)){0,2}(?:\\([^)]*\\)\(brk))?(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\\b",
+      options: [.caseInsensitive]
+    )
+    let clauseEnd = try! NSRegularExpression(pattern: "[.;:,!?()\\u2014\\u2013]|\\s-\\s")
+    let loneDash = try! NSRegularExpression(pattern: "^[-—]+$")
+    let sentenceBreak = try! NSRegularExpression(pattern: "^\\s*[.!]+(?:\\s+|$)")
+    let trailingMachineStep = try! NSRegularExpression(pattern: "\\bOn\\s+[A-Z0-9][\\w-]*\\s*[:,]")
+    let trailingHumanActionCue = try! NSRegularExpression(
+      pattern: "\\?|\\b(?:you|your|you['’]re|yours|anton|user|owner|human|approve|approval|approved|decide|decision|confirm|confirmation|choose|pick|select|reply|sign[ -]?in|log[ -]?in|password|secret|token|credential|permission|billing|payment|checkout|please|action needed|action required|needs? your|waiting on (?:you|the user|the owner|a human))\\b",
+      options: [.caseInsensitive]
+    )
+    return (
+      noBlocker,
+      explicitNoHumanAction,
+      takenBack,
+      clauseEnd,
+      loneDash,
+      sentenceBreak,
+      trailingMachineStep,
+      trailingHumanActionCue
+    )
+  }()
+
+  private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
+    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+    return regex.firstMatch(in: text, range: range) != nil
+  }
+
+  /// Whether an already-extracted `reportedBlocker` string states that no human
+  /// action is needed (including multi-sentence peer-carried text whose opening
+  /// explicitly negates human action and trailing prose asks nothing of the person).
+  static func isNoBlockerText(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    let opening: String
+    if matches(noBlockerPatterns.loneDash, in: trimmed) {
+      opening = trimmed
+    } else if let match = noBlockerPatterns.clauseEnd.firstMatch(
+      in: trimmed,
+      range: NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+    ), let range = Range(match.range, in: trimmed) {
+      opening = String(trimmed[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+      opening = trimmed
+    }
+    guard matches(noBlockerPatterns.noBlocker, in: opening) else { return false }
+    let remainder = String(trimmed.dropFirst(opening.count))
+    if matches(noBlockerPatterns.takenBack, in: remainder) { return false }
+    let trailing = remainder
+      .replacingOccurrences(of: "^\\s*[.!]+", with: "", options: .regularExpression)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if trailing.isEmpty { return true }
+    guard matches(noBlockerPatterns.sentenceBreak, in: remainder) else { return false }
+    guard matches(noBlockerPatterns.explicitNoHumanAction, in: opening) else { return false }
+    return !matches(noBlockerPatterns.trailingMachineStep, in: trailing) &&
+      !matches(noBlockerPatterns.trailingHumanActionCue, in: trailing)
+  }
+
   /// Counts `reportWaitReason` calls in the current task, for tests.
   @TaskLocal static var evaluations: EvaluationCounter?
 
@@ -86,18 +175,42 @@ enum ThreadAttention {
   }
 
   /// `needsReply` and `dependencyWait` together, reading each text once.
-  static func attention(_ thread: ThreadShell) -> Attention {
+  static func attention(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> Attention {
     var reasons = Reasons()
-    let reply = needsReply(thread, &reasons)
-    return Attention(needsReply: reply, dependencyWait: dependencyWait(thread, needsReply: reply, &reasons))
+    let reply = needsReply(thread, coordinatorIds: coordinatorIds, &reasons)
+    return Attention(
+      needsReply: reply,
+      dependencyWait: dependencyWait(thread, needsReply: reply, coordinatorIds: coordinatorIds, &reasons)
+    )
   }
 
-  /// A child's report is read by an agent, not the person: a provider's
+  private static let personOnlyQuestionPrefixes = [
+    "turn-item:secret-request:",
+    "project-action:",
+    "gmail-send:",
+    "slack-send:",
+    "payment:",
+    "cloud-delete:",
+    "project-route:",
+  ]
+
+  /// Same person-only question card prefixes as `isPersonOnlyQuestionCard` in contracts.
+  static func isPersonOnlyQuestionCard(_ requestId: String) -> Bool {
+    var base = requestId
+    while base.hasPrefix("update-reopen:") {
+      base.removeFirst("update-reopen:".count)
+    }
+    return personOnlyQuestionPrefixes.contains { base.hasPrefix($0) }
+  }
+
+  /// A child's report is read by an agent, not the person: an advisor, a provider's
   /// subagent, or a delegated child of anything but a coordinator.
-  static func reportsToParentAgent(_ thread: ThreadShell) -> Bool {
+  static func reportsToParentAgent(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> Bool {
+    if thread.isAdvisorThread { return true }
     guard thread.isSubagent else { return false }
     if thread.creationSource == .provider { return true }
-    return thread.lineage.parentThreadId.map { !$0.hasPrefix("project-coordinator:") } ?? false
+    guard let parent = thread.lineage.parentThreadId else { return false }
+    return !parent.hasPrefix("project-coordinator:") && !coordinatorIds.contains(parent)
   }
 
   private static func isActive(_ thread: ThreadShell) -> Bool {
@@ -105,7 +218,7 @@ enum ThreadAttention {
   }
 
   /// The same requests the desktop's threadAwaitingPerson leaves to the reader.
-  static func personRequest(_ thread: ThreadShell) -> PendingRuntimeRequestSummary? {
+  static func personRequest(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> PendingRuntimeRequestSummary? {
     guard let request = thread.pendingRuntimeRequest else { return nil }
     if thread.isSettled {
       // Restoring a question after an update does not make it a new one.
@@ -113,7 +226,12 @@ enum ThreadAttention {
       guard let settled = thread.settledAt, let asked, asked > settled else { return nil }
     }
     switch request.kind.known {
-    case .command, .fileRead, .fileChange, .permission, .mcpElicitation, .userInput, .authRefresh:
+    case .userInput:
+      if reportsToParentAgent(thread, coordinatorIds: coordinatorIds) {
+        guard request.unreadablePage != true, (request.secretRequest == true || isPersonOnlyQuestionCard(request.id)) else { return nil }
+      }
+      return request
+    case .command, .fileRead, .fileChange, .permission, .mcpElicitation, .authRefresh:
       return request
     case .dynamicToolCall, nil:
       return nil
@@ -122,27 +240,28 @@ enum ThreadAttention {
 
   /// Only the executing copy can raise a usage stop. A newer stop can reopen
   /// a resolved thread, just as in the desktop's classifyProjectActions.
-  static func usageLimitStop(_ thread: ThreadShell, environmentId: String) -> Bool {
+  static func usageLimitStop(_ thread: ThreadShell, environmentId: String, coordinatorIds: Set<String> = []) -> Bool {
     guard thread.status == .failed, thread.lastErrorClass == .usageLimit,
           thread.executionState != .fenced,
           thread.executionMachineId == nil || thread.executionMachineId == environmentId,
-          !reportsToParentAgent(thread) else { return false }
+          !reportsToParentAgent(thread, coordinatorIds: coordinatorIds) else { return false }
     guard thread.isSettled else { return true }
     guard let settled = thread.settledAt, let stopped = thread.latestRunCompletedAt else { return false }
     return stopped > settled
   }
 
   /// A carried decision counts while the thread is quiet.
-  static func needsReply(_ thread: ThreadShell) -> Bool {
+  static func needsReply(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> Bool {
     var reasons = Reasons()
-    return needsReply(thread, &reasons)
+    return needsReply(thread, coordinatorIds: coordinatorIds, &reasons)
   }
 
-  private static func needsReply(_ thread: ThreadShell, _ reasons: inout Reasons) -> Bool {
-    guard !thread.isSettled, personRequest(thread) == nil, !isActive(thread),
-          let blocker = thread.reportedBlocker?.trimmingCharacters(in: .whitespacesAndNewlines), !blocker.isEmpty
+  private static func needsReply(_ thread: ThreadShell, coordinatorIds: Set<String>, _ reasons: inout Reasons) -> Bool {
+    guard !thread.isSettled, personRequest(thread, coordinatorIds: coordinatorIds) == nil, !isActive(thread),
+          let blocker = thread.reportedBlocker?.trimmingCharacters(in: .whitespacesAndNewlines), !blocker.isEmpty,
+          !isNoBlockerText(blocker)
     else { return false }
-    return !reportsToParentAgent(thread) && reasons(blocker) == nil
+    return !reportsToParentAgent(thread, coordinatorIds: coordinatorIds) && reasons(blocker) == nil
   }
 
   private static func backgroundWait(_ thread: ThreadShell, needsReply: Bool) -> String? {
@@ -157,24 +276,24 @@ enum ThreadAttention {
 
   /// What a thread is waiting on other than the person. Words for its row; the
   /// thread itself counts as working.
-  static func dependencyWait(_ thread: ThreadShell) -> String? {
+  static func dependencyWait(_ thread: ThreadShell, coordinatorIds: Set<String> = []) -> String? {
     var reasons = Reasons()
-    return dependencyWait(thread, needsReply: nil, &reasons)
+    return dependencyWait(thread, needsReply: nil, coordinatorIds: coordinatorIds, &reasons)
   }
 
   /// - Parameter needsReply: `needsReply(thread)` when the caller has it;
   ///   nil reads it here, only when the thread has background work.
-  private static func dependencyWait(_ thread: ThreadShell, needsReply known: Bool?, _ reasons: inout Reasons) -> String? {
+  private static func dependencyWait(_ thread: ThreadShell, needsReply known: Bool?, coordinatorIds: Set<String>, _ reasons: inout Reasons) -> String? {
     // A failed run no longer waits on a dependency.
     if thread.isSettled || thread.archivedAt != nil || thread.status == .failed { return nil }
-    if !thread.pendingBackgroundTasks.isEmpty, let background = backgroundWait(thread, needsReply: known ?? needsReply(thread, &reasons)) { return background }
+    if !thread.pendingBackgroundTasks.isEmpty, let background = backgroundWait(thread, needsReply: known ?? needsReply(thread, coordinatorIds: coordinatorIds, &reasons)) { return background }
     if thread.isSubagent, [ThreadStatus.completed, .cancelled, .failed, .interrupted].contains(thread.status) { return nil }
     if thread.status == .waiting {
       if thread.activeWork?.waitThreadId != nil { return "Waiting for subagents" }
       return reasons(thread.activeWork?.label ?? "") ?? "Waiting for background work"
     }
-    if isActive(thread) || reportsToParentAgent(thread) { return nil }
-    if let blocker = thread.reportedBlocker, !blocker.isEmpty, reasons(blocker) == nil { return nil }
+    if isActive(thread) || reportsToParentAgent(thread, coordinatorIds: coordinatorIds) { return nil }
+    if let blocker = thread.reportedBlocker, !blocker.isEmpty, !isNoBlockerText(blocker), reasons(blocker) == nil { return nil }
     return thread.reportedWait ?? reasons(thread.reportedBlocker ?? "")
   }
 }

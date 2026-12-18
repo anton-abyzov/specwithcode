@@ -7,11 +7,13 @@ import {
   attentionLeadThreadId,
   attentionOwnerMachine,
   observeProjectThread,
+  reportsToParentAgent,
   subagentQuestionWait,
 } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
   classifyProjectActions,
   projectActionIsCurrent,
+  runtimeRequestFamilyId,
   type ProjectAction,
 } from "@specweave-studio/shared/projectAttention";
 import { presentThreadShell, threadRunHealth } from "@specweave-studio/client-runtime/state/models";
@@ -63,6 +65,7 @@ import {
 } from "../hooks/useActiveNotificationThread";
 import { alertQuestion, alertThreadLabel, alertThreadName } from "./threadAlertText";
 import { isProjectCoordinatorThread } from "../studio/projectCoordinatorThreads";
+import { subagentHostThread } from "../studio/threadSubagents";
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
 import { notificationsConnected, useNotificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
@@ -136,6 +139,33 @@ function questionGoesToLeadIn(
       coordinatorThreadId,
     ) !== null
   );
+}
+
+/**
+ * The top-level host thread that owns a nested subagent's alert slot, or the
+ * thread itself when it is already a host thread or its ancestor chain is not
+ * loaded. Grouping alerts by host thread prevents duplicate toasts/OS alerts
+ * across a host and its nested subagents.
+ */
+function resolveAlertHostThreadId(
+  environmentId: EnvironmentId,
+  thread: ReturnType<typeof presentThreadShell>,
+  threadById: (id: string) => OrchestrationV2ThreadShell | undefined,
+  coordinatorThreadId: string | null,
+): ThreadId {
+  const coordinators = new Set(coordinatorThreadId ? [coordinatorThreadId] : []);
+  const host = subagentHostThread(
+    thread,
+    (id) => {
+      const candidate = threadById(id);
+      if (!candidate || candidate.archivedAt !== null || candidate.deletedAt != null) {
+        return undefined;
+      }
+      return presentThreadShell(environmentId, candidate);
+    },
+    coordinators,
+  );
+  return host?.id ?? thread.id;
 }
 
 export function ThreadNotificationCoordinator() {
@@ -265,6 +295,7 @@ export function ThreadNotificationCoordinator() {
 interface NotificationState {
   readonly observedMinute: number;
   readonly raw: OrchestrationV2ThreadShell;
+  readonly alertTag: string;
   readonly attention: string | null;
   readonly actions: readonly { action: ProjectAction; deliveryKey: string | null }[];
   readonly completion: number | null;
@@ -365,10 +396,15 @@ function EnvironmentNotifications({
   useLayoutEffect(() => {
     latestOnScreenProjects.current = onScreenProjects;
   }, [onScreenProjects]);
-  // The person is looking at the thread now, so its question needs no card.
+  // The person is looking at the thread (or its host) now, so its question needs no card.
   useEffect(() => {
-    if (activeEnvironmentId === environmentId && activeThreadId)
-      alertToasts.withdraw(`${environmentId}:${activeThreadId}`);
+    if (activeEnvironmentId !== environmentId || !activeThreadId) return;
+    const directTag = `${environmentId}:${activeThreadId}`;
+    alertToasts.withdraw(directTag);
+    const cachedTag = previous.current.get(activeThreadId as ThreadId)?.alertTag;
+    if (cachedTag && cachedTag !== directTag) {
+      alertToasts.withdraw(cachedTag);
+    }
   }, [activeEnvironmentId, activeThreadId, alertToasts, environmentId]);
   const previous = useRef(new Map<ThreadId, NotificationState>());
   const previousConnection = useRef(connected);
@@ -422,6 +458,17 @@ function EnvironmentNotifications({
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread);
+      const coordinatorThreadId = coordinatorIds.current.get(thread.projectId) ?? null;
+      const isNestedSubagent = reportsToParentAgent(thread, coordinatorThreadId);
+      const hostThreadId = isNestedSubagent
+        ? resolveAlertHostThreadId(
+            environmentId,
+            thread,
+            (id) => threadById.get(id),
+            coordinatorThreadId,
+          )
+        : thread.id;
+      const alertTag = `${environmentId}:${hostThreadId}`;
       let status = resolveThreadAlertStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const observation = observeProjectThread(
@@ -431,8 +478,9 @@ function EnvironmentNotifications({
           environmentId,
           thread,
           (id) => threadById.get(id),
-          coordinatorIds.current.get(thread.projectId) ?? null,
+          coordinatorThreadId,
         ),
+        coordinatorThreadId,
       );
       // A limit stop already alerts through the run's own "Usage limit reached"
       // notice below, so its attention item raises no second one.
@@ -481,41 +529,45 @@ function EnvironmentNotifications({
         );
         return { action, deliveryKey: existing ? existing.deliveryKey : prior ? scope : null };
       });
+      // Nested subagents report operational status, completions, and stalls to their parent agent.
       const attention =
-        status === "failed" || status === "limited"
+        !isNestedSubagent && (status === "failed" || status === "limited")
           ? `${thread.latestRun?.runId ?? ""}:${status}`
           : null;
       const completedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       // Commands left running (a dev server) read as ready; subagents and monitors wait.
       const completion =
+        !isNestedSubagent &&
         status === "ready" &&
         thread.latestRun?.status === "completed" &&
         Number.isFinite(completedAt)
           ? completedAt
           : (prior?.completion ?? null);
       const health = threadRunHealth(thread, nowMs);
-      const stalled =
-        health?.state === "stalled"
+      const stalled = !isNestedSubagent
+        ? health?.state === "stalled"
           ? (thread.latestRun?.runId ?? thread.id)
           : prior?.stalled === (thread.latestRun?.runId ?? thread.id)
             ? prior.stalled
-            : null;
+            : null
+        : null;
       next.set(thread.id, {
         raw: rawThread,
         observedMinute: nowMinute,
+        alertTag,
         attention,
         actions,
         completion,
         stalled,
       });
-      if (prior?.attention && prior.attention !== attention)
-        onWithdraw(`${environmentId}:${thread.id}`, null);
+      if (prior?.attention && prior.attention !== attention) onWithdraw(prior.alertTag, null);
+      const priorAlertTag = prior?.alertTag ?? alertTag;
       for (const previousAction of prior?.actions ?? []) {
         if (
           previousAction.deliveryKey !== null &&
           !actions.some((candidate) => candidate.deliveryKey === previousAction.deliveryKey)
         )
-          onWithdraw(`${environmentId}:${thread.id}`, previousAction.deliveryKey);
+          onWithdraw(priorAlertTag, previousAction.deliveryKey);
         if (
           (previousAction.action.reason === "plan" || previousAction.action.reason === "held") &&
           !actions.some(
@@ -564,13 +616,15 @@ function EnvironmentNotifications({
       // The project's notification level: a request (kind "action") reaches the
       // person at every level but "none"; news from a delegated worker only at "all".
       const allowedByLevel = (kind: (typeof candidates)[number]["kind"]) =>
-        projectAlertAllowed(
-          levels.current.get(thread.projectId) ?? projectNotificationLevel(null),
-          {
-            delegated: isDelegatedThread(rawThread),
-            needsYou: kind === "action",
-          },
-        );
+        isNestedSubagent && kind !== "action"
+          ? false
+          : projectAlertAllowed(
+              levels.current.get(thread.projectId) ?? projectNotificationLevel(null),
+              {
+                delegated: isDelegatedThread(rawThread),
+                needsYou: kind === "action",
+              },
+            );
       for (const { kind, action, identity, soundChanged } of candidates) {
         if (!allowedByLevel(kind)) continue;
         const dispatch = async () => {
@@ -578,12 +632,21 @@ function EnvironmentNotifications({
             ? await episodeIds.get(String(identity))
             : identity;
           if (deliveryIdentity == null) return;
+          const dedupeIdentity =
+            kind === "action" &&
+            action !== undefined &&
+            action.requestId !== undefined &&
+            (action.reason === "input" ||
+              action.reason === "approval" ||
+              action.reason === "signin")
+              ? `${action.reason}:${runtimeRequestFamilyId(action.requestId)}`
+              : deliveryIdentity;
           const eventKey = JSON.stringify([
             environmentId,
             thread.projectId,
-            thread.id,
+            hostThreadId,
             kind,
-            deliveryIdentity,
+            dedupeIdentity,
           ]);
           await deliverNotificationOnce(eventKey, async () => {
             // Web Locks may wait behind a native delivery. Never send using stale preferences or requests.
@@ -615,6 +678,8 @@ function EnvironmentNotifications({
               )
                 return null;
               // The lead may have taken the question over since it was seen.
+              const currentCoordinatorThreadId =
+                coordinatorIds.current.get(currentThread.projectId) ?? null;
               if (
                 action &&
                 !projectActionIsCurrent(
@@ -626,8 +691,9 @@ function EnvironmentNotifications({
                       environmentId,
                       currentThread,
                       (id) => latest.current.threads?.find((candidate) => candidate.id === id),
-                      coordinatorIds.current.get(currentThread.projectId) ?? null,
+                      currentCoordinatorThreadId,
                     ),
+                    currentCoordinatorThreadId,
                   ),
                 )
               )
@@ -791,7 +857,7 @@ function EnvironmentNotifications({
                   notificationsConnected() &&
                   (hasDesktopNotifications(latest.current.mode) || needsUser)
                 )
-                  onNotification(`${environmentId}:${thread.id}`, {
+                  onNotification(alertTag, {
                     environmentId,
                     actionKey: action ? String(identity) : null,
                     close: () => undefined,
@@ -867,8 +933,7 @@ function EnvironmentNotifications({
                   },
                 },
               });
-              if (kind === "action")
-                alertToasts.remember(`${environmentId}:${thread.id}`, String(identity), toastId);
+              if (kind === "action") alertToasts.remember(alertTag, String(identity), toastId);
               return true;
             }
             if (
@@ -877,7 +942,7 @@ function EnvironmentNotifications({
               inApp
             )
               return false;
-            const tag = `${environmentId}:${thread.id}`;
+            const tag = alertTag;
             // Like other macOS apps: the thread's name on top, what happened below.
             const systemTitle =
               systemLabel.length === 0
@@ -973,8 +1038,17 @@ function EnvironmentNotifications({
     if (endedEpisodes.length > 0) {
       void endNotificationEpisodesBatch(endedEpisodes);
     }
-    for (const id of previous.current.keys()) {
-      if (!next.has(id)) onWithdraw(`${environmentId}:${id}`);
+    for (const [id, priorState] of previous.current) {
+      if (next.has(id)) continue;
+      if (priorState.alertTag === `${environmentId}:${id}`) {
+        onWithdraw(priorState.alertTag);
+      } else {
+        for (const previousAction of priorState.actions) {
+          if (previousAction.deliveryKey !== null) {
+            onWithdraw(priorState.alertTag, previousAction.deliveryKey);
+          }
+        }
+      }
     }
     previous.current = next;
     // From here on this window knows what is new, so the desktop shell may

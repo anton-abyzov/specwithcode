@@ -2,6 +2,7 @@ import { assert, it, vi } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  blockedPreviewQuestion,
   CommandId,
   CheckpointId,
   CheckpointRef,
@@ -5369,5 +5370,957 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         [runId, newerRunId],
       );
     }),
+  );
+
+  it.effect(
+    "clears superseded message-capable user_input requests in both SQL and in-memory shells (Jarvis M5 replay)",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("jarvis-supersede");
+        const run1 = RunId.make("run:jarvis-supersede:1");
+        const run1Root = NodeId.make("node:jarvis-supersede:root:1");
+        const paymentId = RuntimeRequestId.make("payment:v1:" + "a".repeat(64) + ":1");
+        const paymentNodeId = NodeId.make("node:" + paymentId);
+        const t1 = DateTime.makeUnsafe("2026-12-18T00:29:44.000Z");
+        const t1End = DateTime.makeUnsafe("2026-12-18T00:32:50.000Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T00:33:10.000Z");
+        const t3 = DateTime.makeUnsafe("2026-12-18T00:34:00.000Z");
+        const baseProjection = yield* store.getThreadProjection(threadId);
+        const baseRun = baseProjection.runs[0]!;
+
+        yield* store.apply({
+          id: EventId.make("event:jarvis:run1"),
+          type: "run.created",
+          threadId,
+          runId: run1,
+          occurredAt: t1,
+          payload: {
+            ...baseRun,
+            id: run1,
+            ordinal: 2,
+            status: "completed",
+            rootNodeId: run1Root,
+            requestedAt: t1,
+            startedAt: t1,
+            completedAt: t1End,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:jarvis:node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: paymentId,
+            checkpointScopeId: null,
+            startedAt: t1,
+            completedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:jarvis:req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentId,
+            nodeId: paymentNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:jarvis:item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: TurnItemId.make("turn-item:" + paymentId),
+            threadId,
+            runId: run1,
+            nodeId: paymentNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 201,
+            status: "waiting",
+            title: "Page unavailable",
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+            type: "user_input_request",
+            requestId: paymentId,
+            questions: [blockedPreviewQuestion("preview_evaluate")],
+          },
+        });
+
+        // Fresh Run 1 card is still pending and flagged unreadablePage in both SQL and in-memory shells.
+        const freshSql = yield* store.getThreadShell(threadId);
+        const freshMem = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.equal(freshSql?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(freshSql?.pendingRuntimeRequest?.unreadablePage, true);
+        assert.equal(freshMem.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(freshMem.pendingRuntimeRequest?.unreadablePage, true);
+
+        // A restart continuation completing does NOT supersede the card.
+        const run2 = RunId.make("run:jarvis-supersede:2");
+        yield* store.apply({
+          id: EventId.make("event:jarvis:run2"),
+          type: "run.created",
+          threadId,
+          runId: run2,
+          occurredAt: t2,
+          payload: {
+            ...baseRun,
+            id: run2,
+            ordinal: 3,
+            status: "completed",
+            rootNodeId: NodeId.make("node:jarvis-supersede:root:2"),
+            restartContinuationOfRunId: run1,
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: t2,
+          },
+        });
+        assert.equal((yield* store.getThreadShell(threadId))?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(
+          ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId))
+            .pendingRuntimeRequest?.id,
+          paymentId,
+        );
+
+        // A later normal completed run without re-asking supersedes the Run 1 card in both SQL and memory.
+        const run3 = RunId.make("run:jarvis-supersede:3");
+        yield* store.apply({
+          id: EventId.make("event:jarvis:run3"),
+          type: "run.created",
+          threadId,
+          runId: run3,
+          occurredAt: t3,
+          payload: {
+            ...baseRun,
+            id: run3,
+            ordinal: 4,
+            status: "completed",
+            rootNodeId: NodeId.make("node:jarvis-supersede:root:3"),
+            requestedAt: t3,
+            startedAt: t3,
+            completedAt: t3,
+          },
+        });
+        assert.equal((yield* store.getThreadShell(threadId))?.pendingRuntimeRequest, null);
+        assert.equal(
+          ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId))
+            .pendingRuntimeRequest,
+          null,
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps a real Payment review checkout card pending with unreadablePage unset while Run 2 is active",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("real-checkout");
+        const run1 = RunId.make("run:real-checkout:1");
+        const run1Root = NodeId.make("node:real-checkout:root:1");
+        const paymentId = RuntimeRequestId.make("payment:v1:" + "b".repeat(64) + ":1");
+        const paymentNodeId = NodeId.make("node:" + paymentId);
+        const t1 = DateTime.makeUnsafe("2026-12-18T00:29:44.000Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T00:31:00.000Z");
+        const baseProjection = yield* store.getThreadProjection(threadId);
+        const baseRun = baseProjection.runs[0]!;
+
+        yield* store.apply({
+          id: EventId.make("event:checkout:run1"),
+          type: "run.created",
+          threadId,
+          runId: run1,
+          occurredAt: t1,
+          payload: {
+            ...baseRun,
+            id: run1,
+            ordinal: 2,
+            status: "completed",
+            rootNodeId: run1Root,
+            requestedAt: t1,
+            startedAt: t1,
+            completedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:checkout:node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: paymentId,
+            checkpointScopeId: null,
+            startedAt: t1,
+            completedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:checkout:req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentId,
+            nodeId: paymentNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:checkout:item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: TurnItemId.make("turn-item:" + paymentId),
+            threadId,
+            runId: run1,
+            nodeId: paymentNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 201,
+            status: "waiting",
+            title: "Payment review",
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+            type: "user_input_request",
+            requestId: paymentId,
+            questions: [
+              {
+                id: "allow",
+                header: "Payment review",
+                question: "Allow one retry within two minutes?",
+                options: [
+                  { label: "Stop payment", description: "Stop this action." },
+                  { label: "Allow once", description: "Allow this action once." },
+                ],
+                multiSelect: false,
+                allowCustomAnswer: false,
+              },
+            ],
+          },
+        });
+        // Run 2 is still running: must NOT supersede the real checkout card.
+        yield* store.apply({
+          id: EventId.make("event:checkout:run2"),
+          type: "run.created",
+          threadId,
+          runId: RunId.make("run:real-checkout:2"),
+          occurredAt: t2,
+          payload: {
+            ...baseRun,
+            id: RunId.make("run:real-checkout:2"),
+            ordinal: 3,
+            status: "running",
+            rootNodeId: NodeId.make("node:real-checkout:root:2"),
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: null,
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.equal(sqlShell?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(sqlShell?.pendingRuntimeRequest?.unreadablePage, undefined);
+        assert.equal(memShell.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(memShell.pendingRuntimeRequest?.unreadablePage, undefined);
+      }),
+  );
+
+  it.effect(
+    "does not supersede a pending message question when a later completed run is a usage-limit continuation",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("limit-continuation");
+        const run1 = RunId.make("run:limit-cont:1");
+        const run2 = RunId.make("run:limit-cont:2");
+        const run1Root = NodeId.make("node:limit-cont:root:1");
+        const run2Root = NodeId.make("node:limit-cont:root:2");
+        const reqId = RuntimeRequestId.make("ask-user:limit-cont:1");
+        const reqNodeId = NodeId.make("node:" + reqId);
+        const t1 = DateTime.makeUnsafe("2026-12-18T00:10:00.000Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T00:20:00.000Z");
+        const baseProjection = yield* store.getThreadProjection(threadId);
+        const baseRun = baseProjection.runs[0]!;
+
+        yield* store.apply({
+          id: EventId.make("event:limit-cont:run1"),
+          type: "run.created",
+          threadId,
+          runId: run1,
+          occurredAt: t1,
+          payload: {
+            ...baseRun,
+            id: run1,
+            ordinal: 2,
+            status: "completed",
+            rootNodeId: run1Root,
+            requestedAt: t1,
+            startedAt: t1,
+            completedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:limit-cont:node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: reqNodeId,
+          occurredAt: t1,
+          payload: {
+            id: reqNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: reqId,
+            checkpointScopeId: null,
+            startedAt: t1,
+            completedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:limit-cont:req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: reqNodeId,
+          occurredAt: t1,
+          payload: {
+            id: reqId,
+            nodeId: reqNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:limit-cont:run2"),
+          type: "run.created",
+          threadId,
+          runId: run2,
+          occurredAt: t2,
+          payload: {
+            ...baseRun,
+            id: run2,
+            ordinal: 3,
+            status: "completed",
+            rootNodeId: run2Root,
+            userMessageId: MessageId.make("limit-fallback:run1:1"),
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: t2,
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.equal(sqlShell?.pendingRuntimeRequest?.id, reqId);
+        assert.equal(memShell.pendingRuntimeRequest?.id, reqId);
+      }),
+  );
+
+  it.effect(
+    "matches SQL pending_question_json with an answered update-reopen row coexisting beside an older pending unreadable-page payment card",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("reopen-coexist");
+        const run1 = RunId.make("run:reopen-coexist:1");
+        const run1Root = NodeId.make("node:reopen-coexist:root:1");
+        const paymentId = RuntimeRequestId.make("payment:v1:" + "d".repeat(64) + ":1");
+        const paymentNodeId = NodeId.make("node:" + paymentId);
+        const answeredId = RuntimeRequestId.make("ask-user:answered:1");
+        const reopenAnsweredId = RuntimeRequestId.make("update-reopen:" + answeredId);
+        const reopenNodeId = NodeId.make("node:" + reopenAnsweredId);
+        const t1 = DateTime.makeUnsafe("2026-12-18T00:10:00.000Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T00:15:00.000Z");
+        const baseProjection = yield* store.getThreadProjection(threadId);
+        const baseRun = baseProjection.runs[0]!;
+
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:run1"),
+          type: "run.created",
+          threadId,
+          runId: run1,
+          occurredAt: t1,
+          payload: {
+            ...baseRun,
+            id: run1,
+            ordinal: 2,
+            status: "completed",
+            rootNodeId: run1Root,
+            requestedAt: t1,
+            startedAt: t1,
+            completedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:pay-node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: paymentId,
+            checkpointScopeId: null,
+            startedAt: t1,
+            completedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:pay-req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: paymentId,
+            nodeId: paymentNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:pay-item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run1,
+          nodeId: paymentNodeId,
+          occurredAt: t1,
+          payload: {
+            id: TurnItemId.make("turn-item:" + paymentId),
+            threadId,
+            runId: run1,
+            nodeId: paymentNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 201,
+            status: "waiting",
+            title: "Page unavailable",
+            startedAt: t1,
+            completedAt: null,
+            updatedAt: t1,
+            type: "user_input_request",
+            requestId: paymentId,
+            questions: [
+              {
+                id: "allow",
+                header: "Page unavailable",
+                question: "The page could not be read.",
+                options: [{ label: "Stop", description: "Stop and try another approach." }],
+                multiSelect: false,
+                allowCustomAnswer: false,
+              },
+            ],
+          },
+        });
+        // Answered original + newer pending update-reopen copy on the same thread.
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:ans-req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: run1Root,
+          occurredAt: t1,
+          payload: {
+            id: answeredId,
+            nodeId: run1Root,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "resolved",
+            answers: { q1: "A" },
+            responseCapability: { type: "message" },
+            createdAt: t1,
+            resolvedAt: t1,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:reopen-node"),
+          type: "node.updated",
+          threadId,
+          runId: run1,
+          nodeId: reopenNodeId,
+          occurredAt: t2,
+          payload: {
+            id: reopenNodeId,
+            threadId,
+            runId: run1,
+            rootNodeId: run1Root,
+            parentNodeId: run1Root,
+            kind: "user_input_request",
+            status: "waiting",
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: reopenAnsweredId,
+            checkpointScopeId: null,
+            startedAt: t2,
+            completedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:reopen-req"),
+          type: "runtime-request.updated",
+          threadId,
+          runId: run1,
+          nodeId: reopenNodeId,
+          occurredAt: t2,
+          payload: {
+            id: reopenAnsweredId,
+            nodeId: reopenNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: t2,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:reopen-coexist:reopen-item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run1,
+          nodeId: reopenNodeId,
+          occurredAt: t2,
+          payload: {
+            id: TurnItemId.make("turn-item:" + reopenAnsweredId),
+            threadId,
+            runId: run1,
+            nodeId: reopenNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 202,
+            status: "waiting",
+            title: "Already answered",
+            startedAt: t2,
+            completedAt: null,
+            updatedAt: t2,
+            type: "user_input_request",
+            requestId: reopenAnsweredId,
+            questions: [
+              {
+                id: "q1",
+                header: "Question",
+                question: "Pick one?",
+                options: [{ label: "A", description: "Option A" }],
+                multiSelect: false,
+                allowCustomAnswer: false,
+              },
+            ],
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.equal(sqlShell?.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(sqlShell?.pendingRuntimeRequest?.unreadablePage, true);
+        assert.equal(memShell.pendingRuntimeRequest?.id, paymentId);
+        assert.equal(memShell.pendingRuntimeRequest?.unreadablePage, true);
+      }),
+  );
+
+  it.effect(
+    "auto-recovers a stale persisted open blocker verdict for none requiring Anton’s action without manual dismissal",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const projectId = ProjectId.make("project:stale-negation-recovery");
+        const threadId = ThreadId.make("mcp:a76f316a-0ef0-439d-928d-0171636051d6");
+        const t1 = DateTime.makeUnsafe("2026-12-18T02:34:00.462Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T02:37:48.804Z");
+        const t3 = DateTime.makeUnsafe("2026-12-18T02:38:41.476Z");
+        const msg1Id = MessageId.make("message:viral-video:934pm");
+        const msg2Id = MessageId.make("message:viral-video:wake");
+        const msg3Id = MessageId.make("message:viral-video:938pm");
+
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: t1,
+          payload: {
+            createdBy: "user",
+            creationSource: "mcp",
+            id: threadId,
+            projectId,
+            title: "Persi viral video workflow showcase and publishing plan",
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: t1,
+            updatedAt: t1,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:msg1"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t1,
+          payload: {
+            id: msg1Id,
+            threadId,
+            runId: null,
+            nodeId: null,
+            createdBy: "agent",
+            creationSource: "provider",
+            role: "assistant",
+            text: "Increment 1924 remains open pending review.\n\n**Blockers:** none requiring Anton’s action.",
+            streaming: false,
+            attachments: [],
+            createdAt: t1,
+            updatedAt: t1,
+          },
+        });
+        // Simulate v1.3.2 having persisted verdict='open' before the negation fix shipped.
+        yield* sql`
+          UPDATE orchestration_v2_projection_blocker_verdicts
+          SET verdict = 'open'
+          WHERE message_id = ${msg1Id}
+        `;
+        // Later wake + assistant message with no Blockers part (previously carried the stale open verdict).
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:msg2"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t2,
+          payload: {
+            id: msg2Id,
+            threadId,
+            runId: null,
+            nodeId: null,
+            createdBy: "system",
+            creationSource: "server",
+            role: "user",
+            text: "Delegated task review reached a terminal state.",
+            streaming: false,
+            attachments: [],
+            createdAt: t2,
+            updatedAt: t2,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:msg3"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t3,
+          payload: {
+            id: msg3Id,
+            threadId,
+            runId: null,
+            nodeId: null,
+            createdBy: "agent",
+            creationSource: "provider",
+            role: "assistant",
+            text: "The reviewer checked the revised cut and returned ship.",
+            streaming: false,
+            attachments: [],
+            createdAt: t3,
+            updatedAt: t3,
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.isNull(sqlShell?.reportedBlocker);
+        assert.isNull(memShell.reportedBlocker);
+      }),
+  );
+
+  it.effect(
+    "keeps Increment 1925 PR #1782 in background CI wait across recovered PR generation notice and stale open verdict",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("thread:inc-1925-pr-1782");
+        const runId = RunId.make("run:inc-1925-pr-1782:1");
+        const msgId = MessageId.make("message:inc-1925-pr-1782:1");
+        const at = DateTime.makeUnsafe("2026-12-18T02:55:00.000Z");
+        const threadPayload = {
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          id: threadId,
+          projectId: ProjectId.make("project:inc-1925"),
+          title: "Jarvis display and speech safeguards",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          branch: "feature/1925-jarvis-speed-app-recognition",
+          worktreePath: "/tmp/worktree-1925",
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: at,
+          updatedAt: at,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        };
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: at,
+          payload: threadPayload,
+        });
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:run"),
+          type: "run.created",
+          threadId,
+          runId,
+          driver,
+          providerInstanceId,
+          occurredAt: at,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:inc-1925:user"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: at,
+            startedAt: at,
+            completedAt: at,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        // Recovered PR generation notice (generatePrContent usage limit) must not trigger Needs you or failed state.
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:finish-blocked-notice"),
+          type: "turn-item.updated",
+          threadId,
+          runId,
+          providerInstanceId,
+          occurredAt: at,
+          payload: {
+            id: TurnItemId.make(`turn-item:${runId}:signal:finish-blocked`),
+            threadId,
+            runId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 100,
+            status: "completed",
+            title: "Pull request blocked",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            type: "system_notice",
+            message:
+              "Could not open every pull request: repositories/anton-abyzov/specwithcode: Text generation failed in generatePrContent: This native subscription profile has no remaining permitted usage under its current usage limit. Next observed reset: 2026-12-19T14:00:00.000Z.",
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:assistant-report"),
+          type: "message.updated",
+          threadId,
+          runId,
+          occurredAt: at,
+          payload: {
+            id: msgId,
+            threadId,
+            runId,
+            nodeId: null,
+            createdBy: "agent",
+            creationSource: "provider",
+            role: "assistant",
+            text: "PR #1782 is awaiting CI.\n\n**Blockers:** No user action needed. Merge and live verification remain pending. Continuous camera streaming and independent foreground control remain unsupported.",
+            streaming: false,
+            attachments: [],
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+        // Simulate v1.3.2 persisting verdict='open' for the Blockers paragraph.
+        yield* sql`
+          UPDATE orchestration_v2_projection_blocker_verdicts
+          SET verdict = 'open'
+          WHERE message_id = ${msgId}
+        `;
+        // Active background CI watch on recovered PR #1782.
+        yield* store.apply({
+          id: EventId.make("event:inc-1925:pr-watch"),
+          type: "thread.pull-request-synced",
+          threadId,
+          occurredAt: at,
+          payload: {
+            ...threadPayload,
+            pullRequests: [
+              {
+                host: "github.com",
+                repository: "anton-abyzov/persi",
+                number: 1782,
+                url: "https://github.com/anton-abyzov/persi/pull/1782",
+                source: "agent",
+                linkedAt: DateTime.formatIso(at),
+                snapshot: null,
+                stack: null,
+                watch: {
+                  startedAt: DateTime.formatIso(at),
+                  headSha: null,
+                  failedChecks: [],
+                  passed: false,
+                  passedChecks: [],
+                  remarksThrough: DateTime.formatIso(at),
+                  remarkIds: [],
+                  conflicting: false,
+                  wakes: 0,
+                },
+              },
+            ],
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.isNotNull(sqlShell);
+        assert.isNull(sqlShell.reportedBlocker);
+        assert.isNull(memShell.reportedBlocker);
+        assert.isNull(sqlShell.pendingRuntimeRequest);
+        assert.notEqual(sqlShell.status, "failed");
+        assert.isNull(sqlShell.lastErrorClass ?? null);
+        assert.deepEqual(sqlShell.pendingBackgroundTasks, [
+          {
+            taskId: "pull-request-watch:github.com/anton-abyzov/persi#1782",
+            description: "Watching pull request #1782",
+            kind: "monitor",
+          },
+        ]);
+        const awareness = projectThreadAwarenessV2({
+          environmentId: EnvironmentId.make("environment:inc-1925"),
+          project: { title: "Persi" },
+          thread: sqlShell,
+        });
+        assert.equal(awareness?.phase, "running");
+      }),
   );
 });

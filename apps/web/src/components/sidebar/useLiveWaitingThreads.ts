@@ -28,11 +28,17 @@ export function useLiveWaitingThreads(
     shell !== null && shell.status === "live" && Option.isSome(shell.snapshot)
       ? shell.snapshot.value.threads
       : null;
-  return useMemo(
-    () =>
-      environmentId === null || threads === null
-        ? null
-        : threadsWaitingOnPerson(environmentId, threads),
-    [environmentId, threads],
-  );
+  const projects =
+    shell !== null && shell.status === "live" && Option.isSome(shell.snapshot)
+      ? shell.snapshot.value.projects
+      : null;
+  return useMemo(() => {
+    if (environmentId === null || threads === null) return null;
+    const coordinatorIds = new Map<string, string>();
+    for (const project of projects ?? []) {
+      const coordinatorThreadId = project.workspaceSettings?.coordinatorThreadId;
+      if (coordinatorThreadId) coordinatorIds.set(project.id, coordinatorThreadId);
+    }
+    return threadsWaitingOnPerson(environmentId, threads, coordinatorIds);
+  }, [environmentId, projects, threads]);
 }

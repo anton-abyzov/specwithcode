@@ -370,15 +370,21 @@ public struct PendingRuntimeRequestSummary: Codable, Hashable, Sendable, Identif
   public var reopenedFromAskedAt: Date?
   /// What an access request card asks for. Older servers leave it out.
   public var access: PendingAccessSummary?
+  /// True when a payment-probe card only reports an unreadable page (no Allow once option).
+  public var unreadablePage: Bool?
+  /// True when this summary stands in for a pending secret_request turn item.
+  public var secretRequest: Bool?
 
-  public init(id: String, kind: RuntimeRequestKind, createdAt: Date, access: PendingAccessSummary? = nil) {
+  public init(id: String, kind: RuntimeRequestKind, createdAt: Date, access: PendingAccessSummary? = nil, unreadablePage: Bool? = nil, secretRequest: Bool? = nil) {
     self.id = id
     self.kind = kind
     self.createdAt = createdAt
     self.access = access
+    self.unreadablePage = unreadablePage
+    self.secretRequest = secretRequest
   }
 
-  enum CodingKeys: String, CodingKey { case id, kind, createdAt, reopenedFromAskedAt, access }
+  enum CodingKeys: String, CodingKey { case id, kind, createdAt, reopenedFromAskedAt, access, unreadablePage, secretRequest }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -388,6 +394,8 @@ public struct PendingRuntimeRequestSummary: Codable, Hashable, Sendable, Identif
     reopenedFromAskedAt = try? c.decode(Date.self, forKey: .reopenedFromAskedAt)
     // A summary this build cannot read leaves the generic wording, never fails the thread.
     access = (try? c.decodeIfPresent(PendingAccessSummary.self, forKey: .access)) ?? nil
+    unreadablePage = (try? c.decodeIfPresent(Bool.self, forKey: .unreadablePage)) ?? nil
+    secretRequest = (try? c.decodeIfPresent(Bool.self, forKey: .secretRequest)) ?? nil
   }
 
   /// The pending request is an access request card waiting for an answer.
