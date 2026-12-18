@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -97,7 +98,16 @@ import {
   WSL_RUNTIME_EXTRA_RESOURCES,
   WslRuntimeArchiveMissingError,
   wslRuntimeArchiveStem,
+  resolveMacVoiceHelperTargets,
 } from "./build-desktop-artifact.ts";
+import {
+  MAC_LIVE_CONTROL_NAME,
+  MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES,
+  MAC_LOCAL_SPEECH_PINS,
+  macLocalSpeechFlags,
+  macVoicePrograms,
+} from "./lib/mac-live-control.ts";
+import { MacLocalSpeechHashMismatchError, stageMacLocalSpeech } from "./lib/mac-local-speech.ts";
 import { MAC_SCREEN_CONTROL_EXTRA_RESOURCES } from "./lib/mac-screen-control-helper.ts";
 import { HostProcessArchitecture, HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { symlinksSupported } from "@specweave-studio/shared/testing/symlinks";
@@ -2418,6 +2428,73 @@ it("pins whisper.cpp to a full commit and never builds for the build machine's C
   assert.ok(args.includes("-DGGML_OPENMP=OFF"));
   assert.ok(args.some((arg) => arg.includes("-static-libstdc++")));
   assert.ok(!linuxWhisperCmakeArgs("arm64").includes("-DGGML_AVX2=ON"));
+});
+
+it("pins the sherpa-onnx library by hash and links it into the arm64 Persi Jarvis slice only", () => {
+  const pins = MAC_LOCAL_SPEECH_PINS;
+  assert.match(pins.archiveSha256, /^[0-9a-f]{64}$/);
+  assert.match(pins.headerSha256, /^[0-9a-f]{64}$/);
+  for (const url of [pins.archiveUrl, pins.headerUrl]) {
+    assert.ok(url.startsWith("https://") && url.includes(`/${pins.version}/`), url);
+  }
+  const header = "/stage/include/sherpa-onnx/c-api/c-api.h";
+  const libraries = [
+    "libonnxruntime.a",
+    "libsherpa-onnx-c-api.a",
+    ...MAC_LOCAL_SPEECH_EXCLUDED_LIBRARIES,
+  ].map((name) => `/stage/lib/${name}`);
+  const [arm, intel] = resolveMacVoiceHelperTargets("universal");
+  const flags = macLocalSpeechFlags({ target: arm!, header, libraries });
+  assert.deepStrictEqual(flags.slice(0, 4), [
+    "-D",
+    "LIVE_LOCAL_SPEECH",
+    "-import-objc-header",
+    header,
+  ]);
+  assert.includeMembers(flags, [
+    "-lc++",
+    "Accelerate",
+    "/stage/lib/libonnxruntime.a",
+    "/stage/lib/libsherpa-onnx-c-api.a",
+  ]);
+  assert.ok(flags.every((flag) => !/portaudio|cxx-api/.test(flag)));
+  assert.deepStrictEqual(macLocalSpeechFlags({ target: intel!, header, libraries }), []);
+  // check.sh shipped compiles these flags with no library staged.
+  const live = macVoicePrograms("studio-voice").find(
+    (program) => program.name === MAC_LIVE_CONTROL_NAME,
+  );
+  assert.ok(
+    live && !live.flags.some((flag) => flag.includes("LIVE_LOCAL_SPEECH") || flag.endsWith(".a")),
+  );
+});
+
+it("fails on a moved sherpa-onnx release asset and leaves nothing staged", async () => {
+  const parent = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "mac-local-speech-"));
+  try {
+    const destination = NodePath.join(parent, "sherpa-onnx");
+    const commands: string[] = [];
+    const error = await stageMacLocalSpeech({
+      destination,
+      pins: { ...MAC_LOCAL_SPEECH_PINS, archiveSha256: "0".repeat(64) },
+      run: async (command, args) => {
+        commands.push(command);
+        const output = args[args.indexOf("-o") + 1];
+        if (command === "curl" && output) NodeFS.writeFileSync(output, "moved release asset");
+      },
+    }).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    assert.instanceOf(error, MacLocalSpeechHashMismatchError);
+    assert.strictEqual(
+      (error as MacLocalSpeechHashMismatchError).url,
+      MAC_LOCAL_SPEECH_PINS.archiveUrl,
+    );
+    assert.deepStrictEqual(commands, ["curl", "curl"]);
+    assert.deepStrictEqual(NodeFS.readdirSync(parent), []);
+  } finally {
+    NodeFS.rmSync(parent, { recursive: true, force: true });
+  }
 });
 
 it("installs the .deb's update helper, key and one polkit action, and no sudoers or rules file", () => {

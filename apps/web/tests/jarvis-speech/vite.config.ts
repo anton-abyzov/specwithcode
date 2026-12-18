@@ -9,15 +9,26 @@ const mocks = NodePath.resolve(fixture, "mocks.tsx");
 // The settings row reads the environment, session and router; the fixture draws the same row
 // markup without them. Jev's saved settings live in memory.
 const stubs = new Set(
-  ["hooks/useSettings", "components/settings/settingsLayout"].map((path) =>
-    NodePath.resolve(appSource, path),
-  ),
+  [
+    "hooks/useSettings",
+    "components/settings/settingsLayout",
+    // The local speech model's host reads; the fixture hands the row a stand-in model.
+    "state/environments",
+    "state/entities",
+    "state/query",
+    "state/server",
+    "state/session",
+    "state/use-atom-command",
+  ].map((path) => NodePath.resolve(appSource, path)),
 );
 // Only these files read the stand-ins; anything else they pull in stays real.
 const containers = new Set([
-  ...["LiveAgentSettings.tsx", "LiveAgentTextWindowRows.tsx", "SpeechBackendChoice.tsx"].map(
-    (file) => NodePath.resolve(appSource, "components/settings", file),
-  ),
+  ...[
+    "LiveAgentSettings.tsx",
+    "LiveAgentTextWindowRows.tsx",
+    "SpeechBackendChoice.tsx",
+    "LocalSpeechModel.tsx",
+  ].map((file) => NodePath.resolve(appSource, "components/settings", file)),
   NodePath.resolve(fixture, "main.tsx"),
 ]);
 export default defineConfig({

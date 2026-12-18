@@ -446,6 +446,8 @@ export interface LoopDeps {
   readonly modeChanged: (mode: LiveAgentMode) => void;
   /** A fresh hand-off id, `[A-Za-z0-9_-]{8,64}`. */
   readonly requestId: () => string;
+  /** Whether Apple's recognizer may run here, read when a note shows; allowed when left out. */
+  readonly appleSpeech?: () => boolean;
 }
 
 interface DispatchOffsets {
@@ -1303,8 +1305,30 @@ export const CAPPED_TEXT = "I only caught part of that. Say it again in shorter 
 /** How long a speech fallback note stays on the pill once shown, through the request's states. */
 export const SPEECH_NOTE_MS = 4_000;
 
-/** The pill's note when OpenAI could not serve an utterance. Shown, never spoken. */
-export function speechFallbackText(reason: LiveAgentSpeechFallbackReason): string {
+/** The local model's reasons: the recognizer on this Mac serves the rest of the session. */
+const LOCAL_SPEECH_FALLBACK = new Set<LiveAgentSpeechFallbackReason>([
+  "model_missing",
+  "model_failed",
+  "not_built",
+]);
+
+const LOCAL_SPEECH_WHY: Partial<Record<LiveAgentSpeechFallbackReason, string>> = {
+  model_missing: "The local speech model is not downloaded.",
+  model_failed: "The local speech model could not run.",
+  not_built: "This version of Persi cannot run the local speech model.",
+};
+
+/**
+ * The pill's note when the chosen speech backend could not serve. Shown, never spoken. Without
+ * Speech Recognition the recognizer on this Mac cannot take over, so the note asks for it instead.
+ */
+export function speechFallbackText(
+  reason: LiveAgentSpeechFallbackReason,
+  appleSpeech = true,
+): string {
+  const why = LOCAL_SPEECH_WHY[reason];
+  if (why)
+    return `${why} ${appleSpeech ? "Using speech recognition on this Mac." : "Allow Speech Recognition or type."}`;
   if (reason === "lost") return "OpenAI speech did not answer. Nothing was run. Say it again.";
   return reason === "no_key"
     ? "OpenAI speech has no key. This request used speech recognition on this Mac."
@@ -1349,6 +1373,8 @@ export class LiveAgentLoop {
   #speechNote: string | null = null;
   /** When the note leaves the pill; null until it is first shown. */
   #speechNoteUntil: number | null = null;
+  /** The local model's fallback note was given; it lasts the session, so it is never repeated. */
+  #localSpeechNoted = false;
   /** What an utterance's plans already used, so a revised plan never starts its budget again. */
   #spent: { utterance: number; startedAt: number; turns: number } | null = null;
   readonly #handoffs = new Set<() => void>();
@@ -1531,8 +1557,13 @@ export class LiveAgentLoop {
       }
       case "speechFallback": {
         // The words still come, from this Mac: the request runs as usual, and the pill says so,
-        // never aloud. The helper sends at most one per utterance.
-        this.#speechNote = speechFallbackText(event.reason);
+        // never aloud. The helper sends at most one per utterance. The local model does not come
+        // back within a session, so its note shows once.
+        if (LOCAL_SPEECH_FALLBACK.has(event.reason)) {
+          if (this.#localSpeechNoted) return;
+          this.#localSpeechNoted = true;
+        }
+        this.#speechNote = speechFallbackText(event.reason, this.#deps.appleSpeech?.() ?? true);
         this.#speechNoteUntil = null;
         return;
       }

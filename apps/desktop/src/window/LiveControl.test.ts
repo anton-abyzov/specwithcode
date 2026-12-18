@@ -22,6 +22,8 @@ vi.mock("electron", () => ({ app, powerMonitor: power }));
 vi.mock("node:child_process", () => ({ spawn, execFile }));
 vi.mock("node:fs/promises", () => ({
   stat: async (file: string) => ({ mtimeMs: file.endsWith(".swift") ? 2 : 1 }),
+  // No staged local speech library, so a development build compiles as without it.
+  readFile: async () => Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
   mkdir: async () => {},
   mkdtemp: async () => "/mock/live-build",
   rename,

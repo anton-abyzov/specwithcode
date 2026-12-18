@@ -49,6 +49,7 @@ export * from "./releaseRuns.ts";
 export * from "./googleAccount.ts";
 export * from "./slack.ts";
 export * from "./writingStyle.ts";
+export * from "./speechModel.ts";
 export * from "./server.ts";
 export * from "./skillDiscovery.ts";
 export * from "./skillUse.ts";

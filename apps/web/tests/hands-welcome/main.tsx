@@ -7,6 +7,8 @@
 //   &connection=<code>|wait and &vision=<code>|wait set the two compatible server checks
 //   &keybad=1       OpenAI refuses the saved key when the model list is read
 //   &planwait=1     the ChatGPT plan check never answers, so the page stays on Checking
+//   &localmodel=absent|partial|downloading|verifying|failed|ready   local speech on, with the
+//                   local model in that state (localSpeech.tsx); &localscope=read: no downloads
 // With sidebar=1 the page starts on a stand-in sidebar with the real Persi Jarvis button, which
 // opens the window the way the app does. The voice practice is driven from the page through
 // window.__practice: nothing listens. verify.mjs walks the pages, presses keys on the shortcut
@@ -42,6 +44,7 @@ import { SidebarHands } from "../../src/components/sidebar/SidebarHands";
 import { SidebarMenu, SidebarProvider } from "../../src/components/ui/sidebar";
 import { MAC_SPEECH_MODEL, SpeechModelList } from "../../src/components/settings/SpeechModelList";
 import { jevKeySaved, jevLabel } from "./mocks";
+import { LocalSpeechHost } from "./localSpeech";
 import "./fixture.css";
 
 const params = new URLSearchParams(location.search);
@@ -595,6 +598,8 @@ createRoot(document.getElementById("root")!).render(
   ) : params.get("sidebar") ? (
     <Sidebar />
   ) : (
-    <HandsWelcome onClose={() => {}} />
+    <LocalSpeechHost>
+      <HandsWelcome onClose={() => {}} />
+    </LocalSpeechHost>
   ),
 );

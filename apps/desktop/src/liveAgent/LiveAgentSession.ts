@@ -27,6 +27,7 @@ import {
 } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LOCAL_SPEECH,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_PROTOCOL_VERSION,
   LIVE_AGENT_REVEAL_PERMISSIONS,
@@ -72,6 +73,7 @@ import {
 import { LiveAgentLoop, type LoopServer, type TimingRow } from "./liveAgentLoop.ts";
 import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
+import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
 
 // Only disambiguates "switch to". LiveInput still checks the actual app's
@@ -146,6 +148,10 @@ export interface LiveAgentSessionDeps {
   readonly after?: (ms: number, run: () => void) => () => void;
   /** Whether this build offers OpenAI speech; `LIVE_AGENT_CLOUD_SPEECH` when left out. */
   readonly cloudSpeech?: boolean;
+  /** Whether the local model may run here; `LIVE_AGENT_LOCAL_SPEECH` on Apple silicon when left out. */
+  readonly localSpeech?: boolean;
+  /** The local model's absolute folder (`localSpeechModel.ts`), resolved in main for the server's home. */
+  readonly speechModelFolder?: () => string | null | Promise<string | null>;
 }
 
 /** Shown when the helper refuses start although the permission checklist looked complete. */
@@ -245,6 +251,8 @@ interface Live {
   capabilities: readonly LiveAgentCapability[];
   /** Where speech becomes text, decided once at hello; a probe is always `apple`. */
   speech: LiveAgentSpeechBackend;
+  /** The local model folder sent in hello, where a model that failed to load is marked. */
+  speechModel: string | null;
   /** Ends the start's short wait for the first speech secret. */
   speechWait: (() => void) | null;
   /** Cancels the next speech secret refresh. */
@@ -289,6 +297,7 @@ export class LiveAgentSessions {
   readonly #wallNow: () => number;
   readonly #after: (ms: number, run: () => void) => () => void;
   readonly #cloudSpeech: boolean;
+  readonly #localSpeech: boolean;
   #live: Live | null = null;
   // An explicit Stop also withdraws starts waiting for another helper to exit.
   #stops = 0;
@@ -300,6 +309,7 @@ export class LiveAgentSessions {
     this.#wallNow = deps.wallNow ?? (() => Date.now());
     this.#after = deps.after ?? timer;
     this.#cloudSpeech = deps.cloudSpeech ?? LIVE_AGENT_CLOUD_SPEECH;
+    this.#localSpeech = deps.localSpeech ?? (LIVE_AGENT_LOCAL_SPEECH && process.arch === "arm64");
   }
 
   get running(): boolean {
@@ -549,7 +559,12 @@ export class LiveAgentSessions {
       let failure: LiveAgentBridgeError = "unavailable";
       // Hold the practice gate before spending. A denied mic or a stopped check
       // must never submit a request or silently switch to the Mac voice.
-      if (live.permissions?.microphone === "granted" && live.permissions.speech === "granted") {
+      // Speech is `notRequired` when Apple's recognizer is not in use.
+      const speech = live.permissions?.speech;
+      if (
+        live.permissions?.microphone === "granted" &&
+        (speech === "granted" || speech === "notRequired")
+      ) {
         const clip = await this.#deps.server
           .voiceSample?.(live.controller.signal)
           .catch(() => null);
@@ -629,6 +644,7 @@ export class LiveAgentSessions {
       permissions: null,
       capabilities: [],
       speech: "apple",
+      speechModel: null,
       speechWait: null,
       speechRefresh: null,
       speechMinting: false,
@@ -781,13 +797,21 @@ export class LiveAgentSessions {
     live.speech =
       live.probe || live.config === null
         ? "apple"
-        : speechBackendOf(live.config, this.#cloudSpeech);
+        : speechBackendOf(live.config, this.#cloudSpeech, this.#localSpeech);
+    // Sent even when the folder is missing: the helper then answers `model_missing`.
+    live.speechModel =
+      live.speech === "parakeet-v3"
+        ? ((await Promise.resolve()
+            .then(() => this.#deps.speechModelFolder?.())
+            .catch(() => null)) ?? null)
+        : null;
     const reply = await pipe
       .request({
         op: "hello",
         version: LIVE_AGENT_PROTOCOL_VERSION,
         mode: live.mode,
         ...(live.speech === "apple" ? {} : { speechBackend: live.speech }),
+        ...(live.speechModel === null ? {} : { speechModel: live.speechModel }),
       })
       .catch(() => null);
     if (!reply || "error" in reply || !isCompatibleHello(reply) || live.halted) return false;
@@ -912,6 +936,9 @@ export class LiveAgentSessions {
       this.#warnRelease(live, live.pipe?.heldButtons);
     }
     if (live.halted) return;
+    // The loop shows the note; Settings learns from the marker that the model itself failed.
+    if (event.event === "speechFallback" && event.reason === "model_failed" && live.speechModel)
+      void markLocalSpeechLoadFailed(live.speechModel);
     // The loop still shows its note; the session only renews the secret.
     if (event.event === "speechFallback") this.#speechKeyLost(live, event.reason);
     switch (event.event) {
@@ -1129,6 +1156,11 @@ export class LiveAgentSessions {
         },
         modeChanged: (mode) => this.#modeChanged(live, mode),
         requestId: () => `req-${NodeCrypto.randomBytes(16).toString("hex")}`,
+        // After a local model falls back, the helper reports Speech Recognition as it really is.
+        appleSpeech: () => {
+          const speech = live.permissions?.speech;
+          return speech === undefined || speech === "granted" || speech === "notRequired";
+        },
       },
       narrowerMode(grant.mode, live.mode),
       undefined,

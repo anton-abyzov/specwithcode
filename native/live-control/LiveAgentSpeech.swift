@@ -529,7 +529,7 @@ final class AppleSpeechBackend: SpeechBackend {
   /// Speech queue. Main owns the recognizer's lifetime and hands each new one over here.
   var recognizer: SFSpeechRecognizer?
 
-  var ready: Bool { LiveAgentSpeech.available }
+  var ready: Bool { LiveAgentSpeech.appleReady }
 
   func segment(on queue: DispatchQueue, preroll: [AVAudioPCMBuffer],
                events: SpeechSegmentEvents) -> SpeechSegment? {
@@ -590,6 +590,14 @@ private final class AppleSpeechSegment: SpeechSegment {
       task?.cancel()
     }
   }
+}
+
+/// A chosen backend this helper cannot run: it only names what Apple's recognizer stands in for.
+final class MissingSpeechBackend: SpeechBackend {
+  let id: String
+  let ready = false
+  init(id: String) { self.id = id }
+  func segment(on queue: DispatchQueue, preroll: [AVAudioPCMBuffer], events: SpeechSegmentEvents) -> SpeechSegment? { nil }
 }
 
 /// Rolling on-device recognition: bounded tasks (segments) under one logical utterance, a unique
@@ -707,19 +715,57 @@ final class LiveAgentSpeech {
     return false
   }
 
+  // MARK: Backend choice (main thread)
+
+  /// The backend the desktop chose. Nil is Apple's recognizer.
+  private(set) static var chosen: SpeechBackend?
+  /// Why the chosen backend was given up for Apple's (snake_case), nil while it is in use.
+  private(set) static var fallback: String?
+  /// The chosen backend was given up: its id and the reason. Called once per choice.
+  static var onFallback: ((String, String) -> Void)?
+  /// Apple's recognizer does the work: it is the choice, or the choice could not run.
+  static var usesApple: Bool { chosen == nil || fallback != nil }
+  /// Shown when the chosen backend was given up and Apple's recognizer is not allowed either.
+  static let noFallback = "The local speech model could not start. Allow Speech Recognition or type."
+  static let localNotReady = "The local speech model is not ready. Type instead."
+  static let fallbackNote = "The local speech model could not start. Using Apple speech on this Mac."
+
+  static func choose(_ backend: SpeechBackend?) {
+    chosen = backend
+    fallback = nil
+  }
+
+  /// Gives the chosen backend up for Apple's recognizer, visibly and never for a cloud service.
+  static func fallBack(_ reason: String) {
+    guard let chosen, fallback == nil else { return }
+    fallback = reason
+    trace.notice("speech fallback from=\(chosen.id, privacy: .public) reason=\(reason, privacy: .public)")
+    onFallback?(chosen.id, reason)
+  }
+
+  /// Speech Recognition is asked for only when Apple's recognizer does the work.
+  static var speechAccess: Bool { !usesApple || SFSpeechRecognizer.authorizationStatus() == .authorized }
+  static var appleReady: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized && makeRecognizer() != nil }
+
   static var authorized: Bool {
     #if LIVE_SPEECH_FIXTURE
-    if fixtureAudio != nil { return SFSpeechRecognizer.authorizationStatus() == .authorized }
+    if fixtureAudio != nil { return speechAccess }
     #endif
-    return SFSpeechRecognizer.authorizationStatus() == .authorized
+    return speechAccess
       && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && LiveSpeech.hostDeclaresVoice()
   }
 
-  static var available: Bool { authorized && makeRecognizer() != nil }
+  static var available: Bool { authorized && (usesApple ? makeRecognizer() != nil : chosen?.ready == true) }
 
   static var unavailableReason: String {
     if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { return "Allow microphone access or type." }
-    if SFSpeechRecognizer.authorizationStatus() != .authorized { return "Allow Speech Recognition or type." }
+    if !usesApple {
+      if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
+      return localNotReady
+    }
+    if SFSpeechRecognizer.authorizationStatus() != .authorized {
+      return fallback == nil ? "Allow Speech Recognition or type." : noFallback
+    }
     if !LiveSpeech.hostDeclaresVoice() { return "Voice is unavailable in this build. Type instead." }
     let options = recognizers()
     if options.isEmpty { return "Speech is unavailable for this language. Type instead." }
@@ -784,10 +830,16 @@ final class LiveAgentSpeech {
     guard !running else { return }
     running = true
     recovery = MicRecovery()
-    queue.async { [weak self] in self?.reportedRecognizerFailure = false }
+    // Only a chosen backend is set here: with none, whatever the helper installed stays.
+    let chosen = Self.chosen
+    let backend: SpeechBackend = Self.usesApple ? apple : chosen ?? apple
+    queue.async { [weak self] in
+      self?.reportedRecognizerFailure = false
+      if chosen != nil { self?.backend = backend }
+    }
     #if LIVE_SPEECH_FIXTURE
     if let clip = Self.fixtureAudio {
-      recognizer = Self.makeRecognizer()
+      recognizer = Self.usesApple ? Self.makeRecognizer() : nil
       recognizer?.queue = operations
       let recognizer = self.recognizer
       queue.async { [weak self] in self?.apple.recognizer = recognizer }
@@ -805,7 +857,7 @@ final class LiveAgentSpeech {
   static var fixtureAudio: [AVAudioPCMBuffer]?
 
   private func feed(_ clip: [AVAudioPCMBuffer]) {
-    guard recognizer?.isAvailable == true else { onFailure?(Self.noRecognizer); return }
+    guard !Self.usesApple || recognizer?.isAvailable == true else { onFailure?(Self.noRecognizer); return }
     guard let first = clip.first, let quiet = AVAudioPCMBuffer(pcmFormat: first.format, frameCapacity: 1024) else {
       onFailure?(Self.noInput)
       return
@@ -928,13 +980,15 @@ final class LiveAgentSpeech {
     guard running, !muted, !speaking, engine == nil, retryWork == nil else { return }
     guard Self.authorized else { onFailure?(Self.unavailableReason); return }
     let source = engineGeneration
-    if recognizer?.isAvailable != true {
-      recognizer = Self.makeRecognizer()
-      recognizer?.queue = operations
-      let recognizer = self.recognizer
-      queue.async { [weak self] in self?.apple.recognizer = recognizer }
+    if Self.usesApple {
+      if recognizer?.isAvailable != true {
+        recognizer = Self.makeRecognizer()
+        recognizer?.queue = operations
+        let recognizer = self.recognizer
+        queue.async { [weak self] in self?.apple.recognizer = recognizer }
+      }
+      guard recognizer != nil else { recover(source, "recognizer", recognition: true); return }
     }
-    guard recognizer != nil else { recover(source, "recognizer", recognition: true); return }
     startedAt = ProcessInfo.processInfo.systemUptime
     let engine = AVAudioEngine()
     let input = engine.inputNode
@@ -1174,6 +1228,7 @@ final class LiveAgentSpeech {
     if let number = log.current { owners[generation] = number }
     guard let segment = backend.segment(on: queue, preroll: preroll, events: events) else {
       owners[generation] = nil
+      backendDown()
       reportRecognizerDrop()
       apply(log.failed(generation))
       return
@@ -1192,11 +1247,31 @@ final class LiveAgentSpeech {
 
   private func segmentFailed(_ generation: Int, unavailable: Bool) {
     guard segments[generation] != nil else { return }
-    if unavailable { reportRecognizerDrop() }
+    if unavailable {
+      backendDown()
+      reportRecognizerDrop()
+    }
     note(generation)
     apply(log.failed(generation))
     segments[generation]?.cancel()
     segments[generation] = nil
+  }
+
+  /// Speech queue. A backend other than Apple's cannot run: Apple's takes over from the next
+  /// utterance. The utterance that was open is a cancel, as for any failed segment.
+  private func backendDown() {
+    // Only the chosen backend is given up here; any other one handles its own failures.
+    guard let chosen = Self.chosen, backend === chosen else { return }
+    backend = apple
+    DispatchQueue.main.async { [weak self] in
+      Self.fallBack("model_failed")
+      guard let self, self.running else { return }
+      #if LIVE_SPEECH_FIXTURE
+      if Self.fixtureAudio != nil { return }
+      #endif
+      self.silenceEngine()
+      self.listen()
+    }
   }
 
   /// A segment is done: what it says about how it heard joins its utterance's trace.

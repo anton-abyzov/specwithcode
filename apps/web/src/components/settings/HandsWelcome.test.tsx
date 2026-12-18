@@ -34,7 +34,10 @@ vi.mock("../../hooks/useSettings", () => ({
       decisionModel: jevSettings.value,
     }),
 }));
-vi.mock("../../state/environments", () => ({ usePrimaryEnvironment: () => null }));
+vi.mock("../../state/environments", () => ({
+  usePrimaryEnvironment: () => null,
+  usePrimaryEnvironmentId: () => null,
+}));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../studio/VoiceSettings", () => ({ VoiceSettings: () => null }));
 vi.mock("./LiveAgentSettings", () => ({ statusReasonText: () => "check setup" }));
@@ -451,6 +454,23 @@ it("does not arm the mic if speech access changed since review", async () => {
   bridge.permissions.mockResolvedValueOnce(denied);
   await click("Agree and start listening");
   expect(bridge.start).toHaveBeenCalledWith({ listen: false });
+});
+
+it("counts Speech Recognition as met when the local model needs none, and arms the mic", async () => {
+  const { bridge, click, report, toReview } = await mount({ ...chosen, speak: true });
+  const local = ok({
+    ...report,
+    permissions: { ...report.permissions, speech: "notRequired" as const },
+  });
+  bridge.permissions.mockResolvedValue(local);
+  bridge.permissionAction.mockResolvedValue(local);
+  await toReview();
+  expect(textOf(tree.root.findByProps({ "data-summary": "voice" }))).toBe(
+    "Speech to text on this Mac. Replies spoken with your Mac voice.",
+  );
+  expect(text()).not.toContain("Speech Recognition");
+  await click("Agree and start listening");
+  expect(bridge.start).toHaveBeenCalledWith({ listen: true });
 });
 
 it("asks for the OpenAI key in place only when none is saved, and saves it with the model", async () => {
@@ -1564,6 +1584,9 @@ it("saves spoken replies from the voice step on Continue, its one way on", async
   await click("Continue");
   await click("Back");
   expect(text()).toContain("On this Mac");
+  // Without local speech in this build the list is the Mac's own recognizer alone.
+  expect(tree.root.findAll((el) => el.props["data-speech-model"] !== undefined)).toHaveLength(1);
+  expect(text()).not.toMatch(/Parakeet|Download/);
   // No Skip that could drop the switch without a sign.
   expect(buttons("Skip")).toHaveLength(0);
   const speak = () => tree.root.findByProps({ "aria-label": "Also speak replies" });

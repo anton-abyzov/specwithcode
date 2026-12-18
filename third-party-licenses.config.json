@@ -78,6 +78,242 @@
       ]
     },
     {
+      "bundles": ["desktop"],
+      "license": "Apache-2.0",
+      "name": "sherpa-onnx",
+      "sourceUrl": "https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4",
+      "version": "2.0.4",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": ["Copyright (c) 2023 Xiaomi Corporation"],
+          "preamble": [
+            "persi-live-control on Apple silicon statically links the sherpa-onnx v2.0.4 static library for macOS arm64:\nhttps://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4\n\nThe same license covers the parts it includes: kaldi-native-fbank, kaldi-native-io, kaldi-decoder, kaldi-hmm-gmm and kaldifst (copyright held by their authors), OpenFst 1.8.5 (Copyright 2005-2024 Google LLC) and ssentencepiece 0.7."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "ONNX Runtime",
+      "sourceUrl": "https://github.com/microsoft/onnxruntime/tree/v1.28.2",
+      "version": "1.28.2",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) Microsoft Corporation"],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of sherpa-onnx v2.0.4. Its own third-party notices are in ThirdPartyNotices.txt:\nhttps://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt"
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "BSD-3-Clause",
+      "name": "Protocol Buffers",
+      "sourceUrl": "https://github.com/protocolbuffers/protobuf/tree/v21.12",
+      "version": "21.12",
+      "generatedNotices": [
+        {
+          "licenseId": "BSD-3-Clause",
+          "copyrights": ["Copyright 2008 Google Inc.  All rights reserved."],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "BSD-3-Clause",
+      "name": "RE2",
+      "sourceUrl": "https://github.com/google/re2/tree/2024-07-02",
+      "version": "2024-07-02",
+      "generatedNotices": [
+        {
+          "licenseId": "BSD-3-Clause",
+          "copyrights": ["Copyright (c) 2009 The RE2 Authors. All rights reserved."],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "Apache-2.0",
+      "name": "Abseil",
+      "sourceUrl": "https://github.com/abseil/abseil-cpp/tree/20250814.0",
+      "version": "20250814.0",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": ["Copyright The Abseil Authors"],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "Apache-2.0",
+      "name": "FlatBuffers",
+      "sourceUrl": "https://github.com/google/flatbuffers/tree/v23.5.26",
+      "version": "23.5.26",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": ["Copyright 2014 Google Inc. All rights reserved."],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "Apache-2.0",
+      "name": "ONNX",
+      "sourceUrl": "https://github.com/onnx/onnx/tree/v1.22.0",
+      "version": "1.22.0",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": ["Copyright (c) ONNX Project Contributors"],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "GSL",
+      "sourceUrl": "https://github.com/microsoft/GSL/tree/v4.2.1",
+      "version": "4.2.1",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2015 Microsoft Corporation. All rights reserved."],
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "SafeInt",
+      "sourceUrl": "https://github.com/dcleblanc/SafeInt/tree/3.0.28",
+      "version": "3.0.28",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2018 Microsoft"],
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "date",
+      "sourceUrl": "https://github.com/HowardHinnant/date/tree/v3.0.1",
+      "version": "3.0.1",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2015, 2016, 2017 Howard Hinnant",
+            "Copyright (c) 2016 Adrian Colomitchi",
+            "Copyright (c) 2017 Florian Dang",
+            "Copyright (c) 2017 Paul Thompson",
+            "Copyright (c) 2018, 2019 Tomasz Kami\u0144ski",
+            "Copyright (c) 2019 Jiangang Zhuang"
+          ],
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of ONNX Runtime 1.28.2 inside sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "utf8proc",
+      "sourceUrl": "https://github.com/JuliaStrings/utf8proc/tree/v2.12.0",
+      "version": "2.12.0",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2014-2021 by Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, and other contributors listed in the git history.",
+            "Copyright (c) 2009, 2013 Public Software Group e. V., Berlin, Germany"
+          ],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of sherpa-onnx v2.0.4. Its Unicode data is under the Unicode license reproduced in LICENSE.md:\nhttps://github.com/JuliaStrings/utf8proc/blob/v2.12.0/LICENSE.md"
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "JSON for Modern C++",
+      "sourceUrl": "https://github.com/nlohmann/json/tree/v3.12.0",
+      "version": "3.12.0",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2013-2026 Niels Lohmann"],
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "BSD-3-Clause",
+      "name": "KISS FFT",
+      "sourceUrl": "https://github.com/mborgerding/kissfft",
+      "generatedNotices": [
+        {
+          "licenseId": "BSD-3-Clause",
+          "copyrights": ["Copyright (c) 2003-2010 Mark Borgerding . All rights reserved."],
+          "preamble": [
+            "Statically linked into persi-live-control on Apple silicon, as part of sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "BSD-2-Clause",
+      "name": "hclust-cpp",
+      "sourceUrl": "https://github.com/cdalitz/hclust-cpp",
+      "generatedNotices": [
+        {
+          "licenseId": "BSD-2-Clause",
+          "copyrights": [
+            "Copyright (c) 2011 Daniel M\u00fcllner (fastcluster_dm.cpp)",
+            "Copyright (c) 2018 Christoph Dalitz (fastcluster.h, fastcluster.cpp)",
+            "All rights reserved."
+          ],
+          "preamble": [
+            "Compiled into persi-live-control on Apple silicon, as part of sherpa-onnx v2.0.4."
+          ]
+        }
+      ]
+    },
+    {
       "bundles": ["device-tools"],
       "includeInBundles": ["mobile", "web"],
       "license": "MIT",

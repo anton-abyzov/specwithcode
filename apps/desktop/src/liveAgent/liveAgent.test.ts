@@ -74,6 +74,7 @@ const {
   speechFallbackText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
+const { localSpeechModelFolder } = await import("./localSpeechModel.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
   await import("./liveAgentShortcut.ts");
 const { makeGlobalShortcutRegistry } = await import("../quickEntry/GlobalShortcutRegistry.ts");
@@ -6291,6 +6292,136 @@ describe("a session on this Mac", () => {
       await flush();
       child.emit("close", 0);
       await reading.catch(() => undefined);
+    });
+  });
+
+  describe("the local speech model at session start", () => {
+    const localConfig: LiveAgentConfig = { ...config, speechBackend: "parakeet-v3" };
+    let home: string;
+    let clock = 0;
+    beforeEach(async () => {
+      home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "jarvis-local-speech-"));
+    });
+    afterEach(async () => {
+      await NodeFSP.rm(home, { recursive: true, force: true });
+    });
+
+    const begin = async (
+      localSpeech: boolean,
+      afterStart?: HelperEvent,
+      permissions: LiveAgentPermissions = granted,
+    ) => {
+      wire = helperWire(cancel.promise, afterStart, permissions);
+      child.stdio[3] = wire.socket;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: localConfig }) as const),
+        } as never,
+        notify,
+        record: () => undefined,
+        localSpeech,
+        speechModelFolder: () => localSpeechModelFolder(home),
+        now: () => clock,
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      return sessions;
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+
+    it("names the backend and the model folder only while the local model may run", async () => {
+      let sessions = await begin(true);
+      expect(hello()).toMatchObject({
+        speechBackend: "parakeet-v3",
+        speechModel: NodePath.join(home, "voice", "parakeet-tdt-0.6b-v3-int8"),
+      });
+      sessions.stop();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await flush();
+
+      cancel = Promise.withResolvers<void>();
+      sessions = await begin(false);
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(Object.hasOwn(hello(), "speechModel")).toBe(false);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("marks a model that failed to load, says so once, and keeps listening on this Mac", async () => {
+      const folder = localSpeechModelFolder(home);
+      await NodeFSP.mkdir(folder, { recursive: true });
+      const failed = {
+        event: "speechFallback",
+        from: "parakeet-v3",
+        reason: "model_failed",
+      } as const;
+      const sessions = await begin(true, failed);
+      await vi.waitFor(() => NodeFSP.access(NodePath.join(folder, "load-failed")));
+      // A later report of the same failure adds no second note.
+      // The note rides on the next state the pill shows, here an utterance with no words.
+      const silent = (utterance: number) =>
+        wire.socket.push(
+          encodeHelperMessage({
+            event: "final",
+            utterance,
+            revision: 1,
+            text: "",
+            speech: "apple",
+          })!,
+        );
+      silent(1);
+      // Long after the first note left the pill: the local model's note still is not repeated.
+      clock += 30 * SPEECH_NOTE_MS;
+      wire.socket.push(encodeHelperMessage(failed)!);
+      silent(2);
+      await flush();
+      await flush();
+      const labels = wire.received.flatMap((request) =>
+        request.op === "state" && request.label ? [request.label] : [],
+      );
+      expect(labels.filter((label) => label === speechFallbackText("model_failed"))).toHaveLength(
+        1,
+      );
+      expect(speechFallbackText("model_failed")).toMatch(/Using speech recognition on this Mac\.$/);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("asks for Speech Recognition when the recognizer on this Mac may not take over", async () => {
+      const missing = {
+        event: "speechFallback",
+        from: "parakeet-v3",
+        reason: "model_missing",
+      } as const;
+      const sessions = await begin(true, missing, { ...granted, speech: "missing" });
+      wire.socket.push(
+        encodeHelperMessage({
+          event: "final",
+          utterance: 1,
+          revision: 1,
+          text: "",
+          speech: "apple",
+        })!,
+      );
+      await flush();
+      await flush();
+      const labels = wire.received.flatMap((request) =>
+        request.op === "state" && request.label ? [request.label] : [],
+      );
+      expect(labels).toContain(
+        "The local speech model is not downloaded. Allow Speech Recognition or type.",
+      );
+      expect(labels.some((label) => label.includes("Using speech recognition"))).toBe(false);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
     });
   });
 

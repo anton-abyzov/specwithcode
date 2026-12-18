@@ -1956,6 +1956,34 @@ struct AgentTests {
   }
 
   static func speech() {
+    // The local model decodes the growing clip. These are decodes measured on generated clips.
+    let shown = LocalSpeechWords.shown
+    expect(shown(nil, "Stop.", false) == "" && shown("Stop.", "Stop why?", false) == ""
+      && shown("Stop watch.", "Stop watch stop.", false) == "Stop",
+           "one unfinished word is never shown: \"Stopwatch\" first reads \"Stop.\"")
+    expect(shown("No but", "Nobody repeats.", false) == "" && shown("Nobody repeats.", "Nobody replied.", false) == "",
+           "\"Nobody\" never shows as \"No\"")
+    expect(shown("Nobody replied to the", "Nobody replied to the email.", false) == "Nobody replied to",
+           "agreed words show, less the last")
+    expect(shown(nil, "Stop.", true) == "Stop." && shown("Open.", "Open Safari.", true) == "Open Safari.",
+           "quiet after the word: the decode stands, so a spoken Stop shows at once")
+    expect(LocalSpeechWords.spoken("M") == "" && LocalSpeechWords.spoken("Mm-hmm.") == "" && LocalSpeechWords.spoken("") == ""
+      && LocalSpeechWords.spoken("Mm, stop.") == "Mm, stop." && LocalSpeechWords.spoken("No.") == "No.",
+           "a hum is no request, a word is")
+    var levels = LocalSpeechLevels()
+    levels.add([Float](repeating: 0, count: 4800))
+    expect(!levels.tailQuiet() && levels.loudEnd == 0, "silence alone is not quiet after sound")
+    levels.add((0..<8000).map { Float(sin(Double($0) * 0.3)) * 0.3 })
+    expect(!levels.tailQuiet() && levels.loudEnd >= 12480, "sound is loud to its end")
+    levels.add([Float](repeating: 0.0005, count: 2880))
+    expect(levels.tailQuiet(), "150 ms of quiet after sound")
+    levels.add((0..<8000).map { Float(sin(Double($0) * 0.3)) * 0.3 })
+    let pause = levels.pause(from: 4800, to: 23680, force: false)
+    expect(pause.map { $0 > 12800 && $0 < 15680 } == true, "a pause between two sounds is found inside it")
+    expect(levels.pause(from: 4800, to: 12000, force: false) == nil && levels.pause(from: 4800, to: 12000, force: true) != nil,
+           "no pause in steady sound unless one is forced")
+    levels.drop(14400)
+    expect(levels.loudEnd == 23680 - 14400 - (23680 % 480), "positions follow the committed audio")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"microphone"}"#) != nil,
            "only an explicit mic check can request voice practice")
     expect(AgentWire.parseRequest(#"{"id":7,"op":"permissions","action":"voiceCheck","name":"screen"}"#) == nil,

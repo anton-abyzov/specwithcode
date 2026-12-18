@@ -91,6 +91,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
 import { planStatusOf } from "./LiveAgentPlan.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
+import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
 
 const secret = "live-agent-route-fixture";
@@ -175,6 +176,7 @@ function harness(
     readonly capacityLimit?: { readonly resetAt?: string };
     /** OpenAI speech switched on; off, as it ships, by default. */
     readonly cloudSpeech?: boolean;
+    readonly localSpeech?: boolean;
   } = {},
 ) {
   const provider = fakeProvider();
@@ -269,6 +271,7 @@ function harness(
       Layer.mergeAll(
         Layer.succeed(LiveAgentModels.LiveAgentFetch, provider.send),
         Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false),
+        Layer.succeed(LiveAgentLocalSpeech, options.localSpeech ?? false),
       ),
     ),
     Layer.provideMerge(services),
@@ -4024,6 +4027,23 @@ it.effect("mints no speech secret while OpenAI speech is switched off", () => {
     expect((yield* mintRequest(call, main)).text).toBe('{"error":"not_configured"}');
     expect(h.provider.calls).toHaveLength(0);
   }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("saves the local speech model only while this build offers it", () => {
+  const off = harness({});
+  const on = harness({ localSpeech: true });
+  const put = (h: ReturnType<typeof harness>) =>
+    Effect.gen(function* () {
+      const { json } = yield* h.client;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      return yield* json("PUT", LIVE_AGENT_ROUTES.config, { speechBackend: "parakeet-v3" });
+    }).pipe(Effect.provide(h.socket));
+  return Effect.gen(function* () {
+    expect(yield* put(off)).toEqual({ status: 400, body: { error: "bad_request" } });
+    const saved = yield* put(on);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ speechBackend: "parakeet-v3" });
+  });
 });
 
 it.effect("saves only a speech choice this build offers", () => {

@@ -51,6 +51,20 @@ export const usePrimaryEnvironment = () => ({
   entry: { target: { _tag: "PrimaryConnectionTarget" } },
 });
 export const isThisMachineTarget = () => true;
+// The local speech model's host reads. The fixture passes a stand-in model through the seam, so
+// none of these is reached; they only keep the live connection out of the bundle.
+export const usePrimaryEnvironmentId = () => "fixture-environment";
+export const useServerConfigs = () => new Map();
+export const useEnvironmentQuery = () => ({ data: null, refresh: () => {} });
+export const serverEnvironment = {
+  speechModelStatus: () => null,
+  downloadSpeechModel: null,
+  cancelSpeechModel: null,
+  verifySpeechModel: null,
+  removeSpeechModel: null,
+};
+export const useEnvironmentScope = () => false;
+export const useAtomCommand = () => async () => ({ _tag: "Failure" });
 export const canHostVoiceCall = () => false;
 export const VoiceSettings = () => null;
 export const statusReasonText = (reason: string) =>

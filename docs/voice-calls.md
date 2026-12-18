@@ -16,6 +16,14 @@ Three things keep a phrase quick and clean:
 
 If no microphone is found, plug in a headset or USB microphone and check the input in Sound settings.
 
+## Persi Jarvis on Mac
+
+Persi Jarvis has two **Speech to text** choices, both on this Mac. The default is Apple's recognizer, which needs the Speech Recognition permission and the on-device Dictation files. On a Mac with Apple silicon you can choose a local model instead: NVIDIA Parakeet TDT 0.6B v3, run by sherpa-onnx inside the app's helper. It needs only the Microphone permission.
+
+The model downloads only when you click to download it. Persi fetches four files, about 672 MB in all, from `huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` at the pinned revision `47ae16ffe8296c615b38407145d645adf5f9e8c0`. Each file is checked by SHA-256 before the model can be used, and they are stored in `~/.specwithcode/voice/parakeet-tdt-0.6b-v3-int8`, readable only by you. After that no network call is made and audio never leaves the Mac. A download can be cancelled and picks up where it stopped.
+
+If the local model cannot run, Persi Jarvis shows a note and uses Apple's recognizer from your next phrase. It never falls back to a cloud service. If Apple's recognizer is not allowed either, the note says so and you can still type.
+
 ## Your vocabulary
 
 Two lists feed speech recognition: the product's own words, and yours.
