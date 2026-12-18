@@ -123,7 +123,23 @@ export function* wrapperDocument(
   open: string,
 ) {
   const scripts = scriptsOn(view);
-  yield `<!doctype html><html><head><meta charset="utf-8"><title>${label(title)}</title><style>body{margin:0;display:flex;height:100vh}nav{width:25%;overflow:auto;overflow-wrap:anywhere}iframe{flex:1;border:0}</style></head><body><nav><h1><bdi>${label(title)}</bdi></h1>`;
+  yield `<!doctype html><html><head><meta charset="utf-8"><title>${label(title)}</title><style>
+body{margin:0;height:100vh;display:grid;grid-template-columns:clamp(13rem,25%,19rem) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+nav{overflow:auto;overflow-wrap:anywhere;padding:12px;background:#f8fafc;border-right:1px solid #d8dee7;color:#475569;font:14px/1.4 system-ui,sans-serif;scroll-padding:6px}
+h1,h2{margin:0 6px;color:#172033}
+h1{font-size:16px}
+h2{margin-top:6px;margin-bottom:4px;font-size:13px;font-weight:600}
+ul{list-style:none;padding:0;margin:0}
+li{padding:4px 6px}
+a{display:block;margin:-4px -6px;padding:4px 6px;color:#244ea0;text-decoration:none;border-radius:4px}
+a:hover,a:focus-visible{background:#e5edff;text-decoration:underline}
+a:focus-visible{outline:2px solid #244ea0;outline-offset:-2px}
+iframe{width:100%;height:100%;min-width:0;min-height:0;border:0}
+@media(max-width:640px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:min(36vh,14rem) minmax(0,1fr)}
+  nav{border-right:0;border-bottom:1px solid #d8dee7;padding:8px 12px}
+}
+</style></head><body><nav><h1><bdi>${label(title)}</bdi></h1>`;
   let previous: string | undefined;
   for (const { path } of entries) {
     const current = folder(path);

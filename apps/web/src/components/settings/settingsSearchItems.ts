@@ -998,6 +998,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["agent opens browser device simulator pop into view hide"],
   },
   {
+    id: "sharing",
+    title: "Sharing",
+    to: "/settings/integrations",
+    searchTerms: ["share bundles import export zip received files sender key"],
+  },
+  {
     id: "slack",
     title: "Slack",
     to: "/settings/integrations",
