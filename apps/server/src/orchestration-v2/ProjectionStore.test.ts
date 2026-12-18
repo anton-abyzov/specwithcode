@@ -6021,4 +6021,125 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.equal(memShell.pendingRuntimeRequest?.unreadablePage, true);
       }),
   );
+
+  it.effect(
+    "auto-recovers a stale persisted open blocker verdict for none requiring Anton’s action without manual dismissal",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const projectId = ProjectId.make("project:stale-negation-recovery");
+        const threadId = ThreadId.make("mcp:a76f316a-0ef0-439d-928d-0171636051d6");
+        const t1 = DateTime.makeUnsafe("2026-12-18T02:34:00.462Z");
+        const t2 = DateTime.makeUnsafe("2026-12-18T02:37:48.804Z");
+        const t3 = DateTime.makeUnsafe("2026-12-18T02:38:41.476Z");
+        const msg1Id = MessageId.make("message:viral-video:934pm");
+        const msg2Id = MessageId.make("message:viral-video:wake");
+        const msg3Id = MessageId.make("message:viral-video:938pm");
+
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: t1,
+          payload: {
+            createdBy: "user",
+            creationSource: "mcp",
+            id: threadId,
+            projectId,
+            title: "Persi viral video workflow showcase and publishing plan",
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: t1,
+            updatedAt: t1,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:msg1"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t1,
+          payload: {
+            id: msg1Id,
+            threadId,
+            runId: null,
+            nodeId: null,
+            createdBy: "agent",
+            creationSource: "provider",
+            role: "assistant",
+            text: "Increment 1924 remains open pending review.\n\n**Blockers:** none requiring Anton’s action.",
+            streaming: false,
+            attachments: [],
+            createdAt: t1,
+            updatedAt: t1,
+          },
+        });
+        // Simulate v1.3.2 having persisted verdict='open' before the negation fix shipped.
+        yield* sql`
+          UPDATE orchestration_v2_projection_blocker_verdicts
+          SET verdict = 'open'
+          WHERE message_id = ${msg1Id}
+        `;
+        // Later wake + assistant message with no Blockers part (previously carried the stale open verdict).
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:msg2"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t2,
+          payload: {
+            id: msg2Id,
+            threadId,
+            runId: null,
+            nodeId: null,
+            createdBy: "system",
+            creationSource: "server",
+            role: "user",
+            text: "Delegated task review reached a terminal state.",
+            streaming: false,
+            attachments: [],
+            createdAt: t2,
+            updatedAt: t2,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:stale-negation:msg3"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t3,
+          payload: {
+            id: msg3Id,
+            threadId,
+            runId: null,
+            nodeId: null,
+            createdBy: "agent",
+            creationSource: "provider",
+            role: "assistant",
+            text: "The reviewer checked the revised cut and returned ship.",
+            streaming: false,
+            attachments: [],
+            createdAt: t3,
+            updatedAt: t3,
+          },
+        });
+
+        const sqlShell = yield* store.getThreadShell(threadId);
+        const memShell = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        assert.isNull(sqlShell?.reportedBlocker);
+        assert.isNull(memShell.reportedBlocker);
+      }),
+  );
 });

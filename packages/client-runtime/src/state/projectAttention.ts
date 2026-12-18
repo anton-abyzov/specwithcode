@@ -1,5 +1,5 @@
 import { isPersonOnlyPendingUserInput } from "@specweave-studio/contracts";
-import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { isSoleNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
 import * as DateTime from "effect/DateTime";
 import {
   attentionIdentity,
@@ -99,6 +99,7 @@ export function threadBackgroundWait(thread: BackgroundWaitInput): string | null
     (thread.heldQueuedCount ?? 0) > 0 ||
     thread.hasActionableProposedPlan === true ||
     (Boolean(thread.reportedBlocker?.trim()) &&
+      !isSoleNoBlockerText(thread.reportedBlocker ?? "") &&
       !reportsToParentAgent(thread) &&
       reportWaitReason(thread.reportedBlocker ?? "") === null)
   )
@@ -137,7 +138,12 @@ export function threadDependencyWait(thread: EnvironmentThreadShell): string | n
       : (reportWaitReason(thread.source?.activeWork?.label ?? "") ?? "Waiting for background work");
   }
   if (threadRuntimeIsActive(thread.runtime) || reportsToParentAgent(thread)) return null;
-  if (thread.reportedBlocker && !reportWaitReason(thread.reportedBlocker)) return null;
+  if (
+    thread.reportedBlocker &&
+    !isSoleNoBlockerText(thread.reportedBlocker) &&
+    !reportWaitReason(thread.reportedBlocker)
+  )
+    return null;
   return thread.reportedWait ?? reportWaitReason(thread.reportedBlocker ?? "");
 }
 
@@ -294,6 +300,7 @@ export function observeProjectThread(
   // never gets a user message, so its blocker would never clear.
   if (
     thread.reportedBlocker?.trim() &&
+    !isSoleNoBlockerText(thread.reportedBlocker) &&
     !reportsToAgent &&
     reportWaitReason(thread.reportedBlocker) === null &&
     !threadRuntimeIsActive(thread.runtime) &&

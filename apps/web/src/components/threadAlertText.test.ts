@@ -75,6 +75,12 @@ describe("alertQuestion", () => {
     );
     expect(alertQuestion({ pendingRuntimeRequest: null, reportedBlocker: "  " })).toBeNull();
     expect(
+      alertQuestion({
+        pendingRuntimeRequest: null,
+        reportedBlocker: "none requiring Anton’s action.",
+      }),
+    ).toBeNull();
+    expect(
       alertQuestion({ pendingRuntimeRequest: {}, reportedBlocker: "Pick A or B?" }),
     ).toBeNull();
   });

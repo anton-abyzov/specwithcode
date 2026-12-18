@@ -68,6 +68,23 @@ describe("reportedBlockerState", () => {
     expect(storedBlockerVerdict({ role: "assistant", streaming: false, text: noted })).toBe("none");
   });
 
+  it("replays the M5 viral-video incident: none requiring Anton’s action clears and stays clear across review wakes", () => {
+    const nineThirtyFour =
+      "Increment 1924 remains open pending review. No PR or deployment is needed.\n\n**Blockers:** none requiring Anton’s action.";
+    expect(
+      storedBlockerVerdict({ role: "assistant", streaming: false, text: nineThirtyFour }),
+    ).toBe("none");
+    expect(
+      reportedBlockerState({
+        latest: report("The reviewer checked the revised cut and returned ship.", 38),
+        verdictReport: report(nineThirtyFour, 34),
+        latestUserMessageAt: at(37),
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+  });
+
   it("ends when the person dismisses it, and a later Blockers part opens a new one", () => {
     expect(
       reportedBlockerState({

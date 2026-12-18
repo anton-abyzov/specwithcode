@@ -1,6 +1,6 @@
 import { reportsToParentAgent } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { isSoleNoBlockerText, reportWaitReason } from "@specweave-studio/shared/reportDocument";
 
 type DecisionThread = Pick<
   EnvironmentThreadShell,
@@ -17,7 +17,7 @@ type DecisionThread = Pick<
  */
 export function threadOpenDecision(thread: DecisionThread | null | undefined): string | null {
   const blocker = thread?.reportedBlocker?.trim();
-  if (!thread || !blocker) return null;
+  if (!thread || !blocker || isSoleNoBlockerText(blocker)) return null;
   if (thread.archivedAt != null || thread.settledOverride === "settled") return null;
   if (reportsToParentAgent(thread) || reportWaitReason(blocker) !== null) return null;
   return blocker;

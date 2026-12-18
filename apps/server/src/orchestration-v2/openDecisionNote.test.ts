@@ -32,11 +32,17 @@ describe("openDecisionOf", () => {
     ).toBe(ask);
   });
 
-  it("is nothing for a wait, an empty blocker or a report an agent reads", () => {
+  it("is nothing for a wait, an empty blocker, a sole no-blocker statement, or a report an agent reads", () => {
     expect(openDecisionOf(null)).toBeNull();
     expect(openDecisionOf({ reportedBlocker: null, lineage: lineage(null) })).toBeNull();
     expect(
       openDecisionOf({ reportedBlocker: "Waiting for CI on #1440.", lineage: lineage(null) }),
+    ).toBeNull();
+    expect(
+      openDecisionOf({
+        reportedBlocker: "none requiring Anton’s action.",
+        lineage: lineage(null),
+      }),
     ).toBeNull();
     expect(
       openDecisionOf({

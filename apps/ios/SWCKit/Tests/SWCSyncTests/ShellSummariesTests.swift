@@ -86,6 +86,29 @@ import SWCWire
     #expect(!row("here").waitsOnUser)
   }
 
+  @Test func soleNoBlockerStatementNeverTriggersNeedsYouOrHidesBackgroundWait() throws {
+    var thread = try TestData.thread()
+    thread.status = .completed
+    thread.reportedBlocker = "none requiring Anton’s action."
+    thread.pendingBackgroundTasks = [
+      PendingBackgroundTask(taskId: "bg:review", kind: .subagent)
+    ]
+    let row = ShellSummaries.threadSummary(
+      thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
+    )
+    #expect(!row.needsAttention)
+    #expect(row.activity == .working)
+    #expect(row.preview == "Waiting for subagents")
+
+    // Genuine blockers still require attention and outrank background wait.
+    thread.reportedBlocker = "none requiring Anton’s action, except the signing key."
+    let realRow = ShellSummaries.threadSummary(
+      thread, environmentId: "env", projectTitle: nil, machineLabel: "M5", machineOnline: true
+    )
+    #expect(realRow.needsAttention)
+    #expect(realRow.preview == "Reply needed")
+  }
+
   @Test func failedStatus() throws {
     var thread = try TestData.thread()
     thread.status = .failed

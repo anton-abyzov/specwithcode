@@ -676,7 +676,7 @@ public enum ShellSummaries {
       if let wait = attention.dependencyWait { return wait }
     }
     if let text = thread.latestVisibleMessage?.text, !text.isEmpty { return oneLine(text) }
-    if let blocker = thread.reportedBlocker, !blocker.isEmpty { return oneLine(blocker) }
+    if let blocker = thread.reportedBlocker, !blocker.isEmpty, !ThreadAttention.isSoleNoBlockerText(blocker) { return oneLine(blocker) }
     return nil
   }
 

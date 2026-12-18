@@ -4,6 +4,7 @@ import {
   frontmatterProperties,
   markdownDocument,
   readableFrontmatterDate,
+  isSoleNoBlockerText,
   reportBlocker,
   reportWaitReason,
   reportDocument,
@@ -166,8 +167,24 @@ describe("reportBlocker", () => {
       "**Blockers:**\n  - None for now.\n    - CI is still running.",
       "## Blockers\n  - None for now.\n  - None yet.",
       "**Blockers:** none (CI is running). The next step is the scheduled retry.",
+      "**Blockers:** none requiring Anton’s action.",
+      "**Blockers:** none requiring Anton's action.",
+      "**Blockers:** None requiring your action. I incorrectly described outstanding verification as a blocker.",
+      "**Blockers:** none requiring your decision.",
+      "**Blockers:** none requiring human action.",
+      "**Blockers:** none requiring action from Anton.",
+      "**Blockers:** none requiring any decision from you.",
+      "**Blockers:** none in this thread. The R1 hold-or-override question is open on the M4 worker's card, not here.",
+      "**Blockers:** none on your side.",
+      "**Blockers:** none from you right now.",
+      "**Blockers:** no blockers requiring Anton’s action.",
+      "**Blockers:** no action required from you.",
+      "**Blockers:** no human action needed.",
+      "**Blockers:** no decision needed right now.",
+      "**Blockers:** nothing needs you yet. Two steps will, once the checks pass:\n- On M5: plug the iPhone in.",
+      "**Blockers:** nothing requiring Anton’s action.",
     ]) {
-      expect(reportBlocker(text)).toBeNull();
+      expect(reportBlocker(text), text).toBeNull();
     }
   });
 
@@ -206,8 +223,43 @@ describe("reportBlocker", () => {
       "**Blockers:** none (for you right now), but I need your call on AC-03.",
       "**Blockers:** none (remaining), except the staging token.",
       "**Blockers:** none (for you right now, but I need your call on AC-03).",
+      "**Blockers:** none requiring Anton’s action, except the signing key.",
+      "**Blockers:** none requiring your action right now, but I need your call on AC-03.",
+      "**Blockers:** none requiring my action. You still need to approve the deploy.",
+      "**Blockers:** no action needed from me. You still need to sign in.",
+      "**Blockers:** none for this check. The thread stays open until Anton answers its approval card.",
+      "**Blockers:** none for recording. Two decisions are still Anton's before posting.",
+      "**Blockers:** none for the build. The real run needs your answer on the card.",
+      "**Blockers:** None for review delivery. Cut selection remains with Anton.",
+      "**Blockers:** none new yet. Still open from before: connect the iPhone.",
+      "**Blockers:** no new action needed. Still waiting on your approval.",
+      "**Blockers:** two decisions are yours, and neither stops current work.",
     ]) {
-      expect(reportBlocker(text)).not.toBeNull();
+      expect(reportBlocker(text), text).not.toBeNull();
+    }
+  });
+
+  it("identifies sole no-blocker statements without suppressing multi-sentence blockers", () => {
+    for (const text of [
+      "",
+      "   ",
+      "none requiring Anton’s action.",
+      "None requiring your action.",
+      "none requiring your decision.",
+      "none in this thread.",
+      "no action required from you.",
+      "nothing needs you yet.",
+    ]) {
+      expect(isSoleNoBlockerText(text), text).toBe(true);
+    }
+    for (const text of [
+      "none requiring Anton’s action, except the signing key.",
+      "none requiring my action.",
+      "None for now. On M5: approve the redirect URI.",
+      "two decisions are yours, and neither stops current work.",
+      "On M5, reconnect the Work drive for Unreal Engine testing.",
+    ]) {
+      expect(isSoleNoBlockerText(text), text).toBe(false);
     }
   });
 

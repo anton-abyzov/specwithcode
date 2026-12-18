@@ -1,3 +1,4 @@
+import { isSoleNoBlockerText } from "@specweave-studio/shared/reportDocument";
 import { classifyProjectActions } from "@specweave-studio/shared/projectAttention";
 import {
   observeProjectThread,
@@ -42,7 +43,12 @@ export type ProjectThreadGroup = (typeof PROJECT_THREAD_GROUPS)[number];
  * subagent's report goes to its parent agent, so it never blocks on the person.
  */
 export function threadBlocker(thread: EnvironmentThreadShell): string | null {
-  if (!thread.reportedBlocker || thread.archivedAt !== null) return null;
+  if (
+    !thread.reportedBlocker ||
+    isSoleNoBlockerText(thread.reportedBlocker) ||
+    thread.archivedAt !== null
+  )
+    return null;
   if (reportsToParentAgent(thread) || threadDependencyWait(thread)) return null;
   if (thread.settledOverride === "settled" || threadRuntimeIsActive(thread.runtime)) return null;
   return thread.reportedBlocker;

@@ -37,6 +37,31 @@ enum ThreadAttention {
   nonisolated(unsafe) private static let mergeDependency = /(?i)(?:(?:the|a)\s+)?(?:PRs?|pull requests?)(?:\b|$)|(?:the\s+)?merge\b|#[0-9]+.*\bmerg/
   nonisolated(unsafe) private static let subagentDependency = /(?i)(?:the\s+|my\s+)?(?:subagents?|agents?|workers?)(?:\b|$)/
 
+  // Mirrors `isSoleNoBlockerText` from `@specweave-studio/shared/reportDocument`
+  // so a stale negation carried by an older peer build never triggers Needs you.
+  private static let soleNoBlocker: NSRegularExpression = {
+    let actionNoun = "(?:action|actions|decision|decisions|input|attention|approval|approvals|intervention|reply|response|review|sign[- ]?off|confirmation|help|step|steps)"
+    let person = "(?:you|(?:the )?(?:user|owner|human|person))"
+    let nonPerson = "(?!my\\b|our\\b|its\\b|me\\b|us\\b|agent\\b|worker\\b|coordinator\\b|bot\\b|assistant\\b|model\\b|server\\b|client\\b|system\\b|ci\\b|build\\b|test\\b|app\\b)"
+    let personPoss = "(?:your|(?:the )?(?:user|owner|human|person)['’]s|human|user|owner|manual|\(nonPerson)[a-z][a-z0-9-]*['’]s)"
+    let fromPerson = "(?:\(person)|a human|human|(?!me\\b|us\\b|my\\b|our\\b|the\\s+(?:agent|worker|coordinator|bot|assistant|model|server|client|system)\\b)[a-z][a-z0-9-]*)"
+    let when = "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|in this thread|(?:for|on) (?:you|the (?:user|owner)|a human)(?: to (?:decide|act|approve|review|do))?|(?:from|on) (?:you|your side|(?:the )?(?:user|owner)(?:['’]s side)?)|(?:that )?(?:needs?|needing|requires?|requiring|awaits?|awaiting|waiting (?:on|for)|pending) (?:\(person)|a decision|\(personPoss) \(actionNoun)|(?:any )?\(actionNoun) (?:from|by) \(fromPerson)))"
+    let count = "(?:here|left|remain(?:ing)?|found|known|to report|that I know of)"
+    let noAction = "no (?:(?:open|outstanding|further|immediate|additional|pending|remaining|current) )?(?:(?:human|user|owner|manual|your) )?\(actionNoun) (?:(?:is|are) )?(?:needed|required|necessary|pending|outstanding|waiting)(?: (?:from|by) \(fromPerson))?"
+    let pattern = "^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:\(when)|\(count))){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?|\(noAction))(?: \(when)){0,2})$"
+    return try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+  }()
+
+  /// Whether an already-extracted `reportedBlocker` string is solely a no-blocker statement.
+  static func isSoleNoBlockerText(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    let bare = trimmed.replacingOccurrences(of: "[.!]+$", with: "", options: .regularExpression)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let range = NSRange(bare.startIndex..<bare.endIndex, in: bare)
+    return soleNoBlocker.firstMatch(in: bare, range: range) != nil
+  }
+
   /// Counts `reportWaitReason` calls in the current task, for tests.
   @TaskLocal static var evaluations: EvaluationCounter?
 
@@ -169,7 +194,8 @@ enum ThreadAttention {
 
   private static func needsReply(_ thread: ThreadShell, coordinatorIds: Set<String>, _ reasons: inout Reasons) -> Bool {
     guard !thread.isSettled, personRequest(thread, coordinatorIds: coordinatorIds) == nil, !isActive(thread),
-          let blocker = thread.reportedBlocker?.trimmingCharacters(in: .whitespacesAndNewlines), !blocker.isEmpty
+          let blocker = thread.reportedBlocker?.trimmingCharacters(in: .whitespacesAndNewlines), !blocker.isEmpty,
+          !isSoleNoBlockerText(blocker)
     else { return false }
     return !reportsToParentAgent(thread, coordinatorIds: coordinatorIds) && reasons(blocker) == nil
   }
@@ -203,7 +229,7 @@ enum ThreadAttention {
       return reasons(thread.activeWork?.label ?? "") ?? "Waiting for background work"
     }
     if isActive(thread) || reportsToParentAgent(thread, coordinatorIds: coordinatorIds) { return nil }
-    if let blocker = thread.reportedBlocker, !blocker.isEmpty, reasons(blocker) == nil { return nil }
+    if let blocker = thread.reportedBlocker, !blocker.isEmpty, !isSoleNoBlockerText(blocker), reasons(blocker) == nil { return nil }
     return thread.reportedWait ?? reasons(thread.reportedBlocker ?? "")
   }
 }

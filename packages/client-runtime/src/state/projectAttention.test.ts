@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "./models.js";
 import {
   aggregateProjectAttention,
+  threadBackgroundWait,
   threadDependencyWait,
   observeProjectThread,
   subagentQuestionWait,
@@ -1230,5 +1231,26 @@ describe("a worker's subagent question goes to its lead", () => {
     const result = aggregate(skills, planner, advisor);
     expect(result.count).toBe(0);
     expect(result.roots[0]?.actions).toEqual([]);
+  });
+
+  it("keeps Background wait and excludes Needs me when a peer sends a sole no-blocker string", () => {
+    const viralVideo = thread("mcp:a76f316a-0ef0-439d-928d-0171636051d6", {
+      ...ran("21:25:00", "21:34:00"),
+      reportedBlocker: "none requiring Anton’s action.",
+      pendingBackgroundTasks: [{ taskId: "review-1924", kind: "subagent" }],
+    } as unknown as Partial<EnvironmentThreadShell>);
+    expect(threadBackgroundWait(viralVideo)).toBe("Waiting for subagents");
+    expect(threadDependencyWait(viralVideo)).toBe("Waiting for subagents");
+    expect(observeProjectThread(viralVideo, "live").requests).toEqual([]);
+    expect(aggregate(viralVideo).count).toBe(0);
+
+    const genuine = thread("mcp:a76f316a-genuine", {
+      ...ran("21:25:00", "21:34:00"),
+      reportedBlocker: "none requiring Anton’s action, except the signing key.",
+      pendingBackgroundTasks: [{ taskId: "review-1924", kind: "subagent" }],
+    } as unknown as Partial<EnvironmentThreadShell>);
+    expect(threadBackgroundWait(genuine)).toBeNull();
+    expect(observeProjectThread(genuine, "live").requests).toMatchObject([{ reason: "message" }]);
+    expect(aggregate(genuine).count).toBe(1);
   });
 });
