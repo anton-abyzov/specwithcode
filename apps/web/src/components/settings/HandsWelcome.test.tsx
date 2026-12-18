@@ -1744,7 +1744,7 @@ it("shows the no-key checks first beside the ChatGPT plan and keeps a saved Open
   expect(text()).toContain("OpenAI Decisions (GPT-6 Luna)");
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   // It says the check needs its own key, offers the no-key check and names the two bills apart.
-  expect(text()).toContain("Needs its own OpenAI API key.");
+  expect(text()).toContain("Your plan does not cover this API.");
   expect(text()).toContain("Model: shared ChatGPT plan allowance");
   expect(text()).toContain("Safety check: billed to your OpenAI API account.");
   // The picker lists the checks that need no key first, with the plan's own model name.

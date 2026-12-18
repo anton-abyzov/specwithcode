@@ -212,9 +212,7 @@ function deciderLine(
       return (
         tx(
           "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
-        ) +
-        " " +
-        tx("No key needed.")
+        ) + (config.provider === "openai" ? "" : " " + tx("No key needed."))
       );
   }
 }

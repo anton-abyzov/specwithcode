@@ -3985,6 +3985,58 @@ it.effect("meters an OpenAI Decisions check at the tokens it reports, else the w
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect(
+  "Same model on the ChatGPT plan grants nothing for a malformed or late answer and never pays for a check",
+  () =>
+    Effect.forEach(
+      [
+        { script: answerScript, late: false },
+        { script: () => [], late: true },
+      ],
+      ({ script, late }) => {
+        const stub = planStub({}, script);
+        const h = harness({ codex: stub.open });
+        return Effect.gen(function* () {
+          const { json } = yield* h.client;
+          yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+          // A key for OpenAI Decisions is saved, but the check is Same model on the plan.
+          const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+            provider: "codex-plan",
+            decider: "planner",
+            decisionsApiKey: `sk-${CANARY}-decisions`,
+            consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+          });
+          expect(saved.body).toMatchObject({ decider: "planner", hasDecisionsKey: true });
+          const session = yield* startGrant(json);
+          let answered = false;
+          const asking = yield* Effect.forkChild(
+            json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session)).pipe(
+              Effect.tap(() => Effect.sync(() => void (answered = true))),
+            ),
+          );
+          if (late) {
+            // The turn starts and never answers. Time moves in half seconds, with the event loop
+            // run between steps so each timer the check sets is in place before the next step.
+            let ms = 0;
+            while (!answered && ms < 10_000) {
+              yield* TestClock.adjust(500);
+              ms += 500;
+              for (let i = 0; i < 50; i++)
+                yield* Effect.promise(() => new Promise<void>((done) => setImmediate(done)));
+            }
+            // The 2.5 s bound ends it, not a later deadline.
+            expect(ms).toBeLessThanOrEqual(3_000);
+          }
+          // Not a score, or no answer in time: no judgment, so the step asks first.
+          expect((yield* Fiber.join(asking)).body).toEqual({ command: "press #3", score: null });
+          expect(stub.seen.some((rpc) => rpc.method === "turn/start")).toBe(true);
+          // Nothing went to OpenAI Decisions or any other paid endpoint instead.
+          expect(h.provider.calls).toHaveLength(0);
+        }).pipe(Effect.provide(h.socket));
+      },
+    ),
+);
+
 it.effect("a speed cue uses the fastest plan tier for just that task", () => {
   const stub = planStub({
     "model/list": {
