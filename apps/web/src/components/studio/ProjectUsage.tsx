@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   ProviderDriverKind,
   type EnvironmentId,
@@ -32,10 +32,12 @@ import {
 import { useEnvironmentQuery } from "../../state/query";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Skeleton } from "../ui/skeleton";
 import { UsageShareBar } from "../usage/UsageShareBar";
 import { HostLimits } from "./shell/HostLimits";
 import { SubscriptionUsageSummary } from "./shell/ProjectUsageIndicator";
 import { ProjectUsageTrend } from "./ProjectUsageTrend";
+import "./projectUsage.css";
 
 const CLI_ICON: Record<string, { driver: string; agentId?: string }> = {
   claude: { driver: "claudeAgent" },
@@ -152,6 +154,33 @@ function threadTokens(
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+function UsageLoading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <>
+      <p className="project-muted mt-4" role="status">
+        {slow ? "Still reading thread and CLI session totals…" : "Loading recorded usage…"}
+      </p>
+      <div aria-busy="true" aria-label="Project usage" role="group">
+        <div className="project-usage-summary" aria-hidden>
+          {["Tokens", "Week", "Cost", "Cache"].map((metric) => (
+            <div key={metric} className="gap-2">
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-7 w-3/4" />
+              <Skeleton className="h-3 w-full" />
+            </div>
+          ))}
+        </div>
+        <Skeleton shape="card" className="h-36 w-full" aria-hidden />
+      </div>
+    </>
+  );
+}
+
 export function ProjectUsage({
   environmentId,
   projectId,
@@ -165,11 +194,13 @@ export function ProjectUsage({
     projectWorkspace.usage({ environmentId, input: { projectId } }),
   );
   const [sort, setSort] = useState<"share" | "name">("share");
-  const [filters, setFilters] = useState<UsageFilters>(ALL_FILTERS);
+  const [selectedFilters, setFilters] = useState<UsageFilters>(ALL_FILTERS);
   const [showIdle, setShowIdle] = useState(false);
   const data = query.data;
   const folder = data?.folderSessions ?? null;
   const facts = useMemo(() => (data ? usageFacts(data) : []), [data]);
+  // Refresh can leave only idle threads. A hidden filter must not hide them too.
+  const filters = facts.length ? selectedFilters : ALL_FILTERS;
   const dayFacts = useMemo(() => (data ? usageDayFacts(data) : []), [data]);
   const options = useMemo(() => filterOptions(facts), [facts]);
   const filtered = useMemo(() => facts.filter((fact) => matches(fact, filters)), [facts, filters]);
@@ -267,34 +298,60 @@ export function ProjectUsage({
     ? coverage.missingThreads + coverage.partialTurns + coverage.missingTurns
     : 0;
 
+  const failed = !query.isPending && (query.isFailure || !data);
   return (
     <section
       className="project-settings-section project-usage-insights"
       aria-labelledby="project-usage-heading"
     >
-      <div className="project-section-title">
-        <h2 id="project-limits-heading">Subscription limits</h2>
-      </div>
-      <p className="project-muted">
-        Each machine runs its own CLIs with its own sign-ins, so limits are shown per host, this
-        project&apos;s device first. An account signed in on two hosts shares one quota and is
-        marked on both. Limits are account-wide, across every project.
-      </p>
-      <HostLimits projectEnvironmentId={environmentId} pooled={<SubscriptionUsageSummary />} />
+      <section aria-labelledby="project-limits-heading">
+        <div className="project-section-title">
+          <h2 id="project-limits-heading">Subscription limits</h2>
+        </div>
+        <p className="project-muted">
+          Limits apply across all projects. Machines signed in to the same account share its quota.
+          This project’s machine appears first.
+        </p>
+        <HostLimits projectEnvironmentId={environmentId} pooled={<SubscriptionUsageSummary />} />
+      </section>
       <div className="project-section-title">
         <h2 id="project-usage-heading">Project usage</h2>
-        <button className="project-control" onClick={query.refresh} disabled={query.isPending}>
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {data && query.isPending ? (
+            <span className="project-muted" role="status">
+              Updating…
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="project-control"
+            onClick={query.refresh}
+            disabled={query.isPending}
+          >
+            {failed ? "Try again" : "Refresh"}
+          </button>
+        </div>
       </div>
       <p className="project-muted">
-        Tokens recorded by this project&apos;s Persi threads, plus CLI sessions (Claude Code, Codex,
-        Copilot, Grok) run in its folder. Token usage and equivalent API cost are separate from
-        subscription limits or money paid.
+        Tokens from Persi threads and CLI sessions in this project’s folder. The equivalent API cost
+        is an estimate, separate from subscription limits and actual charges.
       </p>
-      {query.error && <p role="alert">{query.error}</p>}
+      {failed ? (
+        <p className="project-notice mt-4" role="alert">
+          {data
+            ? "Could not refresh usage. Showing the last successful report."
+            : "Could not load project usage."}
+          {query.error ? ` ${query.error}` : null}
+        </p>
+      ) : null}
       {!data ? (
-        <p role="status">{query.isPending ? "Loading recorded usage…" : "Usage is unavailable."}</p>
+        query.isPending ? (
+          <UsageLoading />
+        ) : null
+      ) : facts.length === 0 && gaps.length === 0 && data.threads.length === 0 ? (
+        <p className="project-muted mt-4" role="status">
+          No usage recorded yet. Run a thread or CLI session in this project to see its totals.
+        </p>
       ) : (
         <>
           {facts.length > 0 ? (
@@ -335,7 +392,11 @@ export function ProjectUsage({
                 />
               ) : null}
               {filtering ? (
-                <button className="project-control" onClick={() => setFilters(ALL_FILTERS)}>
+                <button
+                  type="button"
+                  className="project-control"
+                  onClick={() => setFilters(ALL_FILTERS)}
+                >
                   Clear filters
                 </button>
               ) : null}
@@ -576,7 +637,8 @@ export function ProjectUsage({
                       <tr key={thread.threadId}>
                         <th>
                           <button
-                            className="project-control project-text-link"
+                            type="button"
+                            className="project-text-link"
                             onClick={() => onOpenThread(thread.threadId as ThreadId)}
                           >
                             {thread.title}
@@ -597,7 +659,8 @@ export function ProjectUsage({
               </div>
               {idleThreads > 0 ? (
                 <button
-                  className="project-control project-text-link"
+                  type="button"
+                  className="project-text-link"
                   onClick={() => setShowIdle((value) => !value)}
                 >
                   {showIdle

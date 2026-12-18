@@ -1,0 +1,112 @@
+.project-usage-insights {
+  container: project-usage / inline-size;
+  margin-bottom: 0;
+}
+.project-usage-insights .project-section-title {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.project-usage-insights > section + .project-section-title {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--desk-line);
+}
+.project-usage-insights .project-text-link {
+  cursor: pointer;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.project-usage-insights .project-text-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.project-usage-insights [data-slot="select-trigger"] {
+  min-width: min(100%, 9rem);
+  max-width: 100%;
+}
+.project-usage-insights .project-usage-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px 0;
+}
+.project-usage-insights .project-usage-summary dd {
+  font-size: var(--text-2xl);
+  line-height: 1.25;
+}
+.project-usage-insights :is(.project-usage-trend-plot, .project-usage-trend-axis) {
+  margin-left: 3rem;
+}
+.project-usage-insights .project-usage-trend-grid small {
+  top: 0;
+  translate: 0 -50%;
+  white-space: nowrap;
+}
+.project-usage-insights .project-table-scroll {
+  overscroll-behavior-inline: contain;
+}
+.project-usage-insights .project-table-scroll th:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.project-usage-insights .project-table-scroll th:first-child {
+  min-width: 7rem;
+}
+@container project-usage (width < 40rem) {
+  .project-usage-insights .project-usage-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container project-usage (width < 24rem) {
+  .project-usage-insights .project-usage-summary dd {
+    font-size: var(--text-xl);
+  }
+  .project-usage-insights .project-usage-trend-tip {
+    inset-inline-start: 0 !important;
+    translate: none !important;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+@container project-usage (width < 17rem) {
+  .project-usage-insights .project-usage-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Only the full pooled report lives in the dialog. The picker's compact rows
+   have their own layout. */
+.project-usage-insights .sws-usage-provider > header {
+  flex-wrap: wrap;
+}
+.project-usage-insights
+  .sws-usage-summary
+  :is(
+    .sws-usage-plan,
+    .sws-usage-window-blocked,
+    .sws-usage-window-label,
+    .sws-usage-window-reset
+  ) {
+  white-space: normal;
+  overflow: visible;
+}
+@container project-usage (width < 26rem) {
+  .project-usage-insights .sws-usage-window {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .project-usage-insights .sws-usage-bar {
+    display: none;
+  }
+  .project-usage-insights :is(.sws-usage-window-reset, .sws-usage-window-blocked) {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .project-usage-insights .sws-usage-summary > footer > * {
+    height: auto;
+    min-height: 2rem;
+    max-width: 100%;
+    white-space: normal;
+  }
+}

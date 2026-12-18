@@ -71,6 +71,14 @@ const server = await createServer({
           importer !== recoverySettings
         )
           return recoverySettings;
+        if (
+          process.env.PROJECT_USAGE_DIALOG === "1" &&
+          ((importer.endsWith("/ProjectUsage.tsx") &&
+            resolved === NodePath.join(app, "src/state/query")) ||
+            (/\/(HostLimits|ProjectUsageIndicator)\.tsx$/.test(importer) &&
+              resolved === NodePath.join(app, "src/state/presentation")))
+        )
+          return NodePath.join(fixture, "usage-dialog-fixture.tsx");
         if (files.has(resolved)) return mocks;
         // The coordinator's remote worker cards read this machine's fleet.
         if (

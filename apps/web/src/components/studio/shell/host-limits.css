@@ -1,10 +1,12 @@
 /* Subscription limits per machine: settings blocks and the chip's compact grid. */
 
 .sws-hl-limits {
+  container: host-limits / inline-size;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 14px;
   font-size: var(--text-xs);
 }
 .sws-hl-toolbar {
@@ -81,9 +83,9 @@
 
 .sws-hl-provider {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr);
-  gap: 12px;
-  padding: 10px 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 18px;
+  padding: 12px;
 }
 .sws-hl-provider + .sws-hl-provider {
   border-top: 1px solid var(--border);
@@ -112,9 +114,9 @@
   font-weight: 600;
 }
 .sws-hl-identity {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
   color: var(--muted-foreground);
 }
 .sws-hl-shared {
@@ -124,9 +126,9 @@
   width: fit-content;
   max-width: 100%;
   min-width: 0;
-  white-space: nowrap;
-  padding: 0 6px;
-  border-radius: 9999px;
+  margin-top: 2px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-2xs);
   color: var(--foreground);
   background: color-mix(in srgb, var(--primary, var(--foreground)) 12%, transparent);
@@ -138,39 +140,26 @@
 }
 
 .sws-hl-windows {
+  container: limit-windows / inline-size;
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
 }
-/* Fixed label and reset columns, so every window of a provider lines up. */
+/* The two text columns share their space for a blocking explanation. */
 .sws-hl-window {
   display: grid;
-  grid-template-columns: minmax(0, 9.5rem) minmax(60px, 1fr) 88px minmax(0, 7.5rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 6.5rem 9rem;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  font-variant-numeric: tabular-nums;
 }
 .sws-hl-window-label,
 .sws-hl-window-reset {
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--muted-foreground);
-  white-space: nowrap;
 }
 .sws-hl-window-reset {
   text-align: right;
-}
-/* A long window name ("Claude and GPT models: 5-hour") wraps instead of cutting, so two windows stay distinct. */
-.sws-hl-window-label {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: break-word;
-  line-height: 1.25;
-}
-.sws-hl-window-value {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .sws-hl-window-value[data-tone="warn"] {
   color: var(--warning-foreground);
@@ -212,7 +201,7 @@
 .sws-hl-window-blocked {
   grid-column: 3 / -1;
   color: var(--muted-foreground);
-  white-space: nowrap;
+  text-wrap: balance;
 }
 .sws-hl-notice {
   color: var(--muted-foreground);
@@ -228,20 +217,34 @@
   height: 12px;
 }
 
-@media (max-width: 640px) {
+@container host-limits (width < 42rem) {
   .sws-hl-provider {
-    grid-template-columns: 1fr;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
-  .sws-hl-window {
-    grid-template-columns: minmax(0, 6.5rem) minmax(40px, 1fr) 88px;
-  }
-  .sws-hl-window-reset {
-    grid-column: 1 / -1;
-  }
+}
+@container host-limits (width < 26rem) {
   .sws-hl-status {
     margin-left: 0;
     width: 100%;
+  }
+}
+@container limit-windows (width < 26rem) {
+  .sws-hl-windows > .sws-hl-window {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-block: 3px;
+  }
+  .sws-hl-window-value {
+    text-align: right;
+  }
+  .sws-hl-window .sws-hl-bar {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .sws-hl-window-reset,
+  .sws-hl-window-blocked {
+    grid-column: 1 / -1;
+    text-align: left;
   }
 }
 
