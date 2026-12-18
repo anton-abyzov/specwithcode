@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { type Meter, SEGMENT_LABEL, type MeterSegmentKey } from "./machineResources.logic";
+import type { DiskState } from "./machineResources.work";
 
 /**
  * A stacked bar of Persi tasks, the Persi app and everything else, with the free
@@ -28,6 +29,42 @@ export function ResourceMeter(props: { readonly meter: Meter }): ReactNode {
             />
           ) : null,
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Free space on the disk that holds Persi's data, as one bar of used against free (1922).
+ * Low space is said in words beside the figure and tints the bar, never colour alone.
+ */
+export function DiskMeter(props: { readonly disk: DiskState }): ReactNode {
+  const { disk } = props;
+  return (
+    <div className="mr-meter" data-disk={disk.level}>
+      <div className="mr-meter-cap">
+        <span>
+          <strong>Disk</strong> <span className="mr-num">{disk.caption}</span>
+          {disk.warning === null ? null : (
+            <span className="mr-warn" role="status">
+              {" "}
+              · {disk.warning}
+            </span>
+          )}
+        </span>
+        <span className="mr-num mr-muted">{disk.percentUsed}% used</span>
+      </div>
+      <div className="mr-bar" role="img" aria-label={disk.description}>
+        <span
+          className="mr-seg"
+          data-kind="disk"
+          style={{ flexGrow: Math.max(0.002, disk.usedShare), flexBasis: 0 }}
+        />
+        <span
+          className="mr-seg"
+          data-kind="free"
+          style={{ flexGrow: Math.max(0.002, 1 - disk.usedShare), flexBasis: 0 }}
+        />
       </div>
     </div>
   );

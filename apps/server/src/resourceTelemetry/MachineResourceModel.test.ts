@@ -4,6 +4,7 @@ import {
   type MachineResourceProcess,
   type MachineProcessRow,
   type ResourceMonitorMachineSnapshotEvent,
+  type MachineResourceOwner,
 } from "@specweave-studio/contracts";
 
 import {
@@ -18,6 +19,7 @@ import {
   parsePsOutput,
   summaryFrame,
   summaryFrameBytes,
+  topProjects,
 } from "./MachineResourceModel.ts";
 import type { ThreadOwnerInfo } from "./ThreadOwnerIndex.ts";
 
@@ -149,7 +151,50 @@ describe("child CPU credit (AC-05)", () => {
       ]),
     ]);
     expect(ownerCpuMs(models, "thread:t-1")).toBeCloseTo(500, 6);
-    expect(ownerCpuMs(models, "app:proc-300")).toBeCloseTo(400, 6);
+    // The replacement's own 50 ms were used inside the interval it was born in (1922).
+    expect(ownerCpuMs(models, "app:proc-300")).toBeCloseTo(450, 6);
+  });
+
+  it("counts a process born inside an interval at first sight, and not again when it is reaped (1922)", () => {
+    const born = { start: T0 + 1_000 };
+    const models = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 1_000)]),
+      // The child started after the last sample and has used 3 s; it also reaped 1 s of its own.
+      sample(T0 + INTERVAL, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 1_000),
+        row(CHILD, PARENT, 3_000, { ...born, childCpuTimeMs: 1_000 }),
+      ]),
+      sample(T0 + 2 * INTERVAL, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 1_000),
+        row(CHILD, PARENT, 5_000, { ...born, childCpuTimeMs: 1_000 }),
+      ]),
+      // It exits: the parent reaps its whole 6.5 s life, of which 0.5 s is new.
+      sample(T0 + 3 * INTERVAL, [
+        row(SERVER, 1, 0),
+        row(PARENT, SERVER, 1_000, { childCpuTimeMs: 6_500 }),
+      ]),
+    ]);
+    const owner = (index: number) => models[index]!.owners.find((o) => o.id === "thread:t-1")!;
+    expect(owner(1).cpuCores * INTERVAL).toBeCloseTo(4_000, 6);
+    expect(owner(1).finishedCpuCores! * INTERVAL).toBeCloseTo(1_000, 6);
+    expect(owner(2).finishedCpuCores).toBeUndefined();
+    expect(owner(3).finishedCpuCores! * INTERVAL).toBeCloseTo(500, 6);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeCloseTo(6_500, 6);
+  });
+
+  it("never counts more CPU for a newborn than the interval could hold", () => {
+    const models = replay([
+      sample(T0, [row(SERVER, 1, 0), row(PARENT, SERVER, 0)], { cpuCount: 2 }),
+      // A clock step makes an old process look newly born.
+      sample(
+        T0 + INTERVAL,
+        [row(SERVER, 1, 0), row(PARENT, SERVER, 0), row(CHILD, PARENT, 900_000, { start: T0 + 1 })],
+        { cpuCount: 2 },
+      ),
+    ]);
+    expect(ownerCpuMs(models, "thread:t-1")).toBeLessThanOrEqual(2 * INTERVAL);
   });
 
   it("expires a grandchild reaped by init without suppressing later children or ancestors", () => {
@@ -492,6 +537,54 @@ it("does not inspect preview arguments until a full view needs the process list"
   expect(rows[0]?.detail).toBe("Preview GPU");
   expect(result.model.processes).toBe(rows);
   expect(reads).toBe(1);
+});
+
+describe("project rollups in the summary (1922)", () => {
+  const owner = (id: string, extra: Partial<MachineResourceOwner> = {}): MachineResourceOwner => ({
+    id,
+    kind: "thread",
+    label: id,
+    projectId: "p-1" as never,
+    projectTitle: "Atlas",
+    threadWorking: false,
+    cpuCores: 1,
+    memoryBytes: 100,
+    processCount: 2,
+    flags: [],
+    actions: [],
+    ...extra,
+  });
+
+  it("adds each project's threads, counts the working ones and leaves shared browsers out", () => {
+    const projects = topProjects([
+      owner("a", { cpuCores: 2, threadWorking: true }),
+      owner("b"),
+      owner("c", { projectId: "p-2" as never, projectTitle: "Borealis", cpuCores: 5 }),
+      owner("shared", { shared: true, cpuCores: 9 }),
+      (({ projectId: _p, ...rest }) => rest)(owner("no-project", { cpuCores: 9 })),
+      { ...owner("app"), kind: "app" },
+    ]);
+    expect(projects).toEqual([
+      {
+        projectId: "p-2",
+        title: "Borealis",
+        threadCount: 1,
+        workingCount: 0,
+        cpuCores: 5,
+        memoryBytes: 100,
+        processCount: 2,
+      },
+      {
+        projectId: "p-1",
+        title: "Atlas",
+        threadCount: 2,
+        workingCount: 1,
+        cpuCores: 3,
+        memoryBytes: 200,
+        processCount: 4,
+      },
+    ]);
+  });
 });
 
 describe("summary frame size (AC-13)", () => {

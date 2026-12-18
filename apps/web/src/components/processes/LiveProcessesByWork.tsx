@@ -28,9 +28,10 @@ import {
   type WorkGroupKind,
   workGroups,
 } from "../machineResources/machineResources.logic";
+import { diskState, persiOverhead, topConsumers } from "../machineResources/machineResources.work";
 import { OwnerActions, useCanActOnMachine } from "../machineResources/OwnerActions";
 import { OwnerProcessTree } from "../machineResources/OwnerProcessTree";
-import { ResourceLegend, ResourceMeter } from "../machineResources/ResourceMeter";
+import { DiskMeter, ResourceLegend, ResourceMeter } from "../machineResources/ResourceMeter";
 import { useSettingsProjectGroups } from "../settings/useSettingsProjectGroups";
 
 const EMPTY_PROCESSES: ReadonlyArray<MachineResourceProcess> = [];
@@ -110,6 +111,8 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
     () => (snapshot === null ? null : processesByOwner(snapshot.processes, "cpu")),
     [snapshot],
   );
+  const consumers = useMemo(() => (snapshot === null ? [] : topConsumers(snapshot)), [snapshot]);
+  const disk = snapshot === null ? null : diskState(snapshot.totals);
   const groupOpen = (group: WorkGroup) =>
     OPEN_BY_DEFAULT.has(group.kind) !== toggled.has(`group:${group.key}`);
 
@@ -127,8 +130,37 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
           <div className="mr-lb-meters">
             <ResourceMeter meter={meterFromTotals(snapshot, "cpu")} />
             <ResourceMeter meter={meterFromTotals(snapshot, "memory")} />
+            {disk === null ? null : <DiskMeter disk={disk} />}
           </div>
           <ResourceLegend />
+          <p className="mr-muted mr-overhead">{persiOverhead(snapshot.totals)}</p>
+          {consumers.length === 0 ? null : (
+            <section className="mr-top" aria-labelledby="lp-top-title">
+              <h3 id="lp-top-title" className="mr-section-title">
+                Using the most CPU right now
+              </h3>
+              <ol className="mr-top-list">
+                {consumers.map((consumer) => (
+                  <li key={consumer.key} data-finished={consumer.finished ? "" : undefined}>
+                    <span className="mr-top-name">
+                      <strong>{consumer.name}</strong>
+                      {consumer.detail === null ? null : (
+                        <span className="mr-muted"> · {consumer.detail}</span>
+                      )}
+                    </span>
+                    <span className="mr-top-owner mr-muted">
+                      {consumer.projectTitle === null ? "" : `${consumer.projectTitle} › `}
+                      {consumer.ownerLabel}
+                    </span>
+                    <span className="mr-num">{formatCoreValue(consumer.cpuCores)} cores</span>
+                    <span className="mr-num mr-muted">
+                      {consumer.finished ? "" : `${formatGigabyteValue(consumer.memoryBytes)} GB`}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           <table className="mr-lb-table">
             <thead>
               <tr>
@@ -179,6 +211,7 @@ export function LiveProcessesByWorkView(props: LiveProcessesByWorkViewProps): Re
                                 : group.owners.length === 1
                                   ? "owner"
                                   : "owners"}
+                            {group.workingCount > 0 ? ` · ${group.workingCount} working` : ""}
                           </span>
                         </span>
                       </td>
@@ -262,6 +295,13 @@ function OwnerRow(props: {
   const detail = ownerDetail(owner);
   const name = (
     <>
+      {owner.threadWorking === undefined ? null : (
+        <span
+          className="mr-status"
+          data-working={owner.threadWorking ? "" : undefined}
+          aria-hidden
+        />
+      )}
       <span className="mr-badge" data-badge={ownerKindBadge(owner.kind).toLowerCase()}>
         {ownerKindBadge(owner.kind)}
       </span>

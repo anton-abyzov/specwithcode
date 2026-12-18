@@ -11,6 +11,7 @@ import { MachineResourcePillView } from "../../src/components/machineResources/M
 import {
   hotAppSummary,
   hotThreadSummary,
+  lowDiskSummary,
   leaderboardSnapshot,
   quietSummary,
 } from "../../src/components/machineResources/machineResources.fixtures";
@@ -33,7 +34,9 @@ const summary =
     ? hotAppSummary
     : params.get("state") === "quiet"
       ? quietSummary
-      : hotThreadSummary;
+      : params.get("state") === "lowdisk"
+        ? lowDiskSummary
+        : hotThreadSummary;
 const state = pillState(summary)!;
 
 const machines = [

@@ -9,14 +9,17 @@
 import {
   MACHINE_RESOURCE_PROCESS_LIMIT,
   MACHINE_RESOURCE_TOP_OWNER_LIMIT,
+  MACHINE_RESOURCE_TOP_PROJECT_LIMIT,
   MachineResourcesSummaryFrame,
   type MachineProcessRow,
   type MachineResourceAction,
+  type MachineResourceDisk,
   type MachineResourceOwner,
   type MachineResourceOwnerFlag,
   type MachineResourceOwnerKind,
   type MachineResourceProcess,
   type MachineResourceProcessRole,
+  type MachineResourceProject,
   type MachineResourceSummary,
   type MachineResourceTotals,
   type MachineResourcesFrame,
@@ -31,6 +34,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import type { PreviewRoot } from "../preview/PreviewProcessOwners.ts";
+import { processDetailLabel } from "./ProcessLabels.ts";
 import {
   attributeProcesses,
   type AttributionContext,
@@ -53,6 +57,8 @@ const DETAIL_MAX = 160;
 const PREVIEW_ROLES = new Set<MachineResourceProcessRole>(["preview-browser", "preview-tab"]);
 /** A preview owner with no viewer above this many cores while its thread is idle is flagged. */
 const HIDDEN_PREVIEW_MIN_CORES = 1;
+/** Below this, finished children are noise: the owner row does not mention them. */
+const FINISHED_CPU_MIN_CORES = 0.01;
 
 const SYSTEM_OWNER_ID = "system";
 
@@ -129,6 +135,8 @@ export interface MachineResourcesContext extends AttributionContext {
   readonly intervalMs: number;
   /** The last `ps` reading, by pid; only unreadable processes are taken from it. */
   readonly namedSystem?: ReadonlyMap<number, NamedSystemProcess>;
+  /** The last capacity reading of the disk that holds Persi's data. */
+  readonly disk?: MachineResourceDisk;
 }
 
 export interface PreviewTabInfo {
@@ -159,6 +167,8 @@ export interface MachineResourcesModel {
 interface OwnerAccumulator {
   readonly assignment: ProcessOwnerAssignment;
   cpuMs: number;
+  /** The part of `cpuMs` credited from children that were reaped. */
+  finishedMs: number;
   previewCpuMs: number;
   memoryBytes: number;
   processCount: number;
@@ -311,6 +321,7 @@ export function advanceMachineResources(
       owner = {
         assignment,
         cpuMs: 0,
+        finishedMs: 0,
         previewCpuMs: 0,
         memoryBytes: 0,
         processCount: 0,
@@ -326,9 +337,22 @@ export function advanceMachineResources(
     if (assignment === undefined) continue;
     const last = state.processes.get(row.pid);
     const previous = last?.startTimeMs === row.startTimeMs ? last : undefined;
-    const ownMs = previous === undefined ? 0 : Math.max(0, row.cpuTimeMs - previous.cpuTimeMs);
-    const childRiseMs =
-      previous === undefined ? 0 : Math.max(0, row.childCpuTimeMs - previous.childCpuTimeMs);
+    // A process born since the last sample used all its CPU inside this interval: count it
+    // now. Waiting for its exit shows the work late, and never for a child that outlives its
+    // parent or keeps running (a dev server's startup, a long build).
+    const bornInInterval =
+      previous === undefined && windowStartMs !== undefined && row.startTimeMs >= windowStartMs;
+    const ownMs = bornInInterval
+      ? Math.min(row.cpuTimeMs, elapsedMs * cpuCount)
+      : previous === undefined
+        ? 0
+        : Math.max(0, row.cpuTimeMs - previous.cpuTimeMs);
+    // What a newborn already reaped (a shell's finished commands) is this interval's work too.
+    const childRiseMs = bornInInterval
+      ? Math.min(row.childCpuTimeMs, Math.max(0, elapsedMs * cpuCount - ownMs))
+      : previous === undefined
+        ? 0
+        : Math.max(0, row.childCpuTimeMs - previous.childCpuTimeMs);
     const exitedMs = exitedPool.get(row.pid) ?? 0;
     // Reaping can lag a disappearance by one sample. Consume the older deduction first,
     // then expire it. A grandchild orphaned within a single tick may have been reaped by
@@ -351,6 +375,7 @@ export function advanceMachineResources(
 
     const owner = ownerOf(assignment);
     owner.cpuMs += ownMs + creditMs;
+    owner.finishedMs += creditMs;
     if (PREVIEW_ROLES.has(assignment.role)) owner.previewCpuMs += ownMs + creditMs;
     owner.memoryBytes += row.memoryBytes;
     owner.processCount += 1;
@@ -382,20 +407,13 @@ export function advanceMachineResources(
       const assignment = assignments.get(row.pid);
       if (!assignment) continue;
       const terminalId = safeTerminalId(assignment);
-      // Raw command arguments can include private prompts, URLs and credentials. Only use
-      // known role labels outside the collector. The thread marker and cwd stay local too.
-      const detail =
-        assignment.role === "preview-browser"
-          ? row.meta?.command?.includes("--type=gpu-process")
-            ? "Preview GPU"
-            : row.meta?.command?.includes("--type=renderer")
-              ? "Preview renderer"
-              : "Preview browser"
-          : assignment.role === "agent"
-            ? "Agent session"
-            : assignment.role === "terminal"
-              ? "Terminal"
-              : undefined;
+      // Raw command arguments can include private prompts, URLs and credentials. Only a role
+      // label or the program's file name leaves the collector. The thread marker and cwd stay local.
+      const detail = processDetailLabel({
+        name: row.name,
+        role: assignment.role,
+        command: row.meta?.command,
+      });
       processes.push({
         pid: row.pid,
         startTimeMs: row.startTimeMs,
@@ -464,7 +482,10 @@ export function advanceMachineResources(
 
   /** A thread's own owner, with Close and Pause for all its preview tabs, in any browser. */
   const threadOwner = (
-    base: Pick<MachineResourceOwner, "id" | "cpuCores" | "memoryBytes" | "processCount"> & {
+    base: Pick<
+      MachineResourceOwner,
+      "id" | "cpuCores" | "finishedCpuCores" | "memoryBytes" | "processCount"
+    > & {
       readonly detail?: string;
     },
     threadId: string,
@@ -512,9 +533,11 @@ export function advanceMachineResources(
   for (const [ownerId, owner] of owners) {
     const assignment = owner.assignment;
     const cpuCores = cores(owner.cpuMs);
+    const finishedCpuCores = Math.min(cpuCores, cores(owner.finishedMs));
     const base = {
       id: ownerId,
       cpuCores,
+      ...(finishedCpuCores >= FINISHED_CPU_MIN_CORES ? { finishedCpuCores } : {}),
       memoryBytes: owner.memoryBytes,
       processCount: owner.processCount,
     };
@@ -640,6 +663,7 @@ export function advanceMachineResources(
         cpuCoresBusy: Math.min(cpuCount, Math.max(hostBusyCores ?? 0, ownedCores)),
         memoryTotalBytes: sample.host.totalMemoryBytes,
         memoryUsedBytes,
+        ...(context.disk === undefined ? {} : { disk: context.disk }),
         byKind,
       },
       owners: ownerList,
@@ -701,6 +725,42 @@ const compactOwner = (owner: MachineResourceOwner): MachineResourceOwner => {
     : { ...rest, sharedThreadIds: sharedThreadIds.slice(0, 5) };
 };
 
+/**
+ * Each project's threads added up, busiest first. A browser several threads share stays out:
+ * it belongs to no single project.
+ */
+export function topProjects(
+  owners: ReadonlyArray<MachineResourceOwner>,
+): ReadonlyArray<MachineResourceProject> {
+  const projects = new Map<string, Mutable<MachineResourceProject>>();
+  for (const owner of owners) {
+    if (owner.kind !== "thread" || owner.projectId === undefined || owner.shared === true) continue;
+    let project = projects.get(owner.projectId);
+    if (project === undefined) {
+      project = {
+        projectId: owner.projectId,
+        title: owner.projectTitle ?? "",
+        threadCount: 0,
+        workingCount: 0,
+        cpuCores: 0,
+        memoryBytes: 0,
+        processCount: 0,
+      };
+      projects.set(owner.projectId, project);
+    }
+    project.threadCount += 1;
+    if (owner.threadWorking === true) project.workingCount += 1;
+    project.cpuCores += owner.cpuCores;
+    project.memoryBytes += owner.memoryBytes;
+    project.processCount += owner.processCount;
+  }
+  return [...projects.values()]
+    .toSorted(byCpuThenMemory)
+    .slice(0, MACHINE_RESOURCE_TOP_PROJECT_LIMIT);
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 function summaryOf(reading: MachineResourcesReading): MachineResourceSummary {
   if (reading.status === "unavailable") {
     return {
@@ -727,6 +787,7 @@ function summaryOf(reading: MachineResourcesReading): MachineResourceSummary {
     status: "ok",
     totals: model.totals,
     topOwners: top.map(compactOwner),
+    topProjects: topProjects(model.owners),
     ...(model.hotOwnerId === undefined ? {} : { hotOwnerId: model.hotOwnerId }),
   };
 }
@@ -740,6 +801,11 @@ export function summaryFrame(reading: MachineResourcesReading): {
 } {
   let summary = summaryOf(reading);
   while (summaryFrameBytes({ summary }) > MACHINE_RESOURCES_SUMMARY_MAX_BYTES) {
+    if (summary.topProjects !== undefined && summary.topProjects.length > 0) {
+      // Project rollups go first: the pill needs the hot owner more.
+      summary = { ...summary, topProjects: summary.topProjects.slice(0, -1) };
+      continue;
+    }
     const dropIndex = summary.topOwners.findLastIndex((owner) => owner.id !== summary.hotOwnerId);
     if (dropIndex >= 0) {
       summary = { ...summary, topOwners: summary.topOwners.toSpliced(dropIndex, 1) };

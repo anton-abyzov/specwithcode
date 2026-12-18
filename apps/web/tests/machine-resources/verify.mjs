@@ -42,6 +42,10 @@ const POPOVER_TEXT = [
   "Hidden preview tab still drawing",
   "Open thread",
   "Open leaderboard",
+  "Disk 373 GB free of 1.81 TB",
+  "By project",
+  "3 threads · 2 working · 31 processes",
+  "Persi itself: 0.20 cores · 4.0 GB",
 ];
 const failures = [];
 try {
@@ -100,6 +104,25 @@ try {
     await popup.waitFor({ state: "visible" });
     await page.mouse.move(5, 600);
     await popup.waitFor({ state: "hidden" });
+    await page.close();
+  }
+  // Low disk space: said in words in the popover, in both modes.
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 700 },
+      deviceScaleFactor: 2,
+    });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.goto(`${origin}/?state=lowdisk&theme=${theme}`);
+    await page.locator("button.mr-pill").click();
+    const popup = page.locator('[data-slot="popover-popup"]');
+    await popup.waitFor();
+    await page.waitForTimeout(400);
+    const text = await popup.innerText();
+    for (const expected of ["8.2 GB free of 1.81 TB", "Almost full"]) {
+      if (!text.includes(expected)) failures.push(`lowdisk-${theme}: missing "${expected}"`);
+    }
+    await page.screenshot({ path: NodePath.join(output, `pill-lowdisk-${theme}-1280.png`) });
     await page.close();
   }
   // The other two pill states, closed, for comparison.
@@ -173,6 +196,12 @@ try {
     "Compare two pricing pages",
     "Morning briefing",
     "Each process is counted once",
+    "Using the most CPU right now",
+    "Short-lived processes",
+    "runs vp",
+    "373 GB free of 1.81 TB",
+    "Persi itself:",
+    "working",
   ];
   for (const theme of ["light", "dark"]) {
     for (const width of [1280, 390]) {

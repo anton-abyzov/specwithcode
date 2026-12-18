@@ -635,6 +635,8 @@ export interface WorkGroup {
   readonly cpuCores: number;
   readonly memoryBytes: number;
   readonly processCount: number;
+  /** Threads in the group with a turn running now. */
+  readonly workingCount: number;
   /** Sorted by CPU, then memory. */
   readonly owners: ReadonlyArray<MachineResourceOwner>;
 }
@@ -709,6 +711,7 @@ export function workGroups(
     cpuCores: bucket.owners.reduce((sum, owner) => sum + owner.cpuCores, 0),
     memoryBytes: bucket.owners.reduce((sum, owner) => sum + owner.memoryBytes, 0),
     processCount: bucket.owners.reduce((sum, owner) => sum + owner.processCount, 0),
+    workingCount: bucket.owners.filter((owner) => owner.threadWorking === true).length,
     owners: bucket.owners.toSorted(byUsage),
   }));
   const projects = groups

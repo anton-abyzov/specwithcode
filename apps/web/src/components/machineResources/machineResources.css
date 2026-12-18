@@ -598,3 +598,83 @@
   display: flex;
   justify-content: space-between;
 }
+
+/* 1922: disk space, project rollups, work status and top consumers. */
+.mr-seg[data-kind="disk"] {
+  background: var(--mr-series-other);
+}
+.mr-meter[data-disk="low"] .mr-seg[data-kind="disk"],
+.mr-meter[data-disk="critical"] .mr-seg[data-kind="disk"] {
+  background: var(--warning);
+}
+.mr-meter[data-disk="critical"] .mr-meter-cap strong {
+  color: var(--warning);
+}
+.mr-section-title {
+  margin: 10px 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+}
+.mr-status {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--muted-foreground);
+  vertical-align: middle;
+}
+.mr-status[data-working] {
+  border-color: var(--mr-series-task);
+  background: var(--mr-series-task);
+}
+.mr-overhead {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.mr-top {
+  margin: 4px 0 12px;
+}
+.mr-top-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.mr-top-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 84px 64px;
+  gap: 12px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  background: color-mix(in oklab, var(--muted-foreground) 6%, transparent);
+}
+.mr-top-list li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mr-top-list li > .mr-num {
+  text-align: end;
+}
+.mr-lb-child[data-finished] .mr-lb-proc-name {
+  font-style: italic;
+}
+@media (max-width: 560px) {
+  .mr-top-list li {
+    grid-template-columns: minmax(0, 1fr) 76px;
+  }
+  .mr-top-list li > .mr-top-owner,
+  .mr-top-list li > .mr-num.mr-muted {
+    display: none;
+  }
+}
+.mr-top-name {
+  min-width: 0;
+}
