@@ -1,0 +1,198 @@
+// @effect-diagnostics nodeBuiltinImport:off -- private temporary archive for the checked desktop importer.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
+import * as NodeTimersPromises from "node:timers/promises";
+import {
+  SHARE_BUNDLE_LIMITS,
+  ShareBundleError,
+  type ShareReceiveLinkInput,
+  type ShareReceiveLinkResult,
+} from "@specweave-studio/contracts";
+import { parseShareLink } from "@specweave-studio/shared/shareLink";
+import * as Effect from "effect/Effect";
+import { publicHttpsGet, TransportFailure } from "../network/publicHttpsGet.ts";
+import type { BundleService } from "./BundleService.ts";
+
+const maxArchive = SHARE_BUNDLE_LIMITS.maxBytes + 64 * 1024 ** 2;
+const rangeBytes = 16 * 1024 ** 2;
+const refusal = (
+  message = "Persi could not receive this share.",
+  code: ShareBundleError["code"] = "failed",
+) => new ShareBundleError({ message, code });
+const changed = () => refusal("The share changed, start again.", "changed");
+class Busy {
+  constructor(readonly seconds: number) {}
+}
+const wait = (seconds: number, signal: AbortSignal) =>
+  NodeTimersPromises.setTimeout(seconds * 1000, undefined, { signal });
+type Options = {
+  client?: typeof publicHttpsGet;
+  pause?: (seconds: number, signal: AbortSignal) => Promise<void>;
+  temp?: string;
+};
+async function retry<T>(
+  work: (attempt: number) => Promise<T>,
+  signal: AbortSignal,
+  pause: NonNullable<Options["pause"]>,
+  range: boolean,
+) {
+  for (let tries = 0; ; tries++) {
+    signal.throwIfAborted();
+    try {
+      return await work(tries);
+    } catch (error) {
+      if (tries >= 2) throw error;
+      if (error instanceof Busy) await pause(error.seconds, signal);
+      else if (!range || !(error instanceof TransportFailure)) throw error;
+      else await pause(tries + 1, signal);
+    }
+  }
+}
+function statusCheck(status: number, after?: string) {
+  if (status === 429) {
+    const seconds =
+      after === undefined
+        ? 15
+        : /^\d+$/.test(after)
+          ? Number(after)
+          : Math.ceil((Date.parse(after) - Date.now()) / 1000);
+    if (!Number.isFinite(seconds) || seconds > 60)
+      throw refusal("This share is busy. Try again later.");
+    throw new Busy(Math.max(1, seconds));
+  }
+}
+async function download(
+  link: string,
+  passcode: string | undefined,
+  path: string,
+  signal: AbortSignal,
+  { client = publicHttpsGet, pause = wait }: Options,
+) {
+  const wrapper = new URL(link);
+  const zip = new URL("zip", wrapper);
+  let cookie: string | undefined;
+  if (passcode !== undefined) {
+    if (!passcode || passcode.length > 512) throw refusal("Check the passcode.", "invalid");
+    const form = new URLSearchParams({ passcode }).toString();
+    await retry(
+      () =>
+        client(wrapper, { form }, signal, (status, headers) => {
+          statusCheck(status, headers["retry-after"]);
+          if (status === 403) throw refusal("Check the passcode.", "invalid");
+          const cookies = headers["set-cookie"];
+          if (status !== 303 || headers.location !== link || cookies?.length !== 1) throw refusal();
+          const [pair, ...attributes] = cookies[0]!.split(/;\s*/);
+          if (
+            !pair ||
+            !/^persi-share=[1-9][0-9]{0,14}\.[a-f0-9]{64}$/.test(pair) ||
+            !attributes.includes("Secure") ||
+            !attributes.includes("HttpOnly") ||
+            !attributes.includes("Path=" + wrapper.pathname) ||
+            attributes.some((a) => /^domain\s*=/i.test(a)) ||
+            attributes.filter((a) => /^path\s*=/i.test(a)).length !== 1
+          )
+            throw refusal();
+          cookie = pair;
+          return 0;
+        }),
+      signal,
+      pause,
+      false,
+    );
+  }
+  const file = await NodeFSP.open(path, "wx", 0o600);
+  try {
+    let offset = 0,
+      total: number | undefined,
+      etag: string | undefined;
+    for (;;) {
+      const last = Math.min(offset + rangeBytes, total ?? maxArchive) - 1;
+      const bytes = await retry(
+        (attempt) =>
+          client(
+            zip,
+            {
+              range: "bytes=" + offset + "-" + last,
+              ...(etag ? { etag } : {}),
+              ...(cookie ? { cookie } : {}),
+            },
+            signal,
+            (status, headers) => {
+              statusCheck(status, headers["retry-after"]);
+              if (status === 403)
+                throw refusal("A copy link and its passcode may be required.", "invalid");
+              if (status === 200 || (status === 206 && etag !== undefined && headers.etag !== etag))
+                throw changed();
+              if (status !== 206 || !headers.etag || !/^"[a-f0-9]{64}"$/.test(headers.etag))
+                throw refusal();
+              const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(headers["content-range"] ?? "");
+              if (!match) throw refusal();
+              const length = Number(match[3]);
+              if (length > maxArchive)
+                throw refusal("The archive exceeds 4 GiB plus 64 MiB of framing.", "too_large");
+              if (total !== undefined && total !== length) throw changed();
+              const end = Math.min(last + 1, length);
+              if (Number(match[1]) !== offset || Number(match[2]) !== end - 1 || end <= offset)
+                throw refusal();
+              total = length;
+              etag = headers.etag;
+              return end - offset;
+            },
+            attempt,
+          ),
+        signal,
+        pause,
+        true,
+      );
+      signal.throwIfAborted();
+      if (!offset && total !== undefined) {
+        const space = await NodeFSP.statfs(path);
+        if (space.bavail * space.bsize < total)
+          throw refusal("Not enough space to receive this share.", "quota");
+      }
+      await file.writeFile(bytes, { signal });
+      offset += bytes.length;
+      if (offset === total) break;
+      if (!bytes.length || offset >= maxArchive) throw refusal();
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+export function receiveLink(
+  input: ShareReceiveLinkInput,
+  publish: BundleService["Service"]["importZip"],
+  options: Options = {},
+): Effect.Effect<ShareReceiveLinkResult, ShareBundleError> {
+  return Effect.gen(function* () {
+    const parsed = input.link.length <= 512 ? parseShareLink(input.link) : null;
+    if (!parsed) return yield* refusal("Enter a valid HTTPS share link.", "invalid");
+    const host = new URL(parsed.origin).hostname;
+    if (input.step === "look") return { host };
+    if (input.confirmedHost !== host)
+      return yield* refusal("Confirm the share host first.", "invalid");
+    const dir = yield* Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () =>
+          NodeFSP.mkdtemp(NodePath.join(options.temp ?? NodeOS.tmpdir(), "persi-receive-")),
+        catch: () => refusal(),
+      }),
+      (folder) =>
+        Effect.tryPromise(() =>
+          NodeFSP.rm(folder, { recursive: true, force: true, maxRetries: 3 }),
+        ).pipe(Effect.catch(() => Effect.logWarning("shareBundles.receive.cleanup.failed"))),
+    );
+    const path = NodePath.join(dir, "bundle.zip");
+    // Await the writer's close even on interruption, before removing the directory.
+    yield* Effect.callback<void, ShareBundleError>((resume, signal) => {
+      const finished = download(input.link, input.passcode, path, signal, options).then(
+        () => resume(Effect.void),
+        (error) => resume(Effect.fail(error instanceof ShareBundleError ? error : refusal())),
+      );
+      return Effect.promise(() => finished);
+    });
+    return yield* publish({ path });
+  }).pipe(Effect.scoped);
+}

@@ -1,0 +1,164 @@
+// @effect-diagnostics nodeBuiltinImport:off -- connect to the validated IP, retaining TLS hostname verification.
+import * as NodeDnsPromises from "node:dns/promises";
+import * as NodeHttps from "node:https";
+import * as NodeNet from "node:net";
+import * as NodeTimers from "node:timers";
+import * as NodeTls from "node:tls";
+import type * as NodeHttp from "node:http";
+import { isLocal } from "../htmlRender/publicProxy.ts";
+
+const special = new NodeNet.BlockList();
+for (const [ip, bits] of [
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["168.63.129.16", 32],
+] as const)
+  special.addSubnet(ip, bits, "ipv4");
+for (const [ip, bits] of [
+  ["2001::", 23],
+  ["2001:db8::", 32],
+  ["2002::", 16],
+  ["3fff::", 20],
+] as const)
+  special.addSubnet(ip, bits, "ipv6");
+const globalV6 = new NodeNet.BlockList();
+globalV6.addSubnet("2000::", 3, "ipv6");
+
+export function publicAddress(address: string) {
+  const family = NodeNet.isIP(address);
+  if (!family || address.includes("%") || isLocal(address, family)) return false;
+  return family === 4
+    ? !special.check(address, "ipv4")
+    : globalV6.check(address, "ipv6") && !special.check(address, "ipv6");
+}
+
+type Dial = (
+  options: NodeHttps.RequestOptions,
+  reply: (response: NodeHttp.IncomingMessage) => void,
+) => NodeHttp.ClientRequest;
+type Resolve = (host: string) => Promise<readonly string[]>;
+const lookup: Resolve = async (host) =>
+  (await NodeDnsPromises.lookup(host, { all: true, verbatim: true })).map((item) => item.address);
+type Request = { form: string } | { range: string; etag?: string; cookie?: string };
+export class TransportFailure extends Error {}
+export class UnsafeResponse extends Error {}
+const maxBytes = 16 * 1024 * 1024;
+
+// The caller checks the status and metadata before any body is buffered.
+// No proxy, redirect handling, cookie jar, connection pool or second DNS lookup.
+export function guardedClient(resolve: Resolve = lookup, dial: Dial = NodeHttps.request) {
+  return async (
+    url: URL,
+    input: Request,
+    signal: AbortSignal,
+    inspect: (status: number, headers: NodeHttp.IncomingHttpHeaders) => number,
+    attempt = 0,
+  ) => {
+    const host = url.hostname;
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.search ||
+      url.hash ||
+      !host ||
+      host.length > 253 ||
+      ("form" in input && Buffer.byteLength(input.form) > 4096)
+    )
+      throw new UnsafeResponse();
+    const timeout = AbortSignal.any([
+      signal,
+      AbortSignal.timeout("form" in input ? 60000 : 70 * 60000),
+    ]);
+    const addresses = await new Promise<readonly string[]>((ok, fail) => {
+      const limit = AbortSignal.any([timeout, AbortSignal.timeout(10000)]);
+      if (limit.aborted) return fail(new TransportFailure());
+      const abort = () => fail(new TransportFailure());
+      limit.addEventListener("abort", abort, { once: true });
+      const answer = NodeNet.isIP(host) ? Promise.resolve([host]) : resolve(host);
+      void answer
+        .then(ok, () => fail(new TransportFailure()))
+        .finally(() => limit.removeEventListener("abort", abort));
+    });
+    const address = addresses[attempt % addresses.length];
+    if (!address || !addresses.every(publicAddress)) throw new UnsafeResponse();
+    const post = "form" in input;
+    const headers = {
+      host,
+      "accept-encoding": "identity",
+      ...(post
+        ? {
+            "content-type": "application/x-www-form-urlencoded",
+            "content-length": Buffer.byteLength(input.form),
+          }
+        : {
+            range: input.range,
+            ...(input.etag ? { "if-range": input.etag } : {}),
+            ...(input.cookie ? { cookie: input.cookie } : {}),
+          }),
+    };
+    const response = await new Promise<NodeHttp.IncomingMessage>((ok, fail) => {
+      const request = dial(
+        {
+          hostname: address,
+          port: 443,
+          servername: NodeNet.isIP(host) ? "" : host,
+          checkServerIdentity: (_, cert) => NodeTls.checkServerIdentity(host, cert),
+          rejectUnauthorized: true,
+          path: url.pathname,
+          agent: false,
+          method: post ? "POST" : "GET",
+          headers,
+          signal: timeout,
+          maxHeaderSize: 16384,
+        },
+        ok,
+      );
+      // The body can legitimately take over an hour at the sender's minimum
+      // transfer rate. DNS and the initial headers have much shorter deadlines.
+      const headersDue = NodeTimers.setTimeout(
+        () => request.destroy(new TransportFailure()),
+        45000,
+      );
+      const clear = () => NodeTimers.clearTimeout(headersDue);
+      request.once("response", clear);
+      request.once("close", clear);
+      request.on("error", () => fail(new TransportFailure()));
+      request.setTimeout(60000, () => request.destroy(new TransportFailure()));
+      request.end(post ? input.form : undefined);
+    });
+    try {
+      const size = inspect(response.statusCode ?? 0, response.headers);
+      if (
+        !Number.isSafeInteger(size) ||
+        size < 0 ||
+        size > maxBytes ||
+        (response.headers["content-encoding"] &&
+          response.headers["content-encoding"] !== "identity") ||
+        (response.headers["content-length"] !== undefined &&
+          response.headers["content-length"] !== String(size))
+      )
+        throw new UnsafeResponse();
+      const bytes = Buffer.alloc(size);
+      let offset = 0;
+      try {
+        for await (const chunk of response) {
+          if (!Buffer.isBuffer(chunk) || offset + chunk.length > size) throw new UnsafeResponse();
+          offset += chunk.copy(bytes, offset);
+        }
+      } catch (error) {
+        if (error instanceof UnsafeResponse) throw error;
+        throw new TransportFailure();
+      }
+      if (!response.complete || offset !== size) throw new TransportFailure();
+      return bytes;
+    } finally {
+      response.destroy();
+    }
+  };
+}
+export const publicHttpsGet = guardedClient();
