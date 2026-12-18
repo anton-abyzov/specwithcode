@@ -376,7 +376,7 @@ it.effect(
         expect(f.sends).toHaveLength(1);
         expect(f.project.workspaceSettings?.coordinatorModelSelection).toEqual(saved);
         expect(f.updates).toHaveLength(0);
-      }).pipe(Effect.provide(Coordinator.layer), Effect.provide(f.dependencies));
+      }).pipe(Effect.provide(Coordinator.layer.pipe(Layer.provide(f.dependencies))));
     }),
 );
 
