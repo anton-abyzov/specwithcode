@@ -80,9 +80,10 @@ describe("plan status contract", () => {
 
   it("recommends Faster only on a model that offers it, never Ultrafast", () => {
     const terra = STATUS.models[0]!;
+    const both: typeof terra = { ...terra, ultrafast: true };
     expect(planRecommendedTier(terra)).toBe("faster");
     expect(planRecommendedTier({ ...terra, faster: false })).toBe("standard");
-    expect(planRecommendedTier({ ...terra, ultrafast: true })).toBe("faster");
+    expect(planRecommendedTier(both)).toBe("faster");
     expect(planRecommendedTier(undefined)).toBe("standard");
   });
 
