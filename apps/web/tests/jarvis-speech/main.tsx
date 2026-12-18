@@ -2,7 +2,7 @@
 //   ?state=<a key of STATES>&theme=light|dark
 //   &localmodel=<a key of LOCAL_MODEL_STATES in ../hands-welcome/localSpeech.tsx>   the local
 //   model offered too, in that state; &localsaved=1 starts with it as the saved choice
-// The real row sits in the Persi Jarvis section's open "More options", beside Speak replies.
+// The real row sits in the Persi Jarvis section, beside Speak replies.
 // Saves patch the config in memory the way the server does: a key is only reported as saved.
 import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import {
@@ -73,45 +73,42 @@ function Page() {
         literal
         icon={<AskPersiMark small className="w-4 shrink-0" />}
       >
-        <details open>
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">More options</summary>
-          <WithLocalSpeech>
-            {(local) => (
-              <SpeechBackendChoice
-                config={config}
-                busy={false}
-                save={save}
-                cloud={chosen.cloud}
-                extra={local ? [localSpeechOption(local, config, tx)] : []}
-              />
-            )}
-          </WithLocalSpeech>
-          {chosen.consent ? (
-            <ConsentRow
-              recipients={["OpenAI"]}
-              consented={false}
-              changed
-              speechChanged={speechBackendOf(config, chosen.cloud) === "openai-realtime"}
-              speech={speechBackendOf(config, chosen.cloud)}
-              statusRead
-              disabled={false}
-              onRetry={() => undefined}
-              onAgree={() => undefined}
+        <WithLocalSpeech>
+          {(local) => (
+            <SpeechBackendChoice
+              config={config}
+              busy={false}
+              save={save}
+              cloud={chosen.cloud}
+              extra={local ? [localSpeechOption(local, config, tx)] : []}
             />
-          ) : null}
-          <SettingsRow
-            id="live-agent-speak"
-            title="Speak replies"
-            description="Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks."
-            control={
-              <Switch
-                checked={config.speak}
-                aria-label="Speak replies"
-                onCheckedChange={(speak) => void save({ speak })}
-              />
-            }
+          )}
+        </WithLocalSpeech>
+        {chosen.consent ? (
+          <ConsentRow
+            recipients={["OpenAI"]}
+            consented={false}
+            changed
+            speechChanged={speechBackendOf(config, chosen.cloud) === "openai-realtime"}
+            speech={speechBackendOf(config, chosen.cloud)}
+            statusRead
+            disabled={false}
+            onRetry={() => undefined}
+            onAgree={() => undefined}
           />
-        </details>
+        ) : null}
+        <SettingsRow
+          id="live-agent-speak"
+          title="Speak replies"
+          description="Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks."
+          control={
+            <Switch
+              checked={config.speak}
+              aria-label="Speak replies"
+              onCheckedChange={(speak) => void save({ speak })}
+            />
+          }
+        />
       </SettingsSection>
     </main>
   );

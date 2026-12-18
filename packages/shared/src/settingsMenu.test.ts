@@ -27,6 +27,7 @@ describe("settingsMenuPath", () => {
       "Persi",
       "Machines",
       "Models",
+      "Persi Jarvis",
       "Providers",
       "Instructions",
       "Integrations",
@@ -36,7 +37,7 @@ describe("settingsMenuPath", () => {
       "App",
     ]);
     expect(settingsMenuOutline()).toContain(
-      "Models (Tracks, Defaults, Usage); Providers; Instructions;",
+      "Models (Tracks, Defaults, Usage); Persi Jarvis; Providers; Instructions;",
     );
   });
 });

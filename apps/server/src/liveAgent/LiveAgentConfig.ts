@@ -284,7 +284,15 @@ export function applyPatch(
   const priced = repriced && patch.prices === undefined ? { ...withUrl, prices: null } : withUrl;
   const { visionCheck: _check, ...unchecked } = priced;
   const checked = repriced ? unchecked : priced;
-  return changed && patch.consent === undefined ? { ...checked, consent: null } : checked;
+  // Changing or removing a key can switch which API account pays for speech. Do not
+  // start charging a newly available key under an agreement made while speech was local.
+  const speechBillingChanged =
+    checked.speechBackend === "openai-realtime" &&
+    (patch.speechApiKey !== undefined ||
+      (checked.provider === "openai" && patch.apiKey !== undefined));
+  return (changed || speechBillingChanged) && patch.consent === undefined
+    ? { ...checked, consent: null }
+    : checked;
 }
 
 export class LiveAgentConfigStore extends Context.Service<

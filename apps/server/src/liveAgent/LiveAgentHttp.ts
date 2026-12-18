@@ -351,12 +351,18 @@ export const routeLayer = HttpRouter.use((router) =>
         Effect.gen(function* () {
           const current = yield* store.read;
           if (!current.enabled) return refuse("disabled");
-          if (speechBackendOf(current, cloudSpeech) === "apple") return refuse("not_configured");
+          if (speechBackendOf(current, cloudSpeech) !== "openai-realtime")
+            return refuse("not_configured");
           // The same rules and consent a session start needs, before the key is even read.
           const refused = yield* models.speechRefusal(current);
           if (refused !== null) return refuse(refused);
           const key = yield* store.speechKey(current);
           if (key === null) return refuse("no_speech_key");
+          // A saved choice and consent alone never authorize a connection. The desktop
+          // obtains a grant before minting and keeps it alive while the panel is running.
+          const active = yield* models.status;
+          if (active.session === null || !active.ready) return refuse("grant_revoked");
+          if (active.spentUsd >= active.capUsd) return refuse("budget");
           const minted = yield* mintSpeechSecret(key, send);
           if (typeof minted === "string") return refuse(minted);
           // The settings changed while OpenAI answered: the secret was asked for the old ones.
@@ -365,6 +371,9 @@ export const routeLayer = HttpRouter.use((router) =>
           // The rules or an update hold may have turned on meanwhile.
           const refusedAfter = yield* models.speechRefusal(after);
           if (refusedAfter !== null) return refuse(refusedAfter);
+          const latest = yield* models.status;
+          if (latest.session !== active.session || !latest.ready) return refuse("grant_revoked");
+          if (latest.spentUsd >= latest.capUsd) return refuse("budget");
           return json(minted);
         }),
       ),

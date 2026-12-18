@@ -3187,7 +3187,7 @@ final class AgentController {
   /// The app a confirmation pill was asked for; another app coming forward cancels the pill.
   private var confirmPid: pid_t?
   /// The last act's element and a hash of its value and title just before it (fix 1).
-  private var actBaseline: (obs: String, n: Int, value: Int)?
+  private var actBaseline: AgentElementValue.Baseline?
   /// Why each ended utterance ended, until its final goes out.
   private var utteranceEnds: [Int: String] = [:]
   /// Apps the person brought forward, newest first: where `observe` yields to when Persi is in front.
@@ -3227,6 +3227,8 @@ final class AgentController {
     }
     channel.onClosed = { LiveAgentEntry.emergencyExit("pipe_closed", channel: nil) }
     input.acknowledged = { [takeover] in takeover.acknowledged }
+    input.keyEvents = { [takeover] in takeover.keyEvents }
+    input.ownerInputs = { [takeover] in takeover.inputs.all }
     input.paused = { [takeover] in takeover.paused }
     input.gestureOpen = { [takeover] open in takeover.setGesture(open) }
     takeover.onOutput = { [weak self] output in
@@ -3563,7 +3565,7 @@ final class AgentController {
       let look = obs.flatMap { observations[$0] }.flatMap { $0.frameless ? nil : $0 }
       let targeted = obs != nil
       let area = look.flatMap { look in region.map { (rect: $0, width: look.map.frameWidth, height: look.map.frameHeight) } }
-      capture.waitChange(after: after, timeout: Double(timeout) / 1000, actionTime: actionTime, region: area) {
+      let wait = capture.waitChange(after: after, timeout: Double(timeout) / 1000, actionTime: actionTime, region: area) {
         [weak self] change, t in
         guard let self else { return }
         var body = AgentRules.waitChangeReply(change, t: t, targeted: targeted)
@@ -3574,7 +3576,7 @@ final class AgentController {
       }
       if let look, let element, let baseline = actBaseline, baseline.obs == look.id, baseline.n == element,
          let target = look.element(element) {
-        watchElement(id, target, baseline: baseline.value, until: now + Double(timeout) / 1000)
+        watchElement(id, target, obs: look.id, baseline: baseline, wait: wait, until: now + Double(timeout) / 1000)
       }
     case .apps(let since):
       AgentAppIndex.shared.whenReady(timeout: 3) { [weak self] in
@@ -3967,20 +3969,23 @@ final class AgentController {
 
   /// The AX read runs off the main thread, so a slow app never holds up Stop or a takeover; the
   /// answer comes back to main, where the wait is checked again before any reply.
-  private func watchElement(_ id: Int, _ target: AgentElement, baseline: Int, until: TimeInterval) {
-    guard pending[id] != nil, phase == .running else { return }
+  private func watchElement(_ id: Int, _ target: AgentElement, obs: String,
+                            baseline: AgentElementValue.Baseline, wait: (after: Double, epoch: Int), until: TimeInterval) {
+    guard pending[id] != nil, phase == .running, actBaseline === baseline else { return }
     let element = AgentAXHandle(element: target.element)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let value = AgentElementValue.read(element.element)
+      let value = AgentElementValue.read(element.element, valueOnly: baseline.valueOnly)
       DispatchQueue.main.async {
-        guard let self, self.pending[id] != nil, self.phase == .running else { return }
-        if let value, value != baseline {
-          self.reply(id, "waitChange", ["changed": true, "t": self.helperTime, "by": "element"])
+        guard let self, self.pending[id] != nil, self.phase == .running, self.actBaseline === baseline,
+              self.now < until else { return }
+        if let body = baseline.reply(obs: obs, n: target.n, value: value, t: self.helperTime) {
+          // The comparison may have been lost while AX was reading, before the next capture tick.
+          guard self.capture.canCompare(wait) else { return }
+          self.reply(id, "waitChange", body)
           return
         }
-        guard self.now < until else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-          self?.watchElement(id, target, baseline: baseline, until: until)
+          self?.watchElement(id, target, obs: obs, baseline: baseline, wait: wait, until: until)
         }
       }
     }
@@ -4055,9 +4060,16 @@ final class AgentController {
     if speechBackend == OpenAISpeechBackend.id {
       LiveAgentSpeech.choose(nil)
       let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
-      // Whatever became of the utterance: the desktop renews the secret.
+      // A preference alone cannot send audio. Show the destination while the link has
+      // a credential, including when an individual transcript falls back after sending.
+      backend.link.onKeyReady = { [weak self] in
+        DispatchQueue.main.async { self?.companion.setSpeechKeyAvailable(true) }
+      }
       backend.link.onKeyLost = { [weak self] reason in
-        DispatchQueue.main.async { self?.emit(["event": "speechKeyLost", "reason": reason]) }
+        DispatchQueue.main.async {
+          self?.companion.setSpeechKeyAvailable(false)
+          self?.emit(["event": "speechKeyLost", "reason": reason])
+        }
       }
       cloudSpeech = backend
       speech.backend = backend
@@ -4587,6 +4599,10 @@ final class AgentController {
                                            acts: acts, windowFrame: snapshot.windowFrame, workArea: workArea,
                                            focusOnOtherDisplay: snapshot.focusOnOtherDisplay)
         observation.windowTitle = snapshot.window?.title ?? ""
+        if let view = frame.view, let id = snapshot.window?.id, let at = view.windows.firstIndex(of: id) {
+          // A window whose bounds were not read is not ahead: the check then counts it as a change.
+          for ahead in view.windows[..<at] { if let rect = view.bounds[ahead] { observation.ahead[ahead] = rect } }
+        }
         self.remember(observation)
         if AgentRules.renewFocus(elements: elements, observedActs: acts, posted: self.actsPosted) {
           self.expectedFocus = (obs, AgentExpectedFocus.observed(in: observation))
@@ -4779,9 +4795,10 @@ final class AgentController {
     let acted = command.element ?? command.point.flatMap { point in
       AgentRules.elementAt(observation.elements.map(\.pixels), x: point.x, y: point.y).map { observation.elements[$0].n }
     }
+    let valueOnly = command.verb == "typeElement"
     if !admission.simulate, let acted, let target = observation.element(acted),
-       let value = AgentElementValue.read(target.element) {
-      actBaseline = (obs, acted, value)
+       let value = AgentElementValue.read(target.element, valueOnly: valueOnly) {
+      actBaseline = AgentElementValue.Baseline(obs: obs, n: acted, value: value, valueOnly: valueOnly)
     }
     if !admission.simulate {
       inputEpoch = requestEpoch

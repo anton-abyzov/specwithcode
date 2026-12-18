@@ -171,6 +171,84 @@ beforeEach(() => {
 describe("CoordinatorModelPicker provider recovery", () => {
   const saved = { instanceId: "codex", model: "gpt-6" } as never;
 
+  it("opens straight to coordinator choices and exposes no switch without an eligible alternative", async () => {
+    const recoveryRef = { current: null as { open: () => void } | null };
+    state.entries = [
+      entry("codex", true),
+      { ...entry("copilot", true), driverKind: "acpRegistry" },
+    ];
+    state.options.set("copilot", [{ slug: "another", name: "Another" }]);
+    const base = { value: saved, recoveryRef, threads: {} as never };
+    await mount(false, {
+      ...base,
+      requiresFolderGrants: true,
+      folderPolicy: { runtimeMode: "approval-required", interactionMode: "default" },
+    });
+    expect(recoveryRef.current).toBeNull();
+    await mount(true, base);
+    expect(recoveryRef.current).toBeNull();
+    await mount(false, { ...base, saving: true });
+    await act(async () => recoveryRef.current!.open());
+    expect(state.pickerProps?.open).toBe(false);
+    const { onChange } = await mount(false, base);
+    expect(state.pickerProps?.frontView).toBeDefined();
+    await act(async () => (state.pickerProps?.onOpenChange as (next: boolean) => void)(true));
+    expect(state.pickerProps?.open).toBe(true);
+    expect(recoveryRef.current).not.toBeNull();
+    await act(async () => recoveryRef.current!.open());
+    expect(state.pickerProps?.open).toBe(true);
+    expect(state.pickerProps?.openOnAll).toBe(true);
+    expect(state.pickerProps?.frontView).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => (state.pickerProps?.onOpenChange as (next: boolean) => void)(false));
+    expect(state.pickerProps?.frontView).toBeDefined();
+    expect(state.pickerProps?.open).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    state.options.set("copilot", [{ slug: "another", name: "Another", isUnavailable: true }]);
+    await mount(false, base);
+    expect(recoveryRef.current).toBeNull();
+    state.entries = [entry("codex", true), { ...entry("agent", true), driverKind: "antigravity" }];
+    state.options.set("agent", [{ slug: "antigravity-default", name: "Default" }]);
+    await mount(false, base);
+    expect(recoveryRef.current).toBeNull();
+  });
+
+  it("does not count an unchanged preference as a switch after a different model ran", async () => {
+    const recoveryRef = { current: null };
+    state.entries = [entry("codex", true), entry("claudeAgent", true)];
+    state.options.set("claudeAgent", [{ slug: "other", name: "Other" }]);
+    await mount(false, {
+      recoveryRef,
+      value: saved,
+      running: {
+        value: { instanceId: "claudeAgent", model: "other" } as never,
+        returnsTo: null,
+        offPick: false,
+      },
+    });
+    expect(recoveryRef.current).toBeNull();
+  });
+
+  it("excludes a model whose host reports no tool calls, including aliases", async () => {
+    const recoveryRef = { current: null };
+    state.entries = [
+      {
+        ...entry("codex", true),
+        models: [{ slug: "plain", aliases: ["old-name"], toolCalls: false }],
+      },
+    ];
+    state.options.get("codex")!.push({ slug: "old-name", name: "Plain" });
+    const { onChange } = await mount(false, { value: saved, recoveryRef });
+    expect(recoveryRef.current).toBeNull();
+    await act(async () =>
+      (state.pickerProps?.onInstanceModelChange as (id: string, model: string) => void)(
+        "codex",
+        "old-name",
+      ),
+    );
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("checks only the selected instance on its machine without changing the model or sending", async () => {
     state.entries = [entry("codex", false), entry("claudeAgent", true)];
     const { onChange, onOpenSettings } = await mount(false, {
@@ -573,16 +651,17 @@ describe("CoordinatorModelPicker folder compatibility", () => {
       value: { instanceId: "copilot-work", model: "claude-opus-5.5" } as never,
       requiresFolderGrants: true,
     });
-    expect(container.textContent).toContain(
-      "With the current restricted policy, choose Codex, Claude or Muse Code",
-    );
+    expect(container.textContent).toContain("cannot confirm this thread's permission mode");
+    expect(container.textContent).toContain("Codex, Claude or Muse Code");
     expect(state.pickerProps!.activeInstanceId).toBe("copilot-work");
     expect(onChange).not.toHaveBeenCalled();
     const disabledReason = state.pickerProps!.getModelDisabledReason as (
       id: string,
       model: string,
     ) => string | null;
-    expect(disabledReason("copilot-work", "claude-opus-5.5")).toContain("additional folder access");
+    expect(disabledReason("copilot-work", "claude-opus-5.5")).toContain(
+      "additional project folders",
+    );
     expect(disabledReason("codex", "gpt-6")).toBeNull();
     await act(async () =>
       (state.pickerProps!.onInstanceModelChange as (id: string, model: string) => void)(
@@ -633,32 +712,37 @@ describe("CoordinatorModelPicker folder compatibility", () => {
 });
 
 describe("coordinator ACP folder policy", () => {
-  it("keeps the saved Copilot coordinator selectable under its existing full-access policy", async () => {
-    state.entries = [{ ...entry("copilot-work", true), driverKind: "acpRegistry" }];
-    state.options.set("copilot-work", [{ slug: "claude-opus-5.5", name: "Opus" }]);
-    const { onChange } = await mount(false, {
-      value: { instanceId: "copilot-work", model: "claude-opus-5.5" } as never,
-      requiresFolderGrants: true,
-      folderPolicy: { runtimeMode: "full-access", interactionMode: "default" },
-    });
-    expect(
-      (state.pickerProps!.getModelDisabledReason as (id: string, model: string) => string | null)(
-        "copilot-work",
-        "claude-opus-5.5",
-      ),
-    ).toBeNull();
-    expect(container.querySelector("[data-coordinator-folder-guidance]")).toBeNull();
-    expect(container.textContent).not.toContain("choose Codex, Claude or Muse Code");
-    expect(onChange).not.toHaveBeenCalled();
+  it("keeps saved Copilot and Antigravity coordinators selectable under their existing full-access policy", async () => {
+    for (const [id, driverKind, model] of [
+      ["copilot-work", "acpRegistry", "claude-opus-5.5"],
+      ["antigravity", "antigravity", "gemini-4-neon"],
+    ] as const) {
+      state.entries = [{ ...entry(id, true), driverKind }];
+      state.options.set(id, [{ slug: model, name: model }]);
+      const { onChange } = await mount(false, {
+        value: { instanceId: id, model } as never,
+        requiresFolderGrants: true,
+        folderPolicy: { runtimeMode: "full-access", interactionMode: "default" },
+      });
+      expect(
+        (state.pickerProps!.getModelDisabledReason as (id: string, model: string) => string | null)(
+          id,
+          model,
+        ),
+      ).toBeNull();
+      expect(container.querySelector("[data-coordinator-folder-guidance]")).toBeNull();
+      expect(container.textContent).not.toContain("Codex, Claude or Muse Code");
+      expect(onChange).not.toHaveBeenCalled();
+    }
   });
 
   it.each([
-    { runtimeMode: "approval-required", interactionMode: "default" },
-    { runtimeMode: "auto-accept-edits", interactionMode: "default" },
-    { runtimeMode: "full-access", interactionMode: "plan" },
+    [{ runtimeMode: "approval-required", interactionMode: "default" }, "set to Supervised"],
+    [{ runtimeMode: "auto-accept-edits", interactionMode: "default" }, "set to Auto-accept edits"],
+    [{ runtimeMode: "full-access", interactionMode: "plan" }, "while Plan mode is on"],
   ] as const)(
-    "retains restricted folder guidance for $runtimeMode/$interactionMode without modifying policy",
-    async (folderPolicy) => {
+    "retains restricted folder guidance for %o without modifying policy",
+    async (folderPolicy, expected) => {
       state.entries = [
         { ...entry("copilot-work", true), driverKind: "acpRegistry" },
         entry("codex", true),
@@ -674,7 +758,7 @@ describe("coordinator ACP folder policy", () => {
           "copilot-work",
           "claude-opus-5.5",
         ),
-      ).toContain("current restricted policy");
+      ).toContain(expected);
       expect(onChange).not.toHaveBeenCalled();
     },
   );
@@ -731,7 +815,7 @@ describe("project coordinator actual policy precedence", () => {
   it("uses project-scoped startup settings only when no coordinator exists", async () => {
     expect(await mountProjectPolicy("full-access")).toBeNull();
     expect(container.querySelector("[data-coordinator-folder-guidance]")).toBeNull();
-    expect(await mountProjectPolicy("approval-required")).toContain("current restricted policy");
+    expect(await mountProjectPolicy("approval-required")).toContain("set to Supervised");
   });
 
   it("keeps the actual full-access coordinator valid even after defaults become restricted", async () => {
@@ -744,14 +828,12 @@ describe("project coordinator actual policy precedence", () => {
   });
 
   it.each([
-    { runtimeMode: "approval-required", interactionMode: "default" },
-    { runtimeMode: "full-access", interactionMode: "plan" },
+    [{ runtimeMode: "approval-required", interactionMode: "default" }, "set to Supervised"],
+    [{ runtimeMode: "full-access", interactionMode: "plan" }, "while Plan mode is on"],
   ] as const)(
-    "does not widen an existing $runtimeMode/$interactionMode coordinator when defaults allow full access",
-    async (shellPolicy) => {
-      expect(await mountProjectPolicy("full-access", shellPolicy)).toContain(
-        "current restricted policy",
-      );
+    "does not widen an existing coordinator %o when defaults allow full access",
+    async (shellPolicy, expected) => {
+      expect(await mountProjectPolicy("full-access", shellPolicy)).toContain(expected);
     },
   );
 
@@ -774,7 +856,7 @@ describe("project coordinator actual policy precedence", () => {
         "copilot-work",
         "claude-opus-5.5",
       ),
-    ).toContain("current restricted policy");
+    ).toContain("does not support Full access");
   });
 });
 

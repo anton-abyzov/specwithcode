@@ -1,3 +1,4 @@
+import { LIVE_AGENT_SETTINGS_LABEL } from "@specweave-studio/shared/liveAgent/names";
 import {
   Fragment,
   useCallback,
@@ -48,6 +49,7 @@ import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { AskPersiMark } from "./AskPersiMark";
 import { PersiGlyph } from "../PersiGlyph";
 import {
   SidebarContent,
@@ -100,6 +102,8 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
 // Persi is a single-colour icon here so it takes the nav's icon colour like its neighbours.
 const PersiGlyphMono = (props: { className?: string }) => <PersiGlyph tone="mono" {...props} />;
 
+const JarvisIcon = (props: { className?: string }) => <AskPersiMark small {...props} />;
+
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
@@ -118,6 +122,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/quick-ask": ZapIcon,
   "/settings/providers": PlugIcon,
   "/settings/models": LayersIcon,
+  "/settings/jarvis": JarvisIcon,
   "/settings/model-defaults": SlidersHorizontalIcon,
   "/settings/model-usage": ChartColumnIcon,
   "/settings/integrations": BlocksIcon,
@@ -139,6 +144,7 @@ const SETTINGS_AREA_ICONS: Readonly<Record<string, ComponentType<{ className?: s
   Persi: PersiGlyphMono,
   Machines: LaptopIcon,
   Models: LayersIcon,
+  [LIVE_AGENT_SETTINGS_LABEL]: JarvisIcon,
   Providers: PlugIcon,
   Instructions: ScrollTextIcon,
   Integrations: BlocksIcon,

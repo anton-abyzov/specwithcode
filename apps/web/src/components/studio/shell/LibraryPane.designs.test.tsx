@@ -51,6 +51,10 @@ vi.mock("../../../state/use-atom-command", () => ({
     return { _tag: "Success", value: { ref: { designId: "d_copy" } } };
   },
 }));
+vi.mock("../../../state/entities", async (original) => ({
+  ...(await original<object>()),
+  useProject: () => ({ workspaceSettings: { kind: "code" } }),
+}));
 vi.mock("../../../state/session", async (original) => ({
   ...(await original<object>()),
   useEnvironmentScope: () => true,
@@ -147,6 +151,12 @@ describe("Library Designs group", () => {
     await render();
     const menu = container.querySelector('[data-testid="library-design-menu"]') as HTMLElement;
     await act(async () => menu.click());
+    expect(menu.closest('[role="row"]')?.querySelectorAll('[aria-haspopup="menu"]')).toHaveLength(
+      1,
+    );
+    expect(
+      [...document.querySelectorAll('[data-slot="menu-item"]')].map((item) => item.textContent),
+    ).toContain("Share…");
     await choose("Copy to Playground");
     expect(state.copies).toEqual([
       {

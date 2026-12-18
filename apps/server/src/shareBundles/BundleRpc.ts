@@ -22,9 +22,18 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
   WsShareBundlesRpcGroup.middleware(RpcInstrumentation).toLayer(
     Effect.gen(function* () {
       const bundles = yield* BundleService;
+      const sharing = Effect.suspend(() =>
+        bundles.sharing
+          ? Effect.succeed(bundles.sharing)
+          : Effect.fail(
+              new ShareBundleError({ code: "not-available", message: "Sharing is unavailable." }),
+            ),
+      );
+      const hostPath = (method: string) =>
+        method === WS_METHODS.shareBundlesImportZip || method === WS_METHODS.shareBundlesExportZip;
       const personOnly = (method: string) =>
         requirePerson(
-          method === WS_METHODS.shareBundlesImportZip
+          hostPath(method)
             ? session.pipe(Effect.map((by) => (by?.route === "own-app" ? by : undefined)))
             : session,
           {
@@ -33,14 +42,32 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
             refusal: () =>
               new ShareBundleError({
                 code: "person_only",
-                message:
-                  method === WS_METHODS.shareBundlesImportZip
-                    ? "Only a person using the Persi desktop app on this machine can import a bundle."
-                    : "Only a person using Persi on this machine can do this.",
+                message: hostPath(method)
+                  ? "Only a person using the Persi desktop app on this machine can choose a zip path."
+                  : "Only a person using Persi on this machine can do this.",
               }),
           },
         );
       return {
+        [WS_METHODS.shareBundlesGrant]: (input) =>
+          sharing.pipe(
+            Effect.flatMap((s) => s.grant(input)),
+            personOnly(WS_METHODS.shareBundlesGrant),
+          ),
+        [WS_METHODS.shareBundlesRevoke]: (input) =>
+          sharing.pipe(
+            Effect.flatMap((s) => s.revoke(input.grantId)),
+            personOnly(WS_METHODS.shareBundlesRevoke),
+          ),
+        [WS_METHODS.shareBundlesMoveGrant]: (input) =>
+          sharing.pipe(
+            Effect.flatMap((s) => s.moveGrant(input)),
+            personOnly(WS_METHODS.shareBundlesMoveGrant),
+          ),
+        [WS_METHODS.shareBundlesGrants]: (input) =>
+          sharing.pipe(Effect.flatMap((s) => s.grants(input.bundleId))),
+        [WS_METHODS.shareBundlesEvents]: (input) =>
+          sharing.pipe(Effect.flatMap((s) => s.events(input))),
         [WS_METHODS.shareBundlesOpen]: (input) =>
           Effect.gen(function* () {
             const { manifest, local } = yield* bundles.get(input);

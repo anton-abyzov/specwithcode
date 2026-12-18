@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { hearingOutcome, type HearingPhase } from "./AskPersiHearingCheck";
+import { JarvisSpeechWave } from "./JarvisSpeechWave";
 import { Chevron, MARK_TONES } from "./AskPersiMark";
 import { Spring, clamp01, easeOut, reducedMotion, smoothstep, springIn } from "./askPersiMotion";
 
@@ -654,7 +655,7 @@ export function AskPersiHero({
               <MicIcon className="size-4.5" />
             )}
             {label}
-            {listening && level && <Meter level={level} />}
+            <JarvisSpeechWave active={listening || !!playing} />
           </button>
         </div>
       )}
@@ -681,42 +682,5 @@ export function AskPersiHero({
           document.body,
         )}
     </div>
-  );
-}
-
-function Meter({ level }: { level: RefObject<number> }) {
-  const root = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = root.current;
-    if (!el || typeof requestAnimationFrame !== "function") return;
-    const bars = Array.from(el.children) as HTMLElement[];
-    const samples = bars.map(() => 0);
-    let frame = 0;
-    let last = 0;
-    function draw(time: number) {
-      if (time - last >= 65) {
-        last = time;
-        samples.unshift(level.current);
-        samples.pop();
-        const reduced = reducedMotion();
-        bars.forEach((b, i) => {
-          const v = reduced ? level.current : samples[Math.abs(i - 4)]!;
-          b.style.transform = "scaleY(" + (0.15 + v * (0.95 - Math.abs(i - 4) * 0.1)) + ")";
-        });
-      }
-      frame = requestAnimationFrame(draw);
-    }
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [level]);
-  return (
-    <span aria-hidden ref={root} className="flex h-5 items-center gap-0.5">
-      {Array.from({ length: 9 }, (_, i) => (
-        <span
-          key={i}
-          className="h-full w-0.5 scale-y-0 rounded-full bg-current motion-safe:transition-transform motion-safe:duration-100"
-        />
-      ))}
-    </span>
   );
 }

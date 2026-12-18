@@ -170,6 +170,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(studio-m
    them, and Settings -> Appearance can override the fonts at runtime. The
    default sans and mono stacks are mirrored in `appearanceFonts.ts`. */
 @theme static {
+  --color-jarvis-capsule: #17122e;
   /* One stack for three systems: San Francisco on macOS, Segoe UI Variable on
      Windows 11 (Segoe UI before it), then the desktop's own interface font on
      Linux with the common ones named in case `system-ui` resolves to nothing. */

@@ -4,6 +4,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./state/share-bundles": {
+      "types": "./src/state/shareBundles.ts",
+      "default": "./src/state/shareBundles.ts"
+    },
     "./state/project-picker": {
       "types": "./src/state/projectPicker.ts",
       "default": "./src/state/projectPicker.ts"

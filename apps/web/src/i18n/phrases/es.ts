@@ -1,3 +1,4 @@
+import { shareBundlesEs } from "./shareBundles/es";
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupEs } from "./sharedModelSetup/es";
 import { projectModelsEs } from "./projectModels/es";
@@ -32,6 +33,7 @@ import { storageReclaimEs } from "./storageReclaim/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
+  ...shareBundlesEs,
   ...sharedModelSetupEs,
   ...projectModelsEs,
   ...settingsAreasEs,

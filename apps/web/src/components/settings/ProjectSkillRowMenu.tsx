@@ -4,6 +4,7 @@ import type { ProjectSkillRow } from "@specweave-studio/contracts";
 import {
   BadgeCheckIcon,
   CopyIcon,
+  FlaskConicalIcon,
   EllipsisIcon,
   FileCodeIcon,
   HistoryIcon,
@@ -29,7 +30,7 @@ export async function openSkillLink(url: string): Promise<void> {
   });
 }
 
-export type SkillSheetFocus = "version" | "push";
+export type SkillSheetFocus = "version" | "push" | "evals";
 
 export function ProjectSkillRowMenu({
   row,
@@ -73,6 +74,10 @@ export function ProjectSkillRowMenu({
           {tx("Open on verified-skill.com")}
         </MenuItem>
         <MenuSeparator />
+        <MenuItem onClick={() => onOpen(row.name, "evals")}>
+          <FlaskConicalIcon />
+          {tx("Measure against the model")}
+        </MenuItem>
         <MenuItem disabled={!versioned} onClick={() => onOpen(row.name, "version")}>
           <TagIcon />
           {tx("Change version…")}

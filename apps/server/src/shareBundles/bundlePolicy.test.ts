@@ -58,6 +58,19 @@ it("keeps unlock out of links and escapes titles, groups and paths", () => {
   expect(html).toContain("not shown on a view link");
   expect(html).not.toContain("<script");
 });
+it("keeps narrow navigation scrollable above a shrinkable preview without scripts or external styles", () => {
+  const path = "a".repeat(120) + "/" + "b".repeat(120) + ".html";
+  const html = [...wrapperDocument(view, "Workshop", [{ path }], path)].join("");
+  const css = html.match(/<style>([\s\S]+?)<\/style>/)?.[1]?.replace(/\s+/g, "");
+  expect(css).toMatch(/nav\{[^}]*overflow:auto[^}]*overflow-wrap:anywhere/);
+  expect(css).toMatch(/iframe\{[^}]*min-width:0[^}]*min-height:0/);
+  expect(css).toMatch(
+    /@media\(max-width:640px\)\{body\{grid-template-columns:minmax\(0,1fr\);grid-template-rows:min\(36vh,14rem\)minmax\(0,1fr\)/,
+  );
+  expect(css).toMatch(/a:focus-visible\{[^}]*outline:2px/);
+  expect(html).not.toMatch(/<script|<link|@import|url\(/i);
+  expect(html).toContain(`href="${wrapper}/?open=${path}"`);
+});
 it("streams 20,000 entries by folder", () => {
   const rows = Array.from({ length: 20000 }, (_, i) => ({ path: (i % 500) + "/" + i + ".html" }));
   let count = 0;

@@ -1078,7 +1078,9 @@ function ScopedProjectSkillsView({
                     key={`${detailRow.name}:${sheetFocus ?? "overview"}`}
                     row={detailRow}
                     machineLabel={environment?.label ?? "This machine"}
-                    initialView={sheetFocus === "compare" ? "compare" : "overview"}
+                    initialView={
+                      sheetFocus === "compare" || sheetFocus === "evals" ? sheetFocus : "overview"
+                    }
                     editError={editError}
                     onChanged={query.refresh}
                     onEdit={(copy) => {

@@ -167,9 +167,12 @@ describe("coordinator recovery", () => {
     expect(coordinatorRetryMessage([{ ...original, createdBy: "agent" }])).toBeNull();
   });
 
-  it("explains only the Studio folder grant limitation, including custom provider instances", () => {
+  it("explains only the Persi folder grant limitation, including custom provider instances", () => {
     expect(coordinatorFolderCompatibility(true, "acpRegistry")).toContain(
-      "current restricted policy",
+      "cannot confirm this thread's permission mode",
+    );
+    expect(coordinatorFolderCompatibility(true, "antigravity")).toContain(
+      "Antigravity cannot confirm this thread's permission mode",
     );
     expect(coordinatorFolderCompatibility(true, "codex")).toBeNull();
     expect(coordinatorFolderCompatibility(true, "claudeAgent")).toBeNull();
@@ -180,6 +183,7 @@ describe("coordinator recovery", () => {
       }),
     ).toBeNull();
     expect(coordinatorFolderCompatibility(false, "acpRegistry")).toBeNull();
+    expect(coordinatorFolderCompatibility(false, "antigravity")).toBeNull();
     expect(coordinatorFolderCompatibility(true, undefined)).toBeNull();
   });
 
@@ -1161,39 +1165,62 @@ describe("coordinator retry failure identity", () => {
 
 describe("existing unrestricted ACP folder access", () => {
   it("allows only the already configured full-access/default policy without enlarging access", () => {
-    expect(
-      coordinatorFolderCompatibility(true, "acpRegistry", {
-        runtimeMode: "full-access",
-        interactionMode: "default",
-      }),
-    ).toBeNull();
-    expect(
-      coordinatorFolderCompatibility(true, "acpRegistry", {
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        approvalPolicy: "never",
-        sandboxPolicy: { type: "dangerFullAccess" },
-      }),
-    ).toBeNull();
-    for (const policy of [
-      { runtimeMode: "approval-required", interactionMode: "default" },
-      { runtimeMode: "auto-accept-edits", interactionMode: "default" },
-      { runtimeMode: "full-access", interactionMode: "plan" },
-      { runtimeMode: "full-access", interactionMode: "default", approvalPolicy: "on-request" },
-      {
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        sandboxPolicy: { type: "workspaceWrite" },
-      },
-      {
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        sandboxPolicy: { type: "externalSandbox" },
-      },
-    ] as const)
-      expect(coordinatorFolderCompatibility(true, "acpRegistry", policy)).toContain(
-        "current restricted policy",
-      );
+    for (const driver of ["acpRegistry", "antigravity"] as const) {
+      expect(
+        coordinatorFolderCompatibility(true, driver, {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }),
+      ).toBeNull();
+      expect(
+        coordinatorFolderCompatibility(true, driver, {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          approvalPolicy: "never",
+          sandboxPolicy: { type: "dangerFullAccess" },
+        }),
+      ).toBeNull();
+      expect(
+        coordinatorFolderCompatibility(
+          true,
+          driver,
+          { runtimeMode: "full-access", interactionMode: "default" },
+          ["approval-required"],
+        ),
+      ).toContain("does not support Full access");
+      for (const [policy, expected] of [
+        [{ runtimeMode: "approval-required", interactionMode: "default" }, "set to Supervised"],
+        [
+          { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+          "set to Auto-accept edits",
+        ],
+        [{ runtimeMode: "full-access", interactionMode: "plan" }, "while Plan mode is on"],
+        [
+          { runtimeMode: "full-access", interactionMode: "default", approvalPolicy: "on-request" },
+          "approval override is set to Ask on request",
+        ],
+        [
+          {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            sandboxPolicy: { type: "workspaceWrite" },
+          },
+          "sandbox override is set to Workspace write",
+        ],
+        [
+          {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            sandboxPolicy: { type: "externalSandbox" },
+          },
+          "sandbox override is set to External sandbox",
+        ],
+      ] as const) {
+        const message = coordinatorFolderCompatibility(true, driver, policy);
+        expect(message).toContain(expected);
+        expect(message).not.toContain("ACP");
+      }
+    }
   });
 });
 

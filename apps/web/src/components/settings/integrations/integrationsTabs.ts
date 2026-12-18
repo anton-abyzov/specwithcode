@@ -11,6 +11,7 @@ export const INTEGRATIONS_TABS = [
   { id: "devices", path: "/settings/integrations/devices", label: "Devices" },
   { id: "preview", path: "/settings/integrations/preview", label: "Preview and recording" },
   { id: "slack", path: "/settings/integrations/slack", label: "Slack" },
+  { id: "sharing", path: "/settings/integrations/sharing", label: "Sharing" },
 ] as const;
 
 export type IntegrationsTab = (typeof INTEGRATIONS_TABS)[number];
@@ -26,6 +27,7 @@ export const INTEGRATIONS_MACHINE_TAB_PATHS: ReadonlyArray<IntegrationsTabPath> 
   "/settings/integrations/mcp",
   "/settings/integrations/devices",
   "/settings/integrations/slack",
+  "/settings/integrations/sharing",
 ];
 
 export const INTEGRATIONS_PREVIEW_TAB_PATH: IntegrationsTabPath = "/settings/integrations/preview";
@@ -55,6 +57,7 @@ const TAB_BY_ANCHOR: Readonly<Record<string, IntegrationsTabId>> = {
   devices: "devices",
   browser: "preview",
   slack: "slack",
+  sharing: "sharing",
 };
 
 /**

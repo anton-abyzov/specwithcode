@@ -2,7 +2,6 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type { ReactNode } from "react";
 import {
   LIVE_AGENT_CLOUD_SPEECH,
-  LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE,
   speechBackendOf,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -10,6 +9,12 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 
 import { useTx } from "../../i18n";
+import {
+  OPENAI_SPEECH_DETAIL,
+  OPENAI_SPEECH_LABEL,
+  speechBilling,
+  speechKeySource,
+} from "./jarvisSpeech";
 import { ChoiceRow, KeyRow } from "./LiveAgentSettings";
 import { SettingsRow } from "./settingsLayout";
 
@@ -26,36 +31,10 @@ const BACKENDS: ReadonlyArray<{
   { value: "apple", ...ON_THIS_MAC },
   {
     value: "openai-realtime",
-    label: "OpenAI real-time transcription (GPT-Live Transcribe)",
-    hint: "Audio is sent to OpenAI while you speak. OpenAI bills each use to your API key. A ChatGPT subscription does not cover it.",
+    label: OPENAI_SPEECH_LABEL,
+    hint: OPENAI_SPEECH_DETAIL,
   },
 ];
-
-// Three decimals: the listed price is under two cents, and rounding it would understate it.
-const perMinute = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 3,
-  maximumFractionDigits: 3,
-}).format(LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE);
-
-/** Which key OpenAI transcription uses with this config, in one sentence. */
-function speechKeySource(
-  config: Pick<LiveAgentConfig, "provider" | "hasKey" | "hasSpeechKey">,
-  tx: ReturnType<typeof useTx>,
-): string {
-  if (config.hasSpeechKey === true) return tx("Speech uses this key.");
-  if (config.provider === "openai" && config.hasKey)
-    return tx(
-      "Uses the OpenAI API key saved above. Add a separate key here to use a different one.",
-    );
-  return tx(
-    "Add an OpenAI API key to use this. Until then {name} uses speech recognition on this Mac.",
-    {
-      name: LIVE_AGENT_NAME,
-    },
-  );
-}
 
 /**
  * Speech to text: Apple's recognizer on this Mac, or OpenAI's real-time transcription by an
@@ -111,9 +90,19 @@ export function SpeechBackendChoice(props: {
       <ChoiceRow
         id="live-agent-speech"
         title={title}
-        description={tx("How {name} turns what you say into text.", { name: LIVE_AGENT_NAME })}
+        description={tx(
+          "Choose how {name} hears you. Your model and spoken replies stay the same.",
+          { name: LIVE_AGENT_NAME },
+        )}
         value={backend}
-        options={options}
+        options={options.map((option) => ({
+          ...option,
+          label: tx(option.label),
+          hint:
+            option.value === "openai-realtime"
+              ? [tx(option.hint), speechBilling(tx)].join(" ")
+              : tx(option.hint),
+        }))}
         disabled={props.busy}
         onChange={(speechBackend) => void props.save({ speechBackend })}
       />
@@ -133,6 +122,11 @@ export function SpeechBackendChoice(props: {
             "Kept in this Mac's secret store and sent only to OpenAI for speech. It is never shown again.",
           )}
           hasKey={props.config.hasSpeechKey === true}
+          emptyLabel={
+            props.config.provider === "openai" && props.config.hasKey
+              ? tx("No separate key saved")
+              : undefined
+          }
           disabled={props.busy}
           onSave={(speechApiKey) => props.save({ speechApiKey })}
         />
@@ -147,12 +141,6 @@ export function SpeechBackendChoice(props: {
             {tx(
               "When OpenAI cannot transcribe a request, {name} uses speech recognition on this Mac for that request and shows a note.",
               { name: LIVE_AGENT_NAME },
-            )}
-          </p>
-          <p>
-            {tx(
-              "OpenAI lists {price} per minute of audio. It does not count toward the spend cap per session.",
-              { price: perMinute },
             )}
           </p>
         </div>

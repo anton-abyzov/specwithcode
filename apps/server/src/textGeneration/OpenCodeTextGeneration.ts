@@ -16,6 +16,7 @@ import * as OpenCodeServerOwner from "../provider/OpenCodeServerOwner.ts";
 
 const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateSkill",
+  "generateEvalCases",
   "generateCommitMessage",
   "generatePrContent",
   "generateHandoffNote",

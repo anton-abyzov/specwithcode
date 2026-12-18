@@ -5,14 +5,12 @@ import {
   LIVE_AGENT_CONSENT_VERSION,
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS,
-  OPENAI_DECISIONS_MODEL,
   consentCovers,
-  LIVE_AGENT_CLOUD_SPEECH,
+  speechAudioRecipients,
   parseConfigPatch,
   practicePhase,
   practiceSaid,
   STEP_TIME_PHRASE,
-  speechBackendOf,
   stepSeconds,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -58,24 +56,22 @@ import {
   planChoosable,
   planSummary,
   planUsable,
+  planUsageLine,
   resetLabel,
   savePlanChoice,
   usePlanStatus,
 } from "./AskPersiPlan";
-import { type LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
-import { SPEECH_MODELS, MAC_SPEECH_MODEL, SpeechModelList } from "./SpeechModelList";
 import {
-  choosesLocalSpeech,
-  localSpeechListModel,
-  localSpeechMissing,
-  LocalSpeechMissingNote,
-  retryLocalSpeech,
-  useLocalSpeechFlag,
-  WithLocalSpeech,
-  type LocalSpeechModel,
-} from "./LocalSpeechModel";
+  LIVE_AGENT_PLAN_TIER_TEXT,
+  planRecommendedTier,
+  planTierRuns,
+  type LiveAgentPlanTier,
+} from "@specweave-studio/shared/liveAgent/planStatus";
+import { JarvisSpeechSetup } from "./JarvisSpeechSetup";
+import { choosesLocalSpeech, useLocalSpeechFlag, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
 import {
+  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -93,7 +89,7 @@ import { canHostVoiceCall } from "../../studio/voiceCallSupport";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { StarOnGitHubButton } from "../github/StarOnGitHub";
 import { VoiceSettings } from "../studio/VoiceSettings";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -108,8 +104,16 @@ import { statusReasonText } from "./LiveAgentSettings";
 import {
   DECIDER_MEASURED,
   JEV_SUGGESTED,
+  MISSING_DECISIONS_KEY_SHORT,
+  MODEL_ROLE,
+  SAFETY_CHECK_PAGE_LINE,
+  SAFETY_CHECK_ROLE,
+  deciderNote,
   deciderOrder,
+  deciderTitle,
   decisionsNeedsOwnKey,
+  friendlyModel,
+  missingKeyAlternatives,
   suggestsJev,
 } from "./liveAgentDeciderText";
 import {
@@ -129,6 +133,18 @@ import {
  * review's More options, where a spoken reply can be tried.
  */
 type Page = "welcome" | "model" | "access" | "voice" | "review" | "sample";
+/** The last page shows the summary, or one of its choices in its place. */
+type View = "summary" | "check" | "more";
+/**
+ * A screen the person came from, and the control that opened the next one, so Back goes to the
+ * screen actually seen before and puts focus back on that control.
+ */
+type Spot = { readonly page: Page; readonly view: View; readonly opener?: string | undefined };
+/**
+ * Leaves an inner screen for the one that opened it and answers true, or answers false on a main
+ * page. On "close", true means the page will close the window after saving the limit.
+ */
+type StepBack = (how?: "close") => boolean;
 type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
 type Tx = ReturnType<typeof useTx>;
 const descriptions = {
@@ -144,7 +160,11 @@ const descriptions = {
     KeyboardIcon,
   ],
   microphone: ["Microphone", "Listen once after setup or when you press your shortcut.", MicIcon],
-  speech: ["Speech Recognition", "Turn speech into words on this Mac.", AudioLinesIcon],
+  speech: [
+    "Speech Recognition",
+    "Use Apple speech recognition for local requests and backup.",
+    AudioLinesIcon,
+  ],
 } as const;
 
 const MODEL_NOTES: Readonly<Record<string, string>> = {
@@ -168,11 +188,7 @@ const wholeDollars = new Intl.NumberFormat("en-US", {
 /** `$8`, `$0.75`: no cents on a whole amount. */
 const usd = { format: (n: number) => (Number.isInteger(n) ? wholeDollars : dollars).format(n) };
 
-/** A model's name for people: the preset's label, or the id a custom server uses. */
-export function friendlyModel(id: string): string {
-  if (id === OPENAI_DECISIONS_MODEL) return "GPT-6 Luna";
-  return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
-}
+export { friendlyModel };
 
 /**
  * What each safety check does, in one line, and whether it needs a key. `planner` is the
@@ -184,48 +200,16 @@ function deciderLine(
   tx: Tx,
   planner: string = friendlyModel(config.model),
 ): string {
-  switch (decider) {
-    case "openai-decisions":
-      return (
-        tx("{model} takes a quick second look before each click.", {
-          model: friendlyModel(OPENAI_DECISIONS_MODEL),
-        }) +
-        (config.provider !== "openai" && decisionsNeedsOwnKey(config)
-          ? " " +
-            (config.provider === PLAN
-              ? tx(
-                  "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
-                )
-              : tx("Needs its own OpenAI API key."))
-          : "")
-      );
-    case "jev":
-      return tx("A very fast, low-cost check through OpenRouter or TypeSafe.");
-    case "planner":
-      return config.provider === PLAN
-        ? tx(
-            "{model} checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
-            {
-              model: planner || tx("Your model"),
-            },
-          )
-        : tx("{model} checks its own steps. Nothing extra is sent.", {
-            model: planner || tx("Your model"),
-          }) + (config.provider === "openai" ? "" : " " + tx("No extra key needed."));
-    case "off":
-      return (
-        tx(
-          "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
-        ) + (config.provider === "openai" ? "" : " " + tx("No key needed."))
-      );
-  }
+  return deciderNote(
+    decider,
+    {
+      provider: config.provider,
+      model: planner || tx("Your model"),
+      needsOwnKey: decisionsNeedsOwnKey(config),
+    },
+    tx,
+  );
 }
-const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
-  "openai-decisions": "OpenAI Decisions",
-  jev: "Jev",
-  planner: "Same model",
-  off: "Built-in rules only",
-};
 /** What a model change fixes: a window resumed for one of these opens on the model page. */
 const MODEL_REASONS: readonly (LiveAgentStatusReason | undefined)[] = [
   "no_model",
@@ -253,8 +237,9 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const [flight] = useState(takeHandsFlight);
   // Opened by a start that was refused: only the step still needed, not the whole welcome.
   const [resume] = useState(takeHandsResume);
-  // Close, Escape and a click outside leave an inner page first; only the main pages end the setup.
-  const stepBack = useRef<(() => boolean) | null>(null);
+  // Escape and a click outside leave an inner page for the screen that opened it; on a main page
+  // they end the setup. The close button always ends it, after saving a limit still being typed.
+  const stepBack = useRef<StepBack | null>(null);
   const popup = useRef<HTMLDivElement>(null);
   useEffect(
     () => () => {
@@ -265,8 +250,9 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && !stepBack.current?.()) onClose();
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (!stepBack.current?.(details.reason === "close-press" ? "close" : undefined)) onClose();
       }}
     >
       <DialogPopup
@@ -320,7 +306,7 @@ function SummaryRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-2 max-sm:grid-cols-[1fr_auto]">
+    <div className="grid grid-cols-[9.5rem_1fr_auto] items-start gap-x-4 gap-y-2 py-1.5 max-sm:grid-cols-[1fr_auto] max-sm:py-2">
       <dt className="flex items-start gap-1 pt-0.5 text-sm text-muted-foreground max-sm:col-span-2">
         {label}
       </dt>
@@ -454,7 +440,7 @@ export function HandsSteps({
   bridge: HandsBridge;
   onClose: () => void;
   /** Set to this window's way back while it is open; it answers whether there was one. */
-  stepBack?: RefObject<(() => boolean) | null>;
+  stepBack?: RefObject<StepBack | null>;
   /** Where Jev's provider and key are saved; without it the window cannot set up Jev. */
   environmentId?: EnvironmentId;
   /** Where the chevron was on screen when the sidebar button opened this window. */
@@ -475,6 +461,7 @@ export function HandsSteps({
   const accessCheck = typeof probe === "string" ? probe : "failed";
   // A recheck asked for while another task held the lock; it runs when that task ends.
   const recheckQueued = useRef(false);
+  const recheckVersion = useRef(0);
   const [page, setPage] = useState<Page>("welcome");
   // While a resumed window finds its step, Welcome is not shown, not even for a frame.
   const [resuming, setResuming] = useState(resume);
@@ -488,6 +475,23 @@ export function HandsSteps({
   // A page change removes the button that had focus. Put focus on the window at once: left on
   // the page body, the dialog moves it there a frame later, after a quick Tab may have reached
   // the next control, and the Enter meant for that control is lost.
+  // Back to a screen puts focus on the control that opened the one just left, such as More
+  // options. It waits until that control is drawn and enabled, and never takes focus from a
+  // control the person moved to meanwhile.
+  const returnFocus = useRef<Spot | null>(null);
+  useLayoutEffect(() => {
+    const want = returnFocus.current;
+    const root = pageMotion.current;
+    if (!want?.opener || !root || typeof root.querySelector !== "function") return;
+    if (want.page !== spot.current.page || want.view !== spot.current.view) return;
+    const control = root.querySelector<HTMLElement>(`[data-return="${want.opener}"]`);
+    if (!control || control.matches(":disabled")) return;
+    const popup = root.closest<HTMLElement>("[data-slot=dialog-popup]");
+    const now = document.activeElement;
+    returnFocus.current = null;
+    if (now === document.body || now === popup || now === null || !root.contains(now))
+      control.focus({ preventScroll: false });
+  });
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
     const popup = pageMotion.current?.closest<HTMLElement>("[data-slot=dialog-popup]");
@@ -512,7 +516,8 @@ export function HandsSteps({
   const [asked, setAsked] = useState<readonly LiveAgentPermissionName[]>([]);
   const [pendingPane, setPendingPane] = useState<LiveAgentPermissionName | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<"idle" | "working" | "recheck">("idle");
+  const busy = activity !== "idle";
   // Model page.
   const [choice, setChoice] = useState("");
   const [listed, setListed] = useState<readonly string[] | null>(null);
@@ -521,12 +526,44 @@ export function HandsSteps({
   const routes = useServerRoutes(choice, setup?.config);
   // Last page.
   // The last page shows the summary, or one of its choices in its place.
-  const [view, setView] = useState<"summary" | "check" | "more">("summary");
+  const [view, setView] = useState<View>("summary");
   const editing = view !== "summary";
+  // Where the person is now, read by navigation that finishes after an await.
+  const spot = useRef<Spot>({ page, view });
+  spot.current = { page, view: page === "review" ? view : "summary" };
+  // The screens that led here, newest last: Back walks them in reverse.
+  const trail = useRef<Spot[]>([]);
+  /**
+   * Notes a move forward to `next`. Going on to the screen just left (Allow Hear on the voice step,
+   * then Continue on access; Continue after a Change) counts as going back to it, so Back never
+   * loops between two screens.
+   */
+  function record(next: Spot, opener?: string) {
+    // While resuming, the person saw only the progress message. Welcome was never shown.
+    if (resuming) return;
+    const here = spot.current;
+    if (here.page === next.page && here.view === next.view) return;
+    const last = trail.current.at(-1);
+    returnFocus.current = null;
+    // An explicit opener starts a new visit even when the same page is just behind us.
+    if (!opener && last && last.page === next.page && last.view === next.view) {
+      trail.current = trail.current.slice(0, -1);
+      returnFocus.current = last;
+      return;
+    }
+    trail.current = [...trail.current, { ...here, opener }];
+  }
+  /** Opens a choice of the last page in its place: More options or the safety check. */
+  function openView(next: View, opener: string) {
+    if (next === "more") cancelRecheck();
+    record({ page: "review", view: next }, opener);
+    setView(next);
+  }
   // The model page opened from the last page's Change, so leaving it goes back there.
   const [changing, setChanging] = useState(false);
   const [checkKey, setCheckKey] = useState("");
   const [cap, setCap] = useState("");
+  const afterOptionsSave = useRef<(() => void | Promise<void>) | null>(null);
   // Voice step: spoken replies are saved on Continue, the one way on from this page.
   const [speakDraft, setSpeakDraft] = useState(false);
   const voice = usePrimarySettings((settings) => settings.voice);
@@ -546,7 +583,8 @@ export function HandsSteps({
     (chord) => setConflicts(chord ? [chord] : []),
   );
   const status = setup?.status;
-  const consent = !!setup && consentCovers(setup.config, setup.status.recipients);
+  const audio = speechAudioRecipients(config ?? null);
+  const consent = !!setup && consentCovers(setup.config, setup.status.recipients, audio);
   // The ChatGPT plan is offered once this Mac can check it; a saved plan the server still lets
   // run is shown too. A build without the check never names it.
   const planWorks = config?.provider === "codex-plan" && status?.reason !== "codex_unavailable";
@@ -585,13 +623,29 @@ export function HandsSteps({
     planDraftBefore.current = planDraft;
     setPlanOptions(true);
   };
+  function closePlanOptions() {
+    returnFocus.current = { page: "model", view: "summary", opener: "plan-options" };
+    setPlanOptions(false);
+  }
   const planShown = plan.check.kind === "read" ? plan.check.status : null;
-  const planPick = planShown
-    ? {
-        model: planDraft.model ?? initialPlanModel(planShown, planShown.model),
-        tier: planDraft.tier ?? planShown.tier,
-      }
+  const planModelPick = planShown
+    ? (planDraft.model ?? initialPlanModel(planShown, planShown.model))
     : null;
+  // The plan chosen for the first time, with no speed ever saved, starts on the recommended speed
+  // (Faster where the model offers it) and saves it on Continue. A saved speed, or a plan already
+  // in use without one, keeps what it has.
+  const planFirstChoice = !!planShown && config?.provider !== PLAN && !planShown.tierSaved;
+  const planPick =
+    planShown && planModelPick !== null
+      ? {
+          model: planModelPick,
+          tier:
+            planDraft.tier ??
+            (planFirstChoice
+              ? planRecommendedTier(planShown.models.find((entry) => entry.id === planModelPick))
+              : planShown.tier),
+        }
+      : null;
   const planOffersChoice =
     !!bridge.planChoose && !!planShown && planShown.models.length > 0 && planChoosable(plan.check);
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;
@@ -629,18 +683,18 @@ export function HandsSteps({
   const fail = (code: string) => setError(liveAgentErrorText(code, tx));
   // A single owner for probes and practice. A focus change while a mic or a
   // permission sheet is up must never launch a second helper.
-  async function run(task: () => Promise<unknown>, options?: { keepError: boolean }) {
+  async function run(task: () => Promise<unknown>, kind: "working" | "recheck" = "working") {
     if (lock.current || practiceTask.current) return;
     lock.current = true;
-    setBusy(true);
-    if (!options?.keepError) setError("");
+    setActivity(kind);
+    if (kind === "working") setError("");
     try {
       await task();
     } catch {
       if (active.current) fail("unavailable");
     } finally {
       lock.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setActivity("idle");
     }
     if (recheckQueued.current && active.current) recheckSoon();
   }
@@ -651,7 +705,13 @@ export function HandsSteps({
       return;
     }
     recheckQueued.current = false;
-    void run(refresh, { keepError: true });
+    void run(() => refresh(recheckVersion.current), "recheck");
+  }
+  // Discard the old screen's answer and queued focus events. The helper remains reserved
+  // until it finishes. The summary and sample each request a fresh reading on entry.
+  function cancelRecheck() {
+    recheckVersion.current++;
+    recheckQueued.current = false;
   }
   function savedPreset(saved: LiveAgentConfig | undefined) {
     return saved?.provider === "openai"
@@ -670,7 +730,12 @@ export function HandsSteps({
     // Another provider: the OpenAI key's model list does not apply.
     if (isServerRoute(next) || next === PLAN) setListed(null);
   }
-  function go(next: Page) {
+  /**
+   * Shows `next`. A move forward is noted for Back, with the control that opened it; `back` is a
+   * move Back already took off the trail.
+   */
+  function go(next: Page, options: { readonly back?: boolean; readonly opener?: string } = {}) {
+    if (!options.back) record({ page: next, view: "summary" }, options.opener);
     // A rejected replacement belongs to its editor. Only a lost saved binding follows us.
     setConflicts((previous) => previous.filter((chord) => chord === config?.shortcut));
     setVoiceOpen(false);
@@ -699,8 +764,10 @@ export function HandsSteps({
             : (preset?.value ?? ""),
       );
     }
-    if (next === "review" && config) setCap(String(config.capUsd));
-    if (next === "voice") setSpeakDraft(!!config?.speak);
+    if (next === "review" && config && !options.back) setCap(String(config.capUsd));
+    // Returning from Allow Hear keeps the spoken reply choice until Voice's Continue saves it.
+    if (next === "voice" && returnFocus.current?.opener !== "allow-hear")
+      setSpeakDraft(!!config?.speak);
     setPage(next);
   }
   async function read(patch?: LiveAgentConfigPatch) {
@@ -739,12 +806,12 @@ export function HandsSteps({
     setLastReport(value);
     setProbe("idle");
   }
-  async function refresh() {
+  async function refresh(version?: number) {
     setProbe("checking");
     const result = await bridge
       .permissions()
       .catch(() => ({ ok: false as const, error: "unavailable" }));
-    if (!active.current) return;
+    if (!active.current || (version !== undefined && version !== recheckVersion.current)) return;
     if (result.ok) {
       recordReport(result.value);
       return result.value;
@@ -770,12 +837,13 @@ export function HandsSteps({
       !showVoiceAccess
     )
       return;
-    if (voiceOpen) return;
+    // More options uses no permissions. The sample and summary both check on entry.
+    if (voiceOpen || (page === "review" && view === "more")) return;
     // A focus event during a probe or practice must wait for the helper to be free.
     const check = () => recheckSoon();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [bridge, page, voiceOpen, showVoiceAccess]);
+  }, [bridge, page, view, voiceOpen, showVoiceAccess]);
   useEffect(() => {
     if (!report) return;
     const missing = report.required.filter((name) => report.permissions[name] !== "granted");
@@ -822,11 +890,15 @@ export function HandsSteps({
    * Shows the access page with a fresh reading; never a checklist from a previous one, even for
    * one frame. `orReview` goes on to the summary when everything needed is already allowed.
    */
-  async function openAccess(orReview = false) {
+  async function openAccess(orReview = false, back = false) {
+    const opener = page === "voice" ? "allow-hear" : undefined;
     const current = await refresh();
     if (!active.current) return;
-    if (!current) return setPage("access");
-    go(orReview && current.ready ? "review" : "access");
+    if (!current) {
+      if (!back) record({ page: "access", view: "summary" }, opener);
+      return setPage("access");
+    }
+    go(orReview && current.ready ? "review" : "access", opener ? { back, opener } : { back });
   }
   /**
    * A resumed window goes to the step still needed once the first read is in: the model page, or
@@ -866,8 +938,11 @@ export function HandsSteps({
   async function openSample() {
     const current = await refresh();
     if (!active.current) return;
-    if (!current) return setPage("sample");
-    go("sample");
+    if (!current) {
+      record({ page: "sample", view: "summary" }, "voice-options");
+      return setPage("sample");
+    }
+    go("sample", { opener: "voice-options" });
   }
   /** The voice step's Change shortcut: saved at once, with the same conflict choices. */
   async function changeShortcut(shortcut: string) {
@@ -898,7 +973,7 @@ export function HandsSteps({
     }
     // Reserve a single continuation synchronously, before React updates the footer.
     lock.current = true;
-    setBusy(true);
+    setActivity("working");
     const ticket = ++practiceTicket.current;
     voicePractice.stop();
     setPhase("stopping");
@@ -910,41 +985,92 @@ export function HandsSteps({
       lock.current = false;
       if (active.current) {
         if (practiceTicket.current === ticket) setPhase(null);
-        setBusy(false);
+        setActivity("idle");
       }
     }
     if (active.current) then?.();
     if (active.current && recheckQueued.current) recheckSoon();
   }
-  /** Leaves an inner page for the one that opened it. False on a main page. */
-  function back(): boolean {
-    if (page === "review" && editing) {
-      // Escape does not blur the field, so a typed limit is saved here too.
-      if (view === "more") saveCap();
-      setView("summary");
-      recheckSoon();
-      return true;
-    }
+  const backTo = trail.current.at(-1);
+  // A return to an opener needs no helper and can proceed during a passive access check.
+  const backDuringCheck =
+    activity === "recheck" &&
+    (backTo?.page === "review" || backTo?.opener === "allow-hear") &&
+    (view !== "more" || cap === String(config?.capUsd));
+  const backDisabled = busy && !backDuringCheck;
+  /**
+   * Goes back to the screen seen before this one, puts focus on the control that opened this one,
+   * and keeps every choice made. False when there is no earlier screen on record.
+   */
+  function goBack(): boolean {
     if (showPlanOptions) {
+      // Back restores the pick from before the inner view opened; Done keeps the new one.
       setPlanDraft(planDraftBefore.current);
-      setPlanOptions(false);
+      closePlanOptions();
       return true;
     }
-    if (page === "model" && changing) {
-      go("review");
-      recheckSoon();
+    const to = trail.current.at(-1);
+    if (!to) return false;
+    const from = spot.current;
+    if (lock.current && !backDuringCheck && !(to.page === from.page && from.view !== "more"))
       return true;
-    }
-    // While macOS or a check still holds the sample page, closing must stay possible.
-    if (page === "sample" && canReview && !lock.current) {
-      void leavePractice(() => {
-        go("review");
-        setView("more");
+    const arrive = () => {
+      trail.current = trail.current.slice(0, -1);
+      returnFocus.current = to;
+      if (to.page === from.page) setView(to.view);
+      // Access is shown from a fresh reading, as when it was first reached.
+      else if (to.page === "access") void run(() => openAccess(false, true));
+      else {
+        go(to.page, { back: true });
+        if (to.page === "review") setView(to.view);
+      }
+      if (
+        (to.page === "review" && to.view !== "more") ||
+        (backDuringCheck && to.opener === "allow-hear")
+      )
         recheckSoon();
-      });
+    };
+    if (backDuringCheck) {
+      cancelRecheck();
+      arrive();
+    } else if (from.view === "more") saveOptions(arrive);
+    else if (from.page === "sample" || practiceTask.current) void leavePractice(arrive);
+    else arrive();
+    return true;
+  }
+  /**
+   * Escape and a click outside: an inner screen (a choice of the last page, Voice options, the
+   * model or the voice step opened from the summary's Change, the plan's model and speed) goes
+   * back; a main page answers false and the window closes. With "close" only a typed limit is
+   * saved.
+   */
+  function back(how?: "close"): boolean {
+    if (how === "close") {
+      if (page !== "review" || view !== "more") return false;
+      // If the write is underway, Close supersedes its destination without a second write.
+      if (afterOptionsSave.current) afterOptionsSave.current = onClose;
+      else if (!lock.current) saveOptions(onClose);
+      else return false;
       return true;
     }
-    return false;
+    const opened = trail.current.at(-1);
+    const fromChange =
+      page !== "review" && opened?.page === "review" && opened.opener?.startsWith("change-");
+    const inner =
+      showPlanOptions ||
+      (page === "review" && editing) ||
+      (page === "access" && opened?.opener === "allow-hear") ||
+      page === "sample" ||
+      (page === "model" && changing) ||
+      fromChange === true;
+    if (!inner) return false;
+    if (goBack()) return true;
+    // Nothing on record (an inner screen reached some other way): the summary is its parent.
+    void leavePractice(() => {
+      go("review", { back: true });
+      recheckSoon();
+    });
+    return true;
   }
   useEffect(() => {
     if (!stepBack) return;
@@ -953,10 +1079,11 @@ export function HandsSteps({
       stepBack.current = null;
     };
   });
-  function saveCap() {
+  // A blur fires before the click that caused it. Commit the limit with that action so the
+  // write cannot disable its own button or race a second write on the way out.
+  function saveOptions(then: () => void | Promise<void>, speak?: boolean) {
     if (!config) return;
-    const value = Number(cap.trim());
-    if (cap.trim() === "" || value === config.capUsd) return setCap(String(config.capUsd));
+    const value = cap.trim() === "" ? config.capUsd : Number(cap.trim());
     if (parseConfigPatch({ capUsd: value }) === null) {
       setCap(String(config.capUsd));
       return setError(
@@ -966,8 +1093,23 @@ export function HandsSteps({
         }),
       );
     }
+    const patch: LiveAgentConfigPatch = {
+      ...(value !== config.capUsd ? { capUsd: value } : {}),
+      ...(speak !== undefined ? { speak } : {}),
+    };
     void run(async () => {
-      await read({ capUsd: value });
+      if (value === config.capUsd && speak === undefined) {
+        setCap(String(value));
+        return then();
+      }
+      afterOptionsSave.current = then;
+      try {
+        if (!(await read(patch))) return;
+        setCap(String(value));
+        return afterOptionsSave.current();
+      } finally {
+        afterOptionsSave.current = null;
+      }
     });
   }
   function rehearse(
@@ -1118,6 +1260,9 @@ export function HandsSteps({
     // Only a plan that answered may be saved; the panel says what to do otherwise.
     // A plan whose saved model is gone may be saved with another model it offers.
     if (plan.supported && !planChoosable(plan.check)) return;
+    // The server needs the provider first. Keep the exact choice across a partial save,
+    // including Standard selected explicitly when no tier has ever been saved.
+    if (planFirstChoice && planPick && planOffersChoice) setPlanDraft(planPick);
     const saved =
       setup.config.provider === "codex-plan" ? setup : await read({ provider: "codex-plan" });
     if (!saved) return;
@@ -1126,13 +1271,21 @@ export function HandsSteps({
     if (planShown && planPick && bridge.planChoose) {
       const choice = {
         ...(planPick.model !== planShown.model ? { model: planPick.model } : {}),
-        ...(planPick.tier !== planShown.tier ? { tier: planPick.tier } : {}),
+        // A first plan setup with the speeds shown saves its speed even when it is the default, so
+        // Standard picked on purpose is never replaced by the recommended speed later. Without the
+        // speeds on screen nothing was chosen, so nothing is marked as saved.
+        ...(planPick.tier !== planShown.tier ||
+        (planOffersChoice &&
+          !planShown.tierSaved &&
+          (planFirstChoice || planDraft.tier !== undefined))
+          ? { tier: planPick.tier }
+          : {}),
       };
       if (choice.model !== undefined || choice.tier !== undefined) {
         const result = await savePlanChoice(bridge, choice);
         if (!active.current) return;
         if (!result.ok) return fail(result.error);
-        plan.accept(result.value);
+        if (!plan.accept(result.value)) return fail("unavailable");
         setPlanDraft({});
       }
     }
@@ -1233,13 +1386,20 @@ export function HandsSteps({
     if (!current.ok) return fail(current.error);
     if (current.value.version !== setup.config.version) {
       setListed(null);
-      go("welcome");
+      // Everything is read again from the first page, so nothing earlier is offered as Back.
+      trail.current = [];
+      shortened.current = false;
+      go("welcome", { back: true });
       if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
     }
     if (!consent) {
       const saved = await read({
-        consent: { recipients: [...status.recipients], version: LIVE_AGENT_CONSENT_VERSION },
+        consent: {
+          recipients: [...status.recipients],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          ...(audio.length > 0 ? { audio: [...audio] } : {}),
+        },
       });
       if (!saved?.status.ready) {
         if (saved?.status.reason)
@@ -1490,9 +1650,7 @@ export function HandsSteps({
                   },
                 ),
     sample: hint,
-    voice: tx(
-      "After setup, press your shortcut to open the bar. Type there or, with voice access, say one request.",
-    ),
+    voice: tx("Use the shortcut to open the bar. Type anytime or speak with voice access."),
     model: showPlanOptions
       ? tx(
           "Your ChatGPT plan offers these models with pictures. Your choice is saved when you continue.",
@@ -1506,7 +1664,7 @@ export function HandsSteps({
         : tx("The model sees your screen and decides each step."),
     review:
       view === "check"
-        ? tx("A quick second look before each click, typing or key press.")
+        ? tx(SAFETY_CHECK_PAGE_LINE)
         : view === "more"
           ? tx("Optional. Nothing here is needed to start.")
           : tx(
@@ -1691,6 +1849,26 @@ export function HandsSteps({
                     <PlanConnectSteps check={plan.check} />
                   )}
                 </PlanStatusPanel>
+                {/* A first plan setup starts on the recommended speed: say so, and what it uses,
+                    before Continue saves it. */}
+                {planFirstChoice &&
+                  planPick &&
+                  planOffersChoice &&
+                  planDraft.tier === undefined &&
+                  planPick.tier !== planShown?.tier &&
+                  (() => {
+                    const entry = planShown?.models.find((item) => item.id === planPick.model);
+                    return (
+                      <p className="text-xs text-muted-foreground" data-plan-recommended>
+                        {tx("{tier} is recommended for a new setup and is saved with Continue.", {
+                          tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[planPick.tier].label),
+                        })}
+                        {entry
+                          ? ` ${planUsageLine(entry, planTierRuns(planPick.tier, entry), tx)}`
+                          : ""}
+                      </p>
+                    );
+                  })()}
               </div>
             ) : null
           ) : needsKey ? (
@@ -1780,8 +1958,6 @@ export function HandsSteps({
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
-  // OpenAI Decisions takes only an OpenAI API key, never the plan sign-in; Same model needs no key.
-  const planNoKey = needsCheckKey && config?.provider === PLAN;
   // The plan's own label for the Same model card, never the raw id.
   const plannerLabel = config
     ? ((config.provider === PLAN
@@ -1798,6 +1974,19 @@ export function HandsSteps({
     page === (MODEL_REASONS.includes(why) ? "model" : "review") &&
     !editing &&
     !showPlanOptions;
+  const resumeReason = whyShown && why && config && (
+    <span
+      role="status"
+      data-resume-reason={why}
+      className="text-sm font-medium text-warning-foreground"
+    >
+      {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
+      {statusReasonText(why, config.decider, tx)}
+    </span>
+  );
+  // While the check is missing its key, explain the choice in place of the launch instructions.
+  // The shortcut and stop instructions return as soon as the person can agree and start.
+  const explainKey = whyShown && why === "no_decision_key";
   // The Voice row uses the same Hear reading as the Start button.
   const summary = config
     ? setupSummary(
@@ -1848,6 +2037,42 @@ export function HandsSteps({
       </div>
     </form>
   );
+  // OpenAI Decisions with no key: nothing starts, so nothing is sent or charged. The way on is a
+  // key, or another check picked here in one click; the Safety check page says what each costs and
+  // agreeing again comes with the next start. The check is never switched by itself, and Built-in
+  // rules only is not offered as a way around a missing key. One line, so the summary keeps its
+  // height. On the ChatGPT plan it says why: OpenAI Decisions takes only an OpenAI API key, never
+  // the plan sign-in, so Same model, which needs no key, is offered first.
+  const jevReady = jevSettings.provider !== "off" && jevSettings.apiKey.length > 0;
+  const missingKeyLine = config && (
+    <span role="alert" data-missing-check-key>
+      {config.provider === PLAN
+        ? (summary?.safety ?? tx("Needs an API key, not your plan."))
+        : tx("Add an OpenAI key below, or use")}{" "}
+      {missingKeyAlternatives({ provider: config.provider, jevReady }).map((decider, index) => (
+        <Fragment key={decider}>
+          {index > 0 && ` ${tx("or")} `}
+          <Button
+            size="sm"
+            variant="link"
+            className="h-auto p-0 align-baseline"
+            disabled={busy}
+            aria-label={tx("Use {check}", { check: deciderTitle(decider, tx) })}
+            onClick={() =>
+              void run(async () => {
+                await read({ decider });
+              })
+            }
+          >
+            {index === 0 && config.provider === PLAN
+              ? tx("Use {check}", { check: deciderTitle(decider, tx) })
+              : deciderTitle(decider, tx)}
+          </Button>
+        </Fragment>
+      ))}
+      .
+    </span>
+  );
   const jevConnection = (hint = true) =>
     environmentId ? (
       <JevConnection
@@ -1881,35 +2106,24 @@ export function HandsSteps({
                 await read({ decider });
               });
             }}
-            title={
-              decider === "openai-decisions"
-                ? `${tx(DECIDER_LABELS[decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
-                : tx(DECIDER_LABELS[decider])
-            }
+            title={deciderTitle(decider, tx)}
             note={deciderLine(decider, config, tx, plannerLabel)}
           />
         ))}
       </div>
       {config.decider === "jev" && jevConnection()}
-      {needsCheckKey && checkKeyField}
+      {needsCheckKey && (
+        <>
+          <p role="alert" className="text-sm text-muted-foreground">
+            {tx(MISSING_DECISIONS_KEY_SHORT)}
+          </p>
+          {checkKeyField}
+        </>
+      )}
     </div>
   );
-  const deciderDetail = planNoKey ? (
-    <>
-      <span role="alert">{summary?.safety}</span>{" "}
-      <InlineButton
-        disabled={busy}
-        onClick={() =>
-          void run(async () => {
-            await read({ decider: "planner" });
-          })
-        }
-      >
-        {tx("Use Same model")}
-      </InlineButton>
-    </>
-  ) : needsCheckKey ? (
-    <span role="alert">{summary?.safety}</span>
+  const deciderDetail = needsCheckKey ? (
+    missingKeyLine
   ) : needsJev ? (
     <span role="alert">
       {tx("Choose where Jev runs and add its key, or pick another safety check.")}
@@ -1917,67 +2131,77 @@ export function HandsSteps({
   ) : (
     summary?.safety
   );
+  // Voice settings sit together, the spending limit apart. Each row wraps on a narrow window.
+  const optionRow = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2";
   const moreOptions = config && (
     <div className="grid gap-5">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium">{tx("Speak replies")}</p>
-          <p className="text-sm text-muted-foreground">
-            {tx("Off by default. Replies are read aloud with your Mac voice.")}
-          </p>
+      <section aria-labelledby="ask-persi-more-voice" className="grid gap-3">
+        <h3 id="ask-persi-more-voice" className="text-sm font-semibold">
+          {tx("Voice")}
+        </h3>
+        <div className={optionRow}>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{tx("Speak replies")}</p>
+            <p className="text-sm text-muted-foreground">
+              {tx("Off by default. Replies are read aloud with your Mac voice.")}
+            </p>
+          </div>
+          <Switch
+            checked={config.speak}
+            disabled={busy}
+            aria-label={tx("Speak replies")}
+            onCheckedChange={(speak) => saveOptions(() => {}, speak)}
+          />
         </div>
-        <Switch
-          checked={config.speak}
-          disabled={busy}
-          aria-label={tx("Speak replies")}
-          onCheckedChange={(speak) =>
-            void run(async () => {
-              await read({ speak });
-            })
-          }
-        />
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium">{tx("Spending limit")}</p>
-          <p className="text-sm text-muted-foreground">
-            {tx("For each time you call it, in US dollars, from {min} to {max}.", {
-              min: usd.format(LIVE_AGENT_CAP_USD.min),
-              max: usd.format(LIVE_AGENT_CAP_USD.max),
-            })}
-          </p>
+        <div className={optionRow}>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{tx("Hear a sample")}</p>
+            <p className="text-sm text-muted-foreground">
+              {tx("Hear how replies sound. Nothing plays until you press a button.")}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            data-return="voice-options"
+            onClick={() => saveOptions(openSample)}
+          >
+            {tx("Voice options")}
+            <ChevronRightIcon aria-hidden className="size-4" />
+          </Button>
         </div>
-        <Input
-          aria-label={tx("Spending limit")}
-          className="w-24"
-          inputMode="decimal"
-          autoComplete="off"
-          disabled={busy}
-          value={cap}
-          onChange={(event) => setCap(event.target.value)}
-          onBlur={saveCap}
-        />
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium">{tx("Voice")}</p>
-          <p className="text-sm text-muted-foreground">
-            {tx("Hear how replies sound. Nothing plays until you press a button.")}
-          </p>
+      </section>
+      <section aria-labelledby="ask-persi-more-spending" className="grid gap-3">
+        <h3 id="ask-persi-more-spending" className="text-sm font-semibold">
+          {tx("Spending")}
+        </h3>
+        <div className={optionRow}>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{tx("Spending limit")}</p>
+            <p className="text-sm text-muted-foreground">
+              {tx("For each time you call it, in US dollars, from {min} to {max}.", {
+                min: usd.format(LIVE_AGENT_CAP_USD.min),
+                max: usd.format(LIVE_AGENT_CAP_USD.max),
+              })}
+              {audio.length > 0 && " " + tx("OpenAI transcription is billed separately.")}
+            </p>
+          </div>
+          <Input
+            aria-label={tx("Spending limit")}
+            className="w-24"
+            inputMode="decimal"
+            autoComplete="off"
+            disabled={busy}
+            value={cap}
+            onChange={(event) => setCap(event.target.value)}
+          />
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void leavePractice(() => void run(openSample))}
-        >
-          {tx("Voice options")}
-        </Button>
-      </div>
+      </section>
     </div>
   );
   const reviewPage = config && status && summary && (
-    <div className="mt-4 w-full text-left">
+    <div className="mt-2 w-full text-left">
       {view === "check" ? (
         deciderEditor
       ) : view === "more" ? (
@@ -1985,7 +2209,14 @@ export function HandsSteps({
       ) : (
         <dl className="divide-y divide-border/70 border-y border-border/70">
           <SummaryRow
-            label={tx("Model")}
+            label={
+              <>
+                {tx("Model")}
+                <InfoTip label={tx("About {topic}", { topic: tx("Model") })}>
+                  {tx(MODEL_ROLE)}
+                </InfoTip>
+              </>
+            }
             value={
               config.provider === "codex-plan" ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
@@ -2010,8 +2241,9 @@ export function HandsSteps({
                 size="sm"
                 variant="link"
                 disabled={busy}
+                data-return="change-model"
                 onClick={() => {
-                  go("model");
+                  go("model", { opener: "change-model" });
                   setChanging(true);
                 }}
               >
@@ -2026,27 +2258,27 @@ export function HandsSteps({
                 <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
                   {config.decider === "off"
                     ? tx("Built-in rules still ask before risky steps.")
-                    : tx(
-                        "A second look checks that each step matches your request. Risky steps still need your approval.",
-                      )}
+                    : tx(SAFETY_CHECK_ROLE)}
                 </InfoTip>
               </>
             }
-            value={
-              config.decider === "openai-decisions"
-                ? `${tx(DECIDER_LABELS[config.decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
-                : tx(DECIDER_LABELS[config.decider])
-            }
+            value={deciderTitle(config.decider, tx)}
             detail={deciderDetail}
             action={
-              <Button size="sm" variant="link" disabled={busy} onClick={() => setView("check")}>
+              <Button
+                size="sm"
+                variant="link"
+                disabled={busy}
+                data-return="change-check"
+                onClick={() => openView("check", "change-check")}
+              >
                 {tx("Change")}
               </Button>
             }
           >
             {needsCheckKey && checkKeyField}
             {needsJev && jevConnection(false)}
-            {jevSuggested && (
+            {jevSuggested && !needsCheckKey && (
               <div className="grid justify-items-start gap-1.5">
                 <p className="text-sm text-muted-foreground">
                   {tx("Jev on OpenRouter stopped 32 of 33 risky test steps.")}
@@ -2077,6 +2309,12 @@ export function HandsSteps({
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
                       : "") +
+                    (audio.length > 0
+                      ? " " +
+                        tx(
+                          "After setup, OpenAI receives microphone audio for spoken requests when a key is available.",
+                        )
+                      : "") +
                     (summary.local ? " " + tx("A local server may forward data.") : "")}
                 </InfoTip>
               </>
@@ -2104,6 +2342,20 @@ export function HandsSteps({
                 {summary.voice}
               </span>
             }
+            action={
+              // The talk shortcut, speech to text and spoken replies, on the voice step.
+              // A one-line row: the link keeps the row at its text height.
+              <Button
+                size="sm"
+                variant="link"
+                className="-my-1"
+                disabled={busy}
+                data-return="change-voice"
+                onClick={() => go("voice", { opener: "change-voice" })}
+              >
+                {tx("Change")}
+              </Button>
+            }
           />
           <SummaryRow
             label={tx("It asks first")}
@@ -2120,7 +2372,9 @@ export function HandsSteps({
           size="sm"
           variant="ghost-muted"
           className="mt-2 -ml-2"
-          onClick={() => setView("more")}
+          disabled={activity === "working"}
+          data-return="more-options"
+          onClick={() => openView("more", "more-options")}
         >
           {tx("More options")}
           <ChevronRightIcon aria-hidden className="size-4" />
@@ -2186,16 +2440,8 @@ export function HandsSteps({
   );
 
   // Voice step -------------------------------------------------------------------------------
-  const appleOnly = (
-    <SpeechModelList
-      label={tx("Speech to text")}
-      models={SPEECH_MODELS}
-      current={MAC_SPEECH_MODEL.id}
-      disabled={busy}
-    />
-  );
   const voicePage = config && (
-    <div className="mt-3 grid w-full gap-5 text-left">
+    <div className="mt-1 grid w-full gap-3 text-left">
       <section aria-labelledby="ask-persi-talk-keys" className="grid gap-2">
         <div className="flex items-center justify-between gap-3">
           <h3 id="ask-persi-talk-keys" className="text-sm font-medium">
@@ -2226,7 +2472,14 @@ export function HandsSteps({
           {tx("Speech to text")}
         </h3>
         <WithLocalSpeech environmentId={environmentId}>
-          {(local) => (local ? speechChoice(config, local) : appleOnly)}
+          {(local) => (
+            <JarvisSpeechSetup
+              config={config}
+              local={local}
+              busy={busy}
+              save={(patch) => void run(() => read(patch))}
+            />
+          )}
         </WithLocalSpeech>
         {access.read && !hearAllowed && (
           <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm">
@@ -2238,6 +2491,7 @@ export function HandsSteps({
               variant="link"
               className="h-auto px-0"
               disabled={busy}
+              data-return="allow-hear"
               onClick={() => void run(() => openAccess())}
             >
               {tx("Allow Hear")}
@@ -2245,7 +2499,7 @@ export function HandsSteps({
           </p>
         )}
       </section>
-      <div className="flex items-center justify-between gap-4 rounded-lg border px-3.5 py-3">
+      <div className="flex items-center justify-between gap-4 rounded-lg border px-3.5 py-2">
         <div>
           <p className="text-sm font-medium">{tx("Also speak replies")}</p>
           <p className="text-sm text-muted-foreground">
@@ -2261,41 +2515,6 @@ export function HandsSteps({
       </div>
     </div>
   );
-  // Speech to text with the local model offered beside the Mac's own recognizer. Use saves at once,
-  // like the shortcut above; nothing downloads without its own click.
-  function speechChoice(saved: LiveAgentConfig, local: LocalSpeechModel) {
-    const backend = speechBackendOf(saved, LIVE_AGENT_CLOUD_SPEECH, true);
-    const missing = localSpeechMissing(saved, local);
-    const current =
-      backend === "parakeet-v3"
-        ? missing
-          ? MAC_SPEECH_MODEL.id
-          : backend
-        : backend === "apple"
-          ? MAC_SPEECH_MODEL.id
-          : backend;
-    return (
-      <>
-        <SpeechModelList
-          label={tx("Speech to text")}
-          models={[MAC_SPEECH_MODEL, localSpeechListModel(local, tx)]}
-          current={current}
-          disabled={busy || local.pending}
-          onUse={(id) =>
-            void run(() =>
-              read({ speechBackend: id === MAC_SPEECH_MODEL.id ? "apple" : "parakeet-v3" }),
-            )
-          }
-          onDownload={() => retryLocalSpeech(local)}
-          onCancel={() => local.cancel()}
-        />
-        {missing && <LocalSpeechMissingNote />}
-        {local.failure !== null && local.status !== null && (
-          <p className="text-xs text-error-foreground">{local.failure}</p>
-        )}
-      </>
-    );
-  }
   // Leaves the voice step and saves a changed spoken-replies choice.
   async function finishVoice() {
     if (config && speakDraft !== config.speak) {
@@ -2303,6 +2522,15 @@ export function HandsSteps({
     }
     if (active.current) await openReview();
   }
+
+  // Back names where it goes when that is an inner screen's parent, for screen readers.
+  const backLabel = showPlanOptions
+    ? undefined
+    : backTo?.page === "review" && backTo.view === "more"
+      ? tx("Back to More options")
+      : backTo?.page === "review" && (editing || page !== "review")
+        ? tx("Back to the summary")
+        : undefined;
 
   // Each grant makes the voice ring pulse once.
   const grants = page === "access" ? access.allowed : 0;
@@ -2345,7 +2573,7 @@ export function HandsSteps({
           className={cn(
             "flex flex-col gap-2 px-6 sm:px-10",
             // On a phone the title starts below the star and close buttons, never under them.
-            leftAligned ? "items-start pt-6 max-sm:pt-16" : "items-center pt-5 text-center",
+            leftAligned ? "items-start pt-5 max-sm:pt-16" : "items-center pt-5 text-center",
           )}
           aria-live="polite"
         >
@@ -2362,8 +2590,9 @@ export function HandsSteps({
           <DialogDescription
             className={cn("text-base text-muted-foreground", !leftAligned && "max-w-md")}
           >
-            {copy[page]}
+            {explainKey ? resumeReason : copy[page]}
           </DialogDescription>
+          {!explainKey && resumeReason}
           {page === "welcome" &&
             showVoiceAccess &&
             (report ? (
@@ -2446,16 +2675,6 @@ export function HandsSteps({
               )}
             </>
           )}
-          {whyShown && why && config && (
-            <p
-              role="status"
-              data-resume-reason={why}
-              className="text-sm font-medium text-warning-foreground"
-            >
-              {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
-              {statusReasonText(why, config.decider, tx)}
-            </p>
-          )}
           {page === "model" && modelPage}
           {page === "review" && reviewPage}
           {visibleError && (
@@ -2466,33 +2685,21 @@ export function HandsSteps({
           )}
         </div>
       </div>
+      {/* A reused Back or Done button would keep focus when the destination has its own
+          footer. Let the returning screen restore focus to the control that opened it. */}
       <div
+        key={`${page}-${view}-${showPlanOptions}`}
         data-slot="hands-footer"
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pt-3 pb-5"
       >
-        {page === "welcome" ? (
-          <span />
-        ) : editing ? (
+        {!backTo && !showPlanOptions ? (
           <span />
         ) : (
           <Button
-            disabled={busy}
+            disabled={backDisabled}
             variant="ghost"
-            onClick={() => {
-              if (back()) return;
-              const earlier: Partial<Record<Page, Page>> = {
-                model: "welcome",
-                access: "model",
-                voice: "access",
-                review: "voice",
-              };
-              void leavePractice(() => {
-                const to = earlier[page] ?? "welcome";
-                // Access is shown from a fresh reading, as when it was first reached.
-                if (to === "access") void run(() => openAccess());
-                else go(to);
-              });
-            }}
+            aria-label={backLabel}
+            onClick={() => goBack()}
           >
             <ChevronLeftIcon />
             {tx("Back")}
@@ -2525,7 +2732,9 @@ export function HandsSteps({
           (access.ready ? (
             <Button
               disabled={busy}
-              onClick={() => (shortened.current ? void run(() => openReview()) : go("voice"))}
+              onClick={() =>
+                shortened.current && backTo?.page !== "voice" ? void run(openReview) : go("voice")
+              }
             >
               {access.all ? tx("Continue") : tx("Continue without Hear")}
             </Button>
@@ -2539,7 +2748,7 @@ export function HandsSteps({
         )}
         {page === "model" &&
           (showPlanOptions ? (
-            <Button disabled={busy} onClick={() => setPlanOptions(false)}>
+            <Button disabled={busy} onClick={closePlanOptions}>
               {tx("Done")}
             </Button>
           ) : (
@@ -2556,6 +2765,11 @@ export function HandsSteps({
               {tx("Continue")}
             </Button>
           ))}
+        {page === "sample" && (
+          <Button disabled={backDisabled} onClick={() => back()}>
+            {tx("Done")}
+          </Button>
+        )}
         {page === "model" && !showPlanOptions && planBlocked && (
           <p id={continueHint} className="w-full text-right text-xs text-muted-foreground">
             {plan.check.kind === "idle" || plan.check.kind === "checking"
@@ -2565,7 +2779,7 @@ export function HandsSteps({
         )}
         {page === "review" &&
           (editing ? (
-            <Button disabled={busy} onClick={back}>
+            <Button disabled={backDisabled} onClick={() => back()}>
               {tx("Done")}
             </Button>
           ) : (

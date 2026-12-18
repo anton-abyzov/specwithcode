@@ -176,6 +176,7 @@ describe("IntegrationsTabStrip", () => {
       "Devices",
       "Preview and recording",
       "Slack",
+      "Sharing",
     ]);
     const slack = shown.querySelector("#integrations-tab-slack")!;
     expect(slack.getAttribute("aria-selected")).toBe("true");

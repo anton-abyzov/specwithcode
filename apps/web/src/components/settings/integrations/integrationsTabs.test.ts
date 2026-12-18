@@ -1,6 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that reads source files.
-import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
+import { searchSettings } from "../settingsSearch";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -17,11 +15,6 @@ import {
   integrationsTabForAnchor,
   integrationsTabPath,
 } from "./integrationsTabs";
-
-const SETTINGS_DIR = NodePath.resolve(
-  NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
-  "..",
-);
 
 const shippedRedirect = IntegrationsIndexRoute.options.beforeLoad as unknown as (context: {
   readonly location: { readonly hash: string; readonly search: object };
@@ -78,6 +71,16 @@ describe("Integrations tabs", () => {
     expect(integrationsTabForAnchor("#no-such-row")).toBe("access");
   });
 
+  it("routes Sharing search results to the selected machine", async () => {
+    const item = searchSettings("import zip").find((item) => item.id === "sharing");
+    expect(item?.title).toBe("Sharing");
+    const router = createIntegrationsRouter(item!.to + "?machine=mini#" + item!.id);
+    await router.load();
+    await follow(router);
+    expect(router.state.location.pathname).toBe("/settings/integrations/sharing");
+    expect(router.state.location.search).toEqual({ machine: "mini" });
+    expect(INTEGRATIONS_MACHINE_TAB_PATHS).toContain("/settings/integrations/sharing");
+  });
   it("opens the Slack tab for its search rows", () => {
     expect(integrationsTabForAnchor("#slack")).toBe("slack");
     expect(integrationsTabForAnchor("#slack-project-access")).toBe("slack");

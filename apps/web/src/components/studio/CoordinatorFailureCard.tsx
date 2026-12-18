@@ -75,6 +75,8 @@ export function CoordinatorFailureCard({
   machineLabel,
   profileLabel,
   onRetry,
+  onSwitchModel,
+  switchDisabled,
   retrying,
   retryDisabled,
   fix,
@@ -84,6 +86,8 @@ export function CoordinatorFailureCard({
   /** The profile and model the failed run used, such as "Claude Code · Opus 5.5". */
   readonly profileLabel: string | null;
   readonly onRetry: () => void;
+  readonly onSwitchModel?: (() => void) | undefined;
+  readonly switchDisabled?: boolean;
   readonly retrying: boolean;
   readonly retryDisabled: boolean;
   readonly fix?: CoordinatorFix | null;
@@ -98,6 +102,7 @@ export function CoordinatorFailureCard({
     profileLabel,
     nowMs,
     dates: { timestampFormat },
+    canSwitchModel: Boolean(onSwitchModel),
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1500, target: "run ID" });
   return (
@@ -134,6 +139,18 @@ export function CoordinatorFailureCard({
               <RotateCcwIcon aria-hidden />
               {retrying ? "Checking and retrying…" : "Retry last message"}
             </Button>
+            {onSwitchModel ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-switch-coordinator-model=""
+                disabled={switchDisabled || retrying || fix?.pending === true}
+                onClick={onSwitchModel}
+              >
+                Switch model
+              </Button>
+            ) : null}
           </div>
           <details className="text-muted-foreground">
             <summary className="w-fit cursor-pointer rounded-sm text-xs underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">

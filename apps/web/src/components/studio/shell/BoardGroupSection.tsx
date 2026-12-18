@@ -4,7 +4,7 @@
  * the card walk never land in them; side by side a folded column is a rail.
  */
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import type { DragEvent, ReactNode } from "react";
+import type { DragEvent, ReactNode, UIEvent } from "react";
 
 import type { BoardGroupId } from "../../../studio/projectBoardModel";
 
@@ -22,12 +22,27 @@ export function BoardGroupSection(props: {
   onDragOver?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   onDragLeave?: ((event: DragEvent<HTMLElement>) => void) | undefined;
   onDrop?: ((event: DragEvent<HTMLElement>) => void) | undefined;
-  /** One line under the open heading that says what the group holds: the drawers (Needs fix, Parked) and Needs you. */
+  /** Scroll container ref & handler for independent column scroll persistence. */
+  bodyRef?: ((element: HTMLDivElement | null) => void) | undefined;
+  onBodyScroll?: ((event: UIEvent<HTMLDivElement>) => void) | undefined;
+  /** One line under the open heading that says what the group holds: drawers and Needs you. */
   note?: string | undefined;
   /** Cards and, under them, "Show more" and notes. */
   children: ReactNode;
 }) {
-  const { group, label, count, folded, locked, dropState, onDragOver, onDragLeave, onDrop } = props;
+  const {
+    group,
+    label,
+    count,
+    folded,
+    locked,
+    dropState,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    bodyRef,
+    onBodyScroll,
+  } = props;
   const headingId = `sws-board-${group}`;
   const listId = `sws-board-${group}-cards`;
   return (
@@ -42,7 +57,7 @@ export function BoardGroupSection(props: {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <h3 id={headingId}>
+      <h3 id={headingId} className="sws-board-group-heading">
         <button
           type="button"
           className="sws-group-bar sws-board-group-bar"
@@ -60,7 +75,7 @@ export function BoardGroupSection(props: {
         </button>
       </h3>
       {folded ? null : (
-        <div className="sws-board-group-body" id={listId}>
+        <div className="sws-board-group-body" id={listId} ref={bodyRef} onScroll={onBodyScroll}>
           {props.note === undefined ? null : <p className="sws-board-shelf-note">{props.note}</p>}
           {props.children}
         </div>

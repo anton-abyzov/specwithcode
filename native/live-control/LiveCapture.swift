@@ -492,11 +492,17 @@ struct CaptureView: Equatable {
   /// Front to back on the display being sampled. Keeping the order means
   /// swapping two documents invalidates the image even with the same PID.
   let windows: [UInt32]
+  /// Each listed window's bounds in the same read, for a gesture's window check. Not part of
+  /// equality: the image stays usable while a window only moves.
+  let bounds: [UInt32: CGRect]
 
-  init(pid: pid_t, windows: [UInt32]) {
+  init(pid: pid_t, windows: [UInt32], bounds: [UInt32: CGRect] = [:]) {
     self.pid = pid
     self.windows = windows
+    self.bounds = bounds
   }
+
+  static func == (lhs: CaptureView, rhs: CaptureView) -> Bool { lhs.pid == rhs.pid && lhs.windows == rhs.windows }
 
   func matches(pid: pid_t, window: UInt32?) -> Bool {
     self.pid == pid && (window.map { windows.contains($0) } ?? true)
@@ -714,16 +720,18 @@ enum CaptureOwners {
   /// Both identities come from one ordered list. A change of foreground
   /// process during the read makes it indeterminate.
   static func view(pid: pid_t, rows: [[String: Any]], display: CGRect) -> CaptureView {
+    var bounds: [UInt32: CGRect] = [:]
     let windows: [UInt32] = rows.compactMap { row in
       guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
             row[kCGWindowLayer as String] as? Int == 0,
             (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-            let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-            let rect = CGRect(dictionaryRepresentation: bounds), rect.width >= 8, rect.height >= 8,
-            rect.intersects(display) else { return nil }
-      return row[kCGWindowNumber as String] as? UInt32
+            let frame = row[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: frame), rect.width >= 8, rect.height >= 8,
+            rect.intersects(display), let id = row[kCGWindowNumber as String] as? UInt32 else { return nil }
+      bounds[id] = rect
+      return id
     }
-    return CaptureView(pid: pid, windows: windows)
+    return CaptureView(pid: pid, windows: windows, bounds: bounds)
   }
 
   static func read(_ map: AgentDisplayMap) -> CaptureView? {
@@ -761,6 +769,11 @@ struct AgentObservation {
   var focusOnOtherDisplay = false
   /// A `facts` look (fix 8): no frame, so no effect is planned or pointed on it.
   var frameless = false
+  /// The app's windows listed in front of `window` in this look's image, with their bounds then,
+  /// from the same window list the capture checked. They were on screen when a gesture was
+  /// planned on this look, so its window check counts them as no change while they have not moved
+  /// or grown (t95 run 2, B1; review neon-45, M4).
+  var ahead: [UInt32: CGRect] = [:]
   /// Only an explicit launch look may authorize an effect without a frame.
   var openBundle: String? = nil
 
@@ -1552,6 +1565,13 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     lock.unlock()
   }
 
+  /// An AX change and the frame waiter need the same surviving comparison frame.
+  func canCompare(_ wait: (after: Double, epoch: Int)) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return store.epoch == wait.epoch && store.recent.contains { $0.t <= wait.after }
+  }
+
   func latest(for display: UInt32, wait: TimeInterval, completion: @escaping (AgentFrame?) -> Void) {
     frameWaiters.append((display, now + wait, completion))
     deliver()
@@ -1559,9 +1579,9 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   /// `.changed` with the change time, `.lost` when the frames it compares with were dropped (an
   /// invalidation, a withheld moment), or `.pending` when the timeout passed with no change.
-  func waitChange(after: Double, timeout: TimeInterval, actionTime: (() -> Double?)? = nil,
+  @discardableResult func waitChange(after: Double, timeout: TimeInterval, actionTime: (() -> Double?)? = nil,
                   region: (rect: CGRect, width: Int, height: Int)? = nil,
-                  completion: @escaping (FrameStore.Change, Double) -> Void) {
+                  completion: @escaping (FrameStore.Change, Double) -> Void) -> (after: Double, epoch: Int) {
     lock.lock()
     let epoch = store.epoch
     lock.unlock()
@@ -1570,6 +1590,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     leaseUntil = max(leaseUntil, now + timeout + 0.25)
     changeWaiters.append((after, epoch, now + timeout, actionTime, region, completion))
     deliver()
+    return (after, epoch)
   }
 
   private func stopStream() {

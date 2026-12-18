@@ -122,6 +122,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsThreadIncrementProgressRead]: AuthFilesystemReadScope,
   // The same permission as reading the threads themselves (1781 AC-04).
   [WS_METHODS.projectsThreadSkillUsesRead]: AuthOrchestrationReadScope,
+  // Skill evals (1928): cases come from the skill folder or app data.
+  [WS_METHODS.projectsSkillEvalsRead]: AuthFilesystemReadScope,
   [WS_METHODS.projectsIncrementsList]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoard]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoardIncrement]: AuthFilesystemReadScope,
@@ -277,6 +279,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.pullRequestsLabelCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlLookupRepository]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeProjectClones]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeSkillEvalRuns]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsListEntries]: AuthFilesystemReadScope,
   [WS_METHODS.projectsReadFile]: AuthFilesystemReadScope,
   [WS_METHODS.projectsSearchContents]: AuthFilesystemReadScope,
@@ -529,6 +532,9 @@ const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.shareBundlesExportZip,
   WS_METHODS.shareBundlesImportZip,
   WS_METHODS.shareBundlesAddToProject,
+  WS_METHODS.shareBundlesGrant,
+  WS_METHODS.shareBundlesRevoke,
+  WS_METHODS.shareBundlesMoveGrant,
   WS_METHODS.shareBundlesDelete,
 ];
 
@@ -579,7 +585,7 @@ const ownerOnlyRpcMessage = (method: string) => {
     return "Open both machines through Persi on an approved device. A machine pairing alone cannot copy a personal chat.";
   }
   if (SHARE_BUNDLE_PERSON_RPC_METHODS.includes(method)) {
-    return "Only a person using this machine can preview, make or delete a share bundle.";
+    return "Only a person using this machine can preview, make, share or delete a bundle.";
   }
   if (method === WS_METHODS.serverRunMachineResourceAction) {
     return "Only a person using this machine can close, pause or stop its work from the leaderboard.";

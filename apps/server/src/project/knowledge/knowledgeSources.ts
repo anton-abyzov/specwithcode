@@ -19,7 +19,7 @@ import {
 } from "@specweave-studio/contracts";
 
 import * as WorkspaceSensitivePaths from "../../workspace/WorkspaceSensitivePaths.ts";
-import { readProjectLibrary } from "../ProjectLibrary.ts";
+import { readProjectHub } from "../ProjectLibrary.ts";
 
 /** A missing entry is an answer; any other failure leaves the scan incomplete. */
 function isAbsent(error: unknown): boolean {
@@ -201,7 +201,7 @@ export async function scanKnowledgeFiles(
   const candidates: KnowledgeFileCandidate[] = [];
   const seen = new Set<string>();
 
-  const library = await readProjectLibrary(root).catch(() => null);
+  const library = await readProjectHub(root).catch(() => null);
   if (library === null || library.hubProblem !== null) state.complete = false;
   for (const artifact of library?.artifacts ?? []) {
     if (artifact.kind !== "file" || artifact.missing) continue;

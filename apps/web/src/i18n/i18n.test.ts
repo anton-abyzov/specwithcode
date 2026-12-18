@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that reads source files.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { sharePhrases } from "../components/shareBundles/sharePreviewModel";
 import { MODEL_TRACK_LABELS } from "@specweave-studio/contracts";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -314,6 +315,9 @@ describe.each(Object.entries(PHRASE_CATALOGS))("%s sidebar labels", (_locale, ca
 // First-run setup and the shared screens it shows: every literal phrase in a
 // `tx(...)` call there must have a translation in every phrase catalog.
 const FIRST_RUN_PHRASE_FILES = [
+  ...NodeFS.readdirSync(NodePath.join(SRC_DIR, "components", "shareBundles"))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
+    .map((file) => NodePath.join("components", "shareBundles", file)),
   ...NodeFS.readdirSync(NodePath.join(SRC_DIR, "components", "onboarding"))
     .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
     .map((file) => NodePath.join("components", "onboarding", file)),
@@ -355,6 +359,7 @@ const FIRST_RUN_PHRASES = [
       "an-agent-it-does-not-know",
     ].map(onboardingAgentUses),
     // Shown through a variable, so the scan above cannot see them.
+    ...sharePhrases,
     ...Object.values(FULL_DISK_ACCESS_UNLOCK_PHRASES),
     FULL_DISK_ACCESS_RISK_PHRASE,
     ...Object.values(COMPUTER_USE_PERMISSION_COPY).map((copy) => copy.title),
@@ -368,6 +373,14 @@ it("first run's Full Disk Access words match the contracts", () => {
   expect(FULL_DISK_ACCESS_RISK_PHRASE.replace("{machine}", "M4")).toBe(
     fullDiskAccessRiskLine("M4"),
   );
+});
+
+it("keeps sharing distinct from deletion and uses page navigation labels", () => {
+  expect(PHRASE_CATALOGS.es["Leave out"]).toBe("Dejar fuera");
+  expect(PHRASE_CATALOGS["pt-BR"]["Leave out"]).toBe("Deixar de fora");
+  expect(PHRASE_CATALOGS["pt-BR"]["Left out by you"]).toBe("Deixado de fora por você");
+  expect(PHRASE_CATALOGS.de["Follows the selection"]).toBe("Folgt der Auswahl");
+  expect(PHRASE_CATALOGS["zh-CN"]["Previous page"]).toBe("上一页");
 });
 
 describe.each(Object.entries(PHRASE_CATALOGS))("%s first-run phrases", (_locale, catalog) => {

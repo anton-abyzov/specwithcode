@@ -16,6 +16,141 @@ extension AgentTests {
     windowPlaces()
     gestureRules()
     gestureInk()
+    ownStamps()
+  }
+
+  // MARK: Own stamps
+
+  /// t95 run 4: the tap heard every key, but each up arrived with the bare tag. A CGEvent keeps the
+  /// first value set on `eventSourceUserData`, and every up was given the bare tag when it was
+  /// built, so its stamp at posting was lost and no press, click or gesture was acknowledged by
+  /// its last event. Each event below is stamped in posting order, as `send` and the gesture's
+  /// `tag` hook do, and fed to the takeover tap's own path.
+  static func ownStamps() {
+    let source = { () -> CGEventSource? in
+      let source = CGEventSource(stateID: .privateState)
+      source?.userData = LiveInput.tag(0)
+      return source
+    }
+    func heard(_ events: [CGEvent], from first: UInt32) -> (tap: LiveTakeover, stamps: [UInt32], took: Bool) {
+      let tap = LiveTakeover()
+      var released = false
+      tap.releaseHeld = { released = true }
+      var took = true
+      var stamps: [UInt32] = []
+      for (offset, event) in events.enumerated() {
+        took = LiveInput.stamp(event, first + UInt32(offset)) && took
+        stamps.append(UInt32(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUserData)))
+        tap.handleForTest(event.type, event)
+      }
+      return (tap, stamps, took && !released && !tap.paused)
+    }
+
+    // cmd+down and Return, the two presses of t95 run 4 (key_ack seen=2 last=4, seen=5 last=6).
+    let layout: AgentKeys.Layout = [:]
+    guard let chord = AgentKeys.chord(["cmd", "down"], layout: layout),
+          let press = LiveInput.pressEvents(chord, source: source),
+          let returnPress = LiveInput.pressEvents(AgentKeys.Stroke(code: 36, flags: [], modifiers: []), source: source)
+    else { return expect(false, "press events build") }
+    expect(press.posting.count == 4 && press.posting.first?.type == .flagsChanged && press.posting[2].type == .keyUp,
+           "cmd+down posts the modifier, the key's down and up, then lets the modifier go")
+    let chordHeard = heard(press.posting, from: 1)
+    expect(chordHeard.took && chordHeard.stamps == [1, 2, 3, 4], "every event of a chord carries its own stamp")
+    expect(chordHeard.tap.acknowledged == 4 && chordHeard.tap.keyEvents.own == 4
+      && chordHeard.tap.keyEvents.unstamped == 0, "the tap acknowledges a chord by its last up")
+    let returnHeard = heard(returnPress.posting, from: 5)
+    expect(returnHeard.took && returnHeard.tap.acknowledged == 6 && returnHeard.tap.keyEvents.unstamped == 0,
+           "the tap acknowledges a key by its up")
+    let shifted = AgentKeys.Stroke(code: 0, flags: [.maskShift, .maskAlternate], modifiers: [56, 58])
+    guard let both = LiveInput.pressEvents(shifted, source: source) else { return expect(false, "two modifiers build") }
+    expect(both.modifiers[0].down.flags.contains(.maskShift) && both.modifiers[1].up.flags.contains(.maskShift)
+      && !both.modifiers[1].up.flags.contains(.maskAlternate) && both.modifiers[0].up.flags.isEmpty,
+           "each modifier's up keeps the flags still held after it")
+    expect(heard(both.posting, from: 1).tap.acknowledged == 6, "a two modifier press is acknowledged by its last up")
+
+    // A typed run and a click end with an up as well.
+    guard let typed = LiveInput.typedRunEvents(Array("hi".utf16), source: source),
+          let click = LiveInput.clickEvents(CGPoint(x: 10, y: 10), .left, index: 2, source: source)
+    else { return expect(false, "typed run and click build") }
+    let typedHeard = heard([typed.down, typed.up], from: 7)
+    expect(typedHeard.took && typedHeard.tap.acknowledged == 8 && typedHeard.tap.keyEvents.own == 2,
+           "the tap acknowledges a typed run by its up")
+    let clickHeard = heard([click.down, click.up], from: 9)
+    expect(clickHeard.took && clickHeard.tap.acknowledged == 10
+      && click.up.getIntegerValueField(.mouseEventClickState) == 2, "the tap acknowledges a click by its up")
+
+    // A gesture's events, its held modifier's down and up included, each carry their own stamp.
+    var tags: [Int64] = []
+    let ledger = AgentInputLedger(latch: AgentStopLatch(), poster: { tags.append($0.getIntegerValueField(.eventSourceUserData)) },
+                                  release: { _ in nil })
+    var next: UInt32 = 0
+    var recorded: [UInt32] = []
+    let plan = AgentGesture.dragPlan(stopDrag)
+    let drag = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
+      hooks.tag = { event in
+        next += 1
+        return LiveInput.stamp(event, next)
+      }
+      hooks.posted = { event, _ in recorded.append(UInt32(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUserData))) }
+    })
+    let stamps = tags.map { UInt32(truncatingIfNeeded: $0) }
+    expect(drag.result.0 == "done" && tags.count == plan.events.count + 2 && tags.allSatisfy(LiveInput.isTagged)
+      && stamps == Array(1...UInt32(tags.count)) && recorded.last == UInt32(tags.count),
+           "a drag waits for the final modifier release stamp, beyond the mouse up")
+
+    tags = []
+    let failed = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
+      hooks.tag = { _ in false }
+    })
+    expect(failed.result.0 != "done" && tags.isEmpty && ledger.holding.isEmpty,
+           "a failed stamp cannot post new input")
+    let missed = run(true, plan, ledger, mods: ["shift"], configure: { hooks in
+      hooks.tag = { event in
+        next += 1
+        // Shift can be a flagsChanged event. Fail the last stamp, after the mouse up.
+        return tags.count < plan.events.count + 1 && LiveInput.stamp(event, next)
+      }
+    })
+    expect(missed.result.0 == "unknown_effect" && tags.last == LiveInput.tag(0) && ledger.holding.isEmpty,
+           "a failed modifier release stamp forces a fallback release and stays uncertain")
+
+    // A stop lets go through the stored ups, built untagged so each can take its stamp: the ledger
+    // tags each with the bare tag, so the tap never takes the release for the person's input.
+    var released: [CGEvent] = []
+    let latch = AgentStopLatch()
+    let stopLedger = AgentInputLedger(latch: latch, poster: { released.append($0) }, release: { _ in nil })
+    let stopped = run(true, plan, stopLedger, mods: ["shift"], live: { !latch.tripped }, at: { index in
+      if index == 10 {
+        latch.trip("stop_button")
+        released = []
+        _ = stopLedger.releaseAll()
+      }
+    }, configure: { hooks in
+      hooks.tag = { event in
+        next += 1
+        return LiveInput.stamp(event, next)
+      }
+    })
+    let tap = LiveTakeover()
+    var tookOver = false
+    tap.releaseHeld = { tookOver = true }
+    tap.setWorking(true)
+    for event in released { tap.handleForTest(event.type, event) }
+    expect(stopped.result.1 == "released_mid_drag" && released.count == 5
+      && released.allSatisfy { LiveInput.isTagged($0.getIntegerValueField(.eventSourceUserData)) }
+      && !tookOver && tap.inputs.all == 0, "a stop's releases carry this helper's tag and are never the person's")
+    // A stored up that already carries its stamp keeps it when released.
+    let stamped = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)!
+    LiveInput.stamp(stamped, 42)
+    LiveInput.tagIfUntagged(stamped)
+    expect(stamped.getIntegerValueField(.eventSourceUserData) == LiveInput.tag(42), "a release keeps its stamp")
+    // The person's key is still the person's: untagged, it counts as their input.
+    let person = LiveTakeover()
+    person.releaseHeld = {}
+    person.setWorking(true)
+    person.handleForTest(.keyDown, CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!)
+    expect(person.keyEvents.person == 1 && person.keyEvents.helper == 0 && person.inputs.all == 1,
+           "an untagged key is the person's input")
   }
 
   // MARK: Wire
@@ -340,6 +475,60 @@ extension AgentTests {
     expect(changed.result.1 == "released_mid_drag" && moved.ups == [start] && movedLedger.holding.isEmpty,
            "an app or window change lets go at the start")
 
+    // t95 run 2, B1: Chrome lists small and transparent layer 0 windows above its browser window.
+    // They are not a window change; a visible window of the app that came forward is.
+    func row(_ id: UInt32, pid: pid_t = 7, layer: Int = 0, alpha: Double = 1, _ rect: CGRect) -> [String: Any] {
+      [kCGWindowNumber as String: NSNumber(value: id), kCGWindowOwnerPID as String: NSNumber(value: pid),
+       kCGWindowLayer as String: NSNumber(value: layer), kCGWindowAlpha as String: NSNumber(value: alpha),
+       kCGWindowBounds as String: rect.dictionaryRepresentation as NSDictionary]
+    }
+    let browser = CGRect(x: 180, y: 90, width: 1150, height: 760)
+    let bubble = row(90, CGRect(x: 180, y: 826, width: 320, height: 24))
+    let clear = row(91, alpha: 0, browser)
+    let other = row(92, pid: 8, CGRect(x: 0, y: 0, width: 800, height: 600))
+    let panel = row(93, layer: 3, browser)
+    expect(LiveInput.frontWindowChange([other, panel, bubble, clear, row(3157, browser)], pid: 7, window: 3157) == nil,
+           "small and transparent windows of the app above the observed one keep a gesture going")
+    expect(LiveInput.frontWindowChange([row(94, CGRect(x: 300, y: 200, width: 500, height: 400)), row(3157, browser)],
+                                       pid: 7, window: 3157) == "window_covered id=94 alpha=1.0 w=500 h=400",
+           "a visible window of the app in front of the observed one is a change")
+    expect(LiveInput.frontWindowChange([bubble, other], pid: 7, window: 3157) == "window_gone",
+           "the observed window off screen is a change")
+    // The run's looks listed window 3179 in front of 3157 every time; its size was not logged.
+    let listedRect = CGRect(x: 180, y: 90, width: 400, height: 300)
+    let listed = row(3179, listedRect)
+    let seen: [UInt32: CGRect] = [3179: listedRect]
+    expect(LiveInput.frontWindowChange([listed, row(3157, browser)], pid: 7, window: 3157, ahead: seen) == nil,
+           "a window already in front in the look's image, where it was, is no change")
+    expect(LiveInput.frontWindowChange([row(95, CGRect(x: 300, y: 200, width: 500, height: 400)), listed,
+                                        row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=95 alpha=1.0 w=500 h=400",
+           "a visible window that was not in the look still stops the gesture")
+    expect(LiveInput.frontWindowChange([listed], pid: 7, window: 3157, ahead: seen) == "window_gone",
+           "the observed window off screen is a change even behind a window of the look")
+    // Review neon-45, M4: a window of the look that moved or grew over the path, or any visible
+    // row whose bounds cannot be read, stops the gesture.
+    let grown = row(3179, CGRect(x: 180, y: 90, width: 900, height: 600))
+    expect(LiveInput.frontWindowChange([grown, row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=3179 alpha=1.0 w=900 h=600", "a window of the look that grew")
+    let displaced = row(3179, CGRect(x: 600, y: 400, width: 400, height: 300))
+    expect(LiveInput.frontWindowChange([displaced, row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=3179 alpha=1.0 w=400 h=300", "a window of the look that moved")
+    let shrunk = row(3179, CGRect(x: 200, y: 100, width: 100, height: 100))
+    expect(LiveInput.frontWindowChange([shrunk, row(3157, browser)], pid: 7, window: 3157, ahead: seen) == nil,
+           "a window of the look that only shrank where it was")
+    var unbounded = row(96, browser)
+    unbounded[kCGWindowBounds as String] = nil
+    var unboundedAhead = listed
+    unboundedAhead[kCGWindowBounds as String] = nil
+    expect(LiveInput.frontWindowChange([unbounded, row(3157, browser)], pid: 7, window: 3157)
+             == "window_covered id=96 alpha=1.0 bounds=unknown"
+      && LiveInput.frontWindowChange([unboundedAhead, row(3157, browser)], pid: 7, window: 3157, ahead: seen)
+             == "window_covered id=3179 alpha=1.0 bounds=unknown",
+           "a visible window whose bounds cannot be read covers")
+    expect(CaptureOwners.view(pid: 7, rows: [listed, row(3157, browser)], display: CGRect(x: 0, y: 0, width: 1440, height: 900))
+             .bounds == [3179: listedRect, 3157: browser], "the look keeps each window's bounds")
+
     // The drop changed under the pointer before the up: back to the start, still, let go there.
     let dropped = Recorder()
     let dropLedger = dropped.ledger()
@@ -469,8 +658,9 @@ extension AgentTests {
     let late = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: target, mouseButton: .left)!
     expect(guardLedger.post(down, down: .button(.left), ups: [up]), "a gesture down is recorded")
     _ = guardLedger.releaseAll()
-    expect(!guardLedger.post(late, up: .button(.left), ifHeld: true) && guarded.ups == [start],
-           "an up at the target after a release is never posted")
+    var stamped = false
+    expect(!guardLedger.post(late, up: .button(.left), stamp: { _ in stamped = true; return true })
+      && !stamped && guarded.ups == [start], "an up after takeover is neither stamped nor reposted")
   }
 
   // MARK: Takeover
@@ -534,6 +724,16 @@ extension AgentTests {
     tagged.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(3))
     own.handleForTest(.leftMouseDragged, tagged)
     expect(!ownReleased && !own.paused, "a gesture's own dragged events are not a takeover")
+    // Review neon-45, C1: pointer events never prove the tap hears keys; any keyboard event does.
+    expect(!own.seesKeys && own.keyEvents.all == 0, "a tap that only saw the pointer does not hear keys")
+    let ownKey = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: true)!
+    ownKey.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(5))
+    own.handleForTest(.keyDown, ownKey)
+    let flags = CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: false)!
+    flags.setIntegerValueField(.eventSourceUserData, value: LiveInput.tag(0))
+    own.handleForTest(.flagsChanged, flags)
+    expect(own.seesKeys && own.keyEvents.own == 1 && own.keyEvents.unstamped == 1 && own.acknowledged == 5
+      && !ownReleased, "the helper's own keys show the tap hears the keyboard, and are not a takeover")
   }
 
   // MARK: Window places

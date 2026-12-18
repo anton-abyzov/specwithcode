@@ -133,6 +133,7 @@ export type { ModelStateHeader } from "./fallbackStatus";
 export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** The instance currently selected in the composer (combobox "value"). */
   activeInstanceId: ProviderInstanceId;
+  openOnAll?: boolean;
   model: string;
   stateHeader?: ModelStateHeader | null;
   /** Background work the thread's process still runs; a pick waits for it. */
@@ -264,12 +265,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       props.quickSetup?.installable.has(props.activeInstanceId),
     );
   const [selectedInstanceId, setSelectedInstanceId] = useState<ModelPickerView>(() => {
-    if (
-      props.lockedProvider !== null ||
-      activeInstanceHasSelectableUnavailableModel ||
-      activeInstanceNeedsSetup
-    ) {
-      // Keep the active instance visible when it is locked or needs setup.
+    if (props.lockedProvider !== null) return props.activeInstanceId;
+    if (props.openOnAll) return "all";
+    if (activeInstanceHasSelectableUnavailableModel || activeInstanceNeedsSetup) {
       return props.activeInstanceId;
     }
     return favorites.length + favoriteFamilyCount > 0 ? "favorites" : props.activeInstanceId;

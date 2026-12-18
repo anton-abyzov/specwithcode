@@ -168,6 +168,8 @@ final class OpenAISpeechLink {
   /// The secret is expired or rejected (`expired`), or a turn started with none (`no_key`). Once
   /// per key: not again until `setKey`. Queue.
   var onKeyLost: ((String) -> Void)?
+  /// Delivered on the same queue as key loss, so renewal cannot race a stale rejection in the UI.
+  var onKeyReady: (() -> Void)?
   /// Audio bytes handed to the socket since this link was made. Queue.
   private(set) var sentBytes = 0
   // Queue.
@@ -235,6 +237,7 @@ final class OpenAISpeechLink {
       self.model = model
       expired = false
       keyLostSent = false
+      onKeyReady?()
       trace("key")
       if first && wanted { _ = connect() }
     }

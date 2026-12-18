@@ -51,6 +51,22 @@ describe("when a coordinator limit resets", () => {
 });
 
 describe("the coordinator failure card's text", () => {
+  it("keeps the complete host error in details when no other coordinator model can run", () => {
+    const message =
+      "Agent is offline. Fix it under Settings > Providers > Agent on that machine, or choose another coordinator model.";
+    const text = coordinatorFailureText({
+      failure: { runId: "run", message, errorClass: "provider_error", resetAt: null },
+      machineLabel: null,
+      profileLabel: null,
+      nowMs: NOW,
+      canSwitchModel: false,
+    });
+    expect(text.body).toBe(
+      "Agent is offline. Fix it under Settings > Providers > Agent on that machine.",
+    );
+    expect(text.detail).toBe(message);
+  });
+
   it("names the machine, the profile and the reset in one sentence, from structured fields", () => {
     const text = coordinatorFailureText({
       failure: {

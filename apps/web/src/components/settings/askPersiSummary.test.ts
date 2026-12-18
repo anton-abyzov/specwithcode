@@ -132,3 +132,30 @@ it("names the plan and the OpenAI Decisions bill apart, and says the check needs
   expect(same.cost).not.toContain("API account");
   expect(same.cost).not.toContain("Model:");
 });
+
+it("discloses speech separately for a local model and a plan, including a missing speech key", () => {
+  const config = {
+    ...ollama,
+    decider: "off",
+    speechBackend: "openai-realtime",
+    hasKey: true,
+  } as const;
+  const local = summary(config);
+  expect(local.destinations).toEqual(["OpenAI"]);
+  const incomplete = summary({ ...config, decider: "jev", hasSpeechKey: true });
+  expect(incomplete.leaves).toBe("Nothing is sent until setup is finished.");
+  expect(incomplete.cost).toContain("$0.017");
+  expect(local.leaves).toContain("OpenAI receives microphone audio");
+  expect(local.leaves).not.toContain("nothing off this Mac");
+  expect(local.voice).toContain("Add an OpenAI API key for speech");
+  const plan = summary({ ...config, provider: "codex-plan", hasSpeechKey: true });
+  expect(plan.destinations).toEqual(["OpenAI"]);
+  expect(plan.cost).toContain("$0.017");
+  expect(plan.cost).toContain("outside the session cap");
+  expect(plan.voice).toContain("GPT-Live Transcribe");
+  expect(plan.voice).toContain("Text replies only");
+  const typing = summary({ ...config, provider: "openai" }, null, false);
+  expect(typing.voice).toBe("Type your request. Text replies only.");
+  expect(typing.cost).toContain("If you enable the microphone later");
+  expect(typing.cost).toContain("$0.017");
+});

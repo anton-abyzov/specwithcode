@@ -505,6 +505,12 @@ export function siteUrl(slot: string): string | null {
     .replace(new RegExp(`\\s+${WEB_WORDS}$`), "")
     .replace(/\s+dot\s+/g, ".")
     .trim();
+  // A named destination, never an arbitrary path. Keep GitHub's home page in SITE_HOSTS.
+  if (
+    /^(?:the )?persi releases(?: on github)?$/.test(written) ||
+    /^(?:https:\/\/)?github\.com\/anton-abyzov\/persi\/releases\/?$/.test(written)
+  )
+    return "https://github.com/anton-abyzov/persi/releases";
   // "The" and "my" go before a name only: "the verge dot com" is not verge.com.
   const known = KNOWN_SITES[written.replace(/^(?:the |my )/, "").replace(/[\s-]+/g, "")];
   if (known) return known;

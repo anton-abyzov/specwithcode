@@ -1,13 +1,18 @@
 import { act } from "react";
-import { create, type ReactTestRenderer } from "react-test-renderer";
+import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { deferredPromise } from "../../../test/deferredPromise";
 import { takeHandsResume } from "../settings/liveAgentBridge";
 import { SidebarHands } from "./SidebarHands";
 
-const { navigate, notify } = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn() }));
+const { navigate, notify, rememberOpener } = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  notify: vi.fn(),
+  rememberOpener: vi.fn(),
+}));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+vi.mock("../settings/settingsReturnFocus", () => ({ rememberSettingsOpener: rememberOpener }));
 vi.mock("../ui/sidebar", () => ({
   SidebarMenuItem: "li",
   useSidebar: () => ({ isMobile: false }),
@@ -40,6 +45,28 @@ vi.mock("../ui/popover", () => ({
   ),
 }));
 vi.mock("../ui/button", () => ({ Button: "button" }));
+// The button's own menu, drawn plainly: a list of rows while open.
+vi.mock("../ui/menu", () => ({
+  Menu: ({ open, children }: { open: boolean; children: unknown }) =>
+    open ? <div role="menu">{children as never}</div> : null,
+  MenuPopup: ({ children }: { children: unknown }) => children,
+  MenuGroup: ({ children }: { children: unknown }) => children,
+  MenuGroupLabel: ({ children }: { children: unknown }) => <span>{children as never}</span>,
+  MenuSeparator: () => null,
+  MenuItem: ({
+    children,
+    onClick,
+    ...props
+  }: {
+    children: unknown;
+    onClick: () => void;
+    "data-hands-menu": string;
+  }) => (
+    <span role="menuitem" data-hands-menu={props["data-hands-menu"]} onClick={onClick}>
+      {children as never}
+    </span>
+  ),
+}));
 vi.mock("../ui/toast", () => ({
   toastManager: { add: notify },
   stackedThreadToast: (toast: unknown) => toast,
@@ -220,6 +247,66 @@ it("opens setup for missing macOS access instead of a dead-end notice", async ()
     expect.objectContaining({ type: "persi-hands-welcome" }),
   );
   expect(notify).not.toHaveBeenCalled();
+});
+
+it("opens the model and safety check from the button's own menu, without starting or checking anything", async () => {
+  const bridge = await mount();
+  const planStatus = vi.fn();
+  Object.assign(bridge, { planStatus });
+  bridge.getConfig.mockResolvedValue({
+    ok: true,
+    value: { provider: "codex-plan", model: "gpt-6.1-terra", decider: "planner" },
+  });
+  // Nothing is read to draw the button.
+  expect(bridge.getConfig).not.toHaveBeenCalled();
+  const button = tree.root.findByType("button");
+  expect(JSON.stringify(tree.toJSON())).toContain(
+    "Right-click to change the model or the safety check.",
+  );
+  await act(async () => button.props.onContextMenu({ preventDefault: vi.fn() }));
+  const rows = () =>
+    tree.root.findAll((node) => node.props.role === "menuitem" && typeof node.type === "string");
+  const textOf = (node: ReactTestInstance): string =>
+    node.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
+  const rowText = (name: string) =>
+    textOf(rows().find((row) => row.props["data-hands-menu"] === name)!);
+  expect(bridge.getConfig).toHaveBeenCalledTimes(1);
+  expect(rowText("model")).toContain("Change model…");
+  // This file's translator leaves {model} unfilled; the row names the plan and the role.
+  expect(rowText("model")).toContain("on your ChatGPT plan · Picks each step");
+  expect(rowText("check")).toContain("Change safety check…");
+  expect(rowText("check")).toContain("Same model · Rates each step for risk");
+  await act(async () =>
+    rows()
+      .find((row) => row.props["data-hands-menu"] === "check")!
+      .props.onClick(),
+  );
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({
+    to: "/settings/jarvis",
+    // This Mac by name, with no project: Settings never opens on another scope.
+    search: { machine: "this-mac", project: undefined, checkout: undefined },
+    hash: "live-agent-decider",
+    state: { settingsTargetHighlight: true },
+  });
+  // The button, not the menu row, is what closing Settings returns to: recorded before leaving.
+  expect(rememberOpener).toHaveBeenCalledOnce();
+  expect(rememberOpener.mock.invocationCallOrder[0]).toBeLessThan(
+    navigate.mock.invocationCallOrder[0]!,
+  );
+  expect(tree.root.findAll((node) => node.props.role === "menu")).toHaveLength(0);
+  // The keyboard opens it too; the model row goes to the plan's own row.
+  await act(async () =>
+    button.props.onKeyDown({ key: "F10", shiftKey: true, preventDefault: vi.fn() }),
+  );
+  await act(async () =>
+    rows()
+      .find((row) => row.props["data-hands-menu"] === "model")!
+      .props.onClick(),
+  );
+  expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ hash: "live-agent-plan" }));
+  expect(bridge.start).not.toHaveBeenCalled();
+  expect(planStatus).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
 it("starts through the shortcut's activation and opens no window once set up", async () => {

@@ -562,12 +562,9 @@ async function readOutputFiles(
   return found;
 }
 
-export async function readProjectLibrary(
-  workspaceRoot: string,
-  ownership?: ProjectOutputOwnership,
-): Promise<ProjectLibrarySnapshot> {
-  const root = NodePath.resolve(workspaceRoot);
-  const specweave = (await statWithin(root, ".specweave/config.json"))?.isFile() ?? false;
+/** Knowledge needs the hub but already walks its own text folders. Avoid a second
+ * report inventory and an unrelated search for boards, forms and sheets. */
+export async function readProjectHub(root: string) {
   let hub: Hub | null = null;
   let hubProblem: string | null = null;
   try {
@@ -601,6 +598,16 @@ export async function readProjectLibrary(
         : { ...base, missing: true };
     }),
   );
+  return { hub, hubProblem, artifacts };
+}
+
+export async function readProjectLibrary(
+  workspaceRoot: string,
+  ownership?: ProjectOutputOwnership,
+): Promise<ProjectLibrarySnapshot> {
+  const root = NodePath.resolve(workspaceRoot);
+  const specweave = (await statWithin(root, ".specweave/config.json"))?.isFile() ?? false;
+  const { hub, hubProblem, artifacts } = await readProjectHub(root);
   const folders: ProjectLibraryFolder[] = [];
   for (const folder of PROJECT_LIBRARY_FOLDERS) {
     const stat = await statWithin(root, folder.path);

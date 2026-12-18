@@ -8,6 +8,8 @@
  * is no longer in the menu, such as the retired "Settings > Agents".
  */
 
+import { LIVE_AGENT_SETTINGS_LABEL } from "./liveAgent/names.ts";
+
 export interface SettingsMenuTab {
   /** The route of the tab's page. */
   readonly path: `/settings/${string}`;
@@ -54,6 +56,11 @@ export const SETTINGS_MENU = [
     ],
   },
   {
+    label: LIVE_AGENT_SETTINGS_LABEL,
+    heading: "AI",
+    tabs: [{ path: "/settings/jarvis", label: LIVE_AGENT_SETTINGS_LABEL }],
+  },
+  {
     label: "Providers",
     heading: "AI",
     tabs: [{ path: "/settings/providers", label: "Providers" }],
@@ -72,6 +79,7 @@ export const SETTINGS_MENU = [
       { path: "/settings/integrations/devices", label: "Devices" },
       { path: "/settings/integrations/preview", label: "Preview and recording" },
       { path: "/settings/integrations/slack", label: "Slack" },
+      { path: "/settings/integrations/sharing", label: "Sharing" },
     ],
   },
   { label: "Skills", heading: "AI", tabs: [{ path: "/settings/skills", label: "Skills" }] },

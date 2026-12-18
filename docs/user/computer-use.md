@@ -208,9 +208,16 @@ model, access, voice and the summary. Nothing opens Settings.
      December 2026 that was GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.2 Astra and
      GPT-6 Astra; GPT-6.1 Terra and GPT-6.3 Astra offer Faster only. A
      model without Ultrafast runs at Faster, and one without a faster tier
-     runs at Standard. The page says which speed the steps run at. No
+     runs at Standard. One line under the speeds says which speed the steps
+     run at and how fast that uses your plan, such as about 2.5 times as fast
+     as Standard for Faster on GPT-6.1 Terra. No
      speed ever buys credits: a step is refused once the plan allowance is
-     used up. Both are saved with **Continue**.
+     used up. Both are saved with **Continue**. When you choose the plan for
+     the first time and never saved a speed, **Faster** starts selected on a
+     model that offers it, and the Speed heading names the recommended speed
+     for the chosen model. A speed you saved
+     before, or the speed a plan you already use runs at, is never changed.
+     Ultrafast is never picked for you.
    - **GPT-6.1 Terra** is recommended: fast and best for most tasks. **GPT-6.3
      Astra** is the most capable, slower and about 8 times the price. Paste
      your OpenAI API key if none is saved. One key is enough: the safety check
@@ -261,32 +268,55 @@ model, access, voice and the summary. Nothing opens Settings.
    The keys light up as you hold them. **Shortcut works** confirms the test.
    While setup is open, the shortcut cannot start a session or turn on the
    microphone. If another app uses the shortcut, select **Change** and
-   press a new combination. **Speech to text** runs **On this Mac** with Apple's recognizer:
-   your audio never leaves the Mac. **Also speak replies** is off by default.
-   **Continue** saves your choice and goes on; nothing on this page is
-   required.
+   press a new combination. **Speech to text** defaults to **On this Mac**.
+   Apple recognizes speech locally. **Try voice** always runs locally, even if
+   you choose OpenAI. It checks your microphone and cannot test an API key.
+   **Also speak replies** is off by default. Your screen model, spoken replies
+   and composer dictation are separate choices.
+
+   **GPT-Live Transcribe** is optional. After you agree, OpenAI receives
+   microphone audio for spoken requests, including commands and text you
+   dictate. It [costs $0.017 per minute](https://developers.openai.com/api/docs/models/gpt-live-transcribe)
+   outside the session spending limit. A ChatGPT subscription does not cover it.
+   Supply an OpenAI API key for speech or use the OpenAI API key saved for
+   the screen model. The speech key takes priority. Without a usable key,
+   or if transcription fails, Jarvis falls back to Apple speech. Keep macOS
+   Speech Recognition enabled. You can switch back to **On this Mac** at any time.
+   **Continue** takes you to review.
+
 5. Review the model, safety check, data sharing, cost and voice settings.
    The model gets a screen image, the front app, control names and positions,
    your request, the pointer, earlier steps and your last few requests in
    this session. A separate check gets the
-   request, action, target and app as text only. With a local model and
+   request, action, target and app as text only. With local speech, a local model and
    local checks, Persi sends nothing off this Mac. A local server can still
-   forward requests. With a local model and a hosted check, only the check
-   goes off this Mac. Paid checks count toward your session limit even when
+   forward requests. Hosted checks receive text. If you choose OpenAI for
+   speech, it receives audio even when the screen model runs locally. Paid checks count toward your session limit even when
    the model runs locally or uses your ChatGPT plan. If the plan reaches
    its limit, the model row shows the reset time when available. It asks
    before steps that send, pay or delete, and before it types into a password
-   or card field. **Change** next to the model or the safety check opens that
-   choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
+   or card field. **Change** next to the model, the safety check or the voice
+   opens that choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
    checked step and OpenAI Decisions about 0.2 s, while Same model on a fast
    model adds about 1.4 s and stops no more than the built-in rules.
-   The safety checks are:
-   - **OpenAI Decisions** (GPT-6 Luna) takes a quick second look before each
-     click. It is the default when your model runs on your OpenAI key and your
+   The model sees your screen and picks each step. The safety check never
+   picks a step: before each click, typing or key press it rates how likely
+   the step is to be unwanted or hard to undo, and a risky one asks you
+   first. If the check is late, fails or has no key, Persi Jarvis asks you
+   about the steps it would have rated. The safety checks are:
+   - **OpenAI Decisions** (GPT-6 Luna) is OpenAI's Decisions API, which
+     estimates how likely each step is to be risky, on GPT-6 Luna. Persi
+     sends it with your OpenAI API key, and OpenAI bills that key; Persi never
+     uses your ChatGPT plan for it. It is the default when your model runs on your OpenAI key and your
      team rules allow GPT-6 Luna; otherwise the default is **Same model**. With
      your own server or your ChatGPT plan, the default stays **Same model**;
      choosing OpenAI Decisions there asks for an OpenAI key for these checks
-     only, and says why. A check you chose yourself is kept.
+     only, and says why. A check you chose yourself is kept. Without that key
+     nothing starts, and nothing is sent or charged. The summary says "Add an
+     OpenAI key below, or use Same model" (and Jev, once Jev is set up), with
+     the key field under it. **Same model** and **Jev** there switch the check
+     in one click; **Change** shows what each costs. It never switches the
+     check for you.
    - **Jev** runs on OpenRouter or TypeSafe. Paste its key in place, in the
      summary or under **Change**. The window shows **Saved** once a key is
      kept. In testing on OpenRouter it took about 0.1 s per checked step and stopped 32 of 33
@@ -294,12 +324,22 @@ model, access, voice and the summary. Nothing opens Settings.
      Decisions. With your ChatGPT plan or your own server, no OpenAI key for
      checks and a Jev key saved, setup and settings suggest Jev. They never
      switch to it for you.
-   - **Same model** lets your model check its own steps.
-   - **Built-in rules only** skips the second look. The built-in rules always
+   - **Same model** lets your model rate its own steps. Nothing goes to
+     another company. On your ChatGPT plan each checked step uses one more
+     turn of your plan.
+   - **Built-in rules only** skips the risk rating. The built-in rules always
      apply.
 
-   **More options** holds **Speak replies** (off by default), the spending
-   limit for each time you call it and **Voice options**. The summary checks
+   **More options** groups **Voice** (**Speak replies**, off by default, and
+   **Voice options** to hear a sample) and **Spending** (the limit for each
+   time you call it). **Back** returns to the screen you came from and puts
+   focus on the control that opened the page. Voice options goes back to More
+   options, then to the summary. **Done** keeps your choices and goes back the
+   same way. **Esc** or a click outside also goes back one screen. The close
+   button ends setup. If you edited the spending limit, the app saves it
+   before leaving More options or closing setup. If the save fails, the
+   page stays open so you can retry.
+   **Back** on the summary goes to the screen you saw before it. The summary checks
    access on entry, when you return to the app and before starting. If the
    check fails, choose **Check again**. If a grant is missing, follow the
    named System Settings link. If macOS needs a restart of the app, choose
@@ -310,6 +350,21 @@ model, access, voice and the summary. Nothing opens Settings.
    typing or after eight seconds without speech. Without voice access, choose
    **Agree and start with typing**. Press **Return** to send a typed request.
    Move the pointer to pause. **Stop** or **Esc** twice ends the action and session.
+
+### Find the latest Persi release
+
+Ask for one step at a time. Wait for the page to load before scrolling.
+
+1. **“Open Persi releases on GitHub in a new tab.”** The app opens the
+   [releases page](https://github.com/anton-abyzov/persi/releases) in your
+   browser. Your browser controls whether links open in tabs or windows.
+2. **“Scroll down.”** Skip this step if the release is already in view.
+3. **“Point to the latest release.”** With the release visible, the model
+   can highlight the result without clicking it.
+
+You can also try **“Point to Maya’s message about the launch”** with that
+message already visible in an inbox. This asks for a highlight on the screen.
+It does not search other accounts, open the message or send a reply.
 
 ### Try a window command
 
@@ -341,7 +396,7 @@ With a code editor in front, such as VS Code, Cursor, Zed, Xcode or a JetBrains 
 
 Persi Jarvis finds the project from the file the editor window shows, or from the window's title when it names one of your Persi projects. If it finds two files, it asks once, such as “I found main.py and app.py. Which one?”. Answer “the second one” or say the name. If it finds no file, or can't tell which project is in front, it says so and opens nothing.
 
-It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. No model hears these requests, spoken or typed, and file and folder paths stay on this Mac. A project inside a hidden folder is not found.
+It checks only those few places. It never searches the disk, never looks in another project and never runs a file. A file opens only in a code editor, never in Terminal or a script launcher. With a protected app in front, such as 1Password or System Settings, it opens nothing and never brings an editor forward from behind it. The screen model does not receive these requests. If you choose OpenAI for speech, it receives any names or paths you say aloud. A project inside a hidden folder is not found.
 
 A name that is also a website, such as “Open docs.rs”, opens the file only with a code editor in front. Name a browser to open the site instead: “Open docs.rs in Chrome” opens it on this Mac, and with a browser Persi Jarvis does not match by itself, such as “in Vivaldi” or “in the browser”, your model plans the request, unless a protected app is in front: then it opens nothing. Name a code editor, as in “Open utils.py in Cursor”, or say “in the editor”, to open the file. A second step after the app, such as “and run it”, goes to your model.
 
@@ -400,7 +455,16 @@ included.
 
 ### Advanced options
 
-Open **Settings → Models → Persi Jarvis** on this Mac to change an existing setup.
+Open **Settings → Persi Jarvis** on this Mac to change an existing setup.
+The quickest way there: right-click the Persi Jarvis button in the sidebar (or
+focus it and press **Shift+F10**). Its menu shows the model and the safety
+check now in use, with **Change model…**, **Change safety check…** and **All
+Persi Jarvis settings**. Each opens Settings at that row; closing Settings
+brings you back. At the top of the section, **Model · Picks each step** and
+**Safety check · Rates each step for risk** show what is chosen now, each with
+**Change**. On your ChatGPT plan the model line includes the speed that
+really runs. Changing the model or the check asks you to agree again before
+the next start.
 
 1. Turn on **Use Persi Jarvis**.
 2. Choose **Where the model runs**. The model sees the screen and decides each step:
@@ -461,13 +525,13 @@ the same button retries one request. Pressing the shortcut while Persi speaks a
 reply ends the reply and then listens. With the mic off, a click on the
 microphone also ends the reply, then keeps the mic on. **Stop** ends the action
 and session.
-For audio replies, turn on **Speak replies** under **More options** before
+For audio replies, turn on **Speak replies** in **Settings → Persi Jarvis** before
 starting. If the field is hidden, click the mark to type. Press **Return** to
 send. Dictation leaves
-your typed draft intact. The pill shows who receives your screen. Answers
+your typed draft intact. The pill shows who receives your screen and whether OpenAI handles speech. The five bars move while listening or speaking and stay still with Reduce Motion. Answers
 and instructions appear over the current app.
 If background noise keeps dictation open, click the mark, then **Finish** beside the microphone.
-Persi waits for the Mac to finish recognizing the words before acting.
+Persi waits for the final transcript before acting. Spelling hints such as Cloudflare help recognition without turning dictated words into commands.
 
 Drag the mark to move it. Right-click it to change **Position**,
 **Overlay size** or **Text size**. The Mac remembers placement and size.
@@ -488,7 +552,7 @@ Changing provider settings ends a running session. Start it again to continue.
 
 The pill, labels, highlights and your request text are hidden from screen
 recordings and screen sharing by default. To record a demo, open **More
-options** in **Settings → Models → Persi Jarvis** and turn on **Show Persi
+options** in **Settings → Persi Jarvis** and turn on **Show Persi
 Jarvis in screen recordings**. When it is on, screen recorders, screenshots
 and the people you share your screen with see the pill, labels and your
 request text. The change applies at once, including during a session, and
@@ -502,7 +566,7 @@ off.
 
 Persi Jarvis can also show its replies and your request in a separate window,
 away from the microphone and the pill. It is off by default. Turn on **Text
-window** under **More options** in **Settings → Models → Persi Jarvis**, or
+window** under **More options** in **Settings → Persi Jarvis**, or
 right-click the Persi mark and choose **Show text window**. The window shows
 while a session runs.
 
@@ -604,8 +668,11 @@ initials. Persi Jarvis never clicks, drags, types or draws on them. It says
 
 ### What is sent, to whom and when
 
-Nothing leaves the Mac until you start a session. While a session runs, each
-request sends these to the model you chose:
+The microphone stays off until you start listening. With OpenAI speech,
+the app streams detected speech and a short lead-in to OpenAI. Background
+sounds can trigger recognition and incur charges while the mic stays on.
+Turn off the mic to end audio capture. During a session, requests that
+need the screen model send it the following information.
 
 - A picture of the display under the pointer, at most 1280 pixels on its
   long edge.
@@ -668,17 +735,16 @@ first, also when the field is labelled
 in German, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian,
 Ukrainian, Turkish, Japanese, Chinese or Korean. If the check is on but gives no answer, the pill
 asks you instead for a step that could send, pay or delete, or whose target has no name; an
-ordinary named button runs as the built-in rules allow. Instant commands such as "scroll down" call
-no model and send nothing off this Mac. Before each step they ask this Mac's
+ordinary named button runs as the built-in rules allow. Instant commands such as “Scroll down” skip the screen model.
+OpenAI still receives spoken audio if you chose it for speech. Before each step they ask this Mac's
 Persi service that the session is still allowed.
 
 The panel names who receives the screen while a session shares it. Before
-the first start, and again whenever that list of companies changes, settings
-asks you to agree.
+the first start and whenever recipients change, the app asks you to agree.
+Sharing your screen does not grant permission to share audio.
 
 ### What is never captured
 
-- Audio. Speech is recognized on this Mac, and only the text goes out.
 - Persi's own windows and the windows of apps Persi Jarvis never acts in,
   such as password managers. They are left out before the picture is made.
   This includes the pill, labels, highlights and the text window, even when
@@ -804,7 +870,7 @@ Turn it on and click **Check again**. For **Persi (Dev)**, use
 the development copy selected by Finder. Its permissions are separate from
 the installed app. If macOS asks you to reopen the app, quit Persi and
 open it again. Persi asks only for what it uses and never grants a
-permission for you. **Settings → Models → Persi Jarvis** shows the same
+permission for you. **Settings → Persi Jarvis** shows the same
 states under **Permissions**.
 
 ### Limits

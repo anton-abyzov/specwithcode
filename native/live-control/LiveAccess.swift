@@ -312,20 +312,169 @@ enum SecureInputHold: Equatable {
     case unknown
   }
 
+  /// Which test in `decide` settled the answer. Logged, never used to decide.
+  enum Branch: String, CaseIterable {
+    case disabled
+    case holderUnknown = "holder_unknown"
+    case frontUnknown = "front_unknown"
+    case holderIsFront = "holder_is_front"
+    case holderGone = "holder_gone"
+    case holderNotRegular = "holder_not_regular"
+    case holderPartOfFront = "holder_part_of_front"
+    case focusUnknown = "focus_unknown"
+    case focusSecure = "focus_secure"
+    case focusInHolder = "focus_in_holder"
+    case background
+  }
+
   /// The one rule, from facts read now.
   static func decide(enabled: Bool, holder: pid_t?, front: pid_t?, app: App?, focus: Focus) -> SecureInputHold {
-    guard enabled else { return .off }
-    guard let holder, holder > 0, let front, front > 0, holder != front else { return .blocking }
-    guard let app, app.regular, !app.partOfFront else { return .blocking }
+    decideBranch(enabled: enabled, holder: holder, front: front, app: app, focus: focus).0
+  }
+
+  /// `decide` with the test that settled it. Pure.
+  static func decideBranch(enabled: Bool, holder: pid_t?, front: pid_t?, app: App?,
+                           focus: Focus) -> (SecureInputHold, Branch) {
+    guard enabled else { return (.off, .disabled) }
+    guard let holder, holder > 0 else { return (.blocking, .holderUnknown) }
+    guard let front, front > 0 else { return (.blocking, .frontUnknown) }
+    guard holder != front else { return (.blocking, .holderIsFront) }
+    guard let app else { return (.blocking, .holderGone) }
+    guard app.regular else { return (.blocking, .holderNotRegular) }
+    guard !app.partOfFront else { return (.blocking, .holderPartOfFront) }
     // A secure field has focus, or the holder has keyboard focus (a panel that takes keys
     // without coming forward): this is the case secure input exists for. A focus that could not
     // be read may be either.
     switch focus {
     case .none: break
-    case .unknown: return .blocking
-    case .element(let pid, let secure): if secure || pid == holder { return .blocking }
+    case .unknown: return (.blocking, .focusUnknown)
+    case .element(let pid, let secure):
+      if secure { return (.blocking, .focusSecure) }
+      if pid == holder { return (.blocking, .focusInHolder) }
     }
-    return .background(pid: holder, name: app.name)
+    return (.background(pid: holder, name: app.name), .background)
+  }
+
+  /// How the keyboard focus was read, for the `secure_hold` line: AX error codes, counts and
+  /// fixed words only, never a role value, name or title.
+  struct FocusTrace: Equatable {
+    /// `system`: the system-wide element was read. `app` is not used yet. `none`: not read.
+    var src = "none"
+    /// The system-wide read's AXError, 0 for success; nil when not read.
+    var sysErr: Int32?
+    var sysMs: Double?
+    /// Not read yet; always nil.
+    var appErr: Int32?
+    /// Where the walk ended: `window`, `app`, `secure` (a secure role or subrole),
+    /// `role_err=<n>`, `subrole_err=<n>`, `parent_err=<n>`, `pid_err=<n>`, `focus_type` (not an
+    /// element), `deadline` or `cap`; `-` when no walk ran.
+    var walk = "-"
+    /// Elements whose role was read.
+    var walkLen = 0
+    /// `front`, `holder`, `other` or `none`.
+    var focusPidClass = "none"
+  }
+
+  /// Why one walk step counted as secure, in fixed words and codes. `roleWhy` and `subroleWhy`
+  /// are the AXError numbers or `deadline`. Pure.
+  static func walkWord(role: Read, roleWhy: String, subrole: Read, subroleWhy: String) -> String {
+    guard case .value = role else { return roleWhy == "deadline" ? roleWhy : "role_err=\(roleWhy)" }
+    if subrole == .failed { return subroleWhy == "deadline" ? subroleWhy : "subrole_err=\(subroleWhy)" }
+    return "secure"
+  }
+
+  /// Whose element has keyboard focus, as a class word. Pure.
+  static func pidClass(_ pid: pid_t?, front: pid_t?, holder: pid_t?) -> String {
+    guard let pid, pid > 0 else { return "none" }
+    if pid == front { return "front" }
+    if pid == holder { return "holder" }
+    return "other"
+  }
+
+  /// One `secure_hold` stderr line: pids, bundle ids, AX codes and fixed words, never a name,
+  /// title or text.
+  struct DecisionLog: Equatable {
+    var hold: SecureInputHold
+    var branch: Branch
+    var holderPid: pid_t?
+    /// `regular`, `accessory`, `prohibited`, `gone` or `unknown`.
+    var holderClass = "unknown"
+    var holderBundle: String?
+    var frontPid: pid_t?
+    var frontBundle: String?
+    var trace: FocusTrace?
+    /// No window list is read on this path yet; always nil.
+    var holderOnscreen: Int?
+    var otherPanels: Int?
+    var ms = 0
+
+    struct Key: Equatable {
+      let decision: String
+      let branch: Branch
+      let holderPid: pid_t?
+      let frontPid: pid_t?
+      let sysErr: Int32?
+      let walk: String?
+    }
+
+    var decision: String {
+      switch hold {
+      case .off: return "off"
+      case .blocking: return "blocking"
+      case .background: return "background"
+      }
+    }
+
+    var key: Key {
+      Key(decision: decision, branch: branch, holderPid: holderPid, frontPid: frontPid, sysErr: trace?.sysErr,
+          walk: trace?.walk)
+    }
+
+    /// A bundle id as written: only `A-Z a-z 0-9 . - _`, at most 255 characters, else `-`.
+    /// The walk's words also allow `=`.
+    static func token(_ raw: String?, extra: String = "") -> String {
+      guard let raw, !raw.isEmpty, raw.utf8.count <= 255, raw.unicodeScalars.allSatisfy({ scalar in
+        (scalar.isASCII && CharacterSet.alphanumerics.contains(scalar)) || ".-_".unicodeScalars.contains(scalar)
+          || extra.unicodeScalars.contains(scalar)
+      }) else { return "-" }
+      return raw
+    }
+
+    var line: String {
+      func number<T: BinaryInteger>(_ value: T?) -> String { value.map { String($0) } ?? "-" }
+      let walk = Self.token(trace?.walk, extra: "=")
+      return "secure_hold decision=\(decision) branch=\(branch.rawValue) holder_pid=\(number(holderPid)) "
+        + "holder_class=\(Self.token(holderClass)) holder_bundle=\(Self.token(holderBundle)) "
+        + "front_pid=\(number(frontPid)) front_bundle=\(Self.token(frontBundle)) "
+        + "focus_src=\(Self.token(trace?.src ?? "none")) sys_err=\(number(trace?.sysErr)) "
+        + "sys_ms=\(trace?.sysMs.map { String(format: "%.1f", $0) } ?? "-") app_err=\(number(trace?.appErr)) "
+        + "walk=\(walk) walk_len=\(trace.map { String($0.walkLen) } ?? "-") "
+        + "holder_onscreen=\(number(holderOnscreen)) other_panels=\(number(otherPanels)) ms=\(ms)"
+    }
+
+    /// Whether a line with `key` is written now: only when it differs from the last line written,
+    /// and at most one line a second. Pure.
+    static func shouldWrite(_ key: Key, last: Key?, lastAt: TimeInterval?, now: TimeInterval) -> Bool {
+      guard key != last else { return false }
+      guard let lastAt else { return true }
+      return now - lastAt >= 1
+    }
+  }
+
+  private static let logLock = NSLock()
+  private static var logged: DecisionLog.Key?
+  private static var loggedAt: TimeInterval?
+
+  private static func write(_ log: DecisionLog) {
+    let now = ProcessInfo.processInfo.systemUptime
+    logLock.lock()
+    let write = DecisionLog.shouldWrite(log.key, last: logged, lastAt: loggedAt, now: now)
+    if write {
+      logged = log.key
+      loggedAt = now
+    }
+    logLock.unlock()
+    if write { fputs(log.line + "\n", stderr) }
   }
 
   /// Whether `holder` owns the window that takes a pointer event at `point`. Front to back,
@@ -522,10 +671,15 @@ enum SecureInputHold: Equatable {
   static func now() -> SecureInputHold { read(focus: true) }
 
   private static func read(focus readFocus: Bool) -> SecureInputHold {
-    guard IsSecureEventInputEnabled() else { return .off }
+    guard IsSecureEventInputEnabled() else {
+      write(DecisionLog(hold: .off, branch: .disabled))
+      return .off
+    }
+    let started = ProcessInfo.processInfo.systemUptime
     let holder = holderNow()
     let front = NSWorkspace.shared.frontmostApplication
-    let app = holder.flatMap { NSRunningApplication(processIdentifier: $0) }.flatMap { running -> App? in
+    let running = holder.flatMap { NSRunningApplication(processIdentifier: $0) }
+    let app = running.flatMap { running -> App? in
       guard !running.isTerminated else { return nil }
       let part = partOfFront(
         holderBundleID: running.bundleIdentifier,
@@ -537,56 +691,101 @@ enum SecureInputHold: Equatable {
     }
     // Only needed when everything else allows the background case.
     var focus = Focus.none
+    var trace: FocusTrace?
     if readFocus, let holder, let pid = front?.processIdentifier, holder != pid, app?.regular == true,
        app?.partOfFront == false {
-      focus = focusNow()
+      (focus, trace) = focusNow(front: pid, holder: holder)
     }
     // Read once more: it may have switched off while the rest was read.
-    guard IsSecureEventInputEnabled() else { return .off }
-    return decide(enabled: true, holder: holder, front: front?.processIdentifier, app: app, focus: focus)
+    let decided = IsSecureEventInputEnabled()
+      ? decideBranch(enabled: true, holder: holder, front: front?.processIdentifier, app: app, focus: focus)
+      : (SecureInputHold.off, Branch.disabled)
+    let holderClass: String
+    if holder == nil {
+      holderClass = "unknown"
+    } else if let running, !running.isTerminated {
+      switch running.activationPolicy {
+      case .regular: holderClass = "regular"
+      case .accessory: holderClass = "accessory"
+      case .prohibited: holderClass = "prohibited"
+      @unknown default: holderClass = "unknown"
+      }
+    } else {
+      holderClass = "gone"
+    }
+    write(DecisionLog(
+      hold: decided.0, branch: decided.1, holderPid: holder, holderClass: holderClass,
+      holderBundle: running?.bundleIdentifier, frontPid: front?.processIdentifier, frontBundle: front?.bundleIdentifier,
+      trace: trace, ms: Int(((ProcessInfo.processInfo.systemUptime - started) * 1000).rounded())))
+    return decided.0
   }
 
   /// The system's keyboard focus: its process and whether it is a secure field or inside one.
   /// Only "no value" counts as no focus; any other failed read is unknown. The focused element and
   /// every ancestor to its window are read (role and subrole, as `LiveElements.isSecure` and
   /// `insideSecure` read them), within 0.3 s in all; a path that cannot be read to the end counts
-  /// as secure.
-  private static func focusNow() -> Focus {
+  /// as secure. The trace records how, in codes only; `front` and `holder` only class its pid.
+  private static func focusNow(front: pid_t, holder: pid_t) -> (Focus, FocusTrace) {
+    var trace = FocusTrace(src: "system")
     let until = ProcessInfo.processInfo.systemUptime + 0.3
     let system = AXUIElementCreateSystemWide()
     _ = AXUIElementSetMessagingTimeout(system, 0.1)
     var value: CFTypeRef?
+    let asked = ProcessInfo.processInfo.systemUptime
     let found = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
-    if found == .noValue { return .none }
-    guard found == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return .unknown }
+    trace.sysMs = (ProcessInfo.processInfo.systemUptime - asked) * 1000
+    trace.sysErr = found.rawValue
+    if found == .noValue { return (.none, trace) }
+    guard found == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+      if found == .success { trace.walk = "focus_type" }
+      return (.unknown, trace)
+    }
     let element = value as! AXUIElement
     _ = AXUIElementSetMessagingTimeout(element, 0.1)
     var pid: pid_t = 0
-    guard AXUIElementGetPid(element, &pid) == .success, pid > 0 else { return .unknown }
-    func string(_ item: AXUIElement, _ key: String) -> Read {
-      guard ProcessInfo.processInfo.systemUptime < until else { return .failed }
+    let pidError = AXUIElementGetPid(element, &pid)
+    guard pidError == .success, pid > 0 else {
+      trace.walk = "pid_err=\(pidError.rawValue)"
+      return (.unknown, trace)
+    }
+    trace.focusPidClass = pidClass(pid, front: front, holder: holder)
+    func string(_ item: AXUIElement, _ key: String) -> (Read, String) {
+      guard ProcessInfo.processInfo.systemUptime < until else { return (.failed, "deadline") }
       var raw: CFTypeRef?
       let error = AXUIElementCopyAttributeValue(item, key as CFString, &raw)
-      if error == .noValue || error == .attributeUnsupported { return .absent }
-      guard error == .success, let text = raw as? String else { return .failed }
-      return .value(text)
+      if error == .noValue || error == .attributeUnsupported { return (.absent, String(error.rawValue)) }
+      guard error == .success, let text = raw as? String else { return (.failed, String(error.rawValue)) }
+      return (.value(text), "0")
     }
     var item = element
     for _ in 0..<64 {
       _ = AXUIElementSetMessagingTimeout(item, 0.1)
-      let role = string(item, kAXRoleAttribute)
-      if secureStep(role: role, subrole: string(item, kAXSubroleAttribute)) { return .element(pid: pid, secure: true) }
+      let (role, roleWhy) = string(item, kAXRoleAttribute)
+      let (subrole, subroleWhy) = string(item, kAXSubroleAttribute)
+      trace.walkLen += 1
+      if secureStep(role: role, subrole: subrole) {
+        trace.walk = walkWord(role: role, roleWhy: roleWhy, subrole: subrole, subroleWhy: subroleWhy)
+        return (.element(pid: pid, secure: true), trace)
+      }
       if role == .value(kAXWindowRole as String) || role == .value(kAXApplicationRole as String) {
-        return .element(pid: pid, secure: false)
+        trace.walk = role == .value(kAXWindowRole as String) ? "window" : "app"
+        return (.element(pid: pid, secure: false), trace)
+      }
+      guard ProcessInfo.processInfo.systemUptime < until else {
+        trace.walk = "deadline"
+        break
       }
       var parent: CFTypeRef?
-      guard ProcessInfo.processInfo.systemUptime < until,
-            AXUIElementCopyAttributeValue(item, kAXParentAttribute as CFString, &parent) == .success,
-            let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+      let parentError = AXUIElementCopyAttributeValue(item, kAXParentAttribute as CFString, &parent)
+      guard parentError == .success, let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else {
+        trace.walk = "parent_err=\(parentError.rawValue)"
+        break
+      }
       item = parent as! AXUIElement
     }
+    if trace.walk == "-" { trace.walk = "cap" }
     // The path to the window could not be read to the end: it may hide a secure field.
-    return .element(pid: pid, secure: true)
+    return (.element(pid: pid, secure: true), trace)
   }
 }
 

@@ -516,12 +516,13 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     ]) {
       await open("configured", `&perm=${n}`);
       await button("Continue").click();
-      // With Act and See allowed a finished setup opens on its summary; Back leads to access.
+      // With Act and See allowed a finished setup opens on its summary; the Voice row's Change
+      // leads to the voice step, and its Allow Hear to access.
       if (n === 2) {
         await dialog.getByText("Ready when you are").waitFor();
-        await button("Back").click();
+        await dialog.locator('[data-return="change-voice"]').click();
         await dialog.getByText("Talk to Persi Jarvis").waitFor();
-        await button("Back").click();
+        await button("Allow Hear").click();
       }
       await dialog.getByText(title).waitFor();
       await shot(`02f-access-opened-${n}-of-3`, [`${n} of 3 allowed`]);
@@ -793,6 +794,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         "On this Mac",
         "In use",
         "Default",
+        "GPT-Live Transcribe",
+        "$0.017",
         "Also speak replies",
         "Off by default",
         "Back",
@@ -801,7 +804,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       ["Download", "Cloud", "cloud", "Skip"],
     );
     await starLink("the voice step");
-    if ((await dialog.locator("[data-speech-model]").count()) !== 1)
+    if ((await dialog.locator("[data-speech-model]").count()) !== 2)
       failures.push(`voice ${pass} ${width}: a model that cannot be used is listed`);
     if (
       (await dialog
@@ -901,7 +904,8 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Spending limit",
       "Voice options",
     ]);
-    // Close, Escape and Done on an inner page all return to the summary; the window stays open.
+    // Escape, Back and Done on an inner page return to the summary; the window stays open. The
+    // close button always ends the setup: the fixture counts each close instead of unmounting.
     const closeInner = async (how, act) => {
       await act();
       await page.waitForTimeout(250);
@@ -909,15 +913,26 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         failures.push(`inner page ${pass} ${width}: ${how} does not return to the summary`);
     };
     const closeButton = dialog.getByRole("button", { name: "Close", exact: true });
-    await closeInner("Close on More options", () => closeButton.click());
+    const closes = () => page.evaluate(() => window.__handsClosed ?? 0);
+    const closedBefore = await closes();
+    await closeButton.click();
+    await page.waitForTimeout(250);
+    if ((await closes()) !== closedBefore + 1)
+      failures.push(`inner page ${pass} ${width}: Close on More options does not end the setup`);
+    // The fixture keeps the window: Done takes it back to the summary.
+    await closeInner("Done", () => button("Done").click());
     await button("More options").click();
     await closeInner("Escape on More options", () => page.keyboard.press("Escape"));
-    await changeModel();
-    await closeInner("Close on the model page", () => closeButton.click());
     await button("More options").click();
-    await closeInner("Done", () => button("Done").click());
+    await closeInner("Back on More options", () => button("Back to the summary").click());
+    await changeModel();
+    await closeInner("Escape on the model page", () => page.keyboard.press("Escape"));
     await dialog.getByRole("button", { name: "Change" }).nth(1).click();
-    await shot("12-safety-check", ["Built-in rules only", "Same model", "GPT-6 Luna takes"]);
+    await shot("12-safety-check", [
+      "Built-in rules only",
+      "Same model",
+      "rates each step on GPT-6 Luna",
+    ]);
     await radio("Jev").click();
     await shot("13-safety-check-jev-no-provider", ["Choose where Jev runs"]);
     await dialog.getByRole("radio", { name: "OpenRouter", exact: true }).click();
@@ -950,34 +965,27 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
       "Recommended",
       "Your OpenAI key and this model are saved.",
     ]);
-    // Back from the summary walks the steps in order.
+    // Back from the summary goes to the screen seen before it: here the first page, since access
+    // was already allowed. It never lands on a step the person did not see.
     await open("configured");
     await toReview();
     await button("Back").click();
-    await dialog.getByText("Talk to Persi Jarvis").waitFor();
-    await button("Back").click();
-    await dialog.getByText("All set on this Mac").waitFor();
-    await button("Back").click();
-    await dialog.getByText("Choose a model").waitFor();
+    await dialog.getByText("Welcome to Persi Jarvis").waitFor();
 
     // Your own server, with OpenAI Decisions: the check needs its own OpenAI key.
     await open("custom");
     await toReview("Review your setup");
-    await shot(
-      "21-review-own-server-decisions",
-      [
-        "llm.example.com",
-        "Add an OpenAI key for safety checks",
-        "OpenAI bills the check separately",
-      ],
-      ["Use Same model"],
-    );
+    await shot("21-review-own-server-decisions", [
+      "llm.example.com",
+      "Add an OpenAI key below, or use Same model.",
+      "OpenAI bills the check separately",
+    ]);
     await dialog.getByLabel("OpenAI API key for safety checks").fill("sk-fixture-not-real");
     await button("Save").click();
     await shot(
       "22-review-own-server-check-key-saved",
       ["Uses its own OpenAI key", "OpenAI gets your request and each step as text"],
-      ["Add an OpenAI key for safety checks"],
+      ["Add an OpenAI key below"],
     );
     await changeModel();
     await shot("23-model-saved-server", [
@@ -1013,19 +1021,20 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     if ((await radio("OpenAI Decisions").getAttribute("aria-checked")) !== "true")
       failures.push(`plan check ${pass} ${width}: the saved OpenAI Decisions choice is not kept`);
     await shot("21b-plan-check-picker", [
-      "GPT-6.1 Terra checks its own steps on your ChatGPT plan. Nothing extra is sent. No key needed.",
+      "GPT-6.1 Terra also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan.",
+      "No key needed.",
       "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
     ]);
     await button("Done").click();
     await button("Use Same model").click();
-    await dialog.getByText("Checks its own steps.").waitFor();
+    await dialog.getByText("Rates its own steps for risk.", { exact: false }).waitFor();
     await shot("21c-review-plan-same-model", ["Same model"], ["Paste your OpenAI API key"]);
     // A plan setup where nobody picked a check gets Same model and asks for no key.
     await open("planFresh");
     await toReview();
     await shot(
       "21d-review-plan-no-check-picked",
-      ["Same model", "Checks its own steps."],
+      ["Same model", "Rates its own steps for risk."],
       ["Paste your OpenAI API key"],
     );
     await open("local");
@@ -1161,7 +1170,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     await dialog.getByText("Choose a model").waitFor();
     await radio("Your ChatGPT plan").click();
     await dialog.locator("[data-plan-state=ready]").waitFor();
-    await shot("35a-plan-chosen-summary", ["Model and speed: GPT-6.1 Terra, Standard"]);
+    // A first plan setup starts on the recommended Faster and says so before Continue saves it.
+    await shot("35a-plan-chosen-summary", [
+      "Model and speed: GPT-6.1 Terra, Faster",
+      "Faster is recommended for a new setup and is saved with Continue.",
+    ]);
     await dialog.locator("[data-plan-choice-open]").click();
     const choice = dialog.locator("[data-plan-choice]");
     await choice.waitFor();
@@ -1301,6 +1314,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     }
     // Keyboard only on access: every Allow is reachable and each grant ticks.
     await open("configured", "&perm=0");
+    const closesBeforeAccess = await closes();
     if (await tabTo("Continue")) {
       await page.keyboard.press("Enter");
       await dialog.getByText("Allow access on this Mac").waitFor();
@@ -1331,8 +1345,11 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
         failures.push(`keyboard ${pass} ${width}: ${dropped} Allow presses changed nothing`);
     }
     await shot("44-keyboard-access-ready", ["3 of 3 allowed"]);
+    // The fixture stays mounted after Close. Reaching 3 of 3 on a retry can hide a lost Enter.
+    if ((await closes()) !== closesBeforeAccess)
+      failures.push(`keyboard ${pass} ${width}: granting access closed setup`);
     // The local speech model (1923) in the voice step, in each state it can be in. Without
-    // ?localmodel= the voice step above lists only the Mac's own recognizer.
+    // ?localmodel= the voice step above offers Apple and OpenAI speech.
     for (const [model, expected, refuse] of [
       ["absent", ["NVIDIA Parakeet", "671 MB download.", "Download"], ["Try again"]],
       ["downloading", ["NVIDIA Parakeet", "42%", "Cancel"], ["Try again"]],
@@ -1341,13 +1358,13 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     ]) {
       await open("configured", `&perm=3&localmodel=${model}`);
       await toReview();
-      await button("Back").click();
+      await dialog.locator('[data-return="change-voice"]').click();
       await dialog.getByText("Talk shortcut").waitFor();
       const row = dialog.locator('[data-speech-model="parakeet-v3"]');
       await row.scrollIntoViewIfNeeded();
       await shot(`60-voice-local-${model}`, expected, ["Cloud", "cloud", "Skip", ...refuse]);
-      if ((await dialog.locator("[data-speech-model]").count()) !== 2)
-        failures.push(`voice local ${model} ${pass} ${width}: not two models listed`);
+      if ((await dialog.locator("[data-speech-model]").count()) !== 3)
+        failures.push(`voice local ${model} ${pass} ${width}: not three models listed`);
       if (
         model === "failed" &&
         !(await row.locator(".text-error-foreground", { hasText: LOCAL_NOT_PUBLISHED }).count())
