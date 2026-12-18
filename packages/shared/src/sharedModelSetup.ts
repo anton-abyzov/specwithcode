@@ -319,7 +319,10 @@ export function publishLocalEdits(
     // A flag this machine only assumed and did not change stays assumed: the
     // edit spreads without it, so a guess never overrides another machine's choice.
     const carried = (shared?.assumed ?? []).filter(
-      (flag) => local.modelLanes?.[flag] === shared?.values.modelLanes?.[flag],
+      (flag) =>
+        local.modelLanes?.[flag] === shared?.values.modelLanes?.[flag] &&
+        // A Complex list settles complexEmpty: it is known, not a guess.
+        !(flag === "complexEmpty" && (local.modelLanes?.complex ?? []).length > 0),
     );
     sections[section] = {
       values: local,
