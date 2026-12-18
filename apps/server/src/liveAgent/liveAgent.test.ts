@@ -81,6 +81,7 @@ import {
   type CodexOpen,
   WARMUP_TEXT,
 } from "./adapters/codexPlan.ts";
+import { anthropicMessages, checkAnthropic } from "./adapters/anthropic.ts";
 import { openaiResponses, responsesBody } from "./adapters/openaiResponses.ts";
 import { chatEvents, openaiCompatible } from "./adapters/openaiCompatible.ts";
 import {
@@ -433,6 +434,385 @@ function lineReader(res: Response) {
     }
   };
 }
+
+// Direct Claude API --------------------------------------------------------------------------
+
+const CLAUDE = {
+  ...READY,
+  provider: "anthropic",
+  baseUrl: "",
+  model: "claude-haiku-5-5",
+  apiKey: "sk-ant-api03-" + CANARY,
+  consent: { ...READY.consent, recipients: ["Anthropic"] },
+} as const;
+const claudeCheck = { provider: "anthropic", baseUrl: "", check: "connection", model: "" };
+const claudeModels = {
+  data: [
+    { id: CLAUDE.model, lifecycle: "active", capabilities: { image_input: { supported: true } } },
+  ],
+  has_more: false,
+};
+const claudeEvent = (type: string, payload: object = {}) =>
+  "event: " + type + "\ndata: " + JSON.stringify({ type, ...payload }) + "\n\n";
+
+function claudeStream(text: string, stop = "end_turn", usage: object = { input_tokens: 120 }) {
+  return (
+    claudeEvent("message_start", {
+      message: {
+        role: "assistant",
+        model: CLAUDE.model,
+        content: [],
+        usage: { ...usage, output_tokens: 1 },
+      },
+    }) +
+    claudeEvent("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) +
+    claudeEvent("content_block_delta", { index: 0, delta: { type: "text_delta", text } }) +
+    claudeEvent("content_block_stop", { index: 0 }) +
+    claudeEvent("message_delta", { delta: { stop_reason: stop }, usage: { output_tokens: 8 } }) +
+    claudeEvent("message_stop")
+  );
+}
+
+const claudeCall = () => ({
+  ...planCall(),
+  model: CLAUDE.model,
+  frame: { width: 1280, height: 800, elements: [1], grid: false },
+});
+const claudeResponse = (body: string | ReadableStream<Uint8Array>) =>
+  new Response(body, { headers: { "content-type": "text/event-stream" } });
+const withClaude = (send: typeof fetch) => anthropicMessages(Redacted.make(CLAUDE.apiKey), send);
+
+it("discovers only reviewed, allowed Claude image models with no image or bearer token", async () => {
+  const [image] = claudeModels.data;
+  const list = await checkAnthropic(
+    "",
+    Redacted.make(CLAUDE.apiKey),
+    async (url, init) => {
+      expect(url).toBe("https://api.anthropic.com/v1/models?limit=1000");
+      expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "error" });
+      expect(init?.body).toBeUndefined();
+      const headers = new Headers(init?.headers);
+      expect(headers.get("x-api-key")).toBe(CLAUDE.apiKey);
+      expect(headers.has("authorization")).toBe(false);
+      return Response.json({
+        data: [
+          image,
+          image,
+          { ...image, id: "unknown" },
+          { ...image, id: "claude-opus-5" },
+          { id: "claude-sonnet-5", capabilities: { image_input: { supported: false } } },
+          { ...image, id: "claude-fable-5-1", lifecycle: "retired" },
+        ],
+      });
+    },
+    new AbortController().signal,
+    (id) => id !== "claude-opus-5",
+  );
+  expect(list).toEqual({
+    check: "connection",
+    code: "listed",
+    models: [{ id: CLAUDE.model, vision: true, prices: { inputPerM: 0.1, outputPerM: 0.5 } }],
+  });
+});
+
+it("pins Claude Messages and charges the whole prompt tier including cache reads", async () => {
+  const events = await collect(
+    withClaude(async (url, init) => {
+      expect(url).toBe("https://api.anthropic.com/v1/messages");
+      expect(init).toMatchObject({ method: "POST", credentials: "omit", redirect: "error" });
+      const headers = new Headers(init?.headers);
+      expect(headers.get("x-api-key")).toBe(CLAUDE.apiKey);
+      expect(headers.has("authorization")).toBe(false);
+      expect(headers.get("anthropic-version")).toBe("2026-10-21");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        model: CLAUDE.model,
+        system: "fixed system text",
+        stream: true,
+        max_tokens: 600,
+        output_config: { effort: "low" },
+        thinking: { type: "disabled" },
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+              { type: "text", text: "context" },
+            ],
+          },
+        ],
+      });
+      return claudeResponse(
+        claudeStream("click 1 1\n", "end_turn", {
+          input_tokens: 100_000,
+          cache_read_input_tokens: 1,
+        }),
+      );
+    })(claudeCall()),
+  );
+  expect(events).toEqual([
+    { type: "headers" },
+    { type: "usage", inputTokens: 100_001, outputTokens: 8, costUsd: (50_000 + 0.05 + 20) / 1e6 },
+    { type: "text", text: "click 1 1\n" },
+    { type: "end", reason: "stop" },
+  ]);
+});
+
+it("never releases a partial Claude command on refusal, malformed output or a late failure", async () => {
+  const valid = claudeStream("click 1 1\n");
+  for (const body of [
+    claudeStream("click 1 1\n", "refusal"),
+    claudeStream("click 1 1\n", "max_tokens"),
+    claudeStream("click 1 1\npress #99"),
+    claudeStream("done\nclick 1 1"),
+    valid.replace(CLAUDE.model, "another-model"),
+    valid.replace('"type":"text"', '"type":"tool_use"'),
+    valid.replace("event: content_block_stop", "event: error"),
+    valid.replace('"output_tokens":8', '"output_tokens":-1'),
+    valid.slice(0, -1),
+    valid.replace(
+      claudeEvent("message_stop"),
+      claudeEvent("error", { error: { type: "overloaded_error", message: CANARY } }),
+    ),
+  ]) {
+    const events = await collect(withClaude(async () => claudeResponse(body))(claudeCall()));
+    expect(events.some((e) => e.type === "text")).toBe(false);
+    expect(events.at(-1)).toMatchObject({
+      type: "end",
+      reason: expect.not.stringMatching(/^stop$/),
+    });
+    expect(JSON.stringify(events)).not.toContain(CANARY);
+  }
+});
+
+it("cancels the partial Claude stream while waiting for its final verdict", async () => {
+  const controller = new AbortController();
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(utf8.encode(claudeStream("click 1 1").split("event: message_delta")[0]));
+    },
+    pull() {
+      controller.abort();
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const events = await collect(
+    withClaude(async () => claudeResponse(body))({ ...claudeCall(), signal: controller.signal }),
+  );
+  expect(events.some((e) => e.type === "text")).toBe(false);
+  expect(cancelled).toBe(true);
+});
+
+it("maps Claude service failures without exposing provider details or trying another route", async () => {
+  for (const [status, error, code] of [
+    [401, "provider_auth", "key_rejected"],
+    [402, "provider_billing", "billing"],
+    [429, "provider_rate_limited", "rate_limited"],
+    [529, "provider_overloaded", "overloaded"],
+    [302, "provider_unavailable", "unreachable"],
+  ] as const) {
+    let requests = 0;
+    const send = async () => {
+      requests++;
+      return Response.json({ error: { message: CANARY } }, { status });
+    };
+    const discovery = await checkAnthropic(
+      "",
+      Redacted.make(CLAUDE.apiKey),
+      send,
+      new AbortController().signal,
+      () => true,
+    );
+    expect(discovery).toEqual({ check: "connection", code, models: [] });
+    expect(await collect(withClaude(send)(claudeCall()))).toEqual([
+      { type: "end", reason: "error", code: error },
+    ]);
+    expect(requests).toBe(2);
+  }
+  const billing = withClaude(async () =>
+    Response.json(
+      { error: { details: { error_code: "enforced_spend_limit_reached" } } },
+      { status: 429 },
+    ),
+  );
+  expect(await collect(billing(claudeCall()))).toEqual([
+    { type: "end", reason: "error", code: "provider_billing" },
+  ]);
+  // The documented error type is read on 400 and 429 alike. A billing or service type decides
+  // over the status; a 400 for any other type stays a request the model refused.
+  for (const [status, type, error, code] of [
+    [400, "billing_error", "provider_billing", "billing"],
+    [429, "billing_error", "provider_billing", "billing"],
+    [400, "authentication_error", "provider_model", "unreachable"],
+    [403, "permission_error", "provider_auth", "key_rejected"],
+    [400, undefined, "provider_model", "unreachable"],
+  ] as const) {
+    const send = async () =>
+      Response.json({ type: "error", error: { type, message: CANARY } }, { status });
+    const discovery = await checkAnthropic(
+      "",
+      Redacted.make(CLAUDE.apiKey),
+      send,
+      new AbortController().signal,
+      () => true,
+    );
+    expect(discovery).toEqual({ check: "connection", code, models: [] });
+    const events = await collect(withClaude(send)(claudeCall()));
+    expect(events).toEqual([{ type: "end", reason: "error", code: error }]);
+    expect(JSON.stringify(events)).not.toContain(CANARY);
+  }
+});
+
+it.effect(
+  "keeps Claude's image, earlier action result and Same model check on the consented route and meter",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { call, json, main } = yield* h.client;
+      const replies = ["click 1 1\n", "done\n", '{"score":0.8}'];
+      h.provider.onCall((req) => {
+        req.push(
+          req.url.includes("/models?")
+            ? JSON.stringify(claudeModels)
+            : claudeStream(replies.shift()!),
+        );
+        req.close();
+      });
+      const check = yield* json("POST", LIVE_AGENT_ROUTES.routeCheck, {
+        ...claudeCheck,
+        apiKey: CLAUDE.apiKey,
+        expectedVersion: 0,
+      });
+      expect(check.body).toMatchObject({ code: "listed" });
+      const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...CLAUDE, expectedVersion: 0 });
+      expect(saved.body).toMatchObject({
+        provider: "anthropic",
+        model: CLAUDE.model,
+        version: 1,
+        hasKey: true,
+        prices: { inputPerM: 0.1, outputPerM: 0.5 },
+      });
+      expect(JSON.stringify(saved.body)).not.toContain(CLAUDE.apiKey);
+      expect(
+        (yield* json("POST", LIVE_AGENT_ROUTES.routeCheck, { ...claudeCheck, expectedVersion: 0 }))
+          .body.error,
+      ).toBe("busy");
+      expect(
+        (yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...CLAUDE, expectedVersion: 0 })).status,
+      ).toBe(400);
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.config)).body).toEqual(saved.body);
+      const session = yield* startGrant(json);
+      expect(session).toBeTruthy();
+      const history = [{ line: "click 1 1", outcome: "ok" }];
+      for (const turn of [1, 2]) {
+        const request = {
+          ...turnBody(session),
+          mode: "act",
+          turn,
+          history: turn === 1 ? [] : history,
+        };
+        const chunks = yield* Effect.promise(async () => {
+          const response = await call("POST", LIVE_AGENT_ROUTES.turn, request, main);
+          return (await response.text()).trim().split("\n").map(parseStreamChunk);
+        });
+        expect(chunks).toContainEqual({ t: "text", v: turn === 1 ? "click 1 1\n" : "done\n" });
+        expect(chunks.at(-1)).toEqual({ t: "end", reason: "stop" });
+      }
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session))).body.score).toBe(
+        0.8,
+      );
+      expect(h.provider.calls.map((c) => c.url)).toEqual(
+        ["models?limit=1000", "models?limit=1000", "messages", "messages", "messages"].map(
+          (x) => "https://api.anthropic.com/v1/" + x,
+        ),
+      );
+      expect(h.provider.calls[3]!.body).toContain("click 1 1 -> ok");
+      expect(h.provider.calls[4]!.body).not.toContain("image/jpeg");
+      expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.spentUsd).toBeCloseTo(
+        (3 * (120 * 0.1 + 8 * 0.5)) / 1e6,
+        8,
+      );
+      const changed = yield* json("PUT", LIVE_AGENT_ROUTES.config, { provider: "openai" });
+      expect(changed.body).toMatchObject({ hasKey: false, model: "", prices: null, consent: null });
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).status).toBe(409);
+      expect(h.provider.calls).toHaveLength(5);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect(
+  "refuses unbound Claude credentials, changed access and missing consent before sharing a frame",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json } = yield* h.client;
+      const start = () => json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "act" });
+      for (const patch of [
+        { ...CLAUDE, baseUrl: "https://example.org" },
+        { ...CLAUDE, apiKey: "sk-ant-oat01-example" },
+        { ...CLAUDE, model: "unknown" },
+        { ...READY, apiKey: CLAUDE.apiKey },
+        { ...READY, decisionsApiKey: CLAUDE.apiKey },
+      ]) {
+        expect((yield* json("PUT", LIVE_AGENT_ROUTES.config, patch)).status).toBe(400);
+      }
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.routeCheck, claudeCheck)).body.code).toBe(
+        "key_missing",
+      );
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...CLAUDE, consent: READY.consent });
+      expect((yield* start()).body.error).toBe("consent_required");
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: CLAUDE.consent });
+      h.rules.state = {
+        status: "active",
+        rules: { ai: { providers: ["openai"] } },
+        fingerprint: "f",
+        warnings: [],
+      } as unknown as TeamRulesState;
+      expect((yield* start()).body.error).toBe("rules_hold");
+      h.rules.state = { status: "none" };
+      expect(h.provider.calls).toHaveLength(0);
+      h.provider.onCall((req) => {
+        req.push(JSON.stringify({ data: [] }));
+        req.close();
+      });
+      expect((yield* start()).body.error).toBe("provider_model");
+      h.provider.status(401);
+      expect((yield* start()).body.error).toBe("provider_auth");
+      expect(h.provider.calls.map((c) => c.body)).toEqual(["undefined", "undefined"]);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect(
+  "stops Claude turns and checks when reported usage exceeds the session reservation",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json, call, main } = yield* h.client;
+      h.provider.onCall((req) => {
+        req.push(
+          req.url.includes("/models?")
+            ? JSON.stringify(claudeModels)
+            : claudeStream("done", "end_turn", { input_tokens: 250_000 }),
+        );
+        req.close();
+      });
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { ...CLAUDE, capUsd: 0.1 });
+      const session = yield* startGrant(json);
+      yield* Effect.promise(async () =>
+        (await call("POST", LIVE_AGENT_ROUTES.turn, turnBody(session), main)).text(),
+      );
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(session))).body.error).toBe(
+        "budget",
+      );
+      yield* json("POST", LIVE_AGENT_ROUTES.decide, decideBody(session));
+      expect(h.provider.calls).toHaveLength(2);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
 
 // Routes ------------------------------------------------------------------------------------
 

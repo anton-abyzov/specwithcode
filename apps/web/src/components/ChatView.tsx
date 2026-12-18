@@ -884,6 +884,7 @@ import {
   MachineSendTargetContext,
   useMachineIdentity,
 } from "../studio/machineIdentity";
+import { threadWaitTargetId } from "@specweave-studio/client-runtime/state/thread-status-engine";
 import {
   isNestedSubagentThread,
   listedThreadDelegation,
@@ -9467,11 +9468,12 @@ function useChatViewActions(
     };
   }, [activeGoal, activeThread, isWorking, sendStandaloneCommand]);
 
-  // An idle thread also waits on its children at work; the strip names and opens them.
-  // Only its project's shells are read, and only while its own run is over.
+  // An idle or waiting thread also waits on children/peers at work; the strip names and opens them.
+  // Only its project's shells are read, and only while its own run is over or explicitly waiting on another thread.
+  const activeWaitTargetId = activeThreadShell ? threadWaitTargetId(activeThreadShell) : null;
   const delegationProjects = useMemo(
     () =>
-      isWorking || activeThreadShell === null
+      (isWorking && activeWaitTargetId === null) || activeThreadShell === null
         ? []
         : [
             {
@@ -9479,24 +9481,46 @@ function useChatViewActions(
               projectId: activeThreadShell.projectId,
             },
           ],
-    [activeThreadShell, isWorking],
+    [activeThreadShell, activeWaitTargetId, isWorking],
   );
   const delegationShells = useThreadShellsForProjectRefs(delegationProjects);
   const delegationUnreachable = useUnreachableHosts();
   const waitedOnTasks = useMemo(() => {
-    if (activeThreadShell === null || delegationShells.length === 0) return [];
-    const delegation = listedThreadDelegation({
-      threads: [activeThreadShell],
-      shells: delegationShells,
-      coordinatorIds: new Set(coordinatorThreadId ? [coordinatorThreadId] : []),
-      unreachable: delegationUnreachable,
-      nowMs: Date.parse(`${nowMinute}:00Z`),
-    });
+    if (activeThreadShell === null) return [];
+    const waitTargetId = activeWaitTargetId;
+    if (delegationShells.length === 0 && waitTargetId === null) return [];
+    const delegation =
+      delegationShells.length === 0
+        ? null
+        : listedThreadDelegation({
+            threads: [activeThreadShell],
+            shells: delegationShells,
+            coordinatorIds: new Set(coordinatorThreadId ? [coordinatorThreadId] : []),
+            unreachable: delegationUnreachable,
+            nowMs: Date.parse(`${nowMinute}:00Z`),
+          });
     const key = `${activeThreadShell.environmentId}:${activeThreadShell.id}`;
-    return waitedOnBackgroundTasks(delegation.get(key), activeBackgroundTasks);
+    const waitPeer =
+      waitTargetId === null
+        ? null
+        : (delegationShells.find(
+            (shell) =>
+              shell.environmentId === activeThreadShell.environmentId && shell.id === waitTargetId,
+          ) ??
+          delegationShells.find((shell) => shell.id === waitTargetId) ??
+          null);
+    const waitTarget =
+      waitTargetId === null
+        ? null
+        : {
+            threadId: (waitPeer?.id ?? waitTargetId) as ThreadId,
+            title: waitPeer?.title?.trim() || "Waiting thread",
+          };
+    return waitedOnBackgroundTasks(delegation?.get(key), activeBackgroundTasks, waitTarget);
   }, [
     activeBackgroundTasks,
     activeThreadShell,
+    activeWaitTargetId,
     coordinatorThreadId,
     delegationShells,
     delegationUnreachable,

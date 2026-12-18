@@ -1,8 +1,6 @@
 /**
- * t103: what the person hears when a planner turn on the ChatGPT plan ends without an answer. Each
- * sentence names the true reason and the next step; "lost the model's answer" is left for a reply
- * that broke on the way (bad output, a cut stream) and for the other routes, whose codes were not
- * traced here. The server's plan check decides the reason, since one code
+ * Explain a failed planner turn without repeating upstream text. For ChatGPT,
+ * the server's plan check decides the reason, since one code
  * (`provider_rate_limited`) covers both a spent plan and a busy moment.
  *
  * None of these sentences switches the planner: a plan that cannot run is never replaced by a
@@ -13,7 +11,11 @@ import {
   parsePlanStatus,
   type LiveAgentPlanStatus,
 } from "@specweave-studio/shared/liveAgent/planStatus";
-import type { LiveAgentTurnError } from "@specweave-studio/shared/liveAgent/protocol";
+import type {
+  LiveAgentBridgeError,
+  LiveAgentProvider,
+  LiveAgentTurnError,
+} from "@specweave-studio/shared/liveAgent/protocol";
 
 export const LOST_ANSWER_TEXT = `${LIVE_AGENT_NAME} lost the model's answer. Try again.`;
 
@@ -57,9 +59,39 @@ export function planFailureText(status: LiveAgentPlanStatus, timeZone?: string):
   }
 }
 
-/** The ending for a code alone: when the plan check did not answer or the plan is ready. */
-export function turnFailureText(code: LiveAgentTurnError | undefined, onPlan: boolean): string {
-  if (!onPlan) return LOST_ANSWER_TEXT;
+/** Both discovery at session start and a running turn can lose access to Claude. */
+export function claudeFailureText(code: LiveAgentTurnError | LiveAgentBridgeError): string | null {
+  switch (code) {
+    case "provider_auth":
+      return "Anthropic denied access. Check your Anthropic API key in Settings.";
+    case "provider_billing":
+      return "Check your Anthropic API balance and spending limit before trying again.";
+    case "provider_model":
+      return "Check the available Claude models in Settings and choose one that accepts images.";
+    case "provider_rate_limited":
+      return "Anthropic is limiting requests. Wait a moment before trying again.";
+    case "provider_overloaded":
+      return "Claude is busy. Try again in a moment.";
+    case "provider_timeout":
+      return "Claude took too long to answer. Try again.";
+    case "provider_unavailable":
+      return "Persi couldn't reach Anthropic. Check your connection and try again.";
+    case "provider_bad_output":
+      return "Persi couldn't use Claude's reply. Try a shorter request.";
+    default:
+      return null;
+  }
+}
+
+export function turnFailureText(
+  code: LiveAgentTurnError | undefined,
+  provider: LiveAgentProvider | undefined,
+): string {
+  if (provider === "anthropic" && code) {
+    if (code === "not_configured") return "Finish setting up Claude in Settings.";
+    return claudeFailureText(code) ?? LOST_ANSWER_TEXT;
+  }
+  if (provider !== "codex-plan") return LOST_ANSWER_TEXT;
   switch (code) {
     case "provider_rate_limited":
       return "OpenAI is limiting steps on your ChatGPT plan right now. Try again in a minute.";

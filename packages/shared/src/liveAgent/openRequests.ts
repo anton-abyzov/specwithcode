@@ -10,6 +10,7 @@
  */
 import { APP_ALIASES, compactName } from "./appNames.ts";
 import { speedInstruction, withoutFillers } from "./instantCommands.ts";
+import { parseRunTests } from "./runTests.ts";
 
 export type OpenStep =
   | { readonly kind: "app"; readonly name: string }
@@ -155,6 +156,8 @@ function folderStep(slot: string, app: string | null): OpenStep | null {
 
 /** The app or folder a plain open names, or null to leave it to the site grammar and the planner. */
 export function parseOpenRequest(text: string): OpenRequest | null {
+  // "Run the test" and "run all tests" run tests in the editor in front; no app is called that.
+  if (parseRunTests(text)) return null;
   const s = plainOpen(text);
   if (!s) return null;
   const go = new RegExp(`^(${VERB}) (.+)$`, "i").exec(s);

@@ -27,6 +27,7 @@ const ollama = {
 it("follows model changes without stale recipients, plan claims or billing", () => {
   for (const [provider, baseUrl, recipient, model] of [
     ["openai", "", "OpenAI", "API key"],
+    ["anthropic", "", "Anthropic", "Anthropic API key"],
     ["codex-plan", "", "OpenAI", "Codex"],
     ["openai-compatible", "https://openrouter.ai/api/v1", "OpenRouter", "OpenRouter"],
     ["openai-compatible", "https://other.example/v1", "other.example", "other.example"],
@@ -80,6 +81,12 @@ it("combines shared destinations but separates a paid check from the plan", () =
   expect(plan.cost).toContain("ChatGPT");
   expect(plan.cost).toContain("OpenAI");
   expect(plan.cost).toContain("$8");
+  const direct = summary({ provider: "anthropic", decider: "openai-decisions" });
+  expect(direct.destinations).toEqual(["Anthropic", "OpenAI"]);
+  expect(direct.leaves).toContain("Anthropic gets screen images");
+  expect(direct.leaves).toContain("OpenAI gets your request and each step as text");
+  expect(direct.cost).toContain("Anthropic API account");
+  expect(direct.cost).toContain("OpenAI bills the check separately");
   const split = summary({ provider: "openai", decider: "jev" }, "TypeSafe");
   expect(split.destinations).toEqual(["OpenAI", "TypeSafe"]);
   expect(split.leaves).toContain("as text");
@@ -154,6 +161,12 @@ it("discloses speech separately for a local model and a plan, including a missin
   expect(plan.cost).toContain("outside the session cap");
   expect(plan.voice).toContain("GPT-Live Transcribe");
   expect(plan.voice).toContain("Text replies only");
+  // Claude plans and OpenAI transcribes: setup names both, each for what it receives.
+  const claude = summary({ ...config, provider: "anthropic", baseUrl: "", prices: null });
+  expect(claude.destinations).toEqual(["Anthropic", "OpenAI"]);
+  expect(claude.leaves).toContain("Anthropic gets screen images");
+  expect(claude.leaves).toContain("OpenAI receives microphone audio");
+  expect(claude.voice).toContain("Add an OpenAI API key for speech");
   const typing = summary({ ...config, provider: "openai" }, null, false);
   expect(typing.voice).toBe("Type your request. Text replies only.");
   expect(typing.cost).toContain("If you enable the microphone later");

@@ -60,6 +60,7 @@ import {
   showHandsWelcome,
   useVoicePractice,
 } from "./liveAgentBridge";
+import { ClaudePlanner } from "./ClaudePlanner";
 import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import {
@@ -69,6 +70,7 @@ import {
   MODEL_ROLE_SHORT,
   SAFETY_CHECK_ROLE,
   SAFETY_CHECK_ROLE_SHORT,
+  claudeModelLabel,
   deciderNote,
   deciderOrder,
   deciderSends,
@@ -97,6 +99,11 @@ const PROVIDERS: ReadonlyArray<{
     value: "openai",
     label: "OpenAI key",
     hint: "Your own OpenAI API key. OpenAI bills your API account.",
+  },
+  {
+    value: "anthropic",
+    label: "Claude",
+    hint: "Direct access with your Anthropic API key. Anthropic bills your API account.",
   },
   {
     value: "openai-compatible",
@@ -143,7 +150,13 @@ export function statusReasonText(
   reason: LiveAgentStatusReason,
   decider: LiveAgentDecider,
   tx: Tx,
+  provider?: LiveAgentProvider,
 ): string {
+  if (provider === "anthropic") {
+    if (reason === "no_key") return tx("Enter your Anthropic API key to list models.");
+    if (reason === "no_model" || reason === "no_price")
+      return tx("List Claude models and choose one that supports images and has known prices.");
+  }
   const name = LIVE_AGENT_NAME;
   switch (reason) {
     case "disabled":
@@ -243,6 +256,10 @@ function LiveAgentControls({
   const [busy, setBusy] = useState(false);
   const [practice, setPractice] = useState<"idle" | "access" | "opened">("idle");
   const [customModel, setCustomModel] = useState(false);
+  // Selecting Claude opens a draft. Keep the previous provider and its key until Save succeeds.
+  const [choosingClaude, setChoosingClaude] = useState(false);
+  const [claudeVisit, setClaudeVisit] = useState(0);
+  const [claudeDraft, setClaudeDraft] = useState<LiveAgentConfigPatch | null>(null);
   const [listed, setListed] = useState<readonly string[] | null>(null);
   const [discovery, setDiscovery] = useState<
     | "idle"
@@ -396,11 +413,17 @@ function LiveAgentControls({
           const [read] = await Promise.all([bridge.getConfig(), refreshStatus()]);
           if (!alive.current) return false;
           if (read.ok) setConfig(read.value);
-          setError(errorText(result.error));
+          setError(
+            patch.provider === "anthropic" && result.error === "bad_request"
+              ? txRef.current("Couldn’t save Claude. Check the key and list models again.")
+              : errorText(result.error),
+          );
           return false;
         }
         setError(null);
         setConfig(result.value);
+        setClaudeDraft(null);
+        if (result.value.provider === "anthropic") setChoosingClaude(false);
         if (patch.model !== undefined) setDiscovery("idle");
         if (patch.enabled === true && !practiceOpen.current && !refreshAfterPractice.current)
           await refreshPermissions();
@@ -543,7 +566,11 @@ function LiveAgentControls({
             m.prices.outputPerM === config.prices.outputPerM,
         )
       : undefined;
-  const manual = config.provider !== "openai" || customModel || (!preset && config.model !== "");
+  const providerShown = choosingClaude ? "anthropic" : config.provider;
+  const claude = claudeDraft?.expectedVersion === config.version ? claudeDraft : null;
+  const manual =
+    providerShown !== "anthropic" &&
+    (config.provider !== "openai" || customModel || (!preset && config.model !== ""));
   // The planner's name, for the Same model check: it rates the steps it picks.
   const plannerName = config.model ? friendlyModel(config.model) : tx("Your model");
   const checkModels = async () => {
@@ -636,41 +663,49 @@ function LiveAgentControls({
       : undefined;
 
   const modelStep =
-    config.provider === "codex-plan"
-      ? plan.supported
-        ? "plan"
-        : "provider"
-      : manual
-        ? "custom-model"
-        : "model";
+    providerShown === "anthropic"
+      ? "claude"
+      : config.provider === "codex-plan"
+        ? plan.supported
+          ? "plan"
+          : "provider"
+        : manual
+          ? "custom-model"
+          : "model";
   const setupStep =
-    blockingReason === "no_model"
-      ? ([modelStep, tx("Choose a model")] as const)
-      : blockingReason === "no_key"
-        ? (["key", tx("Add an API key")] as const)
-        : blockingReason === "no_base_url"
-          ? (["endpoint", tx("Set the server address")] as const)
-          : blockingReason === "no_price"
-            ? (["prices", tx("Set model prices")] as const)
-            : blockingReason === "no_decision_key"
-              ? (["decider", tx("Choose a safety check")] as const)
-              : blockingReason === "codex_unavailable"
-                ? // The setup window walks through each way to connect a model.
-                  (["setup", tx("Connect a model")] as const)
-                : blockingReason === "vision_failed"
-                  ? (["setup", tx("Check pictures again")] as const)
-                  : blockingReason
-                    ? null
-                    : !consented
-                      ? ([
-                          "consent",
-                          speech === "openai-realtime"
-                            ? tx("Review screen and audio sharing")
-                            : tx("Review screen sharing"),
-                        ] as const)
-                      : !permissions?.ready
-                        ? (["permissions", tx("Review Mac permissions")] as const)
-                        : (["start", tx("Go to Start")] as const);
+    providerShown === "anthropic" &&
+    (choosingClaude ||
+      blockingReason === "no_model" ||
+      blockingReason === "no_key" ||
+      blockingReason === "no_price")
+      ? (["claude", tx("Choose a Claude model")] as const)
+      : blockingReason === "no_model"
+        ? ([modelStep, tx("Choose a model")] as const)
+        : blockingReason === "no_key"
+          ? (["key", tx("Add an API key")] as const)
+          : blockingReason === "no_base_url"
+            ? (["endpoint", tx("Set the server address")] as const)
+            : blockingReason === "no_price"
+              ? (["prices", tx("Set model prices")] as const)
+              : blockingReason === "no_decision_key"
+                ? (["decider", tx("Choose a safety check")] as const)
+                : blockingReason === "codex_unavailable"
+                  ? // The setup window walks through each way to connect a model.
+                    (["setup", tx("Connect a model")] as const)
+                  : blockingReason === "vision_failed"
+                    ? (["setup", tx("Check pictures again")] as const)
+                    : blockingReason
+                      ? null
+                      : !consented
+                        ? ([
+                            "consent",
+                            speech === "openai-realtime"
+                              ? tx("Review screen and audio sharing")
+                              : tx("Review screen sharing"),
+                          ] as const)
+                        : !permissions?.ready
+                          ? (["permissions", tx("Review Mac permissions")] as const)
+                          : (["start", tx("Go to Start")] as const);
   // The model now, as the run will use it: a plan speed the model lacks says what runs instead.
   const planRead = plan.check.kind === "read" ? plan.check.status : null;
   const modelNow =
@@ -686,9 +721,11 @@ function LiveAgentControls({
                 )
               : plannerName,
         })
-      : config.provider === "openai"
-        ? tx("{model} with your OpenAI key", { model: plannerName })
-        : tx("{model} on your own server", { model: plannerName });
+      : config.provider === "anthropic"
+        ? claudeModelLabel(config, tx)
+        : config.provider === "openai"
+          ? tx("{model} with your OpenAI key", { model: plannerName })
+          : tx("{model} on your own server", { model: plannerName });
   function goToStep(id: string) {
     if (id === "setup") return showHandsWelcome();
     const row = document.getElementById("live-agent-" + id);
@@ -818,7 +855,7 @@ function LiveAgentControls({
           id="live-agent-provider"
           title={tx("Where the model runs")}
           description={tx("The model sees your screen and picks each step.")}
-          value={config.provider}
+          value={providerShown}
           options={providerOptions(config.provider, plan.supported).map((option) => ({
             ...option,
             label: tx(option.label),
@@ -827,11 +864,75 @@ function LiveAgentControls({
           disabled={busy}
           onChange={(provider) => {
             setCustomModel(false);
-            void save({ provider });
+            setClaudeDraft(null);
+            setChoosingClaude(provider === "anthropic");
+            if (provider !== "anthropic" && provider !== config.provider) void save({ provider });
           }}
         />
 
-        {config.provider === "codex-plan" && plan.supported ? (
+        {providerShown === "anthropic" && (
+          <SettingsRow
+            id="live-agent-claude"
+            title={tx("Claude model")}
+            literal
+            description={tx(
+              "Choose a model that can read images. Your current model stays in use until you save.",
+            )}
+          >
+            <div className="grid min-w-0 gap-3 pb-3">
+              <ClaudePlanner
+                key={String(config.version) + "/" + claudeVisit}
+                config={config}
+                bridge={bridge}
+                busy={busy}
+                selected={claude?.model}
+                onSelect={setClaudeDraft}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy || !claude}
+                  onClick={() => {
+                    if (claude) void save(claude);
+                  }}
+                >
+                  {tx("Save Claude model")}
+                </Button>
+                {(choosingClaude || claude) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setChoosingClaude(false);
+                      setClaudeDraft(null);
+                      setClaudeVisit((visit) => visit + 1);
+                    }}
+                  >
+                    {tx("Cancel")}
+                  </Button>
+                )}
+                {config.provider === "anthropic" && config.hasKey && (
+                  <Button
+                    size="sm"
+                    variant="destructive-outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void save({
+                        provider: "anthropic",
+                        apiKey: "",
+                        expectedVersion: config.version,
+                      })
+                    }
+                  >
+                    {tx("Remove Anthropic key")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </SettingsRow>
+        )}
+        {providerShown === "codex-plan" && plan.supported ? (
           <SettingsRow
             id="live-agent-plan"
             title={tx("ChatGPT plan")}
@@ -860,7 +961,7 @@ function LiveAgentControls({
             ) : null}
           </SettingsRow>
         ) : null}
-        {config.provider === "openai" ? (
+        {providerShown === "openai" ? (
           <SettingsRow
             id="live-agent-model"
             title={tx("Model")}
@@ -974,7 +1075,7 @@ function LiveAgentControls({
           />
         ) : null}
 
-        {config.provider === "openai-compatible" ? (
+        {providerShown === "openai-compatible" ? (
           <TextRow
             id="live-agent-endpoint"
             title={tx("Server address")}
@@ -988,7 +1089,7 @@ function LiveAgentControls({
           />
         ) : null}
 
-        {config.provider === "codex-plan" ? null : (
+        {providerShown === "codex-plan" || providerShown === "anthropic" ? null : (
           <KeyRow
             id="live-agent-key"
             title={tx("API key")}
@@ -1200,7 +1301,7 @@ function LiveAgentControls({
             speech={speech}
             speechKeyNote={speechKeySource(config, tx)}
             statusRead={status !== null}
-            disabled={busy}
+            disabled={busy || choosingClaude || !!claude}
             onRetry={() => void refreshStatus()}
             onAgree={(audio) => {
               setSpeechChanged(false);
@@ -1229,7 +1330,12 @@ function LiveAgentControls({
                 ) : null}
                 {blockingReason !== undefined ? (
                   <span>
-                    {statusReasonText(blockingReason, status?.decider ?? config.decider, tx)}
+                    {statusReasonText(
+                      blockingReason,
+                      status?.decider ?? config.decider,
+                      tx,
+                      config.provider,
+                    )}
                   </span>
                 ) : null}
                 {error !== null ? <span className="text-error-foreground">{error}</span> : null}
@@ -1255,6 +1361,8 @@ function LiveAgentControls({
                 disabled={
                   busy ||
                   checkingVoice ||
+                  choosingClaude ||
+                  !!claude ||
                   !config.enabled ||
                   !consented ||
                   blockingReason !== undefined

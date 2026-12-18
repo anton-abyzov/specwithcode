@@ -93,6 +93,8 @@ const errors: Record<
   rejected: "The server refused the picture. Choose a model that accepts pictures.",
   bad_output: "Couldn’t read the model’s answer. Check again or try another model.",
   rate_limited: "The provider’s limit was reached. Try again later.",
+  billing: "Check your provider’s credits and spending limit, then try again.",
+  overloaded: "The provider is busy. Try again later.",
 };
 
 function routeState(draft: Draft, config: LiveAgentConfig | undefined) {

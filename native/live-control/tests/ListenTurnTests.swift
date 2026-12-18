@@ -357,7 +357,20 @@ extension AgentTests {
     expect(ListenTurn.escape(listening: true, requested: true) == .end, "Esc ends listening")
     expect(ListenTurn.escape(listening: false, requested: true) == .cancel, "Esc cancels a mic waiting on a grant")
     expect(ListenTurn.escape(listening: false, requested: false) == .none, "Esc leaves an off mic alone")
-    expect(MicStatus.offPrompt.contains("keep the mic on"), "the open bar says a mic click keeps it on")
+    // Reproduce a setup launch, the first audio callback and the first final. The bar opens
+    // expanded on launch, where the input field normally replaces the secondary line.
+    var first = ListenTurn()
+    expect(first.begin(.once, at: 0, access: access) && first.status == .starting, "consent waits for audio")
+    first.engine(true, at: 2)
+    first.expire(at: 7)
+    expect(first.status == .listening && first.mode == .once, "still listening before the first word")
+    first.heard(at: 7, words: true)
+    first.final(empty: false)
+    expect(first.mode == nil && first.status == .off, "a final ends capture before the action finishes")
+    let next = CompanionLine.make(.init(state: .done, mic: first.status))
+    expect(next.showsMicAction && next.detail.contains("click the mic"), "expanded bar keeps the next action visible")
+    expect(first.begin(first.clickMode, at: 11, access: access) && first.mode == .continuous,
+           "only an explicit mic click keeps listening after the first request")
 
     // The bar after a request: the mic is off, and it says how to speak again.
     for state in [CompanionState.done, .error, .idle] {
@@ -368,7 +381,7 @@ extension AgentTests {
     expect(MicStatus.off.detail.contains("shortcut") && MicStatus.off.detail.contains("click the mic"),
            "the off hint names the shortcut and the mic")
     let reply = CompanionLine.make(.init(state: .done, override: "Calendar is open.", mic: .off))
-    expect(reply.title == "Done · Mic off" && reply.detail == "Calendar is open.", "a reply keeps its line")
+    expect(!reply.showsMicAction && reply.title == "Done · Mic off" && reply.detail == "Calendar is open.", "a reply keeps its line")
     let kept = CompanionLine.make(.init(state: .done, notice: ListenTurn.keepOnNotice, mic: .continuous))
     expect(kept.title == "Done · Mic stays on" && kept.detail.contains("session ends"),
            "keeping the mic on says until when")

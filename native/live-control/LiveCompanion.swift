@@ -315,6 +315,9 @@ struct CompanionLine: Equatable {
   var detail: String
   var tone: Tone = .calm
   var keys = 0
+  // The expanded bar normally hides the second line in favor of its input field.
+  // Keep the next action visible when a one-shot request leaves the mic off.
+  var showsMicAction = false
 
   struct Inputs {
     var state = CompanionState.idle
@@ -384,6 +387,7 @@ struct CompanionLine: Equatable {
           && [.done, .error].contains(input.state) {
         // After a request the mic is off: say how to speak again, never "Talk".
         line.detail = mic.detail
+        line.showsMicAction = true
       }
       if mic.warning && !input.escapeHint && input.notice == nil && input.state != .waiting {
         // Keep a question or action label above recovery instructions, even while paused.
@@ -397,7 +401,7 @@ struct CompanionLine: Equatable {
       return CompanionLine(title: mic.title, detail: notice)
     }
     return CompanionLine(title: mic.title, detail: mic == .words && !input.transcript.isEmpty
-      ? input.transcript : mic.detail, tone: mic.warning ? .warn : .calm)
+      ? input.transcript : mic.detail, tone: mic.warning ? .warn : .calm, showsMicAction: mic == .off)
   }
 
   private static func content(_ input: Inputs) -> CompanionLine {
@@ -2249,7 +2253,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let second = Self.lineHeight(subFont)
     // A little air between the title and the line under it, so neither reads as one block.
     let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
-    let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent || flash != nil
+    let guidance = expanded && !stopped && (line.showsMicAction || line.keys > 0 || line.tone == .warn || override != nil || micSilent || flash != nil
       || (voiceNotice != nil && (practicing || micStatus.live || micStatus == .paused))
       || (!practicing && (micStatus.warning || state == .error)))
     let twoLines = guidance && line.detail.contains("\n")
@@ -2368,6 +2372,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     case .starting: symbol = "ellipsis.circle"
     case .paused: symbol = "pause.circle"
     case .timeout: symbol = "arrow.clockwise"
+    case .off: symbol = "mic"
     default: symbol = micStatus.warning ? "exclamationmark.circle" : "mic.slash.fill"
     }
     let size = max(15, mute.frame.height * 0.44)
@@ -2392,7 +2397,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.setAccessibilityHelp(mute.toolTip)
     if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
-                            : (micStatus.warning ? "Type a request" : micStatus == .off ? MicStatus.offPrompt
+                            : (micStatus.warning || line.showsMicAction ? "Type a request" : micStatus == .off ? MicStatus.offPrompt
                                : micStatus == .continuous ? "Talk or type a request" : micStatus.detail)
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,

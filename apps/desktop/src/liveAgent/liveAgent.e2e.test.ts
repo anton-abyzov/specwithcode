@@ -319,6 +319,7 @@ function fakeHelper(socket: NodeNet.Socket) {
       case "recordable":
       case "textWindow":
       case "speechKey":
+      case "labels":
         return { id, op: request.op, error: "unsupported" };
     }
   };
@@ -544,6 +545,120 @@ describe("Ask Persi end to end on this Mac", () => {
     await stop();
     expect(helper.ops().at(-1)).toBe("cancel");
   }
+
+  it.live(
+    "checks Claude access before capture and feeds the verified action back to Claude",
+    () => {
+      const owner: Owner = { token: "" };
+      const model = "claude-haiku-5-5";
+      const apiKey = "sk-ant-api03-" + secret;
+      const messages: string[] = [];
+      let revoked = false;
+      const send: typeof fetch = async (url, init) => {
+        if (String(url) === "https://api.anthropic.com/v1/models?limit=1000") {
+          if (revoked) return new Response(null, { status: 401 });
+          return Response.json({
+            data: [
+              {
+                id: model,
+                lifecycle: "active",
+                capabilities: { image_input: { supported: true } },
+              },
+            ],
+            has_more: false,
+          });
+        }
+        if (String(url) !== "https://api.anthropic.com/v1/messages") throw new Error("Wrong route");
+        const body = String(init?.body);
+        const check = JSON.parse(body).max_tokens === LiveAgentDecider.DECIDE_OUTPUT_TOKENS;
+        const text = check
+          ? '{"score":0.1}'
+          : messages.length
+            ? 'done "Entered"\n'
+            : 'type #1 "Jev"\n';
+        messages.push(body);
+        const data = [
+          {
+            type: "message_start",
+            message: {
+              role: "assistant",
+              model,
+              content: [],
+              usage: { input_tokens: 120, output_tokens: 1 },
+            },
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn" },
+            usage: { output_tokens: 12 },
+          },
+          { type: "message_stop" },
+        ]
+          .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+          .join("");
+        return new Response(data, { headers: { "content-type": "text/event-stream" } });
+      };
+      return Effect.flatMap(desktopClient(owner), (server) =>
+        Effect.promise(async () => {
+          const route = { provider: "anthropic", baseUrl: "", apiKey, expectedVersion: 0 };
+          expect(
+            await server.routeCheck({ ...route, model: "", check: "connection" }),
+          ).toMatchObject({ ok: true, value: { code: "listed" } });
+          const saved = await server.saveConfig({
+            ...ready,
+            ...route,
+            model,
+            mode: "act",
+            consent: { ...ready.consent, recipients: ["Anthropic"] },
+          });
+          expect(saved).toMatchObject({
+            ok: true,
+            value: { provider: "anthropic", model, hasKey: true },
+          });
+          expect(JSON.stringify(saved)).not.toContain(apiKey);
+          const live = await session(server);
+          try {
+            expect(await live.sessions.start()).toMatchObject({ ok: true });
+            await until(() => live.helper.ops().includes("start"));
+            expect(live.helper.received.find((r) => r.op === "start")).toMatchObject({
+              recipients: ["Anthropic"],
+            });
+            live.helper.emit({
+              event: "typed",
+              text: "Put Jev in the search field and tell me when done",
+            });
+            await until(() => live.rows.length === 1);
+            expect(live.rows[0]).toMatchObject({ outcome: "done", turns: 2 });
+            expect(live.helper.acts()).toEqual([{ verb: "typeElement", n: 1, text: "Jev" }]);
+            expect(messages).toHaveLength(3);
+            expect(messages[0]).toContain('"data":"AAAA"');
+            expect(messages[1]).not.toContain("image/jpeg");
+            expect(messages[2]).toContain("-> ok");
+          } finally {
+            await live.stop();
+          }
+          revoked = true;
+          const refused = await session(server);
+          try {
+            expect(await refused.sessions.startForPanel(true)).toEqual({
+              ok: false,
+              error: "provider_auth",
+            });
+            expect(refused.notices.join(" ")).toContain("Anthropic API key");
+            expect(refused.helper.ops()).not.toContain("start");
+            expect(refused.helper.ops()).not.toContain("listen");
+            expect(refused.helper.ops()).not.toContain("observe");
+            expect(messages).toHaveLength(3);
+          } finally {
+            await refused.stop();
+          }
+        }),
+      ).pipe(Effect.provide(serverLayer({ ...fakeProvider(), send }, owner)));
+    },
+  );
 
   it.live("acts in a session saved as Guide, and points for a show request", () => {
     const provider = fakeProvider();

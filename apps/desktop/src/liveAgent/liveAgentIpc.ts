@@ -408,7 +408,8 @@ export const make = Effect.gen(function* () {
       if (input !== undefined) return { ok: false, error: "bad_request" };
       const result = await open(() => undefined, false, true);
       if (!result.ok) return result;
-      return (await sessions.panelUp()) ? result : { ok: false, error: "unavailable" };
+      const error = await sessions.panelError();
+      return error === null ? result : { ok: false, error };
     });
     yield* method(LIVE_AGENT_START_CHANNEL, async (input) => {
       if (settings.saving()) return { ok: false, error: "unavailable" };

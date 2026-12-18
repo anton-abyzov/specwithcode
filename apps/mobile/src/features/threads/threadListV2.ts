@@ -1,4 +1,9 @@
 import { threadBackgroundWait } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  activeWatchedPullRequests,
+  hasReportedDependencyWait,
+  isThreadStopped,
+} from "@specweave-studio/client-runtime/state/thread-status-engine";
 import { threadPullRequestSearchTerms } from "@specweave-studio/shared/threadPullRequests";
 import {
   canSnooze,
@@ -185,7 +190,15 @@ export function threadHasUnseenCompletion(
 
 export function resolveThreadListV2Status(
   thread: Pick<EnvironmentThreadShell, "hasPendingApprovals" | "hasPendingUserInput" | "runtime"> &
-    Parameters<typeof threadBackgroundWait>[0],
+    Parameters<typeof threadBackgroundWait>[0] & {
+      readonly activeWork?: EnvironmentThreadShell["activeWork"] | undefined;
+      readonly source?: EnvironmentThreadShell["source"] | undefined;
+      readonly pullRequests?: EnvironmentThreadShell["pullRequests"] | undefined;
+      readonly archivedAt?: EnvironmentThreadShell["archivedAt"] | undefined;
+      readonly deletedAt?: EnvironmentThreadShell["deletedAt"] | undefined;
+      readonly latestRun?: EnvironmentThreadShell["latestRun"] | undefined;
+      readonly reportedWait?: EnvironmentThreadShell["reportedWait"] | undefined;
+    },
 ): ThreadListV2Status {
   if (thread.hasPendingApprovals) {
     return "approval";
@@ -193,19 +206,38 @@ export function resolveThreadListV2Status(
   if (thread.hasPendingUserInput) {
     return "input";
   }
+  const hasExternalWait =
+    thread.archivedAt == null &&
+    thread.deletedAt == null &&
+    thread.settledOverride !== "settled" &&
+    (thread.heldQueuedCount ?? 0) === 0 &&
+    thread.hasActionableProposedPlan !== true &&
+    !isThreadStopped({ runtime: thread.runtime, latestRun: thread.latestRun ?? null }) &&
+    (hasReportedDependencyWait({
+      reportedWait: thread.reportedWait,
+      reportedBlocker: thread.reportedBlocker,
+    }) ||
+      activeWatchedPullRequests({
+        pullRequests: thread.pullRequests ?? [],
+        archivedAt: thread.archivedAt ?? null,
+        deletedAt: thread.deletedAt ?? null,
+        settledOverride: thread.settledOverride ?? null,
+        runtime: thread.runtime,
+        latestRun: thread.latestRun ?? null,
+      }).length > 0);
   if (
     thread.runtime !== null &&
-    ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runtime.status)
+    ["preparing", "queued", "starting", "running"].includes(thread.runtime.status)
   ) {
     return "working";
   }
-  if (thread.runtime?.status === "idle") {
+  if (thread.runtime?.status === "waiting" || thread.runtime?.status === "idle") {
     return "waiting";
   }
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return threadBackgroundWait(thread) ? "waiting" : "ready";
+  return threadBackgroundWait(thread) || hasExternalWait ? "waiting" : "ready";
 }
 
 /** NaN-safe Date.parse for sort comparators: a malformed timestamp must not

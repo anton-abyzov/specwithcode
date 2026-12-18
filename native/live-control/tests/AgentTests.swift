@@ -111,6 +111,7 @@ struct AgentTests {
       keys()
       permissions()
       gestures(folder)
+      labelsAndChords(folder)
       lostTapReleases()
     }
     print("Agent mode checks passed (\(checks) checks)")
@@ -4022,6 +4023,636 @@ struct AgentTests {
            "a lone modifier")
     expect(AgentKeys.chord(["a", "z"], layout: layout) == nil, "two main keys are refused")
     expect(AgentKeys.chord(["\u{00e9}"], layout: [:]) == nil, "an unknown key is refused")
+  }
+
+  /// A node of a fake front window for the labels walk, shaped after VS Code's tree.
+  final class LabelNode {
+    let role: String
+    let id: String?
+    let classes: [String]
+    let texts: [String: String]
+    let frame: CGRect
+    let state: String
+    let children: [LabelNode]?
+
+    init(_ role: String, id: String? = nil, classes: [String] = [], title: String? = nil, desc: String? = nil,
+         value: String? = nil, size: CGFloat = 10, state: String = "open", _ children: [LabelNode]? = []) {
+      self.role = role
+      self.id = id
+      self.classes = classes
+      var texts: [String: String] = [:]
+      texts[kAXTitleAttribute as String] = title
+      texts[kAXDescriptionAttribute as String] = desc
+      texts[kAXValueAttribute as String] = value
+      self.texts = texts
+      frame = CGRect(x: 0, y: 0, width: size, height: size)
+      self.state = state
+      self.children = children
+    }
+  }
+
+  static func labelWalk(_ root: LabelNode, skips: [String] = [], maxNodes: Int = AgentLabels.maxNodes,
+                        maxItems: Int = AgentWire.maxLabelItems, asked: ((String, String) -> Void)? = nil,
+                        opened: ((LabelNode) -> Void)? = nil)
+    -> (items: [AgentLabelItem], complete: Bool) {
+    AgentLabels.walk(root, marks: testMarks, flags: testFlags, skips: skips, node: { node in
+      switch node.state {
+      case "secure": return .secure
+      case "unreadable": return .unreadable
+      default: return .open(role: node.role, id: node.id, classes: node.classes)
+      }
+    }, text: { node, key in
+      asked?(node.role, key)
+      return node.texts[key]
+    }, frame: { $0.frame }, children: { node in
+      opened?(node)
+      return node.children
+    }, expired: { false }, maxNodes: maxNodes, maxItems: maxItems)
+  }
+
+  /// TEST_LABEL_MARKS and TEST_LABEL_FLAGS of testRuns.ts.
+  static let testMarks = ["workbench.parts.editor", "tabs-container", "monaco-breadcrumbs", "workbench.panel.testResults",
+                          "codicon-test-view-icon", "workbench.view.extension.test", "notifications-toasts"]
+  static let testFlags = ["active", "dirty", "monaco-list-row", "codicon-testing-passed-icon",
+                          "codicon-testing-failed-icon", "codicon-testing-error-icon", "codicon-testing-skipped-icon",
+                          "codicon-testing-queued-icon", "codicon-testing-unset-icon", "codicon-loading"]
+  /// TEST_LABEL_SKIPS of testRuns.ts.
+  static let testSkips = ["test-explorer-tree", "xterm"]
+
+  /// Capabilities `labels` and `chords`: the wire mirrors, the walk over a window shaped after VS
+  /// Code's (a failing test run), and when the second stroke of a chord may post.
+  @MainActor static func labelsAndChords(_ folder: String) {
+    let protocolText = source(folder, "protocol.ts")
+    let numbers: [(String, Int)] = [
+      ("LIVE_AGENT_MAX_LABEL_MARKS", AgentWire.maxLabelMarks), ("LIVE_AGENT_MAX_LABEL_FLAGS", AgentWire.maxLabelFlags),
+      ("LIVE_AGENT_MAX_LABEL_TOKEN", AgentWire.maxLabelToken), ("LIVE_AGENT_MAX_LABEL_ITEMS", AgentWire.maxLabelItems),
+      ("LIVE_AGENT_MAX_LABEL_SKIPS", AgentWire.maxLabelSkips),
+      ("LIVE_AGENT_MAX_LABEL_NAME", AgentWire.maxLabelName),
+      ("LIVE_AGENT_MAX_LABEL_DOCUMENT", AgentWire.maxLabelDocument),
+      ("LIVE_AGENT_MAX_CHORD_PENDING", AgentWire.maxChordPending),
+    ]
+    for (name, mirror) in numbers { expect(tsNumber(protocolText, name) == mirror, "\(name) mirror") }
+    let hosts = (fixtureDenylist(folder)["testHostBundleIds"] as? [String] ?? []).map { $0.lowercased() }
+    expect(!hosts.isEmpty && Set(hosts) == AgentPolicy.testHosts, "test host mirror")
+    expect(AgentPolicy.testHosts.isSubset(of: AgentPolicy.terminalHosts), "every test host keeps the terminal key rule")
+    for speech in [false, true] {
+      let offered = AgentController.helloCapabilities(speech: speech)
+      expect(offered.contains("labels") && offered.contains("chords"), "hello offers labels and chords")
+    }
+
+    // Only VS Code and its builds, never Persi or a protected app, whatever the case of the id.
+    for (bundle, host, protected, admitted) in [
+      ("com.microsoft.VSCode", false, false, true), ("com.vscodium", false, false, true),
+      ("com.todesktop.230313mzl4w4u92", false, false, false), ("com.apple.Safari", false, false, false),
+      ("com.microsoft.VSCode", true, false, false), ("com.microsoft.VSCode", false, true, false),
+    ] {
+      expect(AgentLabels.admitsApp(bundle: bundle, host: host, protected: protected) == admitted,
+             "labels admits \(bundle) host \(host) protected \(protected)")
+    }
+    expect(AgentWire.parseRequest("{\"id\":1,\"op\":\"labels\",\"marks\":[\"tabs-container\\n\"],\"flags\":[]}") == nil,
+           "a token with a trailing newline is refused")
+    let chord = AgentChord(keys: ["c"], pending: "Waiting for second key of chord")
+    if case .act(_, let command, _, _, _)? = AgentWire.parseRequest(
+      "{\"id\":1,\"op\":\"act\",\"obs\":\"a\",\"dryRun\":false,\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],"
+        + "\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\"}}}")?.body {
+      expect(command == .press(["cmd", ";"], then: chord), "the second stroke is read")
+    } else {
+      expect(false, "a press with a second stroke parses")
+    }
+    expect(AgentRules.nextFocus(.press(["cmd", ";"], then: chord), outcome: "done") == .unknown,
+           "a chord runs a command that may move focus")
+    expect(AgentRules.preview(.press(["cmd", ";"], then: chord), target: nil, app: "Code") == "Press cmd+; then c in Code",
+           "a confirmation names both strokes")
+
+    // Marks and flags match whole class names, not parts of them.
+    expect(AgentLabels.mark(id: nil, classes: ["monaco-list-rows"], marks: ["monaco-list-row"]) == nil
+      && AgentLabels.flags(classes: ["active-item-indicator", "inactive"], flags: ["active"]).isEmpty,
+           "a class that only contains a token is not that token")
+    expect(AgentLabels.mark(id: "workbench.panel.testResults", classes: ["tabs-container"], marks: testMarks) == 1,
+           "a node that matches two marks takes the first requested")
+    expect(AgentLabels.flags(classes: ["tab", "active", "dirty"], flags: ["dirty", "active", "dirty"]) == [0, 1, 2],
+           "flag indexes follow the request, repeats included")
+
+    // Names: title, else description, else the value of static text only; one line, clipped.
+    let fields: [String: String] = [kAXTitleAttribute as String: "  ", kAXDescriptionAttribute as String: "",
+                                     kAXValueAttribute as String: "line one\nline two"]
+    expect(AgentLabels.name(role: "AXStaticText", read: { fields[$0] }) == "line one line two",
+           "a blank title falls back, and a multi-line value folds into one line")
+    expect(AgentLabels.name(role: "AXTextArea", read: { fields[$0] }) == "", "a field's value is never a name")
+    let long = String(repeating: "x", count: 400)
+    expect(AgentLabels.name(role: "AXGroup", read: { $0 == kAXTitleAttribute as String ? long : nil }).utf16.count
+      == AgentWire.maxLabelName, "a long name is clipped to the wire limit")
+    expect(AgentLabels.admits(name: "", flags: [3], frame: { CGRect(x: 0, y: 0, width: 16, height: 16) }),
+           "an icon with a flag and no name is listed")
+    expect(!AgentLabels.admits(name: "No tests found here", flags: [], frame: { CGRect(x: 4, y: 4, width: 0, height: 0) })
+      && !AgentLabels.admits(name: "x", flags: [], frame: { nil }), "a node with no size, or no frame, is not")
+
+    // The window after a failing run, as VS Code exposes it: editor tabs and breadcrumbs inside the
+    // editor part, the Test Results panel with its terminal, and the hidden live region.
+    let failed = "test_calc.TestAdd.test_adds_two_numbers failed: <class 'AssertionError'> 5 != 6 "
+    let editor = LabelNode("AXGroup", id: "workbench.parts.editor", classes: ["part", "editor"], [
+      LabelNode("AXTabGroup", classes: ["tabs-container", "has-add-tab"], [
+        LabelNode("AXRadioButton", classes: ["tab", "active", "selected"], desc: "test_calc.py", [
+          LabelNode("AXStaticText", value: "test_calc.py"),
+        ]),
+        LabelNode("AXGroup", classes: ["active-item-indicator"]),
+      ]),
+      LabelNode("AXList", classes: ["monaco-breadcrumbs"], [
+        LabelNode("AXGroup", classes: ["monaco-icon-label", "nowrap"], desc: "TestAdd (class)"),
+      ]),
+      LabelNode("AXTextArea", classes: ["native-edit-context"], desc: "The editor is not accessible at this time.",
+                value: "def test_adds_two_numbers(self):"),
+      LabelNode("AXGroup", desc: "No tests found here", size: 0),
+    ])
+    let results = LabelNode("AXGroup", id: "workbench.panel.testResults", classes: ["composite", "panel"], [
+      LabelNode("AXGroup", id: "list_id_9_0", classes: ["monaco-list-row", "multiCallStackFrameContainer"],
+                desc: "Test run at 12/18/2026, 1:39:32 AM", [
+        // The terminal output of the run, inside its row as VS Code exposes it.
+        LabelNode("AXGroup", classes: ["test-output-peek-message-container"], [
+          LabelNode("AXGroup", classes: ["terminal", "xterm", "xterm-dom-renderer-owner-1"], [
+            LabelNode("AXGroup", classes: ["xterm-screen"], [LabelNode("AXGroup", classes: ["xterm-helpers"], [
+              LabelNode("AXTextField", classes: ["xterm-helper-textarea"], desc: "Terminal input", value: "ls"),
+            ])]),
+          ]),
+        ]),
+        LabelNode("AXTextField", title: "Password", state: "secure", [LabelNode("AXStaticText", value: "hunter2")]),
+      ]),
+      LabelNode("AXGroup", classes: ["monaco-list-rows"]),
+      LabelNode("AXRow", classes: ["monaco-list-row"], desc: failed, [
+        LabelNode("AXGroup", classes: ["computed-state", "codicon", "codicon-testing-failed-icon"]),
+        LabelNode("AXStaticText", value: "test_adds_two_numbers"),
+      ]),
+    ])
+    let window = LabelNode("AXWindow", [LabelNode("AXWebArea", [
+      LabelNode("AXGroup", classes: ["activitybar"], desc: "Testing", [
+        LabelNode("AXGroup", classes: ["codicon", "codicon-test-view-icon"], desc: "Testing - 1 failed tests"),
+      ]),
+      editor, results,
+      // The Testing view: its summary, then the tree of every test.
+      LabelNode("AXGroup", id: "workbench.view.extension.test", [
+        LabelNode("AXStaticText", value: "0/1"),
+        LabelNode("AXGroup", classes: ["test-explorer-tree"], [
+          LabelNode("AXRow", classes: ["monaco-list-row"], desc: "scratch-tests (Failed)"),
+        ]),
+      ]),
+      LabelNode("AXGroup", desc: "Explorer"),
+    ])])
+    var askedFieldValue = false
+    let read = labelWalk(window, asked: { role, key in
+      if role != "AXStaticText" && key == kAXValueAttribute as String { askedFieldValue = true }
+    })
+    let expected = [
+      AgentLabelItem(mark: 4, role: "AXGroup", name: "Testing - 1 failed tests", flags: []),
+      AgentLabelItem(mark: 1, role: "AXRadioButton", name: "test_calc.py", flags: [0]),
+      AgentLabelItem(mark: 1, role: "AXStaticText", name: "test_calc.py", flags: []),
+      AgentLabelItem(mark: 2, role: "AXGroup", name: "TestAdd (class)", flags: []),
+      AgentLabelItem(mark: 0, role: "AXTextArea", name: "The editor is not accessible at this time.", flags: []),
+      AgentLabelItem(mark: 3, role: "AXGroup", name: "Test run at 12/18/2026, 1:39:32 AM", flags: [2]),
+      AgentLabelItem(mark: 3, role: "AXTextField", name: "Terminal input", flags: []),
+      AgentLabelItem(mark: 3, role: "AXRow", name: AgentText.line(failed, max: 300), flags: [2]),
+      AgentLabelItem(mark: 3, role: "AXGroup", name: "", flags: [4]),
+      AgentLabelItem(mark: 3, role: "AXStaticText", name: "test_adds_two_numbers", flags: []),
+      AgentLabelItem(mark: 5, role: "AXStaticText", name: "0/1", flags: []),
+      AgentLabelItem(mark: 5, role: "AXRow", name: "scratch-tests (Failed)", flags: [2]),
+    ]
+    expect(read.complete && read.items == expected, "labels walk: \(read.items.map { "\($0.mark) \($0.name)" })")
+    expect(!askedFieldValue, "a text field's or text area's value is never read")
+
+    // Skips: the test tree and the terminal are left out with all they hold, and never opened.
+    var openedRoles: [String] = []
+    var openedClasses: [[String]] = []
+    let skippedRead = labelWalk(window, skips: testSkips, opened: { node in
+      openedRoles.append(node.role)
+      openedClasses.append(node.classes)
+    })
+    expect(skippedRead.complete && skippedRead.items == expected.filter {
+      $0.name != "Terminal input" && $0.name != "scratch-tests (Failed)"
+    }, "skipped walk: \(skippedRead.items.map { "\($0.mark) \($0.name)" })")
+    expect(!openedClasses.contains { $0.contains("xterm") || $0.contains("test-explorer-tree")
+      || $0.contains("xterm-screen") || $0.contains("xterm-helpers") }, "a skipped node's subtree is never asked for")
+    let skipFirst = LabelNode("AXWindow", [
+      LabelNode("AXGroup", id: "workbench.panel.testResults", classes: ["xterm"], desc: "Both", [
+        LabelNode("AXStaticText", value: "inside"),
+      ]),
+      LabelNode("AXGroup", id: "xterm", desc: "By id", [LabelNode("AXStaticText", value: "inside too")]),
+      LabelNode("AXGroup", id: "workbench.panel.testResults", desc: "Kept"),
+    ])
+    expect(labelWalk(skipFirst, skips: ["xterm"]).items == [AgentLabelItem(mark: 3, role: "AXGroup", name: "Kept", flags: [])],
+           "a skip beats a mark, by class and by id")
+    expect(labelWalk(skipFirst, skips: ["xter"]).items.count == 3, "a skip matches whole names only")
+    expect(AgentLabels.skipped(id: nil, classes: ["xterm-helper-textarea"], skips: testSkips) == false
+      && AgentLabels.skipped(id: nil, classes: ["terminal", "xterm"], skips: testSkips)
+      && AgentLabels.skipped(id: "test-explorer-tree", classes: [], skips: testSkips)
+      && !AgentLabels.skipped(id: "xterm", classes: ["xterm"], skips: []), "skip matches whole ids and class names")
+    // Text typed into an editable area shows as static text below it: never walked, never read.
+    var typedAsked = false
+    let editable = LabelNode("AXWindow", [LabelNode("AXGroup", id: "workbench.panel.testResults", [
+      LabelNode("AXTextArea", desc: "Filter", [LabelNode("AXStaticText", value: "typed secret")]),
+      LabelNode("AXTextField", desc: "Search", [LabelNode("AXStaticText", value: "typed query")]),
+    ])])
+    openedRoles = []
+    let editableRead = labelWalk(editable, asked: { _, key in
+      if key == kAXValueAttribute as String { typedAsked = true }
+    }, opened: { openedRoles.append($0.role) })
+    expect(editableRead.items.map(\.name) == ["Filter", "Search"] && !typedAsked
+      && !openedRoles.contains("AXTextArea") && !openedRoles.contains("AXTextField"),
+           "a field is listed by its description and nothing inside it is walked")
+    let capped = labelWalk(window, maxItems: 3)
+    expect(!capped.complete && capped.items == Array(expected.prefix(3)), "the item cap cuts the walk")
+    expect(!labelWalk(window, maxNodes: 5).complete, "the node cap cuts the walk")
+    let unknown = LabelNode("AXWindow", [LabelNode("AXGroup", id: "workbench.parts.editor", state: "unreadable")])
+    expect(!labelWalk(unknown).complete, "a node that cannot be read leaves the walk incomplete")
+
+    // The answer the helper builds passes its own reader, ready or not.
+    var answer = AgentLabelRead()
+    answer.ready = true
+    answer.items = expected
+    answer.focusMark = AgentLabels.focusMark(path: [(nil, ["native-edit-context"]), (nil, ["tabs-container"]),
+                                                    ("workbench.parts.editor", ["part"])], marks: testMarks)
+    expect(answer.focusMark == 1, "the innermost mark around the focus")
+    expect(AgentLabels.focusMark(path: [(nil, ["xterm-helper-textarea"])], marks: testMarks) == -1, "no mark around it")
+    var body = answer.json
+    body.merge(["id": 1, "op": "labels", "t": 5, "app": ["name": "Code", "bundleId": "com.microsoft.VSCode", "pid": 7]]) { $1 }
+    expect(AgentWire.encode(body) != nil, "a ready labels answer is valid")
+    answer.ready = false
+    answer.complete = false
+    body.merge(answer.json) { $1 }
+    expect(AgentWire.encode(body) != nil && (body["items"] as? [Any])?.isEmpty == true && body["edited"] is NSNull,
+           "an answer that is not ready carries no items")
+
+    // The pending label as VS Code shows it: on screen, with its case. VS Code keeps zero-size
+    // copies of what it announced; those never count, and a frame that cannot be read is unknown.
+    let shown = "(\u{2318};) was pressed. Waiting for second key of chord..."
+    let bar = CGRect(x: 0, y: 880, width: 220, height: 22)
+    for (title, desc, frame, expected, why) in [
+      (String?.none, String?.some(shown), CGRect?.some(bar), AgentFound.found, "a shown label in the description"),
+      (shown, nil, bar, .found, "a shown label in the title"),
+      (shown.lowercased(), nil, bar, .none, "another case"),
+      (nil, "Waiting for second key", bar, .none, "part of the label"),
+      (nil, shown, CGRect(x: 0, y: 0, width: 0, height: 0), .none, "a zero-size copy"),
+      (nil, shown, CGRect(x: 0, y: 0, width: 220, height: 0), .none, "a copy with no height"),
+      (nil, shown, CGRect(x: 0, y: 0, width: 0, height: 22), .none, "a copy with no width"),
+      (nil, shown, nil, .unknown, "a frame that cannot be read"),
+      (nil, nil, nil, .none, "no text"),
+    ] {
+      var askedFrame = false
+      let found = AgentLabels.showsPending(title: title, description: desc, frame: {
+        askedFrame = true
+        return frame
+      }, pending: chord.pending)
+      expect(found == expected, "pending label: \(why): \(found)")
+      if expected == .none && frame == bar { expect(!askedFrame, "pending label: \(why): no frame read without the text") }
+    }
+    // A full search proves no chord waits only when every read answered and the window held
+    // published web content; with the switch off VS Code shows a few native nodes and no label.
+    for (unsure, content, expected) in [(false, true, AgentFound.none), (true, true, .unknown),
+                                        (false, false, .unknown), (true, false, .unknown)] {
+      expect(AgentLabels.pendingSearched(unsure: unsure, sawContent: content) == expected,
+             "pending search unsure \(unsure) content \(content)")
+    }
+    func chordFocus(_ pid: pid_t = 7, _ role: String = "AXTextArea", _ name: String = "",
+                    secure: Bool = false, known: Bool = true) -> AgentFocusFacts {
+      AgentFocusFacts(pid: pid, role: role, name: name, secure: secure, editable: true, nameKnown: known)
+    }
+    for (found, front, secure, focus, allowed) in [
+      (AgentFound.found, pid_t(7), false, pid_t(7), true),
+      (.none, pid_t(7), false, pid_t(7), false),
+      (.unknown, pid_t(7), false, pid_t(7), false),
+      (.found, pid_t(8), false, pid_t(7), false),
+      (.found, pid_t(7), true, pid_t(7), false),
+      (.found, pid_t(7), false, pid_t(9), false),
+    ] {
+      expect(AgentRules.secondStroke(pending: found, frontPid: front, observedPid: 7, secureInput: secure,
+                                     observedWindow: 41, focusWindow: 41, focus: chordFocus(focus),
+                                     classes: ["ime-text-area"]) == allowed,
+             "second stroke found \(found) front \(front) secure \(secure) focus \(focus)")
+    }
+    for (otherWindow, field, why) in [
+      (UInt32?(42), chordFocus(), "a second VS Code window"),
+      (nil, chordFocus(), "no window id"),
+      (41, chordFocus(secure: true), "secure focus"),
+      (41, chordFocus(7, "AXTextArea", "Terminal input"), "terminal focus"),
+      (41, chordFocus(7, "AXTextField"), "another field"),
+      (41, chordFocus(known: false), "unreadable focus"),
+    ] {
+      expect(!AgentRules.secondStroke(pending: .found, frontPid: 7, observedPid: 7, secureInput: false,
+                                      observedWindow: 41, focusWindow: otherWindow, focus: field,
+                                      classes: ["ime-text-area"]),
+             "the second key must not reach \(why)")
+    }
+
+    expect(!AgentRules.secondStroke(pending: .found, frontPid: 7, observedPid: 7, secureInput: false,
+                                    observedWindow: 41, focusWindow: 41, focus: chordFocus(),
+                                    classes: ["native-edit-context"]),
+           "focus returned to the file before the second key")
+
+    // Before the first stroke: only a full search that found no waiting chord lets it post. A chord
+    // already waiting, or a search that could not finish, refuses with a reason the reply carries.
+    for (found, reason) in [(AgentFound.none, String?.none), (.found, "chord_pending"), (.unknown, "chord_unknown")] {
+      let start = AgentRules.chordStart(pending: found)
+      expect(start?.1 == reason && (reason == nil ? start == nil : start?.0 == "refused"),
+             "chord start \(found): \(String(describing: start))")
+      if let reason {
+        expect(AgentWire.encode(["id": 3, "op": "act", "outcome": "refused", "reason": reason, "t": 1]) != nil,
+               "the \(reason) refusal is a valid reply")
+      }
+    }
+
+    // The pending label searched only inside the node `within` names (VS Code's status bar),
+    // found last children first. A label elsewhere does not count; a container not found is unknown.
+    let barID = "workbench.parts.statusbar"
+    func pendingTree(_ editorDesc: String?, _ bar: LabelNode?, editorNodes: Int = 1) -> LabelNode {
+      var parts = [LabelNode("AXGroup", id: "workbench.parts.editor", desc: editorDesc,
+                             (0..<editorNodes).map { _ in LabelNode("AXGroup") })]
+      if let bar { parts.append(bar) }
+      return LabelNode("AXWindow", [LabelNode("AXWebArea", parts)])
+    }
+    let barItem = { (size: CGFloat) in LabelNode("AXButton", classes: ["statusbar-item"], desc: shown, size: size) }
+    for (tree, within, maxNodes, expected, why) in [
+      (pendingTree(nil, LabelNode("AXGroup", id: barID, [barItem(10)])), String?.some(barID), AgentLabels.maxNodes,
+       AgentFound.found, "container found and the label inside"),
+      (pendingTree(nil, LabelNode("AXGroup", classes: ["part", "statusbar"], [barItem(10)])), "statusbar",
+       AgentLabels.maxNodes, .found, "container found by its class"),
+      (pendingTree(shown, LabelNode("AXGroup", id: barID, [LabelNode("AXButton", desc: "Ln 4, Col 1")])), barID,
+       AgentLabels.maxNodes, .none, "a label outside the container does not count"),
+      (pendingTree(shown, nil), barID, AgentLabels.maxNodes, .unknown, "container missing"),
+      (pendingTree(nil, LabelNode("AXGroup", id: barID, [barItem(0)])), barID, AgentLabels.maxNodes, .none,
+       "a zero-size copy inside"),
+      (pendingTree(nil, LabelNode("AXGroup", id: barID, [LabelNode("AXGroup", nil)])), barID, AgentLabels.maxNodes,
+       .unknown, "a child list inside that cannot be read"),
+      (pendingTree(nil, LabelNode("AXGroup", id: barID, [LabelNode("AXGroup", state: "unreadable")])), barID,
+       AgentLabels.maxNodes, .unknown, "a node inside that cannot be read"),
+      (pendingTree(nil, LabelNode("AXGroup", id: barID, [barItem(10)]), editorNodes: 50), barID, 8, .found,
+       "the status bar at the end is read before the editor"),
+      (pendingTree(nil, LabelNode("AXGroup", id: barID, [LabelNode("AXButton"), LabelNode("AXButton")])), barID, 5,
+       .unknown, "the node cap inside the container"),
+      (pendingTree(shown, LabelNode("AXGroup", id: barID)), nil, AgentLabels.maxNodes, .found,
+       "without within the whole window counts"),
+      (LabelNode("AXWindow", [LabelNode("AXButton", desc: "Close")]), nil, AgentLabels.maxNodes, .unknown,
+       "without within a window with no web content proves nothing"),
+    ] {
+      let found = AgentLabels.pendingSearch(tree, pending: chord.pending, within: within, maxNodes: maxNodes,
+                                            AgentPendingReads<LabelNode>(role: { node, unreadable in
+        switch node.state {
+        case "secure": return nil
+        case "unreadable":
+          unreadable()
+          return nil
+        default: return node.role
+        }
+      }, dom: { node in
+        (node.id.map { .value($0 as CFString) } ?? .absent, .value(node.classes as CFArray))
+      }, text: { node, key in node.texts[key].map { .value($0 as CFString) } ?? .absent },
+         frame: { $0.frame }, children: { $0.children }, expired: { false }))
+      expect(found == expected, "pending within: \(why): \(found)")
+    }
+    expect(AgentLabels.pendingSearch(LabelNode?.none, pending: chord.pending, within: barID, AgentPendingReads<LabelNode>(
+      role: { node, _ in node.role }, dom: { _ in (.absent, .absent) }, text: { _, _ in .absent }, frame: { $0.frame },
+      children: { $0.children }, expired: { false })) == .unknown, "no window is unknown")
+    expect(!AgentLabels.isContainer(id: .unknown, classes: .unknown, within: barID)
+      && !AgentLabels.isContainer(id: .value("workbench.parts.statusbar2" as CFString), classes: .absent, within: barID)
+      && AgentLabels.isContainer(id: .unknown, classes: .value([barID] as CFArray), within: barID),
+           "a container matches its whole id or a whole class name")
+
+    // The wire: `within` is optional, one token of the mark rule, sent back only when sent.
+    let press = "{\"id\":1,\"op\":\"act\",\"obs\":\"a\",\"dryRun\":false,\"command\":{\"verb\":\"press\",\"keys\":[\"cmd\",\";\"],"
+      + "\"then\":{\"keys\":[\"c\"],\"pending\":\"Waiting for second key of chord\""
+    func pressLine(_ within: String) -> AgentRequest? { AgentWire.parseRequest(press + ",\"within\":" + within + "}}}") }
+    if case .act(_, let command, _, _, _)? = pressLine("\"" + barID + "\"")?.body {
+      expect(command == .press(["cmd", ";"], then: AgentChord(keys: ["c"], pending: chord.pending, within: barID)),
+             "within is read")
+      expect(((command.json["then"] as? AgentJSONObject)?["within"] as? String) == barID, "within goes back out")
+    } else {
+      expect(false, "a press with within parses")
+    }
+    if case .act(_, let command, _, _, _)? = AgentWire.parseRequest(press + "}}}")?.body {
+      expect((command.json["then"] as? AgentJSONObject)?["within"] == nil, "within goes back out only when sent")
+    } else {
+      expect(false, "a press without within parses")
+    }
+    for (bad, why) in [("\"status bar\"", "a space"), ("\"\"", "empty"), ("null", "null"), ("7", "a number"),
+                       ("\"" + String(repeating: "a", count: AgentWire.maxLabelToken + 1) + "\"", "65 characters"),
+                       ("[\"" + barID + "\"]", "a list")] {
+      expect(pressLine(bad) == nil, "press refuses within with \(why)")
+    }
+    expect(pressLine("\"" + String(repeating: "a", count: AgentWire.maxLabelToken) + "\"") != nil, "64 characters are read")
+
+    // Skips on the wire: optional, 1...8 tokens of the mark rule, sent back only when sent.
+    let base = "{\"id\":1,\"op\":\"labels\",\"marks\":[\"tabs-container\"],\"flags\":[]"
+    func labelsLine(_ skips: String) -> AgentRequest? { AgentWire.parseRequest(base + ",\"skips\":" + skips + "}") }
+    if case .labels(_, _, let skips)? = labelsLine("[\"test-explorer-tree\",\"xterm\"]")?.body {
+      expect(skips == testSkips, "skips are read")
+    } else {
+      expect(false, "labels with skips parses")
+    }
+    if case .labels(_, _, let skips)? = AgentWire.parseRequest(base + "}")?.body {
+      expect(skips.isEmpty, "no skips sent reads as none")
+    } else {
+      expect(false, "labels without skips parses")
+    }
+    expect(AgentWire.parseRequest(base + "}")?.json["skips"] == nil
+      && (labelsLine("[\"xterm\"]")?.json["skips"] as? [String]) == ["xterm"], "skips go back out only when sent")
+    let eight = (0..<8).map { "\"s\($0)\"" }.joined(separator: ",")
+    expect(labelsLine("[" + eight + "]") != nil, "8 skips are read")
+    for (bad, why) in [("[]", "no skips"), ("null", "null skips"), ("[" + eight + ",\"s8\"]", "9 skips"),
+                       ("[\"x term\"]", "a skip with a space"), ("[\"xterm\\n\"]", "a skip with a newline"),
+                       ("[\"" + String(repeating: "a", count: AgentWire.maxLabelToken + 1) + "\"]", "a long skip"),
+                       ("[1]", "a number skip"), ("\"xterm\"", "a string for skips")] {
+      expect(labelsLine(bad) == nil, "labels refuses \(why)")
+    }
+    expect(AgentWire.parseRequest("{\"id\":1,\"op\":\"labels\",\"end\":true,\"skips\":[\"xterm\"]}") == nil,
+           "the end of the switch takes no skips")
+
+    // The switch is set and recorded only for an app whose web content a full probe found not
+    // published, and not by this helper already. An app someone else made accessible is left as
+    // it is and never recorded. When the probe cannot tell, neither switch direction is safe.
+    for (mine, accessible, step, asks) in [
+      (Bool?.none, AgentFound.none, AgentElectronAccess.Step.set, true),
+      (Bool?.none, .found, .leave, true),
+      (Bool?.none, .unknown, .leave, true),
+      (Bool?.some(true), .none, .leave, false),
+      (Bool?.some(true), .found, .leave, false),
+      (Bool?.some(true), .unknown, .leave, false),
+      (Bool?.some(false), .none, .set, false),
+      (Bool?.some(false), .found, .set, false),
+      (Bool?.some(false), .unknown, .set, false),
+    ] {
+      var asked = false
+      let found = AgentElectronAccess.step(mine: mine, accessible: {
+        asked = true
+        return accessible
+      })
+      expect(found == step && asked == asks,
+             "switch step mine \(mine.map(String.init) ?? "none") accessible \(accessible): \(found)")
+    }
+
+    // Unsaved changes across every standard window of the app: a floating editor window in front
+    // must not hide a dirty file in the main window.
+    for (windows, expected, why) in [
+      ([Bool?](), Bool?.none, "no window listed"),
+      ([false], false, "one clean window"),
+      ([false, false], false, "every window clean"),
+      ([true], true, "one dirty window"),
+      ([false, true], true, "a dirty main window behind a clean floating one"),
+      ([nil, true], true, "a dirty window wins over one that cannot be read"),
+      ([false, nil], nil, "a clean window and one that cannot be read"),
+      ([nil], nil, "the only window cannot be read"),
+    ] {
+      expect(AgentLabels.edited(windows) == expected, "edited: \(why)")
+    }
+
+    // Windows the Accessibility list leaves out (another Space, a full-screen main window) but the
+    // window server lists make a clean read unknown. A dirty window read is still unsaved.
+    for (windows, listed, expected, why) in [
+      ([Bool?](), 0, Bool?.none, "no window listed anywhere"),
+      ([false], 0, false, "no window names to compare"),
+      ([false], 1, false, "every listed window was read"),
+      ([false], 2, nil, "a full-screen main window on another Space"),
+      ([false, false], 2, false, "two windows, both read"),
+      ([true], 2, true, "a dirty window read wins"),
+      ([nil], 1, nil, "the only window cannot be read"),
+      ([false, false], 1, false, "fewer listed than read"),
+      ([false], Int.max, nil, "a window list that cannot be read"),
+    ] {
+      expect(AgentLabels.edited(windows, listed: listed) == expected, "edited listed: \(why)")
+    }
+    func windowRow(pid: Int, layer: Int = 0, name: String? = "test_calc.py", width: CGFloat = 1200,
+                   height: CGFloat = 800) -> [String: Any] {
+      var row: [String: Any] = [kCGWindowOwnerPID as String: NSNumber(value: pid),
+                                kCGWindowLayer as String: NSNumber(value: layer),
+                                kCGWindowBounds as String: CGRect(x: 0, y: 0, width: width, height: height)
+                                  .dictionaryRepresentation as NSDictionary]
+      row[kCGWindowName as String] = name
+      return row
+    }
+    for (row, listed, why) in [
+      (windowRow(pid: 7), true, "a document window"),
+      (windowRow(pid: 8), false, "another app's window"),
+      (windowRow(pid: 7, layer: 3), false, "a floating layer"),
+      (windowRow(pid: 7, name: nil), false, "no name"),
+      (windowRow(pid: 7, name: ""), false, "an empty name"),
+      (windowRow(pid: 7, width: 199), false, "narrower than 200"),
+      (windowRow(pid: 7, height: 149), false, "shorter than 150"),
+      (windowRow(pid: 7, width: 200, height: 150), true, "exactly 200 by 150"),
+    ] {
+      expect(AgentLabels.isListedWindow(row, pid: 7) == listed, "listed window: \(why)")
+    }
+
+    // One retry per node for a DOM id or class list that failed.
+    let group = AgentAXRead.value("AXGroup" as CFString)
+    let readFailed = { (read: AgentAXRead) -> Bool in
+      if case .unknown = read { return true }
+      return false
+    }
+    let answers = { (list: [AgentAXRead]) -> () -> AgentAXRead in
+      var left = list
+      return { left.isEmpty ? .unknown : left.removeFirst() }
+    }
+    var spare = true
+    let idRead = answers([.unknown, .value("workbench.parts.editor" as CFString)])
+    let classRead = answers([.unknown, .value(["part"] as CFArray)])
+    expect(AgentLabels.classify(role: group, subrole: .absent,
+                                id: { AgentLabels.retried(idRead, spare: &spare) },
+                                classes: { AgentLabels.retried(classRead, spare: &spare) }) == .unreadable && !spare,
+           "the retry is spent on the id; a class list that also failed leaves the node out")
+    spare = true
+    let late = answers([.unknown, .value("workbench.parts.editor" as CFString)])
+    expect(AgentLabels.classify(role: group, subrole: .absent,
+                                id: { AgentLabels.retried(late, spare: &spare) },
+                                classes: { AgentLabels.retried({ .absent }, spare: &spare) })
+      == .open(role: "AXGroup", id: "workbench.parts.editor", classes: []), "an id that failed once is read again")
+    spare = true
+    var calls = 0
+    let twice = { () -> AgentAXRead in
+      calls += 1
+      return .unknown
+    }
+    expect(readFailed(AgentLabels.retried(twice, spare: &spare)) && calls == 2, "a second failure is unknown")
+    expect(readFailed(AgentLabels.retried(twice, spare: &spare)) && calls == 3, "no third read for that node")
+    spare = true
+    calls = 0
+    _ = AgentLabels.retried({ calls += 1; return .absent }, spare: &spare)
+    expect(calls == 1 && spare, "a read that answered is not retried")
+
+    // The probe for content someone else published gets one longer retry before the switch is
+    // set and left unrecorded.
+    for (first, second, expected, budgets) in [
+      (AgentFound.found, AgentFound.found, AgentFound.found, [0.5]),
+      (.none, .found, .none, [0.5]),
+      (.unknown, .found, .found, [0.5, 1.0]),
+      (.unknown, .none, .none, [0.5, 1.0]),
+      (.unknown, .unknown, .unknown, [0.5, 1.0]),
+    ] {
+      var asked: [TimeInterval] = []
+      let found = AgentElectronAccess.probe { budget in
+        asked.append(budget)
+        return asked.count == 1 ? first : second
+      }
+      expect(found == expected && asked == budgets, "probe \(first) then \(second): \(found) \(asked)")
+    }
+
+    // The walk's reads of one node. A DOM id or class list that failed leaves the node out and the
+    // read incomplete, as a failed role or subrole does; no value is what a native node answers.
+    let text = { (value: String) -> AgentAXRead in .value(value as CFString) }
+    let list = { (names: [String]) -> AgentAXRead in .value(names as CFArray) }
+    for (role, subrole, id, classes, expected, why) in [
+      (text("AXGroup"), AgentAXRead.absent, text("workbench.parts.editor"), list(["part"]),
+       AgentLabelNode.open(role: "AXGroup", id: "workbench.parts.editor", classes: ["part"]), "every read answered"),
+      (text("AXButton"), .absent, .absent, .absent, .open(role: "AXButton", id: nil, classes: []),
+       "a native node with no id and no classes"),
+      (text("AXGroup"), .absent, .unknown, list(["xterm"]), .unreadable, "an id that failed"),
+      (text("AXGroup"), .absent, .absent, .unknown, .unreadable, "a class list that failed"),
+      (text("AXGroup"), .absent, .value(7 as CFNumber), .absent, .unreadable, "an id that is not text"),
+      (text("AXGroup"), .absent, .absent, text("xterm"), .unreadable, "a class list that is not a list"),
+      (.unknown, .absent, .absent, .absent, .unreadable, "a role that failed"),
+      (.absent, .absent, .absent, .absent, .unreadable, "no role"),
+      (text("AXGroup"), .unknown, .absent, .absent, .unreadable, "a subrole that failed"),
+      (text("AXTextField"), text("AXSecureTextField"), .unknown, .unknown, .secure, "a secure field"),
+    ] {
+      var askedDOM = false
+      let found = AgentLabels.classify(role: role, subrole: subrole, id: {
+        askedDOM = true
+        return id
+      }, classes: {
+        askedDOM = true
+        return classes
+      })
+      expect(found == expected, "classify: \(why): \(found)")
+      if expected == .secure { expect(!askedDOM, "classify: a secure node's DOM attributes are never read") }
+    }
+
+    // An end never switches accessibility off under a running read. It is answered at once and
+    // owed to the reads that run; the last of them switches back, unless a newer read started.
+    var flow = AgentLabelsSwitch()
+    expect(flow.end(), "an end with no read running switches back now")
+    flow.start(1)
+    expect(!flow.end() && flow.endOwed, "an end during a read is owed")
+    expect(flow.finish(1, abandoned: false) && !flow.endOwed, "the read that finishes switches back what is owed")
+    flow = AgentLabelsSwitch()
+    flow.start(1)
+    expect(!flow.end(), "an end during a read waits")
+    flow.start(2)
+    expect(!flow.endOwed, "a newer read takes over the owed end")
+    expect(!flow.finish(1, abandoned: false), "the older read leaves the switch on for the newer one")
+    expect(!flow.finish(2, abandoned: false), "the newer read waits for its own end")
+    expect(flow.end(), "the newer read's end switches back")
+    flow = AgentLabelsSwitch()
+    flow.start(1)
+    flow.start(2)
+    expect(!flow.end(), "an end with two reads running waits")
+    expect(!flow.finish(1, abandoned: false) && flow.endOwed, "one read still runs: the end stays owed")
+    expect(flow.finish(2, abandoned: false) && flow.running.isEmpty, "the last read switches back")
+    flow = AgentLabelsSwitch()
+    flow.start(1)
+    expect(flow.finish(1, abandoned: true), "a cancelled read switches back what it may have switched on")
+    flow.start(1)
+    flow.start(2)
+    expect(!flow.finish(1, abandoned: true), "a cancelled read leaves the switch on for a newer read")
+    expect(!flow.finish(2, abandoned: false), "a read with no end owed leaves the switch on")
+    flow.start(3)
+    _ = flow.end()
+    flow.stop()
+    expect(!flow.endOwed && !flow.finish(3, abandoned: false), "a stop switches back itself; nothing stays owed")
   }
 
   static func permissions() {

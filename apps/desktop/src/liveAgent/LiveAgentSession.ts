@@ -78,6 +78,7 @@ import { heldButtonsText } from "./liveAgentGestures.ts";
 import { LiveAgentPipe } from "./LiveAgentPipe.ts";
 import { markLocalSpeechLoadFailed } from "./localSpeechModel.ts";
 import { GrantKeeper, type LiveAgentServer } from "./LiveAgentServer.ts";
+import { claudeFailureText } from "./turnFailureText.ts";
 
 // Only disambiguates "switch to". LiveInput still checks the actual app's
 // name, bundle and policy before activation.
@@ -247,6 +248,7 @@ interface Live {
   readonly grants: GrantKeeper;
   /** The renderer may show its first-turn coach only for a running companion. */
   readonly running: PromiseWithResolvers<boolean>;
+  grantError?: LiveAgentBridgeError;
   readonly probe: false | "permissions" | "voiceCheck";
   practice?: PracticeOwner;
   /** Concurrent readers share only a passive checklist probe, never a permission action. */
@@ -395,6 +397,9 @@ export class LiveAgentSessions {
   // The pipe cannot focus until attach. Join the real result, including any refusal,
   // while config, the helper or its hello is outstanding.
   #starting: Promise<StartResult> | null = null;
+  // The session the last successful start answered for. Kept after it closes, so a caller that
+  // joined that start still reads its refusal instead of a bare "unavailable".
+  #answered: Live | null = null;
 
   start(reviewedVersion?: number): Promise<StartResult> {
     if (this.#starting) return this.#starting;
@@ -410,26 +415,28 @@ export class LiveAgentSessions {
     const stops = this.#stops;
     const result = await this.start(reviewedVersion);
     if (!result.ok) return result;
-    const live = this.#live;
-    if (!live || live.probe || live.halted || this.#stops !== stops)
-      return { ok: false, error: "unavailable" };
+    const live = this.#live ?? this.#answered;
+    if (!live || live.probe || this.#stops !== stops) return { ok: false, error: "unavailable" };
+    if (live.halted || this.#live !== live)
+      return { ok: false, error: live.grantError ?? "unavailable" };
     // A concurrent shortcut can have started a different session. Never turn its mic on.
     if (reviewedVersion !== undefined && live.config?.version !== reviewedVersion)
       return { ok: false, error: "unavailable" };
     if (listen !== undefined) void this.listen(listen);
-    return (await live.running.promise) && this.#live === live && !live.halted
-      ? result
-      : { ok: false, error: "unavailable" };
+    const error = await this.panelError();
+    return error === null ? result : { ok: false, error };
   }
 
   /**
-   * After a start or a focus: whether the session's native panel is up. False once it stopped,
-   * or when it never came up (the person was told why).
+   * Setup and the sidebar wait for this session's grant and panel. Keep the refusal on the
+   * originating session so the next attempt cannot inherit it.
    */
-  async panelUp(): Promise<boolean> {
-    const live = this.#live;
-    if (!live || live.probe || live.halted) return false;
-    return (await live.running.promise) && this.#live === live && !live.halted;
+  async panelError(): Promise<LiveAgentBridgeError | null> {
+    const live = this.#live ?? this.#answered;
+    if (!live || live.probe) return "unavailable";
+    if (live.halted || this.#live !== live) return live.grantError ?? "unavailable";
+    if ((await live.running.promise) && this.#live === live && !live.halted) return null;
+    return live.grantError ?? "unavailable";
   }
 
   async #start(reviewedVersion?: number): Promise<StartResult> {
@@ -446,12 +453,16 @@ export class LiveAgentSessions {
       if (this.#live.probe === "voiceCheck" && !this.#live.halted) {
         return { ok: false, error: "voice_check_open" };
       }
-      if (this.focus()) return { ok: true, value: { state: "focused" } };
+      if (this.focus()) {
+        this.#answered = this.#live;
+        return { ok: true, value: { state: "focused" } };
+      }
       return { ok: false, error: "gate_busy" };
     }
     if (this.#deps.host.platform !== "darwin") return { ok: false, error: "not_macos" };
     // Taken before the first await, so two starts never both reach the helper.
     const live = this.#newLive(false);
+    this.#answered = null;
     const refuse = (error: LiveAgentStartRefusal | LiveAgentBridgeError): StartResult => {
       if (this.#live === live && live.pipe === null) {
         this.#live = null;
@@ -490,6 +501,7 @@ export class LiveAgentSessions {
     void this.#continue(live).catch(() => {
       if (!live.halted) this.#startupFailed(live, "Jarvis couldn't start on this Mac. Try again.");
     });
+    this.#answered = live;
     return { ok: true, value: { state: "started" } };
   }
 
@@ -670,6 +682,8 @@ export class LiveAgentSessions {
     // Stop in Persi forgets the follow-ups, also when the helper already stopped for being idle.
     this.#followUp.clear();
     this.#starting = null;
+    // A refusal told before Stop is not the answer to anything after it.
+    this.#answered = null;
     if (this.#live) this.#stop(this.#live);
   }
 
@@ -1106,10 +1120,13 @@ export class LiveAgentSessions {
     };
     if (live.halted) return drop();
     if (!grant.ok) {
+      const recovery =
+        live.config?.provider === "anthropic" ? claudeFailureText(grant.error) : null;
+      if (recovery) live.grantError = grant.error;
       this.#deps.notify(
         grant.error === "consent_required"
           ? "Confirm who receives the screen in Settings first."
-          : "This Mac's Persi service did not allow the session.",
+          : (recovery ?? "This Mac's Persi service did not allow the session."),
       );
       return null;
     }

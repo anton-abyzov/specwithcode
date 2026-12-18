@@ -240,7 +240,7 @@ enum MicStatus: Equatable {
   var live: Bool { self == .listening || self == .continuous || self == .hearing || self == .words }
 
   /// The open bar's prompt with the mic off. A click there keeps the mic on, so it says so first.
-  static let offPrompt = "Type, or keep the mic on"
+  static let offPrompt = "Type, or click the mic to keep it on"
 
   /// The mic control asks for the next turn: the mic is off, or failed, while nothing runs.
   func invites(_ state: CompanionState) -> Bool {

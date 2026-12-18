@@ -440,6 +440,14 @@
       "types": "./src/liveAgent/openRequests.ts",
       "import": "./src/liveAgent/openRequests.ts"
     },
+    "./liveAgent/runTests": {
+      "types": "./src/liveAgent/runTests.ts",
+      "import": "./src/liveAgent/runTests.ts"
+    },
+    "./liveAgent/testRuns": {
+      "types": "./src/liveAgent/testRuns.ts",
+      "import": "./src/liveAgent/testRuns.ts"
+    },
     "./liveAgent/openFiles": {
       "types": "./src/liveAgent/openFiles.ts",
       "import": "./src/liveAgent/openFiles.ts"

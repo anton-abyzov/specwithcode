@@ -47,17 +47,19 @@ export function setupSummary(
   const model =
     route.id === "codex-plan"
       ? tx("{model} through Codex.", { model: label })
-      : route.id === "openai"
-        ? tx("Your OpenAI API key.")
-        : route.id === "openrouter"
-          ? tx("Your OpenRouter key.")
-          : route.id === "ollama"
-            ? tx("Ollama on this Mac.")
-            : route.local
-              ? tx("Your server on this Mac.")
-              : route.name
-                ? tx("Your server at {host}.", { host: route.name })
-                : tx("Choose a server.");
+      : route.id === "anthropic"
+        ? tx("Your Anthropic API key.")
+        : route.id === "openai"
+          ? tx("Your OpenAI API key.")
+          : route.id === "openrouter"
+            ? tx("Your OpenRouter key.")
+            : route.id === "ollama"
+              ? tx("Ollama on this Mac.")
+              : route.local
+                ? tx("Your server on this Mac.")
+                : route.name
+                  ? tx("Your server at {host}.", { host: route.name })
+                  : tx("Choose a server.");
 
   const safety =
     decider === "openai-decisions"
@@ -75,7 +77,9 @@ export function setupSummary(
         : decider === "planner"
           ? config.provider === "codex-plan"
             ? tx("Rates its own steps for risk. Each checked step uses one more turn of your plan.")
-            : tx("Rates its own steps for risk.")
+            : config.provider === "anthropic"
+              ? tx("Each check adds a Claude request billed by Anthropic.")
+              : tx("Rates its own steps for risk.")
           : tx("No risk rating. Built-in rules still ask first.");
 
   // Only the first hop is known. A loopback service may forward data, even if its price is zero.
@@ -134,19 +138,21 @@ export function setupSummary(
         : tx(
             "Shared ChatGPT plan allowance, never bought credits. OpenAI’s terms and your data settings apply.",
           )
-      : route.cost === "api"
-        ? tx("Billed to your OpenAI API account.")
-        : route.id === "openrouter"
-          ? check === "OpenRouter"
-            ? tx("OpenRouter bills the model and Jev checks.")
-            : tx("Billed to your OpenRouter account.")
-          : route.local
-            ? priced
-              ? tx("Local model at your entered prices.")
-              : tx("No local model charge.")
-            : route.name
-              ? tx("Billed by {host}.", { host: route.name })
-              : tx("Cost depends on your server.");
+      : route.id === "anthropic"
+        ? tx("Billed to your Anthropic API account.")
+        : route.cost === "api"
+          ? tx("Billed to your OpenAI API account.")
+          : route.id === "openrouter"
+            ? check === "OpenRouter"
+              ? tx("OpenRouter bills the model and Jev checks.")
+              : tx("Billed to your OpenRouter account.")
+            : route.local
+              ? priced
+                ? tx("Local model at your entered prices.")
+                : tx("No local model charge.")
+              : route.name
+                ? tx("Billed by {host}.", { host: route.name })
+                : tx("Cost depends on your server.");
   const checkCost = planAndDecisions
     ? tx("Safety check: billed to your OpenAI API account.")
     : decider === "openai-decisions" && (route.id !== "openai" || config.hasDecisionsKey)

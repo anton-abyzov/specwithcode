@@ -1216,11 +1216,57 @@ final class LiveInput {
     return (nil, actual?.element, actual?.facts)
   }
 
+  /// How long the app gets to show that it waits for the second key, and how often it is read.
+  static let chordWait: TimeInterval = 1.2
+  static let chordStep: useconds_t = 60_000
+  /// How long the search for a chord already waiting may take before the first stroke. A search
+  /// that does not finish refuses the press, so it gets more time than one read while waiting.
+  static let chordCheckBudget: TimeInterval = 1.0
+
+  /// Capability `chords`: the second stroke, only once the app in front shows `pending` and the
+  /// checks of `AgentRules.secondStroke` hold. Otherwise nothing more is posted and the effect of
+  /// the first stroke is unknown. Focus is not bound to the first stroke's element: the app moves
+  /// it while it waits.
+  private func secondStroke(_ stroke: AgentKeys.Stroke, pending: String, within: String?, pid: pid_t,
+                            window: UInt32, token: Int) -> (String, String?) {
+    let until = now + Self.chordWait
+    var found = AgentFound.none
+    while live(token), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+      guard SecureInputHold.now() == .off else { break }
+      found = AgentLabels.pendingShown(pid: pid, expectedWindow: window, pending: pending, within: within,
+                                       AgentAX(budget: 0.4))
+      // Only a confirmed absence is transient. A lost window or an incomplete search stops here.
+      if found != .none { break }
+      if now >= until { break }
+      usleep(Self.chordStep)
+    }
+    guard live(token) else { return stopped(token) }
+    let check = { () -> Bool in
+      let ax = AgentAX(budget: 0.3)
+      guard found == .found, let focus = LiveElements.systemFocus(ax), !focus.facts.secure else { return false }
+      let focusedWindow = LiveElements.windowID(of: focus.element, ax)
+      let classes = AgentLabels.classes(focus.element, ax)
+      return !ax.expired && AgentRules.secondStroke(
+        pending: found, frontPid: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        observedPid: pid, secureInput: SecureInputHold.now() != .off,
+        observedWindow: window, focusWindow: focusedWindow, focus: focus.facts, classes: classes)
+    }
+    guard check() else { return ("unknown_effect", "chord_not_pending") }
+    let baseline = inputBaseline(token, keyboard: true)
+    return outcome(press(stroke, token, before: check), baseline, changed: "chord_not_pending")
+  }
+
   /// The focused element, the app and secure input are still as they were before this segment.
-  private func stillFocused(_ element: AXUIElement?, pid: pid_t, role: String, name: String) -> Bool {
+  private func stillFocused(_ element: AXUIElement?, pid: pid_t, role: String, name: String,
+                            chordWindow: UInt32? = nil) -> Bool {
     guard let element, !IsSecureEventInputEnabled() else { return false }
     let ax = AgentAX(budget: 0.3)
     guard let now = LiveElements.systemFocus(ax), now.facts.pid == pid, !now.facts.secure else { return false }
+    if let chordWindow {
+      guard LiveElements.windowID(of: now.element, ax) == chordWindow,
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+            SecureInputHold.now() == .off else { return false }
+    }
     return !ax.expired && CFEqual(now.element, element) && now.facts.role == role && now.facts.name == name
   }
 
@@ -1516,20 +1562,38 @@ final class LiveInput {
         }])
       }
       return type(text, token, focused: focused, pid: observation.pid, role: current.role, name: current.name)
-    case .press(let keys):
+    case .press(let keys, let then):
       lock.lock()
       let current = layout
       lock.unlock()
       guard let stroke = AgentKeys.chord(keys, layout: current) else { return ("refused", "unknown_key") }
+      // Both strokes are known before the first posts, so an unknown second key never leaves the
+      // app waiting for it.
+      let second = then.map { AgentKeys.chord($0.keys, layout: current) }
+      if case .some(.none) = second { return ("refused", "unknown_key") }
       let gate = keyGate(typing: false, keys: keys, observation, focus: focus, pinned: pinned, terminalHost: terminalHost,
                          approved: approved, ax)
       if let refusal = gate.refusal { return refusal }
+      // A chord someone half typed is already waiting, or a search that did not finish cannot rule
+      // it out: the first stroke would be read as its second key. Refused before anything posts,
+      // a dry run too.
+      if let then, let refusal = AgentRules.chordStart(pending: AgentLabels.pendingShown(
+        pid: observation.pid, expectedWindow: observation.window, pending: then.pending, within: then.within,
+        AgentAX(budget: Self.chordCheckBudget))) {
+        return refusal
+      }
       if simulate { return ("done", "would_events") }
       guard let element = gate.element, let current = gate.facts else { return ("stale_target", nil) }
       let pid = observation.pid
-      let still = { [self] in stillFocused(element, pid: pid, role: current.role, name: current.name) }
+      let still = { [self] in
+        stillFocused(element, pid: pid, role: current.role, name: current.name,
+                     chordWindow: then == nil ? nil : observation.window)
+      }
       let baseline = inputBaseline(token, keyboard: true)
-      return outcome(press(stroke, token, before: still), baseline, changed: "focus_changed")
+      let first = outcome(press(stroke, token, before: still), baseline, changed: "focus_changed")
+      guard first.0 == "done", let then, let next = second ?? nil else { return first }
+      guard let window = observation.window else { return ("unknown_effect", "chord_not_pending") }
+      return secondStroke(next, pending: then.pending, within: then.within, pid: pid, window: window, token: token)
     case .arrange(let layout, let names):
       return arrange(layout, names, observation, token, simulate)
     case .window(let action):
