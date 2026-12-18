@@ -3884,6 +3884,8 @@ final class AgentController {
     // The person asked to speak: Persi's line ends now, and the engine opens after its quiet
     // tail, so it never hears Persi's own voice.
     companion.yieldVoice()
+    // A refused press's line is answered now; showMic renders the change.
+    companion.endNotice(on: .micOn)
     companion.showMic(turn)
     listeningEnabled = true
     lastRequest = now

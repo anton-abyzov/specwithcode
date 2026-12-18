@@ -44,8 +44,9 @@ struct ListenTurn {
   enum Request: Equatable { case keep, enable, missing(MicStatus), draft, off }
 
   static func request(on: Bool, listening: Bool, missing: MicStatus?, draft: Bool) -> Request {
-    if on && listening { return .keep }
+    // A missing grant is named first, even for a mic that seems to listen.
     if let missing { return .missing(missing) }
+    if on && listening { return .keep }
     if !on { return .off }
     return draft ? .draft : .enable
   }
@@ -77,10 +78,11 @@ struct ListenTurn {
   }
 
   /// Persi starts or stops speaking. A turn that waits for its engine waits for the line, then
-  /// gets the usual start-up bound once the line ends.
+  /// gets the usual start-up bound once the line ends. A mic kept on gets both bounds too, so a
+  /// line that never reports its end, or an engine that never comes back, cannot leave it paused.
   mutating func hold(_ on: Bool, at now: Double) {
     held = on
-    guard mode != nil, deadline != nil, status == .starting || status == .paused else { return }
+    guard mode != nil, status == .starting || status == .paused else { return }
     deadline = now + (on ? Self.heldLimit : Self.startLimit)
   }
 
@@ -99,7 +101,8 @@ struct ListenTurn {
       // The engine also stops during a spoken reply or an input device change.
       status = .paused
       firstSound = nil
-      deadline = mode == .once ? now + (held ? Self.heldLimit : Self.startLimit) : nil
+      // A mic kept on has no deadline of its own, but one held off by Persi's line does.
+      deadline = held ? now + Self.heldLimit : mode == .once ? now + Self.startLimit : nil
       return false
     }
   }

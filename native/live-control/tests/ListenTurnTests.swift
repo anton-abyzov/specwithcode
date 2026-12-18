@@ -268,7 +268,7 @@ extension AgentTests {
     let decisions: [(Bool, Bool, MicStatus?, Bool, ListenTurn.Request)] = [
       (true, false, nil, false, .enable), (true, true, nil, true, .keep), (true, false, nil, true, .draft),
       (true, false, .microphone, false, .missing(.microphone)), (false, true, nil, false, .off),
-      (false, false, .speech, false, .missing(.speech)),
+      (false, false, .speech, false, .missing(.speech)), (true, true, .microphone, false, .missing(.microphone)),
     ]
     for (on, listening, missing, draft, want) in decisions {
       expect(ListenTurn.request(on: on, listening: listening, missing: missing, draft: draft) == want,
@@ -291,6 +291,65 @@ extension AgentTests {
     keptOn.begin(.once, at: 530, access: access)
     expect(!keptOn.engine(true, at: 530.3), "a once-turn never says the mic stays on")
     keptOn.end()
+
+    // A mic kept on and paused by Persi's line is bounded, in either order of the two events:
+    // a line end that never comes cannot leave "Mic paused" up for good.
+    for lineFirst in [true, false] {
+      keptOn.begin(.continuous, at: 600, access: access)
+      keptOn.engine(true, at: 600.2)
+      if lineFirst { keptOn.hold(true, at: 601); keptOn.engine(false, at: 601) }
+      else { keptOn.engine(false, at: 601); keptOn.hold(true, at: 601) }
+      keptOn.expire(at: 601 + ListenTurn.heldLimit - 0.1)
+      expect(keptOn.status == .paused, "a long reply still keeps the mic on (line first: \(lineFirst))")
+      keptOn.expire(at: 601 + ListenTurn.heldLimit)
+      expect(keptOn.mode == nil && keptOn.status == .failed, "a lost line end turns a kept-on mic off (line first: \(lineFirst))")
+      keptOn.hold(false, at: 700)
+    }
+    // After the line, a kept-on engine that never comes back fails like a first start.
+    keptOn.begin(.continuous, at: 800, access: access)
+    keptOn.hold(true, at: 800.1)
+    keptOn.engine(false, at: 800.1)
+    keptOn.hold(false, at: 810)
+    keptOn.expire(at: 810 + ListenTurn.startLimit - 0.1)
+    expect(keptOn.status == .paused, "the engine gets its start-up time after the line")
+    keptOn.expire(at: 810 + ListenTurn.startLimit)
+    expect(keptOn.mode == nil && keptOn.status == .failed, "then a kept-on mic that never restarts is off")
+    // A device change with no line playing leaves a kept-on mic to its recovery, as before.
+    keptOn.begin(.continuous, at: 900, access: access)
+    keptOn.engine(true, at: 900.2)
+    keptOn.engine(false, at: 901)
+    expect(!keptOn.due(at: 2000), "a recovering kept-on mic has no deadline")
+    keptOn.end()
+
+    // A mic notice gives way to anything newer the line must show, and only to that.
+    let keep = ListenTurn.keepOnNotice, draft = ListenTurn.draftNotice
+    expect(CompanionLine.ends(keep, on: .state(.done, label: "Calendar is open.", was: .thinking, wasLabel: nil)),
+           "a reply ends the keep-on line")
+    expect(!CompanionLine.ends(keep, on: .state(.done, label: "Calendar is open.", was: .done, wasLabel: "Calendar is open.")),
+           "a re-sent reply does not end it")
+    expect(CompanionLine.ends(keep, on: .state(.waiting, label: nil, was: .working, wasLabel: nil))
+           && CompanionLine.ends(keep, on: .state(.error, label: nil, was: .working, wasLabel: nil)),
+           "a click Persi needs or an error ends it")
+    expect(!CompanionLine.ends(keep, on: .state(.working, label: nil, was: .thinking, wasLabel: nil)),
+           "Persi working does not end it")
+    expect(CompanionLine.ends(keep, on: .words), "dictated words end it")
+    expect(!CompanionLine.ends(keep, on: .draftGone), "clearing typed words does not end the keep-on line")
+    expect(CompanionLine.ends(draft, on: .draftGone) && CompanionLine.ends(draft, on: .micOn),
+           "clearing or sending the words, or the mic listening, ends the typed-words line")
+    expect(!CompanionLine.ends("Approved by you", on: .words) && !CompanionLine.ends("Text size 120 percent", on: .micOn),
+           "other flashes keep their time")
+
+    // The mic control names what a click does: in Voice Check it starts the mic once.
+    expect(CompanionLine.micControl(practicing: true, on: false, retry: false).label == "Start microphone",
+           "Voice Check never says the mic stays on")
+    expect(CompanionLine.micControl(practicing: false, on: false, retry: false).label == "Keep microphone on"
+           && CompanionLine.micControl(practicing: false, on: true, retry: false).label == "Turn microphone off"
+           && CompanionLine.micControl(practicing: false, on: false, retry: true).label == "Try listening again",
+           "and in a session what the click changes")
+    for practicing in [true, false] { for on in [true, false] { for retry in [true, false] {
+      expect(CompanionLine.micControl(practicing: practicing, on: on, retry: retry).label.count <= 24,
+             "the mic menu item stays short")
+    } } }
 
     // Esc: a listening mic turns off, and a click waiting on a grant is cancelled, so the grant
     // cannot turn the mic on afterwards.
@@ -324,6 +383,34 @@ extension AgentTests {
     expect(LiveAgentSpeech.staleHold(speaking: true, tailPending: false, playing: false), "a lost line end is cleared")
     expect(!LiveAgentSpeech.staleHold(speaking: true, tailPending: true, playing: false), "the echo tail is kept")
     expect(!LiveAgentSpeech.staleHold(speaking: true, tailPending: false, playing: true), "a playing line is kept")
+  }
+
+  /// The bar ends a mic notice when newer words, a reply or a warning arrive. Offscreen: no window
+  /// is ordered, and nothing listens or speaks.
+  @MainActor
+  static func micNotices() {
+    let words = LiveCompanion()
+    words.notice(ListenTurn.keepOnNotice)
+    expect(words.line.detail == ListenTurn.keepOnNotice, "the keep-on line shows")
+    words.setPartial("Open Cal", utterance: 1)
+    expect(words.line.detail != ListenTurn.keepOnNotice, "dictated words replace the keep-on line")
+    let reply = LiveCompanion()
+    reply.setState("done", label: "Calendar is open.", transcript: nil, recipient: nil)
+    reply.notice(ListenTurn.keepOnNotice)
+    reply.setState("done", label: "Calendar is open.", transcript: nil, recipient: nil)
+    expect(reply.line.detail == ListenTurn.keepOnNotice, "a re-sent reply leaves the keep-on line up")
+    reply.setState("idle", label: "Which app?", transcript: nil, recipient: nil)
+    expect(reply.line.detail == "Which app?", "a new question replaces it")
+    let error = LiveCompanion()
+    error.notice(ListenTurn.keepOnNotice)
+    error.setState("error", label: nil, transcript: nil, recipient: nil)
+    expect(error.line.tone == .warn && error.line.detail != ListenTurn.keepOnNotice, "an error keeps its warning")
+    let draft = LiveCompanion()
+    draft.notice(ListenTurn.draftNotice)
+    draft.endNotice(on: .micOn)
+    expect(draft.line.detail == ListenTurn.draftNotice, "the caller renders after ending a notice")
+    draft.showMic(ListenTurn())
+    expect(draft.line.detail != ListenTurn.draftNotice, "the next render drops the ended typed-words line")
   }
 
   /// The endpoint and the recognizer read every buffer, the meter one in five: either is sound.

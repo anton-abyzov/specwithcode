@@ -337,6 +337,38 @@ struct CompanionLine: Equatable {
 
   static let micSilent = "The microphone stopped sending sound."
 
+  /// What may end a mic notice before its few seconds are up.
+  enum NoticeChange: Equatable {
+    /// The desktop set the state and its label. A state it re-sends is not news.
+    case state(CompanionState, label: String?, was: CompanionState, wasLabel: String?)
+    /// The person's dictated words arrived.
+    case words
+    /// The mic was asked to listen.
+    case micOn
+    /// The typed words in the bar were cleared or sent.
+    case draftGone
+  }
+
+  /// A mic notice gives way to anything newer the line must show: words, a new reply or
+  /// question, a click Persi needs, an error, or the mic it asked for. Other flashes keep their time.
+  static func ends(_ notice: String, on change: NoticeChange) -> Bool {
+    guard notice == ListenTurn.keepOnNotice || notice == ListenTurn.draftNotice else { return false }
+    switch change {
+    case let .state(state, label, was, wasLabel):
+      return (label != nil && label != wasLabel) || (state != was && (state == .waiting || state == .error))
+    case .words, .micOn: return true
+    case .draftGone: return notice == ListenTurn.draftNotice
+    }
+  }
+
+  /// The mic control's short name, also its menu item, and its longer help.
+  static func micControl(practicing: Bool, on: Bool, retry: Bool) -> (label: String, help: String) {
+    if practicing { return on ? ("Turn microphone off", "Turn microphone off") : ("Start microphone", "Start microphone") }
+    if on { return ("Turn microphone off", "Turn the microphone off. Persi Jarvis stays open and you can type.") }
+    if retry { return ("Try listening again", "Try listening again or type your request.") }
+    return ("Keep microphone on", "Keep the microphone on between requests, until you turn it off or the session ends.")
+  }
+
   static func make(_ input: Inputs) -> CompanionLine {
     var line = content(input)
     guard let mic = input.mic, !input.stopped, !input.practicing else { return line }
@@ -1528,7 +1560,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let field = NSTextField()
   private let recipient = NSTextField(labelWithString: "")
   private var actions: [AgentClosure] = []
-  private var line = CompanionLine(title: "Ready", detail: "")
+  private(set) var line = CompanionLine(title: "Ready", detail: "")
 
   // The pointer: the chevron out of the mark. Click-through, never captured.
   private let character = CharacterView(frame: CGRect(x: 0, y: 0, width: 160, height: 140))
@@ -1877,7 +1909,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       return submenu
     }
     _ = add(menu, expanded ? "Hide input" : "Type a request", "input")
-    _ = add(menu, mute.toolTip ?? "Microphone", "microphone")
+    _ = add(menu, mute.accessibilityLabel() ?? "Microphone", "microphone")
     if let textWindowShown {
       _ = add(menu, "Show text window", "textWindow", checked: textWindowShown())
     }
@@ -2025,6 +2057,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
   func controlTextDidChange(_ notification: Notification) {
     if !field.stringValue.isEmpty { onTyping?() }
+    if field.stringValue.isEmpty && endNotice(on: .draftGone) { render() }
     replyContext.edit(empty: field.stringValue.isEmpty, visible: bubble.isVisible)
     if dictation != nil { layoutStatus() }
   }
@@ -2038,7 +2071,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let text = field.stringValue
     let hasReply = replyContext.submit(visible: bubble.isVisible)
     field.stringValue = ""
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    let ended = endNotice(on: .draftGone)
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      if ended { render() }
+      return
+    }
     if dictation == nil { transcript = "" }
     voiceNotice = nil
     expanded = false
@@ -2231,11 +2268,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     finish.contentTintColor = PersiPalette.iris
     let off = speechAvailable && !muted
     let retry = micStatus.warning
-    mute.toolTip = practicing ? (off ? "Turn microphone off" : "Start microphone")
-      : off ? "Turn the microphone off. Persi Jarvis stays open and you can type."
-      : retry ? "Try listening again or type your request."
-      : "Keep the microphone on between requests, until you turn it off or the session ends."
-    mute.setAccessibilityLabel(off ? "Turn microphone off" : retry ? "Try listening again" : "Keep microphone on")
+    let control = CompanionLine.micControl(practicing: practicing, on: off, retry: retry)
+    mute.toolTip = control.help
+    mute.setAccessibilityLabel(control.label)
     mute.setAccessibilityHelp(mute.toolTip)
     if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
@@ -2248,9 +2283,11 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   }
 
   func setState(_ raw: String, label: String?, transcript text: String?, recipient name: String?) {
+    let was = (state, override)
     state = CompanionState(rawValue: raw) ?? .idle
     if text != nil && state == .thinking { target = nil }
     override = label
+    endNotice(on: .state(state, label: label, was: was.0, wasLabel: was.1))
     if state == .thinking || label != nil { voiceNotice = nil }
     if dictation == nil {
       if let text { transcript = text }
@@ -2269,6 +2306,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     if dictation != finishing { finishing = nil }
     voiceNotice = nil
     transcript = text
+    if !text.isEmpty { endNotice(on: .words) }
     render()
   }
 
@@ -2710,6 +2748,15 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     showFlash(text, seconds: 5)
   }
 
+  /// Ends a mic notice early when something newer needs the line. The caller renders.
+  @discardableResult
+  func endNotice(on change: CompanionLine.NoticeChange) -> Bool {
+    guard let current = flash, CompanionLine.ends(current.text, on: change) else { return false }
+    current.work.cancel()
+    flash = nil
+    return true
+  }
+
   /// The mic changed again: a line about its earlier state must not stay up.
   func clearNotice() {
     guard let current = flash else { return }
@@ -2788,6 +2835,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     approve.rejected = { hint.stringValue = "Click Approve directly on this Mac." }
     confirmSurface = surface
     confirmDone = completion
+    // "Needs your click" and its warning are newer than a mic notice.
+    endNotice(on: .state(.waiting, label: text, was: state, wasLabel: override))
     position(surface, near: near, around: around)
     render()
     surface.orderFrontRegardless()
@@ -2976,6 +3025,7 @@ extension LiveCompanion {
     mark.appearance = appearance
     placement = CompanionPlacement(["font": Double(font), "scale": 1, "x": 0.5, "y": 1])
     practicing = false
+    flash = nil
     expanded = [.typing, .choosing, .micError, .nextTurnTyping, .keepOnTyping, .draftNotice].contains(look)
     stopped = look == .stopped
     let inputs: [Look: MicStatus] = [
