@@ -770,7 +770,16 @@ async function slotChecks(s) {
   const first = await issue(s, s.small),
     second = await issue(s, s.small);
   const scopes = new Set(),
-    order = [];
+    order = [],
+    pending = [];
+  // Observe rejections immediately, even if an earlier assertion fails.
+  // The original promise still throws when its admission is awaited.
+  function queue(...args) {
+    const job = hold(...args);
+    pending.push(job);
+    void job.catch(() => {});
+    return job;
+  }
   async function hold({ grant }, visitor, size, label) {
     const scope = Scope.makeUnsafe();
     scopes.add(scope);
@@ -799,47 +808,46 @@ async function slotChecks(s) {
     await check(() => !gate.occupied && !gate.smallOccupied && !gate.waiting);
     const releaseSmall = await hold(first, 0, MiB);
     for (let i = 1; i < 128; i++) await hold(first, i % 4, MiB);
-    NodeAssert.equal(gate.smallOccupied, 128);
-    const overflow = hold(first, 4, MiB);
+    const smallPerGrant = gate.smallOccupied;
+    NodeAssert.equal(smallPerGrant, 128);
+    const overflow = queue(first, 4, MiB);
     await check(() => gate.waiting === 1);
     for (let i = 0; i < 128; i++) await hold(second, i % 4, MiB);
+    NodeAssert.equal(gate.smallOccupied, 256);
+    await releaseSmall();
+    await overflow;
     NodeAssert.equal(gate.smallOccupied, 256);
     const release = await hold(first, 5, 3 * MiB);
     for (let i = 0; i < 7; i++) await hold(i < 4 ? first : second, i % 3, 3 * MiB);
     NodeAssert.equal(gate.occupied, 8);
     const wrapper = await probe(s, first.url);
     NodeAssert.equal(wrapper.status, 200);
-    NodeAssert.equal(gate.waiting, 1);
+    NodeAssert.equal(gate.waiting, 0);
     // After release the first grant holds 4, the second 3. An idle
     // visitor on the second grant outranks both earlier arrivals.
-    const active = hold(first, 0, 3 * MiB, "active");
+    const active = queue(first, 0, 3 * MiB, "active");
+    await check(() => gate.waiting === 1);
+    const idle = queue(first, 6, 3 * MiB, "idle");
     await check(() => gate.waiting === 2);
-    const idle = hold(first, 6, 3 * MiB, "idle");
+    const other = queue(second, 7, 3 * MiB, "idle below half");
     await check(() => gate.waiting === 3);
-    const other = hold(second, 7, 3 * MiB, "idle below half");
-    await check(() => gate.waiting === 4);
     await release();
-    await (
-      await other
-    )();
-    await (
-      await idle
-    )();
-    await (
-      await active
-    )();
+    for (const admission of [other, idle, active]) {
+      const end = await admission;
+      await end();
+    }
     NodeAssert.deepEqual(order, ["idle below half", "idle", "active"]);
-    await releaseSmall();
-    await overflow;
-    NodeAssert.equal(gate.smallOccupied, 256);
+
     NodeAssert.equal(gate.waiting, 0);
     await note("Slot checks", {
-      smallPerGrant: 128,
+      smallPerGrant,
       smallTotal: gate.smallOccupied,
       wrapper: wrapper.status,
       order,
     });
   } finally {
+    for (const { grant } of [first, second]) gate.invalidate(grant.grantId);
+    await Promise.allSettled(pending);
     for (const scope of scopes) await run(Scope.close(scope, Exit.void));
   }
   NodeAssert.deepEqual([gate.occupied, gate.smallOccupied, gate.waiting], [0, 0, 0]);
