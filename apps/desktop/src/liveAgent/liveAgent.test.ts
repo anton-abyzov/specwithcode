@@ -3557,6 +3557,32 @@ describe("code review 2 fixes in the turn loop", () => {
     expect(r.labels).toEqual(["Press “Search”", "Enter text"]);
   });
 
+  it.each([
+    ["bound", { changed: true, by: "element", atTarget: true, t: 30 }],
+    ["unbound", { changed: true, by: "element", t: 30 }],
+    ["lost", { changed: false, lost: true, t: 30 }],
+  ] as const)("requires a bound comparison for an element write (%s)", async (kind, reply) => {
+    const r = loopRig("act", {
+      capabilities: ["waitTarget"],
+      answers: {
+        observe: () =>
+          frameBody({
+            focused: textFocus("Name"),
+            elements: [{ n: 2, name: "Name", role: "AXTextField", x: 60, y: 30, w: 180, h: 30 }],
+          }),
+        waitChange: () => reply,
+      },
+      turns: [stream('type #2 "apples"\ndone\n')],
+    });
+    r.typed("fill the name field");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.find((body) => body.op === "waitChange")).toMatchObject({
+      obs: "obs-1",
+      element: 2,
+    });
+    expect(r.rows[0]?.outcome).toBe(kind === "bound" ? "done" : "unverified");
+  });
+
   it("reads focus again before typing into an element after a click cleared it", async () => {
     const code = { name: "Code", bundleId: "com.microsoft.VSCode", pid: 9 };
     const r = loopRig("act", {
@@ -4145,6 +4171,22 @@ describe("pauses, memory and plans that do nothing", () => {
     pointed.typed("where is the search box?");
     await vi.waitFor(() => expect(pointed.rows).toHaveLength(1));
     expect(pointed.rows[0]).toMatchObject({ noAction: "pointed" });
+  });
+
+  it("ends a pointer request on a blind keyboard tap without asking the planner to retry", async () => {
+    const r = loopRig("act", {
+      answers: { act: () => ({ outcome: "refused", reason: "key_tap_blind", t: 20 }) },
+      turns: [stream("click 10 20\nclick 30 40\n"), stream("click 10 20\ndone\n")],
+    });
+    r.typed("show me the first result");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.count("act")).toBe(1);
+    expect(r.rows[0]).toMatchObject({
+      outcome: "refused",
+      turns: 1,
+      refusals: ["key_tap_blind"],
+      refusalDetails: ["key_tap_blind"],
+    });
   });
 
   it("names the background app that holds the keyboard and ends the request when typing is refused", async () => {
@@ -5178,6 +5220,108 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
       refusals: ["stale_target", "stale_target", "unknown_effect"],
       refusalDetails: ["element_changed", "element_changed", "none"],
     });
+  });
+
+  const scrolls = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) =>
+      body.op === "act" && body.command.verb === "scroll" ? [body.obs] : [],
+    );
+
+  const page = { id: 21, title: "Results", frame: { x: 0, y: 40, w: 1280, h: 760 } };
+
+  it("scrolls once more on a new look after a stale refusal (t95 run 2 scroll_down_2)", async () => {
+    let looks = 0;
+    let acts = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ obs: `obs-${++looks}`, window: page }),
+        act: () => (++acts === 1 ? { outcome: "stale_target", t: 15 } : { outcome: "done", t: 20 }),
+      },
+    });
+    r.typed("scroll down");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The same scroll, bound to the new look, so the helper checks the point again there.
+    expect(scrolls(r)).toEqual(["obs-1", "obs-2"]);
+    expect(r.rows[0]).toMatchObject({ kind: "instant", outcome: "done" });
+    expect(says(r).join(" ")).not.toMatch(/didn't do that/);
+  });
+
+  it("retries a stale scroll only once, and never in another window", async () => {
+    const always = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ window: page }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    always.typed("scroll down");
+    await vi.waitFor(() => expect(always.rows).toHaveLength(1));
+    expect(scrolls(always)).toHaveLength(2);
+    expect(always.rows[0]?.outcome).not.toBe("done");
+    expect(says(always)).toHaveLength(1);
+    let looks = 0;
+    const moved = loopRig("act", {
+      answers: {
+        observe: () => frameBody({ window: { id: ++looks === 1 ? 21 : 22, title: "Results" } }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    moved.typed("scroll down");
+    await vi.waitFor(() => expect(moved.rows).toHaveLength(1));
+    expect(scrolls(moved)).toHaveLength(1);
+  });
+
+  it("only retries a stale scroll inside the same unchanged window", async () => {
+    const side = { ...page, frame: { ...page.frame, x: 900, w: 300 } };
+    const windows = [
+      [side, side],
+      [page, { ...page, title: "Another tab" }],
+      [null, null],
+      [
+        { id: 21, title: "Results" },
+        { id: 21, title: "Results" },
+      ],
+      [page, { ...page, frame: { ...page.frame, x: 200 } }],
+      [page, { ...page, frame: { ...page.frame, h: 500 } }],
+    ] as const;
+    for (const [first, second] of windows) {
+      let looks = 0;
+      const r = loopRig("act", {
+        answers: {
+          observe: () => frameBody({ window: ++looks === 1 ? first : second }),
+          act: () => ({ outcome: "stale_target", t: 30 }),
+        },
+      });
+      r.typed("scroll down");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(scrolls(r)).toHaveLength(1);
+    }
+  });
+
+  it("does not retry a scroll when a different control covers the point", async () => {
+    let looks = 0;
+    const r = loopRig("act", {
+      answers: {
+        observe: () =>
+          frameBody({
+            window: page,
+            elements: [
+              {
+                n: 1,
+                role: "AXScrollArea",
+                name: ++looks === 1 ? "Results" : "Preview",
+                x: 0,
+                y: 40,
+                w: 1280,
+                h: 760,
+              },
+            ],
+          }),
+        act: () => ({ outcome: "stale_target", t: 30 }),
+      },
+    });
+    r.typed("scroll down");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(scrolls(r)).toHaveLength(1);
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };
