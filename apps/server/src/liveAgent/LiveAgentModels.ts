@@ -185,6 +185,12 @@ export class LiveAgentCodexOpen extends Context.Reference<CodexOpen | null>(
   { defaultValue: () => null },
 ) {}
 
+/** Starts the installed Codex app-server for the plan. Tests see which binary it is given. */
+export class LiveAgentCodexSpawn extends Context.Reference<typeof spawnCodex>(
+  "specweave-studio/liveAgent/LiveAgentCodexSpawn",
+  { defaultValue: () => spawnCodex },
+) {}
+
 // Recipients and readiness ------------------------------------------------------------------
 
 /** The team-rules driver name of the planner. */
@@ -605,12 +611,16 @@ const make = Effect.gen(function* () {
   const teamRules = yield* TeamRules;
   const send = yield* LiveAgentFetch;
   const injectedCodex = yield* LiveAgentCodexOpen;
+  const spawnPlanCodex = yield* LiveAgentCodexSpawn;
   const resolve = yield* LiveAgentResolve;
   const connect = (yield* LiveAgentConnect) ?? pinnedConnect;
   const cloudSpeech = yield* LiveAgentCloudSpeech;
   const grants = new Map<string, GrantState>();
   let codex: CodexPlanClient | null = null;
-  /** The binary and Codex home the client was started with; another pair starts a new client. */
+  /**
+   * The binary, its version and the Codex home the client was started with; any change starts a
+   * new client.
+   */
   let codexKey: string | null = null;
   /** The last plan check, for the client it ran on. A new client or an old check runs again. */
   let planChecked: {
@@ -999,46 +1009,61 @@ const make = Effect.gen(function* () {
 
   /**
    * The one plan client, or why there is none: no Codex CLI, or Codex is off or unreadable. Codex
-   * being on is checked on every call, and a new binary or Codex home replaces the client, so a
-   * step never runs on an account Settings no longer names.
+   * being on is checked on every call, and a new binary, version or Codex home replaces the client,
+   * so a step never runs on an account Settings no longer names. A recheck probes a local Codex
+   * again even when its last probe failed, and never reuses a client its version check refused.
    */
-  const codexClientOr = Effect.gen(function* () {
-    let binaryPath: string | null = null;
-    let home: string | undefined;
-    if (injectedCodex === null && (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)))
-      return "codex_missing" as const;
-    if (!(yield* codexAvailable)) {
-      // Codex turned off: the running process and its warm threads go too.
+  const codexClientFor = (recheck: boolean) =>
+    Effect.gen(function* () {
+      let binaryPath: string | null = null;
+      let version: string | null = null;
+      let home: string | undefined;
+      if (injectedCodex === null && (!CODEX_PLAN_INSTALLED_ENABLED || Option.isNone(installation)))
+        return "codex_missing" as const;
+      if (!(yield* codexAvailable)) {
+        // Codex turned off: the running process and its warm threads go too.
+        codex?.close();
+        codex = null;
+        codexKey = null;
+        return "check_failed" as const;
+      }
+      if (injectedCodex === null && Option.isSome(installation)) {
+        const forget = installation.value.forgetFailedProbes;
+        if (recheck && forget !== undefined) yield* forget();
+        const binary = yield* installation.value.resolve().pipe(Effect.option);
+        if (Option.isNone(binary)) return "codex_missing" as const;
+        const resolveManaged = installation.value.resolveManaged;
+        const managed =
+          binary.value.source === "local" &&
+          !testedCodexRelease(binary.value.version) &&
+          resolveManaged !== undefined
+            ? Option.getOrNull(yield* resolveManaged().pipe(Effect.option))
+            : null;
+        binaryPath = planCodexBinary(binary.value, managed);
+        version =
+          binaryPath === binary.value.executablePath
+            ? binary.value.version
+            : (managed?.version ?? null);
+        const read = yield* readSettings;
+        home = Option.isSome(read) ? read.value.providers.codex?.homePath : undefined;
+      }
+      const key = `${binaryPath ?? ""}\u0000${version ?? ""}\u0000${home ?? ""}`;
+      const refused =
+        recheck &&
+        codex !== null &&
+        planChecked?.client === codex &&
+        planChecked.status.state === "untested_version";
+      if (codex !== null && codexKey === key && !refused) return codex;
+      const cwd = path.join(stateDir, "live-agent-plan");
+      yield* fs.makeDirectory(cwd, { recursive: true, mode: 0o700 });
+      yield* fs.chmod(cwd, 0o700);
+      const open: CodexOpen = injectedCodex ?? spawnPlanCodex(binaryPath!, cwd, home);
       codex?.close();
-      codex = null;
-      codexKey = null;
-      return "check_failed" as const;
-    }
-    if (injectedCodex === null && Option.isSome(installation)) {
-      const binary = yield* installation.value.resolve().pipe(Effect.option);
-      if (Option.isNone(binary)) return "codex_missing" as const;
-      const resolveManaged = installation.value.resolveManaged;
-      const managed =
-        binary.value.source === "local" &&
-        !testedCodexRelease(binary.value.version) &&
-        resolveManaged !== undefined
-          ? Option.getOrNull(yield* resolveManaged().pipe(Effect.option))
-          : null;
-      binaryPath = planCodexBinary(binary.value, managed);
-      const read = yield* readSettings;
-      home = Option.isSome(read) ? read.value.providers.codex?.homePath : undefined;
-    }
-    const key = `${binaryPath ?? ""}\u0000${home ?? ""}`;
-    if (codex !== null && codexKey === key) return codex;
-    const cwd = path.join(stateDir, "live-agent-plan");
-    yield* fs.makeDirectory(cwd, { recursive: true, mode: 0o700 });
-    yield* fs.chmod(cwd, 0o700);
-    const open: CodexOpen = injectedCodex ?? spawnCodex(binaryPath!, cwd, home);
-    codex?.close();
-    codex = new CodexPlanClient(open, cwd);
-    codexKey = key;
-    return codex;
-  }).pipe(Effect.orElseSucceed(() => "check_failed" as const));
+      codex = new CodexPlanClient(open, cwd);
+      codexKey = key;
+      return codex;
+    }).pipe(Effect.orElseSucceed(() => "check_failed" as const));
+  const codexClientOr = codexClientFor(false);
   const codexClient = Effect.map(codexClientOr, (client) =>
     typeof client === "string" ? null : client,
   );
@@ -1078,7 +1103,7 @@ const make = Effect.gen(function* () {
         });
       }
       // Codex on, the binary and the home are read on every call, cached check or not.
-      const client = yield* codexClientOr;
+      const client = yield* codexClientFor(recheck);
       const now = yield* Clock.currentTimeMillis;
       const last = planChecked;
       // A chosen model a turn found gone is checked again, so the setup offers another.

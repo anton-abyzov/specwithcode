@@ -130,6 +130,11 @@ interface CodexInstallationService {
   readonly resolve: () => Effect.Effect<CodexExecutable, CodexInstallationError>;
   /** The copy Persi installed, ignoring any `codex` on PATH. */
   readonly resolveManaged?: () => Effect.Effect<CodexExecutable, CodexInstallationError>;
+  /**
+   * Forgets local probes that failed (a slow first start, a broken copy), so the next resolve
+   * probes that `codex` again. A probe that worked stays cached until the file changes.
+   */
+  readonly forgetFailedProbes?: () => Effect.Effect<void>;
   readonly acquire: () => Effect.Effect<CodexExecutable, CodexInstallationError, Scope.Scope>;
   readonly start: Effect.Effect<ProviderInstallState, CodexInstallationError>;
   readonly cancel: (
@@ -393,6 +398,10 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     const local = yield* resolveLocal();
     return local ?? (yield* resolveManaged());
   });
+  const forgetFailedProbes = () =>
+    Effect.sync(() => {
+      for (const [key, entry] of localCache) if (entry.executable === null) localCache.delete(key);
+    });
   const reuseLocal = Effect.fn("CodexInstallation.reuseLocal")(function* () {
     const local = yield* resolveLocal();
     if (!local) return false;
@@ -786,6 +795,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     managedDirectory,
     resolve,
     resolveManaged,
+    forgetFailedProbes,
     acquire,
     start,
     cancel,

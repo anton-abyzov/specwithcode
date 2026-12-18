@@ -61,6 +61,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { Capacity } from "../studio/Capacity.ts";
+import { CodexInstallation, type CodexExecutable } from "../provider/CodexInstallation.ts";
 import { TeamRules } from "../teamRules/TeamRules.ts";
 import {
   ServiceUpdateHold,
@@ -171,6 +172,16 @@ function harness(
     };
     /** A stub Codex app-server for the plan; without it no Codex CLI is installed. */
     readonly codex?: CodexOpen;
+    /**
+     * An installed Codex instead of `codex`: what `resolve` finds now, Persi's own copy, and the
+     * app-server each chosen binary starts.
+     */
+    readonly installed?: {
+      readonly local: () => CodexExecutable;
+      readonly managed: () => CodexExecutable | null;
+      readonly forgetFailedProbes: () => void;
+      readonly spawn: (binary: string) => CodexOpen;
+    };
     /** The plan's capacity gate refuses with this usage limit instead of admitting the step. */
     readonly capacityLimit?: { readonly resetAt?: string };
     /** OpenAI speech switched on; off, as it ships, by default. */
@@ -229,6 +240,24 @@ function harness(
     Layer.provide(Layer.succeed(LiveAgentModels.LiveAgentConnect, () => provider.send)),
     // Consent, rules and grants see the same switch as the speech secret route.
     Layer.provide(Layer.succeed(LiveAgentCloudSpeech, options.cloudSpeech ?? false)),
+    Layer.provide(
+      options.installed === undefined
+        ? Layer.empty
+        : Layer.mergeAll(
+            Layer.succeed(CodexInstallation, {
+              resolve: () => Effect.sync(options.installed!.local),
+              resolveManaged: () =>
+                Effect.suspend(() => {
+                  const managed = options.installed!.managed();
+                  return managed === null ? Effect.fail("none") : Effect.succeed(managed);
+                }),
+              forgetFailedProbes: () => Effect.sync(options.installed!.forgetFailedProbes),
+            } as never),
+            Layer.succeed(LiveAgentModels.LiveAgentCodexSpawn, (binary: string) =>
+              options.installed!.spawn(binary),
+            ),
+          ),
+    ),
     Layer.provide(
       options.codex === undefined
         ? Layer.empty
@@ -3237,6 +3266,63 @@ it.effect("the plan status route checks once, rechecks on request and answers on
     expect(page.status).toBe(403);
     // Nothing the check saw about the account leaves it.
     expect(JSON.stringify(first.body)).not.toContain("@");
+  }).pipe(Effect.provide(h.socket));
+});
+
+it.effect("Check again runs the Codex installed now and names the version it refused", () => {
+  const codexAt = (executablePath: string, version: string, source: "local" | "managed") =>
+    ({ executablePath, source, version, managedVersionDirectory: null }) satisfies CodexExecutable;
+  let local = codexAt("/usr/local/bin/codex", "0.180.0", "local");
+  let managed: CodexExecutable | null = null;
+  let forgotten = 0;
+  /** Every client started, by the binary it runs. */
+  const clients: string[] = [];
+  const versionAt = (binary: string) =>
+    binary === managed?.executablePath ? managed.version : local.version;
+  const h = harness({
+    installed: {
+      local: () => local,
+      managed: () => managed,
+      forgetFailedProbes: () => (forgotten += 1),
+      spawn: (binary) => {
+        clients.push(binary);
+        // Each process start reads the version at that path now, as a real start would.
+        return (handlers) =>
+          planStub({
+            initialize: {
+              userAgent: `persi_live_agent/${versionAt(binary)} (Mac OS 27.2.1; arm64)`,
+            },
+          }).open(handlers);
+      },
+    },
+  });
+  return Effect.gen(function* () {
+    const { json } = yield* h.client;
+    const recheck = () => json("POST", LIVE_AGENT_PLAN_ROUTE, JSON.stringify("recheck"));
+    const first = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
+    expect(first).toMatchObject({
+      state: "untested_version",
+      version: "0.180.0",
+      action: "update",
+    });
+    expect(first?.sentence).toBe("Codex 0.180.0 has not been tested with Persi Jarvis.");
+    expect(clients).toEqual(["/usr/local/bin/codex"]);
+    // The refused client is not reused, even with nothing changed.
+    expect((yield* recheck()).body).toMatchObject({
+      state: "untested_version",
+      version: "0.180.0",
+    });
+    expect(clients).toHaveLength(2);
+    expect(forgotten).toBe(1);
+    // A tested Codex now at the same path: Check again starts it and reports it.
+    local = codexAt("/usr/local/bin/codex", "0.179.0", "local");
+    expect((yield* recheck()).body).toMatchObject({ state: "ready", version: "0.179.0" });
+    expect(clients).toHaveLength(3);
+    // A newer untested one on PATH with Persi's tested copy installed: the plan runs Persi's copy.
+    local = codexAt("/usr/local/bin/codex", "0.180.0", "local");
+    managed = codexAt("/persi/tools/codex/0.177.3/codex", "0.177.3", "managed");
+    expect((yield* recheck()).body).toMatchObject({ state: "ready", version: "0.177.3" });
+    expect(clients.at(-1)).toBe("/persi/tools/codex/0.177.3/codex");
   }).pipe(Effect.provide(h.socket));
 });
 

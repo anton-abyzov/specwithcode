@@ -217,6 +217,30 @@ it.effect("rechecks compatibility after the local executable is replaced", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect.skipIf(windowsHost)(
+  "probes a local executable again after a failed probe is forgotten",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ local: { version: "0.156.1" } });
+      // The same file fails its first probe (a slow first start) and works later.
+      const ready = h.path.join(h.baseDir, "ready");
+      yield* h.fs.writeFileString(
+        h.localBinaryPath,
+        `#!/bin/sh\n[ -f '${ready}' ] || exit 1\ncase "$1" in\n--version) printf '%s\\n' 'codex-cli 0.156.1';;\nesac\n`,
+        { mode: 0o755 },
+      );
+      expect(Exit.isFailure(yield* Effect.exit(h.installation.resolve()))).toBe(true);
+      yield* h.fs.writeFileString(ready, "");
+      // A failed probe stays cached for an unchanged file until it is forgotten.
+      expect(Exit.isFailure(yield* Effect.exit(h.installation.resolve()))).toBe(true);
+      yield* h.installation.forgetFailedProbes!();
+      expect(yield* h.installation.resolve()).toMatchObject({
+        source: "local",
+        version: "0.156.1",
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("rechecks a cached local executable when the shared manifest policy changes", () =>
   Effect.gen(function* () {
     let manifest = ModelManifest.BUNDLED_MODEL_MANIFEST;
