@@ -51,6 +51,7 @@ import {
   matchApp,
   spokenName,
   type AppEntry,
+  type FolderEntry,
 } from "@specweave-studio/shared/liveAgent/appNames";
 import {
   ActionClocks,
@@ -81,6 +82,7 @@ import {
   scrollRepeat,
   type InstantMatch,
 } from "@specweave-studio/shared/liveAgent/instantCommands";
+import { parseFileRequest } from "@specweave-studio/shared/liveAgent/openFiles";
 import {
   parseOpenRequest,
   type OpenRequest,
@@ -188,6 +190,13 @@ import {
   turnGestures,
   within,
 } from "./liveAgentGestures.ts";
+import {
+  resolveFileAnswer,
+  resolveFileOpen,
+  type FileLookup,
+  type FilePlan,
+  type FileReader,
+} from "./liveAgentFiles.ts";
 import type { HelperRequestBody, ReplyFor } from "./LiveAgentPipe.ts";
 import { parallelRequest, pendingWatch, watchPhotoBooth } from "./liveRequests.ts";
 import type { TurnResult } from "./LiveAgentServer.ts";
@@ -201,6 +210,7 @@ import {
   withAnswer,
   type OpenLookup,
   type OpenPlan,
+  type FileChoice,
   type OpenResolved,
   type PendingChoice,
   type PlaceChoice,
@@ -446,6 +456,11 @@ export interface LoopDeps {
   readonly modeChanged: (mode: LiveAgentMode) => void;
   /** A fresh hand-off id, `[A-Za-z0-9_-]{8,64}`. */
   readonly requestId: () => string;
+  /**
+   * The disk and the home folder for "open main.py": only fixed paths inside the project of the
+   * editor in front are checked. Without it a file request is answered as unavailable.
+   */
+  readonly files?: { readonly reader: FileReader; readonly home: string };
 }
 
 interface DispatchOffsets {
@@ -2119,6 +2134,29 @@ export class LiveAgentLoop {
       const indexed = this.#mode !== "guide" && this.#can("apps");
       const choice = task.choice;
       const answer = indexed && choice ? answerChoice(task.text, choice) : null;
+      // "Open main.py", "open the main file": the project of the editor in front, on this Mac.
+      // Settled before any open or site grammar, which would read "main.py" as a web address.
+      const fileAsk = indexed && !answer ? parseFileRequest(task.text) : null;
+      let fileLook: ObserveFrame | null = null;
+      if (fileAsk || (answer && choice && "file" in choice)) {
+        // Past Persi only, with no control walk: the app, its window and its document are enough.
+        const look = await this.#observe(task, gen, "persi", false);
+        if (!look || this.#stale(gen) || task.finished) return;
+        if (answer && choice && "file" in choice) {
+          const plan = await resolveFileAnswer(
+            choice,
+            answer as FolderEntry,
+            this.#fileLookup(gen, look),
+          );
+          if (this.#stale(gen) || task.finished) return;
+          return this.#filePlan(task, plan, look, gen);
+        }
+        const plan = await resolveFileOpen(fileAsk!, this.#fileLookup(gen, look));
+        if (this.#stale(gen) || task.finished) return;
+        if (plan.kind !== "pass") return this.#filePlan(task, plan, look, gen);
+        // Words that may be a site, with no code editor in front: the usual grammar, on this look.
+        fileLook = look;
+      }
       const open = indexed && !answer ? parseOpenRequest(task.text) : null;
       // A request that only opens an app or a site may look past Persi and a protected app: it
       // types and clicks nothing there. Any other request looks past Persi only. Fix 10: with the
@@ -2135,6 +2173,7 @@ export class LiveAgentLoop {
       const focus =
         !launch &&
         !answer &&
+        !fileLook &&
         this.#mode === "act" &&
         this.#can("focusFrame") &&
         needsOnlyFocus(
@@ -2158,6 +2197,7 @@ export class LiveAgentLoop {
       // projects, compound requests, corrections after takeover and model turns keep their look.
       if (
         open &&
+        !fileLook &&
         single?.kind === "app" &&
         !genericKind(single.name) &&
         !task.yieldSpent &&
@@ -2189,20 +2229,17 @@ export class LiveAgentLoop {
         else if (plan.resolved !== undefined) planner = matchSite(task.text) === null;
       }
       if (planner) launch = false;
-      const light = indexed && launch;
-      first = await this.#observe(
-        task,
-        gen,
-        launch ? "any" : "persi",
-        focus ? "focus" : !light,
-        () => {
+      // The file look took no controls: a match that needs them looks again below.
+      const light = (indexed && launch) || fileLook !== null;
+      first =
+        fileLook ??
+        (await this.#observe(task, gen, launch ? "any" : "persi", focus ? "focus" : !light, () => {
           if (open) index ??= lookupApps();
-        },
-      );
+        }));
       if (!first || this.#stale(gen)) return;
       if (answer && choice && "place" in choice)
         return this.#placeAnswer(task, choice, answer, first, gen);
-      if (answer && choice && !("place" in choice)) {
+      if (answer && choice && !("place" in choice) && !("file" in choice)) {
         const plan = await resolveOpen(
           choice.request,
           choice.text,
@@ -2375,6 +2412,45 @@ export class LiveAgentLoop {
       folders: (query) => this.#folderSearch(gen, query),
       folderOpen: this.#can("folders"),
     };
+  }
+
+  /** Where a file request looks: the app and window in front, Persi's projects, the disk. */
+  #fileLookup(gen: number, look: ObserveFrame): FileLookup {
+    const files = this.#deps.files;
+    return {
+      front: { bundleId: look.app.bundleId, name: look.app.name },
+      title: look.window?.title ?? null,
+      document: look.window?.document ?? null,
+      home: files?.home ?? "",
+      fileOpen: this.#can("files") && files !== undefined,
+      apps: () => this.#appIndex(gen),
+      projects: () => this.#projectList(gen),
+      fs: files?.reader ?? { kind: async () => null, read: async () => null },
+    };
+  }
+
+  /**
+   * A settled file request: ask about a tie or say what was not found, else open the one file
+   * through the same gate as every command. No model hears the request.
+   */
+  async #filePlan(
+    task: Task,
+    plan: Exclude<FilePlan, { kind: "pass" }>,
+    look: ObserveFrame,
+    gen: number,
+  ): Promise<void> {
+    task.committed = true;
+    task.local = true;
+    task.resolved = plan.resolved;
+    this.#clocks(task, "instant");
+    if (plan.kind === "ask") {
+      task.ended = plan.end;
+      await this.#say(plan.text, gen).catch(() => null);
+      if (this.#stale(gen) || task.finished) return;
+      if (plan.choice) this.#choice = { ...plan.choice, at: this.#deps.now() };
+      return this.#finish(task, "asked");
+    }
+    return this.#runLocal(task, [openLine(plan.step)], look, gen, "open");
   }
 
   /** The app index, asked with `since` so an unchanged index costs one short answer. */
@@ -2893,7 +2969,8 @@ export class LiveAgentLoop {
           r.kind === "command" &&
           (r.command.verb === "open" ||
             r.command.verb === "visit" ||
-            r.command.verb === "openFolder"),
+            r.command.verb === "openFolder" ||
+            r.command.verb === "openFile"),
       )
     ) {
       // The focused window is on another display: the planner looks at what this one shows.
@@ -3483,7 +3560,8 @@ export class LiveAgentLoop {
       task.inputClosed = true;
       return;
     }
-    const launched = command.verb === "open" || command.verb === "openFolder";
+    const launched =
+      command.verb === "open" || command.verb === "openFolder" || command.verb === "openFile";
     let at =
       command.verb === "move"
         ? null
@@ -4944,7 +5022,10 @@ export class LiveAgentLoop {
     // Opening an app, a folder or a page puts nothing into the front window: after an earlier
     // step of the turn changed that window, it still runs, as it always did.
     const launch =
-      command.verb === "open" || command.verb === "visit" || command.verb === "openFolder";
+      command.verb === "open" ||
+      command.verb === "visit" ||
+      command.verb === "openFolder" ||
+      command.verb === "openFile";
     if (
       real &&
       (confirmed ||
@@ -5164,6 +5245,12 @@ export class LiveAgentLoop {
                   spokenName(command.path.slice(command.path.lastIndexOf("/") + 1)),
               );
               break;
+            case "openFile":
+              turn.preview.push(
+                "open the file " +
+                  spokenName(command.path.slice(command.path.lastIndexOf("/") + 1)),
+              );
+              break;
             case "visit":
               turn.preview.push(
                 "open " + command.url + (command.app === null ? "" : " in " + command.app),
@@ -5222,6 +5309,7 @@ export class LiveAgentLoop {
           command.verb === "focusElement" ||
           command.verb === "open" ||
           command.verb === "openFolder" ||
+          command.verb === "openFile" ||
           command.verb === "visit" ||
           command.verb === "arrange" ||
           command.verb === "window" ||

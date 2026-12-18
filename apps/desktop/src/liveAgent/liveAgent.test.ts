@@ -95,6 +95,7 @@ type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
 type LoopServer = import("./liveAgentLoop.ts").LoopServer;
 type TimingRow = import("./liveAgentLoop.ts").TimingRow;
+type LoopDeps = import("./liveAgentLoop.ts").LoopDeps;
 type TurnResult = import("./LiveAgentServer.ts").TurnResult;
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -476,6 +477,7 @@ function loopRig(
     server?: (base: LoopServer) => LoopServer;
     installedApp?: (name: string) => Promise<boolean>;
     capabilities?: readonly LiveAgentCapability[];
+    files?: LoopDeps["files"];
   } = {},
 ) {
   const clock = { now: 1_000 };
@@ -526,6 +528,7 @@ function loopRig(
       server,
       ...(options.installedApp ? { installedApp: options.installedApp } : {}),
       ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+      ...(options.files ? { files: options.files } : {}),
       grants: options.grants?.(clock) ?? { grant, check: async () => true },
       speak: false,
       confirmSeconds: 8,
@@ -6879,7 +6882,9 @@ describe("opening by name and the progress rule (t80)", () => {
               ? command.name
               : command.verb === "openFolder"
                 ? (command.app ?? "com.apple.finder")
-                : null;
+                : command.verb === "openFile"
+                  ? command.app
+                  : null;
           if (bundleId) {
             const entry = INDEX.find((app) => app.bundleId === bundleId);
             opened = { pid: 99, bundleId, name: entry?.names[0] ?? bundleId };
@@ -7952,6 +7957,99 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(r.acts()).toEqual([{ verb: "open", name: "com.microsoft.VSCode" }]);
     expect(r.says()).toEqual(["I opened the app, but the rest isn't done. Tell me the next step."]);
     expect(r.rows[0]).toMatchObject({ outcome: "asked" });
+  });
+
+  describe("a file of the project in front", () => {
+    const B = "/Users/someone/code/billing";
+    /** VS Code in front, already running: the act's `opened` (pid 99) is this same app. */
+    const editor = (title: string) => {
+      let t = 30;
+      return () =>
+        frameBody({
+          t: (t += 10),
+          app: { name: "Code", bundleId: "com.microsoft.VSCode", pid: 99 },
+          window: { id: 3, title },
+        });
+    };
+    /** A fake disk: only these paths exist, all plain files. Nothing real is read. */
+    const files = (paths: readonly string[]) => ({
+      home: "/Users/someone",
+      reader: {
+        kind: async (path: string) => (paths.includes(path) ? ("file" as const) : null),
+        read: async () => null,
+      },
+    });
+    const fileRig = (paths: readonly string[], options: Parameters<typeof openRig>[0] = {}) =>
+      openRig({
+        capabilities: [...ALL, "files"],
+        files: files(paths),
+        answers: { observe: editor("main.py — Billing") },
+        ...options,
+      });
+    /** Nothing ran, typed, pressed or visited, and no model heard the request. */
+    const onlyOpened = (r: ReturnType<typeof openRig>) => {
+      expect(r.acts().every((command) => command.verb === "openFile")).toBe(true);
+      expect(r.server.turn).not.toHaveBeenCalled();
+      expect(r.server.decide).not.toHaveBeenCalled();
+    };
+
+    it("opens the named file in the editor in front, never the site of that name", async () => {
+      const r = fileRig([`${B}/main.py`]);
+      r.typed("open main.py");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/main.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+      expect(r.rows[0]).toMatchObject({ outcome: "done", resolved: { kind: "file" } });
+    });
+
+    it("asks about a tie and opens the answer; says plainly what it cannot find", async () => {
+      const r = fileRig([`${B}/main.py`, `${B}/app.py`]);
+      r.typed("open the main file");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.says()).toEqual(["I found main.py and app.py. Which one?"]);
+      expect(r.acts()).toEqual([]);
+      r.typed("the second one");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+      expect(r.acts()).toEqual([
+        { verb: "openFile", path: `${B}/app.py`, app: "com.microsoft.VSCode" },
+      ]);
+      onlyOpened(r);
+
+      const missing = fileRig([`${B}/app.py`]);
+      missing.typed("open index.ts");
+      await vi.waitFor(() => expect(missing.rows).toHaveLength(1));
+      expect(missing.says()).toEqual(["I didn't find index.ts in Billing."]);
+      expect(missing.acts()).toEqual([]);
+      onlyOpened(missing);
+    });
+
+    it("opens nothing with two projects, no project, or a helper that cannot", async () => {
+      for (const [options, said] of [
+        [
+          { answers: { observe: editor("Billing — Website") } },
+          "I can't tell if this window is Billing or Website, so I didn't open anything.",
+        ],
+        [{ answers: { observe: editor("Welcome") } }, "I can't tell which project is in front."],
+        [{ answers: { observe: () => frameBody() } }, "I can't tell which project is in front."],
+        [{ capabilities: ALL }, "This Mac can't open files by name yet."],
+      ] as const) {
+        const r = fileRig([`${B}/main.py`], options);
+        r.typed("open main.py");
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.says()).toEqual([said]);
+        expect(r.acts()).toEqual([]);
+        onlyOpened(r);
+      }
+    });
+
+    it("keeps a site that ends like a file a site when no editor is in front", async () => {
+      const r = fileRig([], { answers: { observe: () => frameBody() } });
+      r.typed("open docs.rs");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts()).toEqual([{ verb: "visit", url: "https://docs.rs/", app: null }]);
+    });
   });
 
   it("keeps today's exact-name lookup for a helper without the index", async () => {
