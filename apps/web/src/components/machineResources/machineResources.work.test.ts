@@ -1,12 +1,15 @@
 import type { MachineResourceOwner, MachineResourceProcess } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { hotThreadSummary, leaderboardSnapshot } from "./machineResources.fixtures";
 import {
   diskState,
   finishedCores,
   formatDiskBytes,
+  ownerProcessList,
   persiOverhead,
   processTitle,
+  projectProcessList,
   projectRows,
   topConsumers,
 } from "./machineResources.work";
@@ -144,5 +147,61 @@ describe("top consumers", () => {
   it("puts the program beside a runtime's name", () => {
     expect(processTitle({ name: "node", detail: "runs vitest" })).toBe("node · vitest");
     expect(processTitle({ name: "claude", detail: "Agent session" })).toBe("claude");
+  });
+});
+
+describe("processes under a popover row", () => {
+  const owners = leaderboardSnapshot.owners;
+  const preview = owners.find((owner) => owner.id === "thread:thread-light")!;
+  const build = owners.find((owner) => owner.id === "thread:thread-build")!;
+
+  it("waits for the first full reading", () => {
+    expect(ownerProcessList(preview, null, false)).toMatchObject({ ready: false, lines: [] });
+  });
+
+  it("lists an owner's busiest processes first and counts the rest", () => {
+    const list = ownerProcessList(preview, leaderboardSnapshot, false);
+    expect(list.lines.map((line) => [line.title, line.cpu, line.memory])).toEqual([
+      ["Preview tab: Lighthouse Run • Cast studio", "12.4 cores", "0.5 GB"],
+      ["Preview tab renderer", "0.01 cores", "0.5 GB"],
+      ["codex app-server", "0.00 cores", "0.9 GB"],
+      ["node server.mjs", "0.00 cores", "0.1 GB"],
+    ]);
+    expect(list.lines[2]!.detail).toBe("agent session");
+    expect(list.hidden).toBe(1);
+    expect(list.unlisted).toBe(6);
+    expect(ownerProcessList(preview, leaderboardSnapshot, true).lines).toHaveLength(5);
+  });
+
+  it("says so when an idle thread's processes are still busy, and only then", () => {
+    expect(ownerProcessList(preview, leaderboardSnapshot, false).note).toBe(
+      "The agent is idle. Processes it started are still running.",
+    );
+    expect(ownerProcessList(build, leaderboardSnapshot, false).note).toBeNull();
+    expect(
+      ownerProcessList({ ...preview, cpuCores: 0.02 }, leaderboardSnapshot, false).note,
+    ).toBeNull();
+  });
+
+  it("names the program in the title and ranks short-lived processes by their CPU", () => {
+    const list = ownerProcessList(build, leaderboardSnapshot, false);
+    expect(list.lines.map((line) => line.title)).toEqual([
+      "node · vp",
+      "swift-frontend",
+      "swift-frontend",
+      "Short-lived processes",
+    ]);
+    expect(list.lines[0]!.detail).toBeNull();
+    expect(list.lines[3]).toMatchObject({ cpu: "0.72 cores", memory: null, finished: true });
+  });
+
+  it("lists a project's processes across its threads with each thread's title", () => {
+    const project = hotThreadSummary.topProjects![0]!;
+    const list = projectProcessList(project, leaderboardSnapshot, false);
+    expect(list.lines[0]).toMatchObject({
+      title: "Preview tab: Lighthouse Run • Cast studio",
+      detail: "GPU process, software WebGL · Character demo with WebGL",
+    });
+    expect(list.note).toBe("No thread here is working. Processes they started are still running.");
   });
 });

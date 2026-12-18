@@ -699,3 +699,89 @@
   bottom: 0;
   background: var(--popover, var(--background));
 }
+
+/* Rows of the popover that open onto their processes (1922). */
+.mr-owner-toggle {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.mr-owner-toggle:hover .mr-owner-label {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mr-owner-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.mr-chevron {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 2px 3px;
+  border-inline-end: 1.5px solid var(--muted-foreground);
+  border-block-end: 1.5px solid var(--muted-foreground);
+  transform: rotate(-45deg);
+}
+.mr-chevron[data-open] {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mr-chevron {
+    transition: transform 120ms ease-out;
+  }
+}
+.mr-procs {
+  grid-column: 1 / -1;
+  margin: 4px 0 2px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--border);
+  font-size: var(--text-xs);
+}
+.mr-procs-note {
+  margin: 0 0 4px;
+  color: var(--warning-foreground);
+}
+.mr-proc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mr-proc-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0 10px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+.mr-proc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+}
+.mr-proc-list li[data-finished] .mr-proc-name {
+  font-style: italic;
+}
+.mr-proc-detail {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: var(--text-2xs);
+}
+.mr-procs-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 2px 0 0;
+}
+.mr-procs-more:empty {
+  display: none;
+}

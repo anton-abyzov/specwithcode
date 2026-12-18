@@ -84,6 +84,8 @@ export interface ProjectRow {
   readonly working: boolean;
   readonly cpu: string;
   readonly memory: string;
+  /** The figures behind the row, for its process list. */
+  readonly project: MachineResourceProject;
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -107,6 +109,7 @@ export function projectRows(
       working: project.workingCount > 0,
       cpu: formatCores(project.cpuCores),
       memory: formatGigabytes(project.memoryBytes),
+      project,
     }));
 }
 
@@ -205,4 +208,150 @@ export function finishedCores(
 export function processTitle(process: Pick<MachineResourceProcess, "name" | "detail">): string {
   const program = process.detail?.match(/^runs (.+)$/)?.[1];
   return program === undefined ? process.name : `${process.name} · ${program}`;
+}
+
+// ---------------------------------------------------------------------------
+// Processes under a row of the popover
+
+/** How many processes a row shows before "Show more". */
+export const POPOVER_PROCESS_LIMIT = 4;
+
+export interface ProcessLine {
+  readonly key: string;
+  /** "node · vitest", "Preview tab renderer". */
+  readonly title: string;
+  /** What it is or whose it is: "agent session", "Graphics", a thread's title. */
+  readonly detail: string | null;
+  /** "1.5 cores". */
+  readonly cpu: string;
+  /** "1.5 GB", or null for the short-lived row, which holds no memory any more. */
+  readonly memory: string | null;
+  readonly finished: boolean;
+}
+
+export interface ProcessList {
+  /** False until the first full reading arrives. */
+  readonly ready: boolean;
+  /** Busiest first, cut to the limit unless everything is asked for. */
+  readonly lines: ReadonlyArray<ProcessLine>;
+  /** Listed processes beyond the limit: "Show 7 more". */
+  readonly hidden: number;
+  /** Processes the server did not list (it sends the 200 biggest of the machine). */
+  readonly unlisted: number;
+  /** Said above the list when the work is idle but its processes are not. */
+  readonly note: string | null;
+}
+
+const LOADING: ProcessList = { ready: false, lines: [], hidden: 0, unlisted: 0, note: null };
+
+const byUse = (
+  left: Pick<MachineResourceProcess, "cpuCores" | "memoryBytes" | "pid">,
+  right: Pick<MachineResourceProcess, "cpuCores" | "memoryBytes" | "pid">,
+) => right.cpuCores - left.cpuCores || right.memoryBytes - left.memoryBytes || left.pid - right.pid;
+
+function processLines(input: {
+  readonly processes: ReadonlyArray<MachineResourceProcess>;
+  readonly detailOf: (process: MachineResourceProcess) => string | null;
+  readonly finished: number | null;
+  readonly processCount: number;
+  readonly note: string | null;
+  readonly all: boolean;
+}): ProcessList {
+  const lines: Array<ProcessLine & { readonly cores: number }> = input.processes
+    .toSorted(byUse)
+    .map((process) => ({
+      key: `${process.pid}:${process.startTimeMs}`,
+      title: processTitle(process),
+      detail: input.detailOf(process),
+      cpu: formatCores(process.cpuCores),
+      memory: formatGigabytes(process.memoryBytes),
+      finished: false,
+      cores: process.cpuCores,
+    }));
+  if (input.finished !== null) {
+    const at = lines.findIndex((line) => line.cores < input.finished!);
+    lines.splice(at < 0 ? lines.length : at, 0, {
+      key: "finished",
+      title: FINISHED_PROCESSES_NAME,
+      detail: FINISHED_PROCESSES_DETAIL,
+      cpu: formatCores(input.finished),
+      memory: null,
+      finished: true,
+      cores: input.finished,
+    });
+  }
+  const shown = input.all ? lines : lines.slice(0, POPOVER_PROCESS_LIMIT);
+  return {
+    ready: true,
+    lines: shown.map(({ cores: _cores, ...line }) => line),
+    hidden: lines.length - shown.length,
+    unlisted: Math.max(0, input.processCount - input.processes.length),
+    note: input.note,
+  };
+}
+
+/** "Window", "agent session": the role words without the program a runtime runs (in the title). */
+const roleWords = (process: Pick<MachineResourceProcess, "detail">) => {
+  const detail = process.detail?.trim() ?? "";
+  return detail === "" || detail.startsWith("runs ") ? null : detail;
+};
+
+/** Below this an idle thread's processes are background noise, not worth a sentence. */
+const IDLE_BUSY_CORES = 0.1;
+
+/** An owner's processes for the popover, busiest first. */
+export function ownerProcessList(
+  owner: MachineResourceOwner,
+  snapshot: Pick<MachineResourceSnapshot, "processes"> | null,
+  all: boolean,
+): ProcessList {
+  if (snapshot === null) return LOADING;
+  return processLines({
+    processes: snapshot.processes.filter((process) => process.ownerId === owner.id),
+    detailOf: roleWords,
+    finished: finishedCores(owner),
+    processCount: owner.processCount,
+    note:
+      owner.kind === "thread" && owner.threadWorking === false && owner.cpuCores >= IDLE_BUSY_CORES
+        ? "The agent is idle. Processes it started are still running."
+        : null,
+    all,
+  });
+}
+
+/** A project's processes across its threads, busiest first, each with its thread's title. */
+export function projectProcessList(
+  project: Pick<MachineResourceProject, "projectId" | "workingCount" | "cpuCores" | "processCount">,
+  snapshot: Pick<MachineResourceSnapshot, "owners" | "processes"> | null,
+  all: boolean,
+): ProcessList {
+  if (snapshot === null) return LOADING;
+  const owners = new Map(
+    snapshot.owners
+      .filter(
+        (owner) =>
+          owner.kind === "thread" && owner.shared !== true && owner.projectId === project.projectId,
+      )
+      .map((owner) => [owner.id, owner]),
+  );
+  const finished = [...owners.values()].reduce(
+    (sum, owner) => sum + (finishedCores(owner) ?? 0),
+    0,
+  );
+  return processLines({
+    processes: snapshot.processes.filter((process) => owners.has(process.ownerId)),
+    detailOf: (process) => {
+      const thread = owners.get(process.ownerId)?.label.trim();
+      return [roleWords(process), thread === "" ? undefined : thread]
+        .filter((part) => part !== null && part !== undefined)
+        .join(" · ");
+    },
+    finished: finished > 0 ? finished : null,
+    processCount: project.processCount,
+    note:
+      project.workingCount === 0 && project.cpuCores >= IDLE_BUSY_CORES
+        ? "No thread here is working. Processes they started are still running."
+        : null,
+    all,
+  });
 }

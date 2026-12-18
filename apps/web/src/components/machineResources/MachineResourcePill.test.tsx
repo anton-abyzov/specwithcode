@@ -1,10 +1,11 @@
-import type { MachineResourceSummary } from "@specweave-studio/contracts";
+import type { MachineResourceSnapshot, MachineResourceSummary } from "@specweave-studio/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   summary: null as MachineResourceSummary | null,
+  snapshot: null as MachineResourceSnapshot | null,
   openChat: vi.fn(async () => undefined),
   navigate: vi.fn(async () => undefined),
   requests: [] as Array<{ environmentId: string | null; detail: string }>,
@@ -16,7 +17,7 @@ vi.mock("../../lib/machineResourcesState", () => ({
     return {
       supported: state.summary !== null,
       summary: state.summary,
-      snapshot: null,
+      snapshot: detail === "full" ? state.snapshot : null,
       error: null,
     };
   },
@@ -44,6 +45,7 @@ vi.mock("../ui/popover", () => ({
 import {
   hotAppSummary,
   hotThreadSummary,
+  leaderboardSnapshot,
   quietSummary,
   unavailableSummary,
 } from "./machineResources.fixtures";
@@ -79,6 +81,7 @@ beforeEach(() => {
   state.openChat.mockClear();
   state.navigate.mockClear();
   state.requests.length = 0;
+  state.snapshot = null;
 });
 afterEach(async () => {
   await act(() => renderer?.unmount());
@@ -123,13 +126,59 @@ describe("MachineResourcePill (AC-09)", () => {
     const labels = tree.root
       .findAll((node) => node.type === "button" && node !== button)
       .map((node) => text(node));
-    expect(new Set(labels)).toEqual(new Set(["Open thread", "Open leaderboard"]));
+    expect(labels.filter((label) => /stop|pause|close|kill/i.test(label))).toEqual([]);
+    expect(labels).toContain("Open thread");
+    expect(labels).toContain("Open leaderboard");
     await act(() => buttonNamed(tree, "Open thread").props.onClick());
     expect(state.openChat).toHaveBeenCalledWith({
       environmentId: "window-machine",
       threadId: "thread-light",
       projectId: "project-light",
     });
+  });
+
+  it("opens a row onto its busiest processes and keeps it open across readings", async () => {
+    const tree = await render(hotThreadSummary);
+    const toggle = () =>
+      tree.root.find(
+        (node) =>
+          node.type === "button" &&
+          node.props["aria-label"]?.startsWith("Character demo with WebGL:"),
+      );
+    expect(toggle().props["aria-expanded"]).toBe(false);
+    // Closed rows cost nothing: only the summary is asked for.
+    expect(state.requests.every((request) => request.detail === "summary")).toBe(true);
+    await act(() => toggle().props.onClick());
+    expect(toggle().props["aria-expanded"]).toBe(true);
+    expect(state.requests.at(-1)?.detail).toBe("full");
+    const dialog = tree.root.find((node) => node.props.role === "dialog");
+    expect(text(dialog)).toContain("Reading processes…");
+
+    state.snapshot = leaderboardSnapshot;
+    await act(() => renderer!.update(<MachineResourcePill />));
+    const list = tree.root.find(
+      (node) => node.type === "ul" && node.props["aria-label"]?.startsWith("Processes of"),
+    );
+    const names = list.findAllByType("li").map((row) => text(row.children[0] as ReactTestInstance));
+    // Busiest first, four at most, the rest one click away.
+    expect(names).toEqual([
+      "Preview tab: Lighthouse Run • Cast studio",
+      "Preview tab renderer",
+      "codex app-server",
+      "node server.mjs",
+    ]);
+    expect(text(dialog)).toContain("The agent is idle. Processes it started are still running.");
+    expect(text(dialog)).toContain("and 6 smaller, counted in the total");
+    await act(() => buttonNamed(tree, "Show 1 more").props.onClick());
+    expect(list.findAllByType("li")).toHaveLength(5);
+    // Opening the row never opened the thread.
+    expect(state.openChat).not.toHaveBeenCalled();
+    // A new reading keeps the row open.
+    state.summary = { ...hotThreadSummary };
+    await act(() => renderer!.update(<MachineResourcePill />));
+    expect(toggle().props["aria-expanded"]).toBe(true);
+    await act(() => toggle().props.onClick());
+    expect(toggle().props["aria-expanded"]).toBe(false);
   });
 
   it("marks a hot app as not Persi and links to the leaderboard", async () => {

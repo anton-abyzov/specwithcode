@@ -1,6 +1,11 @@
-import type { MachineResourceOwner, MachineResourceSummary } from "@specweave-studio/contracts";
+import type {
+  EnvironmentId,
+  MachineResourceOwner,
+  MachineResourceSnapshot,
+  MachineResourceSummary,
+} from "@specweave-studio/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useId, useState } from "react";
 
 import { useOpenChat } from "../../hooks/useOpenChat";
 import { useMachineResources } from "../../lib/machineResourcesState";
@@ -23,7 +28,15 @@ import {
   popoverHeader,
   updatesEvery,
 } from "./machineResources.logic";
-import { diskState, persiOverhead, projectRows } from "./machineResources.work";
+import {
+  diskState,
+  ownerProcessList,
+  persiOverhead,
+  type ProcessList,
+  projectProcessList,
+  POPOVER_PROCESS_LIMIT as POPOVER_ROWS_SHOWN,
+  projectRows,
+} from "./machineResources.work";
 import { DiskMeter, MiniMeter, ResourceLegend, ResourceMeter } from "./ResourceMeter";
 
 /**
@@ -57,10 +70,15 @@ export function MachineResourcePill(props: {
   const openLeaderboard = useCallback(() => {
     void navigate({ to: "/", hash: MACHINE_RESOURCES_ANCHOR });
   }, [navigate]);
+  const processSource = useCallback<ProcessSource>(
+    (render) => <LiveProcesses environmentId={environmentId} render={render} />,
+    [environmentId],
+  );
   if (summary === null || state === null) return null;
   return (
     <MachineResourcePillView
       placement={props.placement ?? "project"}
+      processSource={processSource}
       state={state}
       summary={summary}
       machineName={machineName ?? "This machine"}
@@ -70,6 +88,35 @@ export function MachineResourcePill(props: {
   );
 }
 
+/**
+ * Where an open row's processes come from. The summary the pill lives on has none, so the
+ * full reading is asked for only while a row is open inside an open popover.
+ */
+export type ProcessSource = (
+  render: (snapshot: MachineResourceSnapshot | null) => ReactNode,
+) => ReactNode;
+
+const NO_PROCESSES: ProcessSource = (render) => render(null);
+
+function LiveProcesses(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly render: (snapshot: MachineResourceSnapshot | null) => ReactNode;
+}): ReactNode {
+  return props.render(useMachineResources(props.environmentId, "full").snapshot);
+}
+
+/** Which rows are open and which show every process. Kept while the pill is on screen. */
+interface OpenRows {
+  readonly open: ReadonlySet<string>;
+  readonly all: ReadonlySet<string>;
+}
+
+const toggled = (set: ReadonlySet<string>, key: string): ReadonlySet<string> => {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+};
+
 export function MachineResourcePillView(props: {
   readonly state: PillState;
   readonly summary: MachineResourceSummary;
@@ -77,9 +124,17 @@ export function MachineResourcePillView(props: {
   readonly onOpenThread: (owner: MachineResourceOwner) => void;
   readonly onOpenLeaderboard: () => void;
   readonly placement?: "project" | "overview";
+  readonly processSource?: ProcessSource;
+  /** Row keys open at first: an owner id, or `project:<id>`. */
+  readonly initialOpen?: ReadonlyArray<string>;
 }): ReactNode {
   const { state } = props;
   const [popover, setPopover] = useState<PopoverPinState>(POPOVER_CLOSED);
+  // Here, not in the popover body: the rows stay open across readings and across closing it.
+  const [rows, setRows] = useState<OpenRows>(() => ({
+    open: new Set(props.initialOpen ?? []),
+    all: new Set(),
+  }));
   const close = () => setPopover(POPOVER_CLOSED);
   return (
     <Popover
@@ -114,6 +169,14 @@ export function MachineResourcePillView(props: {
           state={state}
           summary={props.summary}
           machineName={props.machineName}
+          rows={rows}
+          onToggleRow={(key) =>
+            setRows((current) => ({ ...current, open: toggled(current.open, key) }))
+          }
+          onShowAll={(key) =>
+            setRows((current) => ({ ...current, all: toggled(current.all, key) }))
+          }
+          processSource={props.processSource ?? NO_PROCESSES}
           onOpenThread={(owner) => {
             close();
             props.onOpenThread(owner);
@@ -134,8 +197,12 @@ export function MachineResourcePopoverBody(props: {
   readonly machineName: string;
   readonly onOpenThread: (owner: MachineResourceOwner) => void;
   readonly onOpenLeaderboard: () => void;
+  readonly rows: OpenRows;
+  readonly onToggleRow: (key: string) => void;
+  readonly onShowAll: (key: string) => void;
+  readonly processSource: ProcessSource;
 }): ReactNode {
-  const { state, summary } = props;
+  const { state, summary, rows } = props;
   const disk = diskState(summary.totals);
   const projects = projectRows(summary);
   // With the project rollup above, three owners keep the popover on a small screen; the hot
@@ -144,66 +211,189 @@ export function MachineResourcePopoverBody(props: {
   const owners = summary.topOwners.filter(
     (owner, index) => index < limit || owner.id === summary.hotOwnerId,
   );
-  return (
-    <div className="mr-popover">
-      <header className="mr-popover-head">
-        <strong>{popoverHeader(props.machineName, summary.totals)}</strong>
-      </header>
-      <ResourceMeter meter={state.cpu} />
-      <ResourceMeter meter={state.memory} />
-      {disk === null ? null : <DiskMeter disk={disk} />}
-      <ResourceLegend />
-      <p className="mr-muted mr-overhead">{persiOverhead(summary.totals)}</p>
-      {projects.length === 0 ? null : (
-        <section aria-labelledby="mr-popover-projects">
-          <h3 id="mr-popover-projects" className="mr-section-title">
-            By project
-          </h3>
-          <ul className="mr-owners" aria-label="Busiest projects on this machine">
-            {projects.map((project) => (
-              <li key={project.key} className="mr-owner" data-kind="project">
-                <span className="mr-owner-name">
-                  <span
-                    className="mr-status"
-                    data-working={project.working ? "" : undefined}
-                    aria-hidden
-                  />
-                  <span className="mr-owner-label">{project.label}</span>
-                </span>
-                <span className="mr-num">{project.cpu}</span>
-                <span className="mr-num">{project.memory}</span>
-                <span className="mr-owner-sub">
-                  <span>{project.detail}</span>
-                </span>
-              </li>
+  const anyOpen =
+    owners.some((owner) => rows.open.has(owner.id)) ||
+    projects.some((project) => rows.open.has(`project:${project.key}`));
+  // One subscription for every open row, and none while all are closed.
+  return anyOpen ? props.processSource(body) : body(null);
+
+  function body(snapshot: MachineResourceSnapshot | null): ReactNode {
+    return (
+      <div className="mr-popover">
+        <header className="mr-popover-head">
+          <strong>{popoverHeader(props.machineName, summary.totals)}</strong>
+        </header>
+        <ResourceMeter meter={state.cpu} />
+        <ResourceMeter meter={state.memory} />
+        {disk === null ? null : <DiskMeter disk={disk} />}
+        <ResourceLegend />
+        <p className="mr-muted mr-overhead">{persiOverhead(summary.totals)}</p>
+        {projects.length === 0 ? null : (
+          <section aria-labelledby="mr-popover-projects">
+            <h3 id="mr-popover-projects" className="mr-section-title">
+              By project
+            </h3>
+            <ul className="mr-owners" aria-label="Busiest projects on this machine">
+              {projects.map((project) => {
+                const key = `project:${project.key}`;
+                const open = rows.open.has(key);
+                return (
+                  <li key={project.key} className="mr-owner" data-kind="project">
+                    <RowToggle
+                      open={open}
+                      label={project.label}
+                      onToggle={() => props.onToggleRow(key)}
+                      lead={
+                        <span
+                          className="mr-status"
+                          data-working={project.working ? "" : undefined}
+                          aria-hidden
+                        />
+                      }
+                      list={
+                        open
+                          ? projectProcessList(project.project, snapshot, rows.all.has(key))
+                          : null
+                      }
+                      onShowAll={() => props.onShowAll(key)}
+                      onOpenLeaderboard={props.onOpenLeaderboard}
+                    >
+                      <span className="mr-num">{project.cpu}</span>
+                      <span className="mr-num">{project.memory}</span>
+                      <span className="mr-owner-sub">
+                        <span>{project.detail}</span>
+                      </span>
+                    </RowToggle>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+        {projects.length === 0 || owners.length === 0 ? null : (
+          <h3 className="mr-section-title">Top users</h3>
+        )}
+        {owners.length === 0 ? (
+          <p className="mr-muted mr-empty">Nothing stands out on this machine.</p>
+        ) : (
+          <ul className="mr-owners" aria-label="Top users of this machine">
+            {owners.map((owner) => (
+              <OwnerRow
+                key={owner.id}
+                owner={owner}
+                hot={owner.id === summary.hotOwnerId}
+                onOpenThread={props.onOpenThread}
+                open={rows.open.has(owner.id)}
+                list={
+                  rows.open.has(owner.id)
+                    ? ownerProcessList(owner, snapshot, rows.all.has(owner.id))
+                    : null
+                }
+                onToggle={() => props.onToggleRow(owner.id)}
+                onShowAll={() => props.onShowAll(owner.id)}
+                onOpenLeaderboard={props.onOpenLeaderboard}
+              />
             ))}
           </ul>
-        </section>
+        )}
+        <footer className="mr-popover-foot">
+          <span className="mr-muted">{updatesEvery(summary.intervalMs)}</span>
+          <button type="button" className="mr-link" onClick={props.onOpenLeaderboard}>
+            Open leaderboard
+          </button>
+        </footer>
+      </div>
+    );
+  }
+}
+
+/**
+ * A row's first line as one button with a chevron: it opens the row's processes right under
+ * it. "Open thread" stays a separate link in the line below, outside the button.
+ */
+function RowToggle(props: {
+  readonly open: boolean;
+  readonly label: string;
+  readonly lead: ReactNode;
+  readonly onToggle: () => void;
+  /** Null while the row is closed. */
+  readonly list: ProcessList | null;
+  readonly onShowAll: () => void;
+  readonly onOpenLeaderboard: () => void;
+  /** The figures and the line under the name. */
+  readonly children: ReactNode;
+}): ReactNode {
+  const listId = useId();
+  const { list } = props;
+  return (
+    <>
+      <button
+        type="button"
+        className="mr-owner-name mr-owner-toggle"
+        aria-expanded={props.open}
+        aria-controls={props.open ? listId : undefined}
+        aria-label={`${props.label}: ${props.open ? "hide" : "show"} processes`}
+        onClick={props.onToggle}
+      >
+        <span className="mr-chevron" data-open={props.open ? "" : undefined} aria-hidden />
+        {props.lead}
+        <span className="mr-owner-label">{props.label}</span>
+      </button>
+      {props.children}
+      {list === null ? null : (
+        <div className="mr-procs" id={listId}>
+          {list.note === null ? null : <p className="mr-procs-note">{list.note}</p>}
+          {!list.ready ? (
+            <p className="mr-muted" role="status">
+              Reading processes…
+            </p>
+          ) : (
+            <>
+              {list.lines.length === 0 ? null : (
+                <ul
+                  className="mr-proc-list"
+                  aria-label={`Processes of ${props.label}, busiest first`}
+                >
+                  {list.lines.map((line) => (
+                    <li key={line.key} data-finished={line.finished ? "" : undefined}>
+                      <span className="mr-proc-name">{line.title}</span>
+                      <span className="mr-num">{line.cpu}</span>
+                      <span className="mr-num">{line.memory ?? "–"}</span>
+                      {line.detail === null || line.detail === "" ? null : (
+                        <span className="mr-proc-detail">{line.detail}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mr-procs-more">
+                {list.hidden > 0 ? (
+                  <button type="button" className="mr-link" onClick={props.onShowAll}>
+                    Show {list.hidden} more
+                  </button>
+                ) : list.lines.length > POPOVER_ROWS_SHOWN ? (
+                  <button type="button" className="mr-link" onClick={props.onShowAll}>
+                    Show fewer
+                  </button>
+                ) : null}
+                {list.unlisted > 0 ? (
+                  <span className="mr-muted">
+                    {list.lines.length === 0
+                      ? `${list.unlisted} small ${list.unlisted === 1 ? "process" : "processes"}, counted in the total`
+                      : `and ${list.unlisted} smaller, counted in the total`}
+                  </span>
+                ) : null}
+                {list.unlisted > 0 ? (
+                  <button type="button" className="mr-link" onClick={props.onOpenLeaderboard}>
+                    See all
+                  </button>
+                ) : null}
+              </p>
+            </>
+          )}
+        </div>
       )}
-      {projects.length === 0 || owners.length === 0 ? null : (
-        <h3 className="mr-section-title">Top users</h3>
-      )}
-      {owners.length === 0 ? (
-        <p className="mr-muted mr-empty">Nothing stands out on this machine.</p>
-      ) : (
-        <ul className="mr-owners" aria-label="Top users of this machine">
-          {owners.map((owner) => (
-            <OwnerRow
-              key={owner.id}
-              owner={owner}
-              hot={owner.id === summary.hotOwnerId}
-              onOpenThread={props.onOpenThread}
-            />
-          ))}
-        </ul>
-      )}
-      <footer className="mr-popover-foot">
-        <span className="mr-muted">{updatesEvery(summary.intervalMs)}</span>
-        <button type="button" className="mr-link" onClick={props.onOpenLeaderboard}>
-          Open leaderboard
-        </button>
-      </footer>
-    </div>
+    </>
   );
 }
 
@@ -211,6 +401,11 @@ function OwnerRow(props: {
   readonly owner: MachineResourceOwner;
   readonly hot: boolean;
   readonly onOpenThread: (owner: MachineResourceOwner) => void;
+  readonly open: boolean;
+  readonly list: ProcessList | null;
+  readonly onToggle: () => void;
+  readonly onShowAll: () => void;
+  readonly onOpenLeaderboard: () => void;
 }): ReactNode {
   const { owner } = props;
   const detail = ownerDetail(owner);
@@ -218,27 +413,35 @@ function OwnerRow(props: {
   const canOpen = ownerThreadToOpen(owner) !== undefined;
   return (
     <li className="mr-owner" data-kind={owner.kind} data-hot={props.hot ? "" : undefined}>
-      <span className="mr-owner-name">
-        <span className="mr-badge" data-badge={badge.toLowerCase()}>
-          {badge}
-        </span>
-        <span className="mr-owner-label">{ownerLabel(owner)}</span>
-      </span>
-      <span className="mr-num">{formatCores(owner.cpuCores)}</span>
-      <span className="mr-num">{formatGigabytes(owner.memoryBytes)}</span>
-      <span className="mr-owner-sub">
-        {detail.warnings.map((warning) => (
-          <span key={warning} className="mr-warn">
-            {warning}
+      <RowToggle
+        open={props.open}
+        label={ownerLabel(owner)}
+        onToggle={props.onToggle}
+        lead={
+          <span className="mr-badge" data-badge={badge.toLowerCase()}>
+            {badge}
           </span>
-        ))}
-        <span>{detail.text}</span>
-        {canOpen ? (
-          <button type="button" className="mr-link" onClick={() => props.onOpenThread(owner)}>
-            Open thread
-          </button>
-        ) : null}
-      </span>
+        }
+        list={props.list}
+        onShowAll={props.onShowAll}
+        onOpenLeaderboard={props.onOpenLeaderboard}
+      >
+        <span className="mr-num">{formatCores(owner.cpuCores)}</span>
+        <span className="mr-num">{formatGigabytes(owner.memoryBytes)}</span>
+        <span className="mr-owner-sub">
+          {detail.warnings.map((warning) => (
+            <span key={warning} className="mr-warn">
+              {warning}
+            </span>
+          ))}
+          <span>{detail.text}</span>
+          {canOpen ? (
+            <button type="button" className="mr-link" onClick={() => props.onOpenThread(owner)}>
+              Open thread
+            </button>
+          ) : null}
+        </span>
+      </RowToggle>
     </li>
   );
 }
