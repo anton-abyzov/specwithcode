@@ -5774,6 +5774,37 @@ describe("a session on this Mac", () => {
     },
   );
 
+  it.each(["panel", "start"] as const)(
+    "tells a Claude refusal that closed the session before its caller asked (%s)",
+    async (via) => {
+      server.getConfig.mockResolvedValueOnce({
+        ok: true,
+        value: { ...config, provider: "anthropic" },
+      } as const);
+      server.startSession.mockResolvedValueOnce({ ok: false, error: "provider_billing" } as never);
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      const first = sessions.start();
+      // A start that joins the first one answers with the same refusal.
+      const joined = via === "start" ? sessions.startForPanel(true) : null;
+      expect(await first).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      child.emit("close", 0);
+      await flush();
+      if (joined) expect(await joined).toEqual({ ok: false, error: "provider_billing" });
+      else expect(await sessions.panelError()).toBe("provider_billing");
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify.mock.calls[0]?.[0]).toMatch(/Anthropic API balance/);
+      expect(wire.ops()).not.toContain("start");
+      expect(wire.ops()).not.toContain("listen");
+      cancel.resolve();
+    },
+  );
+
   it.each(["refusal", "expired", "timeout"] as const)(
     "explains a permission check %s only once",
     async (result) => {
