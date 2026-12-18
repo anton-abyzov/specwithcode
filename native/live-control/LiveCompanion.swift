@@ -2106,7 +2106,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     let second = Self.lineHeight(subFont)
     // A little air between the title and the line under it, so neither reads as one block.
     let lead = expanded ? 0 : round(2 * ui * max(1, type * 0.85))
-    let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent
+    let guidance = expanded && !stopped && (line.keys > 0 || line.tone == .warn || override != nil || micSilent || flash != nil
       || (voiceNotice != nil && (practicing || micStatus.live || micStatus == .paused))
       || (!practicing && (micStatus.warning || state == .error)))
     let twoLines = guidance && line.detail.contains("\n")
@@ -2239,7 +2239,8 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     mute.setAccessibilityHelp(mute.toolTip)
     if !live { micDisc.level = 0 }
     let prompt = practicing ? (live ? "Say “Can you hear me?”" : "Click the mic to try your voice")
-                            : (micStatus.warning ? "Type a request" : micStatus == .off ? "Type a request, or click the mic to speak" : micStatus.detail)
+                            : (micStatus.warning ? "Type a request" : micStatus == .off ? "Type, or click the mic to speak"
+                               : micStatus == .continuous ? "Talk or type a request" : micStatus.detail)
     field.placeholderAttributedString = NSAttributedString(
       string: transcript.isEmpty ? prompt : transcript,
       attributes: [.font: field.font ?? NSFont.systemFont(ofSize: 17),
@@ -2709,6 +2710,14 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     showFlash(text, seconds: 5)
   }
 
+  /// The mic changed again: a line about its earlier state must not stay up.
+  func clearNotice() {
+    guard let current = flash else { return }
+    current.work.cancel()
+    flash = nil
+    render()
+  }
+
   // MARK: Confirmation
 
   private func position(_ surface: NSPanel, near point: CGPoint?, around box: CGRect? = nil) {
@@ -2910,7 +2919,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 extension LiveCompanion {
   enum Look: String, CaseIterable {
     case startMic, firstTurn, reduced, hearing, words, persistent, timeout, denied, speechDenied, noMic, micFailed, recognitionFailed
-    case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn
+    case pausedMic, timeoutWithQuestion, nextTurnReply, keepOn, nextTurnTyping, keepOnTyping, draftNotice
     case ready, listeningQuiet, listening, listeningLoud, thinking, acting, done, pointing, pointingRight, needsClick,
          escape, stopped, typing, choosing, micError, answerTopLeft, answerTopRight, answerBottomLeft, answerBottomRight, calloutCorner
 
@@ -2967,7 +2976,7 @@ extension LiveCompanion {
     mark.appearance = appearance
     placement = CompanionPlacement(["font": Double(font), "scale": 1, "x": 0.5, "y": 1])
     practicing = false
-    expanded = look == .typing || look == .choosing || look == .micError
+    expanded = [.typing, .choosing, .micError, .nextTurnTyping, .keepOnTyping, .draftNotice].contains(look)
     stopped = look == .stopped
     let inputs: [Look: MicStatus] = [
       .startMic: .starting, .firstTurn: .listening, .reduced: .listening, .hearing: .hearing,
@@ -3017,13 +3026,19 @@ extension LiveCompanion {
     case .nextTurnReply:
       state = .done
       override = "Calendar is open."
-    case .keepOn:
+    case .keepOn, .keepOnTyping:
       state = .done
       micStatus = .continuous
       continuous = true
       speechAvailable = true
       listening = true
       flash = (ListenTurn.keepOnNotice, DispatchWorkItem {})
+    case .nextTurnTyping:
+      state = .done
+    case .draftNotice:
+      state = .idle
+      field.stringValue = "open the cal"
+      flash = (ListenTurn.draftNotice, DispatchWorkItem {})
     case .answerTopLeft, .answerTopRight, .answerBottomLeft, .answerBottomRight, .calloutCorner:
       state = .done
     case .thinking:

@@ -49,8 +49,8 @@ struct ListenTurn {
 
   /// Said when a shortcut press finds unsent words in the bar.
   static let draftNotice = "Send or clear your typed words to speak."
-  /// Said once, as a click keeps the mic on: what was just turned on, and how it ends.
-  static let keepOnNotice = "Between requests, until you turn it off or the session ends."
+  /// Said once, as a mic kept on starts listening: what was just turned on, and until when.
+  static let keepOnNotice = "The mic stays on between requests until the session ends."
 
   @discardableResult
   mutating func begin(_ requested: Mode, at now: Double, access: AgentPermissionMap) -> Bool {

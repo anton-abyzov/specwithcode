@@ -3065,7 +3065,10 @@ final class AgentController {
     }
     speech.onListening = { [weak self] listening in
       guard let self else { return }
+      let starting = self.turn.status == .starting
       self.turn.engine(listening, at: self.now)
+      // Said once, when a mic kept on first listens: never for a mic that failed to start.
+      if listening && starting && self.turn.status == .continuous { self.companion.notice(ListenTurn.keepOnNotice) }
       self.companion.showMic(self.turn)
       self.companion.setListening(listening)
       if !listening { self.micSilent(false) }
@@ -3361,7 +3364,9 @@ final class AgentController {
       companion.openInput()
       switch ListenTurn.request(on: on, listening: listeningEnabled, missing: MicStatus.missing(lastPermissions),
                                 draft: companion.hasDraft) {
-      case .keep: break
+      case .keep:
+        // A press while the mic stays on: Persi's line ends, and listening resumes after its tail.
+        companion.yieldVoice()
       case .missing(let missing): endVoice(missing)
       case .enable:
         voiceRequested = true
@@ -3884,7 +3889,6 @@ final class AgentController {
     listeningEnabled = true
     lastRequest = now
     companion.voiceEnabled()
-    if mode == .continuous { companion.notice(ListenTurn.keepOnNotice) }
     speech.setMuted(false)
     emit(["event": "mute", "on": false])
     speech.start(playing: companion.speakingLine)
@@ -3893,6 +3897,7 @@ final class AgentController {
 
   private func endVoice(_ reason: MicStatus = .off) {
     let active = listeningEnabled
+    if active { companion.clearNotice() }
     voiceRequested = false
     listeningEnabled = false
     turn.end(reason)
