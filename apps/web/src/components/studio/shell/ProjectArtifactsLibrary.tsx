@@ -767,21 +767,19 @@ export function ProjectArtifactsLibrary(props: {
           </>
         ) : null}
       </div>
-      {folders.map(
-        (folder) =>
-          share.checkbox(folder.id) && (
-            <div key={folder.id} className="flex items-center gap-2 border-b px-2 py-2 text-sm">
-              {share.checkbox(folder.id)}
-              <FolderIcon aria-hidden className="size-4" />
-              <span className="flex-1 truncate">{folder.name}</span>
-              <Menu>
-                <MenuTrigger aria-label={folder.name}>⋯</MenuTrigger>
-                <MenuPopup>{share.menu(folder.id)}</MenuPopup>
-              </Menu>
-            </div>
-          ),
-      )}
-      {visible.length === 0 && folders.length > 0 ? null : visible.length === 0 ? (
+      {share.enabled &&
+        folders.map((folder) => (
+          <div key={folder.id} className="flex items-center gap-2 border-b px-2 py-2 text-sm">
+            {share.checkbox(folder.id)}
+            <FolderIcon aria-hidden className="size-4" />
+            <span className="flex-1 truncate">{folder.name}</span>
+            <Menu>
+              <MenuTrigger aria-label={folder.name}>⋯</MenuTrigger>
+              <MenuPopup>{share.menu(folder.id)}</MenuPopup>
+            </Menu>
+          </div>
+        ))}
+      {visible.length === 0 && share.enabled && folders.length > 0 ? null : visible.length === 0 ? (
         <p className="sws-empty" role="status">
           {!props.loaded
             ? "Loading artifacts…"

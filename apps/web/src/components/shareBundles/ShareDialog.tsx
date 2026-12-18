@@ -16,6 +16,7 @@ import {
   type SharePreviewExcluded,
   type ScopedThreadRef,
 } from "@specweave-studio/contracts";
+import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import { WHITEBOARD_LIMITS } from "@specweave-studio/shared/officeWhiteboard";
 import { useRef, type ReactNode, useEffect, useState, useMemo } from "react";
 import { useLocale, useTx } from "../../i18n";
@@ -64,7 +65,7 @@ export function useShareSelection(
   const project = useProject(
     target.projectId ? { environmentId: target.environmentId, projectId: target.projectId } : null,
   );
-  const enabled = !!target.projectId && !!project && project.workspaceSettings?.kind !== "personal";
+  const enabled = !!target.projectId && !!project && !isPersonalAssistantProject(project);
   const [selection, setSelection] = useState(emptySelection);
   const [request, setRequest] = useState<Request | null>(null);
   const key = JSON.stringify([target.environmentId, target.projectId, target.workspaceRoot]);
@@ -92,6 +93,7 @@ export function useShareSelection(
       });
   }
   return {
+    enabled,
     header: (
       <>
         {!!items.length && (
@@ -154,7 +156,7 @@ export function SharePageButton({
       ? { environmentId: threadRef.environmentId, projectId: thread.projectId }
       : null,
   );
-  if (!thread?.projectId || !project || project.workspaceSettings?.kind === "personal") return null;
+  if (!thread?.projectId || !project || isPersonalAssistantProject(project)) return null;
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
@@ -305,6 +307,7 @@ function sizeFormatter(locale: string) {
       format = new Intl.NumberFormat(locale, {
         style: "unit",
         unit: units[unit!]!,
+        unitDisplay: unit === "bytes" ? "long" : "short",
         maximumFractionDigits: 1,
       });
       formats.set(unit!, format);

@@ -245,7 +245,12 @@ it.each(["browser", "remote", "local-off"])(
         pickSaveFile: calls.pick,
         getLocalEnvironmentEnabled: () => false,
       });
-    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.href);
+    });
     await render(
       <ShareDialog
         {...target}
@@ -256,7 +261,7 @@ it.each(["browser", "remote", "local-off"])(
     expect(calls.pick).not.toHaveBeenCalled();
     expect(calls.exportZip).not.toHaveBeenCalled();
     expect(calls.open.mock.calls[0]![0].input).toEqual({ id: "frozen" });
-    expect(anchor.mock.instances[0]?.href).toBe("https://files.example.test/view/abc/zip");
+    expect(downloads).toEqual(["https://files.example.test/view/abc/zip"]);
   },
 );
 it("explains missing write access", async () => {
