@@ -151,4 +151,8 @@ it("discloses speech separately for a local model and a plan, including a missin
   expect(plan.cost).toContain("outside the session cap");
   expect(plan.voice).toContain("GPT-Live Transcribe");
   expect(plan.voice).toContain("Text replies only");
+  const typing = summary({ ...config, provider: "openai" }, null, false);
+  expect(typing.voice).toBe("Type your request. Text replies only.");
+  expect(typing.cost).toContain("If you enable the microphone later");
+  expect(typing.cost).toContain("$0.017");
 });

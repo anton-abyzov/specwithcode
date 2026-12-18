@@ -182,6 +182,7 @@ struct CloudSpeechTests {
     var fallbacks: [String] = []
     var traces: [String] = []
     var keyLost: [String] = []
+    var keyAvailability: [Bool] = []
 
     /// The shipped backend: the completed transcript is the final.
     init(url: URL, key: Bool = true) {
@@ -189,7 +190,11 @@ struct CloudSpeechTests {
       backend = OpenAISpeechBackend(apple: apple, link: link)
       backend.onFallback = { [weak self] reason in self?.fallbacks.append(reason) }
       link.onTrace = { [weak self] line in self?.traces.append(line) }
-      link.onKeyLost = { [weak self] reason in self?.keyLost.append(reason) }
+      link.onKeyReady = { [weak self] in self?.keyAvailability.append(true) }
+      link.onKeyLost = { [weak self] reason in
+        self?.keyLost.append(reason)
+        self?.keyAvailability.append(false)
+      }
       if key { link.setKey(secret: CloudSpeechTests.secret, model: "gpt-live-transcribe") }
     }
 
@@ -926,6 +931,7 @@ struct CloudSpeechTests {
     expect(rig.sync { rig.fallbacks } == ["expired", "expired"], "no new connection on an expired secret")
     settle(0.1)
     expect(server.sync { $0.connections.count } == 1, "one handshake only")
+    expect(rig.sync { rig.keyAvailability } == [true, false], "rejection disarms speech once")
     rig.link.setKey(secret: "ek_test_SYNTHETIC_2", model: "gpt-live-transcribe")
     let fresh = Recorder()
     _ = rig.segment(fresh)
@@ -952,6 +958,7 @@ struct CloudSpeechTests {
     // A secret arriving while listening connects at once.
     rig.link.setKey(secret: secret, model: "gpt-live-transcribe")
     until("connect on a late key") { server.sync { $0.connections.count } == 1 }
+    expect(rig.sync { rig.keyAvailability } == [false, true], "a late credential enables the audio disclosure")
     rig.apple.available = false
     rig.link.close()
     settle(0.1)

@@ -129,6 +129,8 @@ export function setupSummary(
           ? tx("{provider} bills Jev checks.", { provider: jev })
           : tx("Jev uses a separate key.")
         : "";
+  // A typing-only start can still save consent for later microphone use. Keep the
+  // price and recipient in the agreement, without suggesting that typing uses a speech key.
   const cost = [
     modelCost,
     checkCost,
@@ -136,7 +138,12 @@ export function setupSummary(
       ? tx("Limit {cap} per session.", { cap })
       : "",
     cloud
-      ? speechBilling(tx) + " " + tx("Your ChatGPT subscription does not cover transcription.")
+      ? (hearAllowed
+          ? ""
+          : tx("If you enable the microphone later, OpenAI can transcribe your speech.") + " ") +
+        speechBilling(tx) +
+        " " +
+        tx("Your ChatGPT subscription does not cover transcription.")
       : "",
   ]
     .filter(Boolean)
@@ -150,7 +157,7 @@ export function setupSummary(
   const replies = config.speak
     ? tx("Replies spoken with your Mac voice.")
     : tx("Text replies only.");
-  const voice = [input, cloud ? speechKeySource(config, tx) : "", replies]
+  const voice = [input, hearAllowed && cloud ? speechKeySource(config, tx) : "", replies]
     .filter(Boolean)
     .join(" ");
 

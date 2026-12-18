@@ -754,6 +754,28 @@ describe("LiveAgentSettings", () => {
     expect(button("Start").props.disabled).toBe(false);
   });
 
+  it("explains why rotating the OpenAI model key requires a new audio agreement", async () => {
+    const bridge = fakeBridge({
+      ...configured,
+      speechBackend: "openai-realtime",
+      consent: { recipients: ["OpenAI"], audio: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    });
+    const persist = bridge.saveConfig.getMockImplementation()!;
+    bridge.saveConfig.mockImplementation((patch) =>
+      persist(patch.apiKey === undefined ? patch : { ...patch, consent: null }),
+    );
+    setBridge(bridge);
+    await render(true, true);
+    await click("Replace");
+    const field = hosts((node) => node.type === "input" && node.props.type === "password")[0]!;
+    await act(async () => field.props.onChange({ target: { value: SECRET } }));
+    const form = hosts((node) => node.type === "form")[0]!;
+    await act(async () => form.props.onSubmit({ preventDefault() {} }));
+    expect(bridge.saveConfig).toHaveBeenCalledWith({ apiKey: SECRET });
+    expect(text()).toContain("Your speech settings changed. Review them and agree again.");
+    expect(button("Start").props.disabled).toBe(true);
+  });
+
   it("names OpenAI for the microphone audio only when the consent text said so", async () => {
     const agree = async (speechBackend: string, cloud: boolean) => {
       const bridge = fakeBridge({ ...configured, consent: null, speechBackend });

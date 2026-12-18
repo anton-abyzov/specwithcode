@@ -611,6 +611,21 @@ function LiveAgentControls({
   const consented =
     recipients.length > 0 &&
     consentCovers(config, recipients, speechAudioRecipients(config, cloud));
+  // Replacing the model key can change the API account that pays for transcription.
+  const saveSpeechChoice = async (patch: LiveAgentConfigPatch) => {
+    const saved = await save(patch);
+    if (
+      saved &&
+      consented &&
+      (patch.speechBackend !== undefined ||
+        (speech === "openai-realtime" &&
+          (patch.speechApiKey !== undefined || patch.apiKey !== undefined)))
+    ) {
+      setSpeechChanged(true);
+      setModelChanged(false);
+    }
+    return saved;
+  };
   const blockingReason =
     status !== null && !status.ready && status.reason !== "consent_required"
       ? status.reason
@@ -643,7 +658,12 @@ function LiveAgentControls({
                   : blockingReason
                     ? null
                     : !consented
-                      ? (["consent", tx("Review screen sharing")] as const)
+                      ? ([
+                          "consent",
+                          speech === "openai-realtime"
+                            ? tx("Review screen and audio sharing")
+                            : tx("Review screen sharing"),
+                        ] as const)
                       : !permissions?.ready
                         ? (["permissions", tx("Review Mac permissions")] as const)
                         : (["start", tx("Go to Start")] as const);
@@ -766,21 +786,7 @@ function LiveAgentControls({
             config={config}
             busy={busy}
             cloud={cloud}
-            save={async (patch) => {
-              const agreed = config.consent !== null;
-              const saved = await save(patch);
-              // The server clears consent when speech moves: the consent row says why it asks again.
-              if (
-                saved &&
-                agreed &&
-                (patch.speechBackend !== undefined ||
-                  (speech === "openai-realtime" && patch.speechApiKey !== undefined))
-              ) {
-                setSpeechChanged(true);
-                setModelChanged(false);
-              }
-              return saved;
-            }}
+            save={saveSpeechChoice}
             extra={local ? [localSpeechOption(local, config, tx)] : []}
           />
         )}
@@ -987,7 +993,9 @@ function LiveAgentControls({
             )}
             hasKey={config.hasKey}
             disabled={busy}
-            onSave={(apiKey) => save({ apiKey })}
+            onSave={(apiKey) =>
+              config.provider === "openai" ? saveSpeechChoice({ apiKey }) : save({ apiKey })
+            }
           />
         )}
 

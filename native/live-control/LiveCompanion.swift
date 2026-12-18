@@ -1320,15 +1320,49 @@ private final class CompanionKeys: NSView {
   }
 }
 
+/// The grant names the screen planner first. A later state update can rename only that entry.
+struct CompanionRecipients {
+  var names: [String] = []
+  var speechKeyAvailable = false
+
+  mutating func setPlanner(_ name: String) {
+    if names.isEmpty { names = [name] } else { names[0] = name }
+  }
+
+  func label(practicing: Bool) -> (text: String, detail: String) {
+    if practicing { return ("Voice check", "Local voice practice") }
+    guard let planner = names.first else { return ("Local only", "Nothing leaves this Mac") }
+    let audio = speechKeyAvailable ? " · Audio → OpenAI" : ""
+    let detail = "Screen and requests go to \(planner)." +
+      (speechKeyAvailable ? " OpenAI receives speech audio." : "") +
+      (names.count > 1 ? " Approved recipients: " + names.joined(separator: ", ") : "")
+    return ("Screen → \(planner)" + audio, detail)
+  }
+}
+
+/// A silent microphone warning means there are no input buffers. Pointer takeover
+/// pauses actions only, so it must not hide a microphone that is still listening.
+enum CompanionSpeech {
+  static func strength(listening: Bool, silent: Bool, level: CGFloat, speaking: Bool,
+                       stopped: Bool, reduced: Bool) -> CGFloat? {
+    guard !stopped, !reduced else { return nil }
+    if speaking { return 1 }
+    guard listening, !silent else { return nil }
+    return 0.5 + 0.5 * min(1, max(0, level))
+  }
+}
+
 /// The homepage speech wave. The mic button and its ring still show input level and mute.
 private final class SpeechWave: NSView {
   private static let rest: [CGFloat] = [0.45, 0.78, 1, 0.62, 0.40]
   private var time: Double?
+  private var strength: CGFloat = 1
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  func show(at seconds: Double?) {
-    guard seconds != time else { return }
+  func show(at seconds: Double?, strength: CGFloat = 1) {
+    guard seconds != time || self.strength != strength else { return }
     time = seconds
+    self.strength = strength
     needsDisplay = true
   }
 
@@ -1340,7 +1374,7 @@ private final class SpeechWave: NSView {
     for (index, rest) in Self.rest.enumerated() {
       let fraction = time.map { seconds in
         let cycle = (seconds + Double(index) * 0.15) / 0.9
-        return CGFloat(0.35 + 0.65 * (1 - cos(cycle * 2 * .pi)) / 2)
+        return 0.35 + strength * 0.65 * CGFloat((1 - cos(cycle * 2 * .pi)) / 2)
       } ?? rest
       let height = bounds.height * 0.68 * fraction
       let bar = CGRect(x: bounds.midX + (CGFloat(index - 2) * 5.5 - 1.5) * unit,
@@ -1583,10 +1617,13 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
   private let micDisc = CompanionDisc()
   private let speechWave = SpeechWave()
   private var waveTime = 0.0
-  var openAISpeech = false
-  private var waveActive: Bool {
-    !stopped && !reduceMotion && ((speechAvailable && listening && !muted) || voice.speaking)
+  private var destinations = CompanionRecipients()
+  private var waveStrength: CGFloat? {
+    CompanionSpeech.strength(listening: speechAvailable && listening && !muted,
+                             silent: micSilent, level: micDisc.level, speaking: voice.speaking,
+                             stopped: stopped, reduced: reduceMotion)
   }
+  private var waveActive: Bool { waveStrength != nil }
   private let finishDisc = CompanionDisc()
   private var practicing = false
   private var dictation: Int?
@@ -1830,18 +1867,23 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     render()
   }
 
+  func setSpeechKeyAvailable(_ available: Bool) {
+    guard destinations.speechKeyAvailable != available else { return }
+    destinations.speechKeyAvailable = available
+    refreshRecipient()
+    if panel.isVisible { layoutStatus() }
+  }
+
   private func updateRecipient(_ recipients: [String]) {
-    // The grant lists the planner first, then any additional audio and safety recipients.
-    if let planner = recipients.first {
-      recipient.stringValue = "Screen → \(planner)" + (openAISpeech ? " · Audio → OpenAI" : "")
-      recipient.toolTip = "Screen and requests go to \(planner)." +
-        (openAISpeech ? " OpenAI transcribes speech when available." : "") +
-        (recipients.count > 1 ? " All recipients: " + recipients.joined(separator: ", ") : "")
-    } else {
-      recipient.stringValue = practicing ? "Voice check" : "Local only"
-      recipient.toolTip = practicing ? "Local voice practice" : "Nothing leaves this Mac"
-    }
-    recipient.setAccessibilityLabel(recipient.toolTip)
+    destinations.names = recipients
+    refreshRecipient()
+  }
+
+  private func refreshRecipient() {
+    let label = destinations.label(practicing: practicing)
+    recipient.stringValue = label.text
+    recipient.toolTip = label.detail
+    recipient.setAccessibilityLabel(label.detail)
   }
 
   func windowDidBecomeKey(_ notification: Notification) { onPanelKey?(true) }
@@ -2348,7 +2390,10 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
       if let text { transcript = text }
       else if state == .idle || state == .listening { transcript = "" }
     }
-    if let name { updateRecipient([name]) }
+    if let name {
+      destinations.setPlanner(name)
+      refreshRecipient()
+    }
     render()
     // The desktop re-sends the last state to focus a running session; the panel never activates.
     if panel.isVisible && !confirming && !handingOff { panel.orderFrontRegardless() }
@@ -2681,9 +2726,9 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     lastTick = now
     motion.step(dt)
     micDisc.advance(dt)
-    if waveActive {
+    if let strength = waveStrength {
       waveTime += dt
-      speechWave.show(at: waveTime)
+      speechWave.show(at: waveTime, strength: strength)
     } else {
       waveTime = 0
       speechWave.show(at: nil)
@@ -3110,8 +3155,8 @@ extension LiveCompanion {
     transcript = ""
     hinting = nil
     pointing = nil
-    openAISpeech = look == .words
-    updateRecipient(openAISpeech ? ["Local server", "OpenAI"] : [])
+    destinations.speechKeyAvailable = look == .words
+    updateRecipient(destinations.speechKeyAvailable ? ["Local server", "OpenAI"] : [])
     switch look {
     case .replySpeaking:
       state = .done

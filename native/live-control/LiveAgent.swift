@@ -3830,12 +3830,18 @@ final class AgentController {
     if speechBackend == OpenAISpeechBackend.id {
       LiveAgentSpeech.choose(nil)
       let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
-      // Whatever became of the utterance: the desktop renews the secret.
+      // A preference alone cannot send audio. Show the destination while the link has
+      // a credential, including when an individual transcript falls back after sending.
+      backend.link.onKeyReady = { [weak self] in
+        DispatchQueue.main.async { self?.companion.setSpeechKeyAvailable(true) }
+      }
       backend.link.onKeyLost = { [weak self] reason in
-        DispatchQueue.main.async { self?.emit(["event": "speechKeyLost", "reason": reason]) }
+        DispatchQueue.main.async {
+          self?.companion.setSpeechKeyAvailable(false)
+          self?.emit(["event": "speechKeyLost", "reason": reason])
+        }
       }
       cloudSpeech = backend
-      companion.openAISpeech = true
       speech.backend = backend
     } else {
       fellBack = chooseSpeech(speechBackend, model: speechModel)
