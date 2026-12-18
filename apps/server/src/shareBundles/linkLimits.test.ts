@@ -109,19 +109,54 @@ it.effect("keeps hourly misses across a lock and resets only after the hour", ()
 it.effect("bounds client buckets without evicting live counters", () =>
   Effect.gen(function* () {
     const limits = makeLinkLimits(yield* fixture);
-    for (let i = 0; i < 2048; i++) expect(limits.requests("link", 0, String(i))).toBe(true);
-    expect(limits.requests("link", 0, "overflow")).toBe(false);
+    for (let i = 0; i < 256; i++) expect(limits.requests("link", 0, String(i))).toBe(true);
+    for (let i = 0; i < 1200; i++) expect(limits.requests("link", 0, "overflow")).toBe(true);
+    expect(limits.requests("link", 0, "another")).toBe(false);
+    expect(limits.requests("other", 0, "another")).toBe(true);
+    expect(limits.requests("link", 0, "1")).toBe(true);
+    for (let i = 0; i < 1200; i++) expect(limits.requests("link", dayMs - 1, "before")).toBe(true);
+    expect(limits.requests("link", dayMs, "after", "before")).toBe(false);
     expect(limits.requests("link", 0)).toBe(true);
-    expect(limits.requests("link", 60000, "overflow")).toBe(true);
+    expect(limits.requests("link", dayMs + 60000, "overflow")).toBe(true);
   }),
 );
 it.effect("keeps the successful unlock ceiling across UTC midnight", () =>
   Effect.gen(function* () {
     const limits = makeLinkLimits(yield* fixture, async () => true);
     const client = key("192.0.2.6");
-    for (let i = 0; i < 10; i++)
+    for (let i = 0; i < 50; i++)
       expect(yield* limits.attempt(target, client, dayMs - 1, "code")).toBe("ok");
     expect(yield* limits.attempt(target, client, dayMs, "code")).toBe("locked");
     expect(yield* limits.attempt(target, client, dayMs + 900000, "code")).toBe("ok");
+  }),
+);
+it.effect("preserves a pending success across a sweep and isolates overflow by grant", () =>
+  Effect.gen(function* () {
+    const sql = yield* fixture;
+    const other = { ...target, grantId: "c".repeat(32) };
+    yield* sql`INSERT INTO share_grants(grant_id,bundle_id,root_hash,channel,permission,created_at,expires_at,passcode_hash)
+VALUES(${other.grantId},${target.bundleId},'hash','private-link','view',0,${dayMs * 2},'verifier')`;
+    const pause = Promise.withResolvers<boolean>(),
+      entered = Promise.withResolvers<void>();
+    const limits = makeLinkLimits(sql, async (code) => {
+      if (code === "pause") {
+        entered.resolve();
+        return pause.promise;
+      }
+      return true;
+    });
+    const attempt = (n: number, at = 900000) => limits.attempt(target, () => String(n), at, "ok");
+    yield* attempt(0, 0);
+    const slow = yield* Effect.forkChild(limits.attempt(target, () => "1", 899999, "pause"));
+    yield* Effect.promise(() => entered.promise);
+    yield* attempt(2);
+    pause.resolve(true);
+    yield* Fiber.join(slow);
+    for (let i = 1; i < 50; i++) expect(yield* attempt(1)).toBe("ok");
+    expect(yield* attempt(1)).toBe("locked");
+    for (let i = 3; i <= 256; i++) expect(yield* attempt(i)).toBe("ok");
+    for (let i = 0; i < 50; i++) expect(yield* attempt(257 + i)).toBe("ok");
+    expect(yield* attempt(308)).toBe("locked");
+    expect(yield* limits.attempt(other, () => "308", 900000, "ok")).toBe("ok");
   }),
 );

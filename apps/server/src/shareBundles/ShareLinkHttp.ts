@@ -12,7 +12,7 @@ import { BundleStore } from "./BundleStore.ts";
 import { canonicalBlobStore } from "./ZipWriter.ts";
 import { parseResource, serveBundle, unavailable } from "./BundleViewHttp.ts";
 import { commonHeaders, refusalHeaders } from "./bundlePolicy.ts";
-import { storedClientKey } from "./ShareEvents.ts";
+import { dayMs, storedClientKey } from "./ShareEvents.ts";
 import { linkClient, makeLinkLimits, tunnelPeer } from "./linkLimits.ts";
 import { unlockSeconds } from "./linkSigning.ts";
 
@@ -108,9 +108,12 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
           const keyAt = (at: number) => keyOf(id, address, at);
           const tail = match![2]!;
           const unlocked = /^u\/([^/]+)\/(f\/.*)$/.exec(tail);
-          const asset =
-            tail.startsWith("f/") || !!unlocked || (tail === "zip" && !!request.headers.range);
-          if (!limits.requests(id, now, asset ? keyAt(now) : undefined)) return unavailable(429);
+          const rangedZip = tail === "zip" && request.method === "GET" && !!request.headers.range;
+          const count = (asset: boolean) =>
+            asset
+              ? limits.requests(id, now, keyAt(now), keyAt(now - dayMs))
+              : limits.requests(id, now);
+          if (!rangedZip && !count(tail.startsWith("f/") || !!unlocked)) return unavailable(429);
           const resolved = yield* sharing.resolveLink(id);
           if (!resolved || resolved.origin !== origin || ticket.stopped) return unavailable();
           const { grant, bundle } = resolved;
@@ -133,14 +136,15 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             if (yield* limits.blocked(target, keyAt, now)) return unavailable(429);
             const code = yield* readForm(request);
             if (typeof code === "number") return unavailable(code);
+            if (!(yield* live)) return unavailable();
             const submitted = yield* Clock.currentTimeMillis;
             if (ticket.stopped || submitted >= grant.expiresAt) return unavailable();
             if (signer.expiry(id, unlockCookie(request), submitted))
               return Response.redirect(wrapper + "/", { status: 303, headers: refusalHeaders });
             const result = yield* limits.attempt(target, keyAt, submitted, code);
+            if (result === "unknown" || !(yield* live)) return unavailable();
             const at = yield* Clock.currentTimeMillis;
-            if (result === "unknown" || !(yield* live) || ticket.stopped || at >= grant.expiresAt)
-              return unavailable();
+            if (ticket.stopped || at >= grant.expiresAt) return unavailable();
             if (result === "miss") return passcodePage(wrapper, false, true);
             if (result !== "ok") return unavailable(429);
             return Response.redirect(wrapper + "/", {
@@ -176,8 +180,8 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
             deadline = Math.min(deadline, expiry);
             files += "/u/" + signer.frame(id, expiry);
           } else if (unlocked) return yield* refused(404);
-          if (route === "zip" && !head && !(yield* links.gate.available(id, events)))
-            return unavailable(429);
+          if (route === "zip" && !(yield* links.gate.available(id, events, keyAt)))
+            return unavailable(ticket.stopped ? 404 : 429);
           const response = yield* serveBundle(
             request,
             blobs,
@@ -190,6 +194,7 @@ export const makeRoutes = (compare?: Parameters<typeof makeLinkLimits>[1]) =>
               runScripts: true,
             },
             resource,
+            rangedZip ? count : undefined,
           );
           if (!(yield* live) || ticket.stopped || (yield* Clock.currentTimeMillis) >= deadline)
             return unavailable();

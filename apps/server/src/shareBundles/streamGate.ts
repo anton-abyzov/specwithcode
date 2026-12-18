@@ -19,7 +19,20 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   const active = new Set<Ticket>();
   const reservations = new Map<string, number>();
   const locked = Semaphore.makeUnsafe(1).withPermits(1);
-  let files = 0;
+  type Lease = { id: string; client: (at: number) => string };
+  const files = new Set<Lease>();
+  const room = (id: string, at: number, client: (at: number) => string) => {
+    if (files.size >= 8) return false;
+    let grantCount = 0,
+      clientCount = 0;
+    const key = client(at);
+    for (const lease of files) {
+      if (lease.id !== id) continue;
+      if (++grantCount >= 4) return false;
+      if (lease.client(at) === key && ++clientCount >= 2) return false;
+    }
+    return true;
+  };
   const invalidate = (id?: string) => {
     for (const t of active) if (id === undefined || t.id === id) stop(t);
   };
@@ -37,11 +50,11 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     );
   // Reject a saturated ZIP request before walking its members. Admission still
   // rechecks under the lock once the precise response length is known.
-  const available = (id: string, events: Events) =>
+  const available = (id: string, events: Events, client: (at: number) => string) =>
     locked(
       Effect.gen(function* () {
-        if (files >= 8) return false;
         const at = yield* Clock.currentTimeMillis;
+        if (!room(id, at, client)) return false;
         return (
           (yield* events.dailyBytes(id, at)) + (reservations.get(id + ":" + day(at)) ?? 0) < budget
         );
@@ -68,7 +81,25 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       let sent = 0;
       let finished = false;
       let started = false;
-      let last = now;
+      const lease = { id: grant.grantId, client };
+      // Retain only the newest 256 KiB. The oldest contributing chunk
+      // determines the next instant at which the window can fall short.
+      const minimum = 256 * 1024;
+      const recent: { at: number; size: number }[] = [];
+      let total = 0;
+      let first = 0;
+      const accepted = (at: number, size: number) => {
+        if (!size) return;
+        const end = recent.at(-1);
+        if (end && end.at === at) end.size += size;
+        else recent.push({ at, size });
+        total += size;
+        while (total - recent[first]!.size >= minimum) total -= recent[first++]!.size;
+        if (first > 256 && first * 2 >= recent.length) {
+          recent.splice(0, first);
+          first = 0;
+        }
+      };
       // Both helpers run under the admission lock, including across rollover.
       const reserve = (count: number) =>
         Effect.gen(function* () {
@@ -100,7 +131,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
         Effect.gen(function* () {
           if (finished) return;
           finished = true;
-          if (kind !== "open") files--;
+          files.delete(lease);
           yield* settle;
         }),
       ).pipe(
@@ -110,8 +141,8 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       const admitted = yield* Effect.uninterruptible(
         Effect.gen(function* () {
           if (kind !== "open") {
-            if (files >= 8) return false;
-            files++;
+            if (!room(lease.id, now, client)) return false;
+            files.add(lease);
           }
           yield* Effect.addFinalizer(() => finish);
           if (yield* locked(reserve(expected ?? 0))) return true;
@@ -122,15 +153,21 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       if (!admitted) return null;
       // A client may stop pulling forever. The watcher owns neither a pull
       // nor the socket's drain latch, and can release the same lease exactly once.
-      const idle = Effect.gen(function* () {
+      const admittedAt = yield* clock.currentTimeMillis;
+      const underRate = Effect.gen(function* () {
+        let due = admittedAt + 60000;
         while (true) {
-          const remaining = last + 60000 - (yield* clock.currentTimeMillis);
-          if (remaining <= 0) return;
-          yield* Effect.sleep(remaining);
+          const at = yield* clock.currentTimeMillis;
+          if (at < due) {
+            yield* Effect.sleep(due - at);
+            continue;
+          }
+          if (total < minimum || recent[first]!.at <= at - 60000) return;
+          due = recent[first]!.at + 60000;
         }
       });
       yield* Effect.forkScoped(
-        Effect.raceFirst(Deferred.await(ticket.stop), idle).pipe(
+        Effect.raceFirst(Deferred.await(ticket.stop), underRate).pipe(
           Effect.andThen(
             Effect.sync(() => {
               stop(ticket);
@@ -178,7 +215,7 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
               if (ticket.stopped || finished || at >= deadline)
                 return yield* Effect.fail("Share ended");
               started = true;
-              last = at;
+              accepted(at, chunk.length);
               sent += chunk.length;
               return chunk;
             }),

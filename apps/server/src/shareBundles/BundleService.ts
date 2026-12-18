@@ -5,6 +5,7 @@
  * and scan (`Selection.ts`); a freeze streams each file into the store while it
  * is read, then refuses unless what it saw has the digest the owner confirmed.
  */
+import * as Clock from "effect/Clock";
 import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readConnectOrigin } from "../cloud/config.ts";
@@ -418,41 +419,50 @@ export function linkAccess(
 ) {
   const gate = settings.shareStreamGate ?? makeStreamGate();
   let last: string | null = null;
-  let cached: { generation: number; approval: number; value: string } | undefined;
+  let cached: { at: number; generation: number; approval: number; value: string } | undefined;
   const origin = Effect.gen(function* () {
-    const generation = secrets.generation?.();
-    const approval = yield* settings.approvedWebLinksEvent ?? Effect.succeed(null);
-    if (approval === null) return null;
-    if (cached && cached.generation === generation && cached.approval === approval)
-      return cached.value;
-    if (!(yield* webLinksEnabled(settings, sql))) return null;
-    // readConnectOrigin normally treats a read failure like an absent secret.
-    // Distinguish that case from an actual unlink, including its fallback path.
-    let failed = false;
-    const value = yield* readConnectOrigin.pipe(
-      Effect.provideService(ServerEnvironment, environment),
-      Effect.provideService(ServerSecretStore.ServerSecretStore, {
-        ...secrets,
-        get: (name) =>
-          secrets.get(name).pipe(
-            Effect.tapError(() =>
-              Effect.sync(() => {
-                failed = true;
-              }),
+    // The CLI can unlink through a different store instance. Bound reuse even
+    // when this process has not observed a generation change.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const at = yield* Clock.currentTimeMillis;
+      const generation = secrets.generation?.();
+      const approval = yield* settings.approvedWebLinksEvent ?? Effect.succeed(null);
+      if (approval === null) return null;
+      if (
+        cached &&
+        at >= cached.at &&
+        at - cached.at < 2000 &&
+        cached.generation === generation &&
+        cached.approval === approval
+      )
+        return cached.value;
+      if (!(yield* webLinksEnabled(settings, sql))) return null;
+      // readConnectOrigin normally treats a read failure like an absent secret.
+      // Distinguish that case from an actual unlink, including its fallback path.
+      let failed = false;
+      const value = yield* readConnectOrigin.pipe(
+        Effect.provideService(ServerEnvironment, environment),
+        Effect.provideService(ServerSecretStore.ServerSecretStore, {
+          ...secrets,
+          get: (name) =>
+            secrets.get(name).pipe(
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  failed = true;
+                }),
+              ),
             ),
-          ),
-      }),
-    );
-    if (
-      failed ||
-      generation !== secrets.generation?.() ||
-      approval !== (yield* settings.approvedWebLinksEvent!)
-    )
-      return null;
-    if (!value || (last && last !== value)) gate.invalidate();
-    last = value;
-    cached = value && generation !== undefined ? { generation, approval, value } : undefined;
-    return value;
+        }),
+      );
+      if (failed || approval !== (yield* settings.approvedWebLinksEvent!)) return null;
+      if (generation !== secrets.generation?.() || (yield* Clock.currentTimeMillis) - at >= 2000)
+        continue;
+      if (!value || (last && last !== value)) gate.invalidate();
+      last = value;
+      cached = value && generation !== undefined ? { at, generation, approval, value } : undefined;
+      return value;
+    }
+    return null;
   });
   return { gate, origin };
 }

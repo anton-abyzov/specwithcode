@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- independently verify the stored hash and CRC.
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSettings from "../serverSettings.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
@@ -661,12 +662,19 @@ it.effect(
       let approval = 1;
       let fail = false;
       let reads = 0;
+      let unrelated = false;
       const links = BundleService.linkAccess(
         { ...settings, shareStreamGate: gate, approvedWebLinksEvent: Effect.sync(() => approval) },
         {
           ...secrets,
           get: (name) => {
             reads++;
+            if (unrelated) {
+              unrelated = false;
+              return secrets
+                .set("fixture-other", Buffer.from("fixture"))
+                .pipe(Effect.orDie, Effect.andThen(secrets.get(name)));
+            }
             return fail
               ? Effect.fail(
                   new ServerSecretStore.SecretStoreReadError({
@@ -696,6 +704,19 @@ it.effect(
       yield* persistConnectOrigin(second, "link");
       expect(yield* links.origin).toBe(second);
       expect(ticket.stopped).toBe(true);
+      const peer = yield* gate.register("external");
+      unrelated = true;
+      yield* TestClock.adjust("2 seconds");
+      const before = reads;
+      expect(yield* links.origin).toBe(second);
+      expect(reads - before).toBeGreaterThan(count);
+      const independent = yield* ServerSecretStore.make;
+      yield* independent.remove(CLOUD_LINKED_USER_ID);
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* links.origin).toBeNull();
+      expect(peer.stopped).toBe(true);
+      yield* secrets.set(CLOUD_LINKED_USER_ID, Buffer.from("fixture"));
+      expect(yield* links.origin).toBe(second);
       approval = 2;
       expect(yield* links.origin).toBeNull();
     }).pipe(
@@ -705,7 +726,7 @@ it.effect(
           Layer.mock(ServerEnvironment)({}),
           NodeSqliteClient.layer({ filename: ":memory:" }),
           ServerSecretStore.layer,
-        ).pipe(Layer.provide(config)),
+        ).pipe(Layer.provideMerge(config)),
       ),
     ),
 );

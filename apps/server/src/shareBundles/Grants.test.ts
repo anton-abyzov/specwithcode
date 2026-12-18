@@ -174,8 +174,13 @@ describe("grant history", () => {
       yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 0, "open");
       const failed = new ShareBundleError({ code: "failed", message: "Rename failed." });
       expect(yield* sharing.remove(id, () => Effect.fail(failed)).pipe(Effect.flip)).toBe(failed);
+      yield* sharing.access.recordAccess(grant, "a".repeat(16), 0, "bytes", 37);
       yield* shareEvents(sql).prune(91 * dayMs);
-      expect(yield* sharing.get(grant.grantId)).toMatchObject({ revokedAt: 0, opens: 1 });
+      expect(yield* sharing.get(grant.grantId)).toMatchObject({
+        revokedAt: 0,
+        opens: 1,
+        bytesSent: 37,
+      });
     }),
   );
   it.effect("undoes only the failed deletion when incarnations share a timestamp", () =>
@@ -528,7 +533,7 @@ it.effect("stops pending link requests on missing-folder reconciliation", () =>
   }),
 );
 
-it.effect("late byte settlement cannot resurrect a deleted grant or duplicate its receipt", () =>
+it.effect.each([true, false])("stamps late bytes without a second deletion after move=%s", (move) =>
   Effect.gen(function* () {
     const { sql } = yield* fixture;
     const sharing = makeGrants(
@@ -536,13 +541,17 @@ it.effect("late byte settlement cannot resurrect a deleted grant or duplicate it
       store,
       testLinks(),
       undefined,
-      Effect.succeed(new Set<string>()),
+      Effect.succeed(new Set<string>([next])),
     );
     const { grant } = yield* sharing.grant(input);
+    if (move) yield* sharing.moveGrant({ ...target, grantId: grant.grantId });
     yield* sharing.remove(id, () => Effect.void);
     yield* sharing.access.recordAccess(grant, "a".repeat(16), 3600000, "bytes", 37);
+    yield* sharing.access.recordAccess(grant, "a".repeat(16), 3600000, "file");
     yield* sharing.sweep;
-    expect(yield* sql`SELECT * FROM share_access_rollup`).toHaveLength(0);
+    expect(
+      yield* sql`SELECT bundle_id,deleted_at,bytes_sent,files FROM share_access_rollup`,
+    ).toEqual([{ bundle_id: id, deleted_at: 0, bytes_sent: 37, files: 0 }]);
     expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(1);
   }),
 );

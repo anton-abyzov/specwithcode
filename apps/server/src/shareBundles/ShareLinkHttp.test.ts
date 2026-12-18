@@ -3,6 +3,9 @@ import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { zipLayout } from "./zipLayout.ts";
 import { canonicalBlobStore, zipRange, readBlobs } from "./ZipWriter.ts";
 import * as Viewer from "./BundleViewHttp.ts";
+import * as NodeHttp from "node:http";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { clientKey } from "./ShareEvents.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -43,7 +46,7 @@ import { makeStreamGate } from "./streamGate.ts";
 import { linkSigner } from "./linkSigning.ts";
 const site = "https://prod-0123456789abcdef.spec-weave.com";
 const files = ["index.html", "a.bin", "empty.pdf"];
-async function fixture(extra: number) {
+async function fixture(extra: number, large: boolean) {
   const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bundle-http-"));
   const actual = NodePath.join(temp, "actual");
   const dir = NodePath.join(temp, "linked");
@@ -56,7 +59,10 @@ async function fixture(extra: number) {
   const blobPath = (hash: string) =>
     NodePath.join(dir, "userdata", "share-bundles", "blobs", hash.slice(0, 2), hash);
   for (const path of files) {
-    const bytes = Buffer.from(path === "empty.pdf" ? "" : path.repeat(300));
+    const bytes =
+      large && path === "index.html"
+        ? Buffer.alloc(16 * 1024 * 1024, 65)
+        : Buffer.from(path === "empty.pdf" ? "" : path.repeat(300));
     const sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
     await NodeFSP.mkdir(NodePath.dirname(blobPath(sha256)), { recursive: true });
     await NodeFSP.writeFile(blobPath(sha256), bytes);
@@ -149,17 +155,17 @@ async function fixture(extra: number) {
     NodePath.join(dir, "userdata", "share-bundles"),
     blobPath,
   );
-  const archive = Buffer.concat(
-    await Array.fromAsync(zipRange(layout, readBlobs(canonical.blobPath))),
-  );
+  const archive = large
+    ? Buffer.alloc(0)
+    : Buffer.concat(await Array.fromAsync(zipRange(layout, readBlobs(canonical.blobPath))));
   return { manifest, store, dir, temp, archive, replacement, pause };
 }
-const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0]) =>
+const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0], large = false) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(10 * 86400000);
     const clock = yield* Clock.Clock;
     const { manifest, store, dir, archive, replacement, pause } = yield* Effect.acquireRelease(
-      Effect.promise(() => fixture(extra)),
+      Effect.promise(() => fixture(extra, large)),
       ({ temp }) => Effect.promise(() => NodeFSP.rm(temp, { recursive: true, force: true })),
     );
     const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
@@ -252,7 +258,19 @@ const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0]) =>
         confirmedTitle: manifest.title,
         rootHash: manifest.rootHash,
       });
-    return { request, grant, state, archive, sharing, sql, signer, replacement, pause, manifest };
+    return {
+      app,
+      request,
+      grant,
+      state,
+      archive,
+      sharing,
+      sql,
+      signer,
+      replacement,
+      pause,
+      manifest,
+    };
   });
 const setup = setupWith(0);
 const frame = { "sec-fetch-dest": "iframe" };
@@ -261,13 +279,23 @@ it.effect("shares inline entries through the sandbox only and hides disabled or 
     const { request, grant, state, sharing, sql } = yield* setup;
     const link = yield* grant("view");
     const url = link.url!;
+    const record = vi.spyOn(sharing.access, "recordAccess");
     const wrapper = yield* request(url);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ grantId: link.grant.grantId }),
+      expect.any(String),
+      expect.any(Number),
+      "bytes",
+      wrapper.bytes.length,
+    );
+    record.mockRestore();
     expect(wrapper.status).toBe(200);
     expect(wrapper.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(wrapper.text).toContain("not shown on a view link");
     expect(wrapper.text).not.toMatch(/Download zip|Open in Persi|<script/);
     expect((yield* request(url + "zip")).status).toBe(403);
     expect((yield* request(url + "f/a.bin", frame)).status).toBe(403);
+    expect(yield* sql`SELECT kind FROM share_events WHERE kind='refused'`).toHaveLength(2);
     const file = url + "f/index.html";
     for (const dest of ["", "worker", "sharedworker", "serviceworker", "object", "embed"])
       expect((yield* request(file, dest ? { "sec-fetch-dest": dest } : {})).status).toBe(403);
@@ -513,9 +541,9 @@ it.effect(
       expect(repeat.status).toBe(303);
       expect(repeat.headers.has("set-cookie")).toBe(false);
       expect(compare).toHaveBeenCalledTimes(1);
-      for (let i = 1; i < 10; i++) expect((yield* post()).status).toBe(303);
+      for (let i = 1; i < 50; i++) expect((yield* post()).status).toBe(303);
       expect((yield* post()).status).toBe(429);
-      expect(compare).toHaveBeenCalledTimes(10);
+      expect(compare).toHaveBeenCalledTimes(50);
       expect((yield* post({ "cf-connecting-ip": "192.0.2.7" })).status).toBe(303);
       yield* TestClock.adjust("15 minutes");
       expect((yield* post()).status).toBe(303);
@@ -539,7 +567,13 @@ it.effect("isolates wrapper and ZIP starts per grant from per-client entries and
     expect((yield* request(url)).status).toBe(429);
     expect((yield* request(url + "zip")).status).toBe(429);
     expect((yield* request((yield* grant("view")).url!)).status).toBe(200);
-    expect((yield* request(url + "zip", { range: "bytes=0-3" })).status).toBe(206);
+    for (const range of ["bytes=0-", "x", "bytes=0-3"])
+      expect((yield* request(url + "zip", { range })).status).toBe(429);
+    expect((yield* request(url + "zip", { range: "bytes=1-", "if-range": "stale" })).status).toBe(
+      429,
+    );
+    expect((yield* request(url + "zip", { range: "bytes=1-" }, "HEAD")).status).toBe(429);
+    expect((yield* request(url + "zip", { range: "bytes=1-3" })).status).toBe(206);
     const file = url + "f/index.html";
     for (let i = 0; i < 1199; i++)
       expect((yield* request(file, frame, i < 200 ? "GET" : "HEAD")).status).toBe(200);
@@ -570,6 +604,7 @@ it.effect("checks ZIP saturation before serving and stops revoke during serveBun
     const serve = vi.spyOn(Viewer, "serveBundle");
     try {
       expect((yield* request(link.url! + "zip")).status).toBe(429);
+      expect((yield* request(link.url! + "zip", {}, "HEAD")).status).toBe(429);
       expect(serve).not.toHaveBeenCalled();
       yield* sql`UPDATE share_access_rollup SET bytes_sent=0`;
       serve.mockImplementationOnce((...args) =>
@@ -582,5 +617,156 @@ it.effect("checks ZIP saturation before serving and stops revoke during serveBun
     } finally {
       serve.mockRestore();
     }
+  }),
+);
+
+it.effect("counts private frames as assets and stops them at unlock expiry", () =>
+  Effect.gen(function* () {
+    const { request, grant, signer, sharing } = yield* setup;
+    const link = yield* grant("view", "private-link");
+    const expiry = (yield* Clock.currentTimeMillis) + 1000;
+    const file = link.url! + "u/" + signer.frame(link.grant.grantId, expiry) + "/f/index.html";
+    for (let i = 0; i < 120; i++) expect((yield* request(link.url!, {}, "HEAD")).status).toBe(200);
+    expect((yield* request(link.url!)).status).toBe(429);
+    expect((yield* request(file, frame)).status).toBe(200);
+    const gate = sharing.links.gate;
+    const transfer = gate.transfer;
+    vi.spyOn(gate, "transfer").mockImplementationOnce((...args) => {
+      expect(args[7]).toBe(expiry);
+      return transfer(...args).pipe(Effect.tap(() => TestClock.adjust(1000)));
+    });
+    expect((yield* request(file, frame)).status).toBe(404);
+  }),
+);
+it.effect.each(["disabled", "expired", "unknown", "before", "cookie"])(
+  "refuses POST without issuing an unlock on %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const pause = Promise.withResolvers<boolean>(),
+        entered = Promise.withResolvers<void>();
+      const compare = vi.fn(() => {
+        entered.resolve();
+        return pause.promise;
+      });
+      const { grant, request, state, signer, sql } = yield* setupWith(0, compare);
+      const link = yield* grant("view", "private-link");
+      const headers: Record<string, string> = { ...formHeaders };
+      if (reason === "cookie")
+        headers.cookie =
+          "persi-share=" + signer.unlock(link.grant.grantId, yield* Clock.currentTimeMillis);
+      if (reason === "before" || reason === "cookie") state.failAt = state.checks + 3;
+      if (reason === "unknown") yield* sql`UPDATE share_grants SET passcode_hash=NULL`;
+      const post = yield* Effect.forkChild(request(link.url!, headers, "POST", "passcode=test"));
+      if (reason === "disabled" || reason === "expired") {
+        yield* Effect.promise(() => entered.promise);
+        if (reason === "disabled") state.origin = null;
+        else yield* TestClock.setTime(link.grant.expiresAt);
+      }
+      pause.resolve(true);
+      const result = yield* Fiber.join(post);
+      expect(result.status).toBe(404);
+      expect(result.headers.has("set-cookie")).toBe(false);
+      expect(compare).toHaveBeenCalledTimes(reason === "expired" || reason === "disabled" ? 1 : 0);
+    }),
+);
+it.effect("rechecks revoked metadata and redirects after serving and hides stopped admission", () =>
+  Effect.gen(function* () {
+    const { request, grant, sharing } = yield* setup;
+    const missing = yield* request(site + "/s/no/");
+    const original = Viewer.serveBundle;
+    const serve = vi.spyOn(Viewer, "serveBundle");
+    try {
+      for (const [path, method, dest, status] of [
+        ["zip", "HEAD", "iframe", 200],
+        ["f/index.html", "HEAD", "iframe", 200],
+        ["f/index.html", "GET", "document", 302],
+      ] as const) {
+        const link = yield* grant("copy");
+        serve.mockImplementationOnce((...args) =>
+          original(...args).pipe(
+            Effect.tap((response) => {
+              expect(response.status).toBe(status);
+              return sharing.revoke(link.grant.grantId).pipe(Effect.orDie);
+            }),
+          ),
+        );
+        expect(yield* request(link.url! + path, { "sec-fetch-dest": dest }, method)).toEqual(
+          missing,
+        );
+      }
+      expect(serve).toHaveBeenCalledTimes(3);
+    } finally {
+      serve.mockRestore();
+    }
+    const gate = sharing.links.gate;
+    const link = yield* grant("copy");
+    vi.spyOn(gate, "transfer").mockImplementationOnce((ticket) => {
+      gate.invalidate(ticket.id);
+      return Effect.succeed(null);
+    });
+    expect(yield* request(link.url! + "f/index.html", frame)).toEqual(missing);
+  }),
+);
+
+it.effect("destroys a backpressured Node socket on revoke and releases its file permit", () =>
+  Effect.gen(function* () {
+    const { app, grant, sharing } = yield* setupWith(0, undefined, true);
+    const link = yield* grant("copy");
+    const server = NodeHttp.createServer();
+    const closed = Promise.withResolvers<void>();
+    server.on("connection", (socket) => socket.once("close", () => closed.resolve()));
+    yield* Layer.build(
+      HttpRouter.serve(app, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.provideMerge(NodeHttpServer.layer(() => server, { host: "127.0.0.1", port: 0 })),
+      ),
+    );
+    const address = server.address();
+    if (!address || typeof address === "string") return yield* Effect.die("No loopback port");
+    const id = link.grant.grantId;
+    const key = (at: number) => clientKey(Buffer.alloc(32, 5), id, "127.0.0.1", at);
+    const gate = sharing.links.gate;
+    const peer = yield* gate.register("control");
+    expect(
+      yield* gate.transfer(peer, link.grant, sharing.access, key, "file", 0, Effect.succeed(true)),
+    ).not.toBeNull();
+    const transfer = gate.transfer;
+    const aborted = vi.fn();
+    vi.spyOn(gate, "transfer").mockImplementationOnce((...args) => {
+      const abort = args[8];
+      args[8] = () => {
+        aborted();
+        abort?.();
+      };
+      return transfer(...args);
+    });
+    const ready = Promise.withResolvers<NodeHttp.IncomingMessage>();
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        NodeHttp.get(
+          {
+            host: "127.0.0.1",
+            port: address.port,
+            agent: false,
+            path: new URL(link.url!).pathname + "f/index.html",
+            headers: { ...frame, host: new URL(site).host, "x-forwarded-proto": "https" },
+          },
+          (response) => {
+            response.pause();
+            ready.resolve(response);
+          },
+        ).on("error", ready.reject),
+      ),
+      (req) =>
+        Effect.sync(() => {
+          req.destroy();
+        }),
+    );
+    const response = yield* Effect.promise(() => ready.promise);
+    expect(response.statusCode).toBe(200);
+    expect(yield* gate.available(id, sharing.access, key)).toBe(false);
+    yield* sharing.revoke(id);
+    yield* Effect.promise(() => closed.promise);
+    expect(aborted).toHaveBeenCalledTimes(1);
+    expect(yield* gate.available(id, sharing.access, key)).toBe(true);
   }),
 );

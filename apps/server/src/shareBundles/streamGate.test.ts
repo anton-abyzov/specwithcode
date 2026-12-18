@@ -23,14 +23,14 @@ const fixture = Effect.gen(function* () {
   const events = shareEvents(Context.get(db, SqlClient.SqlClient));
   const gate = makeStreamGate(10);
   let linked = true;
-  const start = (expected: number, abort?: () => void) =>
+  const start = (expected: number, abort?: () => void, id = grant.grantId, key = "a".repeat(16)) =>
     Effect.gen(function* () {
-      const ticket = yield* gate.register(grant.grantId);
+      const ticket = yield* gate.register(id);
       return yield* gate.transfer(
         ticket,
-        grant,
+        { ...grant, grantId: id },
         events,
-        () => "a".repeat(16),
+        () => key,
         "file",
         expected,
         Effect.sync(() => linked),
@@ -40,6 +40,7 @@ const fixture = Effect.gen(function* () {
     });
   return {
     gate,
+    events,
     start,
     unlink: () => {
       linked = false;
@@ -72,11 +73,12 @@ it.effect(
 );
 it.effect("holds eight permits until the response scope ends, including interruption", () =>
   Effect.gen(function* () {
-    const { start, bytes } = yield* fixture;
+    const { start, bytes, gate, events } = yield* fixture;
     yield* Effect.scoped(
       Effect.gen(function* () {
-        for (let i = 0; i < 8; i++) expect(yield* start(0)).not.toBeNull();
+        for (let i = 0; i < 8; i++) expect(yield* start(0, undefined, String(i))).not.toBeNull();
         expect(yield* start(0)).toBeNull();
+        expect(yield* gate.available(grant.grantId, events, () => "x")).toBe(false);
         return yield* Effect.interrupt;
       }),
     ).pipe(Effect.exit);
@@ -184,7 +186,7 @@ it.effect.each(["revoke", "idle"])(
       } else gate.invalidate(grant.grantId);
       expect(yield* Fiber.join(fiber)).toBe("Share ended");
       expect(yield* bytes).toBe(3);
-      for (let i = 0; i < 7; i++) expect(yield* start(0)).not.toBeNull();
+      for (let i = 0; i < 7; i++) expect(yield* start(0, undefined, String(i))).not.toBeNull();
       expect(yield* start(7)).not.toBeNull();
     }),
 );
@@ -235,13 +237,13 @@ it.effect("keeps the admitted reservation ahead of a competing request at hour r
   }),
 );
 
-it.effect("closes a stalled writer after 60 seconds from its last accepted chunk", () =>
+it.effect("closes a stalled writer after a full minute below the minimum rate", () =>
   Effect.gen(function* () {
     const { start, bytes } = yield* fixture;
     const closed = yield* Deferred.make<void>();
     const writing = yield* Deferred.make<void>();
     const tx = yield* start(10, () => Deferred.doneUnsafe(closed, Effect.void));
-    yield* TestClock.adjust("30 seconds");
+    yield* TestClock.adjust("1 second");
     const stalled = yield* Effect.forkChild(
       tx!.wrap(Stream.succeed(chunk)).pipe(
         Stream.runForEach(() =>
@@ -251,12 +253,91 @@ it.effect("closes a stalled writer after 60 seconds from its last accepted chunk
       ),
     );
     yield* Deferred.await(writing);
-    yield* TestClock.adjust("59 seconds");
+    yield* TestClock.adjust("58 seconds");
     expect(yield* Deferred.isDone(closed)).toBe(false);
     yield* TestClock.adjust("1 second");
     expect(yield* Deferred.isDone(closed)).toBe(true);
     yield* Fiber.join(stalled);
     expect(yield* start(7)).not.toBeNull();
     expect(yield* bytes).toBe(3);
+  }),
+);
+it.effect("reserves capacity for other clients and grants despite eight attempts", () =>
+  Effect.gen(function* () {
+    const { start, gate, events } = yield* fixture;
+    for (let i = 0; i < 8; i++) expect(!!(yield* start(0))).toBe(i < 2);
+    expect(yield* gate.available(grant.grantId, events, () => "a".repeat(16))).toBe(false);
+    expect(yield* start(0, undefined, "other")).not.toBeNull();
+    for (const key of ["b", "c"])
+      expect(yield* start(0, undefined, grant.grantId, key)).not.toBeNull();
+    expect(yield* start(0, undefined, grant.grantId, "d")).toBeNull();
+    expect(yield* gate.available(grant.grantId, events, () => "d")).toBe(false);
+  }),
+);
+it.effect("ends a trickle when the last full-rate burst leaves the sliding minute", () =>
+  Effect.gen(function* () {
+    const { events } = yield* fixture;
+    const gate = makeStreamGate();
+    const ticket = yield* gate.register(grant.grantId);
+    const tx = yield* gate.transfer(
+      ticket,
+      grant,
+      events,
+      () => "a".repeat(16),
+      "zip",
+      undefined,
+      Effect.succeed(true),
+    );
+    const send = (kb: number) =>
+      tx!.wrap(Stream.succeed(new Uint8Array(kb * 1024))).pipe(Stream.runDrain);
+    yield* TestClock.adjust("5 seconds");
+    yield* send(256);
+    yield* TestClock.adjust("55 seconds");
+    expect(ticket.stopped).toBe(false);
+    yield* send(64);
+    yield* TestClock.adjust("5 seconds");
+    expect(ticket.stopped).toBe(true);
+    expect(yield* tx!.valid).toBe(false);
+  }),
+);
+it.effect("rejects stopped admission, excess chunks and rollover to a spent day", () =>
+  Effect.gen(function* () {
+    const { gate, events, start } = yield* fixture;
+    const stopped = yield* gate.register(grant.grantId);
+    gate.invalidate();
+    expect(
+      yield* gate.transfer(
+        stopped,
+        grant,
+        events,
+        () => "a".repeat(16),
+        "file",
+        0,
+        Effect.succeed(true),
+      ),
+    ).toBeNull();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const tx = yield* start(0);
+        expect(
+          yield* tx!.wrap(Stream.succeed(new Uint8Array(11))).pipe(Stream.runDrain, Effect.flip),
+        ).toBe("Share limit");
+      }),
+    );
+    const midnight = 86400000;
+    yield* events.recordAccess(grant, "a".repeat(16), midnight, "bytes", 10);
+    yield* TestClock.setTime(midnight - 1);
+    const ticket = yield* gate.register(grant.grantId);
+    const tx = yield* gate.transfer(
+      ticket,
+      { ...grant, expiresAt: midnight + 100 },
+      events,
+      () => "a".repeat(16),
+      "file",
+      3,
+      Effect.succeed(true),
+    );
+    yield* TestClock.adjust(1);
+    expect(yield* tx!.valid).toBe(false);
   }),
 );

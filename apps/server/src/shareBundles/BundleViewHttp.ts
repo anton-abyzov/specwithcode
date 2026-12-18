@@ -231,6 +231,7 @@ export const serveBundle = (
   manifest: ShareBundleManifest,
   view: Viewing,
   parsed: NonNullable<ReturnType<typeof parseResource>>,
+  allowZip?: (resume: boolean) => boolean,
 ) =>
   Effect.gen(function* () {
     const folder = NodePath.join(root, "bundles", manifest.id);
@@ -247,6 +248,10 @@ export const serveBundle = (
       const verified = verifyManifest(signed);
       if (!verified || canonicalJson(verified) !== canonicalJson(manifest)) return unavailable();
       const layout = zipLayout(manifest, signed);
+      if (allowZip) {
+        const range = byteRange(layout.length, request.headers, '"' + manifest.rootHash + '"');
+        if (!allowZip(range.status === 206 && range.start > 0)) return unavailable(429);
+      }
       if (
         !(yield* Effect.tryPromise((signal) =>
           intactRange(layout, blobPath, request.headers, manifest.rootHash, signal),

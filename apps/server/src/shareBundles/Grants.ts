@@ -43,25 +43,42 @@ export function makeGrants(
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
-  // A stalled response can settle after deletion. Serialize the check and
-  // rollup so it cannot resurrect a deleted bundle during reconciliation.
-  const access = {
-    ...events,
-    recordAccess: (...args: Parameters<typeof events.recordAccess>) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          const [row] =
-            yield* sql`SELECT 1 FROM share_grants WHERE grant_id=${args[0].grantId} AND deleted_at IS NULL`;
-          return row ? yield* events.recordAccess(...args) : undefined;
-        }),
-      ),
-  };
   // Lock order: import/reconcile, grant changes, then the store writer. Imports
   // never acquire the grant permit, and revocation only needs the grant permit.
   const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
   const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
   const withBothPermits = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     withImportPermit(exclusive(work));
+  // Wait out removal (including a failed rename's compensating transaction).
+  // Bytes already sent belong to the original bundle even after a move.
+  const access = {
+    ...events,
+    recordAccess: (...args: Parameters<typeof events.recordAccess>) =>
+      exclusive(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const [{ grantId, bundleId }, key, at, kind] = args;
+            const [row] = yield* sql<{
+              deleted_at: number | null;
+            }>`SELECT deleted_at FROM share_grants WHERE grant_id=${grantId} AND bundle_id=${bundleId}`;
+            if (kind !== "bytes" && row?.deleted_at !== null) return undefined;
+            yield* events.recordAccess(...args);
+            if (kind === "bytes" && row?.deleted_at !== null) {
+              const deleted =
+                row?.deleted_at ??
+                (yield* sql<{
+                  at: number;
+                }>`SELECT at FROM share_events WHERE bundle_id=${bundleId} AND kind='deleted' ORDER BY id DESC LIMIT 1`)[0]
+                  ?.at;
+              if (deleted !== undefined)
+                yield* sql`UPDATE share_access_rollup SET deleted_at=${deleted}
+        WHERE grant_id=${grantId} AND bundle_id=${bundleId} AND client_key=${key} AND hour=${Math.floor(at / 3600000) * 3600000} AND deleted_at IS NULL`;
+            }
+            return undefined;
+          }),
+        ),
+      ),
+  };
   const rows = (bundleId?: ShareBundleId, grantId?: string) => sql<ShareGrant>`
  SELECT g.grant_id AS grantId,g.bundle_id AS bundleId,g.root_hash AS rootHash,g.channel,g.permission,
  g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,g.expired_at AS expiredAt,

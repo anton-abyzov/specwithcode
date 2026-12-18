@@ -33,36 +33,51 @@ type Target = { grantId: string; bundleId: import("@specweave-studio/contracts")
 export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPasscode) {
   const events = shareEvents(sql);
   const guesses = makeCredentialFailureLimiter();
-  // Keep distinct capacities so heavy file traffic cannot evict wrapper or
-  // passcode counters. Fail closed until space expires instead of resetting hot keys.
+  // Each signed grant owns its own bounded set. Once full, unseen clients
+  // share a counter until that overflow window drains.
+  type Bucket = { times: number[]; pending: number };
   const windowFor = (period: number) => {
-    const buckets = new Map<string, number[]>();
-    return (key: string, now: number, previous?: string) => {
-      let times = buckets.get(key);
-      if (!times && previous && buckets.has(previous)) {
-        times = buckets.get(previous)!;
-        buckets.delete(previous);
-        buckets.set(key, times);
-      }
-      if (!times) {
-        if (buckets.size >= 2048) {
-          for (const [id, values] of buckets)
-            if (!values.length || values.at(-1)! <= now - period) buckets.delete(id);
-          if (buckets.size >= 2048) return null;
+    const grants = new Map<string, Map<string, Bucket>>();
+    let sweepAt = 0;
+    const prune = (clients: Map<string, Bucket>, now: number) => {
+      for (const [key, b] of clients)
+        if (!b.pending && (!b.times.length || b.times.at(-1)! <= now - period)) clients.delete(key);
+    };
+    return (id: string, now: number, key: string, previous?: string) => {
+      if (now >= sweepAt) {
+        for (const [grant, clients] of grants) {
+          prune(clients, now);
+          if (!clients.size) grants.delete(grant);
         }
-        times = [];
-        buckets.set(key, times);
+        sweepAt = now + period;
       }
-      while (times.length && times[0]! <= now - period) times.shift();
-      return times;
+      let clients = grants.get(id);
+      if (!clients) grants.set(id, (clients = new Map()));
+      let b = clients.get(key);
+      if (!b && previous && clients.has(previous)) {
+        b = clients.get(previous)!;
+        clients.delete(previous);
+        clients.set(key, b);
+      }
+      if (!b) {
+        if (clients.size >= 256 || clients.has("")) {
+          prune(clients, now);
+          if (clients.size >= 256 || clients.has("")) key = "";
+        }
+        b = clients.get(key) ?? { times: [], pending: 0 };
+        clients.set(key, b);
+      }
+      while (b.times.length && b.times[0]! <= now - period) b.times.shift();
+      return b;
     };
   };
   const assets = windowFor(minute),
     starts = windowFor(minute),
     successes = windowFor(lock);
-  const requests = (id: string, now: number, client?: string) => {
-    const times = client === undefined ? starts(id, now) : assets(id + ":" + client, now);
-    if (!times || times.length >= (client === undefined ? 120 : 1200)) return false;
+  const requests = (id: string, now: number, client?: string, previous?: string) => {
+    const { times } =
+      client === undefined ? starts(id, now, "start") : assets(id, now, client, previous);
+    if (times.length >= (client === undefined ? 120 : 1200)) return false;
     times.push(now);
     return true;
   };
@@ -97,15 +112,16 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           const state = yield* check(target, key, previous, now);
           const local = grantId + ":" + key;
           const prior = grantId + ":" + previous;
-          const unlocked = successes(local, now, prior);
+          const unlocked = successes(grantId, now, key, previous);
           const inFlight = (pending.get(local) ?? 0) + (pending.get(prior) ?? 0);
-          if (!unlocked || unlocked.length + inFlight >= 10) return "locked" as const;
+          if (unlocked.times.length + unlocked.pending >= 50) return "locked" as const;
           if (
             state.blocked ||
             (inFlight > 0 && state.failures + inFlight >= 5) ||
             (pending.has(grantId) && state.total + pending.get(grantId)! >= 100)
           )
             return "locked" as const;
+          unlocked.pending++;
           const names = [local, grantId];
           for (const name of names) pending.set(name, (pending.get(name) ?? 0) + 1);
           return yield* Effect.gen(function* () {
@@ -114,7 +130,8 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
             }>`SELECT passcode_hash FROM share_grants WHERE grant_id=${grantId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now}`;
             if (!row?.passcode_hash) return "unknown" as const;
             if (yield* Effect.tryPromise(() => compare(code, row.passcode_hash))) {
-              unlocked.push(now);
+              unlocked.times.push(now);
+              unlocked.times.sort((a, b) => a - b);
               return "ok" as const;
             }
             return yield* sql.withTransaction(
@@ -156,6 +173,7 @@ export function makeLinkLimits(sql: SqlClient.SqlClient, compare = matchesPassco
           }).pipe(
             Effect.ensuring(
               Effect.sync(() => {
+                unlocked.pending--;
                 for (const name of names) {
                   const count = pending.get(name)! - 1;
                   if (count) pending.set(name, count);
