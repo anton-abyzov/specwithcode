@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Verifies a server bundle: every file against studio-manifest.json, nothing unindexed, legal
-// notices, runtime roots loading from inside it, and `bin.mjs --version/--help` under a bare env.
+// notices, runtime roots loading from inside it, `bin.mjs --version/--help` under a bare env,
+// and the resource monitor helper: present where the server looks, executable, built for the
+// bundle's target, and giving a real reading when this machine can run it.
 //
 //   node scripts/studio-fleet/verify-bundle.mjs <runtime dir | studio-<v>-<sha>.tar.gz>
 //
@@ -26,6 +28,12 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { validateArtifactIdentity } from "../studio-projects/version.mjs";
 import { verifyRuntimeBins } from "./runtime-package.mjs";
+import {
+  assertHelperFor,
+  canRunHelper,
+  probeResourceMonitor,
+  resourceMonitorBundlePath,
+} from "./resource-monitor-helper.mjs";
 
 assert.equal(process.versions.node, "22.20.0", "Verify with the pinned production Node22 runtime");
 assert.ok(process.argv[2], "Usage: verify-bundle.mjs <runtime dir | bundle .tar.gz>");
@@ -141,6 +149,28 @@ const help = execFileSync(process.execPath, [join(root, "bin.mjs"), "--help"], {
   timeout: 30_000,
 });
 assert.ok(help.includes("specweave-studio") && help.includes("start"));
+// The helper as it sits in the extracted tree: tar must have kept its place and its mode.
+const helperPath = resourceMonitorBundlePath(manifest.platform, manifest.arch);
+assert.equal(manifest.resourceMonitor?.path, helperPath, "Manifest names no resource monitor");
+const helperEntry = manifest.files.find((entry) => entry.path === helperPath);
+assert.ok(helperEntry?.type === "file", `Resource monitor missing from the bundle: ${helperPath}`);
+assert.equal(
+  helperEntry.sha256,
+  manifest.resourceMonitor.sha256,
+  "Resource monitor digest differs",
+);
+const helperFile = join(root, helperPath);
+assert.equal(
+  statSync(helperFile).mode & 0o111,
+  0o111,
+  "The resource monitor is not executable in the extracted bundle",
+);
+assertHelperFor(readFileSync(helperFile), manifest.platform, manifest.arch);
+// A Mac checks the Linux archives it builds by their headers only; the Linux reading is taken
+// where Linux runs (the Rust job in ci.yml builds and probes the same target).
+const resourceMonitor = canRunHelper(manifest.platform, manifest.arch)
+  ? { ran: true, ...(await probeResourceMonitor(helperFile)) }
+  : { ran: false, reason: `built for ${manifest.platform}-${manifest.arch}` };
 console.log(
   JSON.stringify({
     sourceCommit: manifest.sourceCommit,
@@ -150,6 +180,7 @@ console.log(
     filesVerified: manifest.files.length,
     runtimeRootsLoaded: loaded,
     legalNoticesVerified: true,
+    resourceMonitor: { path: helperPath, ...resourceMonitor },
     inferenceExecuted: false,
     ...(archive ? { archive: archive.path, archiveSha256: archive.sha256 } : {}),
   }),

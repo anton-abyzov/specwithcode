@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -11,6 +12,7 @@ import {
   readdirSync,
   readlinkSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -27,6 +29,7 @@ import { runtimePackage } from "./runtime-package.mjs";
 import { MAC_SERVICE_UPDATER_FILES } from "../lib/studio-service-updater.ts";
 import { BACKUP_PRUNE_FILES } from "../lib/studio-backup-prune.ts";
 import { DISK_ROOM_FILES } from "../lib/studio-disk-room.ts";
+import { assertHelperFor, resourceMonitorBundlePath } from "./resource-monitor-helper.mjs";
 
 assert.equal(process.versions.node.split(".")[0], "22", "Use the supported Node22 toolchain");
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -51,6 +54,11 @@ assert.ok(
   ["darwin", "linux"].includes(platform) && ["arm64", "x64"].includes(arch),
   "Supported targets: --platform darwin|linux, --arch arm64|x64",
 );
+// The helper built for this target (resource-monitor-helper.mjs build). A bundle without it
+// installs and starts, and then has no machine-resource readings at all.
+const resourceMonitor = option("--resource-monitor");
+const resourceMonitorBytes = readFileSync(resourceMonitor);
+assertHelperFor(resourceMonitorBytes, platform, arch);
 assert.ok(!existsSync(output) && !existsSync(archive), "Bundle destinations must be new");
 // Build output may live on an external volume; copy its directory, not the alias.
 const dist = realpathSync(join(root, "apps/server/dist"));
@@ -87,6 +95,13 @@ assert.ok(
 );
 mkdirSync(output, { recursive: true, mode: 0o700 });
 cpSync(dist, output, { recursive: true, dereference: false });
+// The server finds its helper at resource-monitor/<platform>-<arch>/ beside bin.mjs. A helper a
+// local server build left in dist for the build host's own target is not this bundle's.
+const resourceMonitorPath = resourceMonitorBundlePath(platform, arch);
+rmSync(join(output, "resource-monitor"), { recursive: true, force: true });
+mkdirSync(dirname(join(output, resourceMonitorPath)), { recursive: true, mode: 0o755 });
+writeFileSync(join(output, resourceMonitorPath), resourceMonitorBytes);
+chmodSync(join(output, resourceMonitorPath), 0o755);
 // The server invokes its own immutable helper graph beside bin.mjs. The same
 // authoritative list supplies the desktop resources and the installed updater.
 const updater = join(output, "studio-updater");
@@ -147,7 +162,7 @@ const manifest = {
   runtimeRoots: [...roots].sort(),
   packages: [],
   files: [],
-  resourceTelemetry: "unavailable-until-verified-sidecar",
+  resourceMonitor: { path: resourceMonitorPath, sha256: hash(resourceMonitorBytes) },
   noAuthOrUserStores: true,
 };
 

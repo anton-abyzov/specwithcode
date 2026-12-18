@@ -1,0 +1,102 @@
+// The resource monitor a server bundle carries: its place, its target and its file format.
+// A real reading is taken when STUDIO_RESOURCE_MONITOR_HELPER names a helper built for this
+// machine (the Rust job in ci.yml builds the static Linux one and sets it).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  assertHelperFor,
+  inspectExecutable,
+  probeResourceMonitor,
+  resourceMonitorBundlePath,
+  resourceMonitorRustTarget,
+} from "./resource-monitor-helper.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** A minimal 64-bit ELF header with one program header of the given type. */
+function elf(machine, programHeaderType) {
+  const bytes = Buffer.alloc(64 + 56);
+  bytes.writeUInt32BE(0x7f454c46, 0);
+  bytes[4] = 2;
+  bytes[5] = 1;
+  bytes.writeUInt16LE(machine, 18);
+  bytes.writeBigUInt64LE(64n, 32);
+  bytes.writeUInt16LE(56, 54);
+  bytes.writeUInt16LE(1, 56);
+  bytes.writeUInt32LE(programHeaderType, 64);
+  return bytes;
+}
+function machO(cpu) {
+  const bytes = Buffer.alloc(32);
+  bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(cpu, 4);
+  return bytes;
+}
+
+test("the helper sits where the server looks for it", () => {
+  assert.equal(
+    resourceMonitorBundlePath("linux", "x64"),
+    "resource-monitor/linux-x64/studio-resource-monitor",
+  );
+  const server = readFileSync(
+    join(HERE, "../../apps/server/src/resourceTelemetry/ResourceMonitorBinary.ts"),
+    "utf8",
+  );
+  assert.match(
+    server,
+    /path\.resolve\(import\.meta\.dirname, "resource-monitor", platformKey, executableName\)/,
+  );
+  assert.match(server, /return `\$\{platform\}-\$\{architecture\}`;/);
+});
+
+test("Linux helpers are static musl builds, macOS ones native", () => {
+  assert.equal(resourceMonitorRustTarget("linux", "x64"), "x86_64-unknown-linux-musl");
+  assert.equal(resourceMonitorRustTarget("linux", "arm64"), "aarch64-unknown-linux-musl");
+  assert.equal(resourceMonitorRustTarget("darwin", "arm64"), "aarch64-apple-darwin");
+  assert.throws(() => resourceMonitorRustTarget("win32", "x64"));
+});
+
+test("a helper for another target or a dynamically linked Linux one is refused", () => {
+  assert.deepEqual(inspectExecutable(elf(0x3e, 1)), {
+    platform: "linux",
+    arch: "x64",
+    dynamicLoader: false,
+  });
+  assertHelperFor(elf(0xb7, 1), "linux", "arm64");
+  assertHelperFor(machO(0x0100000c), "darwin", "arm64");
+  assert.throws(() => assertHelperFor(elf(0x3e, 1), "linux", "arm64"), /another target/);
+  assert.throws(() => assertHelperFor(machO(0x0100000c), "linux", "arm64"), /another target/);
+  assert.throws(() => assertHelperFor(elf(0x3e, 3), "linux", "x64"), /must be static/);
+  assert.throws(() => inspectExecutable(Buffer.from("#!/bin/sh\necho no\n".padEnd(80))), /neither/);
+});
+
+test("the bundle, its check and the release all carry the helper", () => {
+  const bundle = readFileSync(join(HERE, "bundle.mjs"), "utf8");
+  const verify = readFileSync(join(HERE, "verify-bundle.mjs"), "utf8");
+  const release = readFileSync(join(HERE, "../release/release.sh"), "utf8");
+  assert.match(bundle, /option\("--resource-monitor"\)/);
+  assert.match(bundle, /chmodSync\(join\(output, resourceMonitorPath\), 0o755\)/);
+  assert.match(verify, /Resource monitor missing from the bundle/);
+  assert.match(verify, /not executable in the extracted bundle/);
+  const builds = release.match(/resource-monitor-helper\.mjs build/g) ?? [];
+  const bundles = release.match(/node scripts\/studio-fleet\/bundle\.mjs/g) ?? [];
+  const passed = release.match(/--resource-monitor "\$helpers\//g) ?? [];
+  assert.equal(builds.length, 2, "one build for macOS, one per Linux target in the loop");
+  assert.equal(passed.length, bundles.length, "every bundle.mjs call names its helper");
+});
+
+test(
+  "a helper built for this machine gives a real reading",
+  { skip: process.env.STUDIO_RESOURCE_MONITOR_HELPER ? false : "no helper built for this machine" },
+  async () => {
+    const file = process.env.STUDIO_RESOURCE_MONITOR_HELPER;
+    assertHelperFor(readFileSync(file), process.platform, process.arch);
+    const reading = await probeResourceMonitor(file);
+    assert.ok(reading.cpuCount > 0 && reading.totalMemoryBytes > 0);
+    assert.ok(reading.readableProcesses > 0 && reading.callerMemoryBytes > 0);
+    assert.equal(reading.memoryMetric, process.platform === "darwin" ? "footprint" : "resident");
+  },
+);

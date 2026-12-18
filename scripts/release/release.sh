@@ -855,19 +855,27 @@ verify_bundle() {
 # fleet (docs/user/linux-worker.md). Built here because every native dependency ships all targets.
 LINUX_ARCHS="x64 arm64"
 
+# Each archive carries the resource monitor built for its own target; the Linux ones are static,
+# so this Mac links them with the linker Rust ships (resource-monitor-helper.mjs).
 stage_bundle() {
   local archive="$ASSETS/studio-$VERSION-$SHA12.tar.gz" runtime="$STAGE/runtime-$SHA12"
   local verify="$STAGE/google-verify-$SHA12" fresh="$STAGE/verify-runtime-$SHA12" target
+  local helpers="$STAGE/resource-monitor-$SHA12"
   ensure_dir "$ASSETS"
-  remove_owned "$runtime" "$archive" "$archive.receipt.json" "$verify" "$fresh"
-  x bundle -C "$BUILD" -- node scripts/studio-fleet/bundle.mjs --out "$runtime" --archive "$archive"
+  remove_owned "$runtime" "$archive" "$archive.receipt.json" "$verify" "$fresh" "$helpers"
+  x resource-monitor -C "$BUILD" -- node scripts/studio-fleet/resource-monitor-helper.mjs build \
+    --platform darwin --arch arm64 --out "$helpers/darwin-arm64/studio-resource-monitor"
+  x bundle -C "$BUILD" -- node scripts/studio-fleet/bundle.mjs --out "$runtime" --archive "$archive" \
+    --resource-monitor "$helpers/darwin-arm64/studio-resource-monitor"
   verify_bundle verify-bundle "$archive" "$fresh"
   for target in $LINUX_ARCHS; do
     remove_owned "$STAGE/runtime-linux-$target-$SHA12" "$ASSETS/studio-$VERSION-linux-$target-$SHA12.tar.gz" \
       "$ASSETS/studio-$VERSION-linux-$target-$SHA12.tar.gz.receipt.json" "$STAGE/verify-runtime-linux-$target-$SHA12"
+    x "resource-monitor-linux-$target" -C "$BUILD" -- node scripts/studio-fleet/resource-monitor-helper.mjs build \
+      --platform linux --arch "$target" --out "$helpers/linux-$target/studio-resource-monitor"
     x "bundle-linux-$target" -C "$BUILD" -- node scripts/studio-fleet/bundle.mjs \
       --out "$STAGE/runtime-linux-$target-$SHA12" --archive "$ASSETS/studio-$VERSION-linux-$target-$SHA12.tar.gz" \
-      --platform linux --arch "$target"
+      --platform linux --arch "$target" --resource-monitor "$helpers/linux-$target/studio-resource-monitor"
     verify_bundle "verify-bundle-linux-$target" "$ASSETS/studio-$VERSION-linux-$target-$SHA12.tar.gz" \
       "$STAGE/verify-runtime-linux-$target-$SHA12"
   done
