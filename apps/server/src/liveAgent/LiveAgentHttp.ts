@@ -17,7 +17,10 @@ import {
   LIVE_AGENT_MODES,
   LIVE_AGENT_NDJSON_HEADERS,
   LIVE_AGENT_ROUTES,
+  LIVE_AGENT_VOICE_MAX_LINE,
+  parseVoiceOpen,
   parseVoiceSample,
+  parseVoiceSend,
   parseConfigPatch,
   parseDecideRequest,
   parseHandoffQuery,
@@ -60,11 +63,13 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { synthesizeVoiceReply, voiceReplyAllowed } from "../voice/VoiceSpeech.ts";
+import * as GptLivePort from "../voice/live/gptLivePort.ts";
 import * as LiveAgentAskLayer from "./LiveAgentAsk.ts";
 import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
+import * as LiveAgentVoiceLayer from "./LiveAgentVoice.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
@@ -141,6 +146,7 @@ const BODY_CAP = {
   turn: LIVE_AGENT_MAX_BODY_BYTES,
   decide: 16 * 1024,
   handoff: 16 * 1024,
+  voiceSend: LIVE_AGENT_VOICE_MAX_LINE,
 } as const;
 
 export const routeLayer = HttpRouter.use((router) =>
@@ -156,6 +162,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const cloudSpeech = yield* LiveAgentCloudSpeech;
     const localSpeech = yield* LiveAgentLocalSpeech;
     const liveVoice = yield* LiveAgentLiveVoice;
+    const voice = yield* LiveAgentVoiceLayer.LiveAgentVoice;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -390,6 +397,49 @@ export const routeLayer = HttpRouter.use((router) =>
       ),
     );
 
+    // GPT-Live voice (1953) on a live grant. Grant problems answer the usual route errors; every
+    // refusal past the grant (switch, rules, consent, key, spend, OpenAI) is streamed as
+    // `fallback` then `end`, so the person sees why the Mac serves the turn instead.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.voice,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(BODY_CAP.session);
+          if ("error" in read) return refuse(read.error);
+          const request = parseVoiceOpen(read.value);
+          if (request === null) return refuse("bad_request");
+          const checked = yield* models.check(request.session);
+          if (!checked.ok) return refuse(checked.error);
+          return HttpServerResponse.stream(
+            voice.open(request.session, checked.config).pipe(Stream.encodeText),
+            {
+              contentType: LIVE_AGENT_NDJSON_HEADERS["content-type"],
+              headers: LIVE_AGENT_NDJSON_HEADERS,
+            },
+          );
+        }),
+      ),
+    );
+
+    // Audio, mute, a released line or Stop, into an open voice session of a live grant.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.voiceSend,
+      route(
+        Effect.gen(function* () {
+          const read = yield* body(BODY_CAP.voiceSend);
+          if ("error" in read) return refuse(read.error);
+          const request = parseVoiceSend(read.value);
+          if (request === null) return refuse("bad_request");
+          const checked = yield* models.check(request.session);
+          if (!checked.ok) return refuse(checked.error);
+          const sent = yield* voice.send(request);
+          return sent === "ok" ? json({ ok: true }) : refuse(sent);
+        }),
+      ),
+    );
+
     yield* router.add(
       "POST",
       LIVE_AGENT_ROUTES.session,
@@ -551,9 +601,19 @@ export const routeLayer = HttpRouter.use((router) =>
   }),
 );
 
-/** The routes with their services; the hand-off reaches the assistant's conversation. */
+/**
+ * The routes with their services; the hand-off reaches the assistant's conversation and GPT-Live
+ * voice reaches OpenAI.
+ */
 export const layer = routeLayer.pipe(
-  Layer.provide(Layer.mergeAll(LiveAgentDeciderLayer.layer, LiveAgentAskLayer.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      LiveAgentDeciderLayer.layer,
+      LiveAgentAskLayer.layer,
+      // GPT-Live voice opens the real OpenAI socket here; tests provide a fake port.
+      LiveAgentVoiceLayer.layer.pipe(Layer.provide(GptLivePort.layerSocket)),
+    ),
+  ),
   Layer.provide(LiveAgentModelsLayer.layer),
   Layer.provide(Layer.mergeAll(LiveAgentConfigLayer.layer, LiveAgentSpendLayer.layer)),
 );

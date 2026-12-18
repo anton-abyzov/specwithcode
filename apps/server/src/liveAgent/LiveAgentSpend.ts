@@ -146,8 +146,11 @@ export function jpegSize(base64: string): { width: number; height: number } | nu
   return null;
 }
 
-/** The planner turn, or the risk check that runs beside it while its lines are carried out. */
-export type SpendLane = "turn" | "check";
+/**
+ * The planner turn, the risk check that runs beside it while its lines are carried out, or the
+ * GPT-Live voice session (1953), whose time counts toward the same session cap.
+ */
+export type SpendLane = "turn" | "check" | "voice";
 /**
  * `entered`: priced at the person's entered prices, so its usage must be reported to be trusted.
  * `reviewed`: priced at a reviewed fixed price that already bounds the bill (no usage expected).
@@ -195,6 +198,16 @@ export class LiveAgentSpend extends Context.Service<
       worstUsd: number,
       lane?: SpendLane,
       basis?: SpendBasis,
+    ) => Effect.Effect<Reservation | null>;
+    /**
+     * Grows an open reservation by `moreUsd` in one step, for a call billed by the second (GPT-Live
+     * voice) that reserves ahead in slices. Null when the session closed, the meter stopped, or the
+     * larger worst case would pass the cap; the old reservation then stays as it was. The old one is
+     * spent: commit the one this answers.
+     */
+    readonly extend: (
+      reservation: Reservation,
+      moreUsd: number,
     ) => Effect.Effect<Reservation | null>;
     /** Frees the lane and charges the outcome; a second commit of one reservation does nothing. */
     readonly commit: (reservation: Reservation, outcome: SpendOutcome) => Effect.Effect<void>;
@@ -302,6 +315,24 @@ const make = Effect.gen(function* () {
         const reservation: Reservation = { session, worstUsd, lane, basis };
         meters.set(reservation, spend);
         return reservation;
+      }),
+    extend: (reservation, moreUsd) =>
+      Effect.sync(() => {
+        const spend = meters.get(reservation);
+        if (
+          spend === undefined ||
+          sessions.get(reservation.session) !== spend ||
+          spend.stopped ||
+          !Number.isFinite(moreUsd) ||
+          moreUsd < 0
+        )
+          return null;
+        if (spend.committedUsd + spend.reservedUsd + moreUsd > spend.capUsd) return null;
+        spend.reservedUsd += moreUsd;
+        const grown: Reservation = { ...reservation, worstUsd: reservation.worstUsd + moreUsd };
+        meters.delete(reservation);
+        meters.set(grown, spend);
+        return grown;
       }),
     commit: (reservation, outcome) =>
       Effect.gen(function* () {

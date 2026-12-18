@@ -17,6 +17,7 @@ import {
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
+  LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
   LIVE_AGENT_ROUTES,
   LIVE_AGENT_VISION_MODELS,
   visionModelEffort,
@@ -24,6 +25,7 @@ import {
   parseStatusResponse,
   parseStreamChunk,
   parseTurnRequest,
+  parseVoiceChunk,
   type LiveAgentStreamChunk,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
@@ -103,6 +105,9 @@ import { LIVE_AGENT_PLAN_CHOICE_FILE, planStatusOf, readPlanTierChoice } from ".
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import * as LiveAgentVoice from "./LiveAgentVoice.ts";
+import { GptLive, GptLiveError, type GptLiveShape } from "../voice/live/gptLivePort.ts";
+import { makeFakeGptLive } from "../voice/live/gptLive.testkit.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
 
 const secret = "live-agent-route-fixture";
@@ -204,6 +209,8 @@ function harness(
     readonly localSpeech?: boolean;
     /** GPT-Live voice switched on (1953); off, as it ships, by default. */
     readonly liveVoice?: boolean;
+    /** The GPT-Live port the voice route opens; by default one that never reaches OpenAI. */
+    readonly gptLive?: GptLiveShape;
   } = {},
 ) {
   const provider = fakeProvider();
@@ -244,6 +251,15 @@ function harness(
   const services = Layer.mergeAll(
     LiveAgentDecider.layer,
     Layer.effect(LiveAgentAsk, makeAsk(port)),
+    LiveAgentVoice.layer.pipe(
+      Layer.provide(
+        Layer.succeed(GptLive)(
+          options.gptLive ?? {
+            connect: () => Effect.fail(new GptLiveError({ reason: "unreachable" })),
+          },
+        ),
+      ),
+    ),
   ).pipe(
     Layer.provideMerge(LiveAgentModels.layer),
     Layer.provideMerge(Layer.mergeAll(LiveAgentConfig.layer, LiveAgentSpend.layer)),
@@ -5326,3 +5342,66 @@ it.effect("the team rules stop OpenAI speech like any other model", () => {
     expect(h.provider.calls).toHaveLength(0);
   }).pipe(Effect.provide(h.socket));
 });
+
+it.effect("streams a GPT-Live session only on a live grant, and Stop ends it (1953)", () =>
+  Effect.gen(function* () {
+    const fake = yield* makeFakeGptLive();
+    const h = harness({ liveVoice: true, gptLive: fake.port });
+    yield* Effect.gen(function* () {
+      const { call, json, main } = yield* h.client;
+      const live = LIVE_AGENT_LIVE_AUDIO_RECIPIENT;
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+        ...READY,
+        speechBackend: "openai-live",
+        speechApiKey: SPEECH_KEY,
+        consent: { ...READY.consent, recipients: ["OpenAI", live], audio: [live] },
+      });
+      const post = (path: string, body: unknown) =>
+        Effect.promise(() => call("POST", path, body, main));
+      // No grant: the usual route error, and no socket.
+      const none = yield* post(LIVE_AGENT_ROUTES.voice, { session: "hands-unknown-grant" });
+      expect(none.status).toBe(409);
+      expect(yield* Effect.promise(() => none.json())).toEqual({ error: "grant_expired" });
+      expect(fake.sessions).toHaveLength(0);
+
+      const started = yield* json("POST", LIVE_AGENT_ROUTES.session, {
+        action: "start",
+        mode: "act",
+      });
+      const session = started.body.session as string;
+      const res = yield* post(LIVE_AGENT_ROUTES.voice, { session });
+      expect(res.headers.get("content-type")).toBe("application/x-ndjson");
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const next = () =>
+        Effect.promise(async () => {
+          for (;;) {
+            const index = buffer.indexOf("\n");
+            if (index !== -1) {
+              const line = buffer.slice(0, index);
+              buffer = buffer.slice(index + 1);
+              return parseVoiceChunk(line);
+            }
+            const { done, value } = await reader.read();
+            if (done) return null;
+            buffer += decoder.decode(value, { stream: true });
+          }
+        });
+      const opened = yield* next();
+      expect(opened).toMatchObject({ t: "open", model: "gpt-live-1.2" });
+      expect(Redacted.value(fake.sessions[0]!.input.key)).toBe(SPEECH_KEY);
+      const voice = opened?.t === "open" ? opened.voice : "";
+      const stop = yield* post(LIVE_AGENT_ROUTES.voiceSend, { session, voice, m: "close" });
+      expect(yield* Effect.promise(() => stop.json())).toEqual({ ok: true });
+      expect(yield* next()).toEqual({ t: "spend", seconds: 15, usd: 0.0125 });
+      expect(yield* next()).toEqual({ t: "end", reason: "closed" });
+      expect(yield* next()).toBeNull();
+      expect(fake.sessions[0]!.closed()).toBe(true);
+      // The session is gone: a late send names nothing.
+      const late = yield* post(LIVE_AGENT_ROUTES.voiceSend, { session, voice, m: "unmute" });
+      expect(late.status).toBe(404);
+      expect(h.logs.join("\n")).not.toContain(CANARY);
+    }).pipe(Effect.provide(h.socket));
+  }),
+);

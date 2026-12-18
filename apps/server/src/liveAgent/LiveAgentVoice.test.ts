@@ -1,0 +1,410 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_DEFAULT_CONFIG,
+  LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
+  LIVE_AGENT_SHARE_SCREEN,
+  LIVE_AGENT_VOICE_MAX_CHUNK_BYTES,
+  parseVoiceChunk,
+  type LiveAgentConfig,
+  type LiveAgentVoiceChunk,
+  type LiveAgentVoiceSend,
+} from "@specweave-studio/shared/liveAgent/protocol";
+import { TEAM_RULES_NONE, type TeamRulesState } from "@specweave-studio/shared/teamRules";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../config.ts";
+import { TeamRules } from "../teamRules/TeamRules.ts";
+import { makeFakeGptLive } from "../voice/live/gptLive.testkit.ts";
+import type { GptLiveError } from "../voice/live/gptLivePort.ts";
+import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
+import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
+import * as LiveAgentModels from "./LiveAgentModels.ts";
+import * as LiveAgentSpend from "./LiveAgentSpend.ts";
+import {
+  hearDelta,
+  initialHeard,
+  LiveAgentVoice,
+  layer as voiceLayer,
+  settleHeard,
+  voiceUsd,
+} from "./LiveAgentVoice.ts";
+
+const GRANT = "hands-voice-grant-1";
+const SPEECH_KEY = "sk-test-SYNTHETIC-jarvis-voice";
+const agreed = {
+  recipients: ["OpenAI", LIVE_AGENT_LIVE_AUDIO_RECIPIENT],
+  version: LIVE_AGENT_CONSENT_VERSION,
+  share: LIVE_AGENT_SHARE_SCREEN,
+  audio: [LIVE_AGENT_LIVE_AUDIO_RECIPIENT],
+};
+const CHOSEN = {
+  ...LIVE_AGENT_DEFAULT_CONFIG,
+  enabled: true,
+  speechBackend: "openai-live",
+  consent: agreed,
+} as LiveAgentConfig;
+const rulesWith = (ai: Record<string, unknown>) =>
+  ({
+    status: "active",
+    rules: { ai },
+    fingerprint: "f",
+    warnings: [],
+  }) as unknown as TeamRulesState;
+
+/** 20 ms of a loud tone, and of silence: 960 bytes each. */
+const VOICED = Buffer.from(
+  Int16Array.from({ length: 480 }, (_, i) => (i % 2 === 0 ? 9000 : -9000)).buffer,
+).toString("base64");
+const QUIET = Buffer.alloc(960).toString("base64");
+
+interface World {
+  config: LiveAgentConfig;
+  grantOk: boolean;
+  rules: TeamRulesState;
+  key: string | null;
+  capUsd: number;
+}
+
+/** The voice service with a fake port, a real spend meter, and the grant and settings stubbed. */
+const withVoice = <A, E>(
+  world: Partial<World>,
+  body: (tools: {
+    readonly voice: LiveAgentVoice["Service"];
+    readonly spend: LiveAgentSpend.LiveAgentSpend["Service"];
+    readonly fake: Effect.Success<ReturnType<typeof makeFakeGptLive>>;
+    readonly state: World;
+  }) => Effect.Effect<A, E>,
+  refuse?: GptLiveError["reason"],
+) =>
+  Effect.gen(function* () {
+    const state: World = {
+      config: CHOSEN,
+      grantOk: true,
+      rules: TEAM_RULES_NONE,
+      key: SPEECH_KEY,
+      capUsd: 2,
+      ...world,
+    };
+    const fake = yield* makeFakeGptLive(refuse === undefined ? {} : { refuse });
+    const models = Layer.succeed(LiveAgentModels.LiveAgentModels, {
+      check: () =>
+        Effect.sync(() =>
+          state.grantOk
+            ? { ok: true, grant: {}, config: state.config, jev: null }
+            : { ok: false, error: "grant_revoked" },
+        ),
+      speechRefusal: () => Effect.succeed(null),
+    } as never);
+    const store = Layer.succeed(LiveAgentConfigLayer.LiveAgentConfigStore, {
+      read: Effect.sync(() => state.config),
+      speechKey: () => Effect.sync(() => (state.key === null ? null : Redacted.make(state.key))),
+    } as never);
+    const spendLayer = LiveAgentSpend.layer.pipe(
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "persi-voice-" })),
+      Layer.provideMerge(NodeServices.layer),
+    );
+    const layer = voiceLayer.pipe(
+      Layer.provideMerge(spendLayer),
+      Layer.provide(Layer.mergeAll(models, store, fake.layer)),
+      Layer.provide(Layer.succeed(LiveAgentLiveVoice, true)),
+      Layer.provide(
+        Layer.succeed(TeamRules, {
+          current: Effect.sync(() => state.rules),
+          forFolder: () => Effect.sync(() => state.rules),
+        }),
+      ),
+    );
+    return yield* Effect.gen(function* () {
+      const spend = yield* LiveAgentSpend.LiveAgentSpend;
+      yield* spend.open(GRANT, state.capUsd);
+      return yield* body({ voice: yield* LiveAgentVoice, spend, fake, state });
+    }).pipe(Effect.provide(layer));
+  });
+
+/** Lets forked fibers run; no time passes. */
+const settle = Effect.gen(function* () {
+  for (let i = 0; i < 40; i += 1) yield* Effect.yieldNow;
+});
+
+const read = (voice: LiveAgentVoice["Service"], config: LiveAgentConfig = CHOSEN) =>
+  Effect.gen(function* () {
+    const lines: LiveAgentVoiceChunk[] = [];
+    const fiber = yield* Effect.forkChild(
+      Stream.runForEach(voice.open(GRANT, config), (line) =>
+        Effect.sync(() => {
+          const chunk = parseVoiceChunk(line.trimEnd());
+          if (chunk === null) throw new Error("unparsable voice line");
+          lines.push(chunk);
+        }),
+      ),
+    );
+    yield* settle;
+    const opened = lines.find((line) => line.t === "open");
+    const id = opened?.t === "open" ? opened.voice : "";
+    const send = (m: Record<string, unknown>) =>
+      Effect.andThen(voice.send({ session: GRANT, voice: id, ...m } as LiveAgentVoiceSend), settle);
+    return { lines, fiber, id, send };
+  });
+
+const kinds = (lines: readonly LiveAgentVoiceChunk[]) => lines.map((line) => line.t);
+const tail = (lines: readonly LiveAgentVoiceChunk[]) => lines.slice(-2);
+
+it("keeps one final per utterance and drops late punctuation and replays", () => {
+  let state = initialHeard;
+  const deltas: Array<[string, string]> = [
+    ["e1", "Open"],
+    ["e2", " main dot"],
+    ["e2", " main dot"],
+    ["e3", " py"],
+  ];
+  const texts = deltas.map(([id, delta], at) => {
+    const step = hearDelta(state, delta, id, at);
+    state = step.state;
+    return step.chunk;
+  });
+  expect(texts.map((chunk) => chunk?.text ?? null)).toEqual([
+    "Open",
+    "Open main dot",
+    null,
+    "Open main dot py",
+  ]);
+  expect(settleHeard(state, 400).chunk).toBeNull();
+  const final = settleHeard(state, 503);
+  expect(final.chunk).toEqual({ t: "transcript", item: 1, text: "Open main dot py", final: true });
+  state = final.state;
+  expect(settleHeard(state, 2_000).chunk).toBeNull();
+  // The closing punctuation arrives after the reply began: no second utterance, no second final.
+  state = hearDelta(state, ".", "e4", 900).state;
+  expect(state.item).toBe(1);
+  const next = hearDelta(state, "Stop", "e5", 3_000);
+  expect(next.chunk).toEqual({ t: "transcript", item: 2, text: "Stop", final: false });
+});
+
+it.effect("opens no socket and falls back with the reason for every refusal before it", () =>
+  Effect.gen(function* () {
+    const cases: Array<[Partial<World>, LiveAgentVoiceChunk]> = [
+      [{ config: { ...CHOSEN, speechBackend: "apple" } }, { t: "fallback", reason: "not_built" }],
+      [{ rules: rulesWith({ providers: ["openai"] }) }, { t: "fallback", reason: "team_rules" }],
+      [
+        { config: { ...CHOSEN, consent: { ...agreed, audio: ["OpenAI"] } } },
+        { t: "fallback", reason: "consent_required" },
+      ],
+      [{ key: null }, { t: "fallback", reason: "no_key" }],
+      // Less than one reserved minute left in the session cap: nothing may bill.
+      [{ capUsd: 0.04 }, { t: "fallback", reason: "budget" }],
+    ];
+    for (const [world, expected] of cases)
+      yield* withVoice(world, ({ voice, fake, spend }) =>
+        Effect.gen(function* () {
+          const { lines, fiber } = yield* read(voice, world.config ?? CHOSEN);
+          yield* Fiber.join(fiber);
+          expect(lines).toEqual([expected, { t: "end", reason: "fallback" }]);
+          expect(fake.sessions).toHaveLength(0);
+          expect(yield* spend.spent(GRANT)).toBe(0);
+        }),
+      );
+  }),
+);
+
+it.effect("a refused start falls back and is charged OpenAI's start minimum", () =>
+  withVoice(
+    {},
+    ({ voice, spend }) =>
+      Effect.gen(function* () {
+        const { lines, fiber } = yield* read(voice);
+        yield* Fiber.join(fiber);
+        expect(lines).toEqual([
+          { t: "spend", seconds: 15, usd: 0.0125 },
+          { t: "fallback", reason: "refused" },
+          { t: "end", reason: "fallback" },
+        ]);
+        expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(15), 9);
+      }),
+    "refused",
+  ),
+);
+
+it.effect(
+  "hears on the speech key, starts nothing from a delegation and speaks only released lines",
+  () =>
+    withVoice({}, ({ voice, fake }) =>
+      Effect.gen(function* () {
+        const { lines, id, send } = yield* read(voice);
+        expect(lines).toEqual([{ t: "open", voice: id, model: "gpt-live-1.2" }]);
+        const [session] = fake.sessions;
+        expect(Redacted.value(session!.input.key)).toBe(SPEECH_KEY);
+        expect(session!.input.session).toMatchObject({ model: "gpt-live-1.2", history: [] });
+        expect(JSON.stringify(lines)).not.toContain(SPEECH_KEY);
+
+        // The model answers by itself and delegates: nothing plays, nothing starts.
+        yield* session!.emit({
+          type: "session.input_transcript.delta",
+          event_id: "i1",
+          delta: "Open",
+        });
+        yield* session!.emit({ type: "session.delegation.created", delegation: { id: "d1" } });
+        yield* session!.emit({ type: "session.output_audio.delta", delta: VOICED });
+        yield* settle;
+        expect(kinds(lines)).toEqual(["open", "transcript"]);
+        // A line for an utterance that has not settled is not spoken yet.
+        yield* send({ m: "say", item: 1, text: "Done." });
+        expect(session!.sent).toEqual([]);
+
+        yield* TestClock.adjust("500 millis");
+        yield* settle;
+        expect(lines.at(-1)).toEqual({ t: "transcript", item: 1, text: "Open", final: true });
+        yield* send({ m: "say", item: 2, text: "Done." });
+        yield* send({ m: "say", item: 1, text: "Opened main.py." });
+        expect(session!.sent).toEqual([
+          {
+            type: "session.commentary.append",
+            event_id: "say_1",
+            delegation_id: "d1",
+            content: "Opened main.py.",
+          },
+        ]);
+        // Its reply audio plays, cut into whole samples within the wire cap.
+        const reply = Buffer.alloc(12_000, 1).toString("base64");
+        yield* session!.emit({ type: "session.output_audio.delta", delta: reply });
+        yield* settle;
+        const audio = lines.filter((line) => line.t === "audio");
+        expect(audio.map((line) => line.seq)).toEqual([1, 2, 3]);
+        for (const line of audio) {
+          const bytes = Buffer.from(line.pcm, "base64").length;
+          expect(bytes % 2).toBe(0);
+          expect(bytes).toBeLessThanOrEqual(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES);
+        }
+        // Once the reply went quiet, the model's own words are dropped again.
+        yield* TestClock.adjust("2 seconds");
+        yield* session!.emit({ type: "session.output_audio.delta", delta: reply });
+        yield* settle;
+        expect(lines.filter((line) => line.t === "audio")).toHaveLength(3);
+      }),
+    ),
+);
+
+it.effect("mutes input while the reply plays and drops frames out of order", () =>
+  withVoice({}, ({ voice, fake }) =>
+    Effect.gen(function* () {
+      const { send } = yield* read(voice);
+      const [session] = fake.sessions;
+      const appended = () =>
+        session!.sent.filter((event) => event.type === "session.input_audio.append").length;
+      yield* send({ m: "audio", seq: 1, pcm: VOICED });
+      yield* send({ m: "audio", seq: 1, pcm: VOICED });
+      expect(appended()).toBe(1);
+      yield* send({ m: "mute" });
+      yield* send({ m: "audio", seq: 2, pcm: VOICED });
+      yield* send({ m: "unmute" });
+      yield* send({ m: "audio", seq: 3, pcm: QUIET });
+      expect(session!.sent.map((event) => event.type)).toEqual([
+        "session.input_audio.append",
+        "session.input_audio.mute",
+        "session.input_audio.unmute",
+        "session.input_audio.append",
+      ]);
+      expect(yield* voice.send({ session: GRANT, voice: "vunknown", m: "close" })).toBe(
+        "not_found",
+      );
+    }),
+  ),
+);
+
+it.effect("closes after a minute with no voiced frame and charges it per second", () =>
+  withVoice({}, ({ voice, fake, spend }) =>
+    Effect.gen(function* () {
+      const { lines, fiber, send } = yield* read(voice);
+      yield* TestClock.adjust("30 seconds");
+      yield* send({ m: "audio", seq: 1, pcm: VOICED });
+      // Quiet frames keep nothing open.
+      yield* send({ m: "audio", seq: 2, pcm: QUIET });
+      yield* TestClock.adjust("59 seconds");
+      expect(fake.sessions[0]!.closed()).toBe(false);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(fiber);
+      expect(tail(lines)).toEqual([
+        { t: "spend", seconds: 90, usd: 0.075 },
+        { t: "end", reason: "idle" },
+      ]);
+      expect(fake.sessions[0]!.sent.at(-1)?.type).toBe("session.close");
+      expect(fake.sessions[0]!.closed()).toBe(true);
+      expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(90), 9);
+    }),
+  ),
+);
+
+it.effect("ends at the session cap before the next minute could bill, and never passes it", () =>
+  withVoice({ capUsd: 0.06 }, ({ voice, fake, spend }) =>
+    Effect.gen(function* () {
+      const { lines, fiber, send } = yield* read(voice);
+      yield* send({ m: "audio", seq: 1, pcm: VOICED });
+      yield* TestClock.adjust("50 seconds");
+      yield* Fiber.join(fiber);
+      expect(tail(lines)).toEqual([
+        { t: "fallback", reason: "budget" },
+        { t: "end", reason: "fallback" },
+      ]);
+      expect(fake.sessions[0]!.closed()).toBe(true);
+      expect(yield* spend.spent(GRANT)).toBeLessThanOrEqual(0.06);
+      expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(46), 9);
+      // Nothing more goes to OpenAI once the limit ended it.
+      const sent = fake.sessions[0]!.sent.length;
+      expect(yield* voice.send({ session: GRANT, voice: "x", m: "close" })).toBe("not_found");
+      expect(fake.sessions[0]!.sent).toHaveLength(sent);
+    }),
+  ),
+);
+
+it.effect("ends when the grant ends, falls back when the team rule turns GPT-Live off", () =>
+  Effect.gen(function* () {
+    for (const [change, expected] of [
+      [(state: World) => void (state.grantOk = false), [{ t: "end", reason: "revoked" }]],
+      [
+        (state: World) => void (state.rules = rulesWith({ providers: ["openai"] })),
+        [
+          { t: "fallback", reason: "team_rules" },
+          { t: "end", reason: "fallback" },
+        ],
+      ],
+    ] as const)
+      yield* withVoice({}, ({ voice, fake, state }) =>
+        Effect.gen(function* () {
+          const { lines, fiber } = yield* read(voice);
+          change(state);
+          yield* TestClock.adjust("1 second");
+          yield* Fiber.join(fiber);
+          expect(lines.filter((line) => line.t !== "spend").slice(1)).toEqual(expected);
+          expect(fake.sessions[0]!.closed()).toBe(true);
+        }),
+      );
+  }),
+);
+
+it.effect("Stop and a reader that goes away both close the socket and charge the session", () =>
+  withVoice({}, ({ voice, fake, spend }) =>
+    Effect.gen(function* () {
+      const stopped = yield* read(voice);
+      yield* stopped.send({ m: "close" });
+      yield* Fiber.join(stopped.fiber);
+      expect(tail(stopped.lines)).toEqual([
+        { t: "spend", seconds: 15, usd: 0.0125 },
+        { t: "end", reason: "closed" },
+      ]);
+      expect(fake.sessions[0]!.sent.map((event) => event.type)).toEqual(["session.close"]);
+
+      // The lane is free again: the next press opens a new session, and its reader leaves.
+      const gone = yield* read(voice);
+      expect(gone.id).not.toBe(stopped.id);
+      yield* Fiber.interrupt(gone.fiber);
+      expect(fake.sessions[1]!.closed()).toBe(true);
+      expect(yield* spend.spent(GRANT)).toBeCloseTo(voiceUsd(30), 9);
+    }),
+  ),
+);
