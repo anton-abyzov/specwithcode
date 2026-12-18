@@ -490,6 +490,14 @@ const SOURCE_FILE_ENDINGS: ReadonlySet<string> = new Set(
   LIVE_AGENT_FILE_EXTENSIONS.filter((ext) => !["py", "rs", "md"].includes(ext)),
 );
 
+/** Entry file names that end like a country site (`ENTRY_FILES` in openFiles.ts). */
+export const ENTRY_FILE_HOSTS: ReadonlySet<string> = new Set([
+  "main.py",
+  "app.py",
+  "manage.py",
+  "main.rs",
+]);
+
 /** A spoken or written site: a known name or a literal domain ("x.com", "x dot com"). */
 export function siteUrl(slot: string): string | null {
   const written = slot
@@ -508,7 +516,9 @@ export function siteUrl(slot: string): string | null {
   if (!domain) return null;
   const host = domain[1]!;
   // "index.ts", "main.go", "package.json" are files: no site ends in a source file's extension.
-  if (SOURCE_FILE_ENDINGS.has(host.slice(host.lastIndexOf(".") + 1))) return null;
+  // "main.py" and "app.py" are a project's entry files, never the sites of Paraguay.
+  if (SOURCE_FILE_ENDINGS.has(host.slice(host.lastIndexOf(".") + 1)) || ENTRY_FILE_HOSTS.has(host))
+    return null;
   const url = SITE_HOSTS.get(host) ?? `https://${spoken.includes("www.") ? "www." : ""}${host}/`;
   return isVisitUrl(url) ? url : null;
 }

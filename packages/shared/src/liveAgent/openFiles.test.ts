@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { matchInstant, matchSite } from "./instantCommands.ts";
-import { manifestHints, parseFileRequest, pickEntry, titleParts } from "./openFiles.ts";
+import { ENTRY_FILE_HOSTS, matchInstant, matchSite } from "./instantCommands.ts";
+import {
+  ENTRY_FILES,
+  manifestHints,
+  parseFileRequest,
+  pickEntry,
+  titleParts,
+} from "./openFiles.ts";
 
 const vscode = { name: "Code", bundleId: "com.microsoft.VSCode" };
 const chrome = { name: "Google Chrome", bundleId: "com.google.Chrome" };
@@ -44,6 +50,12 @@ describe("parseFileRequest", () => {
       expect(matchSite(text), text).toBeNull();
       expect(instant(text)?.some((line) => line.startsWith("visit")) ?? false, text).toBe(false);
     }
+    // Every entry name that ends like a country site is never read as one.
+    const siteLike = ENTRY_FILES.map((path) =>
+      path.slice(path.lastIndexOf("/") + 1).toLowerCase(),
+    ).filter((name) => /\.(?:py|rs|md)$/.test(name) && !name.startsWith("_"));
+    expect(new Set(siteLike)).toEqual(ENTRY_FILE_HOSTS);
+    expect(matchSite("open main.py")).toBeNull();
     expect(instant("open linkedin.com", chrome)).toEqual(['visit "https://www.linkedin.com/"']);
     expect(instant("open x.com", chrome)).toEqual(['visit "https://x.com/"']);
     expect(instant("open docs.rs", chrome)).toEqual(['visit "https://docs.rs/"']);
