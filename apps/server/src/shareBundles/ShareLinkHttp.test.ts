@@ -267,6 +267,7 @@ const setupWith = (extra: number, compare?: Parameters<typeof makeRoutes>[0], la
       grant,
       state,
       archive,
+      dir,
       sharing,
       sql,
       signer,
@@ -962,7 +963,7 @@ it.effect(
 
 it.effect("shares verified ZIP layouts across resumes and discards them on move and delete", () =>
   Effect.gen(function* () {
-    const { sharing, request, grant, manifest, replacement } = yield* setup;
+    const { sharing, request, grant, manifest, replacement, dir } = yield* setup;
     const first = yield* grant("copy"),
       second = yield* grant("copy");
     const read = (url: string) => request(url + "zip", { range: "bytes=1-1" });
@@ -981,6 +982,12 @@ it.effect("shares verified ZIP layouts across resumes and discards them on move 
       expect(verify).toHaveBeenCalledTimes(2);
       expect((yield* read(first.url!)).status).toBe(206);
       expect(verify).toHaveBeenCalledTimes(3);
+      const folder = NodePath.join(dir, "userdata", "share-bundles", "bundles", replacement.id);
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(NodePath.join(folder, "persi-share.json"), "{}"),
+      );
+      expect((yield* read(first.url!)).status).toBe(404);
+      expect(verify).toHaveBeenCalledTimes(4);
       yield* sharing.remove(manifest.id, () => Effect.void);
       expect(sharing.zipLayouts.has(manifest.id)).toBe(false);
     } finally {
