@@ -529,6 +529,11 @@
       "valid": true
     },
     {
+      "name": "framed focus observation",
+      "line": "{\"id\":4,\"op\":\"observe\",\"elements\":\"focus\",\"yield\":\"persi\"}",
+      "valid": true
+    },
+    {
       "name": "observe yield any",
       "line": "{\"id\":4,\"op\":\"observe\",\"elements\":false,\"yield\":\"any\"}",
       "valid": true

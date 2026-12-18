@@ -1747,9 +1747,11 @@ describe("the turn loop", () => {
   });
 
   it("presses a counted key as one local step with no model (t98)", async () => {
-    const r = loopRig("act");
+    const r = loopRig("act", { capabilities: ["focusFrame"] });
     r.typed("press tab 3 times");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent[0]).toMatchObject({ op: "observe", elements: "focus", yield: "persi" });
+    expect(r.sent.filter((m) => m.op === "observe" && m.elements === false)).toHaveLength(3);
     expect(r.server.turn).not.toHaveBeenCalled();
     expect(r.sent.filter((body) => body.op === "act").map((body) => body.command)).toEqual([
       { verb: "press", keys: ["tab"] },
@@ -1759,10 +1761,38 @@ describe("the turn loop", () => {
     expect(r.rows[0]).toMatchObject({ kind: "instant", outcome: "done" });
   });
 
+  it("keeps the original focus pin and refuses a changed field before instant typing", async () => {
+    const r = loopRig("act", {
+      capabilities: ["focusFrame", "facts"],
+      answers: {
+        observe: (body) =>
+          frameBody({
+            elements: [],
+            focused: textFocus(
+              body.op === "observe" && body.elements === "focus" ? "Search" : "Message",
+            ),
+          }),
+      },
+    });
+    r.typed("type apples");
+    await flush();
+    expect(r.sent.filter((m) => m.op === "observe").map((m) => m.elements)).toEqual([
+      "focus",
+      false,
+    ]);
+    expect(r.count("act")).toBe(0);
+    expect(r.count("say")).toBe(1);
+    expect(r.server.turn).not.toHaveBeenCalled();
+  });
+
   it("does not call an instant scroll done when nothing on screen moved", async () => {
-    const r = loopRig("act", { answers: { waitChange: () => ({ changed: false, t: 30 }) } });
+    const r = loopRig("act", {
+      capabilities: ["focusFrame"],
+      answers: { waitChange: () => ({ changed: false, t: 30 }) },
+    });
     r.typed("scroll down");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent[0]).toMatchObject({ op: "observe", elements: true, yield: "persi" });
     expect(r.rows[0]).toMatchObject({ kind: "instant", outcome: "unverified" });
   });
 

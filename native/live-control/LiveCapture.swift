@@ -952,7 +952,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// The display, the exclusions the filter was built under and the processes it opted in.
   private var streaming: (display: AgentDisplayMap, exclusions: AgentExclusions, included: Set<pid_t>)?
   /// The preparation in flight: its generation, its display and everyone waiting on it.
-  private var preparing: (generation: Int, display: UInt32, callbacks: [(Bool) -> Void])?
+  private var preparing: (generation: Int, display: UInt32, refresh: Refresh?, callbacks: [(Bool) -> Void])?
   /// A stop or an invalidation ends every callback of the older generation.
   private var gate = CaptureGate()
   /// The filter the current stream was built with; a frame is used only under the current one.
@@ -1161,6 +1161,18 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     return current(frame)
   }
 
+  /// While listing windows for a replacement, the same stream can still deliver a late frame.
+  /// Only a newer sample or a matching idle confirmation in the original epoch can win.
+  struct Refresh {
+    let epoch: Int
+    let previous: Double?
+
+    func accepts(_ frame: AgentFrame, nowMs: Double, current: (AgentFrame) -> Bool) -> Bool {
+      frame.epoch == epoch && (previous.map { frame.t > $0 } ?? true)
+        && LiveCapture.reusable(frame, nowMs: nowMs, current: current)
+    }
+  }
+
   func prepare(display: AgentDisplayMap?, within: TimeInterval = LiveCapture.prepareDeadline,
                completion: @escaping (Bool) -> Void) {
     guard let display, !gate.stopped else { completion(false); return }
@@ -1180,19 +1192,21 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
       preparing = pending
       return
     }
+    var refresh: Refresh?
     if let streaming, streaming.display == display, filterStillValid(exclusions), stream != nil,
        includes(NSWorkspace.shared.frontmostApplication?.processIdentifier) {
       lock.lock()
       let cached = store.newest
+      refresh = Refresh(epoch: store.epoch, previous: cached?.t)
       lock.unlock()
-      // A static desktop can stop producing complete samples. Rebuild once
-      // for a fresh first frame rather than relabelling an old frame.
       if Self.reusable(cached, nowMs: helperTime, current: currentFrame) {
         completion(true)
         return
       }
     }
-    stopStream()
+    // Start listing immediately, without a grace period. Never keep a stream across a
+    // display change, a new exclusion or a front app missing from the filter.
+    if refresh == nil { stopStream() }
     #if PERSI_FIXTURE_DIAGNOSTICS
     preparationStarted = now
     preparationMs = 0
@@ -1204,7 +1218,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     #endif
     let wanted = exclusions
     let generation = gate.begin()
-    preparing = (generation, display.displayID, [completion])
+    preparing = (generation, display.displayID, refresh, [completion])
     // A preparation that has not settled by its deadline fails, never hangs its callers.
     DispatchQueue.main.asyncAfter(deadline: .now() + min(within, Self.prepareDeadline)) { [weak self] in
       guard let self, self.preparing?.generation == generation else { return }
@@ -1256,8 +1270,12 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
   private func build(_ generation: Int, _ display: AgentDisplayMap, _ wanted: AgentExclusions,
                      _ content: SCShareableContent?, _ error: Error?) {
-    // Stopped or invalidated while the system listed windows: that already settled the waiters.
-    guard gate.isCurrent(generation) else { return }
+    // Stop, invalidation or a fresh sample may already have settled this preparation.
+    guard gate.isCurrent(generation), preparing?.generation == generation else { return }
+    if preparing?.refresh != nil {
+      preparing?.refresh = nil
+      stopStream()
+    }
     #if PERSI_FIXTURE_DIAGNOSTICS
     listedAt = now
     #endif
@@ -1470,6 +1488,18 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// so a callback may flush, wait again or stop: a nested call sees only the waiters still
   /// waiting and every waiter answers exactly once.
   private func deliver() {
+    if let pending = preparing, let refresh = pending.refresh, let stream,
+       let frame = lock.withLock({ store.newest }), frame.map.displayID == pending.display,
+       refresh.accepts(frame, nowMs: helperTime, current: currentFrame),
+       streams.isLive(ObjectIdentifier(stream)), includes(frame.view?.pid),
+       filterStillValid(exclusionsNow()), admits() {
+      #if PERSI_FIXTURE_DIAGNOSTICS
+      preparationMs = Int(((now - preparationStarted) * 1000).rounded())
+      reportSamples("late-frame")
+      #endif
+      // Settle before taking the waiter snapshot: a callback can request a frame or stop.
+      settle(pending.generation, true)
+    }
     lock.lock()
     let frame = store.newest
     let snapshot = store

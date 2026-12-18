@@ -399,7 +399,8 @@ enum LiveElements {
 
   /// The front app's focused window and up to 150 elements on the observed display. Secure fields
   /// and everything inside them are skipped. Bounded by `budget` seconds of AX traffic.
-  static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval) -> AgentSnapshot {
+  static func snapshot(pid: pid_t, map: AgentDisplayMap, elements wanted: Bool, budget: TimeInterval,
+                       keepWindowFrame: Bool = false) -> AgentSnapshot {
     let ax = AgentAX(budget: budget)
     let application = AXUIElementCreateApplication(pid)
     let window = ax.element(application, kAXFocusedWindowAttribute) ?? ax.element(application, kAXMainWindowAttribute)
@@ -415,7 +416,8 @@ enum LiveElements {
     let title = AgentText.line(ax.string(window, kAXTitleAttribute), max: 200)
     let id = windowFrame.flatMap { windowID(pid: pid, frame: $0, fullScreen: ax.bool(window, "AXFullScreen") == true) }
     guard wanted else {
-      return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: [], focusElement: focusElement)
+      return AgentSnapshot(window: id.map { ($0, title) }, focused: focus, elements: [], focusElement: focusElement,
+                           windowFrame: keepWindowFrame ? windowFrame : nil)
     }
     typealias Found = (role: String, name: String, frame: CGRect, element: AXUIElement)
     var controls: [Found] = []
