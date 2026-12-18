@@ -389,6 +389,14 @@ describe("instant grammar: the front window's size", () => {
     expect(matchInstant("maximize Code", { ...base, app: notes })).toBeNull();
   });
 
+  it("marks “this window” steps apart from ones that name the app in front (1884)", () => {
+    // With Persi in front, "this window" was Persi's; a named app is the person's own choice.
+    for (const text of ["Make this window bigger.", "make it smaller", "maximize", "put it back"])
+      expect(matchInstant(text, inCode)?.deicticWindow, text).toBe(true);
+    for (const text of ["maximize Code", "make VS Code full screen"])
+      expect(matchInstant(text, inCode), text).toEqual({ lines: ["window full"] });
+  });
+
   it("reads back as a command the planner may also write, and the gate allows it in VS Code", () => {
     for (const action of ["full", "fill", "bigger", "smaller", "restore", "exit"] as const) {
       const parsed = parseCommandLine(`window ${action}`, frame);

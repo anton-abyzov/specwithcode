@@ -1086,11 +1086,12 @@ function windowDoneText(reason: string, action: WindowAction): string | null {
 }
 
 /**
- * A window step ("make this window bigger") on an app a look brought forward from behind Persi.
- * The person said "this window" while looking at Persi, so the window is not one they chose.
- * "refuse" stops before any input and names the app, which is now in front; "act" resizes it
- * and names it after. The owner decides; flip this one line. Close, quit, keys and named
- * controls are not window steps and still act past Persi (owner's decision of December 16).
+ * "Make this window bigger" (any "this window" step of the instant grammar) on an app a look
+ * brought forward from behind Persi. The person said "this window" while looking at Persi, so
+ * the window is not one they chose. "refuse" stops before any input and names the app, which is
+ * now in front; "act" resizes it and names it after. The owner decides; flip this one line. A
+ * request that names the app ("maximize Chrome"), close, quit, keys and named controls still act
+ * past Persi (owner's decision of December 16).
  */
 export const YIELDED_WINDOW_STEP: "refuse" | "act" = "refuse";
 
@@ -2903,6 +2904,33 @@ export class LiveAgentLoop {
       if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
       return;
     }
+    const window = results[0];
+    if (
+      match.deicticWindow &&
+      obs.yieldedFrom !== undefined &&
+      YIELDED_WINDOW_STEP === "refuse" &&
+      window?.kind === "command" &&
+      window.command.verb === "window"
+    ) {
+      // "This window" was Persi's: nothing is resized in a window the person never chose. The
+      // look already brought that app forward, so asking again acts on the window they now see.
+      this.#parsed(task, window);
+      this.#history(task, window, "refused", "persi_front");
+      task.steps.push("refused");
+      await this.#say(yieldedWindowText(obs.app.name, window.command.action), gen).catch(
+        () => null,
+      );
+      if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
+      return;
+    }
+    if (
+      match.deicticWindow &&
+      obs.yieldedFrom !== undefined &&
+      window?.kind === "command" &&
+      window.command.verb === "window"
+    )
+      // The other rule: the step runs, and a proven change names the window it changed.
+      task.note = yieldedWindowText(obs.app.name, window.command.action);
     return this.#runLocal(task, results, obs, gen, match.layout ? "layout" : "instant");
   }
 
@@ -4692,18 +4720,6 @@ export class LiveAgentLoop {
         this.#mode !== "act")
     )
       return this.#finish(task, "refused");
-    if (
-      command.verb === "window" &&
-      task.yieldedTo !== undefined &&
-      YIELDED_WINDOW_STEP === "refuse"
-    ) {
-      // "This window" was Persi's: nothing is resized in a window the person never chose.
-      this.#history(task, line, "refused", "persi_front");
-      task.steps.push("refused");
-      await this.#say(yieldedWindowText(task.yieldedTo, command.action), gen).catch(() => null);
-      if (!this.#stale(gen) && !task.finished) this.#finish(task, "refused");
-      return;
-    }
     const target = targetOf(command, obs);
     const keyed = command.verb === "type" || command.verb === "press";
     const real = !simulated;

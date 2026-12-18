@@ -4215,6 +4215,18 @@ describe("the owner's first real test, replayed offline", () => {
     ]);
   });
 
+  it("still resizes past Persi when the request names the app now in front", async () => {
+    const helper = persiInFront();
+    const r = loopRig("act", { answers: { observe: helper.observe } });
+    r.typed("Maximize Google Chrome");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.sent.filter((s) => s.op === "act").map((s) => s.op === "act" && s.command)).toEqual([
+      { verb: "window", action: "full" },
+    ]);
+    expect(r.rows[0]?.outcome).toBe("done");
+    expect(said(r).join(" ")).not.toMatch(/Persi's own window/);
+  });
+
   it("names the window's app when a resize is refused, past Persi or not", async () => {
     expect(finalRefusalText("not_resizable", "Calendar")).toBe(
       "The Calendar window cannot change size.",

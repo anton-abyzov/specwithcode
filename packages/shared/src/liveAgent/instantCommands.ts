@@ -61,6 +61,11 @@ export interface InstantMatch {
   readonly lines: readonly string[];
   /** Kept typed so that model output can never invoke a layout by writing a command line. */
   readonly layout?: Extract<AgentCommand, { verb: "arrange" }>;
+  /**
+   * A window step for "this window" ("make it bigger", "put it back"), not one that names the
+   * app in front ("maximize Chrome"). With Persi in front, "this window" was Persi's.
+   */
+  readonly deicticWindow?: true;
 }
 
 function arrange(layout: NonNullable<InstantMatch["layout"]>): InstantMatch {
@@ -650,7 +655,11 @@ export function matchInstant(text: string, ctx: InstantContext): InstantMatch | 
   if (half && !isQuestion && /\b(?:window|half|snap|tile)\b/.test(lower))
     return arrange({ verb: "arrange", layout: half[1] === "left" ? "left" : "right", apps: [] });
   const resize = isQuestion ? null : windowAction(lower, ctx);
-  if (resize) return { lines: [`window ${resize}`] };
+  if (resize)
+    return {
+      lines: [`window ${resize.action}`],
+      ...(resize.named ? {} : { deicticWindow: true as const }),
+    };
 
   const scrolled = scrollLines(lower, ctx);
   if (scrolled) return { lines: scrolled };
@@ -910,19 +919,23 @@ function namesFrontApp(slot: string, app: InstantContext["app"]): boolean {
  * A size change for the front window, or null. A named app counts only when it is in front: the
  * planner opens any other app first, and a window is never picked by its title.
  */
-function windowAction(lower: string, ctx: InstantContext): WindowAction | null {
+function windowAction(
+  lower: string,
+  ctx: InstantContext,
+): { readonly action: WindowAction; readonly named: boolean } | null {
   const said = heardWindowWords(lower);
-  for (const [pattern, action] of WINDOW_PHRASES) if (pattern.test(said)) return action;
-  if (PUT_BACK.test(said)) return "restore";
+  for (const [pattern, action] of WINDOW_PHRASES)
+    if (pattern.test(said)) return { action, named: false };
+  if (PUT_BACK.test(said)) return { action: "restore", named: false };
   if (WINDOW_UNDO.test(said)) {
     const at = ctx.lastWindowAtMs;
     const age = at === undefined ? -1 : ctx.nowMs - at;
-    return age >= 0 && age <= INSTANT_WINDOW_UNDO_MS ? "restore" : null;
+    return age >= 0 && age <= INSTANT_WINDOW_UNDO_MS ? { action: "restore", named: false } : null;
   }
   const named =
     /^(?:maximize|max) (.+)$/.exec(said) ??
     /^(?:make|put|turn) (.+?) (?:in |into |to )?full screen$/.exec(said);
-  return named && namesFrontApp(named[1]!, ctx.app) ? "full" : null;
+  return named && namesFrontApp(named[1]!, ctx.app) ? { action: "full", named: true } : null;
 }
 
 /** Scroll up or down by notches, or as far as one scroll goes ("scroll to the top"). */
