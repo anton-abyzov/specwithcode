@@ -104,7 +104,7 @@ export function deciderNote(
     case "planner":
       return plan
         ? tx(
-            "{model} also rates its own steps on your ChatGPT plan. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",
+            "{model} also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",
             { model: planner.model },
           )
         : tx("{model} also rates its own steps. Nothing goes to another company.", {
@@ -154,6 +154,12 @@ export function missingKeyAlternatives(input: {
 }
 export const MISSING_DECISIONS_KEY =
   "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.";
+/**
+ * The same under the safety check picker, where the chosen card above already says the check
+ * needs its own key. One line, so the picker fits the setup window without scrolling.
+ */
+export const MISSING_DECISIONS_KEY_SHORT =
+  "Nothing is sent or charged until you add a key or pick another check.";
 
 /**
  * Measured on December 17, 2026 on 71 written steps (server side, p50): Jev on OpenRouter 91 ms

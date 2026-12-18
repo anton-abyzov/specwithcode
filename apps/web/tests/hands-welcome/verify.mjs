@@ -1019,7 +1019,7 @@ for (const pass of ["light", "dark", "reduced"].filter((p) => !only[0] || only.i
     if ((await radio("OpenAI Decisions").getAttribute("aria-checked")) !== "true")
       failures.push(`plan check ${pass} ${width}: the saved OpenAI Decisions choice is not kept`);
     await shot("21b-plan-check-picker", [
-      "GPT-6.1 Terra also rates its own steps on your ChatGPT plan.",
+      "GPT-6.1 Terra also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan.",
       "No key needed.",
       "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
     ]);

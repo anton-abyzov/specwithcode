@@ -2074,7 +2074,9 @@ it("shows the no-key checks first beside the ChatGPT plan and keeps a saved Open
   const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
   const titles = ["Same model", "Built-in rules only", "Jev", "OpenAI Decisions (GPT-6 Luna)"];
   expect(cards.map((card, i) => card.startsWith(titles[i]!))).toEqual([true, true, true, true]);
-  expect(cards[0]).toContain("GPT-6.1 Terra also rates its own steps on your ChatGPT plan.");
+  expect(cards[0]).toContain(
+    "GPT-6.1 Terra also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan.",
+  );
   expect(cards[0]).toContain("No key needed.");
   expect(cards[1]).toContain("No key needed.");
   expect(cards[3]).toContain(

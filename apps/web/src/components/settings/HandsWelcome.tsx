@@ -113,7 +113,7 @@ import { statusReasonText } from "./LiveAgentSettings";
 import {
   DECIDER_MEASURED,
   JEV_SUGGESTED,
-  MISSING_DECISIONS_KEY,
+  MISSING_DECISIONS_KEY_SHORT,
   MODEL_ROLE,
   SAFETY_CHECK_PAGE_LINE,
   SAFETY_CHECK_ROLE,
@@ -1973,7 +1973,7 @@ export function HandsSteps({
       {needsCheckKey && (
         <>
           <p role="alert" className="text-sm text-muted-foreground">
-            {tx(MISSING_DECISIONS_KEY)}
+            {tx(MISSING_DECISIONS_KEY_SHORT)}
           </p>
           {checkKeyField}
         </>

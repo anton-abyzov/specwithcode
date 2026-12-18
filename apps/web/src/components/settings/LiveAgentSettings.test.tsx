@@ -433,7 +433,7 @@ describe("LiveAgentSettings", () => {
       saved: "openai-decisions",
     });
     expect(text()).toContain(
-      "gpt-test also rates its own steps on your ChatGPT plan. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",
+      "gpt-test also rates its own steps. Nothing goes to another company. Each checked step uses one more turn of your plan. No key needed.",
     );
     expect(text()).toContain(
       "Needs its own OpenAI API key and bills that API account, not your ChatGPT plan.",
