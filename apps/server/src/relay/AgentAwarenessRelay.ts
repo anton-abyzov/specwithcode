@@ -384,7 +384,12 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
   readonly environmentId: EnvironmentId;
   readonly startedAt: number;
   readonly projects: ReadonlyArray<
-    Pick<Project, "id" | "title"> & Partial<Pick<Project, "workspaceSettings">>
+    Pick<Project, "id" | "title"> & {
+      readonly workspaceSettings?:
+        | { readonly coordinatorThreadId?: string | null | undefined }
+        | null
+        | undefined;
+    }
   >;
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
 }): ReadonlyArray<ThreadId> {

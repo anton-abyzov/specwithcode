@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -91,6 +92,73 @@ describe("threadsWaitingOnPerson", () => {
       thread("reopened", { settledOverride: "settled", settledAt: DateTime.makeUnsafe(0) }),
     ]);
     expect([...waiting.keys()].toSorted()).toEqual(["approval", "open", "reopened"]);
+  });
+
+  it("excludes nested subagent lead-handled questions, unreadable pages, and advisors while keeping approvals and coordinator workers", () => {
+    const parent = thread("worker-parent", {
+      lineage: {
+        rootThreadId: ThreadId.make("worker-parent"),
+        parentThreadId: ThreadId.make("custom-coord"),
+        relationshipToParent: "subagent",
+      },
+      pendingRuntimeRequest: null,
+      latestRunId: RunId.make("run-parent"),
+      activeRunId: RunId.make("run-parent"),
+      status: "running",
+    });
+    const coordinatorWorker = thread("coord-worker", {
+      lineage: {
+        rootThreadId: ThreadId.make("coord-worker"),
+        parentThreadId: ThreadId.make("custom-coord"),
+        relationshipToParent: "subagent",
+      },
+    });
+    const nestedQuestion = thread("nested-q", {
+      lineage: {
+        rootThreadId: ThreadId.make("worker-parent"),
+        parentThreadId: ThreadId.make("worker-parent"),
+        relationshipToParent: "subagent",
+      },
+    });
+    const nestedUnreadable = thread("nested-unreadable", {
+      lineage: {
+        rootThreadId: ThreadId.make("worker-parent"),
+        parentThreadId: ThreadId.make("worker-parent"),
+        relationshipToParent: "subagent",
+      },
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make(`payment:v1:${"d".repeat(64)}:1`),
+        kind: "user_input",
+        unreadablePage: true,
+        createdAt: asked,
+      },
+    });
+    const nestedApproval = thread("nested-approval", {
+      lineage: {
+        rootThreadId: ThreadId.make("worker-parent"),
+        parentThreadId: ThreadId.make("worker-parent"),
+        relationshipToParent: "subagent",
+      },
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("cmd-sub"),
+        kind: "command",
+        createdAt: asked,
+      },
+    });
+    const advisor = thread("advisor-1", {
+      purpose: "advisor",
+      lineage: {
+        rootThreadId: ThreadId.make("custom-coord"),
+        parentThreadId: ThreadId.make("custom-coord"),
+        relationshipToParent: "subagent",
+      },
+    });
+    const waiting = threadsWaitingOnPerson(
+      environmentId,
+      [parent, coordinatorWorker, nestedQuestion, nestedUnreadable, nestedApproval, advisor],
+      new Map([["project-1", "custom-coord"]]),
+    );
+    expect([...waiting.keys()].toSorted()).toEqual(["coord-worker", "nested-approval"]);
   });
 
   it("changes its key when a thread starts or stops waiting", () => {

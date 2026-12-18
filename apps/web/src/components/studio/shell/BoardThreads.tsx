@@ -12,6 +12,7 @@ import {
   type ThreadId,
   type ThreadIncrementProgress,
 } from "@specweave-studio/contracts";
+import { attentionLeadThreadId } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { LaptopIcon, WifiOffIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -275,6 +276,9 @@ export function useBoardThreads(input: {
     };
     const fullName = (id: string, fallbackLabel?: string | null) =>
       labels.get(id) ?? fallbackLabel ?? name(id);
+    const threadByKey = new Map<string, EnvironmentThreadShell>(
+      threads.map((item) => [`${item.environmentId}\u0000${item.id}`, item]),
+    );
     const grouped = new Map<string, BoardThread[]>();
     const machines = new Set<string>();
     for (const thread of threads) {
@@ -291,12 +295,15 @@ export function useBoardThreads(input: {
       if (!link) continue;
       const incrementId = link.incrementId;
       const offline = machine.state === "unknown";
+      const leadId = attentionLeadThreadId(thread);
+      const lead =
+        leadId === null ? undefined : threadByKey.get(`${thread.environmentId}\u0000${leadId}`);
       const held = grouped.get(incrementId) ?? [];
       held.push({
         thread,
         tone: threadTone(thread, offline),
-        needsYou: projectThreadGroup(thread, offline) === "Needs you",
-        wait: boardThreadWait(thread, offline),
+        needsYou: projectThreadGroup(thread, offline, { lead }) === "Needs you",
+        wait: boardThreadWait(thread, offline, { lead }),
         status: threadStatusWord(
           thread,
           offline,

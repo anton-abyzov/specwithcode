@@ -43,7 +43,12 @@ const COORDINATOR_THREAD_PREFIX = "project-coordinator:";
 
 export interface ProjectThreadAwarenessV2Input {
   readonly environmentId: EnvironmentId;
-  readonly project: Pick<Project, "title"> & Partial<Pick<Project, "workspaceSettings">>;
+  readonly project: Pick<Project, "title"> & {
+    readonly workspaceSettings?:
+      | { readonly coordinatorThreadId?: string | null | undefined }
+      | null
+      | undefined;
+  };
   readonly coordinatorThreadId?: string | null | undefined;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,

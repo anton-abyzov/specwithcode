@@ -2,6 +2,7 @@ import { classifyProjectActions } from "@specweave-studio/shared/projectAttentio
 import {
   observeProjectThread,
   reportsToParentAgent,
+  subagentQuestionWait,
   threadDependencyWait,
 } from "@specweave-studio/client-runtime/state/projectAttention";
 import {
@@ -76,10 +77,21 @@ export function threadAttentionNote(thread: EnvironmentThreadShell): string | nu
 export function projectThreadGroup(
   thread: EnvironmentThreadShell,
   hostOffline = false,
+  context: {
+    readonly lead?: EnvironmentThreadShell | undefined;
+    readonly coordinatorThreadId?: string | null;
+  } = {},
 ): ProjectThreadGroup {
   if (thread.archivedAt !== null) return "Resolved";
   if (hostOffline) return thread.settledOverride === "settled" ? "Resolved" : "Offline";
-  if (classifyProjectActions(observeProjectThread(thread)).length > 0) return "Needs you";
+  const coordinatorThreadId = context.coordinatorThreadId ?? null;
+  const question = subagentQuestionWait(thread, context.lead, coordinatorThreadId);
+  if (
+    classifyProjectActions(
+      observeProjectThread(thread, "live", question !== null, coordinatorThreadId),
+    ).length > 0
+  )
+    return "Needs you";
   if (thread.settledOverride === "settled") return "Resolved";
   if (threadDependencyWait(thread)) return "Working";
   if (threadRuntimeIsActive(thread.runtime)) return "Working";

@@ -4,7 +4,11 @@ import type {
   ServiceUpdateBlocker,
 } from "@specweave-studio/contracts";
 import { presentThreadShell } from "@specweave-studio/client-runtime/state/models";
-import { observeProjectThread } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  attentionLeadThreadId,
+  observeProjectThread,
+  subagentQuestionWait,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import { classifyProjectActions } from "@specweave-studio/shared/projectAttention";
 
 /** The Needs you reasons a pending request gives: an answer, an approval or a sign-in. */
@@ -13,19 +17,33 @@ const PERSON_REASONS: ReadonlySet<string> = new Set(["input", "approval", "signi
 /**
  * The threads the live shell shows waiting on the person for a pending request,
  * read the way Needs you and the Threads pane read them: an archived or deleted
- * thread, and one resolved after its request was asked, wait on nobody. Each
- * thread maps to its pending actions' keys, so a new request on the same
- * thread changes the map too.
+ * thread, a nested subagent whose question belongs to its lead, and a thread
+ * resolved after its request was asked wait on nobody. Each thread maps to its
+ * pending actions' keys, so a new request on the same thread changes the map
+ * too.
  */
 export function threadsWaitingOnPerson(
   environmentId: EnvironmentId,
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  coordinatorIds?: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, string> {
   const waiting = new Map<string, string>();
+  const byId = new Map<string, OrchestrationV2ThreadShell>(
+    threads.map((thread) => [thread.id, thread]),
+  );
   for (const thread of threads) {
     if (thread.pendingRuntimeRequest === null) continue;
+    const presented = presentThreadShell(environmentId, thread);
+    const coordinatorThreadId = coordinatorIds?.get(thread.projectId) ?? null;
+    const leadId = attentionLeadThreadId(presented);
+    const leadRaw = leadId === null ? undefined : byId.get(leadId);
+    const question = subagentQuestionWait(
+      presented,
+      leadRaw === undefined ? undefined : presentThreadShell(environmentId, leadRaw),
+      coordinatorThreadId,
+    );
     const keys = classifyProjectActions(
-      observeProjectThread(presentThreadShell(environmentId, thread), "live"),
+      observeProjectThread(presented, "live", question !== null, coordinatorThreadId),
     )
       .filter((action) => PERSON_REASONS.has(action.reason))
       .map((action) => action.key);

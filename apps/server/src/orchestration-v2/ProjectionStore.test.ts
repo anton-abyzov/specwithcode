@@ -5429,7 +5429,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             checkpointScopeId: null,
             startedAt: t1,
             completedAt: null,
-            updatedAt: t1,
           },
         });
         yield* store.apply({
@@ -5599,7 +5598,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             checkpointScopeId: null,
             startedAt: t1,
             completedAt: null,
-            updatedAt: t1,
           },
         });
         yield* store.apply({
