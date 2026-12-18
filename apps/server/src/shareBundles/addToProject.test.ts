@@ -437,3 +437,51 @@ it.effect.each(["copy", "nested", "file"])(
       expect(yield* fs.readDirectory(state)).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("refuses ambiguous folder spellings before preview or copy writes anything", () =>
+  Effect.gen(function* () {
+    const { root, fs, folder } = yield* fixture;
+    for (const paths of [
+      ["Docs/a.txt", "docs/b.txt"],
+      ["café/a.txt", "cafe\u0301/b.txt"],
+      [".CLAUDE/a.json", ".claude/b.json"],
+    ]) {
+      for (const dryRun of [true, false]) {
+        const error = yield* addToProject(
+          { ...input, dryRun },
+          root,
+          bundle(paths.map((path) => entry(path))),
+          read,
+          guard,
+        ).pipe(Effect.flip);
+        expect(error.code).toBe("invalid");
+        for (const path of paths) expect(error.message).toContain(path);
+        expect(yield* fs.exists(folder)).toBe(false);
+      }
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("limits incomplete folder names to 255 UTF-8 bytes without splitting a character", () =>
+  Effect.gen(function* () {
+    const { root, fs } = yield* fixture;
+    const folder = "😀".repeat(63) + "abc";
+    const detail = bundle([{ ...entry("bad"), sha256: "0".repeat(64) }]);
+    const error = yield* copyBundle(
+      { ...input, folder },
+      root,
+      detail,
+      read,
+      guard,
+      NodePath.join(root, "missing"),
+    ).pipe(Effect.provideService(HostProcessPlatform, "darwin"), Effect.flip);
+    expect(error.code).toBe("integrity");
+    const names = yield* fs.readDirectory(root);
+    expect(names).toHaveLength(1);
+    const name = names[0]!;
+    expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+    expect(name).toMatch(/^😀+[.]persi-incomplete-[0-9a-f]{8}$/u);
+    expect(error.message).toContain(NodePath.join(root, name));
+    expect(yield* fs.readFileString(NodePath.join(root, name, "bad"))).toBe("ab");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

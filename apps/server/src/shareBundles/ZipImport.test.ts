@@ -628,3 +628,24 @@ it.effect(
       yield* empty;
     }).pipe(Effect.provide(config)),
 );
+
+it.effect.each([
+  ["Docs/a.txt", "docs/b.txt"],
+  ["café/a.txt", "cafe\u0301/b.txt"],
+  [".CLAUDE/a.json", ".claude/b.json"],
+] as const)(
+  "refuses inconsistent folder spellings in %s and %s before staging",
+  ([first, second]) =>
+    Effect.gen(function* () {
+      const { load, empty } = yield* fixture;
+      const entries = [first, second].map((path) => ({ ...file, path }));
+      const record = { ...manifest, entries, rootHash: shareBundleRootHash(entries) };
+      const error = yield* load([
+        ...entries.map(({ path }) => ({ ...data, name: "Book/" + path })),
+        header(record),
+      ]).pipe(Effect.flip);
+      expect(error.code).toBe("path_conflict");
+      for (const name of [first, second]) expect(error.message).toContain(name);
+      yield* empty;
+    }).pipe(Effect.provide(config)),
+);

@@ -15,6 +15,7 @@ import {
   shareBundlePath,
   sharePathPolicy,
   shareBundlePathConflict,
+  shareBundleConflictMessage,
   SHARE_BUNDLE_MANIFEST_NAME as manifestName,
 } from "@specweave-studio/shared/shareBundlePath";
 import * as Effect from "effect/Effect";
@@ -47,7 +48,7 @@ async function openChecked(path: string, policy: Policy) {
   const state = await NodeFSP.stat(policy.stateDir, { bigint: true });
   const home = await NodeFSP.stat(policy.home, { bigint: true });
   const same = (a: NodeFS.BigIntStats, b: NodeFS.BigIntStats) => {
-    // Unknown identities prove neither a safe match nor separation from state.
+    // ZIP import requires a volume that reports stable file identities.
     if (a.ino === 0n || b.ino === 0n) throw denied();
     return a.dev === b.dev && a.ino === b.ino;
   };
@@ -290,13 +291,7 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
     }
     if (!header) return yield* refuse("The bundle manifest is missing.");
     const conflict = shareBundlePathConflict([...files.keys(), manifestName]);
-    if (conflict)
-      return yield* refuse(
-        conflict.kind === "same-name"
-          ? "A zip path is repeated after folding."
-          : "A zip file is also a folder.",
-        "path_conflict",
-      );
+    if (conflict) return yield* refuse(shareBundleConflictMessage(conflict), "path_conflict");
     if (header.uncompressedSize > framing)
       return yield* refuse("The manifest exceeds 64 MiB.", "too_large");
     const member = header;
@@ -335,8 +330,9 @@ export const importZip = (path: string, policy: Policy, store: BundleStore["Serv
       if (policy.imitates) return yield* refuse("A file name imitates a settings path.");
       if (policy.git) return yield* refuse("A manifest path contains .git.");
     }
-    if (shareBundlePathConflict(names))
-      return yield* refuse("The manifest lists conflicting paths.", "path_conflict");
+    const manifestConflict = shareBundlePathConflict(names);
+    if (manifestConflict)
+      return yield* refuse(shareBundleConflictMessage(manifestConflict), "path_conflict");
     const expected = new Set(names);
     if (manifest.startPage !== undefined && !expected.has(manifest.startPage))
       return yield* refuse("The manifest start page is missing.");

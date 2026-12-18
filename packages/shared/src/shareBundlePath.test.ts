@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   SHARE_BUNDLE_MAX_PATH_BYTES,
@@ -120,4 +120,29 @@ it("folds compatibility forms and default ignorables for duplicates and prefixes
   // is separately refused at the policy boundary.
   expect(shareBundlePathKey(".gıt")).not.toBe(shareBundlePathKey(".GIT"));
   expect(shareBundlePathConflict(["ı.txt", "i.txt"])).toBeNull();
+});
+
+it("checks all 20,000 paths for folder spellings, including nested prefixes", () => {
+  const paths = Array.from({ length: 20_000 }, (_, i) => "root/Docs/" + i + "/file");
+  // Count just the synchronous check. One file lookup plus two per prefix.
+  const lookups = vi.spyOn(Map.prototype, "get");
+  let count: number;
+  let conflict;
+  try {
+    conflict = shareBundlePathConflict(paths);
+    count = lookups.mock.calls.length;
+  } finally {
+    lookups.mockRestore();
+  }
+  expect(conflict).toBeNull();
+  expect(count).toBeGreaterThanOrEqual(paths.length);
+  expect(count).toBeLessThanOrEqual(paths.length * 7);
+  paths[19_999] = "root/docs/end/other";
+  expect(shareBundlePathConflict(paths)).toEqual({
+    kind: "folder-spelling",
+    first: paths[0],
+    second: paths[19_999],
+  });
+  expect(shareBundlePathConflict(["Docs/a.txt", "Docs/b.txt"])).toBeNull();
+  expect(shareBundlePathConflict(["a／b/c", "a／b/d"])).toBeNull();
 });

@@ -10,11 +10,13 @@ import {
   ShareBundleError,
 } from "@specweave-studio/contracts";
 import {
+  SHARE_BUNDLE_MAX_SEGMENT_BYTES,
   shareBundlePath,
   shareBundlePathKey,
   sharePathPolicy,
   isShareSettingsFolder,
   shareBundlePathConflict,
+  shareBundleConflictMessage,
   occupiesShareManifestPath,
 } from "@specweave-studio/shared/shareBundlePath";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -134,6 +136,52 @@ async function cleanRecorded(
   if (incomplete) throw changed();
 }
 
+const rollbackPrefix = "share-rollback-";
+
+// Only direct children created for private rollback are sweep roots. Inside
+// one, unlink a link itself and never descend into its target.
+export const sweepShareRollbacks = (stateDir: string) => {
+  const remove = async (path: string, root: boolean): Promise<void> => {
+    const info = await stat(path);
+    if (!info.isDirectory()) {
+      if (!root) await NodeFSP.unlink(path);
+      return;
+    }
+    for (const name of await NodeFSP.readdir(path)) await remove(NodePath.join(path, name), false);
+    await NodeFSP.rmdir(path);
+  };
+  const warn = (cause: unknown) =>
+    Effect.logWarning("shareBundles.rollbackSweep.failed", { cause });
+  return Effect.tryPromise(() => NodeFSP.readdir(stateDir)).pipe(
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        names.filter(
+          (name) => name.startsWith(rollbackPrefix) && name.length > rollbackPrefix.length,
+        ),
+        (name) =>
+          Effect.tryPromise(() => remove(NodePath.join(stateDir, name), true)).pipe(
+            Effect.catch(warn),
+          ),
+        { discard: true },
+      ),
+    ),
+    Effect.catch(warn),
+    Effect.uninterruptible,
+  );
+};
+
+function incompletePath(destination: string) {
+  const suffix = ".persi-incomplete-" + NodeCrypto.randomUUID().slice(0, 8);
+  let remaining = SHARE_BUNDLE_MAX_SEGMENT_BYTES - Buffer.byteLength(suffix);
+  let stem = "";
+  for (const char of NodePath.basename(destination)) {
+    remaining -= Buffer.byteLength(char);
+    if (remaining < 0) break;
+    stem += char;
+  }
+  return NodePath.join(NodePath.dirname(destination), stem + suffix);
+}
+
 // Without descriptor-relative paths, never unlink through a mutable project
 // parent. Atomically move the tree into a private directory on the same volume
 // and check its identity again before removing any recorded children.
@@ -157,7 +205,7 @@ async function quarantine(
   try {
     const state = await realpathNative(stateDir);
     if ((await stat(state)).dev !== first.identity.dev) throw changed();
-    privateDir = await NodeFSP.mkdtemp(NodePath.join(state, "share-rollback-"));
+    privateDir = await NodeFSP.mkdtemp(NodePath.join(state, rollbackPrefix));
     const parent = await stat(privateDir);
     const target = NodePath.join(privateDir, "copy");
     await checkSource();
@@ -172,7 +220,7 @@ async function quarantine(
   } catch {
     if (moved) return moved;
     // Never copy across devices or recursively remove a tree in the project.
-    const incomplete = destination + ".persi-incomplete-" + NodeCrypto.randomUUID().slice(0, 8);
+    const incomplete = incompletePath(destination);
     try {
       await checkSource();
       if (await inspect(incomplete)) return destination;
@@ -213,8 +261,8 @@ async function copy(
     throw refuse("Choose a new folder name outside .git and tool settings.");
   if (manifest.entries.some((entry) => !safe(entry.path)))
     throw refuse("A bundle path is unsafe or contains .git.");
-  if (shareBundlePathConflict(manifest.entries.map((e) => e.path)))
-    throw refuse("The bundle has conflicting paths.");
+  const conflict = shareBundlePathConflict(manifest.entries.map((e) => e.path));
+  if (conflict) throw refuse(shareBundleConflictMessage(conflict));
   const risks: Array<ShareAddToProjectResult["risks"][number]> = [];
   // Keep exact names within each folded key. An alias must neither grant
   // consent nor overwrite a separate, exact tick.

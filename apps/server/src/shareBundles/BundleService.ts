@@ -27,6 +27,7 @@ import {
   type SharePreview,
   type SharePreviewInput,
 } from "@specweave-studio/contracts";
+import { shareBundleConflictMessage } from "@specweave-studio/shared/shareBundlePath";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -280,7 +281,7 @@ export const make = (options: BundleServiceOptions) =>
           if (seen.conflict)
             return yield* refuse(
               "path_conflict",
-              "Two bundle paths conflict. Remove one of them.",
+              shareBundleConflictMessage(seen.conflict),
               seen.conflict.second,
             );
           if (!entries.length)

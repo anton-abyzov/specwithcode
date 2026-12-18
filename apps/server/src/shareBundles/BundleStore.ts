@@ -39,6 +39,7 @@ import {
   occupiesShareManifestPath,
   shareBundlePath,
   shareBundlePathConflict,
+  shareBundleConflictMessage,
 } from "@specweave-studio/shared/shareBundlePath";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -49,6 +50,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { sweepShareRollbacks } from "./addToProject.ts";
 import { canonicalJson, verifyManifest } from "./BundleSigning.ts";
 import * as ServerConfig from "../config.ts";
 
@@ -215,7 +217,7 @@ export const make = (
   } = {},
 ) =>
   Effect.gen(function* () {
-    const root = (yield* ServerConfig.ServerConfig).shareBundlesDir;
+    const { shareBundlesDir: root, stateDir } = yield* ServerConfig.ServerConfig;
     const blobsDir = NodePath.join(root, BLOBS_DIR);
     const bundlesDir = NodePath.join(root, BUNDLES_DIR);
     // One writer at a time, so two freezes cannot both fit under the quota or race a sweep.
@@ -354,6 +356,7 @@ export const make = (
         : Effect.logWarning("shareBundles.sweep.skipped", { reason: "unreadable-bundle" });
     // Startup finishes before the store is exposed. An interrupted startup
     // must also finish sweeping before a replacement instance can start.
+    yield* sweepShareRollbacks(stateDir);
     yield* Effect.tryPromise(sweep).pipe(
       Effect.uninterruptible,
       Effect.flatMap(logSweep),
@@ -551,13 +554,7 @@ export const make = (
       }
       const conflict = shareBundlePathConflict(entries.map((entry) => entry.path));
       if (conflict !== null)
-        return refuse(
-          "path_conflict",
-          conflict.kind === "same-name"
-            ? `${conflict.first} and ${conflict.second} are one file on a disk that ignores case, so the bundle was not made. Remove one of them.`
-            : `${conflict.first} is a file and also a folder of ${conflict.second}, so the bundle was not made. Remove one of them.`,
-          conflict.second,
-        );
+        return refuse("path_conflict", shareBundleConflictMessage(conflict), conflict.second);
       return null;
     };
 

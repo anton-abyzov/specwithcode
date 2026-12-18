@@ -307,7 +307,7 @@ export const ShareScanCounts = Schema.Struct({
 export type ShareScanCounts = typeof ShareScanCounts.Type;
 
 export const SharePathConflict = Schema.Struct({
-  kind: Schema.Literals(["same-name", "folder-and-file"]),
+  kind: Schema.Literals(["same-name", "folder-and-file", "folder-spelling"]),
   first: Schema.String,
   second: Schema.String,
 });

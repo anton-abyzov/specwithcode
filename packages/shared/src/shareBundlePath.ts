@@ -116,17 +116,20 @@ export const occupiesShareManifestPath = (path: string): boolean =>
   shareBundlePathKey(path).split("/", 1)[0] === SHARE_BUNDLE_MANIFEST_NAME;
 
 export interface ShareBundlePathConflict {
-  /** `same-name`: equal after folding. `folder-and-file`: one path is a folder of the other. */
-  readonly kind: "same-name" | "folder-and-file";
+  /** Folder spellings must agree even when their child files have distinct names. */
+  readonly kind: "same-name" | "folder-and-file" | "folder-spelling";
   readonly first: string;
   readonly second: string;
 }
 
-/**
- * The first pair of entry paths that cannot both be written on every disk: two
- * that are equal after compatibility and case folding, or one that is a folder
- * prefix of another (`a/b` beside `a/b/c`). Null when the list is safe.
- */
+export function shareBundleConflictMessage({ kind, first, second }: ShareBundlePathConflict) {
+  if (kind === "folder-spelling")
+    return `“${first}” and “${second}” use different spellings of the same folder. Use one spelling.`;
+  if (kind === "folder-and-file") return `“${first}” is a file and also a folder of “${second}”.`;
+  return `“${first}” and “${second}” are repeated paths after folding.`;
+}
+
+/** A bounded number of lookups per file and folder prefix. Preserve both original paths for the preview. */
 export function shareBundlePathConflict(
   paths: ReadonlyArray<string>,
 ): ShareBundlePathConflict | null {
@@ -137,11 +140,21 @@ export function shareBundlePathConflict(
     if (taken !== undefined) return { kind: "same-name", first: taken, second: path };
     byKey.set(key, path);
   }
-  for (const path of paths) {
-    const parts = shareBundlePathKey(path).split("/");
-    for (let end = 1; end < parts.length; end += 1) {
-      const folder = byKey.get(parts.slice(0, end).join("/"));
-      if (folder !== undefined) return { kind: "folder-and-file", first: folder, second: path };
+  const folders = new Map<string, { spelling: string; first: string }>();
+  for (const [key, path] of byKey) {
+    const separators = path.matchAll(/[/／]/gu);
+    for (let end = key.indexOf("/"); end >= 0; end = key.indexOf("/", end + 1)) {
+      const prefix = key.slice(0, end);
+      const file = byKey.get(prefix);
+      if (file !== undefined) return { kind: "folder-and-file", first: file, second: path };
+      // A compatibility slash also folds to "/" but is part of the original name.
+      const separator = separators.next().value;
+      if (separator?.[0] !== "/") continue;
+      const spelling = path.slice(0, separator.index);
+      const previous = folders.get(prefix);
+      if (!previous) folders.set(prefix, { spelling, first: path });
+      else if (previous.spelling !== spelling)
+        return { kind: "folder-spelling", first: previous.first, second: path };
     }
   }
   return null;
