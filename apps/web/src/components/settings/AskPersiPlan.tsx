@@ -16,7 +16,9 @@ import {
   planCodexTestedPhrase,
   planFastestModel,
   planModelStepMs,
+  planRecommendedTier,
   planTierRuns,
+  planTierUsage,
   type LiveAgentPlanChoice,
   type LiveAgentPlanModel,
   type LiveAgentPlanState,
@@ -241,6 +243,7 @@ export function PlanChoicePanel({
   model,
   tier,
   savedModel,
+  showRecommended = true,
   onModel,
   onTier,
   disabled,
@@ -251,6 +254,8 @@ export function PlanChoicePanel({
   tier: LiveAgentPlanTier;
   /** The model consent was given for, when there is one; a different choice asks again. */
   savedModel?: string;
+  /** Marks the speed recommended for the chosen model (Faster where it is offered). */
+  showRecommended?: boolean;
   onModel: (id: string) => void;
   onTier: (tier: LiveAgentPlanTier) => void;
   disabled?: boolean;
@@ -262,6 +267,7 @@ export function PlanChoicePanel({
   // What the chosen speed runs at on the chosen model, when the model lacks it.
   const runs = chosen === undefined ? tier : planTierRuns(tier, chosen);
   const fastest = planFastestModel(models.map((entry) => entry.id));
+  const recommended = chosen === undefined ? undefined : planRecommendedTier(chosen);
   return (
     <div data-plan-choice className={cn("grid gap-3", className)}>
       {models.length > 0 && (
@@ -315,6 +321,18 @@ export function PlanChoicePanel({
               "Standard is the normal rate. Faster answers sooner but uses up your plan’s allowance sooner. Ultrafast answers fastest and uses it fastest, on models that offer it. A model without Ultrafast runs at Faster, or Standard. None of them buys credits.",
             )}
           </InfoTip>
+          {/* Said on the heading's own line, so the cards stay their usual height. */}
+          {showRecommended && recommended && chosen && (
+            <span
+              className="ml-auto text-xs font-normal text-muted-foreground"
+              data-plan-recommended-tier
+            >
+              {tx("Recommended for {model}: {tier}", {
+                model: chosen.label,
+                tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[recommended].label),
+              })}
+            </span>
+          )}
         </p>
         <div
           role="radiogroup"
@@ -333,25 +351,79 @@ export function PlanChoicePanel({
           ))}
         </div>
         <p className="text-xs text-muted-foreground" role="note">
-          {chosen === undefined || runs === tier
-            ? null
-            : tier === "faster"
-              ? `${tx("{model} has no faster tier on your plan, so its steps run at Standard.", {
-                  model: chosen.label,
-                })} `
-              : runs === "faster"
-                ? `${tx("{model} has no Ultrafast tier on your plan, so its steps run at Faster.", {
-                    model: chosen.label,
-                  })} `
-                : `${tx(
-                    "{model} has no Ultrafast tier on your plan, so its steps run at Standard.",
-                    { model: chosen.label },
-                  )} `}
+          {/* The speed that really runs and what it uses: when it differs from the pick, why. */}
+          {chosen !== undefined && (
+            <span className="text-foreground" data-plan-usage>
+              {`${
+                runs === tier
+                  ? planUsageLine(chosen, runs, tx)
+                  : [
+                      tier === "faster"
+                        ? tx(
+                            "{model} has no faster tier on your plan, so its steps run at Standard.",
+                            {
+                              model: chosen.label,
+                            },
+                          )
+                        : runs === "faster"
+                          ? tx(
+                              "{model} has no Ultrafast tier on your plan, so its steps run at Faster.",
+                              { model: chosen.label },
+                            )
+                          : tx(
+                              "{model} has no Ultrafast tier on your plan, so its steps run at Standard.",
+                              { model: chosen.label },
+                            ),
+                      planRunsUsage(chosen, runs, tx),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+              } `}
+            </span>
+          )}
           {tx(LIVE_AGENT_PLAN_WARM_SENTENCE)}
         </p>
       </div>
     </div>
   );
+}
+
+/** After a sentence naming the speed that runs: how fast it uses the plan, or nothing at Standard. */
+function planRunsUsage(
+  model: Pick<LiveAgentPlanModel, "id">,
+  runs: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  if (runs === "standard") return "";
+  const usage = planTierUsage(model.id, runs);
+  return usage === null
+    ? tx("That uses your plan faster than Standard.")
+    : tx("That is about {times} times the Standard rate.", { times: String(usage) });
+}
+
+/**
+ * What the speed that runs costs in plan allowance, in one line: Standard is the normal rate, a
+ * faster speed says how many times as fast it uses the plan where that rate is published.
+ */
+export function planUsageLine(
+  model: Pick<LiveAgentPlanModel, "id" | "label">,
+  runs: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  if (runs === "standard")
+    return tx("{model} runs at Standard, your plan’s normal rate.", { model: model.label });
+  const usage = planTierUsage(model.id, runs);
+  const tier = tx(LIVE_AGENT_PLAN_TIER_TEXT[runs].label);
+  return usage === null
+    ? tx("{model} runs at {tier}, which uses your plan faster than Standard.", {
+        model: model.label,
+        tier,
+      })
+    : tx("{model} runs at {tier}, which uses your plan about {times} times as fast as Standard.", {
+        model: model.label,
+        tier,
+        times: String(usage),
+      });
 }
 
 /**
@@ -638,6 +710,7 @@ export function PlanStatusPanel({
                   <button
                     type="button"
                     data-plan-choice-open
+                    data-return="plan-options"
                     disabled={disabled}
                     onClick={choice.onOpen}
                     className="w-fit text-start text-sm font-medium text-primary underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"

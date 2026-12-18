@@ -29,19 +29,38 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unkno
 /** The saved speed tier, in its own small file next to the Persi Jarvis settings. */
 export const LIVE_AGENT_PLAN_CHOICE_FILE = "live-agent-plan-choice.json";
 
+/**
+ * The saved tier and whether one was saved. A missing file reads as the default, not saved; a
+ * damaged one reads as the default but saved, so a setup never preselects a faster tier over it.
+ */
+export const readPlanTierChoice = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  stateDir: string,
+): Effect.Effect<{ readonly tier: LiveAgentPlanTier; readonly saved: boolean }> =>
+  Effect.gen(function* () {
+    const text = yield* fs.readFileString(path.join(stateDir, LIVE_AGENT_PLAN_CHOICE_FILE));
+    const value = decodeJson(text);
+    const tier = Option.isSome(value) ? (value.value as { tier?: unknown } | null)?.tier : null;
+    return {
+      tier: (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(tier)
+        ? (tier as LiveAgentPlanTier)
+        : LIVE_AGENT_PLAN_DEFAULT_TIER,
+      saved: true,
+    };
+  }).pipe(
+    Effect.catchTags({
+      PlatformError: (error) =>
+        Effect.succeed({
+          tier: LIVE_AGENT_PLAN_DEFAULT_TIER,
+          saved: error.reason._tag !== "NotFound",
+        }),
+    }),
+  );
+
 /** The saved tier; a missing or damaged file reads as the default, never as a faster tier. */
 export const readPlanTier = (fs: FileSystem.FileSystem, path: Path.Path, stateDir: string) =>
-  Effect.gen(function* () {
-    const text = yield* fs
-      .readFileString(path.join(stateDir, LIVE_AGENT_PLAN_CHOICE_FILE))
-      .pipe(Effect.option);
-    if (Option.isNone(text)) return LIVE_AGENT_PLAN_DEFAULT_TIER;
-    const value = decodeJson(text.value);
-    const tier = Option.isSome(value) ? (value.value as { tier?: unknown } | null)?.tier : null;
-    return (LIVE_AGENT_PLAN_TIERS as readonly unknown[]).includes(tier)
-      ? (tier as LiveAgentPlanTier)
-      : LIVE_AGENT_PLAN_DEFAULT_TIER;
-  }).pipe(Effect.orElseSucceed(() => LIVE_AGENT_PLAN_DEFAULT_TIER));
+  Effect.map(readPlanTierChoice(fs, path, stateDir), (choice) => choice.tier);
 
 /**
  * Saves the tier: written to a private temporary file of its own, then moved into place, so two
@@ -105,6 +124,7 @@ export function planStatusOf(input: {
   readonly resetsAtMs: number | null;
   readonly checkedAtMs: number;
   readonly tier: LiveAgentPlanTier;
+  readonly tierSaved: boolean;
   readonly models: readonly LiveAgentPlanModel[];
 }): LiveAgentPlanStatus {
   const text = describePlanState(input.state, undefined, input.version);
@@ -119,6 +139,7 @@ export function planStatusOf(input: {
     resetsAtMs: input.state === "limit_reached" ? input.resetsAtMs : null,
     checkedAtMs: input.checkedAtMs,
     tier: input.tier,
+    tierSaved: input.tierSaved,
     models: input.models,
   };
 }

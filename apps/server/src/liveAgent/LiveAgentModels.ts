@@ -126,7 +126,7 @@ import {
   PLAN_STATUS_MS,
   planStatusOf,
   probePlan,
-  readPlanTier,
+  readPlanTierChoice,
   writePlanTier,
 } from "./LiveAgentPlan.ts";
 import { checkConnection, checkVision } from "./LiveAgentRouteCheck.ts";
@@ -1106,14 +1106,17 @@ const make = Effect.gen(function* () {
       ? config.model
       : LIVE_AGENT_PLAN_DEFAULT_MODEL;
 
-  const planTier = readPlanTier(fs, path, stateDir);
+  const planTierChoice = readPlanTierChoice(fs, path, stateDir);
+  const planTier = Effect.map(planTierChoice, (choice) => choice.tier);
 
   const planStatus = (recheck: boolean) => {
     let model = LIVE_AGENT_PLAN_DEFAULT_MODEL;
     let tier: LiveAgentPlanTier = LIVE_AGENT_PLAN_DEFAULT_TIER;
+    // Unknown until the file is read: counted as saved, so nothing is preselected over it.
+    let tierSaved = true;
     return Effect.gen(function* () {
       model = planModel(yield* store.read);
-      tier = yield* planTier;
+      ({ tier, saved: tierSaved } = yield* planTierChoice);
       // The rules (a hold, no computer use, Codex not allowed) or an update hold stop the check
       // before Codex starts or OpenAI is asked anything. Only the planner counts here.
       if (
@@ -1131,6 +1134,7 @@ const make = Effect.gen(function* () {
           resetsAtMs: null,
           checkedAtMs: yield* Clock.currentTimeMillis,
           tier,
+          tierSaved,
           models: [],
         });
       }
@@ -1153,7 +1157,7 @@ const make = Effect.gen(function* () {
         now - last.status.checkedAtMs < PLAN_CHECK_FRESH_MS
       ) {
         // The limit seen since the check moves the state either way: reached, or lifted.
-        const shown = { ...last.status, tier };
+        const shown = { ...last.status, tier, tierSaved };
         const limit = client.lastLimit();
         if ((shown.state !== "ready" && shown.state !== "limit_reached") || limit === null)
           return shown;
@@ -1168,6 +1172,7 @@ const make = Effect.gen(function* () {
         ...checked,
         model,
         tier,
+        tierSaved,
         checkedAtMs: yield* Clock.currentTimeMillis,
       });
       planChecked = typeof client === "string" ? null : { status, client };
@@ -1189,6 +1194,7 @@ const make = Effect.gen(function* () {
               resetsAtMs: null,
               checkedAtMs,
               tier,
+              tierSaved,
               models: [],
             }),
           ),

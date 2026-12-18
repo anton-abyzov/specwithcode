@@ -33,6 +33,7 @@ const containers = new Set([
     NodePath.resolve(settings, file),
   ),
   NodePath.resolve(appSource, "components/sidebar/SidebarHands.tsx"),
+  NodePath.resolve(appSource, "components/sidebar/SidebarHandsMenu.tsx"),
 ]);
 export default defineConfig({
   root: fixture,
@@ -42,6 +43,8 @@ export default defineConfig({
       enforce: "pre",
       resolveId(source, importer) {
         if (!importer || !containers.has(importer.split("?")[0]!)) return;
+        // The sidebar menu's way into Settings: the fixture has no router, so it records the move.
+        if (source === "@tanstack/react-router") return mocks;
         const target = source.startsWith("~/")
           ? NodePath.resolve(appSource, source.slice(2))
           : source.startsWith(".")

@@ -97,7 +97,7 @@ import { projectsForOpen, routeLayer } from "./LiveAgentHttp.ts";
 import { KEEP_ALIVE_MS, keptAlive } from "./adapters/keepAlive.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as LiveAgentModels from "./LiveAgentModels.ts";
-import { planStatusOf } from "./LiveAgentPlan.ts";
+import { LIVE_AGENT_PLAN_CHOICE_FILE, planStatusOf, readPlanTierChoice } from "./LiveAgentPlan.ts";
 import * as LiveAgentSpend from "./LiveAgentSpend.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, OPENAI_CLIENT_SECRETS_URL } from "./LiveAgentSpeechSecret.ts";
@@ -3252,6 +3252,7 @@ it("checks the plan and reports exactly one state for each outcome", async () =>
       resetsAtMs: 1_800_000_000_000,
       checkedAtMs: 1,
       tier: "standard",
+      tierSaved: false,
       models: [],
     });
     expect(parsePlanStatus(status), state).toEqual(status);
@@ -3709,6 +3710,30 @@ it.effect("the plan check asks Codex nothing while the rules or an update hold i
   }).pipe(Effect.provide(h.socket));
 });
 
+it.effect("reads a missing speed file as never saved and a damaged one as saved", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "standard", saved: false });
+    // A path that exists but cannot be read as a file is not a first setup either.
+    const unreadable = yield* fs.makeTempDirectoryScoped();
+    yield* fs.makeDirectory(path.join(unreadable, LIVE_AGENT_PLAN_CHOICE_FILE));
+    expect(yield* readPlanTierChoice(fs, path, unreadable)).toEqual({
+      tier: "standard",
+      saved: true,
+    });
+    // A damaged file still means someone chose: no setup may preselect a faster speed over it.
+    yield* fs.writeFileString(path.join(dir, LIVE_AGENT_PLAN_CHOICE_FILE), "{not json");
+    expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "standard", saved: true });
+    yield* fs.writeFileString(
+      path.join(dir, LIVE_AGENT_PLAN_CHOICE_FILE),
+      JSON.stringify({ tier: "faster" }),
+    );
+    expect(yield* readPlanTierChoice(fs, path, dir)).toEqual({ tier: "faster", saved: true });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect(
   "the plan routes save the tier and model, warm on speech start and name each turn",
   () => {
@@ -3722,7 +3747,8 @@ it.effect(
         consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
       });
       const first = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
-      expect(first).toMatchObject({ state: "ready", tier: "standard" });
+      // No speed file yet: the default, marked as never saved, so only a new setup suggests one.
+      expect(first).toMatchObject({ state: "ready", tier: "standard", tierSaved: false });
       expect(first!.models.map((model) => model.id)).toEqual([
         LIVE_AGENT_PLAN_DEFAULT_MODEL,
         "gpt-6.3-astra",
@@ -3730,8 +3756,12 @@ it.effect(
       expect(first!.models[0]!.result).toBe("recommended");
       // The tier is saved and read back; a model the check did not list is refused.
       const faster = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: "faster" });
-      expect(parsePlanStatus(faster.body)?.tier).toBe("faster");
-      expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body.tier).toBe("faster");
+      expect(parsePlanStatus(faster.body)).toMatchObject({ tier: "faster", tierSaved: true });
+      // The cached check carries the saved mark too, not the one from before the save.
+      expect((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body).toMatchObject({
+        tier: "faster",
+        tierSaved: true,
+      });
       // Ultrafast is saved and read back from the file too; the stub's models list no tier.
       expect(first!.models.map((model) => model.ultrafast)).toEqual([false, false]);
       const ultrafast = yield* json("PUT", LIVE_AGENT_PLAN_CHOICE_ROUTE, { tier: "ultrafast" });
