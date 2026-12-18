@@ -1213,8 +1213,8 @@ jobs:
           # two servers from apps/server/src/bin.ts.
           pnpm install --frozen-lockfile --filter @specweave-studio/scripts --filter "specweave-studio..."
 
-      # As the release Mac does for its service archives: the native helper, and the static Linux
-      # one linked from macOS. The fleet tests then take a reading from the native one.
+      # The static Linux helpers, linked from macOS as the release Mac does for its Linux service
+      # archives, and a native one for the fleet tests to take a reading from.
       - name: Build the resource monitor helpers
         run: |
           node scripts/studio-fleet/resource-monitor-helper.mjs build --platform darwin --arch arm64 \

@@ -18,7 +18,12 @@ import { isUserOpenedApp } from "../process/userOpenedApps.ts";
 import { isSafeCgroupPath, parseUnifiedCgroupPath } from "../provider/acp/AcpSessionRuntime.ts";
 import { userBusCandidates, userBusEnv } from "../systemdUserBus.ts";
 import { setAgentWorkCgroup } from "./agentWorkCgroup.ts";
-import { parseMemory, parseProcessStat, type ProcessEntry } from "./MemoryGuard.ts";
+import {
+  parseMemory,
+  parseProcessStat,
+  SERVER_SIDECARS,
+  type ProcessEntry,
+} from "./MemoryGuard.ts";
 
 /**
  * On a Linux service, agent commands that exhaust memory made the whole machine
@@ -159,7 +164,7 @@ export function groupOf(
   ) {
     return "server";
   }
-  if (entry.comm === "cloudflared" && entry.ppid === ids.selfPid) return "server";
+  if (SERVER_SIDECARS.has(entry.comm) && entry.ppid === ids.selfPid) return "server";
   let at: ProcessEntry | undefined = entry;
   for (let hops = 0; at !== undefined && at.pid !== ids.selfPid && hops < 64; hops++) {
     if (isUserApp(at.pid)) return "apps";
