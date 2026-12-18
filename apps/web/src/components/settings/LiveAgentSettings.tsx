@@ -1854,7 +1854,7 @@ export function ConsentRow(props: {
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
-  /** Only the consent text changed since the person agreed: the recipients are the same. */
+  /** Only the consent wording changed since the person agreed: the recipients are the same. */
   readonly outdated?: boolean;
   /** A safety check runs, and gets a short text of each action. */
   readonly checks?: boolean;
@@ -1919,7 +1919,9 @@ export function ConsentRow(props: {
                     : props.modelChanged
                       ? tx("You chose another model. Agree again before the next start.")
                       : props.outdated
-                        ? tx("What is sent changed. Agree again before the next start.")
+                        ? tx(
+                            "The text about what is sent was updated. Agree again before the next start.",
+                          )
                         : props.changed
                           ? tx(
                               "Who receives your screen changed. Agree again before the next start.",

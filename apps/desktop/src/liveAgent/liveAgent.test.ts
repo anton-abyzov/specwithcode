@@ -8317,6 +8317,8 @@ describe("opening by name and the progress rule (t80)", () => {
         editorWindow?: Screen["window"];
         /** Same-owner windows on this display, when the helper says. */
         visibleWindows?: readonly number[];
+        /** The front app's focused window is on another display. */
+        otherDisplay?: boolean;
       } = {
         screen: { app: SAFARI, window: { id: 5, title: "Start Page" } },
       };
@@ -8330,6 +8332,7 @@ describe("opening by name and the progress rule (t80)", () => {
           app: state.screen.app,
           window: state.screen.window,
           ...(state.visibleWindows ? { visibleWindows: state.visibleWindows } : {}),
+          ...(state.otherDisplay ? { focusOnOtherDisplay: true } : {}),
           ...(state.persiFront && body?.op === "observe" && body.yield
             ? { yieldedFrom: "Persi" }
             : {}),
@@ -8420,6 +8423,48 @@ describe("opening by name and the progress rule (t80)", () => {
       r.state.editorWindow = null;
       r.state.visibleWindows = [];
       r.typed("Visual Studio Code");
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Which Visual Studio Code window? Bring it to the front, then say it again.",
+        ),
+      );
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("never runs in an editor window whose focus is on another display", async () => {
+      const r = followRig();
+      await r.openEditor();
+      // The person's editor is in front, but its focused window is on the other display.
+      r.state.otherDisplay = true;
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() =>
+        expect(r.says().at(-1)).toBe(
+          "Bring the Python Test window to the front, then say it again.",
+        ),
+      );
+      expect(r.turnRequests).toHaveLength(0);
+      // The editor brought back after a question shows its window on the other display too.
+      r.state.otherDisplay = false;
+      r.state.screen = { app: SAFARI, window: { id: 5, title: "Start Page" } };
+      r.typed("Open Chapter 3");
+      await vi.waitFor(() => expect(r.says().at(-1)).toBe("In Safari or in Python Test?"));
+      r.state.otherDisplay = true;
+      r.typed("Python Test");
+      await vi.waitFor(() => expect(r.says()).toHaveLength(3));
+      expect(r.says().at(-1)).toBe("Bring the Python Test window to the front, then say it again.");
+      expect(r.turnRequests).toHaveLength(0);
+      r.loop.close();
+    });
+
+    it("keeps a window the helper brought from behind Persi as not the person's pick", async () => {
+      const r = followRig({ capabilities: ALL });
+      // A cold launch proved the editor before its window showed: app only.
+      r.record.confirm(followUpTarget(VSCODE, null));
+      r.state.screen = { app: VSCODE, window: OTHER };
+      r.state.visibleWindows = [11, 12];
+      r.state.persiFront = true;
+      r.typed("Open Chapter 3");
       await vi.waitFor(() =>
         expect(r.says().at(-1)).toBe(
           "Which Visual Studio Code window? Bring it to the front, then say it again.",

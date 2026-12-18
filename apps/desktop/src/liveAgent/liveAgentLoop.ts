@@ -2338,7 +2338,10 @@ export class LiveAgentLoop {
         // Without the quick open, or after a takeover, the follow-up rule still decides. The look
         // above may have looked past a protected app and has no controls: it is never acted on.
         const miss =
-          single?.kind === "app" && this.#mode === "act" && this.#deps.followUp
+          single?.kind === "app" &&
+          !genericKind(single.name) &&
+          this.#mode === "act" &&
+          this.#deps.followUp
             ? this.#followUpMiss(plan, single.name, await (index ?? this.#appIndex(gen)), task.text)
             : null;
         if (this.#stale(gen) || task.finished) return;

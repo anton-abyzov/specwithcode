@@ -637,7 +637,9 @@ describe("LiveAgentSettings", () => {
     setBridge(bridge);
     await render(true, true);
     expect(text()).toContain(SCREEN_ONLY);
-    expect(text()).toContain("What is sent changed. Agree again before the next start.");
+    expect(text()).toContain(
+      "The text about what is sent was updated. Agree again before the next start.",
+    );
     expect(text()).not.toContain("Who receives your screen changed.");
     expect(button("Start").props.disabled).toBe(true);
     await click("Agree and allow");
