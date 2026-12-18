@@ -268,6 +268,12 @@ it.layer(NodeServices.layer)("server settings", (it) => {
           assert.isFalse(yield* ServerSettingsModule.webLinksEnabled(settings, sql));
           const toggle = yield* personSettings;
           yield* toggle(true);
+          // An unrelated app save renews the file binding without a second toggle.
+          yield* settings.updateSettings({ enableAgentBrowserAccess: false });
+          assert.deepEqual(
+            yield* sql`SELECT outcome FROM share_events WHERE kind='web_links_toggled'`,
+            [{ outcome: "on" }],
+          );
           const restarted = yield* ServerSettingsModule.ServerSettingsService.pipe(
             Effect.provide(
               Layer.fresh(ServerSettingsModule.layer.pipe(Layer.provide(ServerSecretStore.layer))),

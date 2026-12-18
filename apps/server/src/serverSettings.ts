@@ -1443,7 +1443,7 @@ const make = Effect.gen(function* () {
 
   const writeSettingsAtomically = Effect.fnUntraced(
     // `holdsPending`: written from the cached settings, so it saves every pending seed.
-    function* (settings: ServerSettings, holdsPending: boolean) {
+    function* (settings: ServerSettings, holdsPending: boolean, onRenamed?: () => void) {
       // Every load folds and cleans up an older app's project settings before
       // anything is saved, so a file this server writes is already in the
       // current shape. Marked so: otherwise the next reload would read a new
@@ -1476,9 +1476,15 @@ const make = Effect.gen(function* () {
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, pathService),
       );
+      onRenamed?.();
       if (settings.shareWebLinks) {
         const id = yield* events.lastToggle;
-        if (id === null) return yield* Effect.fail(new Error("Missing Web links approval."));
+        if (id === null)
+          return yield* new ServerSettingsError({
+            settingsPath,
+            operation: "write-file",
+            refusal: "Missing Web links approval.",
+          });
         const generation = yield* settingsGeneration(settingsPath, id);
         yield* secretStore.set(receiptName, new TextEncoder().encode(generation));
         yield* Ref.set(approved, id);
@@ -2508,7 +2514,10 @@ const make = Effect.gen(function* () {
               yield* dropUnusedTombstone;
               return yield* Effect.failCause(materializedExit.cause);
             }
-            const write = writeSettingsAtomically(next, true);
+            let renamed = false;
+            const write = writeSettingsAtomically(next, true, () => {
+              renamed = true;
+            });
             // A file edit may already have set the raw value to true. Explicit
             // confirmation still needs a receipt. Roll it back if the file fails.
             const writeExit = yield* Effect.exit(
@@ -2516,7 +2525,12 @@ const make = Effect.gen(function* () {
                 ? events
                     .toggleTransaction(
                       Effect.gen(function* () {
-                        if (!current.shareWebLinks || !(yield* events.lastToggle)) {
+                        const currentId = yield* Ref.get(approved);
+                        if (
+                          !current.shareWebLinks ||
+                          currentId === null ||
+                          (yield* events.lastToggle) !== currentId
+                        ) {
                           yield* events.insertInTransaction(
                             { kind: "web_links_toggled", outcome: "on", source: "person" },
                             yield* Clock.currentTimeMillis,
@@ -2542,11 +2556,7 @@ const make = Effect.gen(function* () {
             if (Exit.isFailure(writeExit)) {
               // SQL COMMIT can fail after rename. Restore the old file before
               // releasing the write permit or publishing a cached change.
-              if (
-                patch.shareWebLinks === true &&
-                !current.shareWebLinks &&
-                (yield* Ref.get(approved)) !== null
-              ) {
+              if (patch.shareWebLinks === true && !current.shareWebLinks && renamed) {
                 yield* Ref.set(approved, null);
                 yield* secretStore.remove(receiptName).pipe(Effect.ignore);
                 yield* writeSettingsAtomically(current, true).pipe(
@@ -2847,8 +2857,10 @@ const make = Effect.gen(function* () {
       yield* startWatcher;
       // Seeds a server that stopped before saving them left in the journal.
       const recovered = yield* pendingOverrides.recover;
-      yield* Cache.invalidate(settingsCache, cacheKey);
-      yield* getSettingsFromCache;
+      // Serialize startup validation with the watcher and person decisions.
+      yield* writeSemaphore.withPermits(1)(
+        Cache.invalidate(settingsCache, cacheKey).pipe(Effect.andThen(getSettingsFromCache)),
+      );
       if (recovered > 0) {
         yield* savePendingProjectOverrides;
         yield* pendingOverrides.scheduleSave(savePendingProjectOverrides, watcherScope);
