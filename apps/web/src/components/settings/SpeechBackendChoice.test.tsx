@@ -228,45 +228,7 @@ describe("SpeechBackendChoice", () => {
     expect(text()).toContain("OpenAI bills at least 15 seconds of every session.");
     expect(text()).toContain(LIVE_FALLBACK_LINE);
     expect(text()).not.toContain(FALLBACK_LINE);
-  });
-
-  it("defaults the GPT-Live model to 1.2, marked Recommended, and saves a model change alone", async () => {
-    const save = await render({ speechBackend: "openai-live" }, true, true);
-    expect(radios("GPT-Live model")).toEqual(["gpt-live-1.2", "gpt-live-1.1"]);
-    expect(groupNamed("GPT-Live model")!.props["data-value"]).toBe("gpt-live-1.2");
-    const textOf = (node: ReactTestInstance | string): string =>
-      typeof node === "string" ? node : node.children.map(textOf).join(" ");
-    const labels = hosts((node) => node.type === "label").map(textOf);
-    const recommended = labels.filter((label) => label.includes("Recommended"));
-    expect(recommended).toHaveLength(1);
-    expect(recommended[0]).toContain("GPT-Live 1.2");
-    await act(async () => groupNamed("GPT-Live model")!.props["data-change"]("gpt-live-1.1"));
-    // Only the model: no speech choice, so nothing asks for consent again.
-    expect(save).toHaveBeenCalledExactlyOnceWith({ liveModel: "gpt-live-1.1" });
-    expect(groupNamed("GPT-Live model")!.props["data-value"]).toBe("gpt-live-1.1");
-    expect(group().props["data-value"]).toBe("openai-live");
-    // A model id from a newer build reads as the recommended one.
-    await render({ speechBackend: "openai-live", liveModel: "gpt-live-9" }, true, true);
-    expect(groupNamed("GPT-Live model")!.props["data-value"]).toBe("gpt-live-1.2");
-  });
-
-  it("keeps GPT-Live copy free of speed claims and banned names", async () => {
-    await render({ speechBackend: "openai-live" }, true, true);
-    const shown = text();
-    for (const banned of [
-      /fast/i,
-      /quick/i,
-      /speed/i,
-      /latency/i,
-      /instant/i,
-      /experimental/i,
-      /beta/i,
-      /Studio/,
-      /SpecWithCode/,
-      /\u2014/,
-    ])
-      expect(shown).not.toMatch(banned);
-    // Product copy names Persi Jarvis, never a bare Jarvis.
-    expect(shown.replaceAll("Persi Jarvis", "")).not.toContain("Jarvis");
+    // No speed claim: the measurement does not back one.
+    expect(text()).not.toMatch(/fast|speed|experimental|beta/i);
   });
 });

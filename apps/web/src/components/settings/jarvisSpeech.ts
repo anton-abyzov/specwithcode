@@ -5,7 +5,6 @@ import {
   LIVE_AGENT_LIVE_USD_PER_MINUTE,
   type LiveAgentConfig,
   type LiveAgentLiveModel,
-  type LiveAgentSpeechBackend,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
 type Tx = (phrase: string, values?: Record<string, string>) => string;
@@ -79,7 +78,7 @@ export const LIVE_MODEL_OPTIONS: ReadonlyArray<{
 ];
 
 /** The speech choices that use the OpenAI speech key slot. */
-export const usesSpeechKey = (backend: string): backend is LiveAgentSpeechBackend =>
+export const usesSpeechKey = (backend: string): boolean =>
   backend === "openai-realtime" || backend === "openai-live";
 
 /** Matches the server's speechKeyFor. A plan, compatible server or safety check key cannot pay. */

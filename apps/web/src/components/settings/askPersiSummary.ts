@@ -215,7 +215,7 @@ export function setupSummary(
         ? tx("GPT-Live Transcribe, with this Mac as backup.")
         : tx("Speech to text on this Mac.");
   const replies =
-    talking && hearAllowed
+    talking && hearAllowed && hasSpeechKey(config)
       ? tx("GPT-Live speaks replies, with your Mac voice as backup.")
       : config.speak
         ? tx("Replies spoken with your Mac voice.")

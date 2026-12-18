@@ -210,6 +210,7 @@ it("describes GPT-Live voice by its own price, cap and audio, never as transcrip
   const row = live({
     provider: "anthropic",
     hasKey: true,
+    hasSpeechKey: true,
     decider: "planner",
     speechBackend: "openai-live",
   });
@@ -219,7 +220,17 @@ it("describes GPT-Live voice by its own price, cap and audio, never as transcrip
   expect(row.cost).toContain("Limit $8 per session.");
   expect(row.cost).not.toMatch(/\$0\.017|transcription/);
   expect(row.voice).not.toContain("GPT-Live Transcribe");
+  expect(row.voice).toContain("GPT-Live voice, with this Mac as backup.");
   expect(row.voice).toContain("GPT-Live speaks replies");
+  // Without a key that can pay, speech and replies stay on this Mac.
+  const unpaid = live({
+    provider: "anthropic",
+    hasKey: true,
+    decider: "planner",
+    speechBackend: "openai-live",
+  });
+  expect(unpaid.voice).toContain("Speech to text on this Mac.");
+  expect(unpaid.voice).not.toContain("GPT-Live speaks replies");
   // While the switch is off, a saved choice reads as this Mac and names no audio recipient.
   const off = live(
     { provider: "anthropic", hasKey: true, decider: "planner", speechBackend: "openai-live" },

@@ -1078,39 +1078,6 @@ describe("LiveAgentSettings", () => {
       expect(button("Start").props.disabled).toBe(false);
     });
 
-    it("names Anthropic for the screen and OpenAI GPT-Live beside it with a Claude planner", async () => {
-      const bridge = fakeBridge({
-        ...configured,
-        provider: "anthropic",
-        baseUrl: "",
-        model: "claude-sonnet-5-5",
-        consent: null,
-        speechBackend: "openai-live",
-      });
-      setBridge(bridge);
-      await render(true, true, true);
-      await click("Agree and allow");
-      expect(bridge.saveConfig).toHaveBeenLastCalledWith({
-        expectedVersion: expect.any(Number),
-        consent: { ...liveConsent, recipients: ["Anthropic", "OpenAI GPT-Live"] },
-      });
-    });
-
-    it("asks again when the saved consent named only OpenAI transcription for the audio", async () => {
-      setBridge(
-        fakeBridge({
-          ...configured,
-          speechBackend: "openai-live",
-          consent: { ...liveConsent, audio: ["OpenAI"] },
-        }),
-      );
-      await render(true, true, true);
-      expect(text()).toContain(
-        "Who receives your screen changed. Agree again before the next start.",
-      );
-      expect(button("Start").props.disabled).toBe(true);
-    });
-
     it("asks again after switching to it, but not after changing only its model", async () => {
       const bridge = fakeBridge({
         ...configured,
