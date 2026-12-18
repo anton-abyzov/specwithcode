@@ -47,6 +47,7 @@ type Props = {
   channel: LinkChannel;
   title: string;
   enabled: boolean;
+  showConnectionHint: boolean;
   prepare: () => Promise<{ bundleId: ShareBundleId; rootHash: string }>;
   onClose: () => void;
   onCreated: () => void;
@@ -179,6 +180,7 @@ export function LinkGrantDialog({
   channel,
   title,
   enabled,
+  showConnectionHint,
   prepare,
   onClose,
   onCreated,
@@ -341,7 +343,7 @@ export function LinkGrantDialog({
                 </label>
               )}
             </fieldset>
-            {!enabled && (
+            {showConnectionHint && (
               <p role="alert">{tx("Turn on Web links and connect this machine to Connect.")}</p>
             )}
             {error && (
@@ -395,6 +397,7 @@ export function LinkActions({
   const [channel, setChannel] = useState<LinkChannel | null>(null);
   const { environment, setting, linked, serving } = useLinkEnvironment(environmentId);
   const canGrant = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const showConnectionHint = setting === false || linked === false;
   const enabled = !!(
     serving &&
     canGrant &&
@@ -419,14 +422,23 @@ export function LinkActions({
       >
         {tx("Public link")}
       </Button>
-      {!disabled && canGrant && (setting === false || linked === false) && (
+      {!disabled && canGrant && showConnectionHint && (
         <span className="w-full text-start text-xs text-muted-foreground">
           {tx("Turn on Web links and connect this machine to Connect.")}
         </span>
       )}
       {channel && (
         <LinkGrantDialog
-          {...{ environmentId, title, channel, prepare, enabled, onCreated, onStale }}
+          {...{
+            environmentId,
+            title,
+            channel,
+            prepare,
+            enabled,
+            showConnectionHint,
+            onCreated,
+            onStale,
+          }}
           onClose={() => setChannel(null)}
         />
       )}

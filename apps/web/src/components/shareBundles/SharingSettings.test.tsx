@@ -354,6 +354,27 @@ it("only labels a missing bundle deleted after a successful list read", async ()
     expect(host.textContent).not.toContain("Deleted bundle");
   }
 });
+it("keeps an open grant form quiet while Connect reloads", async () => {
+  const list = () => (
+    <LinkReceipts>
+      <BundleList environmentId={environmentId} />
+    </LinkReceipts>
+  );
+  await render(list());
+  await click("Private link");
+  calls.linked = undefined;
+  await render(list());
+  expect(host.textContent).not.toContain("Turn on Web links");
+  await click("Create link");
+  expect(calls.grant).not.toHaveBeenCalled();
+  calls.linked = null;
+  calls.grant.mockRejectedValueOnce({ code: "not-available" });
+  await render(list());
+  expect(host.textContent).not.toContain("Turn on Web links");
+  await click("Create link");
+  expect(calls.grant).toHaveBeenCalledOnce();
+  expect(host.textContent).toContain("Turn on Web links");
+});
 it("refreshes both lists when the selected bundle no longer exists", async () => {
   calls.grant.mockRejectedValueOnce({ code: "not_found" });
   await render(
