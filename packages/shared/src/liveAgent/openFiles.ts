@@ -188,7 +188,6 @@ function growingFileWords(words: string): boolean {
   const saidFile = said[1] !== undefined;
   const raw = said[2]!.replace(/ file$/, "");
   if (raw === "") return saidFile;
-  const spoken = /(?:^| )dot(?: |$)/.test(raw);
   const name = raw.replace(/ dot(?: |$)/g, ".");
   if (!/^[a-z0-9_][a-z0-9_-]*(?:\.[a-z0-9_-]*)*$/.test(name)) return false;
   const parts = name.split(".");
@@ -198,7 +197,7 @@ function growingFileWords(words: string): boolean {
   const last = parts.at(-1)!;
   if (LIVE_AGENT_FILE_EXTENSIONS.some((listed) => listed.startsWith(last))) return true;
   // "vite dot config" may still become "vite dot config dot ts"; "amazon dot com" is a site.
-  return spoken && !WEB_ENDINGS.has(last);
+  return !WEB_ENDINGS.has(last);
 }
 
 /**

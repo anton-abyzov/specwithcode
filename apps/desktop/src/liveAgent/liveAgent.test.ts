@@ -8624,6 +8624,16 @@ describe("opening by name and the progress rule (t80)", () => {
         ["open docs.rs in Vivaldi", null],
         ["open docs.rs in the browser", null],
         ["show me docs.rs", null],
+        ["open docs.rs in my browser", null],
+        // Any other app the words name, known or not.
+        ["open utils.py in Slack", null],
+        ["open docs.rs in Terminal", null],
+        ["open docs.rs in Finder", null],
+        ["open docs.rs in Foobar", null],
+        // A second step is the planner's, which never looks past a protected app.
+        ["open main.py in Cursor and run it", null],
+        ["open the main file in Cursor and save", null],
+        ["open docs.rs in Chrome and search", null],
         // Settled on this Mac as a site visit: the one look past 1Password a site always had.
         ["open docs.rs", "https://docs.rs/"],
         ["open docs.rs in Chrome", "https://docs.rs/"],
@@ -8648,6 +8658,7 @@ describe("opening by name and the progress rule (t80)", () => {
         ).toBe(false);
         if (visit) {
           expect(r.acts(), text).toMatchObject([{ verb: "visit", url: visit }]);
+          expect(r.server.turn, text).not.toHaveBeenCalled();
         } else {
           expect(pulled, text).toBe(false);
           expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
@@ -8655,6 +8666,24 @@ describe("opening by name and the progress rule (t80)", () => {
           expect(r.server.turn, text).not.toHaveBeenCalled();
           expect(r.rows[0], text).toMatchObject({ outcome: "refused", withheld: "denied_app" });
         }
+      }
+    });
+
+    it("refuses a spoken file request behind a protected app as a typed one", async () => {
+      for (const text of ["open utils.py in the editor", "open docs.rs in Vivaldi"]) {
+        const r = behindProtected([`${B}/utils.py`, `${B}/docs.rs`]);
+        r.loop.handle({ event: "final", utterance: 1, revision: 1, text });
+        await vi.waitFor(() => {
+          r.advance(100);
+          expect(r.rows).toHaveLength(1);
+        });
+        expect(
+          r.sent.some((body) => body.op === "observe" && body.yield === "any"),
+          text,
+        ).toBe(false);
+        expect(r.says(), text).toEqual([WITHHELD_TEXT.denied_app]);
+        expect(r.acts(), text).toEqual([]);
+        expect(r.server.turn, text).not.toHaveBeenCalled();
       }
     });
 

@@ -171,6 +171,9 @@ describe("parseFileRequest", () => {
       "Show me vite dot config",
       "Show me vite dot config dot",
       "Show me vite dot config dot t",
+      "show me vite.config",
+      "show me the file called vite.config",
+      "open tailwind.config",
       "open vite.config.t",
       "Show me this project's",
       "Show me this project's main",
@@ -193,6 +196,7 @@ describe("parseFileRequest", () => {
       "open the startup from yesterday",
       "open main.py in Cursor and run it",
       "go to amazon dot com",
+      "go to bbc.co.uk",
       "show me my projects",
       "show me the main points of this article",
     ])
