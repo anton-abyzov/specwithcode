@@ -4473,6 +4473,22 @@ it.effect("gives a check nobody picked OpenAI Decisions on OpenAI and Same model
   }).pipe(Effect.provide(h.socket));
 });
 
+it("never moves an unpicked check for a sharing choice, from setup or from Settings", () => {
+  const { hasKey: _k, hasDecisionsKey: _d, ...base } = LIVE_AGENT_DEFAULT_CONFIG;
+  const stored = { ...base, provider: "codex-plan" as const, decider: "openai-decisions" as const };
+  const share = {
+    kind: "app",
+    bundleId: "com.apple.Safari",
+    name: "Safari",
+    path: "/Applications/Safari.app",
+  } as const;
+  for (const patch of [{ share }, { share, expectedVersion: stored.version }])
+    expect(
+      LiveAgentConfig.applyPatch(stored, patch, { decisionsAllowed: true })?.decider,
+      Object.keys(patch).join(","),
+    ).toBe("openai-decisions");
+});
+
 it("gives the ChatGPT plan Same model when no check was picked, so it needs no OpenAI key", () => {
   const { hasKey: _k, hasDecisionsKey: _d, ...stored } = LIVE_AGENT_DEFAULT_CONFIG;
   expect(stored.decider).toBe("openai-decisions");

@@ -301,7 +301,8 @@ export function applyPatch(
   const decided =
     followDefault !== null &&
     patch.decider === undefined &&
-    !(patch.share && Object.keys(patch).length === 1)
+    // A sharing choice alone, also with the version it was read at, never moves the check.
+    !(patch.share && Object.keys(patch).filter((key) => key !== "expectedVersion").length === 1)
       ? { ...next, decider: defaultDecider(next, followDefault.decisionsAllowed) }
       : next;
   const withUrl =
