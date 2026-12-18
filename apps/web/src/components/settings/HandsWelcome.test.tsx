@@ -64,7 +64,7 @@ vi.mock("../ui/autocomplete", () => ({
   AutocompletePopup: "div",
 }));
 const Input = "input";
-vi.mock("../ui/button", () => ({ Button: "button" }));
+vi.mock("../ui/button", () => ({ Button: "button", InlineButton: "button" }));
 vi.mock("../ui/switch", () => ({ Switch: "switch" }));
 vi.mock("./DecisionModelSettings", () => ({ JevConnection: () => "jev-connection" }));
 // The info buttons are Base UI tooltips, which need a DOM this renderer does not have.
@@ -1260,13 +1260,7 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
     { ready: false, reason: "no_decision_key", recipients: ["api.example.com", "OpenAI"] },
   );
   await click("Continue");
-  expect(text()).toContain(
-    "Needs its own OpenAI API key. Add one, or pick a check that needs no key.",
-  );
-  expect(text()).toContain(
-    "OpenAI Decisions is a separate OpenAI API. It needs its own API key and bills your API account.",
-  );
-  expect(text()).not.toContain("ChatGPT plan");
+  expect(text()).toContain("Add an OpenAI key for safety checks");
   expect(text()).toContain(
     "api.example.com gets screen images, app details, your request and prior steps. OpenAI gets your request and each step as text.",
   );
@@ -1749,10 +1743,10 @@ it("shows the no-key checks first beside the ChatGPT plan and keeps a saved Open
   // The saved check stays; opening setup saves nothing.
   expect(text()).toContain("OpenAI Decisions (GPT-6 Luna)");
   expect(bridge.saveConfig).not.toHaveBeenCalled();
-  // Why it asks for a key, and the two bills named apart.
-  expect(text()).toContain("OpenAI Decisions is a separate OpenAI API.");
+  // It says the check needs its own key, offers the no-key check and names the two bills apart.
+  expect(text()).toContain("Needs its own OpenAI API key.");
   expect(text()).toContain("Model: shared ChatGPT plan allowance");
-  expect(text()).toContain("Safety check: billed to your OpenAI API account, not your plan.");
+  expect(text()).toContain("Safety check: billed to your OpenAI API account.");
   // The picker lists the checks that need no key first, with the plan's own model name.
   await act(async () => buttons("Change")[1]!.props.onClick());
   const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
@@ -1762,16 +1756,18 @@ it("shows the no-key checks first beside the ChatGPT plan and keeps a saved Open
   expect(cards[0]).toContain("No key needed.");
   expect(cards[1]).toContain("No key needed.");
   expect(cards[3]).toContain("Needs its own OpenAI API key, billed apart from your ChatGPT plan.");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  await click("Done");
   // Only a click moves it to Same model, and nothing else is saved with it.
-  await click("Use Same model instead, no key");
+  await click("Use Same model");
   expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
-  expect(text()).not.toContain("OpenAI Decisions is a separate OpenAI API.");
+  expect(text()).not.toContain("Paste your OpenAI API key");
 });
 
 it("keeps OpenAI Decisions first and asks no key of it beside an OpenAI key planner", async () => {
   const { buttons, toReview } = await mount(chosen);
   await toReview();
-  expect(text()).not.toContain("OpenAI Decisions is a separate OpenAI API.");
+  expect(text()).not.toContain("Use Same model");
   await act(async () => buttons("Change")[1]!.props.onClick());
   const cards = tree.root.findAllByProps({ role: "radio" }).map(textOf);
   expect(cards[0]).toContain("OpenAI Decisions (GPT-6 Luna)");

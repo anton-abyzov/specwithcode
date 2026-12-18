@@ -92,7 +92,7 @@ import { canHostVoiceCall } from "../../studio/voiceCallSupport";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { StarOnGitHubButton } from "../github/StarOnGitHub";
 import { VoiceSettings } from "../studio/VoiceSettings";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -108,7 +108,6 @@ import {
   DECIDER_MEASURED,
   JEV_SUGGESTED,
   deciderOrder,
-  decisionsOwnKey,
   decisionsNeedsOwnKey,
   suggestsJev,
 } from "./liveAgentDeciderText";
@@ -208,7 +207,7 @@ function deciderLine(
           )
         : tx("{model} checks its own steps. Nothing extra is sent.", {
             model: planner || tx("Your model"),
-          }) + (config.provider === "openai" ? "" : " " + tx("No key needed."));
+          }) + (config.provider === "openai" ? "" : " " + tx("No extra key needed."));
     case "off":
       return (
         tx(
@@ -1714,8 +1713,8 @@ export function HandsSteps({
   const sharedKey = config?.provider === "openai" && config.hasKey;
   const needsCheckKey =
     config?.decider === "openai-decisions" && !sharedKey && config.hasDecisionsKey !== true;
-  // The planner holds no OpenAI key, so Same model and Built-in rules only need none either.
-  const noKeyPath = needsCheckKey && config?.provider !== "openai";
+  // The ChatGPT plan cannot pay for OpenAI Decisions; Same model runs on the plan with no key.
+  const planNoKey = needsCheckKey && config?.provider === PLAN;
   // The plan's own label for the Same model card, never the raw id.
   const plannerLabel = config
     ? ((config.provider === PLAN
@@ -1772,24 +1771,6 @@ export function HandsSteps({
           {tx("Save")}
         </Button>
       </div>
-      {noKeyPath && (
-        <div className="grid justify-items-start gap-1.5">
-          <p className="text-sm text-muted-foreground">{config && tx(decisionsOwnKey(config))}</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await read({ decider: "planner" });
-              })
-            }
-          >
-            {tx("Use Same model instead, no key")}
-          </Button>
-        </div>
-      )}
     </form>
   );
   const jevConnection = (hint = true) =>
@@ -1838,7 +1819,21 @@ export function HandsSteps({
       {needsCheckKey && checkKeyField}
     </div>
   );
-  const deciderDetail = needsCheckKey ? (
+  const deciderDetail = planNoKey ? (
+    <>
+      <span role="alert">{summary?.safety}</span>{" "}
+      <InlineButton
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            await read({ decider: "planner" });
+          })
+        }
+      >
+        {tx("Use Same model")}
+      </InlineButton>
+    </>
+  ) : needsCheckKey ? (
     <span role="alert">{summary?.safety}</span>
   ) : needsJev ? (
     <span role="alert">

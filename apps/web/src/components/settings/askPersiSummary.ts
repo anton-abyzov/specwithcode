@@ -44,9 +44,9 @@ export function setupSummary(
         ? tx("Uses its own OpenAI key.")
         : config.provider === "openai" && config.hasKey
           ? tx("Uses the same OpenAI key.")
-          : config.provider === "openai"
-            ? tx("Add an OpenAI key for safety checks.")
-            : tx("Needs its own OpenAI API key. Add one, or pick a check that needs no key.")
+          : config.provider === "codex-plan"
+            ? tx("Needs its own OpenAI API key.")
+            : tx("Add an OpenAI key for safety checks.")
       : decider === "jev"
         ? jev
           ? tx("Checks each step through {provider}.", { provider: jev })
@@ -103,7 +103,7 @@ export function setupSummary(
               ? tx("Billed by {host}.", { host: route.name })
               : tx("Cost depends on your server.");
   const checkCost = planAndDecisions
-    ? tx("Safety check: billed to your OpenAI API account, not your plan.")
+    ? tx("Safety check: billed to your OpenAI API account.")
     : decider === "openai-decisions" && (route.id !== "openai" || config.hasDecisionsKey)
       ? tx("OpenAI bills the check separately.")
       : decider === "jev" && (!jev || check !== route.recipient)
