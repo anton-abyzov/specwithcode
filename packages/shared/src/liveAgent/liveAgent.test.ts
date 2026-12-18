@@ -1887,6 +1887,10 @@ describe("the owner's first real test", () => {
       "open LinkedIn in Safari": `${linkedin} "Safari"`,
       "go to x.com": 'visit "https://x.com/"',
       "open a new tab with YouTube": 'visit "https://www.youtube.com/"',
+      // A page of a site is the site, however the page is worded.
+      "open LinkedIn page": linkedin,
+      "open LinkedIn web page": linkedin,
+      "open LinkedIn pages": linkedin,
     };
     for (const [text, line] of Object.entries(cases)) {
       expect(matchInstant(text, ctx)?.lines, text).toEqual([line]);

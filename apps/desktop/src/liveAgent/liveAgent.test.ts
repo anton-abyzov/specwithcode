@@ -6870,6 +6870,100 @@ describe("opening by name and the progress rule (t80)", () => {
     expect(scroll.server.turn).not.toHaveBeenCalled();
   });
 
+  /** A protected app in front: the helper looks past it only for a request that just opens. */
+  const behindVault = () => {
+    let past = false;
+    return (body: HelperRequestBody) => {
+      const any = body.op === "observe" && body.yield === "any";
+      past ||= any;
+      if (!past) return { withheld: "denied_app" };
+      return frameBody(any ? { yieldedFrom: "1Password" } : {});
+    };
+  };
+
+  it.each(["open Lincoln page", "open LinkedIn profile", "open linked in profile"])(
+    "sends %s to the planner like any request: one full look, never past a protected app",
+    async (text) => {
+      const projects = [...PROJECTS, { name: "Linked", path: "/Users/someone/code/linked" }];
+      // Without the app index the words alone decide, with the quick open as without it.
+      const noIndex = { apps: () => ({ error: "unsupported" }) };
+      for (const [capabilities, index] of [
+        [ALL, {}],
+        [quickOpen, {}],
+        [quickOpen, noIndex],
+      ] as const) {
+        const vault = openRig({
+          capabilities,
+          projects,
+          answers: { observe: behindVault(), ...index },
+        });
+        vault.typed(text);
+        await vi.waitFor(() => expect(vault.rows).toHaveLength(1));
+        expect(vault.sent.filter((body) => body.op === "observe")).toEqual([
+          { op: "observe", elements: true, yield: "persi" },
+        ]);
+        expect(vault.rows[0]).toMatchObject({ outcome: "refused", withheld: "denied_app" });
+        expect(vault.server.turn).not.toHaveBeenCalled();
+        expect(vault.acts()).toEqual([]);
+
+        const r = openRig({
+          capabilities,
+          projects,
+          answers: { ...index },
+          turns: [stream("done\n")],
+        });
+        r.typed(text);
+        await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+        expect(r.sent.find((body) => body.op === "observe")).toEqual({
+          op: "observe",
+          elements: true,
+          yield: "persi",
+        });
+        expect(r.turnRequests[0]?.app).toEqual({ name: "Safari" });
+        expect(r.acts()).toEqual([]);
+      }
+    },
+  );
+
+  it("opens an installed app whose name holds a web word, not a site it resembles", async () => {
+    const apps = () => ({
+      generation: 1,
+      apps: [
+        ...INDEX,
+        { bundleId: "com.apple.iWork.Pages", names: ["Pages"], running: false },
+        { bundleId: "com.linkedin.LinkedIn", names: ["LinkedIn"], running: false },
+        { bundleId: "com.example.pagesmanager", names: ["Facebook Pages Manager"], running: false },
+        { bundleId: "com.github.GitHubClient", names: ["GitHub Desktop"], running: false },
+      ],
+    });
+    for (const [text, command] of [
+      ["open Pages", { verb: "open", name: "com.apple.iWork.Pages" }],
+      ["open Apple Pages", { verb: "open", name: "com.apple.iWork.Pages" }],
+      ["open LinkedIn", { verb: "open", name: "com.linkedin.LinkedIn" }],
+      ["open Facebook Pages", { verb: "open", name: "com.example.pagesmanager" }],
+      ["open GitHub Pages", { verb: "visit", url: "https://github.com/" }],
+    ] as const) {
+      const r = openRig({ capabilities: quickOpen, answers: { apps } });
+      r.typed(text);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.acts(), text).toMatchObject([command]);
+      expect(r.server.turn).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps a window the first look brought forward unseen after a second look", async () => {
+    let looks = 0;
+    const r = openRig({
+      answers: {
+        observe: () => frameBody(++looks === 1 ? { yieldedFrom: "Persi" } : {}),
+      },
+      turns: [stream("done\n")],
+    });
+    r.typed("open Zoom in Chrome");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests[0]?.yielded).toBe(true);
+  });
+
   it("opens one of Persi's projects in the editor named, by the path Persi chose", async () => {
     for (const text of [
       "open the billing project in VS Code",

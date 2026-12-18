@@ -76,6 +76,7 @@ import {
   launchTarget,
   matchInstant,
   matchNamedControl,
+  matchSite,
   onlyLaunches,
   scrollRepeat,
   type InstantMatch,
@@ -194,6 +195,7 @@ import {
   FOLDER_LOOKUP_LIMIT,
   PROJECTS_TTL_MS,
   answerChoice,
+  namesPageOnly,
   resolveOpen,
   withAnswer,
   type OpenLookup,
@@ -2061,11 +2063,13 @@ export class LiveAgentLoop {
       // app index, an open is matched before any element walk; the look it acts on is kept.
       const placeAnswer = answer !== null && choice !== null && "place" in choice;
       // Guide never opens anything, so it never looks past a protected app either.
-      const launch =
+      let launch =
         (answer !== null && !placeAnswer) ||
         open !== null ||
         (this.#mode !== "guide" && onlyLaunches(task.text));
-      const light = indexed && launch;
+      // A page on the web that is no known site ("the Lincoln page", "LinkedIn profile") is the
+      // planner's: it looks past Persi only, with the elements, like any planner request.
+      let planner = open !== null && namesPageOnly(open, task.text);
       const focus =
         !launch &&
         !answer &&
@@ -2117,7 +2121,13 @@ export class LiveAgentLoop {
           if (command?.verb === "open" && isLaunchBundle(command.name))
             return this.#openPlan(task, plan, null, gen);
         }
+        // Settled with the index: an open that opens nothing and no site goes to the planner.
+        // Without the index nothing is settled, and the words alone decide.
+        if (plan.kind !== "pass") planner = false;
+        else if (plan.resolved !== undefined) planner = matchSite(task.text) === null;
       }
+      if (planner) launch = false;
+      const light = indexed && launch;
       first = await this.#observe(
         task,
         gen,
@@ -2189,8 +2199,12 @@ export class LiveAgentLoop {
         (focus && !needsOnlyFocus(match))
       ) {
         // The match now needs the controls. Never judge a pointer action without them.
+        const yieldedFrom = first.yieldedFrom;
         first = await this.#observe(task, gen, undefined, true);
         if (!first || this.#stale(gen)) return;
+        // The window the first look brought forward is still one the person never saw.
+        if (yieldedFrom !== undefined && first.yieldedFrom === undefined)
+          first = { ...first, yieldedFrom };
         match = matchInstant(task.text, instantContext(first));
       }
       if (match) return this.#instant(task, match, first, gen);
