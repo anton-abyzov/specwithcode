@@ -28,7 +28,7 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
             new ShareBundleError({
               code: "person_only",
               message:
-                "Only a person using Persi on this machine can preview, make or delete a share bundle.",
+                "Only a person using Persi on this machine can preview, make, export or delete a share bundle.",
             }),
         });
       return {
@@ -38,6 +38,8 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
           bundles.freeze(input).pipe(personOnly(WS_METHODS.shareBundlesFreeze)),
         [WS_METHODS.shareBundlesList]: () => bundles.list,
         [WS_METHODS.shareBundlesGet]: (input) => bundles.get(input),
+        [WS_METHODS.shareBundlesExportZip]: (input) =>
+          bundles.exportZip(input).pipe(personOnly(WS_METHODS.shareBundlesExportZip)),
         [WS_METHODS.shareBundlesDelete]: (input) =>
           bundles.delete(input).pipe(personOnly(WS_METHODS.shareBundlesDelete)),
       };

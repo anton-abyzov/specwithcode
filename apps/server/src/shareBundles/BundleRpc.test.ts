@@ -59,6 +59,7 @@ const clientFor = (
             BundleService.of({
               preview: () => record("preview"),
               freeze: () => record("freeze"),
+              exportZip: () => record("exportZip"),
               delete: () => record("delete"),
               list: record("list"),
               get: () => record("get"),
@@ -77,6 +78,7 @@ const restricted = (client: Effect.Success<ReturnType<typeof clientFor>>) => [
     digest: "0".repeat(64),
   }).pipe(Effect.asVoid),
   client[WS_METHODS.shareBundlesDelete]({ id }).pipe(Effect.asVoid),
+  client[WS_METHODS.shareBundlesExportZip]({ id, path: "example.zip" }).pipe(Effect.asVoid),
 ];
 const validChoices = Schema.is(ShareSelectionChoices);
 it.each(["addBack", "remove", "includeFlagged"])("caps %s at 20,000 paths", (field) => {
@@ -94,7 +96,7 @@ describe("Share bundle RPCs (AC-18)", () => {
     { name: "another machine's key", by: session({ principal }) },
     { name: "system", by: Effect.succeed(systemAnswerProvenance()) },
     { name: "missing provenance", by: Effect.sync(() => undefined) },
-  ])("refuses $name for preview, freeze and delete and allows list and get", ({ by }) =>
+  ])("refuses $name for preview, freeze, export and delete and allows list and get", ({ by }) =>
     Effect.gen(function* () {
       const calls: string[] = [];
       const client = yield* clientFor(by, calls);
@@ -118,7 +120,7 @@ describe("Share bundle RPCs (AC-18)", () => {
       person = false;
       for (const action of restricted(client))
         expect(yield* action.pipe(Effect.flip)).toMatchObject({ code: "person_only" });
-      expect(calls).toEqual(["preview", "freeze", "delete"]);
+      expect(calls).toEqual(["preview", "freeze", "delete", "exportZip"]);
     }).pipe(Effect.scoped),
   );
   it.effect("enforces the coordinator scope gate before dispatch even with person provenance", () =>
