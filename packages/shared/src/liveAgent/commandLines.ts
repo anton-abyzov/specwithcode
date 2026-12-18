@@ -359,6 +359,14 @@ export function formatCommand(command: AgentCommand): string {
         ? `open folder ${quoteText(name)}`
         : `open folder ${quoteText(name)} ${quoteText(command.app)}`;
     }
+    case "openFile": {
+      // The file's own name only. No command line parses back to this verb: only the desktop
+      // writes it, with a path it found.
+      const name = command.path.slice(command.path.lastIndexOf("/") + 1);
+      return command.app === null
+        ? `open file ${quoteText(name)}`
+        : `open file ${quoteText(name)} ${quoteText(command.app)}`;
+    }
     case "visit":
       return command.app === null
         ? `visit ${quoteText(command.url)}`

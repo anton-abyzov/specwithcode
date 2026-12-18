@@ -11,17 +11,18 @@ it("checks single ranges at and beyond 4 GiB with exclusive ends", () => {
   });
   expect(() => byteRange(Number.MAX_SAFE_INTEGER + 1, {}, "")).toThrow(RangeError);
 });
-it("rejects invalid, multiple and unsatisfiable ranges and honors strong If-Range", () => {
+it("ignores malformed, unsupported and multiple ranges, honors strong If-Range", () => {
   for (const range of [
-    "bytes=-0",
-    "bytes=7-",
+    "items=1-2",
+    "bytes=9007199254740993-9007199254740992",
     "bytes=4-3",
     "bytes=1-2,4-5",
     "bytes=-",
     "garbage",
     "bytes=0-2x",
-    "bytes=" + "1".repeat(200) + "-",
   ])
+    expect(byteRange(7, { range }, "")).toEqual({ status: 200, start: 0, end: 7 });
+  for (const range of ["bytes=-0", "bytes=7-", "bytes=" + "1".repeat(200) + "-"])
     expect(byteRange(7, { range }, "")).toEqual({ status: 416, start: 0, end: 0 });
   expect(byteRange(0, { range: "bytes=0-" }, "").status).toBe(416);
   expect(byteRange(7, { range: "bytes=1-2", "if-range": 'W/"a"' }, '"a"')).toEqual({

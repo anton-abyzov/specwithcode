@@ -67,11 +67,16 @@ export const useEnvironmentScope = () => false;
 export const useAtomCommand = () => async () => ({ _tag: "Failure" });
 export const canHostVoiceCall = () => false;
 export const VoiceSettings = () => null;
-export const statusReasonText = (reason: string) =>
+// The same sentences as LiveAgentSettings' statusReasonText, for the reasons the fixture reaches.
+export const statusReasonText = (reason: string, decider?: string) =>
   ({
-    no_decision_key: "Choose where Jev runs and add its key, or pick another safety check.",
+    no_decision_key:
+      decider === "jev"
+        ? "Choose where Jev runs and add its key, or pick another safety check."
+        : "Add an OpenAI API key for OpenAI Decisions, or pick another safety check.",
     no_model: "Choose a model.",
     no_key: "Add an API key.",
+    consent_required: "Review who receives your screen, then agree.",
   })[reason] ?? reason;
 export const SettingsRow = () => null;
 export const TeamRulesLabel = () => null;

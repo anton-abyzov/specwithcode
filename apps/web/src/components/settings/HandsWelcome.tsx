@@ -19,6 +19,7 @@ import {
   type LiveAgentPermissionReport,
   type LiveAgentPermissionName,
   type LiveAgentStatus,
+  type LiveAgentStatusReason,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import {
@@ -133,6 +134,7 @@ import {
   liveAgentErrorText,
   type HandsBridge,
   takeHandsFlight,
+  takeHandsResume,
   useVoicePractice,
 } from "./liveAgentBridge";
 
@@ -214,6 +216,22 @@ function deciderLine(
     tx,
   );
 }
+/** What a model change fixes: a window resumed for one of these opens on the model page. */
+const MODEL_REASONS: readonly (LiveAgentStatusReason | undefined)[] = [
+  "no_model",
+  "no_key",
+  "no_base_url",
+  "no_price",
+  "vision_failed",
+  "codex_unavailable",
+];
+/** What the last page fixes, with the model saved: agreeing, or the safety check's key or price. */
+const REVIEW_REASONS: readonly (LiveAgentStatusReason | undefined)[] = [
+  undefined,
+  "consent_required",
+  "no_decision_key",
+  "no_decision_price",
+];
 
 export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const primary = usePrimaryEnvironment();
@@ -223,6 +241,8 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
     primary?.entry.target._tag === "PrimaryConnectionTarget" && isThisMachineTarget(primary.entry);
   // The chevron left the sidebar button to open this window; it goes home when the window closes.
   const [flight] = useState(takeHandsFlight);
+  // Opened by a start that was refused: only the step still needed, not the whole welcome.
+  const [resume] = useState(takeHandsResume);
   // Escape and a click outside leave an inner page for the screen that opened it; on a main page
   // they end the setup. The close button always ends it, after saving a limit still being typed.
   const stepBack = useRef<StepBack | null>(null);
@@ -262,6 +282,7 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
             stepBack={stepBack}
             environmentId={primary.environmentId}
             flight={flight}
+            resume={resume}
           />
         ) : (
           <div className="space-y-2 overflow-y-auto p-7">
@@ -423,6 +444,7 @@ export function HandsSteps({
   stepBack,
   environmentId,
   flight = null,
+  resume = false,
 }: {
   bridge: HandsBridge;
   onClose: () => void;
@@ -432,6 +454,11 @@ export function HandsSteps({
   environmentId?: EnvironmentId;
   /** Where the chevron was on screen when the sidebar button opened this window. */
   flight?: FlightOrigin | null;
+  /**
+   * The sidebar button, the talk shortcut or the File menu was refused for something setup fixes:
+   * open on that step with one line on why, not on Welcome. A first run keeps Welcome.
+   */
+  resume?: boolean;
 }) {
   const tx = useTx();
   const startHint = useId();
@@ -444,6 +471,14 @@ export function HandsSteps({
   // A recheck asked for while another task held the lock; it runs when that task ends.
   const recheckQueued = useRef(false);
   const [page, setPage] = useState<Page>("welcome");
+  // While a resumed window finds its step, Welcome is not shown, not even for a frame.
+  const [resuming, setResuming] = useState(resume);
+  const resumed = useRef(false);
+  // A resumed window that skipped Welcome also skips the steps already done: a saved model and
+  // allowed access go on to the last page, not to access and the voice step again.
+  const shortened = useRef(false);
+  // Why a resumed window opened, while the setup still says so.
+  const [why, setWhy] = useState<LiveAgentStatusReason | null>(null);
   const pageMotion = usePageMotion(page);
   // A page change removes the button that had focus. Put focus on the window at once: left on
   // the page body, the dialog moves it there a frame later, after a quick Tab may have reached
@@ -708,13 +743,16 @@ export function HandsSteps({
     routes.reset();
     if (next === "model") setListed(null);
     if (next === "model" && config) {
-      // A saved choice comes back selected. Never pick a metered model for someone.
+      // A saved choice comes back selected, even when only its key is missing. Never pick a
+      // metered model for someone.
+      const preset = savedPreset(config);
       setChoice(
         config.provider === "openai-compatible"
           ? compatibleRouteId(config.baseUrl)
-          : (config.provider === "codex-plan" || nothingConnected(config, false)) && planOffered
+          : (config.provider === "codex-plan" || (!preset && nothingConnected(config, false))) &&
+              planOffered
             ? PLAN
-            : (savedPreset(config)?.value ?? ""),
+            : (preset?.value ?? ""),
       );
     }
     // Back keeps a limit still being typed on More options; arriving anew shows the saved one.
@@ -850,6 +888,35 @@ export function HandsSteps({
     }
     go(orReview && current.ready ? "review" : "access", { back });
   }
+  /**
+   * A resumed window goes to the step still needed once the first read is in: the model page, or
+   * access and then the last page, where agreeing and a check's key are. A first run, or the
+   * feature turned off, keeps Welcome, which turns it on; so does a read that failed. Nothing is
+   * saved or started here: only the last page's button agrees and starts.
+   */
+  useEffect(() => {
+    if (!resuming || resumed.current) return;
+    if (!setup) {
+      if (error) setResuming(false);
+      return;
+    }
+    if (busy) return;
+    resumed.current = true;
+    const reason = setup.status.ready ? undefined : setup.status.reason;
+    const toModel = MODEL_REASONS.includes(reason);
+    if (!setup.config.enabled || (!toModel && !REVIEW_REASONS.includes(reason))) {
+      setResuming(false);
+      return;
+    }
+    setWhy(reason ?? null);
+    shortened.current = true;
+    void run(async () => {
+      if (toModel) go("model");
+      else await openAccess(true);
+    }).finally(() => {
+      if (active.current) setResuming(false);
+    });
+  }, [resuming, setup, busy, error]);
   /** The last page, with macOS read again: it never judges access from an earlier page's reading. */
   async function openReview() {
     go("review");
@@ -1139,7 +1206,7 @@ export function HandsSteps({
       )
     ) {
       if (changing) return openReview();
-      await openAccess();
+      await openAccess(shortened.current);
     } else if (next.status.reason)
       setError(statusReasonText(next.status.reason, next.config.decider, tx));
   }
@@ -1845,6 +1912,14 @@ export function HandsSteps({
     : "";
   // Jev chosen without a provider or key: it is finished right in the summary.
   const needsJev = config?.decider === "jev" && status?.reason === "no_decision_key";
+  // A resumed window says why on the page it opened for, until that reason is fixed.
+  const whyShown =
+    !!why &&
+    !!config &&
+    status?.reason === why &&
+    page === (MODEL_REASONS.includes(why) ? "model" : "review") &&
+    !editing &&
+    !showPlanOptions;
   // The Voice row uses the same Hear reading as the Start button.
   const summary = config
     ? setupSummary(
@@ -2166,7 +2241,7 @@ export function HandsSteps({
                 {tx("What leaves this Mac")}
                 <InfoTip label={tx("About {topic}", { topic: tx("What leaves this Mac") })}>
                   {tx(
-                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer and earlier steps.",
+                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
                   ) +
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
@@ -2235,7 +2310,7 @@ export function HandsSteps({
           <ChevronRightIcon aria-hidden className="size-4" />
         </Button>
       )}
-      {!ready && status.reason && !needsCheckKey && !needsJev && (
+      {!ready && status.reason && !needsCheckKey && !needsJev && !whyShown && (
         <p role="alert" className="mt-3 text-sm text-warning-foreground">
           {statusReasonText(status.reason, config.decider, tx)}
         </p>
@@ -2426,6 +2501,22 @@ export function HandsSteps({
   // Each grant makes the voice ring pulse once.
   const grants = page === "access" ? access.allowed : 0;
   const leftAligned = page === "model" || page === "review" || page === "voice";
+  if (resuming)
+    return (
+      <div ref={pageMotion} className="flex min-h-0 flex-1 flex-col">
+        <div data-slot="hands-body" className="min-h-0 flex-1 overflow-y-auto pb-8">
+          <AskPersiHero compact phase={null} />
+          <div className="flex flex-col items-center gap-2 px-6 pt-5 text-center sm:px-10">
+            <DialogTitle className="text-2xl font-semibold tracking-tight pe-0!">
+              {LIVE_AGENT_NAME}
+            </DialogTitle>
+            <DialogDescription className="max-w-md text-base text-muted-foreground">
+              {tx("Checking what is still needed…")}
+            </DialogDescription>
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div ref={pageMotion} className="flex min-h-0 flex-1 flex-col">
       <div data-slot="hands-body" className="min-h-0 flex-1 overflow-y-auto">
@@ -2549,6 +2640,16 @@ export function HandsSteps({
               )}
             </>
           )}
+          {whyShown && why && config && (
+            <p
+              role="status"
+              data-resume-reason={why}
+              className="text-sm font-medium text-warning-foreground"
+            >
+              {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
+              {statusReasonText(why, config.decider, tx)}
+            </p>
+          )}
           {page === "model" && modelPage}
           {page === "review" && reviewPage}
           {visibleError && (
@@ -2617,7 +2718,10 @@ export function HandsSteps({
         )}
         {page === "access" &&
           (access.ready ? (
-            <Button disabled={busy} onClick={() => go("voice")}>
+            <Button
+              disabled={busy}
+              onClick={() => (shortened.current ? void run(() => openReview()) : go("voice"))}
+            >
               {access.all ? tx("Continue") : tx("Continue without Hear")}
             </Button>
           ) : (

@@ -345,8 +345,10 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           void navigate({ to: "/settings" });
         }
       }
+      // Only the talk shortcut and the File menu send this, when a start was refused for
+      // something setup fixes: the window opens on that step.
       if (action === "open-live-agent-settings") {
-        showHandsWelcome();
+        showHandsWelcome(undefined, { resume: true });
       }
       // A setup notice from screen sharing (1519): its section, on this machine's page.
       if (action === "open-screen-share-settings") {

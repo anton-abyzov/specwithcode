@@ -1,4 +1,5 @@
 import {
+  consentCovers,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_VISION_MODELS,
@@ -104,6 +105,7 @@ async function mount(
   granted = true,
   answer: Partial<LiveAgentStatus> = {},
   extra: Pick<HandsBridge, "planStatus" | "planChoose" | "testShortcut"> = {},
+  resume = false,
 ) {
   const events = new EventTarget();
   const suppress = vi.fn(async (_on: boolean) => {});
@@ -174,7 +176,9 @@ async function mount(
   const close = vi.fn();
   const stepBack = { current: null as ((how?: "close") => boolean) | null };
   await act(async () => {
-    tree = create(<HandsSteps bridge={bridge} onClose={close} stepBack={stepBack} />);
+    tree = create(
+      <HandsSteps bridge={bridge} onClose={close} stepBack={stepBack} resume={resume} />,
+    );
   });
   /** What Close, Escape and a click outside do: true when an inner page was left instead. */
   const dismiss = Object.assign(
@@ -2017,6 +2021,207 @@ it("counts every permission macOS turned down, never just one", async () => {
   await click("Continue");
   expect(text()).toContain("1 of 3 allowed, 2 blocked");
   expect(text()).not.toContain("one blocked");
+});
+
+// Opened by the sidebar button, the talk shortcut or the File menu after a refused start.
+const resumeAt = (initial: Partial<LiveAgentConfig>, granted = true, answer = {}) =>
+  mount(initial, granted, answer, {}, true);
+
+it("keeps Welcome for a first run, even when opened by a refused start", async () => {
+  const { bridge } = await resumeAt({});
+  expect(text()).toContain("Turn on Persi Jarvis");
+  expect(text()).not.toContain("One step before");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.permissions).not.toHaveBeenCalled();
+});
+
+it("opens a finished setup whose consent was cleared on the last page with one line on why", async () => {
+  const { bridge, click, close } = await resumeAt(chosen);
+  // No Welcome, no Try the mic: the summary, where agreeing is.
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("Turn on Persi Jarvis");
+  expect(text()).not.toContain("Try the mic");
+  const why = tree.root.findAllByProps({ "data-resume-reason": "consent_required" });
+  expect(why).toHaveLength(1);
+  expect(textOf(why[0]!)).toBe("One step before Persi Jarvis opens. check setup");
+  // Nothing was agreed or started for the person: only the button does that.
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Agree and start listening");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  });
+  expect(bridge.start).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("asks only to agree again when the consent text changed since the person agreed", async () => {
+  // As after a release that raises the consent version: the saved agreement is for older text.
+  const stale = {
+    ...chosen,
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION - 1 },
+  };
+  expect(consentCovers({ ...LIVE_AGENT_DEFAULT_CONFIG, ...stale }, ["OpenAI"])).toBe(false);
+  // The server's reading of it: set up, but not ready until the person agrees to the new text.
+  const answer = { ready: false, reason: "consent_required" as const };
+  const { bridge, click, close } = await resumeAt(stale, true, answer);
+  // Once agreed to the current text, the server reads it ready again.
+  bridge.saveConfig.mockImplementationOnce(async (patch) => {
+    if (patch.consent?.version === LIVE_AGENT_CONSENT_VERSION)
+      Object.assign(answer, { ready: true, reason: undefined });
+    return ok({ ...LIVE_AGENT_DEFAULT_CONFIG, ...stale, consent: patch.consent ?? null });
+  });
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("Turn on Persi Jarvis");
+  expect(text()).not.toContain("Choose a model");
+  expect(text()).not.toContain("Try the mic");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "consent_required" })).toHaveLength(1);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Agree and start listening");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  });
+  expect(bridge.start).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("keeps Welcome for a finished setup that was turned off", async () => {
+  const { bridge } = await resumeAt({ ...chosen, enabled: false }, true, {
+    ready: false,
+    reason: "disabled",
+  });
+  expect(text()).toContain("Turn on Persi Jarvis");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "disabled" })).toHaveLength(0);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("opens on the model page when the model is what is missing", async () => {
+  const { bridge } = await resumeAt({ enabled: true });
+  expect(text()).toContain("Choose a model");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "no_model" })).toHaveLength(1);
+  expect(bridge.permissions).not.toHaveBeenCalled();
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+});
+
+it("keeps the saved OpenAI model selected when only its key is missing", async () => {
+  // As after removing the OpenAI key in Settings. The plan is on offer, but the person chose OpenAI.
+  const planStatus = vi.fn(async () =>
+    ok({
+      state: "signed_out" as const,
+      sentence: "",
+      next: "",
+      action: "sign_in" as const,
+      model: "gpt-6.1-terra",
+      effort: null,
+      version: "0.177.3",
+      resetsAtMs: null,
+      checkedAtMs: 1,
+      tier: "standard" as const,
+      models: [],
+    }),
+  );
+  const { bridge } = await mount(
+    { ...chosen, hasKey: false },
+    true,
+    { ready: false, reason: "no_key" },
+    { planStatus },
+    true,
+  );
+  expect(text()).toContain("Choose a model");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "no_key" })).toHaveLength(1);
+  const checked = tree.root
+    .findAllByProps({ role: "radio" })
+    .filter((el) => el.props["aria-checked"] === true);
+  expect(checked.map(textOf).join("")).toContain(first.label);
+  expect(text()).toContain("Paste your OpenAI API key");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+});
+
+it("opens on the safety check on the last page when its key is missing", async () => {
+  // As after switching the check to OpenAI Decisions on the ChatGPT plan in Settings.
+  const { bridge } = await resumeAt({ ...chosen, provider: "codex-plan", hasKey: false }, true, {
+    ready: false,
+    reason: "no_decision_key",
+  });
+  expect(tree.root.findAllByProps({ "data-resume-reason": "no_decision_key" })).toHaveLength(1);
+  expect(text()).not.toContain("Turn on Persi Jarvis");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("says why once, not again in the summary's own alert", async () => {
+  await resumeAt(chosen, true, { ready: false, reason: "no_decision_price" });
+  expect(tree.root.findAllByProps({ "data-resume-reason": "no_decision_price" })).toHaveLength(1);
+  expect(text().match(/check setup/g)).toHaveLength(1);
+});
+
+it("shows macOS access first when a permission was turned off, then the last page", async () => {
+  const { bridge } = await resumeAt(chosen, false);
+  expect(text()).toContain("Allow access on this Mac");
+  expect(text()).not.toContain("Turn on Persi Jarvis");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "consent_required" })).toHaveLength(0);
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("falls back to Welcome when the first read fails", async () => {
+  const events = new EventTarget();
+  vi.stubGlobal("window", events);
+  vi.stubGlobal(
+    "document",
+    Object.assign(new EventTarget(), { hasFocus: () => false, visibilityState: "visible" }),
+  );
+  const bridge = {
+    getConfig: vi.fn(async () => ({ ok: false as const, error: "unavailable" as const })),
+    saveConfig: vi.fn(),
+    status: vi.fn(),
+    permissions: vi.fn(),
+    start: vi.fn(),
+  } as unknown as HandsBridge;
+  await act(async () => {
+    tree = create(<HandsSteps bridge={bridge} onClose={vi.fn()} resume />);
+  });
+  expect(text()).toContain("Retry");
+  expect(text()).not.toContain("Checking what is still needed");
+});
+
+it("goes from the resumed model page straight to the last page, without access or the voice step", async () => {
+  const { bridge, click, pick, close } = await resumeAt({ enabled: true, hasKey: true });
+  expect(text()).toContain("Choose a model");
+  await pick(first.label);
+  await click("Continue");
+  expect(bridge.saveConfig).toHaveBeenCalledWith({ model: first.value, prices: first.prices });
+  // Access is all allowed, so neither it nor the voice step is shown again.
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("All set on this Mac");
+  expect(text()).not.toContain("Talk to Persi Jarvis");
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Agree and start listening");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  });
+  expect(bridge.start).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("goes from resumed access to the last page once allowed, without the voice step", async () => {
+  const { bridge, events, click, report } = await resumeAt(chosen, false);
+  expect(text()).toContain("Allow access on this Mac");
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, ready: true, permissions: { ...report.permissions, screen: "granted" } }),
+  );
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  expect(text()).toContain("All set on this Mac");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  expect(text()).not.toContain("Talk to Persi Jarvis");
+  expect(tree.root.findAllByProps({ "data-resume-reason": "consent_required" })).toHaveLength(1);
+  // Agreeing stays the person's own click.
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
 });
 
 it("shows the no-key checks first beside the ChatGPT plan and keeps a saved OpenAI Decisions choice", async () => {

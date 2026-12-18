@@ -49,7 +49,7 @@ import { generator } from "./kinds.ts";
 import { importZip } from "./ZipImport.ts";
 import { addToProject } from "./addToProject.ts";
 import { exportZip } from "./exportPath.ts";
-import { readBlobs } from "./ZipWriter.ts";
+import { canonicalBlobStore, readBlobs } from "./ZipWriter.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -191,6 +191,9 @@ export const make = (options: BundleServiceOptions) =>
   Effect.gen(function* () {
     const store = yield* BundleStore.BundleStore;
     const config = yield* ServerConfig.ServerConfig;
+    const { blobPath } = yield* Effect.promise(() =>
+      canonicalBlobStore(config.shareBundlesDir, store.blobPath),
+    );
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const guard = yield* WorkspaceSensitivePaths.sensitivePathGuard;
@@ -327,7 +330,7 @@ export const make = (options: BundleServiceOptions) =>
         { guard, home, stateDir: config.stateDir },
         manifest,
         signed,
-        readBlobs(store.blobPath),
+        readBlobs(blobPath),
       );
       if (options.onExported) yield* options.onExported(input.id);
       return { id: input.id };
@@ -356,7 +359,7 @@ export const make = (options: BundleServiceOptions) =>
             input,
             root,
             bundle,
-            readBlobs(store.blobPath),
+            readBlobs(blobPath),
             guard,
             config.stateDir,
           );
