@@ -185,6 +185,8 @@ import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
 import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
+import * as BundleService from "./shareBundles/BundleService.ts";
+import * as BundleRpc from "./shareBundles/BundleRpc.ts";
 import * as MachineResourceActions from "./resourceTelemetry/MachineResourceActions.ts";
 import * as MachineResources from "./resourceTelemetry/MachineResources.ts";
 import * as MachineResourcesRpc from "./resourceTelemetry/MachineResourcesRpc.ts";
@@ -3993,6 +3995,7 @@ const layerWsRpc = (
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
     Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
+    Layer.merge(BundleRpc.layerRpcHandlers(answeredBy)),
     // Machine resource leaderboard (1904): the stream and the owner actions.
     Layer.merge(MachineResourcesRpc.layerRpcHandlers),
     Layer.merge(
@@ -4176,6 +4179,7 @@ const inferredWebSocketLayer = Layer.unwrap(
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const snapshots = yield* SnapshotService.SnapshotService;
+    const shareBundles = yield* BundleService.BundleService;
     // One sampler and one action runner for every connection (1904): the per-connection
     // handler layer is built per socket, so it only sees what is passed in here.
     const machineResources = yield* MachineResources.MachineResources;
@@ -4294,6 +4298,7 @@ const inferredWebSocketLayer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(PullRequestService.PullRequestService, pullRequests),
                   Layer.succeed(SnapshotService.SnapshotService, snapshots),
+                  Layer.succeed(BundleService.BundleService, shareBundles),
                   Layer.succeed(MachineResources.MachineResources, machineResources),
                   Layer.succeed(
                     MachineResourceActions.MachineResourceActions,

@@ -1,0 +1,228 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import { createAttachmentId } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { SensitivePaths } from "../workspace/WorkspaceSensitivePaths.ts";
+import * as BundleService from "./BundleService.ts";
+import * as BundleStore from "./BundleStore.ts";
+
+const projectId = ProjectId.make("synthetic");
+const threadId = ThreadId.make("synthetic-thread");
+const input = { projectId, items: [{ kind: "path", relativePath: "." }] } as const;
+const config = ServerConfig.layerTest(process.cwd(), { prefix: "bundle-service-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+const fixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: "bundle-project-" });
+  const state = yield* ServerConfig.ServerConfig;
+  const file = path.join(project, "index.html");
+  yield* fs.writeFileString(file, "first");
+  const store = yield* BundleStore.make({ maxBundles: 10, maxStoreBytes: 1024 * 1024 });
+  const deleted = new Set<ThreadId>();
+  const opened: string[] = [];
+  const revoked: string[] = [];
+  const service = yield* BundleService.make({
+    identity: { homeDirs: ["/Users/synthetic"], userNames: ["synthetic"] },
+    onOpened: async (name) => {
+      opened.push(name);
+    },
+    revokeGrants: (id) =>
+      store.list.pipe(
+        Effect.map((rows) => {
+          expect(rows.some((row) => row.id === id)).toBe(true);
+          revoked.push(id);
+        }),
+      ),
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(BundleStore.BundleStore, store),
+        Layer.succeed(
+          ProjectStoreV2,
+          ProjectStoreV2.of({
+            get: (id: ProjectId) =>
+              Effect.succeedSome({
+                workspaceRoot: id === "personal-no-root" ? null : project,
+                deletedAt: null,
+                workspaceSettings: { kind: id === projectId ? "code" : "personal" },
+              }),
+          } as never),
+        ),
+        Layer.succeed(
+          ProjectionStoreV2,
+          ProjectionStoreV2.of({
+            getThreadShell: (id: ThreadId) =>
+              Effect.succeed({
+                projectId: id === threadId ? projectId : "other",
+                deletedAt: deleted.has(id) ? "deleted" : null,
+              }),
+          } as never),
+        ),
+        Layer.succeed(SensitivePaths, {
+          isDenied: () => false,
+          setProviderHomes: () => undefined,
+          setWorktreesDirectories: () => undefined,
+          matchesProtectedIdentity: async () => false,
+          isProtectedFileIdentity: async () => false,
+          isInsideDeniedFolder: () => false,
+        }),
+      ),
+    ),
+  );
+  return { service, store, fs, file, path, project, state, opened, revoked, deleted };
+});
+
+describe("BundleService", () => {
+  it.effect(
+    "previews without storing, freezes one stream per file, lists, reads and revokes before delete",
+    () =>
+      Effect.gen(function* () {
+        const { service, store, fs, path, project, opened, revoked } = yield* fixture;
+        yield* fs.writeFileString(path.join(project, ".Env"), "excluded");
+        yield* fs.writeFileString(path.join(project, "flagged.txt"), "ghp_" + "a1".repeat(18));
+        const preview = yield* service.preview(input);
+        expect(preview).toMatchObject({
+          count: 1,
+          totalBytes: 5,
+          files: [{ path: "index.html", type: "page", scan: "checked" }],
+        });
+        expect((yield* service.list).bundles).toEqual([]);
+        expect(opened).toEqual(["flagged.txt", "index.html"]);
+        opened.length = 0;
+        const detail = yield* service.freeze({
+          ...input,
+          digest: preview.digest,
+          title: "Example",
+        });
+        expect(opened).toEqual(["flagged.txt", "index.html"]);
+        expect(detail.local).toMatchObject({
+          origin: "own",
+          source: input,
+          exclusions: { "secret-name": 1, token: 1 },
+          findings: { token: 1 },
+          scan: { checked: 1 },
+        });
+        const { id, entries, startPage } = detail.manifest;
+        expect(startPage).toBe("index.html");
+        expect(entries).toHaveLength(1);
+        expect(yield* fs.readFileString(store.blobPath(entries[0]!.sha256)!)).toBe("first");
+        expect(yield* service.get({ id })).toEqual(detail);
+        expect((yield* service.list).bundles).toMatchObject([
+          { id, projectId, entryCount: 1, totalBytes: 5 },
+        ]);
+        expect(yield* service.delete({ id })).toEqual({ id });
+        expect(revoked).toEqual([id]);
+        expect((yield* service.get({ id }).pipe(Effect.flip)).code).toBe("not_found");
+      }).pipe(Effect.provide(config)),
+  );
+
+  it.effect(
+    "refuses a same-size replacement and a new token after confirmation, leaving no blobs",
+    () =>
+      Effect.gen(function* () {
+        const { service, fs, file, state, path } = yield* fixture;
+        const { digest } = yield* service.preview(input);
+        const replacement = file + ".new";
+        yield* fs.writeFileString(replacement, "other");
+        yield* fs.rename(replacement, file);
+        const freeze = service.freeze({ ...input, title: "Example", digest });
+        expect((yield* freeze.pipe(Effect.flip)).code).toBe("preview_mismatch");
+        yield* fs.writeFileString(file, "ghp_" + "a1".repeat(18));
+        expect((yield* freeze.pipe(Effect.flip)).code).toBe("preview_mismatch");
+        expect((yield* service.list).bundles).toEqual([]);
+        const blobs = path.join(state.shareBundlesDir, "blobs");
+        for (const shard of yield* fs.readDirectory(blobs))
+          expect(yield* fs.readDirectory(path.join(blobs, shard))).toEqual([]);
+      }).pipe(Effect.provide(config)),
+  );
+
+  it.effect.each(["truncated manifest", "version 2", "id mismatch", "truncated local"])(
+    "lists and deletes a damaged bundle without blocking another freeze: %s",
+    (damage) =>
+      Effect.gen(function* () {
+        const { service, fs, state, path, store, file, revoked } = yield* fixture;
+        const freeze = Effect.gen(function* () {
+          const { digest } = yield* service.preview(input);
+          return yield* service.freeze({ ...input, digest, title: "Fixture" });
+        });
+        const { manifest } = yield* freeze;
+        const { id } = manifest;
+        const folder = path.join(state.shareBundlesDir, "bundles", id);
+        const oldBlob = store.blobPath(manifest.entries[0]!.sha256)!;
+        const record = damage === "truncated local" ? "local.json" : "manifest.json";
+        const replacement =
+          damage === "version 2"
+            ? JSON.stringify({ ...manifest, version: 2 })
+            : damage === "id mismatch"
+              ? JSON.stringify({ ...manifest, id: "a".repeat(32) })
+              : "{";
+        yield* fs.writeFileString(path.join(folder, record), replacement);
+        const totalBytes =
+          Number((yield* fs.stat(path.join(folder, "local.json"))).size) +
+          Number((yield* fs.stat(path.join(folder, "manifest.json"))).size);
+        expect((yield* service.list).bundles).toEqual([{ id, damaged: true, totalBytes }]);
+        expect((yield* service.get({ id }).pipe(Effect.flip)).code).toBe("not_found");
+        yield* fs.writeFileString(file, "second");
+        const next = yield* freeze;
+        expect((yield* service.list).bundles).toHaveLength(2);
+        expect(yield* fs.exists(oldBlob)).toBe(true);
+        yield* service.delete({ id });
+        expect(revoked).toEqual([id]);
+        expect(yield* fs.exists(folder)).toBe(false);
+        expect(yield* fs.exists(oldBlob)).toBe(false);
+        expect(yield* service.get({ id: next.manifest.id })).toEqual(next);
+      }).pipe(Effect.provide(config)),
+  );
+
+  it.effect.each(["personal", "personal-no-root"])("refuses %s for preview and freeze", (id) =>
+    Effect.gen(function* () {
+      const { service, opened } = yield* fixture;
+      const personal = { ...input, projectId: ProjectId.make(id) };
+      expect((yield* service.preview(personal).pipe(Effect.flip)).code).toBe("personal_project");
+      expect(
+        (yield* service
+          .freeze({ ...personal, digest: "0".repeat(64), title: "Example" })
+          .pipe(Effect.flip)).code,
+      ).toBe("personal_project");
+      expect(opened).toEqual([]);
+    }).pipe(Effect.provide(config)),
+  );
+
+  it.effect("previews a mixed selection with a page from this project and defers freezing it", () =>
+    Effect.gen(function* () {
+      const { service, fs, path, state, deleted } = yield* fixture;
+      const attachmentId = createAttachmentId(threadId, "html")!;
+      yield* fs.makeDirectory(state.attachmentsDir, { recursive: true });
+      yield* fs.writeFileString(path.join(state.attachmentsDir, attachmentId + ".html"), "page");
+      const page = { kind: "html-render", threadId, attachmentId } as const;
+      const mixed = { projectId, items: [...input.items, page] };
+      const preview = yield* service.preview(mixed);
+      expect(preview).toMatchObject({
+        count: 2,
+        totalBytes: 9,
+        pages: [{ threadId, attachmentId, size: 4 }],
+      });
+      expect(
+        (yield* service
+          .freeze({ ...mixed, title: "Example", digest: preview.digest })
+          .pipe(Effect.flip)).code,
+      ).toBe("not-yet-supported");
+      expect(
+        (yield* service
+          .preview({ projectId, items: [page, { ...page, threadId: ThreadId.make("other") }] })
+          .pipe(Effect.flip)).code,
+      ).toBe("not_found");
+      deleted.add(threadId);
+      expect((yield* service.preview(mixed).pipe(Effect.flip)).code).toBe("not_found");
+    }).pipe(Effect.provide(config)),
+  );
+});
