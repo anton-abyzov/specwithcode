@@ -89,6 +89,8 @@ export function useBoardScroll(input: UseBoardScrollInput) {
   const key = storageKey(input.environmentId, input.projectId);
   const keyRef = useRef(key);
   const searchRef = useRef(input.searchKey);
+  const sideBySideRef = useRef(input.sideBySide);
+  sideBySideRef.current = input.sideBySide;
   const snapshotRef = useRef<BoardScrollSnapshot>(readPersistedScroll(key));
 
   const columnNodesRef = useRef<Map<BoardGroupId, HTMLDivElement>>(new Map());
@@ -100,16 +102,17 @@ export function useBoardScroll(input: UseBoardScrollInput) {
     const snap = snapshotRef.current;
     restoringRef.current = true;
     try {
-      for (const [group, node] of columnNodesRef.current) {
-        const target = snap.columns[group] ?? 0;
-        if (node.scrollTop !== target) {
-          node.scrollTop = target;
+      if (sideBySideRef.current) {
+        for (const [group, node] of columnNodesRef.current) {
+          const target = snap.columns[group] ?? 0;
+          if (node.scrollTop !== target) {
+            node.scrollTop = target;
+          }
         }
-      }
-      if (columnsTrackRef.current && columnsTrackRef.current.scrollLeft !== snap.columnsLeft) {
-        columnsTrackRef.current.scrollLeft = snap.columnsLeft;
-      }
-      if (stackNodeRef.current && stackNodeRef.current.scrollTop !== snap.stackTop) {
+        if (columnsTrackRef.current && columnsTrackRef.current.scrollLeft !== snap.columnsLeft) {
+          columnsTrackRef.current.scrollLeft = snap.columnsLeft;
+        }
+      } else if (stackNodeRef.current && stackNodeRef.current.scrollTop !== snap.stackTop) {
         stackNodeRef.current.scrollTop = snap.stackTop;
       }
     } finally {
@@ -150,6 +153,7 @@ export function useBoardScroll(input: UseBoardScrollInput) {
         return;
       }
       columnNodesRef.current.set(group, el);
+      if (!sideBySideRef.current) return;
       const target = snapshotRef.current.columns[group] ?? 0;
       if (target > 0 && el.scrollTop !== target) {
         restoringRef.current = true;
@@ -164,15 +168,24 @@ export function useBoardScroll(input: UseBoardScrollInput) {
   );
 
   const onColumnScroll = useCallback((group: BoardGroupId, event: UIEvent<HTMLDivElement>) => {
-    if (restoringRef.current) return;
+    if (restoringRef.current || !sideBySideRef.current) return;
     const el = event.currentTarget;
+    // Ignore browser-clamped 0 scroll events fired when an element temporarily
+    // becomes non-scrollable (e.g. hidden or transitioning out of columns mode).
+    if (
+      el.scrollTop === 0 &&
+      el.scrollHeight <= el.clientHeight &&
+      (snapshotRef.current.columns[group] ?? 0) > 0
+    ) {
+      return;
+    }
     snapshotRef.current.columns[group] = el.scrollTop;
     writePersistedScroll(keyRef.current, snapshotRef.current);
   }, []);
 
   const bindColumnsTrack = useCallback((el: HTMLDivElement | null) => {
     columnsTrackRef.current = el;
-    if (el && snapshotRef.current.columnsLeft > 0) {
+    if (el && sideBySideRef.current && snapshotRef.current.columnsLeft > 0) {
       restoringRef.current = true;
       try {
         el.scrollLeft = snapshotRef.current.columnsLeft;
@@ -183,14 +196,22 @@ export function useBoardScroll(input: UseBoardScrollInput) {
   }, []);
 
   const onColumnsTrackScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
-    if (restoringRef.current) return;
-    snapshotRef.current.columnsLeft = event.currentTarget.scrollLeft;
+    if (restoringRef.current || !sideBySideRef.current) return;
+    const el = event.currentTarget;
+    if (
+      el.scrollLeft === 0 &&
+      el.scrollWidth <= el.clientWidth &&
+      snapshotRef.current.columnsLeft > 0
+    ) {
+      return;
+    }
+    snapshotRef.current.columnsLeft = el.scrollLeft;
     writePersistedScroll(keyRef.current, snapshotRef.current);
   }, []);
 
   const bindStackContainer = useCallback((el: HTMLElement | null) => {
     stackNodeRef.current = el;
-    if (el && snapshotRef.current.stackTop > 0) {
+    if (el && !sideBySideRef.current && snapshotRef.current.stackTop > 0) {
       restoringRef.current = true;
       try {
         el.scrollTop = snapshotRef.current.stackTop;
@@ -201,8 +222,16 @@ export function useBoardScroll(input: UseBoardScrollInput) {
   }, []);
 
   const onStackScroll = useCallback((event: UIEvent<HTMLElement>) => {
-    if (restoringRef.current) return;
-    snapshotRef.current.stackTop = event.currentTarget.scrollTop;
+    if (restoringRef.current || sideBySideRef.current) return;
+    const el = event.currentTarget;
+    if (
+      el.scrollTop === 0 &&
+      el.scrollHeight <= el.clientHeight &&
+      snapshotRef.current.stackTop > 0
+    ) {
+      return;
+    }
+    snapshotRef.current.stackTop = el.scrollTop;
     writePersistedScroll(keyRef.current, snapshotRef.current);
   }, []);
 

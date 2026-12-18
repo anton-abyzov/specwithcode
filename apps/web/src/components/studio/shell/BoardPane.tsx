@@ -115,6 +115,7 @@ export type BoardViewLayout = "split" | "full";
 const FOLDED_STORAGE_KEY = "studio:project-board-folded:v1";
 const FoldedSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 const NO_FOLDS: ReadonlyArray<string> = [];
+const EMPTY_THREAD_IDS: ReadonlySet<string> = new Set();
 /** What the store holds for a group away from its default: a folded column, an opened drawer. */
 const foldName = (group: BoardGroupId) => (boardGroupIsShelf(group) ? `${group}:open` : group);
 
@@ -503,9 +504,13 @@ function BoardCards({
     () => boardExceptionRoutines(routineTasks, null, threadsById, openThreadIds, true),
     [openThreadIds, routineTasks, threadsById],
   );
+  const routinesOnly = useMemo(
+    () => boardExceptionRoutines(routineTasks, null, threadsById, EMPTY_THREAD_IDS, true),
+    [routineTasks, threadsById],
+  );
   const kindCounts = useMemo(
-    () => boardKindCounts(openCards, allRoutines),
-    [openCards, allRoutines],
+    () => ({ ...boardKindCounts(openCards, allRoutines), routines: routinesOnly.length }),
+    [openCards, allRoutines, routinesOnly.length],
   );
   const groups = useMemo(() => boardGroups(board?.cards ?? [], waitingIds), [board, waitingIds]);
   const counts = useMemo(
@@ -711,7 +716,8 @@ function BoardCards({
       return [];
     }
     const needle = searched.toLowerCase();
-    return allRoutines.filter((routine) => {
+    const sourceRoutines = kindChoice === "routines" ? routinesOnly : allRoutines;
+    return sourceRoutines.filter((routine) => {
       const target = boardRoutineGroup(routine);
       if (status !== "all" && groupStatus[target] !== status) return false;
       if (workKind !== "all" && boardWorkKind({ title: routine.title }) !== workKind) return false;
@@ -725,7 +731,7 @@ function BoardCards({
         routine.statusLabel.toLowerCase().includes(needle)
       );
     });
-  }, [allRoutines, healthChoice, kindChoice, workKind, status, machine, searched]);
+  }, [allRoutines, routinesOnly, healthChoice, kindChoice, workKind, status, machine, searched]);
   const pullRequestStates = useMemo(() => boardPullRequestStates(threads), [threads]);
 
   // The open increment: the page's navigation state when it gives one, else our own.
@@ -870,7 +876,7 @@ function BoardCards({
       ) ??
       body.querySelector<HTMLElement>(`[data-group="${last.group ?? ""}"] .sws-group-bar`) ??
       body.querySelector<HTMLElement>(".sws-board-group .sws-group-bar");
-    target?.focus();
+    target?.focus({ preventScroll: true });
   }, [body, openId, openedGroup]);
 
   // A refresh can move or remove the card the keyboard is on. Focus then goes
@@ -889,7 +895,7 @@ function BoardCards({
       ) ??
       body.querySelector<HTMLElement>(`[data-group="${last.group}"] .sws-group-bar`) ??
       body.querySelector<HTMLElement>(".sws-board-group .sws-group-bar");
-    target?.focus();
+    target?.focus({ preventScroll: true });
   });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
