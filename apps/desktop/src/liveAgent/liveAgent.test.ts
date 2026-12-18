@@ -70,6 +70,8 @@ const {
   PERSI_CHOSEN_TEXT,
   WITHHELD_TEXT,
   heldInputText,
+  SPEECH_NOTE_MS,
+  speechFallbackText,
 } = await import("./liveAgentLoop.ts");
 const { makeLiveAgentSettingsBridge } = await import("./liveAgentSettingsBridge.ts");
 const { makeLiveAgentActivation, makeLiveAgentShortcut, shortcutAfter } =
@@ -83,6 +85,11 @@ const {
   SETTINGS_CHANGED,
   START_NO_PERMISSION,
   CHECKLIST_MAX_MS,
+  SPEECH_KEY_REFRESH_MS,
+  SPEECH_KEY_RETRY_MS,
+  SPEECH_KEY_WAIT_MS,
+  SPEECH_KEY_FORCED_EVERY_MS,
+  speechUnavailableText,
 } = await import("./LiveAgentSession.ts");
 type HelperRequestBody = import("./LiveAgentPipe.ts").HelperRequestBody;
 type LoopGrants = import("./liveAgentLoop.ts").LoopGrants;
@@ -457,6 +464,7 @@ const defaults: Record<HelperReplyOp, Answer> = {
   listen: () => ({ error: "unsupported" }),
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
+  speechKey: () => ({ error: "unsupported" }),
 };
 
 function loopRig(
@@ -474,6 +482,8 @@ function loopRig(
   const sent: HelperRequestBody[] = [];
   const states: LiveAgentState[] = [];
   const labels: string[] = [];
+  /** Every state sent to the pill with its label and when, so a label can be read per state. */
+  const shown: { state: LiveAgentState; label?: string; at: number }[] = [];
   const rows: TimingRow[] = [];
   /** One row per real act (M4), kept apart from the request rows most checks count. */
   const actRows: TimingRow[] = [];
@@ -505,6 +515,11 @@ function loopRig(
         notify: (body) => {
           states.push(body.state);
           if (body.label) labels.push(body.label);
+          shown.push({
+            state: body.state,
+            ...(body.label ? { label: body.label } : {}),
+            at: clock.now,
+          });
           return true;
         },
       },
@@ -545,6 +560,7 @@ function loopRig(
     sent,
     states,
     labels,
+    shown,
     rows,
     actRows,
     server,
@@ -5058,6 +5074,7 @@ function helperWire(
           reply({ id: request.id, op: "recordable", on: request.on });
         if (request.op === "textWindow")
           reply({ id: request.id, op: "textWindow", visible: request.visible });
+        if (request.op === "speechKey") reply({ id: request.id, op: "speechKey", ok: true });
         // A request the person makes as the panel appears can share a read with the reply.
         if (request.op === "start")
           reply(
@@ -5810,6 +5827,471 @@ describe("a session on this Mac", () => {
     expect(sessions.running).toBe(true);
     sessions.stop();
     cancel.resolve();
+  });
+
+  describe("OpenAI speech at session start", () => {
+    const SECRET = "ek_test_SYNTHETIC";
+    const speechConfig: LiveAgentConfig = {
+      ...config,
+      speechBackend: "openai-realtime",
+      consent: { ...config.consent!, audio: ["OpenAI"] },
+    };
+    type Secret =
+      | {
+          readonly ok: true;
+          readonly value: { secret: string; expiresAtMs: number; model: string };
+        }
+      | { readonly ok: false; readonly error: string };
+    const speechSecret = vi.fn(async (_signal?: AbortSignal): Promise<Secret> => ({
+      ok: true,
+      value: { secret: SECRET, expiresAtMs: 1_900_000_000_000, model: "gpt-live-transcribe" },
+    }));
+    const rows: TimingRow[] = [];
+    let timers: { ms: number; run: () => void; live: boolean }[] = [];
+    const clock = { now: 0, wall: 1_800_000_000_000 };
+    const secretOf = (secret: string): Secret => ({
+      ok: true,
+      value: { secret, expiresAtMs: 1_900_000_000_000, model: "gpt-live-transcribe" },
+    });
+    /** A speech secret that arrives only when the test says. */
+    const deferredSecret = () => {
+      const pending = Promise.withResolvers<Secret>();
+      speechSecret.mockImplementationOnce(() => pending.promise);
+      return pending;
+    };
+    const fallbackEvent = (reason: "expired" | "no_key" | "timeout") =>
+      encodeHelperMessage({ event: "speechFallback", from: "openai-realtime", reason })!;
+    const keyLostEvent = (reason: "expired" | "no_key") =>
+      encodeHelperMessage({ event: "speechKeyLost", reason })!;
+
+    const begin = async (
+      cloudSpeech: boolean,
+      capabilities: readonly LiveAgentCapability[],
+      overrides: Record<string, unknown> = {},
+    ) => {
+      wire = helperWire(cancel.promise, undefined, granted, { capabilities });
+      child.stdio[3] = wire.socket;
+      timers = [];
+      clock.now = 0;
+      rows.length = 0;
+      speechSecret.mockClear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+          ...overrides,
+        } as never,
+        notify,
+        record: (row) => rows.push(row),
+        cloudSpeech,
+        now: () => clock.now,
+        wallNow: () => clock.wall,
+        after: (ms, run) => {
+          const timer = { ms, run, live: true };
+          timers.push(timer);
+          return () => {
+            timer.live = false;
+          };
+        },
+      });
+      expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
+      await flush();
+      await flush();
+      return sessions;
+    };
+    const hello = () => wire.received.find((request) => request.op === "hello")!;
+    const refresh = () =>
+      timers.filter((timer) => timer.live && timer.ms === SPEECH_KEY_REFRESH_MS);
+    const SPEECH_WAITS = [SPEECH_KEY_WAIT_MS, SPEECH_KEY_REFRESH_MS, ...SPEECH_KEY_RETRY_MS];
+    /** Every speech timer still armed: the start wait, the refresh and each retry. */
+    const speechTimers = () =>
+      timers.filter((timer) => timer.live && SPEECH_WAITS.includes(timer.ms));
+    const fire = async (ms: number) => {
+      const timer = timers.find((item) => item.live && item.ms === ms)!;
+      expect(timer).toBeDefined();
+      timer.live = false;
+      timer.run();
+      await flush();
+      await flush();
+    };
+
+    it("sends the backend, then a secret before start, and a new one every 45 minutes until stop", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(hello()).toMatchObject({ speechBackend: "openai-realtime" });
+      expect(wire.ops()).toEqual(["hello", "speechKey", "start"]);
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      expect(wire.received[1]).toMatchObject({ secret: SECRET, model: "gpt-live-transcribe" });
+      expect(notify).not.toHaveBeenCalled();
+      expect(refresh()).toHaveLength(1);
+      refresh()[0]!.live = false;
+      timers.find((timer) => timer.ms === SPEECH_KEY_REFRESH_MS)!.run();
+      await flush();
+      await flush();
+      expect(wire.ops().filter((op) => op === "speechKey")).toHaveLength(2);
+      expect(refresh()).toHaveLength(1);
+      // The session ends: no refresh is left behind.
+      sessions.stop();
+      expect(refresh()).toHaveLength(0);
+      cancel.resolve();
+
+      // The secret crosses the wire once per speechKey request and nowhere else.
+      const outside = [
+        ...wire.received.filter((request) => request.op !== "speechKey"),
+        ...notify.mock.calls,
+        ...rows,
+      ];
+      expect(JSON.stringify(outside)).not.toContain(SECRET);
+      expect(JSON.stringify(outside)).not.toContain("SYNTHETIC");
+    });
+
+    it("starts on this Mac with one note when the helper cannot use OpenAI speech", async () => {
+      const sessions = await begin(true, []);
+      expect(hello()).toMatchObject({ speechBackend: "openai-realtime" });
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(notify.mock.calls).toEqual([[speechUnavailableText("helper")]]);
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it.each([
+      [
+        "no_speech_key",
+        /add an OpenAI API key in Settings\. Using speech recognition on this Mac\./,
+      ],
+      ["key_rejected", /did not accept the API key\. Using speech recognition on this Mac\./],
+      ["speech_unavailable", /not available right now\. Using speech recognition on this Mac\./],
+    ] as const)(
+      "starts on this Mac with one plain note when no secret comes (%s)",
+      async (error, note) => {
+        speechSecret.mockResolvedValueOnce({ ok: false, error } as never);
+        const sessions = await begin(true, ["cloudSpeech"]);
+        expect(wire.ops()).toEqual(["hello", "start"]);
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify.mock.calls[0]![0]).toMatch(note);
+        expect(sessions.running).toBe(true);
+        sessions.stop();
+        cancel.resolve();
+      },
+    );
+
+    it("asks for a secret only after the grant", async () => {
+      let issued = false;
+      const startSession = vi.fn(async () => {
+        expect(speechSecret).not.toHaveBeenCalled();
+        issued = true;
+        return { ok: true, value: grant } as const;
+      });
+      const sessions = await begin(true, ["cloudSpeech"], { startSession });
+      expect(issued).toBe(true);
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      expect(wire.ops()).toEqual(["hello", "speechKey", "start"]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("never asks for a secret when the grant is refused", async () => {
+      const refused = vi.fn(async () => ({ ok: false, error: "consent_required" }) as const);
+      const sessions = await begin(true, ["cloudSpeech"], { startSession: refused });
+      expect(refused).toHaveBeenCalled();
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechTimers()).toHaveLength(0);
+      expect(wire.ops()).toEqual(["hello", "cancel"]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("starts after the short wait when the secret does not come, and sends it when it does", async () => {
+      const pending = deferredSecret();
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(wire.ops()).toEqual(["hello"]);
+      expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_WAIT_MS]);
+      await fire(SPEECH_KEY_WAIT_MS);
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(sessions.running).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+      pending.resolve(secretOf(SECRET));
+      await flush();
+      await flush();
+      expect(wire.ops()).toEqual(["hello", "start", "speechKey"]);
+      expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_REFRESH_MS]);
+      sessions.stop();
+      expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("sends nothing and arms nothing when the session stops while the secret is on its way", async () => {
+      const pending = deferredSecret();
+      const sessions = await begin(true, ["cloudSpeech"]);
+      sessions.stop();
+      // The start wait ends with the session.
+      expect(speechTimers()).toHaveLength(0);
+      pending.resolve(secretOf(SECRET));
+      await flush();
+      await flush();
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(wire.ops()).not.toContain("start");
+      expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("never gives a new session's helper the secret an ended session asked for", async () => {
+      const old = deferredSecret();
+      const sessions = await begin(true, ["cloudSpeech"]);
+      const first = wire;
+      sessions.stop();
+      const next = nextSpeechHelper(["cloudSpeech"]);
+      const fresh = deferredSecret();
+      let answer: unknown;
+      void sessions.start().then((value) => (answer = value));
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await vi.waitFor(() => expect(answer).toEqual({ ok: true, value: { state: "started" } }));
+      await flush();
+      old.resolve(secretOf("ek_test_SYNTHETIC_OLD"));
+      await flush();
+      await flush();
+      fresh.resolve(secretOf("ek_test_SYNTHETIC_NEW"));
+      await vi.waitFor(() => expect(next.wire.ops()).toContain("start"));
+      const sent = JSON.stringify([...first.received, ...next.wire.received]);
+      expect(sent).not.toContain("ek_test_SYNTHETIC_OLD");
+      expect(next.wire.received.find((request) => request.op === "speechKey")).toMatchObject({
+        secret: "ek_test_SYNTHETIC_NEW",
+      });
+      sessions.stop();
+      await flush();
+      next.child.emit("close", 0);
+    });
+
+    it("leaves no refresh armed when the helper closes mid-session", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(refresh()).toHaveLength(1);
+      child.emit("close", 0);
+      await flush();
+      expect(sessions.running).toBe(false);
+      expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("retries a failed secret at 15 s, 60 s and 5 min, then every 45 minutes, with one note", async () => {
+      speechSecret
+        .mockResolvedValueOnce({ ok: false, error: "speech_unavailable" } as never)
+        .mockResolvedValueOnce({ ok: false, error: "speech_unavailable" } as never)
+        .mockResolvedValueOnce({ ok: false, error: "speech_unavailable" } as never)
+        .mockResolvedValueOnce({ ok: false, error: "speech_unavailable" } as never);
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      const armed = () => speechTimers().map((timer) => timer.ms);
+      expect(armed()).toEqual([15_000]);
+      await fire(15_000);
+      expect(armed()).toEqual([60_000]);
+      await fire(60_000);
+      expect(armed()).toEqual([300_000]);
+      await fire(300_000);
+      expect(armed()).toEqual([SPEECH_KEY_REFRESH_MS]);
+      expect(wire.ops()).not.toContain("speechKey");
+      await fire(SPEECH_KEY_REFRESH_MS);
+      expect(speechSecret).toHaveBeenCalledTimes(5);
+      expect(wire.ops().filter((op) => op === "speechKey")).toHaveLength(1);
+      expect(armed()).toEqual([SPEECH_KEY_REFRESH_MS]);
+      // A later failure starts the short retries again.
+      speechSecret.mockResolvedValueOnce({ ok: false, error: "speech_unavailable" } as never);
+      await fire(SPEECH_KEY_REFRESH_MS);
+      expect(armed()).toEqual([15_000]);
+      expect(notify).toHaveBeenCalledTimes(1);
+      sessions.stop();
+      expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("asks for a new secret when the helper says its secret expired or is missing, at most once a minute", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      wire.socket.push(fallbackEvent("timeout"));
+      await flush();
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      wire.socket.push(fallbackEvent("expired"));
+      await flush();
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(wire.ops().filter((op) => op === "speechKey")).toHaveLength(2);
+      // The refresh it replaced is gone: one timer, not two.
+      expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_REFRESH_MS]);
+      clock.now += SPEECH_KEY_FORCED_EVERY_MS - 1;
+      wire.socket.push(fallbackEvent("no_key"));
+      await flush();
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      clock.now += 1;
+      wire.socket.push(fallbackEvent("no_key"));
+      await flush();
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(3);
+      expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_REFRESH_MS]);
+      sessions.stop();
+      expect(speechTimers()).toHaveLength(0);
+      cancel.resolve();
+    });
+
+    it("renews a short-lived secret at three quarters of its life, never within a minute", async () => {
+      const life = (ms: number): Secret => ({
+        ok: true,
+        value: { secret: SECRET, expiresAtMs: clock.wall + ms, model: "gpt-live-transcribe" },
+      });
+      speechSecret
+        .mockResolvedValueOnce(life(20 * 60_000))
+        .mockResolvedValueOnce(life(30_000))
+        .mockResolvedValueOnce(life(-5_000));
+      const sessions = await begin(true, ["cloudSpeech"]);
+      const armed = () => timers.filter((timer) => timer.live).map((timer) => timer.ms);
+      expect(armed()).toEqual([15 * 60_000]);
+      await fire(15 * 60_000);
+      expect(armed()).toEqual([60_000]);
+      await fire(60_000);
+      expect(armed()).toEqual([60_000]);
+      expect(wire.ops().filter((op) => op === "speechKey")).toHaveLength(3);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("asks for a new secret once when the helper says its secret is lost", async () => {
+      const sessions = await begin(true, ["cloudSpeech"]);
+      expect(speechSecret).toHaveBeenCalledTimes(1);
+      const pending = deferredSecret();
+      wire.socket.push(keyLostEvent("expired"));
+      await flush();
+      // More reports while the secret is on its way ask for nothing more.
+      wire.socket.push(keyLostEvent("no_key"));
+      wire.socket.push(fallbackEvent("expired"));
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      pending.resolve(secretOf("ek_test_SYNTHETIC_NEW"));
+      await flush();
+      await flush();
+      expect(speechSecret).toHaveBeenCalledTimes(2);
+      expect(wire.received.filter((request) => request.op === "speechKey")).toMatchObject([
+        { secret: SECRET },
+        { secret: "ek_test_SYNTHETIC_NEW" },
+      ]);
+      expect(speechTimers().map((timer) => timer.ms)).toEqual([SPEECH_KEY_REFRESH_MS]);
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("ignores a lost secret when speech runs on this Mac", async () => {
+      const sessions = await begin(false, ["cloudSpeech"]);
+      expect(hello()).not.toHaveProperty("speechBackend");
+      wire.socket.push(keyLostEvent("no_key"));
+      await flush();
+      await flush();
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(notify).not.toHaveBeenCalled();
+      expect(sessions.running).toBe(true);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("refuses OpenAI speech when the consent on file does not name OpenAI for audio", async () => {
+      const getConfig = vi.fn(async () => ({
+        ok: true as const,
+        value: { ...speechConfig, consent: config.consent },
+      }));
+      const sessions = await begin(true, ["cloudSpeech"], { getConfig });
+      expect(notify.mock.calls).toEqual([
+        ["Confirm in Settings that OpenAI receives your voice first."],
+      ]);
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(wire.ops()).toEqual(["hello", "cancel"]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("stops when the grant's settings chose another place for speech than the session", async () => {
+      const getConfig = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, value: speechConfig })
+        .mockResolvedValue({
+          ok: true,
+          value: { ...speechConfig, version: 2, speechBackend: "apple" },
+        });
+      const startSession = vi.fn(
+        async () => ({ ok: true, value: { ...grant, configVersion: 2 } }) as const,
+      );
+      const sessions = await begin(true, ["cloudSpeech"], { getConfig, startSession });
+      await flush();
+      expect(notify.mock.calls).toEqual([[SETTINGS_CHANGED]]);
+      expect(wire.ops()).not.toContain("start");
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(wire.ops()).toEqual(["hello", "cancel"]);
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    /** The next helper the session opens, with its own wire and capabilities. */
+    function nextSpeechHelper(capabilities: readonly LiveAgentCapability[]) {
+      const next = helperWire(cancel.promise, undefined, granted, { capabilities });
+      const stdin = Object.assign(new NodeEvents.EventEmitter(), { end: vi.fn() });
+      const second = Object.assign(new NodeEvents.EventEmitter(), {
+        pid: 12347,
+        kill: vi.fn(),
+        exitCode: null,
+        signalCode: null,
+        stdin,
+        stdio: [stdin, null, null, next.socket],
+      });
+      spawn.mockReturnValue(second);
+      return { wire: next, child: second };
+    }
+
+    it("sends nothing new with the flag off, even when OpenAI speech is saved", async () => {
+      const sessions = await begin(false, ["cloudSpeech"]);
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(wire.ops()).toEqual(["hello", "start"]);
+      expect(speechSecret).not.toHaveBeenCalled();
+      expect(refresh()).toHaveLength(0);
+      expect(notify).not.toHaveBeenCalled();
+      sessions.stop();
+      cancel.resolve();
+    });
+
+    it("keeps setup and its voice check on this Mac", async () => {
+      wire = helperWire(cancel.promise, undefined, granted, {
+        capabilities: ["cloudSpeech"],
+        permissionsAfter: granted,
+      });
+      child.stdio[3] = wire.socket;
+      speechSecret.mockClear();
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: {
+          ...server,
+          getConfig: vi.fn(async () => ({ ok: true, value: speechConfig }) as const),
+          speechSecret,
+        } as never,
+        notify,
+        record: () => undefined,
+        cloudSpeech: true,
+      });
+      const reading = sessions.permissions();
+      await flush();
+      expect(Object.hasOwn(hello(), "speechBackend")).toBe(false);
+      expect(wire.ops()).not.toContain("speechKey");
+      expect(speechSecret).not.toHaveBeenCalled();
+      cancel.resolve();
+      await flush();
+      child.emit("close", 0);
+      await reading.catch(() => undefined);
+    });
   });
 
   it("never sends the text window to a settings probe, so a probe cannot reset its frame", async () => {
@@ -7642,5 +8124,188 @@ describe("concurrent requests and sampled Guide", () => {
     await flush();
     expect(r.server.handoff).toHaveBeenCalledTimes(1);
     expect(r.turnRequests).toHaveLength(0);
+  });
+});
+
+describe("OpenAI speech in the turn loop", () => {
+  const spoken = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+  const fallback = { event: "speechFallback", from: "openai-realtime", reason: "timeout" } as const;
+
+  it("asks this Mac's service for a speech secret with the owner proof, no body, and reads only the fixed shape", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const answer = (status: number, body: unknown) =>
+      new LiveAgentServer({
+        place: async () => ({ httpBaseUrl: new URL("http://127.0.0.1:3773"), proof: "test-proof" }),
+        token: async () => "test-token",
+        fetch: async (url, init) => {
+          calls.push({ url: String(url), init });
+          return new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      }).speechSecret();
+    const value = {
+      secret: "ek_test_SYNTHETIC",
+      expiresAtMs: 1_900_000_000_000,
+      model: "gpt-live-transcribe",
+    };
+    expect(await answer(200, value)).toEqual({ ok: true, value });
+    expect(calls[0]!.url).toBe("http://127.0.0.1:3773/api/desktop/live-agent/speech-secret");
+    expect(calls[0]!.init).toMatchObject({
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+    });
+    expect(calls[0]!.init?.body).toBeUndefined();
+    expect(calls[0]!.init?.headers).toMatchObject({ authorization: "Bearer test-token" });
+    expect(await answer(409, { error: "no_speech_key" })).toEqual({
+      ok: false,
+      error: "no_speech_key",
+    });
+    expect(await answer(200, { ...value, secret: "has space" })).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(await answer(200, { ...value, extra: 1 })).toEqual({ ok: false, error: "unavailable" });
+  });
+
+  it("runs exactly the same request for a final with the new optional keys as for one without", async () => {
+    const run = async (extra: object) => {
+      const r = loopRig("act", { turns: [stream("press #1\ndone\n")] });
+      r.loop.handle({
+        event: "final",
+        utterance: 1,
+        revision: 1,
+        text: "show me what matters here",
+        turnStartMsAgo: 1_500,
+        firstSoundMsAgo: 1_200,
+        audioEndMsAgo: 300,
+        ...extra,
+      });
+      r.advance(400);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      r.loop.close();
+      return r;
+    };
+    const plain = await run({});
+    const cloud = await run({
+      firstSentMsAgo: 1_100,
+      firstPartialMsAgo: 900,
+      speech: "openai-realtime",
+    });
+    // Act ids are random per act; everything else on the wire is the same.
+    const wire = (r: ReturnType<typeof loopRig>) =>
+      r.sent.map((body) => ("actId" in body ? { ...body, actId: "act" } : body));
+    expect(cloud.sent.some((body) => body.op === "act")).toBe(true);
+    expect(wire(cloud)).toEqual(wire(plain));
+    expect(cloud.turnRequests).toEqual(plain.turnRequests);
+    expect(cloud.states).toEqual(plain.states);
+    expect(cloud.labels).toEqual(plain.labels);
+    const [row] = cloud.rows;
+    // Numbers and the backend id only: offsets from the start of the turn, never words.
+    expect(row?.speech).toBe("openai-realtime");
+    expect(row?.voiceMs).toEqual({ ...plain.rows[0]!.voiceMs, firstSent: 400, firstPartial: 600 });
+    expect(plain.rows[0]).not.toHaveProperty("speech");
+    expect(plain.rows[0]!.voiceMs).not.toHaveProperty("firstSent");
+    expect(row?.speechMs).toEqual({ firstSentToFinal: 1_100, firstPartialToFinal: 900 });
+    expect(plain.rows[0]).not.toHaveProperty("speechMs");
+    const { speech: _speech, speechMs: _speechMs, voiceMs: _voice, ...rest } = row!;
+    const { voiceMs: _plainVoice, ...plainRest } = plain.rows[0]!;
+    expect(rest).toEqual(plainRest);
+    expect(JSON.stringify(cloud.rows)).not.toContain("matters");
+  });
+
+  it("shows the note on every fallen-back request, never aloud, with its own text for a missing key", async () => {
+    const r = loopRig("act", { turns: [stream("done\n"), stream("done\n"), stream("done\n")] });
+    const note = speechFallbackText("timeout");
+    const final = (utterance: number, text: string) =>
+      r.loop.handle({ event: "final", utterance, revision: 1, text, speech: "apple" });
+    r.loop.handle(fallback);
+    final(1, "show me what matters here");
+    expect(r.labels[0]).toBe(note);
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    // The request ran as usual.
+    expect(r.turnRequests).toHaveLength(1);
+    // A few seconds later another request falls back: it says so too.
+    r.advance(5_000);
+    const before = r.shown.length;
+    r.loop.handle(fallback);
+    final(2, "show me the next thing");
+    expect(r.shown[before]?.label).toBe(note);
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    r.advance(5_000);
+    const third = r.shown.length;
+    r.loop.handle({ ...fallback, reason: "no_key" });
+    final(3, "show me one more thing");
+    expect(r.shown[third]?.label).toBe(speechFallbackText("no_key"));
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(3));
+    expect(speechFallbackText("no_key")).toBe(
+      "OpenAI speech has no key. This request used speech recognition on this Mac.",
+    );
+    expect(speechFallbackText("expired")).toBe(note);
+    for (const text of spoken(r)) expect(text).not.toMatch(/OpenAI speech/);
+    r.loop.close();
+  });
+
+  it("keeps the note on the pill for a few seconds after the request starts", async () => {
+    const r = loopRig("act", { turns: [stream("done\n"), stream("done\n")] });
+    const note = speechFallbackText("timeout");
+    r.loop.handle(fallback);
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "show me what matters" });
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    const from = r.shown[0]!.at;
+    const inside = r.shown.filter((item) => item.at < from + SPEECH_NOTE_MS);
+    // The request's own unlabeled states inside the window still carry the note.
+    expect(inside.length).toBeGreaterThanOrEqual(2);
+    for (const item of inside) expect(item.label).toBe(note);
+    // After the window the note is gone.
+    r.advance(SPEECH_NOTE_MS);
+    const after = r.shown.length;
+    r.typed("show me the next thing");
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(2));
+    expect(r.shown.slice(after).length).toBeGreaterThan(0);
+    for (const item of r.shown.slice(after)) expect(item.label).not.toBe(note);
+    r.loop.close();
+  });
+
+  it("records the cloud speech moments and backend for a final without a turn start", async () => {
+    const r = loopRig("act", { turns: [stream("done\n")] });
+    r.loop.handle({
+      event: "final",
+      utterance: 1,
+      revision: 1,
+      text: "show me what matters here",
+      firstSentMsAgo: 1_100,
+      firstPartialMsAgo: 900,
+      speech: "openai-realtime",
+    });
+    r.advance(400);
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    const [row] = r.rows;
+    expect(row?.speech).toBe("openai-realtime");
+    expect(row?.speechMs).toEqual({ firstSentToFinal: 1_100, firstPartialToFinal: 900 });
+    expect(row).not.toHaveProperty("voiceMs");
+    expect(JSON.stringify(r.rows)).not.toContain("matters");
+    r.loop.close();
+  });
+
+  it("still shows the note when the final starts no request", async () => {
+    const r = loopRig("act");
+    r.loop.handle({ event: "speaking", on: true });
+    r.loop.handle(fallback);
+    // Persi is speaking: the final is retired and runs nothing.
+    r.loop.handle({ event: "final", utterance: 1, revision: 1, text: "show me what matters" });
+    await flush();
+    expect(r.turnRequests).toHaveLength(0);
+    expect(r.labels).toEqual([speechFallbackText("timeout")]);
+    expect(spoken(r)).toEqual([]);
+    r.loop.close();
   });
 });

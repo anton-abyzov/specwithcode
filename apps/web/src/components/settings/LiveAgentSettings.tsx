@@ -6,6 +6,7 @@ import {
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS as VISION_MODELS,
   LIVE_AGENT_CAP_USD,
+  LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_CONSENT_VERSION,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_REVEAL_PERMISSIONS,
@@ -13,6 +14,8 @@ import {
   isAllowedBaseUrl,
   parseConfigPatch,
   showsInRecordings,
+  speechAudioRecipients,
+  speechBackendOf,
   STEP_TIME_PHRASE,
   stepSeconds,
   type LiveAgentConfig,
@@ -23,6 +26,7 @@ import {
   type LiveAgentPermissionReport,
   type LiveAgentPermissionState,
   type LiveAgentProvider,
+  type LiveAgentSpeechBackend,
   type LiveAgentStatus,
   type LiveAgentStatusReason,
 } from "@specweave-studio/shared/liveAgent/protocol";
@@ -58,6 +62,7 @@ import { InfoTip } from "./AskPersiInfoTip";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
+import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -191,7 +196,11 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
  * talks to the owner-proved route; the generic settings patch never carries these values. The key
  * is write-only: the bridge only says whether one is saved.
  */
-export function LiveAgentSettings(props: { readonly onThisMac: boolean }) {
+export function LiveAgentSettings(props: {
+  readonly onThisMac: boolean;
+  /** Whether this build offers OpenAI speech; tests set it so they do not depend on the build. */
+  readonly cloud?: boolean;
+}) {
   const tx = useTx();
   const bridge = props.onThisMac ? readLiveAgentBridge() : null;
   return (
@@ -211,13 +220,19 @@ export function LiveAgentSettings(props: { readonly onThisMac: boolean }) {
           })}
         />
       ) : (
-        <LiveAgentControls bridge={bridge} />
+        <LiveAgentControls bridge={bridge} cloud={props.cloud ?? LIVE_AGENT_CLOUD_SPEECH} />
       )}
     </SettingsSection>
   );
 }
 
-function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
+function LiveAgentControls({
+  bridge,
+  cloud,
+}: {
+  readonly bridge: HandsBridge;
+  readonly cloud: boolean;
+}) {
   const tx = useTx();
   // Callbacks read the translator through a ref, so a language change never reloads the bridge.
   const txRef = useRef(tx);
@@ -256,6 +271,8 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   const jevSeen = useRef(jevKey);
   // Set after the plan's model changed here: the consent row says why it asks again.
   const [modelChanged, setModelChanged] = useState(false);
+  // Set after the speech choice changed here and cleared an earlier agreement.
+  const [speechChanged, setSpeechChanged] = useState(false);
   const practiceOpen = useRef(false);
   const refreshAfterPractice = useRef(false);
   const checkingVoice = practice === "opened";
@@ -350,6 +367,7 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
       plan.accept(result.value);
       if (choice.model !== undefined) {
         setModelChanged(true);
+        setSpeechChanged(false);
         // Start and Agree stay off until the page shows what the new model needs.
         await load();
       }
@@ -594,7 +612,11 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
   }
 
   const recipients = status?.recipients ?? [];
-  const consented = recipients.length > 0 && consentCovers(config, recipients);
+  const speech = speechBackendOf(config, cloud);
+  // OpenAI speech also needs consent that named it for the microphone audio.
+  const consented =
+    recipients.length > 0 &&
+    consentCovers(config, recipients, speechAudioRecipients(config, cloud));
   const blockingReason =
     status !== null && !status.ready && status.reason !== "consent_required"
       ? status.reason
@@ -1009,6 +1031,21 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
+        <SpeechBackendChoice
+          config={config}
+          busy={busy}
+          cloud={cloud}
+          save={async (patch) => {
+            const agreed = config.consent !== null;
+            const saved = await save(patch);
+            // The server clears consent when speech moves: the consent row says why it asks again.
+            if (saved && agreed && patch.speechBackend !== undefined) {
+              setSpeechChanged(true);
+              setModelChanged(false);
+            }
+            return saved;
+          }}
+        />
         <SettingsRow
           id="live-agent-speak"
           title={tx("Speak replies")}
@@ -1056,14 +1093,21 @@ function LiveAgentControls({ bridge }: { readonly bridge: HandsBridge }) {
             consented={consented}
             changed={config.consent !== null && !consented}
             modelChanged={modelChanged && !consented}
+            speechChanged={speechChanged && !consented}
+            speech={speech}
             statusRead={status !== null}
             disabled={busy}
             onRetry={() => void refreshStatus()}
-            onAgree={() =>
+            onAgree={(audio) => {
+              setSpeechChanged(false);
               void save({
-                consent: { recipients: [...recipients], version: LIVE_AGENT_CONSENT_VERSION },
-              })
-            }
+                consent: {
+                  recipients: [...recipients],
+                  version: LIVE_AGENT_CONSENT_VERSION,
+                  ...(audio.length > 0 ? { audio: [...audio] } : {}),
+                },
+              });
+            }}
           />
 
           <SettingsRow
@@ -1299,7 +1343,7 @@ function VoiceIntroduction(props: {
   );
 }
 
-function ChoiceRow<Value extends string>(props: {
+export function ChoiceRow<Value extends string>(props: {
   readonly id: string;
   readonly title: string;
   readonly titleInfo?: ReactNode;
@@ -1447,7 +1491,7 @@ export function decisionsKeySource(
     : tx("No key for checks yet.");
 }
 
-function KeyRow(props: {
+export function KeyRow(props: {
   readonly id: string;
   readonly title: string;
   readonly description: string;
@@ -1780,16 +1824,21 @@ function PermissionsRow(props: {
   );
 }
 
-function ConsentRow(props: {
+export function ConsentRow(props: {
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
   /** The plan's model changed here, which cleared consent. */
   readonly modelChanged?: boolean;
+  /** The speech choice changed here, which cleared consent. */
+  readonly speechChanged?: boolean;
+  /** Where speech becomes text: OpenAI speech adds microphone audio to what is sent. */
+  readonly speech: LiveAgentSpeechBackend;
   readonly statusRead: boolean;
   readonly disabled: boolean;
   readonly onRetry: () => void;
-  readonly onAgree: () => void;
+  /** `audio`: who receives microphone audio, as the text shown here named them. */
+  readonly onAgree: (audio: readonly string[]) => void;
 }) {
   const tx = useTx();
   return (
@@ -1797,9 +1846,15 @@ function ConsentRow(props: {
       id="live-agent-consent"
       title={tx("Who receives your screen")}
       literal
-      description={tx(
-        "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.",
-      )}
+      description={
+        props.speech === "openai-realtime"
+          ? tx(
+              "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+            )
+          : tx(
+              "While a session runs, each request sends a picture of the screen, the words of your request and the names of controls on screen. Audio, Persi's own windows and password fields are never sent.",
+            )
+      }
     >
       <div className="grid gap-2 pb-2">
         {!props.statusRead ? (
@@ -1823,16 +1878,20 @@ function ConsentRow(props: {
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xs text-warning-foreground">
-                  {props.modelChanged
-                    ? tx("You chose another model. Agree again before the next start.")
-                    : props.changed
-                      ? tx("Who receives your screen changed. Agree again before the next start.")
-                      : tx("Agree before the first start.")}
+                  {props.speechChanged
+                    ? tx("You changed where speech becomes text. Agree again.")
+                    : props.modelChanged
+                      ? tx("You chose another model. Agree again before the next start.")
+                      : props.changed
+                        ? tx("Who receives your screen changed. Agree again before the next start.")
+                        : tx("Agree before the first start.")}
                 </p>
                 <Button
                   size="xs"
                   disabled={props.disabled || props.recipients.length === 0}
-                  onClick={props.onAgree}
+                  onClick={() =>
+                    props.onAgree(props.speech === "openai-realtime" ? ["OpenAI"] : [])
+                  }
                 >
                   {tx("Agree and allow")}
                 </Button>

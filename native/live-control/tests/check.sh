@@ -15,7 +15,7 @@ panel=("${resolver[@]}" "$src/LiveSelection.swift" "$src/LiveHUD.swift" "$src/Li
 agent=("$src/LiveAgent.swift" "$src/LiveCapture.swift" "$src/LiveCaptureStreams.swift" "$src/LiveElements.swift" "$src/LiveInput.swift"
   "$src/LiveWindow.swift"
   "$src/LiveTakeover.swift" "$src/LiveCompanion.swift" "$src/LiveInk.swift" "$src/LivePermissions.swift"
-  "$src/LiveAgentSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift" "$src/LiveTextWindow.swift")
+  "$src/LiveAgentSpeech.swift" "$src/LiveCloudSpeech.swift" "$src/LiveListenTurn.swift" "$src/LiveJarvisMark.swift" "$src/LiveTextWindow.swift")
 agent_host="$(uname -m)-apple-macos14.0"
 
 # The production binary for this Mac, built and never opened.
@@ -102,6 +102,14 @@ case "${1:-all}" in
     "$out"
     ;;
   shipped) shipped "$out.helper" ;;
+  cloudspeech)
+    # OpenAI real-time transcription against a WebSocket server on 127.0.0.1, with a fake in place
+    # of the recognizer here: no microphone, grant, network or real secret. The helper's request
+    # path runs over a socket pair; it shows no window.
+    "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
+      "$src/tests/CloudSpeechTests.swift" -o "$out"
+    "$out"
+    ;;
   agent)
     shipped "$out.helper"
     "${compiler[@]}" -target "$agent_host" -parse-as-library "${panel[@]}" "${agent[@]}" \
@@ -261,5 +269,5 @@ case "${1:-all}" in
       apps/desktop/src/screenShare/ScreenControlDeps.test.ts \
       apps/desktop/src/ipc/methods/computerUse.test.ts
     ;;
-  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
+  *) echo "Usage: $0 access|resolver|panel|selection|hud|speech|render|render-companion <dir>|textwindow [dir]|bench|agent|shipped|cloudspeech|apps <names-file>|streams|capture-soak [looks]|agent-live|all" >&2; exit 2 ;;
 esac

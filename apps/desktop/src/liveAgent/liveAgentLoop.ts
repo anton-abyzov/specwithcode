@@ -131,6 +131,7 @@ import {
   type LiveAgentMode,
   type LiveAgentObserveYield,
   type LiveAgentRecentRequest,
+  type LiveAgentSpeechFallbackReason,
   type LiveAgentState,
   type LiveAgentStreamChunk,
   type LiveAgentTurnRequest,
@@ -375,9 +376,17 @@ export interface TimingRow extends ClockRow {
     start: 0;
     firstSound?: number;
     lastSound?: number;
+    /** When the first audio went to a cloud backend. */
+    firstSent?: number;
+    /** When the first partial text arrived, from any backend. */
+    firstPartial?: number;
     final: number;
     request: number;
   };
+  /** The backend id that produced the final's text, when the helper said. Never words. */
+  readonly speech?: string;
+  /** Milliseconds before the final arrived, in any listen mode: cloud audio sent, first partial. */
+  readonly speechMs?: { firstSentToFinal?: number; firstPartialToFinal?: number };
   readonly scope: "request" | "act";
   /** For an `act` row: which act of the request, from 1. */
   readonly act?: number;
@@ -537,6 +546,9 @@ interface Task {
   typedSinceFocus: boolean;
   typedSoFar: string;
   voiceMs: TimingRow["voiceMs"];
+  /** The backend id the final came from, when the helper said. */
+  speech: string | undefined;
+  speechMs: TimingRow["speechMs"];
   /** When the speech ended, by the helper's report, or when a typed request came; null if unknown. */
   audioEndAt: number | null;
   /** An effect was uncertain: no more input runs for this request, only looking and speaking. */
@@ -1288,6 +1300,17 @@ function stepKey(text: string): string {
 /** Speech cut off at the utterance cap, with nothing after it to finish the sentence. */
 export const CAPPED_TEXT = "I only caught part of that. Say it again in shorter parts.";
 
+/** How long a speech fallback note stays on the pill once shown, through the request's states. */
+export const SPEECH_NOTE_MS = 4_000;
+
+/** The pill's note when OpenAI could not serve an utterance. Shown, never spoken. */
+export function speechFallbackText(reason: LiveAgentSpeechFallbackReason): string {
+  if (reason === "lost") return "OpenAI speech did not answer. Nothing was run. Say it again.";
+  return reason === "no_key"
+    ? "OpenAI speech has no key. This request used speech recognition on this Mac."
+    : "OpenAI speech did not answer. This request used speech recognition on this Mac.";
+}
+
 export class LiveAgentLoop {
   readonly #deps: LoopDeps;
   readonly #voice: VoiceIntent;
@@ -1318,6 +1341,14 @@ export class LiveAgentLoop {
   #voiceMs: ((requestAt: number) => TimingRow["voiceMs"]) | undefined;
   /** The final being handled ended at the utterance cap, mid-speech. */
   #finalCapped = false;
+  /** The backend id the final being handled came from, if the helper said. */
+  #finalSpeech: string | undefined;
+  /** Cloud speech moments of the final being handled, if the helper said. */
+  #finalSpeechMs: TimingRow["speechMs"];
+  /** A speech fallback note for the pill's unlabeled states. */
+  #speechNote: string | null = null;
+  /** When the note leaves the pill; null until it is first shown. */
+  #speechNoteUntil: number | null = null;
   /** What an utterance's plans already used, so a revised plan never starts its budget again. */
   #spent: { utterance: number; startedAt: number; turns: number } | null = null;
   readonly #handoffs = new Set<() => void>();
@@ -1355,6 +1386,8 @@ export class LiveAgentLoop {
   #choice: PendingChoice | null = null;
   /** The helper said the microphone sends no sound (fix 11). */
   #micSilent = false;
+  /** The state this loop last showed on the pill. */
+  #shown: LiveAgentState = "idle";
 
   constructor(
     deps: LoopDeps,
@@ -1464,18 +1497,43 @@ export class LiveAgentLoop {
             ...(event.audioEndMsAgo === undefined
               ? {}
               : { lastSound: Math.max(0, elapsed - event.audioEndMsAgo) }),
+            ...(event.firstSentMsAgo === undefined
+              ? {}
+              : { firstSent: Math.max(0, elapsed - event.firstSentMsAgo) }),
+            ...(event.firstPartialMsAgo === undefined
+              ? {}
+              : { firstPartial: Math.max(0, elapsed - event.firstPartialMsAgo) }),
             final: elapsed,
             request: Math.max(0, Math.min(120_000, Math.round(elapsed + requestAt - now))),
           });
         }
         this.#finalCapped = event.end === "cap";
+        this.#finalSpeech = event.speech;
+        const speechMs = {
+          ...(event.firstSentMsAgo === undefined ? {} : { firstSentToFinal: event.firstSentMsAgo }),
+          ...(event.firstPartialMsAgo === undefined
+            ? {}
+            : { firstPartialToFinal: event.firstPartialMsAgo }),
+        };
+        this.#finalSpeechMs = Object.keys(speechMs).length > 0 ? speechMs : undefined;
         try {
           this.#voiceActions(this.#voice.onFinal(event.utterance, event.revision, event.text, now));
         } finally {
           this.#finalAudioEnd = null;
           this.#voiceMs = undefined;
           this.#finalCapped = false;
+          this.#finalSpeech = undefined;
+          this.#finalSpeechMs = undefined;
+          // A final that started no new request still shows why its words came from this Mac.
+          if (this.#speechNote !== null && this.#speechNoteUntil === null) this.#state(this.#shown);
         }
+        return;
+      }
+      case "speechFallback": {
+        // The words still come, from this Mac: the request runs as usual, and the pill says so,
+        // never aloud. The helper sends at most one per utterance.
+        this.#speechNote = speechFallbackText(event.reason);
+        this.#speechNoteUntil = null;
         return;
       }
       case "typed": {
@@ -1645,6 +1703,8 @@ export class LiveAgentLoop {
             task.speculative = false;
             task.finalAt = this.#deps.now();
             task.voiceMs = this.#voiceMs?.(task.startedAt);
+            task.speech = this.#finalSpeech;
+            task.speechMs = this.#finalSpeechMs;
             task.audioEndAt = this.#finalAudioEnd;
             if (task.audioEndAt !== null) task.clocks?.markAt("audioEnd", task.audioEndAt);
             task.clocks?.mark("final");
@@ -1969,6 +2029,8 @@ export class LiveAgentLoop {
       typedSinceFocus: false,
       typedSoFar: "",
       voiceMs: this.#voiceMs?.(now),
+      speech: bound === null ? this.#finalSpeech : undefined,
+      speechMs: bound === null ? this.#finalSpeechMs : undefined,
       audioEndAt: bound === null ? audioEndAt : null,
       inputClosed: false,
       staleRetried: false,
@@ -2627,6 +2689,8 @@ export class LiveAgentLoop {
       dispatchMs: { ...task.dispatchMs },
       ...(task.hadAppIndex === undefined ? {} : { hadAppIndex: task.hadAppIndex }),
       ...(task.voiceMs ? { voiceMs: task.voiceMs } : {}),
+      ...(task.speech === undefined ? {} : { speech: task.speech }),
+      ...(task.speechMs ? { speechMs: { ...task.speechMs } } : {}),
       verbs: [...task.verbs],
       turns: task.turns,
       ...(noAction ? { noAction } : {}),
@@ -2704,6 +2768,18 @@ export class LiveAgentLoop {
 
   #state(state: LiveAgentState, transcript?: string, label?: string): void {
     if (this.#closed) return;
+    this.#shown = state;
+    // A speech note rides on every state with no label of its own for a few seconds: the
+    // request's next state would otherwise clear it at once.
+    if (label === undefined && this.#speechNote !== null) {
+      const now = this.#deps.now();
+      this.#speechNoteUntil ??= now + SPEECH_NOTE_MS;
+      if (now < this.#speechNoteUntil) label = this.#speechNote;
+      else {
+        this.#speechNote = null;
+        this.#speechNoteUntil = null;
+      }
+    }
     this.#deps.helper.notify({
       op: "state",
       state,

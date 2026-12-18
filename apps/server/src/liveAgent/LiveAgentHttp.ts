@@ -26,6 +26,7 @@ import {
   parseTurnRequest,
   isDisplayOnlyPatch,
   isFolderPath,
+  speechBackendOf,
   type LiveAgentMode,
   type LiveAgentProject,
   type LiveAgentRouteError,
@@ -63,6 +64,7 @@ import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
+import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -82,6 +84,8 @@ const STATUS: Record<LiveAgentRouteError, number> = {
   busy: 429,
   codex_unavailable: 409,
   key_rejected: 409,
+  no_speech_key: 409,
+  speech_unavailable: 502,
   internal: 500,
 };
 
@@ -138,6 +142,8 @@ export const routeLayer = HttpRouter.use((router) =>
     const decider = yield* LiveAgentDeciderLayer.LiveAgentDecider;
     const ask = yield* LiveAgentAskLayer.LiveAgentAsk;
     const updateHold = yield* ServiceUpdateHold.optional;
+    const send = yield* LiveAgentModelsLayer.LiveAgentFetch;
+    const cloudSpeech = yield* LiveAgentCloudSpeech;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -306,6 +312,14 @@ export const routeLayer = HttpRouter.use((router) =>
           // frames off disk (H-02): it cannot be chosen, not only refused at start.
           if (patch.provider === "codex-plan" && !(yield* models.codexAvailable))
             return refuse("codex_unavailable");
+          // Only a speech choice this build offers can be saved: OpenAI speech needs the cloud
+          // route on, so no consent given while it is off covers a choice that only works later.
+          if (
+            patch.speechBackend !== undefined &&
+            patch.speechBackend !== "apple" &&
+            !(cloudSpeech && patch.speechBackend === "openai-realtime")
+          )
+            return refuse("bad_request");
           // A check nobody picked follows the planner: OpenAI Decisions where the rules allow it.
           const decisionsAllowed = yield* models.decisionsAllowed;
           const saved = yield* store.save(patch, { decisionsAllowed }).pipe(Effect.result);
@@ -319,6 +333,34 @@ export const routeLayer = HttpRouter.use((router) =>
           // display-only change keeps the version and every grant.
           if (!isDisplayOnlyPatch(patch)) yield* models.revokeAll;
           return json(saved.success);
+        }),
+      ),
+    );
+
+    // A short-lived OpenAI secret for the helper's transcription socket. The request carries
+    // nothing; the key stays here, and the secret is answered once, uncached and unlogged.
+    yield* router.add(
+      "POST",
+      LIVE_AGENT_ROUTES.speechSecret,
+      route(
+        Effect.gen(function* () {
+          const current = yield* store.read;
+          if (!current.enabled) return refuse("disabled");
+          if (speechBackendOf(current, cloudSpeech) === "apple") return refuse("not_configured");
+          // The same rules and consent a session start needs, before the key is even read.
+          const refused = yield* models.speechRefusal(current);
+          if (refused !== null) return refuse(refused);
+          const key = yield* store.speechKey(current);
+          if (key === null) return refuse("no_speech_key");
+          const minted = yield* mintSpeechSecret(key, send);
+          if (typeof minted === "string") return refuse(minted);
+          // The settings changed while OpenAI answered: the secret was asked for the old ones.
+          const after = yield* store.read;
+          if (after.version !== current.version) return refuse("busy");
+          // The rules or an update hold may have turned on meanwhile.
+          const refusedAfter = yield* models.speechRefusal(after);
+          if (refusedAfter !== null) return refuse(refusedAfter);
+          return json(minted);
         }),
       ),
     );
