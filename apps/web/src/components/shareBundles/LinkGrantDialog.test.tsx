@@ -16,6 +16,7 @@ async function click(text: string) {
   await act(async () => button!.click());
 }
 afterEach(() => {
+  Object.assign(state, { phase: "connected", enabled: true, linked: true });
   act(() => root.unmount());
   root = createRoot(host);
   vi.clearAllMocks();
@@ -77,7 +78,6 @@ it("blocks both channels when off or disconnected", async () => {
     await click("Public link");
     expect(host.textContent).not.toContain("Create link");
   }
-  Object.assign(state, { phase: "connected", enabled: true, linked: true });
 });
 it("requires the exact public title and sends the reviewed hash, access and lifetime", async () => {
   await render(<LinkActions {...props} />);
@@ -214,6 +214,34 @@ it("keeps the receipt beneath a dismissed incoming link", async () => {
   await click("Cancel");
   expect(closed).toHaveBeenCalledOnce();
   await render(null);
-  await click("Dismiss");
-  expect(host.querySelectorAll("textarea")[1]?.value).toBe("two");
+  expect(host.textContent).not.toContain("Receive from a link");
+  expect(Array.from(host.querySelectorAll("textarea"), (f) => f.value)).toEqual(["one", "two"]);
+});
+
+it("queues receipts and resets the copy status for each grant", async () => {
+  vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  await render(<LinkActions {...props} />);
+  for (const url of ["first", "second"]) {
+    run.mockResolvedValueOnce({ _tag: "Success", value: { url, passcode: url + " words" } });
+    await click("Private link");
+    await click("Create link");
+    if (url === "first") await click("Copy passcode");
+  }
+  expect(host.querySelector("textarea")?.value).toBe("first");
+  expect(host.textContent).toContain("Passcode copied");
+  await click("Close");
+  expect(host.querySelector("textarea")?.value).toBe("second");
+  expect(host.textContent).not.toContain("Passcode copied");
+});
+it.each([
+  [new Error("Socket is not connected"), "Connection lost. Try again."],
+  [{ code: "invalid" }, "Could not share"],
+])("distinguishes a failed freeze %s", async (error, text) => {
+  prepare.mockRejectedValueOnce(error);
+  await render(<LinkActions {...props} />);
+  await click("Private link");
+  await click("Create link");
+  expect(host.textContent).toContain(text);
+  expect(host.textContent).not.toMatch(/may already exist|zip destination/);
+  expect(run).not.toHaveBeenCalled();
 });

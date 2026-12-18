@@ -1,10 +1,16 @@
 export const shareBundlesEs = {
-  Link: "Enlace",
+  "Share link": "Enlace",
   Passcode: "Código de acceso",
   "This bundle no longer exists.": "Este paquete ya no existe.",
   "Connection lost. Check Sharing before trying again. The link may already exist.":
     "Se perdió la conexión. Consulta Compartir antes de volver a intentarlo. Puede que el enlace ya exista.",
-  "Download cancelled.": "Descarga cancelada.",
+  "Access active": "Acceso activo",
+  "Copies allowed": "Se permiten copias",
+  "Connection lost. Try again.": "Se perdió la conexión. Inténtalo de nuevo.",
+  "Connection lost. Check your bundle list before trying again.":
+    "Se perdió la conexión. Revisa tu lista de paquetes antes de volver a intentarlo.",
+  "Download stopped. If it had already finished, the bundle is in your list.":
+    "Descarga detenida. Si ya había terminado, encontrarás el paquete en tu lista.",
   "Not enough space on this machine to receive this bundle.":
     "No hay espacio suficiente en este equipo para recibir el paquete.",
   "Paste a link that allows copies": "Pega un enlace que permita hacer copias",

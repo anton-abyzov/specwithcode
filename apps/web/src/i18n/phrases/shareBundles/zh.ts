@@ -1,10 +1,16 @@
 export const shareBundlesZh = {
-  Link: "链接",
+  "Share link": "链接",
   Passcode: "口令",
   "This bundle no longer exists.": "此文件包已不存在。",
   "Connection lost. Check Sharing before trying again. The link may already exist.":
     "连接已断开。重试前请检查共享列表，链接可能已经创建。",
-  "Download cancelled.": "下载已取消。",
+  "Access active": "访问有效",
+  "Copies allowed": "允许复制",
+  "Connection lost. Try again.": "连接已断开。请重试。",
+  "Connection lost. Check your bundle list before trying again.":
+    "连接已断开。请先检查文件包列表，再重试。",
+  "Download stopped. If it had already finished, the bundle is in your list.":
+    "下载已停止。如果下载已完成，文件包会出现在列表中。",
   "Not enough space on this machine to receive this bundle.": "此设备空间不足，无法接收该文件包。",
   "Paste a link that allows copies": "粘贴允许复制的链接",
   "Check the link and passcode. The sender must allow copies.":

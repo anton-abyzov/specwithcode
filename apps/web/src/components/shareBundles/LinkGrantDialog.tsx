@@ -16,6 +16,7 @@ import {
 import {
   createContext,
   useContext,
+  useCallback,
   type ReactNode,
   useLayoutEffect,
   useRef,
@@ -54,21 +55,35 @@ type Props = {
 type Receipt = { title: string; url: string; passcode?: string };
 type GrantNotice = Receipt | { warning: string };
 const ReceiptContext = createContext<((receipt: GrantNotice) => void) | null>(null);
+const ReceiptOpen = createContext(false);
+export function useReceiptOpen() {
+  return useContext(ReceiptOpen);
+}
 
 // The one-time result must survive the machine panel or preview unmounting
 // during reconnect. Keep it in memory only until the owner closes it.
 export function LinkReceipts({ children }: { children: ReactNode }) {
   const tx = useTx();
-  const [result, setResult] = useState<GrantNotice | null>(null);
+  const [queue, setQueue] = useState<{ id: number; notice: GrantNotice }[]>([]);
+  const next = useRef(0);
+  const enqueue = useCallback((notice: GrantNotice) => {
+    const item = { id: next.current++, notice };
+    setQueue((q) => [...q, item]);
+  }, []);
+  const first = queue[0];
+  const result = first?.notice;
+  function dismiss() {
+    setQueue((q) => q.filter((item) => item.id !== first?.id));
+  }
   return (
-    <ReceiptContext.Provider value={setResult}>
-      {children}
+    <ReceiptContext.Provider value={enqueue}>
+      <ReceiptOpen.Provider value={!!result}>{children}</ReceiptOpen.Provider>
       {result &&
         ("warning" in result ? (
           <Dialog
             open
             onOpenChange={(v) => {
-              if (!v) setResult(null);
+              if (!v) dismiss();
             }}
           >
             <DialogPopup showCloseButton={false}>
@@ -79,12 +94,12 @@ export function LinkReceipts({ children }: { children: ReactNode }) {
                 <p role="alert">{result.warning}</p>
               </DialogPanel>
               <DialogFooter>
-                <Button onClick={() => setResult(null)}>{tx("Close")}</Button>
+                <Button onClick={() => dismiss()}>{tx("Close")}</Button>
               </DialogFooter>
             </DialogPopup>
           </Dialog>
         ) : (
-          <CopyReceipt result={result} onClose={() => setResult(null)} />
+          <CopyReceipt key={first?.id} result={result} onClose={dismiss} />
         ))}
     </ReceiptContext.Provider>
   );
@@ -131,7 +146,7 @@ function CopyReceipt({ result, onClose }: { result: Receipt; onClose: () => void
                       spellCheck={false}
                       autoComplete="off"
                       rows={index ? 2 : 4}
-                      aria-label={index ? tx("Passcode") : tx("Link")}
+                      aria-label={index ? tx("Passcode") : tx("Share link")}
                       value={value}
                       onFocus={(e) => e.currentTarget.select()}
                       className="min-w-48 flex-1 resize-none rounded-md border bg-background p-2 font-mono text-xs break-all"
@@ -225,6 +240,11 @@ export function LinkGrantDialog({
         isRpcTransportError(e) ||
         isTransportConnectionErrorMessage(e instanceof Error ? e.message : null)
       ) {
+        if (!granting) {
+          setError(tx("Connection lost. Try again."));
+          return;
+        }
+        onCreated();
         showReceipt({
           warning: tx(
             "Connection lost. Check Sharing before trying again. The link may already exist.",
@@ -244,7 +264,7 @@ export function LinkGrantDialog({
           ? tx("This bundle no longer exists.")
           : code === "not-available"
             ? tx("Turn on Web links and connect this machine to Connect.")
-            : tx(errors[granting && code === "invalid" ? "failed" : code]),
+            : tx(errors[code === "invalid" ? "failed" : code]),
       );
     } finally {
       busy.current = false;

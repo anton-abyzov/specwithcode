@@ -89,6 +89,7 @@ it.each([
   ["too_many_entries", link, "too large"],
   ["invalid", link, "must allow copies"],
   ["invalid", "This share is busy. Try again later.", "busy or locked"],
+  ["failed", "Socket is not connected", "Connection lost. Check your bundle list"],
   ["failed", link, "Could not receive"],
 ])("renders only safe feedback for %s", async (code, message, text) => {
   run
@@ -121,6 +122,7 @@ it.each([true, false])(
     expect(request.aborted).toBe(false);
     await click("Cancel");
     expect(request.aborted).toBe(true);
+    expect(props.refreshList).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Loading");
     await act(async () =>
@@ -131,7 +133,11 @@ it.each([true, false])(
       ),
     );
     expect(props.refreshList).toHaveBeenCalledOnce();
-    expect(host.textContent).toContain(committed ? "Bundle imported" : "Download cancelled.");
+    expect(host.textContent).toContain(
+      committed
+        ? "Bundle imported"
+        : "Download stopped. If it had already finished, the bundle is in your list.",
+    );
   },
 );
 it("does not offer download after a failed look", async () => {
@@ -141,6 +147,10 @@ it("does not offer download after a failed look", async () => {
   expect(host.textContent).not.toContain("Download bundle");
   expect(run).toHaveBeenCalledOnce();
 });
+const list = vi.hoisted(() => vi.fn((_request: unknown) => "list"));
+vi.mock("../../studio/shareBundles", () => ({ shareBundles: { list } }));
+import { RegistryContext } from "@effect/atom-react";
+import { useContext, useMemo } from "react";
 import { DesktopOpenFileCoordinator } from "../desktop/DesktopOpenFileCoordinator";
 vi.mock("../../hooks/useSettings", () => ({ useClientSettings: () => ({}) }));
 vi.mock("../../state/environments", () => ({
@@ -219,3 +229,36 @@ vi.mock("../../studio/projectPaneThreads", () => ({}));
 vi.mock("../files/filePreviewMode", () => ({}));
 vi.mock("../files/projectFilesQueryState", () => ({}));
 vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+
+it("refreshes the primary machine list after a desktop link import", async () => {
+  const refresh = vi.fn();
+  function Fixture() {
+    const registry = useContext(RegistryContext);
+    const value = useMemo(() => Object.assign(Object.create(registry), { refresh }), [registry]);
+    return (
+      <RegistryContext.Provider value={value}>
+        <DesktopOpenFileCoordinator />
+      </RegistryContext.Provider>
+    );
+  }
+  const url =
+    "studio://app/share?link=" +
+    encodeURIComponent(
+      "https://sender.example.test/s/" + "a".repeat(32) + "." + "b".repeat(64) + "/",
+    );
+  vi.stubGlobal("desktopBridge", {
+    takeOpenRequests: vi.fn().mockResolvedValueOnce([{ kind: "link", url }]),
+    onOpenRequest: vi.fn(),
+  });
+  run
+    .mockResolvedValueOnce({ _tag: "Success", value: { host: "sender.example.test" } })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { manifest: { id: "one", title: "Workshop" } },
+    });
+  await render(<Fixture />);
+  expect(refresh).not.toHaveBeenCalled();
+  await click("Download bundle");
+  expect(list).toHaveBeenCalledExactlyOnceWith({ environmentId, input: {} });
+  expect(refresh).toHaveBeenCalledExactlyOnceWith("list");
+});

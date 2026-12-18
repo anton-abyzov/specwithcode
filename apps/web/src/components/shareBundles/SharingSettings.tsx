@@ -88,7 +88,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [receive, setReceive] = useState(false);
   const [history, setHistory] = useState<{ label: string; filter: ShareEventsInput } | null>(null);
-  const [revoke, setRevoke] = useState<{ title: string; grant: ShareGrant } | null>(null);
+  const [revokeId, setRevoke] = useState<ShareGrant["grantId"] | null>(null);
   const [revokeFailed, setRevokeFailed] = useState(false);
   const revoking = useRef(false);
   const revokeCommand = useAtomCommand(revokeGrant, { reportFailure: false });
@@ -100,14 +100,17 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   const query = useEnvironmentQuery(read ? shareBundles.list({ environmentId, input: {} }) : null);
   const grants = useEnvironmentQuery(read ? grantsFor({ environmentId, input: {} }) : null);
   const now = useExpiryClock(grants.data?.grants);
+  const revoke = grants.data?.grants.find(
+    (g) => g.grantId === revokeId && grantState(g, now) === "active",
+  );
+  if (revokeId && !revoke && grants.data) setRevoke(null);
   async function confirmRevoke() {
-    if (!revoke || !canManage || revoking.current || grantState(revoke.grant, now) !== "active")
-      return;
+    if (!revoke || !canManage || revoking.current || grantState(revoke, now) !== "active") return;
     revoking.current = true;
     setPending(true);
     setRevokeFailed(false);
     try {
-      unwrap(await revokeCommand({ environmentId, input: { grantId: revoke.grant.grantId } }));
+      unwrap(await revokeCommand({ environmentId, input: { grantId: revoke.grantId } }));
       setRevoke(null);
       grants.refresh();
     } catch {
@@ -178,7 +181,8 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
           : tx("Share with a person");
   const canReceive = write && canImport(environmentId, primary, isLocalEnvironmentDisabled());
   const [expanded, setExpanded] = useState<ShareBundleId | null>(null);
-  const enabled = environment?.serverConfig?.settings.shareWebLinks === true;
+  const enabled = environment?.serverConfig?.settings.shareWebLinks;
+  const groupId = useId();
   const setting = (
     <WebLinksSetting
       environmentId={environmentId}
@@ -342,87 +346,100 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
                             />
                           </div>
                         )}
-                      {links
-                        .filter((g) => grantState(g, now) === "active" || showPast)
-                        .map((grant, index) => {
-                          const state = grantState(grant, now, enabled);
-                          const name = channel(grant);
-                          const context = label(row) + " · " + name + " · " + (index + 1);
-                          return (
-                            <div
-                              className="flex w-full flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm"
-                              key={grant.grantId}
-                            >
-                              <div className="min-w-40 flex-1 space-y-1">
-                                <p className="font-medium">
-                                  {name} ·{" "}
-                                  {grant.permission === "copy"
-                                    ? tx("Allow copies")
-                                    : tx("View only")}{" "}
-                                  ·{" "}
-                                  {state === "active"
-                                    ? tx("Active")
-                                    : state === "paused"
-                                      ? tx("Paused. Web links are off.")
-                                      : state === "expired"
-                                        ? tx("Expired")
-                                        : tx("Revoked")}
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  {grant.revokedAt !== null
-                                    ? tx("Revoked {date}", { date: stamp.format(grant.revokedAt) })
-                                    : state === "expired"
-                                      ? tx("Expired {date}", {
-                                          date: stamp.format(grant.expiresAt),
-                                        })
-                                      : tx("Expires {date}", {
-                                          date: stamp.format(grant.expiresAt),
-                                        })}{" "}
-                                  · {tx("Opens: {count}", { count: String(grant.opens) })} ·{" "}
-                                  {size(grant.bytesSent)}
-                                </p>
-                                {grant.lastOpenedAt !== null && (
-                                  <p className="text-xs text-muted-foreground">
-                                    {tx("Last opened {date}", {
-                                      date: stamp.format(grant.lastOpenedAt),
-                                    })}
-                                  </p>
-                                )}
-                              </div>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                aria-label={tx("Activity") + " · " + context}
-                                onClick={() =>
-                                  setHistory({
-                                    label: label(row) + " · " + name,
-                                    filter: { grantId: grant.grantId },
-                                  })
-                                }
+                      <div className="contents" id={groupId + row.id}>
+                        {links
+                          .filter((g) => grantState(g, now) === "active" || showPast)
+                          .map((grant) => {
+                            const state = grantState(grant, now, enabled);
+                            const name = channel(grant);
+                            const context =
+                              label(row) + " · " + name + " · " + stamp.format(grant.createdAt);
+                            return (
+                              <div
+                                className="flex w-full flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm"
+                                key={grant.grantId}
                               >
-                                {tx("Activity")}
-                              </Button>
-                              {canManage && (state === "active" || state === "paused") && (
+                                <div className="min-w-40 flex-1 space-y-1">
+                                  <p className="font-medium">
+                                    {name} ·{" "}
+                                    {grant.permission === "copy"
+                                      ? tx("Copies allowed")
+                                      : tx("View only")}{" "}
+                                    ·{" "}
+                                    {state === "active"
+                                      ? enabled === undefined && grant.channel.endsWith("-link")
+                                        ? tx("Loading…")
+                                        : tx("Access active")
+                                      : state === "paused"
+                                        ? tx("Paused. Web links are off.")
+                                        : state === "expired"
+                                          ? tx("Expired")
+                                          : tx("Revoked")}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {grant.revokedAt !== null
+                                      ? tx("Revoked {date}", {
+                                          date: stamp.format(grant.revokedAt),
+                                        })
+                                      : state === "expired"
+                                        ? tx("Expired {date}", {
+                                            date: stamp.format(grant.expiresAt),
+                                          })
+                                        : tx("Expires {date}", {
+                                            date: stamp.format(grant.expiresAt),
+                                          })}{" "}
+                                    · {tx("Opens: {count}", { count: String(grant.opens) })} ·{" "}
+                                    {size(grant.bytesSent)}
+                                  </p>
+                                  {grant.lastOpenedAt !== null && (
+                                    <p className="text-xs text-muted-foreground">
+                                      {tx("Last opened {date}", {
+                                        date: stamp.format(grant.lastOpenedAt),
+                                      })}
+                                    </p>
+                                  )}
+                                </div>
                                 <Button
                                   size="sm"
-                                  variant="destructive-outline"
-                                  aria-label={tx("Revoke") + " · " + context}
-                                  onClick={() => {
-                                    setRevokeFailed(false);
-                                    setRevoke({ title: label(row), grant });
-                                  }}
+                                  variant="outline"
+                                  aria-label={tx("Activity") + " · " + context}
+                                  onClick={() =>
+                                    setHistory({
+                                      label: label(row) + " · " + name,
+                                      filter: { grantId: grant.grantId },
+                                    })
+                                  }
                                 >
-                                  {tx("Revoke")}
+                                  {tx("Activity")}
                                 </Button>
-                              )}
-                            </div>
-                          );
-                        })}
+                                {canManage && (state === "active" || state === "paused") && (
+                                  <Button
+                                    size="sm"
+                                    variant="destructive-outline"
+                                    aria-label={tx("Revoke") + " · " + context}
+                                    onClick={() => {
+                                      setRevokeFailed(false);
+                                      setRevoke(grant.grantId);
+                                    }}
+                                  >
+                                    {tx("Revoke")}
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
                       {past.length > 0 && (
                         <Button
                           size="sm"
                           variant="outline"
                           aria-expanded={showPast}
+                          aria-controls={groupId + row.id}
+                          aria-label={
+                            (showPast ? tx("Hide past links") : tx("Show past links")) +
+                            " · " +
+                            label(row)
+                          }
                           onClick={() => setExpanded(showPast ? null : row.id)}
                         >
                           {showPast ? tx("Hide past links") : tx("Show past links")}
@@ -438,7 +455,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
       )}
       {history && (
         <Activity
-          titles={titles}
+          titles={query.data && !query.isFailure ? titles : undefined}
           channels={channels}
           environmentId={environmentId}
           {...history}
@@ -458,9 +475,9 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
             </DialogHeader>
             <DialogPanel>
               <p className="break-words">
-                <bdi>{revoke.title}</bdi> · {channel(revoke.grant)}
+                <bdi>{titles.get(revoke.bundleId)}</bdi> · {channel(revoke)}
               </p>
-              <p>{tx("Expires {date}", { date: stamp.format(revoke.grant.expiresAt) })}</p>
+              <p>{tx("Expires {date}", { date: stamp.format(revoke.expiresAt) })}</p>
               {revokeFailed && <p role="alert">{tx("Could not revoke access.")}</p>}
             </DialogPanel>
             <DialogFooter>
@@ -469,7 +486,7 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
               </Button>
               <Button
                 variant="destructive"
-                disabled={pending || grantState(revoke.grant, now) !== "active"}
+                disabled={pending || grantState(revoke, now) !== "active"}
                 onClick={() => void confirmRevoke()}
               >
                 {tx("Revoke")}
@@ -595,7 +612,7 @@ function Activity({
 }: {
   environmentId: EnvironmentId;
   label: string;
-  titles: ReadonlyMap<ShareBundleId, string>;
+  titles: ReadonlyMap<ShareBundleId, string> | undefined;
   channels: ReadonlyMap<string, string>;
   filter: ShareEventsInput;
   onClose: () => void;
@@ -644,15 +661,16 @@ function Activity({
                 <li className="flex flex-wrap justify-between gap-2 py-2 text-sm" key={event.id}>
                   <span>
                     {eventText(event, tx)}
-                    {!filter.bundleId && !filter.grantId && event.bundleId && (
+                    {!filter.bundleId && !filter.grantId && event.bundleId && titles && (
                       <>
                         {" "}
                         · <bdi>{titles.get(event.bundleId) ?? tx("Deleted bundle")}</bdi>
-                        {event.grantId &&
-                          channels.has(event.grantId) &&
-                          " · " + channels.get(event.grantId)}
                       </>
                     )}
+                    {!filter.grantId &&
+                      event.grantId &&
+                      channels.has(event.grantId) &&
+                      " · " + channels.get(event.grantId)}
                   </span>
                   <span className="text-muted-foreground">{stamp.format(event.at)}</span>
                 </li>

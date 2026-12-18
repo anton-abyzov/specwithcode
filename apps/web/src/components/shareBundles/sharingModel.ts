@@ -1,3 +1,7 @@
+import {
+  isTransportConnectionErrorMessage,
+  isRpcTransportError,
+} from "@specweave-studio/client-runtime/errors";
 import { errors } from "./sharePreviewModel";
 import { parseShareLink } from "@specweave-studio/shared/shareLink";
 import type { ShareBundleErrorCode, ShareEvent, ShareGrant } from "@specweave-studio/contracts";
@@ -112,6 +116,8 @@ export function receiveFailure(error: unknown, tx: TranslatePhrase) {
     code?: string;
     message?: string;
   };
+  if (isRpcTransportError(error) || isTransportConnectionErrorMessage(message ?? null))
+    return tx("Connection lost. Check your bundle list before trying again.");
   if (code === "changed") return tx("The share changed. Start again.");
   if (code === "quota") return tx("Not enough space on this machine to receive this bundle.");
   if (code === "too_large" || code === "too_many_entries")

@@ -61,7 +61,7 @@ import {
   removeFile,
   confirmedPreview,
 } from "./sharePreviewModel";
-import { LinkReceipts, LinkActions } from "./LinkGrantDialog";
+import { LinkReceipts, LinkActions, useReceiptOpen } from "./LinkGrantDialog";
 import { type DrawingCache, whiteboardExports } from "./whiteboardExports";
 
 type Target = { environmentId: EnvironmentId; projectId: ProjectId; workspaceRoot: string };
@@ -538,10 +538,12 @@ function startBrowserDownload(url: string, title: string) {
 
 export function ShareDialog(props: Request) {
   return (
-    <ShareSession
-      key={JSON.stringify([props.environmentId, props.projectId, props.workspaceRoot])}
-      {...props}
-    />
+    <LinkReceipts key={props.environmentId}>
+      <ShareSession
+        key={JSON.stringify([props.environmentId, props.projectId, props.workspaceRoot])}
+        {...props}
+      />
+    </LinkReceipts>
   );
 }
 
@@ -595,6 +597,7 @@ function ShareSession({
     input: typeof input;
     code: ShareBundleErrorCode;
   } | null>(null);
+  const receiptOpen = useReceiptOpen();
   const frozen = useRef<{ receipt: Receipt; id: ShareBundleId; rootHash: string } | null>(null);
   const [readyDownload, setReadyDownload] = useState<{
     receipt: Receipt;
@@ -790,7 +793,10 @@ function ShareSession({
       if (code === "preview_mismatch") {
         setChanged(true);
         setRetry((r) => r + 1);
-      } else setSaveError({ input, code });
+      } else {
+        if (code === "not_found" && frozen.current?.receipt === current) frozen.current = null;
+        setSaveError({ input, code });
+      }
     } finally {
       savePending.current = false;
       if (mounted.current) setSaving(false);
@@ -799,7 +805,8 @@ function ShareSession({
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        if (!open && receiptOpen) return details.cancel();
         if (!open && !saving) onClose();
       }}
     >
@@ -906,39 +913,38 @@ function ShareSession({
             </Button>
           </p>
         )}
-        <LinkReceipts key={environmentId}>
-          <DialogFooter className="flex-wrap sm:justify-start">
-            <Button
-              disabled={
-                !!unavailable || saving || !current?.preview.count || !!current.preview.conflict
-              }
-              onClick={() => void save()}
-            >
-              {browserDownload ? tx("Download zip") : tx("Save as zip")}
-            </Button>
-            {prepared._tag === "Some" && prepared.value && current ? (
-              <LinkActions
-                environmentId={environmentId}
-                title={current.input.title}
-                prepare={prepareLink}
-                onStale={invalidateLinkTarget}
-                disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
-                onCreated={() => setChanged(false)}
-              />
-            ) : (
-              channels.slice(0, 2).map((label) => (
-                <Button key={label} variant="outline" size="sm" disabled>
-                  {tx(label)}
-                </Button>
-              ))
-            )}
-            {channels.slice(2).map((label) => (
-              <Button size="sm" variant="outline" key={label} disabled>
+
+        <DialogFooter className="flex-wrap sm:justify-start">
+          <Button
+            disabled={
+              !!unavailable || saving || !current?.preview.count || !!current.preview.conflict
+            }
+            onClick={() => void save()}
+          >
+            {browserDownload ? tx("Download zip") : tx("Save as zip")}
+          </Button>
+          {prepared._tag === "Some" && prepared.value && current ? (
+            <LinkActions
+              environmentId={environmentId}
+              title={current.input.title}
+              prepare={prepareLink}
+              onStale={invalidateLinkTarget}
+              disabled={saving || !write || !current.preview.count || !!current.preview.conflict}
+              onCreated={() => setChanged(false)}
+            />
+          ) : (
+            channels.slice(0, 2).map((label) => (
+              <Button key={label} variant="outline" size="sm" disabled>
                 {tx(label)}
               </Button>
-            ))}
-          </DialogFooter>
-        </LinkReceipts>
+            ))
+          )}
+          {channels.slice(2).map((label) => (
+            <Button size="sm" variant="outline" key={label} disabled>
+              {tx(label)}
+            </Button>
+          ))}
+        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );

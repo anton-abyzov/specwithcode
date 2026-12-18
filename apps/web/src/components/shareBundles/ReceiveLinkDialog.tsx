@@ -105,7 +105,7 @@ export function ReceiveLinkDialog({
         { signal: controller.signal, reportFailure: false, reportDefect: false },
       );
       if (controller.signal.aborted && isAtomCommandInterrupted(response)) {
-        setError(tx("Download cancelled."));
+        setError(tx("Download stopped. If it had already finished, the bundle is in your list."));
         return;
       }
       const result = unwrap(response);
@@ -113,13 +113,12 @@ export function ReceiveLinkDialog({
       else if (step === "fetch" && "manifest" in result) {
         link.current = "";
         setDetail(result);
-        if (!controller.signal.aborted) refreshList();
       } else throw new Error();
     } catch (e) {
       setError(receiveFailure(e, tx));
     } finally {
       // A cancelled request may have committed before the interrupt arrived.
-      if (step === "fetch" && controller.signal.aborted) refreshList();
+      if (step === "fetch") refreshList();
       pendingCall.current = null;
       busy.current = false;
       setCancelling(false);

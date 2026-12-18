@@ -1,12 +1,18 @@
 export const shareBundlesRu = {
-  Link: "Ссылка",
+  "Share link": "Ссылка",
   Passcode: "Код доступа",
-  "This bundle no longer exists.": "Этого архива больше нет.",
+  "This bundle no longer exists.": "Этого пакета больше нет.",
   "Connection lost. Check Sharing before trying again. The link may already exist.":
-    "Соединение потеряно. Перед повторной попыткой проверьте раздел «Общий доступ». Возможно, ссылка уже создана.",
-  "Download cancelled.": "Загрузка отменена.",
+    "Соединение потеряно. Перед повторной попыткой проверьте раздел «Обмен файлами». Возможно, ссылка уже создана.",
+  "Access active": "Действует",
+  "Copies allowed": "Копирование разрешено",
+  "Connection lost. Try again.": "Соединение потеряно. Попробуйте ещё раз.",
+  "Connection lost. Check your bundle list before trying again.":
+    "Соединение потеряно. Перед повторной попыткой проверьте список пакетов.",
+  "Download stopped. If it had already finished, the bundle is in your list.":
+    "Загрузка остановлена. Если она уже завершилась, пакет есть в вашем списке.",
   "Not enough space on this machine to receive this bundle.":
-    "На этом компьютере недостаточно места для получения архива.",
+    "На этом компьютере недостаточно места для получения пакета.",
   "Paste a link that allows copies": "Вставьте ссылку, разрешающую копирование",
   "Check the link and passcode. The sender must allow copies.":
     "Проверьте ссылку и код доступа. Отправитель должен разрешить копирование.",
@@ -14,11 +20,11 @@ export const shareBundlesRu = {
   "Show past links": "Показать прежние ссылки",
   "Hide past links": "Скрыть прежние ссылки",
   "Could not load this list.": "Не удалось загрузить список.",
-  "Deleted bundle": "Удалённый архив",
-  "Revoked {date}": "Отозвана {date}",
-  "Expired {date}": "Истекла {date}",
+  "Deleted bundle": "Удалённый пакет",
+  "Revoked {date}": "Отозвано {date}",
+  "Expired {date}": "Истекло {date}",
   "All active links to this bundle will stop working.":
-    "Все действующие ссылки на этот архив перестанут работать.",
+    "Все действующие ссылки на этот пакет перестанут работать.",
   "Turn on Web links and connect this machine to Connect.":
     "Включите веб-ссылки и подключите этот компьютер к Connect.",
   "Could not copy. Try again.": "Не удалось скопировать. Повторите попытку.",

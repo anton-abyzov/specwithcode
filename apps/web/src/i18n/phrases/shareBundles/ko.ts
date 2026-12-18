@@ -1,10 +1,16 @@
 export const shareBundlesKo = {
-  Link: "링크",
+  "Share link": "링크",
   Passcode: "암호",
   "This bundle no longer exists.": "이 번들은 더 이상 존재하지 않습니다.",
   "Connection lost. Check Sharing before trying again. The link may already exist.":
     "연결이 끊겼습니다. 링크가 이미 생성되었을 수 있으니 다시 시도하기 전에 공유 목록을 확인하세요.",
-  "Download cancelled.": "다운로드가 취소되었습니다.",
+  "Access active": "접근 가능",
+  "Copies allowed": "복사 허용",
+  "Connection lost. Try again.": "연결이 끊어졌습니다. 다시 시도하세요.",
+  "Connection lost. Check your bundle list before trying again.":
+    "연결이 끊어졌습니다. 다시 시도하기 전에 번들 목록을 확인하세요.",
+  "Download stopped. If it had already finished, the bundle is in your list.":
+    "다운로드가 중지되었습니다. 이미 완료되었다면 목록에 번들이 있습니다.",
   "Not enough space on this machine to receive this bundle.":
     "이 번들을 받기에 이 컴퓨터의 여유 공간이 부족합니다.",
   "Paste a link that allows copies": "복사를 허용하는 링크를 붙여넣으세요",

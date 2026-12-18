@@ -22,6 +22,7 @@ import { whiteboardExports } from "./whiteboardExports";
 import { PreviewDetails, ShareDialog, SharePageButton } from "./ShareDialog";
 
 const calls = vi.hoisted(() => ({
+  cancelClose: vi.fn(),
   links: false,
   grant: vi.fn(),
   preview: vi.fn(),
@@ -69,7 +70,23 @@ vi.mock("../../localApi", () => ({
 vi.mock("../ui/dialog", () => {
   const part = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Dialog: part,
+    Dialog: ({
+      children,
+      onOpenChange,
+    }: {
+      children: ReactNode;
+      onOpenChange?: (open: boolean, details: { cancel: () => void }) => void;
+    }) => (
+      <div>
+        <button
+          data-close-parent
+          onClick={() => onOpenChange?.(false, { cancel: calls.cancelClose })}
+        >
+          Dismiss parent
+        </button>
+        {children}
+      </div>
+    ),
     DialogPopup: part,
     DialogHeader: part,
     DialogTitle: part,
@@ -780,6 +797,15 @@ it("freezes one reviewed bundle and grants its exact root hash", async () => {
   await click("Create link");
   expect(calls.freeze).toHaveBeenCalledOnce();
   expect(calls.grant).toHaveBeenCalledOnce();
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-close-parent]")!.click());
+  expect(calls.cancelClose).toHaveBeenCalledOnce();
+  expect(target.onClose).not.toHaveBeenCalled();
+  expect(
+    Array.from(
+      host.querySelectorAll("textarea[readonly]"),
+      (f) => (f as HTMLTextAreaElement).value,
+    ),
+  ).toEqual(["example", "words"]);
   expect(calls.grant.mock.calls[0]![0].input).toMatchObject({
     bundleId: "frozen",
     rootHash: "reviewed",
@@ -857,4 +883,13 @@ it("requires a new freeze after a grant mismatch and clears the notice on succes
   await click("Create link");
   expect(calls.freeze).toHaveBeenCalledTimes(2);
   expect(host.textContent).not.toContain("The files changed.");
+});
+
+it("freezes again when a saved bundle has been deleted", async () => {
+  calls.exportZip.mockRejectedValueOnce({ code: "not_found" });
+  await render();
+  await click("Save as zip");
+  await click("Retry");
+  expect(calls.freeze).toHaveBeenCalledTimes(2);
+  expect(calls.exportZip).toHaveBeenCalledTimes(2);
 });

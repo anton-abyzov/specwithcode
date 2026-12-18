@@ -1,10 +1,16 @@
 export const shareBundlesJa = {
-  Link: "リンク",
+  "Share link": "リンク",
   Passcode: "パスコード",
   "This bundle no longer exists.": "このバンドルはもうありません。",
   "Connection lost. Check Sharing before trying again. The link may already exist.":
     "接続が切れました。リンクがすでに作成されている可能性があるため、再試行する前に「共有」を確認してください。",
-  "Download cancelled.": "ダウンロードをキャンセルしました。",
+  "Access active": "アクセス有効",
+  "Copies allowed": "コピー可",
+  "Connection lost. Try again.": "接続が切れました。もう一度お試しください。",
+  "Connection lost. Check your bundle list before trying again.":
+    "接続が切れました。再試行する前にバンドル一覧を確認してください。",
+  "Download stopped. If it had already finished, the bundle is in your list.":
+    "ダウンロードを停止しました。すでに完了していた場合は一覧にバンドルが表示されます。",
   "Not enough space on this machine to receive this bundle.":
     "このバンドルを受け取るには、この端末の空き容量が足りません。",
   "Paste a link that allows copies": "コピーが許可されたリンクを貼り付けてください",

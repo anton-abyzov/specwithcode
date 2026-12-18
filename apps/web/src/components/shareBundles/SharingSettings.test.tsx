@@ -24,6 +24,10 @@ afterEach(() => {
   act(() => root.unmount());
   root = createRoot(host);
   calls.grants = [];
+  calls.eventBundle = "one";
+  calls.loading = false;
+  calls.noConfig = false;
+  calls.listFailed = false;
   Object.assign(calls, { enabled: true, access: "granted", failure: false, write: true });
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -47,6 +51,10 @@ const calls = vi.hoisted(() => ({
   revoke: vi.fn(),
   grantsRefresh: vi.fn(),
   grants: [] as unknown[],
+  eventBundle: "one",
+  loading: false,
+  noConfig: false,
+  listFailed: false,
   delete: vi.fn(),
   refresh: vi.fn(),
   navigate: vi.fn(),
@@ -65,7 +73,7 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => environmentId,
   useEnvironment: () => ({
-    serverConfig: { settings: { shareWebLinks: calls.enabled } },
+    serverConfig: calls.noConfig ? undefined : { settings: { shareWebLinks: calls.enabled } },
     connection: { phase: "connected" },
   }),
 }));
@@ -80,30 +88,33 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (load) => ({
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
-    isFailure: calls.failure,
+    isFailure: calls.failure || (atom === "list" && calls.listFailed),
     refresh: atom === "list" ? calls.refresh : calls.grantsRefresh,
-    data: {
-      grants: calls.grants,
-      events: [{ id: 1, bundleId: "one", grantId: "g", kind: "revoked", at: 1 }],
-      bundles: [
-        {
-          id: "one",
-          title: "Notes",
-          projectId: "p",
-          origin: "own",
-          totalBytes: 130,
-          createdAt: "2026-01-12",
-        },
-        {
-          id: "two",
-          title: "Slides",
-          origin: "received",
-          totalBytes: 78,
-          createdAt: "2026-02-10",
-          senderKeyChanged: true,
-        },
-      ],
-    },
+    data:
+      atom === "list" && calls.loading
+        ? undefined
+        : {
+            grants: calls.grants,
+            events: [{ id: 1, bundleId: calls.eventBundle, grantId: "g", kind: "revoked", at: 1 }],
+            bundles: [
+              {
+                id: "one",
+                title: "Notes",
+                projectId: "p",
+                origin: "own",
+                totalBytes: 130,
+                createdAt: "2026-01-12",
+              },
+              {
+                id: "two",
+                title: "Slides",
+                origin: "received",
+                totalBytes: 78,
+                createdAt: "2026-02-10",
+                senderKeyChanged: true,
+              },
+            ],
+          },
   }),
 }));
 it("groups by origin, navigates to the right machine and confirms deletion", async () => {
@@ -125,6 +136,7 @@ it("groups by origin, navigates to the right machine and confirms deletion", asy
     search: { machine: "local", bundle: "one" },
   });
   await click("Delete");
+  expect(host.textContent).not.toContain("active links");
   await click("Cancel");
   expect(calls.delete).not.toHaveBeenCalled();
   calls.delete.mockResolvedValue({ _tag: "Success", value: { id: "one" } });
@@ -185,7 +197,8 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
       bundleId: "one",
       channel: "private-link",
       permission: "view",
-      expiresAt: Date.now() + 10000,
+      createdAt: Date.UTC(1970, 5, 1),
+      expiresAt: Date.UTC(2099, 5, 1),
       expiredAt: null,
       revokedAt: null,
       opens: 3,
@@ -207,6 +220,8 @@ it("shows activity and access, cancels or confirms revocation of the selected gr
     calls.eventsFor.mockClear();
     await act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
     expect(calls.eventsFor.mock.lastCall).toStrictEqual([{ environmentId, input }]);
+    if ("bundleId" in input)
+      expect(host.querySelector("ol")?.textContent).toContain("Private link");
     await click("Close");
   }
   await click("Revoke");
@@ -257,7 +272,8 @@ it("folds past links, dates each state and refreshes after a failed revoke", asy
     bundleId: "one",
     channel: "private-link",
     permission: "view",
-    expiresAt: Date.now() + 100000,
+    createdAt: Date.UTC(1970, 5, 1),
+    expiresAt: Date.UTC(2099, 5, 1),
     expiredAt: null,
     revokedAt: null,
     opens: 0,
@@ -274,8 +290,15 @@ it("folds past links, dates each state and refreshes after a failed revoke", asy
   expect(host.textContent).toContain("Paused. Web links are off.");
   expect(host.textContent).not.toMatch(/Revoked|Expired/);
   await click("Show past links");
-  expect(host.textContent).toMatch(/Revoked .*1970/);
-  expect(host.textContent).toMatch(/Expired .*1970/);
+  const toggle = host.querySelector('[aria-label="Hide past links · Notes"]')!;
+  const group = host.querySelector('[id="' + toggle.getAttribute("aria-controls") + '"]')!;
+  const rows = Array.from(group.children, (r) => r.textContent);
+  expect(rows[0]).toMatch(/Expires .*2099/);
+  expect(rows[1]).toMatch(/Revoked .*1970/);
+  expect(rows[2]).toMatch(/Expired .*1970/);
+  expect(group.querySelector('[aria-label^="Revoke"]')?.getAttribute("aria-label")).toContain(
+    "1970",
+  );
   expect(host.querySelector('[aria-label^="Revoke · Notes · Private link"]')).toBeTruthy();
   await click("Activity");
   expect(host.querySelector("ol")?.textContent).toContain("Notes · Private link");
@@ -288,6 +311,9 @@ it("folds past links, dates each state and refreshes after a failed revoke", asy
   await act(async () => Array.from(host.querySelectorAll("button")).at(-1)!.click());
   expect(calls.grantsRefresh).toHaveBeenCalledOnce();
   expect(host.textContent).toContain("Could not revoke");
+  calls.grants = [{ ...grant, revokedAt: 1000 }];
+  await render(<BundleList environmentId={environmentId} />);
+  expect(host.textContent).not.toContain("Could not revoke");
   calls.enabled = true;
 });
 it("explains a failed list read before retry", async () => {
@@ -295,4 +321,39 @@ it("explains a failed list read before retry", async () => {
   await render(<BundleList environmentId={environmentId} />);
   expect(host.textContent).toContain("Could not load this list.");
   calls.failure = false;
+});
+
+it("only labels a missing bundle deleted after a successful list read", async () => {
+  calls.eventBundle = "gone";
+  await render(<BundleList environmentId={environmentId} />);
+  await click("Activity");
+  expect(host.querySelector("ol")?.textContent).toContain("Deleted bundle");
+  for (const loading of [true, false]) {
+    calls.loading = loading;
+    calls.listFailed = !loading;
+    await render(<BundleList environmentId={environmentId} />);
+    expect(host.querySelector("ol")?.textContent).toContain("Access revoked");
+    expect(host.textContent).not.toContain("Deleted bundle");
+  }
+});
+it("does not label a link paused or active while config loads", async () => {
+  calls.noConfig = true;
+  calls.grants = [
+    {
+      grantId: "g",
+      bundleId: "one",
+      permission: "copy",
+      channel: "private-link",
+      createdAt: Date.UTC(1970, 5, 1),
+      expiresAt: Date.UTC(2099, 5, 1),
+      revokedAt: null,
+      expiredAt: null,
+      lastOpenedAt: null,
+      opens: 1,
+      bytesSent: 0,
+    },
+  ];
+  await render(<BundleList environmentId={environmentId} />);
+  expect(host.textContent).toContain("Copies allowed");
+  expect(host.textContent).not.toMatch(/Paused|Access active/);
 });
