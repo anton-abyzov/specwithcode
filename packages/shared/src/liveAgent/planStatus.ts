@@ -37,6 +37,42 @@ export const LIVE_AGENT_PLAN_TIERS = ["standard", "faster", "ultrafast"] as cons
 export type LiveAgentPlanTier = (typeof LIVE_AGENT_PLAN_TIERS)[number];
 export const LIVE_AGENT_PLAN_DEFAULT_TIER: LiveAgentPlanTier = "standard";
 
+/**
+ * The speed a new plan setup starts on: Faster on a model that offers it, else Standard. Only the
+ * setup window preselects it, only when the plan is being chosen for the first time and no speed
+ * was ever saved, and it is saved on Continue like any choice. A saved speed, or a plan already in
+ * use without a saved speed, is never changed. Ultrafast is never preselected: it uses the plan up
+ * to 8 times as fast and the planners were not tested on it.
+ */
+export function planRecommendedTier(
+  model: Pick<LiveAgentPlanModel, "faster"> | undefined,
+): LiveAgentPlanTier {
+  return model?.faster === true ? "faster" : "standard";
+}
+
+/**
+ * How fast each speed uses the plan's included allowance, relative to Standard on the same model
+ * (increment 1907, reports/protocol.md, from the saved pricing page). Absent: not published; the
+ * page then shows the speed's general sentence. Bought credits are never used by Persi Jarvis.
+ */
+const TIER_USAGE: Readonly<
+  Record<string, { readonly faster?: number; readonly ultrafast?: number }>
+> = {
+  "gpt-6.3-astra": { faster: 2 },
+  "gpt-6.2-astra": { faster: 2, ultrafast: 6 },
+  "gpt-6.2-sol": { faster: 2, ultrafast: 6 },
+  "gpt-6.1-sol": { faster: 2.5, ultrafast: 8 },
+  "gpt-6.1-terra": { faster: 2.5 },
+  "gpt-6-astra": { faster: 2.5, ultrafast: 8 },
+  "gpt-6-sol": { faster: 2.5 },
+};
+
+/** How many times as fast as Standard a speed uses the plan on a model; null when not known. */
+export function planTierUsage(model: string, tier: LiveAgentPlanTier): number | null {
+  if (tier === "standard") return 1;
+  return TIER_USAGE[model]?.[tier] ?? null;
+}
+
 /** Shown once under the speeds: the warm-up turn each step costs, whatever the tier. */
 export const LIVE_AGENT_PLAN_WARM_SENTENCE =
   "On any speed, each step also readies the next one, about one more turn of your plan.";
@@ -220,6 +256,11 @@ export interface LiveAgentPlanStatus {
   /** The saved speed tier: the one chosen, not always the one a turn runs on. */
   readonly tier: LiveAgentPlanTier;
   /**
+   * Whether a speed was ever saved. False only when none was: `tier` is then the default. A status
+   * without this field (an older server) counts as saved, so nothing is preselected over it.
+   */
+  readonly tierSaved: boolean;
+  /**
    * The image models the plan offers now, recommended first, models that failed testing left
    * out. Empty when the check did not reach the model list.
    */
@@ -323,8 +364,9 @@ const stamp = (value: unknown) =>
 
 export function parsePlanStatus(value: unknown): LiveAgentPlanStatus | null {
   if (!isRecord(value)) return null;
-  const names = Object.keys(value);
+  const names = Object.keys(value).filter((name) => name !== "tierSaved");
   if (names.length !== FIELDS.length || !FIELDS.every((name) => names.includes(name))) return null;
+  if (value.tierSaved !== undefined && typeof value.tierSaved !== "boolean") return null;
   const ok =
     (LIVE_AGENT_PLAN_STATES as readonly unknown[]).includes(value.state) &&
     (LIVE_AGENT_PLAN_ACTIONS as readonly unknown[]).includes(value.action) &&
@@ -342,7 +384,9 @@ export function parsePlanStatus(value: unknown): LiveAgentPlanStatus | null {
     Array.isArray(value.models) &&
     value.models.length <= MAX_MODELS &&
     value.models.every(planModel);
-  return ok ? (value as unknown as LiveAgentPlanStatus) : null;
+  return ok
+    ? ({ ...value, tierSaved: value.tierSaved ?? true } as unknown as LiveAgentPlanStatus)
+    : null;
 }
 
 const MAX_MODELS = 40;

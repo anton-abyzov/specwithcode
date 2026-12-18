@@ -1696,6 +1696,118 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
   expect(text()).toContain("All set on this Mac");
 });
 
+/** A plan check answering a ready plan with Terra (Faster, no Ultrafast) and Astra (Standard only). */
+const planAnswer = (tier: "standard" | "faster" | "ultrafast", tierSaved?: boolean) => ({
+  state: "ready",
+  sentence: "",
+  next: "",
+  action: "none",
+  model: "gpt-6.1-terra",
+  effort: "low",
+  version: "0.177.3",
+  resetsAtMs: null,
+  checkedAtMs: 1,
+  tier,
+  ...(tierSaved === undefined ? {} : { tierSaved }),
+  models: [
+    {
+      id: "gpt-6.1-terra",
+      label: "Terra",
+      result: "recommended",
+      note: "Right on every test screen, and the fastest.",
+      faster: true,
+      ultrafast: false,
+    },
+    {
+      id: "gpt-6.3-astra",
+      label: "Astra",
+      result: "tested",
+      note: "Right on every test screen, but slower.",
+      faster: false,
+      ultrafast: false,
+    },
+  ],
+});
+const planLine = () =>
+  textOf(tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!);
+
+it("starts a first plan setup on the recommended Faster speed and saves it on Continue", async () => {
+  const planStatus = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
+  const planChoose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async (choice) =>
+    ok({ ...planAnswer(choice.tier ?? "standard", true) }),
+  );
+  const { click, pick } = await mount({ enabled: true }, true, {}, { planStatus, planChoose });
+  await click("Continue");
+  await pick("Your ChatGPT plan");
+  expect(planLine()).toBe("Model and speed: Terra, Faster");
+  await act(async () =>
+    tree.root.findAll((el) => el.props["data-plan-choice-open"] === true)[0]!.props.onClick(),
+  );
+  const panel = () => tree.root.findAll((el) => el.props["data-plan-choice"] === true)[0]!;
+  const card = (label: string) =>
+    panel()
+      .findAll((el) => el.type === "button" && el.props.role === "radio")
+      .find((el) => textOf(el).startsWith(label))!;
+  expect(card("Faster").props["aria-checked"]).toBe(true);
+  expect(textOf(card("Faster"))).toContain("Recommended");
+  // What the chosen speed costs, in one line.
+  expect(textOf(panel())).toContain(
+    "Terra runs at Faster, which uses your plan about 2.5 times as fast as Standard.",
+  );
+  // Ultrafast on Terra: the card itself says what runs.
+  await act(async () => card("Ultrafast").props.onClick());
+  expect(textOf(card("Ultrafast"))).toContain("Runs at Faster");
+  expect(textOf(panel())).toContain("Terra has no Ultrafast tier on your plan");
+  // A model without Faster: Standard is recommended, and Faster says it runs at Standard.
+  await act(async () => card("Astra").props.onClick());
+  expect(textOf(card("Standard"))).toContain("Recommended");
+  expect(textOf(card("Faster"))).toContain("Runs at Standard");
+  expect(textOf(panel())).toContain("Astra runs at Standard, your plan’s normal rate.");
+  await act(async () => card("Terra").props.onClick());
+  await act(async () => card("Faster").props.onClick());
+  await click("Done");
+  await click("Continue");
+  expect(planChoose).toHaveBeenCalledExactlyOnceWith({ tier: "faster" });
+});
+
+it("never changes a saved speed or a plan already in use when the setup opens", async () => {
+  // A speed saved before (Standard on purpose): shown as saved, nothing is sent on Continue.
+  const saved = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", true)));
+  const choose = vi.fn<NonNullable<HandsBridge["planChoose"]>>(async () =>
+    ok(planAnswer("standard", true)),
+  );
+  const first = await mount({ enabled: true }, true, {}, { planStatus: saved, planChoose: choose });
+  await first.click("Continue");
+  await first.pick("Your ChatGPT plan");
+  expect(planLine()).toBe("Model and speed: Terra, Standard");
+  await first.click("Continue");
+  expect(choose).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+  // An older server without the mark counts as saved too.
+  const older = vi.fn(async (_recheck: boolean) => ok(planAnswer("ultrafast")));
+  const second = await mount(
+    { enabled: true },
+    true,
+    {},
+    { planStatus: older, planChoose: choose },
+  );
+  await second.click("Continue");
+  await second.pick("Your ChatGPT plan");
+  expect(planLine()).toBe("Model and speed: Terra, Ultrafast (runs at Faster)");
+  act(() => tree.unmount());
+  // The plan already saved, with no speed file: it keeps Standard, the speed it has used.
+  const inUse = vi.fn(async (_recheck: boolean) => ok(planAnswer("standard", false)));
+  const third = await mount(
+    { enabled: true, provider: "codex-plan", model: "gpt-6.1-terra", prices: null },
+    true,
+    { ready: false, reason: "no_model" },
+    { planStatus: inUse, planChoose: choose },
+  );
+  await third.click("Continue");
+  expect(planLine()).toBe("Model and speed: Terra, Standard");
+  expect(choose).not.toHaveBeenCalled();
+});
+
 it("saves spoken replies from the voice step on Continue, its one way on", async () => {
   const { bridge, click, buttons } = await mount(chosen);
   await click("Continue");

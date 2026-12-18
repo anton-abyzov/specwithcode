@@ -60,7 +60,10 @@ import {
   savePlanChoice,
   usePlanStatus,
 } from "./AskPersiPlan";
-import { type LiveAgentPlanTier } from "@specweave-studio/shared/liveAgent/planStatus";
+import {
+  planRecommendedTier,
+  type LiveAgentPlanTier,
+} from "@specweave-studio/shared/liveAgent/planStatus";
 import { SPEECH_MODELS, MAC_SPEECH_MODEL, SpeechModelList } from "./SpeechModelList";
 import {
   choosesLocalSpeech,
@@ -568,12 +571,24 @@ export function HandsSteps({
     setPlanOptions(true);
   };
   const planShown = plan.check.kind === "read" ? plan.check.status : null;
-  const planPick = planShown
-    ? {
-        model: planDraft.model ?? initialPlanModel(planShown, planShown.model),
-        tier: planDraft.tier ?? planShown.tier,
-      }
+  const planModelPick = planShown
+    ? (planDraft.model ?? initialPlanModel(planShown, planShown.model))
     : null;
+  // The plan chosen for the first time, with no speed ever saved, starts on the recommended speed
+  // (Faster where the model offers it) and saves it on Continue. A saved speed, or a plan already
+  // in use without one, keeps what it has.
+  const planFirstChoice = !!planShown && config?.provider !== PLAN && !planShown.tierSaved;
+  const planPick =
+    planShown && planModelPick !== null
+      ? {
+          model: planModelPick,
+          tier:
+            planDraft.tier ??
+            (planFirstChoice
+              ? planRecommendedTier(planShown.models.find((entry) => entry.id === planModelPick))
+              : planShown.tier),
+        }
+      : null;
   const planOffersChoice =
     !!bridge.planChoose && !!planShown && planShown.models.length > 0 && planChoosable(plan.check);
   const showPlanOptions = planOptions && page === "model" && choice === PLAN && planOffersChoice;

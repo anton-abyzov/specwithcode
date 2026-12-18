@@ -14,7 +14,9 @@ import {
   parsePlanStatus,
   planFastestModel,
   planModelStepMs,
+  planRecommendedTier,
   planTierRuns,
+  planTierUsage,
   type LiveAgentPlanChoice,
   type LiveAgentPlanModel,
   type LiveAgentPlanState,
@@ -237,6 +239,7 @@ export function PlanChoicePanel({
   model,
   tier,
   savedModel,
+  showRecommended = true,
   onModel,
   onTier,
   disabled,
@@ -247,6 +250,8 @@ export function PlanChoicePanel({
   tier: LiveAgentPlanTier;
   /** The model consent was given for, when there is one; a different choice asks again. */
   savedModel?: string;
+  /** Marks the speed recommended for the chosen model (Faster where it is offered). */
+  showRecommended?: boolean;
   onModel: (id: string) => void;
   onTier: (tier: LiveAgentPlanTier) => void;
   disabled?: boolean;
@@ -258,6 +263,7 @@ export function PlanChoicePanel({
   // What the chosen speed runs at on the chosen model, when the model lacks it.
   const runs = chosen === undefined ? tier : planTierRuns(tier, chosen);
   const fastest = planFastestModel(models.map((entry) => entry.id));
+  const recommended = chosen === undefined ? undefined : planRecommendedTier(chosen);
   return (
     <div data-plan-choice className={cn("grid gap-3", className)}>
       {models.length > 0 && (
@@ -317,17 +323,34 @@ export function PlanChoicePanel({
           aria-labelledby="plan-tier-label"
           className="grid gap-1.5 sm:grid-cols-3"
         >
-          {LIVE_AGENT_PLAN_TIERS.map((value) => (
-            <PlanRadio
-              key={value}
-              checked={value === tier}
-              disabled={disabled}
-              onSelect={() => onTier(value)}
-              title={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].label)}
-              note={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)}
-            />
-          ))}
+          {LIVE_AGENT_PLAN_TIERS.map((value) => {
+            // A speed the chosen model lacks says, on its own card, what its steps run at.
+            const cardRuns = chosen === undefined ? value : planTierRuns(value, chosen);
+            return (
+              <PlanRadio
+                key={value}
+                checked={value === tier}
+                disabled={disabled}
+                onSelect={() => onTier(value)}
+                title={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].label)}
+                {...(showRecommended && value === recommended ? { badge: tx("Recommended") } : {})}
+                {...(cardRuns !== value
+                  ? {
+                      tag: tx("Runs at {tier}", {
+                        tier: tx(LIVE_AGENT_PLAN_TIER_TEXT[cardRuns].label),
+                      }),
+                    }
+                  : {})}
+                note={tx(LIVE_AGENT_PLAN_TIER_TEXT[value].sentence)}
+              />
+            );
+          })}
         </div>
+        {chosen !== undefined && (
+          <p className="text-xs text-foreground" data-plan-usage>
+            {planUsageLine(chosen, runs, tx)}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground" role="note">
           {chosen === undefined || runs === tier
             ? null
@@ -348,6 +371,31 @@ export function PlanChoicePanel({
       </div>
     </div>
   );
+}
+
+/**
+ * What the speed that runs costs in plan allowance, in one line: Standard is the normal rate, a
+ * faster speed says how many times as fast it uses the plan where that rate is published.
+ */
+export function planUsageLine(
+  model: Pick<LiveAgentPlanModel, "id" | "label">,
+  runs: LiveAgentPlanTier,
+  tx: Tx,
+): string {
+  if (runs === "standard")
+    return tx("{model} runs at Standard, your plan’s normal rate.", { model: model.label });
+  const usage = planTierUsage(model.id, runs);
+  const tier = tx(LIVE_AGENT_PLAN_TIER_TEXT[runs].label);
+  return usage === null
+    ? tx("{model} runs at {tier}, which uses your plan faster than Standard.", {
+        model: model.label,
+        tier,
+      })
+    : tx("{model} runs at {tier}, which uses your plan about {times} times as fast as Standard.", {
+        model: model.label,
+        tier,
+        times: String(usage),
+      });
 }
 
 /**

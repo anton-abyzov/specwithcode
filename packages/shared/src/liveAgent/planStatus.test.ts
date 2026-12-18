@@ -14,7 +14,9 @@ import {
   planFastestModel,
   planModelLeftOut,
   planModelTest,
+  planRecommendedTier,
   planTierRuns,
+  planTierUsage,
 } from "./planStatus.ts";
 import { clearlyFastest } from "./protocol.ts";
 
@@ -29,6 +31,7 @@ const STATUS = {
   resetsAtMs: null,
   checkedAtMs: 1,
   tier: "faster",
+  tierSaved: true,
   models: [
     {
       id: LIVE_AGENT_PLAN_DEFAULT_MODEL,
@@ -61,6 +64,30 @@ describe("plan status contract", () => {
     const luna = { ...STATUS.models[0]!, id: "gpt-6-luna", result: "untested" };
     expect(parsePlanStatus({ ...STATUS, models: [luna] })).toBeNull();
     expect(parsePlanStatus({ ...STATUS, models: [{ ...STATUS.models[0]!, extra: 1 }] })).toBeNull();
+  });
+
+  it("says whether a speed was ever saved, and reads an older status as saved", () => {
+    expect(parsePlanStatus({ ...STATUS, tierSaved: false })?.tierSaved).toBe(false);
+    const { tierSaved: _saved, ...older } = STATUS;
+    // An older server sends no mark: counted as saved, so a setup never preselects over it.
+    expect(parsePlanStatus(older)).toEqual({ ...older, tierSaved: true });
+    expect(parsePlanStatus({ ...STATUS, tierSaved: "no" })).toBeNull();
+  });
+
+  it("recommends Faster only on a model that offers it, never Ultrafast", () => {
+    const terra = STATUS.models[0]!;
+    expect(planRecommendedTier(terra)).toBe("faster");
+    expect(planRecommendedTier({ ...terra, faster: false })).toBe("standard");
+    expect(planRecommendedTier({ ...terra, ultrafast: true })).toBe("faster");
+    expect(planRecommendedTier(undefined)).toBe("standard");
+  });
+
+  it("knows how fast a speed uses the plan on the models with published rates", () => {
+    expect(planTierUsage("gpt-6.1-terra", "standard")).toBe(1);
+    expect(planTierUsage("gpt-6.1-terra", "faster")).toBe(2.5);
+    expect(planTierUsage("gpt-6.1-terra", "ultrafast")).toBeNull();
+    expect(planTierUsage("gpt-6.2-sol", "ultrafast")).toBe(6);
+    expect(planTierUsage("gpt-unlisted", "faster")).toBeNull();
   });
 
   it("Faster says it uses more of the plan, and Standard is the default", () => {
