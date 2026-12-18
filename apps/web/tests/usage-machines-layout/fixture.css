@@ -1,0 +1,9 @@
+@import "../../src/index.css";
+@source "../../src";
+/* Let the page grow so a full-page screenshot holds every row. */
+html body {
+  margin: 0;
+  height: auto;
+  overflow: visible;
+  color: var(--foreground);
+}
