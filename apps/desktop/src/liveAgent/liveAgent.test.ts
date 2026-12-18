@@ -64,7 +64,6 @@ const {
   OPEN_PEEK_MS,
   SCROLL_END_TEXT,
   UNSURE_TEXT,
-  UNSURE_STOP_TEXT,
   CONFIRM_TIMEOUT_TEXT,
   CAPPED_TEXT,
   PERSI_CHOSEN_TEXT,
@@ -1380,19 +1379,20 @@ describe("the turn loop", () => {
     },
   );
 
-  it("never retries an unknown effect and reports it to the next turn", async () => {
+  it("never retries an unknown effect and ends at once with the doubt (H10)", async () => {
     const r = loopRig("act", {
       answers: { act: () => ({ outcome: "unknown_effect", t: 20 }) },
-      turns: [stream("click 10 20\nclick 30 40\n"), stream("done\n")],
+      turns: [stream("click 10 20\nclick 30 40\n"), stream('say "It opened."\ndone\n')],
     });
     r.typed("show me the first result");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(r.count("act")).toBe(1);
-    // Initial view, anonymous click focus check, then the post-effect look.
-    expect(r.count("observe")).toBe(3);
-    expect(r.turnRequests[1]?.feedback).toContain("not certain");
-    expect(r.turnRequests[1]?.history.at(-1)).toMatchObject({ outcome: "unknown_effect" });
-    expect(r.rows[0]).toMatchObject({ outcome: "unverified" });
+    // Initial view and the anonymous click focus check. Before 1884 a look-only turn followed,
+    // whose words could never be spoken: 2 planner turns and 3 looks for the same ending.
+    expect(r.count("observe")).toBe(2);
+    expect(r.server.turn).toHaveBeenCalledTimes(1);
+    expect(r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []))).toEqual([UNSURE_TEXT]);
+    expect(r.rows[0]).toMatchObject({ outcome: "unverified", turns: 1 });
   });
 
   it("ends the request on a helper safety refusal or a cut-short step, with no new plan (seam C1, C4, C5)", async () => {
@@ -4902,8 +4902,8 @@ describe("t106: stale steps, unanswered pills and unknown effects", () => {
     r.typed("go to the Expense report tab");
     await vi.waitFor(() => expect(r.rows).toHaveLength(1));
     expect(pressed(r)).toEqual([3, 3]);
-    expect(says(r)).toEqual([UNSURE_STOP_TEXT]);
-    expect(r.rows[0]).toMatchObject({ ended: "unverified", turns: 3 });
+    expect(says(r)).toEqual([UNSURE_TEXT]);
+    expect(r.rows[0]).toMatchObject({ ended: "unverified", turns: 2 });
   });
 
   const canvas = { id: 9, title: "Canvas", frame: { x: 0, y: 0, w: 1280, h: 800 } };

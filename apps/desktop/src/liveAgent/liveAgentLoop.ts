@@ -5299,8 +5299,7 @@ export class LiveAgentLoop {
         this.#feedback(task, "The target changed before the step. Look again.");
         break;
       case "unknown_effect":
-        // Never retried, never success, and no further input for this request: the next turn
-        // may only look at what actually happened and say so.
+        // Never retried, never success, and no further input for this request.
         task.steps.push("unknown");
         task.inputClosed = true;
         this.#history(task, line, "unknown_effect", reply.reason);
@@ -5342,18 +5341,18 @@ export class LiveAgentLoop {
           if (!this.#stale(gen)) this.#finish(task, "unverified");
           return;
         }
-        this.#feedback(
-          task,
-          "It is not certain the last step happened. Do not act again; look and report what you see.",
-        );
-        break;
+        // H10: after an unknown effect the verdict can never be `done`, so a further turn could
+        // only be held back: its say lines are never spoken and any step it plans is refused. The
+        // request ends now with the words that turn would have ended on, one planner turn sooner.
+        turn.halted = true;
+        turn.abort.abort();
+        await this.#conclude(task, turn, gen, "");
+        return;
       case "stopped":
         return this.#finish(task, "stopped");
     }
-    // A refusal or a stale target did not happen as planned; an unknown effect is already
-    // recorded as unknown (H10).
-    if (reply.outcome !== "unknown_effect")
-      task.steps.push(reply.outcome === "refused" ? "refused" : "failed");
+    // A refusal or a stale target did not happen as planned (H10).
+    task.steps.push(reply.outcome === "refused" ? "refused" : "failed");
     turn.halted = true;
     turn.abort.abort();
   }
