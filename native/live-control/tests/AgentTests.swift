@@ -143,6 +143,35 @@ struct AgentTests {
         }
       }
     }
+    // protocol.ts chordLeavesSharedApp reads the same rows: both sides keep one app's keys in it.
+    let chords = (fixtures["oneAppChords"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
+    expect(chords.count >= 30, "fixtures.json has oneAppChords rows")
+    for row in chords {
+      let keys = row["keys"] as? [String] ?? []
+      expect(AgentShare.leavesApp(keys) == (row["leaves"] as? Bool), "one-app chord " + keys.joined(separator: "+"))
+      expect(AgentShare.permits(.press(keys, then: nil)) == (row["leaves"] as? Bool == false),
+             "a one-app session refuses " + keys.joined(separator: "+"))
+      // An allowed chord stays allowed as the stroke it posts on US positions.
+      if row["leaves"] as? Bool == false {
+        expect(AgentKeys.chord(keys, layout: [:]).map(AgentShare.leaves) == false,
+               "the stroke of " + keys.joined(separator: "+") + " stays allowed")
+      }
+    }
+    // The stroke decides whatever the layout: US types # $ % ^ with shift on the 3 to 6 keys, and
+    // AZERTY types " on the 3 key and 3 with shift.
+    let usShifted: AgentKeys.Layout = ["#": (20, true), "$": (21, true), "%": (23, true), "^": (22, true)]
+    for keys in [["cmd", "#"], ["cmd", "$"], ["cmd", "%"], ["cmd", "^"], ["cmd", "shift", "#"], ["cmd", "ctrl", "#"]] {
+      expect(AgentKeys.chord(keys, layout: usShifted).map(AgentShare.leaves) == true,
+             "the stroke of " + keys.joined(separator: "+") + " is a screenshot shortcut")
+    }
+    let azerty: AgentKeys.Layout = ["\"": (20, false), "3": (20, true), "&": (18, false), "a": (12, false)]
+    expect(AgentKeys.chord(["ctrl", "\""], layout: azerty).map(AgentShare.leaves) == true
+      && !AgentShare.leavesApp(["ctrl", "\""]), "AZERTY ctrl+\" is the Desktop 3 shortcut by its stroke alone")
+    expect(AgentKeys.chord(["cmd", "3"], layout: azerty).map(AgentShare.leaves) == true,
+           "AZERTY cmd+3 posts cmd+shift on the 3 key")
+    expect(AgentKeys.chord(["cmd", "a"], layout: azerty).map(AgentShare.leaves) == false
+      && AgentKeys.chord(["cmd", "&"], layout: azerty).map(AgentShare.leaves) == false,
+           "AZERTY cmd+a and cmd+& stay in the app")
     // protocol.ts possibleModes reads the same rows: both sides allow the same modes.
     let readiness = (fixtures["modeReadiness"] as? AgentJSONObject)?["rows"] as? [AgentJSONObject] ?? []
     expect(readiness.count >= 5, "fixtures.json has modeReadiness rows")
@@ -1255,7 +1284,7 @@ struct AgentTests {
     expect(AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":true}"#) != nil &&
            AgentWire.parseRequest(#"{"id":2,"op":"say","text":"Which window?","speak":false,"windowQuestion":1}"#) == nil,
            "only the question itself routes explicit reply resizes back to its ticket")
-    expect(AgentWire.parseRequest(#"{"id":3,"op":"start","mode":"act","recipients":["Local"],"speak":false,"talkShortcut":"Control+Alt+H"}"#) != nil,
+    expect(AgentWire.parseRequest(#"{"id":3,"op":"start","mode":"act","recipients":["Local"],"speak":false,"share":{"kind":"screen"},"talkShortcut":"Control+Alt+H"}"#) != nil,
            "the desktop can supply its canonical talk chord")
     expect(AgentWire.parseRequest(#"{"id":4,"op":"listen","on":true,"shortcut":true}"#) != nil &&
            AgentWire.parseRequest(#"{"id":4,"op":"listen","on":false,"shortcut":true}"#) == nil,
@@ -1539,7 +1568,79 @@ struct AgentTests {
     }
   }
 
+  /// A process with the right id at a different path, a stale filter and the wrong display
+  /// would each disclose another app. Exercise the production predicates and the bitmap itself.
+  @available(macOS 14, *)
+  static func singleApp() {
+    let path = "/Applications/Notes.app", id = "com.example.notes"
+    let request = AgentShareRequest.app(bundleId: id, name: "Notes", path: path)
+    guard let share = AgentShare(request, host: nil, bundleID: { _ in id }) else {
+      expect(false, "selected app validates")
+      return
+    }
+    expect(AgentShare(request, host: nil, bundleID: { _ in "com.example.different" }) == nil,
+           "selected path changed owner")
+    expect(AgentShare(request, host: URL(fileURLWithPath: path), bundleID: { _ in id }) == nil,
+           "cannot share the host")
+    expect(AgentShare(request, host: nil, bundleID: { _ in nil }) == nil, "missing app cannot widen to screen")
+    let apps: [(pid: pid_t, bundle: String, path: String?)] = [
+      (10, id.uppercased(), path), (11, id, path), (12, id, "/tmp/Notes.app"), (13, id + ".helper", path)
+    ]
+    let scoped = AgentExclusions.make(apps: apps, own: [1, 2], root: nil, share: share)
+    let away = AgentExclusions.make(apps: [], own: [], root: nil, share: share)
+    expect(scoped.shared == [10, 11] && away.shared == [], "application identity includes its bundle path")
+    expect(LiveCapture.stillValid(included: [10], under: scoped)
+           && !LiveCapture.stillValid(included: [10, 12], under: scoped)
+           && !LiveCapture.stillValid(included: [10], under: away)
+           && !LiveCapture.stillValid(included: [10], under: scoped.adding(10)), "no reuse after exclusion")
+    let c = AgentYieldRules.Candidate(bundle: id, host: false, regular: true)
+    expect(AgentYieldRules.target(recent: [12, 10], windowOrder: [12, 10], candidates: [12: c, 10: c],
+                                   finder: 99, shared: scoped.shared) == 10, "yield only to the chosen app")
+    expect(AgentYieldRules.target(recent: [], windowOrder: [12], candidates: [12: c],
+                                   finder: 99, shared: away.shared) == nil, "no Finder fallback")
+    let map = AgentDisplayMap(displayID: 2, origin: CGPoint(x: -48, y: 12),
+                              size: CGSize(width: 48, height: 24), frameWidth: 24, frameHeight: 12)
+    let box = CGRect(x: -43, y: 14, width: 15, height: 8)
+    let context = CGContext(data: nil, width: 24, height: 12, bitsPerComponent: 8, bytesPerRow: 96,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 24, height: 12))
+    let source = context.makeImage()!
+    expect(AgentShare.masked(source, map: map, bounds: []) == nil, "no visible region means no image")
+    guard let masked = AgentShare.masked(source, map: map, bounds: [box]),
+          let bytes = masked.dataProvider?.data, let pixels = CFDataGetBytePtr(bytes) else {
+      expect(false, "read masked pixels")
+      return
+    }
+    var correct = true
+    for y in 0..<12 {
+      for x in 0..<24 {
+        let offset = masked.bytesPerRow * y + 4 * x
+        let expected: UInt8 = (3..<10).contains(x) && (1..<5).contains(y) ? 255 : 0
+        if !(0..<3).allSatisfy({ pixels[offset + $0] == expected }) { correct = false }
+      }
+    }
+    expect(correct, "black outside the shared window, including its fractional edge and the other display")
+    expect(!AgentShare.permits(.open("Finder")) && !AgentShare.permits(.arrange(.pair, ["Notes", "Mail"]))
+           && !AgentShare.permits(.visit(url: "https://example.com", app: nil))
+           && !AgentShare.permits(.openFile(path: "/tmp/notes", app: nil))
+           && AgentShare.permits(.arrange(.left, [])), "no cross-app launch or window manipulation")
+    for chord in ["cmd v", "fn a", "cmd space", "space ctrl", "cmd alt space", "tab cmd shift", "ctrl up",
+                  "ctrl right", "cmd alt escape", "cmd shift 4", "ctrl cmd q", "cmd alt d", "cmd h", "cmd q"] {
+      expect(!AgentShare.permits(.press(chord.components(separatedBy: " "))), "system or paste shortcut " + chord)
+    }
+    for chord in ["cmd f", "cmd c", "cmd left", "return", "escape", "tab", "alt left"] {
+      expect(AgentShare.permits(.press(chord.components(separatedBy: " "))), "in-app shortcut " + chord)
+    }
+    let pending = "Waiting for second key of chord"
+    expect(!AgentShare.permits(.press(["cmd", ";"], then: AgentChord(keys: ["cmd", "tab"], pending: pending))),
+           "a chord whose second key switches apps")
+    expect(AgentShare.permits(.press(["cmd", ";"], then: AgentChord(keys: ["c"], pending: pending))),
+           "an in-app chord")
+  }
+
   static func capture() {
+    if #available(macOS 14, *) { singleApp() }
     if #available(macOS 14, *) { captureReentry() }
     // Finding 9: Stop between window listing and its callback starts nothing.
     var gate = CaptureGate()
@@ -1827,6 +1928,10 @@ struct AgentTests {
            "only eligible names are read, most recent first, one front window per process")
     expect(AgentYieldRules.choices(front: 2, persi: false, recent: [4], rows: [(4, 44)], candidates: offers,
             excluded: [], name: { _ in "Notes" }).isEmpty, "no window behind an unavailable front")
+    let pinned = AgentYieldRules.choices(front: 1, persi: true, recent: [3, 5],
+      rows: [(1, 11), (2, 22), (3, 33), (4, 44), (5, 55), (5, 56), (6, 66)], candidates: offers, excluded: [6],
+      admits: { $0 == 4 }, name: { $0 == 4 ? "Notes" : "Calendar" })
+    expect(pinned.map(\.id) == [44], "with one app shared, only its window is offered, never another app's")
     expect(AgentYieldRules.yields(reason: "persi_front", scope: .persi)
       && !AgentYieldRules.yields(reason: "persi_front", scope: nil)
       && !AgentYieldRules.yields(reason: "denied_app", scope: .persi)
@@ -2888,6 +2993,14 @@ struct AgentTests {
     recipients.speechKeyAvailable = false
     expect(recipients.label(practicing: false).text == "Screen → Planner · Approved: OpenAI, OpenRouter",
            "a rejected key clears the audio claim without hiding other approved recipients")
+    recipients.sharedApp = "Inkwell"
+    let oneApp = recipients.label(practicing: false)
+    expect(oneApp.text == "Inkwell → Planner · Approved: OpenAI, OpenRouter"
+             && oneApp.detail.hasPrefix("Only Inkwell and requests go to Planner."),
+           "one shared app replaces the screen label and keeps every approved recipient")
+    expect(CompanionRecipients(sharedApp: "Inkwell").label(practicing: false)
+             == ("Inkwell only", "Only Inkwell is visible to Persi Jarvis on this Mac"),
+           "a local one-app share names the app, and Persi Jarvis by its full name")
     func wave(_ input: Bool, _ silent: Bool = false, level: CGFloat = 0, reply: Bool = false,
               stopped: Bool = false, reduced: Bool = false) -> CGFloat? {
       CompanionSpeech.strength(listening: input, silent: silent, level: level, speaking: reply,
@@ -3429,6 +3542,12 @@ struct AgentTests {
                                deniedFront: true) == "persi_front", "then Persi in front")
     expect(AgentRules.withheld(stopped: false, screen: true, secureInput: false, unlocked: true, hostFront: false,
                                deniedFront: true) == "denied_app", "then a denylisted app")
+    expect(AgentRules.withheld(stopped: false, screen: true, secureInput: false, unlocked: true, hostFront: false,
+                               deniedFront: true, otherApp: true) == "other_app",
+           "with one app shared, a protected app in front is any other app")
+    expect(AgentRules.withheld(stopped: false, screen: true, secureInput: false, unlocked: true, hostFront: true,
+                               deniedFront: false, otherApp: true) == "persi_front",
+           "Persi in front is still Persi with one app shared")
     expect(AgentRules.withheld(stopped: true, screen: false, secureInput: true, unlocked: false, hostFront: true,
                                deniedFront: true) == "stopped", "a stopped session sends nothing")
     secureInputHolder()
@@ -4978,7 +5097,7 @@ enum LiveDriver {
     let check = send(["op": "permissions", "action": "check"])
     step("permissions", started: t, ["reply": check ?? NSNull()])
     t = clock.systemUptime
-    let start = send(["op": "start", "mode": mode, "speak": false, "recipients": ["Local check"]])
+    let start = send(["op": "start", "mode": mode, "speak": false, "recipients": ["Local check"], "share": ["kind":"screen"]])
     step("start", started: t, ["reply": start ?? NSNull()])
     guard start?["started"] as? Bool == true else {
       fail("start refused: \(start?["error"] ?? "no reply")")

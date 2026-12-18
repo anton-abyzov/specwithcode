@@ -32,6 +32,8 @@ import {
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { modelShareText } from "./askPersiSummary";
+import { SharePicker } from "./SharePicker";
 import { useTx } from "../../i18n";
 import { ArrowRightIcon, MonitorIcon, MousePointer2Icon } from "lucide-react";
 import { PersiMark } from "../PersiMark";
@@ -502,7 +504,10 @@ function LiveAgentControls({
     setBusy(true);
     setNotice(null);
     try {
-      const result = await bridge.start();
+      const result =
+        bridge.shareableApps && config
+          ? await bridge.start({ reviewedVersion: config.version })
+          : await bridge.start();
       if (!alive.current) return;
       if (result.ok) {
         setError(null);
@@ -522,7 +527,7 @@ function LiveAgentControls({
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [bridge, errorText, load]);
+  }, [bridge, config, errorText, load]);
 
   if (config === null) {
     return (
@@ -1276,7 +1281,28 @@ function LiveAgentControls({
             onAction={(name, action) => void runPermissionAction(name, action)}
           />
 
+          {bridge.shareableApps ? (
+            <SettingsRow
+              id="live-agent-share"
+              title={tx("What {name} sees", { name: LIVE_AGENT_NAME })}
+              literal
+              description={tx(
+                "The whole screen, or only the windows of one app you choose. A new choice asks you to agree again before the next start.",
+              )}
+              control={
+                <SharePicker
+                  bridge={bridge}
+                  share={config.share}
+                  busy={busy || choosingClaude || !!claude}
+                  // The same save as setup: the server ends the old agreement for a new choice.
+                  choose={(share) => void save({ share, expectedVersion: config.version })}
+                />
+              }
+            />
+          ) : null}
+
           <ConsentRow
+            share={config.share}
             recipients={recipients}
             consented={consented}
             changed={config.consent !== null && !consented}
@@ -1285,7 +1311,14 @@ function LiveAgentControls({
               config.consent.version !== LIVE_AGENT_CONSENT_VERSION &&
               recipients.length > 0 &&
               consentCovers(
-                { ...config, consent: { ...config.consent, version: LIVE_AGENT_CONSENT_VERSION } },
+                {
+                  ...config,
+                  consent: {
+                    ...config.consent,
+                    version: LIVE_AGENT_CONSENT_VERSION,
+                    share: config.consent.share ?? config.share,
+                  },
+                },
                 recipients,
                 speechAudioRecipients(config, cloud),
               )
@@ -1300,10 +1333,13 @@ function LiveAgentControls({
             onRetry={() => void refreshStatus()}
             onAgree={(audio) => {
               setSpeechChanged(false);
+              // The agreement names what this page shows as shared; a save in between refuses it.
               void save({
+                expectedVersion: config.version,
                 consent: {
                   recipients: [...recipients],
                   version: LIVE_AGENT_CONSENT_VERSION,
+                  share: config.share,
                   ...(audio.length > 0 ? { audio: [...audio] } : {}),
                 },
               });
@@ -2053,6 +2089,7 @@ function PermissionsRow(props: {
 }
 
 export function ConsentRow(props: {
+  readonly share?: LiveAgentConfig["share"];
   readonly recipients: readonly string[];
   readonly consented: boolean;
   readonly changed: boolean;
@@ -2085,9 +2122,7 @@ export function ConsentRow(props: {
       literal
       description={
         // The same list the setup summary shows (`HandsWelcome.tsx`): consent covers all of it.
-        tx(
-          "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
-        ) +
+        modelShareText(props.share, tx) +
         (props.checks
           ? " " + tx("Checks get the request, action, target and app as text only.")
           : "") +

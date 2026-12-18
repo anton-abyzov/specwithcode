@@ -21,6 +21,7 @@ import {
 } from "./instantCommands.ts";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_MAX_ELEMENT_NAME,
   LIVE_AGENT_MAX_ELEMENTS,
@@ -29,6 +30,9 @@ import {
   LIVE_AGENT_MAX_SAY_TEXT,
   LIVE_AGENT_MAX_TURN_LINES,
   LIVE_AGENT_PROTOCOL_VERSION,
+  isLiveAgentShare,
+  chordLeavesSharedApp,
+  LIVE_AGENT_WITHHELD,
   consentCovers,
   decisionScore,
   defaultDecider,
@@ -70,6 +74,7 @@ import {
   type AgentCommand,
   type HelperReply,
   type LiveAgentPermissions,
+  type LiveAgentShare,
 } from "./protocol.ts";
 import { TEST_HOST_BUNDLE_IDS } from "./runTests.ts";
 import {
@@ -1257,6 +1262,22 @@ describe("server routes", () => {
     expect(parseConfig(LIVE_AGENT_DEFAULT_CONFIG)).not.toBeNull();
   });
 
+  it("requires the selected share on the wire and measures absolute app paths in UTF-8 bytes", () => {
+    const { share: _share, ...missing } = LIVE_AGENT_DEFAULT_CONFIG;
+    expect(parseConfig(missing)).toBeNull();
+    const app = { kind: "app", bundleId: "org.example.notes", name: "Notes", path: "/Notes.app" };
+    expect(isLiveAgentShare(app)).toBe(true);
+    expect(isLiveAgentShare({ ...app, path: "/" + "雨".repeat(350) + ".app" })).toBe(false);
+    for (const path of [
+      "/./Notes.app",
+      "/Apps//Notes.app",
+      "/Apps/../Notes.app",
+      "/AppTranslocation/Notes.app",
+    ])
+      expect(parseConfigPatch({ share: { ...app, path } })).toBeNull();
+    expect(LIVE_AGENT_WITHHELD.slice(-2)).toEqual(["other_app", "shared_app_away"]);
+  });
+
   it("reads the recordings setting as optional and off, and only it alone as display-only", () => {
     const { showInRecordings: _absent, ...older } = LIVE_AGENT_DEFAULT_CONFIG;
     expect(showsInRecordings(parseConfig(older))).toBe(false);
@@ -1299,7 +1320,11 @@ describe("server routes", () => {
   it("asks for consent again when a recipient is new or the text changed", () => {
     const config = {
       ...LIVE_AGENT_DEFAULT_CONFIG,
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     };
     expect(consentCovers(config, ["OpenAI"])).toBe(true);
     expect(consentCovers(config, ["OpenAI", "Jev"])).toBe(false);
@@ -1308,8 +1333,68 @@ describe("server routes", () => {
     ).toBe(false);
   });
 
+  it("asks for consent again for any other sharing choice, and reads consent saved before it", () => {
+    const safari = {
+      kind: "app",
+      bundleId: "com.apple.Safari",
+      name: "Safari",
+      path: "/Applications/Safari.app",
+    } as const;
+    const mail = {
+      ...safari,
+      bundleId: "com.apple.mail",
+      name: "Mail",
+      path: "/Applications/Mail.app",
+    };
+    const agreed = (share: LiveAgentShare | undefined, current: LiveAgentShare) =>
+      consentCovers(
+        {
+          ...LIVE_AGENT_DEFAULT_CONFIG,
+          share: current,
+          consent: {
+            recipients: ["OpenAI"],
+            version: LIVE_AGENT_CONSENT_VERSION,
+            ...(share ? { share } : {}),
+          },
+        },
+        ["OpenAI"],
+      );
+    expect(agreed(safari, safari)).toBe(true);
+    expect(agreed(LIVE_AGENT_SHARE_SCREEN, LIVE_AGENT_SHARE_SCREEN)).toBe(true);
+    expect(agreed(safari, LIVE_AGENT_SHARE_SCREEN)).toBe(false);
+    expect(agreed(LIVE_AGENT_SHARE_SCREEN, safari)).toBe(false);
+    expect(agreed(safari, mail)).toBe(false);
+    expect(agreed(undefined, LIVE_AGENT_SHARE_SCREEN)).toBe(false);
+    // Version 5 is the text that names the choice: an agreement to version 4 covers no start.
+    expect(LIVE_AGENT_CONSENT_VERSION).toBe(5);
+    expect(
+      consentCovers(
+        {
+          ...LIVE_AGENT_DEFAULT_CONFIG,
+          consent: { recipients: ["OpenAI"], version: 4, share: LIVE_AGENT_SHARE_SCREEN },
+        },
+        ["OpenAI"],
+      ),
+    ).toBe(false);
+    // A consent saved before it named the choice still loads; it just covers nothing.
+    const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION - 1 };
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })?.consent).toEqual(older);
+    const named = { ...older, version: LIVE_AGENT_CONSENT_VERSION, share: safari };
+    expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: named })?.consent).toEqual(named);
+    expect(
+      parseConfig({
+        ...LIVE_AGENT_DEFAULT_CONFIG,
+        consent: { ...named, share: { kind: "window" } },
+      }),
+    ).toBeNull();
+  });
+
   it("names who receives microphone audio in consent, and an older consent still reads", () => {
-    const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+    const older = {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    };
     const named = { ...older, audio: ["OpenAI"] };
     // A consent saved before the audio list parses and covers the recognizer on this Mac.
     const saved = parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })!;
@@ -1764,6 +1849,12 @@ describe("round 3 review fixes in the shared rules", () => {
       Object.defineProperty(Intl, "Segmenter", real);
       vi.resetModules();
     }
+  });
+
+  it("refuses the same chords as the helper in one shared app, row for row from fixtures.json", () => {
+    expect(fixtures.oneAppChords.rows.length).toBeGreaterThanOrEqual(30);
+    for (const row of fixtures.oneAppChords.rows)
+      expect(chordLeavesSharedApp(row.keys), row.keys.join("+")).toBe(row.leaves);
   });
 
   it("costs typing as the helper does, row for row from fixtures.json (R3-3)", () => {

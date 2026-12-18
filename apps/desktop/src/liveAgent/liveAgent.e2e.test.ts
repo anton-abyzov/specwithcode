@@ -17,6 +17,7 @@ import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@specweave-
 import { currentScreenShareHostProof } from "@specweave-studio/shared/desktopBootstrapToken";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
   parseHelperRequest,
@@ -110,10 +111,12 @@ interface TurnCall {
 
 function fakeProvider() {
   const turns: TurnCall[] = [];
+  const bodies: string[] = [];
   let waiting: ((call: TurnCall) => void)[] = [];
   let decisions = 0;
   const sse = (event: unknown) => utf8.encode(`data: ${JSON.stringify(event)}\n\n`);
   const send: typeof fetch = async (_input, init) => {
+    bodies.push(String(init?.body));
     const body = JSON.parse(String(init?.body)) as { max_output_tokens: number };
     let controller!: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) });
@@ -146,6 +149,7 @@ function fakeProvider() {
   return {
     send,
     turns,
+    bodies,
     decisions: () => decisions,
     /** The next planner turn; ask before the request that causes it. */
     nextTurn: () => new Promise<TurnCall>((resolve) => waiting.push(resolve)),
@@ -422,7 +426,11 @@ describe("Ask Persi end to end on this Mac", () => {
     prices: { inputPerM: 1, outputPerM: 1 },
     decider: "planner",
     speak: false,
-    consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+    consent: {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    },
   } as const;
 
   /** A session wired to a fake helper process; timers the loop asks for are kept, never run. */
@@ -466,14 +474,29 @@ describe("Ask Persi end to end on this Mac", () => {
     server: InstanceType<typeof LiveAgentServer>,
     provider: ReturnType<typeof fakeProvider>,
   ) {
-    const saved = await server.saveConfig({ ...ready, mode: "act" });
+    const share = {
+      kind: "app",
+      name: "Fixture",
+      bundleId: "com.example.fixture",
+      path: "/Apps/Private/Fixture.app",
+    } as const;
+    const saved = await server.saveConfig({
+      ...ready,
+      mode: "act",
+      share,
+      consent: { ...ready.consent, share },
+    });
     expect(saved).toMatchObject({ ok: true, value: { hasKey: true, mode: "act" } });
     expect(JSON.stringify(saved)).not.toContain("sk-e2e-fixture-key");
 
     const { sessions, helper, rows, notices, stop } = await session(server);
     const started = helper.next("start");
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
-    expect((await started) as unknown).toMatchObject({ mode: "act", recipients: ["OpenAI"] });
+    expect((await started) as unknown).toMatchObject({
+      mode: "act",
+      recipients: ["OpenAI"],
+      share,
+    });
     expect(liveControlGate.agentRunning).toBe(true);
 
     const turn = provider.nextTurn();
@@ -531,6 +554,8 @@ describe("Ask Persi end to end on this Mac", () => {
     ]);
     expect(effects.every((request) => "obs" in request && request.obs === observed)).toBe(true);
     expect(provider.decisions()).toBe(3);
+    expect(provider.bodies[0]).toContain("Everything else in the picture is black");
+    expect(JSON.stringify([provider.bodies, rows, notices])).not.toContain(share.path);
     expect(notices).toEqual([]);
     await stop();
     expect(helper.ops().at(-1)).toBe("cancel");
@@ -668,7 +693,7 @@ describe("Ask Persi end to end on this Mac", () => {
     const { sessions, helper, rows, stop } = await session(server);
     const started = helper.next("start");
     expect(await sessions.start()).toEqual({ ok: true, value: { state: "started" } });
-    expect((await started) as unknown).toMatchObject({ mode: "act" });
+    expect((await started) as unknown).toMatchObject({ mode: "act", share: { kind: "screen" } });
 
     const listening = helper.next("listen");
     await sessions.listen();

@@ -419,6 +419,14 @@ struct AgentGestureRun {
     /// stroke. Nil lets go there; a reason backs out to the stroke's start and lets go there,
     /// so nothing is dropped where the check failed.
     var beforeUp: (_ stroke: Int, _ x: Double, _ y: Double) -> String? = { _, _, _ in nil }
+    /// One-app sharing: true once the shared app is no longer in front or has quit. Stored with
+    /// each down and read under the ledger's lock, so it never reads the screen or Accessibility.
+    /// Then a stop releases only what is held, where the pointer is: no Esc and no move back, which
+    /// would land in the app now in front. Nil without one-app sharing.
+    var outside: (() -> Bool)? = nil
+    /// One-app sharing: the shared app owns this point (frame pixels). A refused up backs out to
+    /// the stroke's start only when it does; else it releases only what is held.
+    var owns: (_ x: Double, _ y: Double) -> Bool = { _, _ in true }
     /// Frame pixels to global points.
     var point: (_ x: Double, _ y: Double) -> CGPoint = { CGPoint(x: $0, y: $1) }
     /// Builds one mouse event at a global point; nil is an error that lets go.
@@ -442,6 +450,9 @@ struct AgentGestureRun {
   var hooks = Hooks()
   /// How many events of the plan posted, for the stop rule and tests.
   private(set) var count = 0
+  /// Whether the button is down, and where the current stroke went down (frame pixels).
+  private var down = false
+  private var strokeStart: (x: Double, y: Double)?
 
   static let steadyEvery = 6
   /// The longest single sleep between two events. A hold of up to 3 s waits in slices this long
@@ -511,16 +522,23 @@ struct AgentGestureRun {
     return out
   }
 
-  /// Lets go now, through the ledger's stored ups, and reports the act as uncertain.
+  /// Lets go now, through the ledger's stored ups, and reports the act as uncertain. With one app
+  /// shared and in front but no longer owning the stroke's start, the stored Esc still goes to
+  /// that app, then only the button's up where the pointer is: no move back to the start.
   private func abort() -> (String, String?) {
-    _ = ledger.releaseAll(tries: 3, pause: 0.02)
+    if hooks.outside != nil, down, let start = strokeStart, hooks.outside?() != true, !hooks.owns(start.x, start.y) {
+      _ = ledger.releaseAll(tries: 3, pause: 0.02, own: true, escape: true)
+    } else {
+      _ = ledger.releaseAll(tries: 3, pause: 0.02)
+    }
     return ("unknown_effect", Self.midDrag)
   }
 
   private mutating func send(_ event: CGEvent, _ kind: AgentGesture.Kind, down: AgentInputLedger.Entry? = nil,
                              ups: [CGEvent]? = nil, up: AgentInputLedger.Entry? = nil,
-                             follow: AgentInputLedger.Entry? = nil) -> Bool {
-    guard ledger.post(event, down: down, ups: ups, up: up, follow: follow, stamp: hooks.tag, allowed: hooks.live) else {
+                             follow: AgentInputLedger.Entry? = nil, outside: (() -> Bool)? = nil) -> Bool {
+    guard ledger.post(event, down: down, ups: ups, up: up, follow: follow, outside: outside, stamp: hooks.tag,
+                      allowed: hooks.live) else {
       return false
     }
     hooks.posted(event, kind)
@@ -543,10 +561,10 @@ struct AgentGestureRun {
   mutating func run() -> (String, String?) {
     let entry = AgentInputLedger.Entry.button(button)
     guard let modifiers = modifierEvents() else { return ("refused", "event_failed") }
-    var down = false
+    down = false
+    strokeStart = nil
     var stroke = 0
     var anyDown = false
-    var strokeStart: (x: Double, y: Double)?
     var began = hooks.now()
     for (index, event) in plan.events.enumerated() {
       guard wait(until: began + event.t / 1000), hooks.live() else { return down ? abort() : ("stopped", nil) }
@@ -568,12 +586,15 @@ struct AgentGestureRun {
               let ups = stopUps(event.x, event.y) else { return ("refused", "event_failed") }
         if !anyDown {
           for item in modifiers {
-            guard ledger.post(item.down, down: .key(item.code), ups: [item.up], stamp: hooks.tag, allowed: hooks.live) else {
+            guard ledger.post(item.down, down: .key(item.code), ups: [item.up], outside: hooks.outside, stamp: hooks.tag,
+                              allowed: hooks.live) else {
               return ledger.holding.isEmpty ? ("stopped", nil) : abort()
             }
           }
         }
-        guard send(press, .down, down: entry, ups: ups) else { return ledger.holding.isEmpty ? ("stopped", nil) : abort() }
+        guard send(press, .down, down: entry, ups: ups, outside: hooks.outside) else {
+          return ledger.holding.isEmpty ? ("stopped", nil) : abort()
+        }
         strokeStart = (event.x, event.y)
         down = true
         anyDown = true
@@ -589,7 +610,14 @@ struct AgentGestureRun {
         if let reason = upRefusal {
           // The drop or the stroke's end changed under the pointer: go back to where this
           // stroke went down, wait, let go there. A draw's stored up follows the pen back.
-          if let first = strokeStart, let back = mouse(Self.dragType(button), first.x, first.y),
+          // With one app shared, only while that app is in front and still owns the start.
+          // In front without the start: the stored Esc still goes to that app, then only the
+          // button's up where the pointer is. Away: only what is held, with no Esc.
+          guard let first = strokeStart, hooks.outside?() != true, hooks.owns(first.x, first.y) else {
+            _ = ledger.releaseAll(tries: 3, pause: 0.02, own: true, escape: hooks.outside?() == false)
+            return ("unknown_effect", reason)
+          }
+          if let back = mouse(Self.dragType(button), first.x, first.y),
              send(back, .drag, follow: drag ? nil : entry) {
             hooks.sleep(Double(AgentWire.dragEndMs) / 1000)
             if let up = mouse(LiveInput.upType(button), first.x, first.y) {
@@ -630,8 +658,12 @@ final class AgentInputLedger {
   static let shared = AgentInputLedger()
   private let lock = NSLock()
   /// Each down with the ups built for it before the down posted (round 2, H3). A click has one
-  /// up at its point; a drag has Esc, a move back and the up at its start (t83, 5.1).
-  private var held: [(entry: Entry, ups: [CGEvent])] = []
+  /// up at its point; a drag has Esc, a move back and the up at its start (t83, 5.1). `outside`:
+  /// with one app shared, true once that app left the front; a release then posts only the
+  /// entry's own up.
+  private var held: [(entry: Entry, ups: [CGEvent], outside: (() -> Bool)?)] = []
+  /// Where the last mouse event this ledger posted went: where the pointer is held.
+  private var pointer: CGPoint?
   let latch: AgentStopLatch
   var poster: (CGEvent) -> Void
   var release: (Entry) -> CGEvent?
@@ -655,14 +687,15 @@ final class AgentInputLedger {
   /// (t83, 5.1). A stored up is shared with the takeover thread. Only its winning release can
   /// stamp or post it, under this lock. A failed stamp leaves the fallback release in the ledger.
   func post(_ event: CGEvent, down: Entry? = nil, releasing upEvent: CGEvent? = nil, ups: [CGEvent]? = nil,
-            up: Entry? = nil, follow: Entry? = nil, stamp: (CGEvent) -> Bool = { _ in true },
-            allowed: () -> Bool = { true }) -> Bool {
+            up: Entry? = nil, follow: Entry? = nil, outside: (() -> Bool)? = nil,
+            stamp: (CGEvent) -> Bool = { _ in true }, allowed: () -> Bool = { true }) -> Bool {
     lock.lock()
     defer { lock.unlock() }
     if let up, !held.contains(where: { $0.entry == up }) { return false }
     guard !latch.tripped, allowed(), stamp(event) else { return false }
-    if let down { held.append((down, ups ?? upEvent.map { [$0] } ?? [])) }
+    if let down { held.append((down, ups ?? upEvent.map { [$0] } ?? [], outside)) }
     poster(event)
+    if Self.mouseTypes.contains(event.type) { pointer = event.location }
     if let follow, let index = held.lastIndex(where: { $0.entry == follow }) {
       for item in held[index].ups { item.location = event.location }
     }
@@ -680,15 +713,53 @@ final class AgentInputLedger {
   /// Releases every held entry, newest first, even after a stop: the up built before its down,
   /// or a new one. An entry leaves the ledger only once an up was posted; one that could not be
   /// made stays for the next try. True when nothing stays held.
-  @discardableResult func releaseAll() -> Bool { releaseAllReport().isEmpty }
+  @discardableResult func releaseAll(own: Bool = false, escape: Bool = false) -> Bool {
+    releaseAllReport(own: own, escape: escape).isEmpty
+  }
+
+  static let mouseTypes: Set<CGEventType> = [.mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+                                             .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+                                             .otherMouseDown, .otherMouseUp, .otherMouseDragged]
+
+  /// The stored events that only release this entry: a key's own up, or a button's up. Never the
+  /// Esc or the move back a drag stores.
+  static func ownUps(_ entry: Entry, _ ups: [CGEvent]) -> [CGEvent] {
+    ups.filter { event in
+      switch entry {
+      case .key(let code):
+        // A modifier's up can read back as a flags change.
+        return [.keyUp, .flagsChanged].contains(event.type)
+          && CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)) == code
+      case .button(let button): return event.type == LiveInput.upType(button)
+      }
+    }
+  }
 
   /// One release pass, as `releaseAll`, returning what stays held from inside the same lock, so a
-  /// report of what is down can never describe a different pass.
-  func releaseAllReport() -> [Entry] {
+  /// report of what is down can never describe a different pass. `own`, or an entry whose shared
+  /// app left the front: only that entry's own up, a button's where the pointer is now. `escape`
+  /// with `own`: a button whose shared app is still in front gets its stored Esc first.
+  func releaseAllReport(own: Bool = false, escape: Bool = false) -> [Entry] {
     lock.lock()
     defer { lock.unlock() }
-    var kept: [(entry: Entry, ups: [CGEvent])] = []
+    var kept: [(entry: Entry, ups: [CGEvent], outside: (() -> Bool)?)] = []
     for item in held.reversed() {
+      if own || item.outside?() == true {
+        if escape, case .button = item.entry, item.outside?() != true {
+          for event in item.ups where [.keyDown, .keyUp].contains(event.type)
+            && CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)) == CGKeyCode(kVK_Escape) {
+            LiveInput.tagIfUntagged(event)
+            poster(event)
+          }
+        }
+        let ups = Self.ownUps(item.entry, item.ups)
+        if let event = ups.last {
+          if case .button = item.entry, let pointer { event.location = pointer }
+          LiveInput.tagIfUntagged(event)
+          poster(event)
+        } else if let event = release(item.entry) { poster(event) } else { kept.append(item) }
+        continue
+      }
       if !item.ups.isEmpty {
         // A stored up may have been built untagged, to be stamped at its turn: tag it now, so the
         // tap never takes this helper's release for the person's input. A stamp it has stays.
@@ -703,9 +774,10 @@ final class AgentInputLedger {
   }
 
   /// `releaseAll` up to `tries` times, `pause` seconds apart, for an exit that gets one chance.
-  @discardableResult func releaseAll(tries: Int, pause: TimeInterval) -> Bool {
+  @discardableResult func releaseAll(tries: Int, pause: TimeInterval, own: Bool = false, escape: Bool = false) -> Bool {
     for attempt in 0..<max(1, tries) {
-      if releaseAll() { return true }
+      // Esc goes with the first pass only: a retry releases what is still held.
+      if releaseAll(own: own, escape: escape && attempt == 0) { return true }
       if attempt + 1 < tries, pause > 0 { Thread.sleep(forTimeInterval: pause) }
     }
     return false
@@ -1080,7 +1152,16 @@ final class LiveInput {
   /// `focus` is what keys and text must still go to, or nil when an earlier step may have moved
   /// focus somewhere this helper cannot name. `approved` is true for the one step a physical
   /// Approve allowed.
-  func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, focus: AgentExpectedFocus?,
+  // The serial input queue holds the binding for the whole operation, including rechecks.
+  private var restriction: (share: AgentShare, pid: pid_t, app: NSRunningApplication?)?
+
+  private func permitsHit(_ pid: pid_t?) -> Bool {
+    guard let restriction else { return true }
+    return pid == restriction.pid && restriction.share.admits(pid: restriction.pid)
+  }
+
+  func perform(_ command: AgentCommand, observation: AgentObservation, simulate: Bool, share: AgentShare? = nil,
+               focus: AgentExpectedFocus?,
                pinned: AgentExpectedFocus?, terminalHost: Bool, approved: Bool,
                completion: @escaping (String, String?, AgentInputTimes) -> Void) {
     let token = self.token
@@ -1090,6 +1171,8 @@ final class LiveInput {
       touched = false
     }
     queue.async { [self] in
+      restriction = share.map { ($0, observation.pid, NSRunningApplication(processIdentifier: observation.pid)) }
+      defer { restriction = nil }
       let blocked = locked { () -> Bool in
         touched = false
         times = AgentInputTimes()
@@ -1131,7 +1214,30 @@ final class LiveInput {
     }
   }
 
-  private func live(_ token: Int) -> Bool { self.token == token && !paused() && !AgentStopLatch.shared.tripped }
+  private func live(_ token: Int) -> Bool {
+    guard self.token == token, !paused(), !AgentStopLatch.shared.tripped else { return false }
+    return restrictionHolds()
+  }
+
+  /// Which check ends a held gesture, or nil while it may go on. Checks run in order and stop at
+  /// the first that fails. A one-app share also ends when the chosen app leaves the front or quits.
+  static func gestureStop(current: Bool, paused: @autoclosure () -> Bool, latched: @autoclosure () -> Bool,
+                          secure: @autoclosure () -> Bool, inSharedApp: @autoclosure () -> Bool) -> String? {
+    if !current { return "cancelled" }
+    if paused() { return "takeover" }
+    if latched() { return "stop_latch" }
+    if secure() { return "secure_input" }
+    if !inSharedApp() { return "other_app" }
+    return nil
+  }
+
+  /// True without a one-app share. No file resolution or AX calls: this runs under the input
+  /// ledger lock. The running application object pins this process instance, including across PID reuse.
+  private func restrictionHolds() -> Bool {
+    guard let restriction else { return true }
+    return restriction.app?.isTerminated == false
+      && NSWorkspace.shared.frontmostApplication?.processIdentifier == restriction.pid
+  }
 
   /// Steps that each block on another app, with `live` checked before every one (it reads the
   /// stop latch, takeover and secure input again). After the first step was dispatched any error
@@ -1248,7 +1354,16 @@ final class LiveInput {
   }
 
   private func stopped(_ token: Int) -> (String, String?) {
-    ("stopped", AgentStopLatch.shared.tripped ? nil : (paused() ? "user_input" : "cancelled"))
+    ("stopped", Self.stopReason(tripped: AgentStopLatch.shared.tripped, paused: paused(), current: self.token == token,
+                                inSharedApp: restrictionHolds()))
+  }
+
+  /// Why an act stopped: nil for the stop latch, the person's input, a new request, or with one
+  /// app shared that app leaving the front or quitting.
+  static func stopReason(tripped: Bool, paused: Bool, current: Bool, inSharedApp: Bool) -> String? {
+    if tripped { return nil }
+    if paused { return "user_input" }
+    return current && !inSharedApp ? "other_app" : "cancelled"
   }
 
   /// A rule's answer as an outcome: `stale_target` stays stale, anything else is a refusal.
@@ -1278,6 +1393,7 @@ final class LiveInput {
       return ("refused", AgentRules.heldInput)
     }
     guard let hit = LiveElements.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", "no_hit") }
+    if !permitsHit(pid) { return ("refused", "other_app") }
     if host(pid) { return ("refused", "persi_target") }
     if hold.holder != nil && hold.blocks(pid) { return ("refused", AgentRules.heldInput) }
     var isClick = false
@@ -1335,6 +1451,7 @@ final class LiveInput {
   /// Round 3, C5: never a click on a Paste control while a credential or secure field has focus.
   private func pasteRefusal(names: [String]) -> String? {
     guard AgentRules.isPasteControl(names) else { return nil }
+    if restriction != nil { return "other_app" }
     if IsSecureEventInputEnabled() { return "credential_paste" }
     let focus = LiveElements.systemFocus(AgentAX(budget: 0.3))?.facts
     return AgentRules.pasteClickRefusal(focusName: focus.flatMap { $0.unknownSingleLine ? nil : $0.name },
@@ -1346,6 +1463,9 @@ final class LiveInput {
                    token: Int, focus: AgentExpectedFocus?, pinned: AgentExpectedFocus?, terminalHost: Bool,
                    approved: Bool) -> (String, String?) {
     guard !AgentStopLatch.shared.tripped, live(token) else { return stopped(token) }
+    if let restriction, !restriction.share.admits(restriction.app) || !AgentShare.permits(command) {
+      return ("refused", "other_app")
+    }
     // Until the tap hears another key it cannot be trusted to hear double Escape, even
     // during pointer or window actions. A fresh request alone must not reopen input.
     if !simulate, Self.keyTapDeaf(since: locked({ keyTapBlindAt }), keysNow: keyEvents().all) {
@@ -1361,6 +1481,7 @@ final class LiveInput {
       if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: element.pid) {
         return ("refused", reason)
       }
+      guard permitsHit(AgentAX.pid(element.element)) else { return ("refused", "other_app") }
       guard let reading = LiveElements.read(element.element, ax) else { return ("stale_target", nil) }
       if let reason = AgentRules.elementHoldRefusal(SecureInputHold.now(), pid: reading.pid) {
         return ("refused", reason)
@@ -1417,6 +1538,7 @@ final class LiveInput {
         if let reason = pointHold() { return ("refused", reason) }
         let check = AgentAX(budget: 0.4)
         guard let now = LiveElements.hit(at: centre, check) else { return ("stale_target", nil) }
+        guard self.permitsHit(AgentAX.pid(now)) else { return ("refused", "other_app") }
         let chain = LiveElements.hitChain(now, target: element.element, check)
         if let reason = AgentRules.elementClickPath(chain, targetName: element.name, directPress: delivery == .axPress) {
           return Self.refusal(reason)
@@ -1530,6 +1652,11 @@ final class LiveInput {
       // app waiting for it.
       let second = then.map { AgentKeys.chord($0.keys, layout: current) }
       if case .some(.none) = second { return ("refused", "unknown_key") }
+      // With one app shared, the stroke this layout posts decides, so a shifted symbol or another
+      // layout's digit row never reaches a screenshot, Space or app switcher shortcut.
+      if restriction != nil, AgentShare.leaves(stroke) || (second ?? nil).map(AgentShare.leaves) == true {
+        return ("refused", "other_app")
+      }
       let gate = keyGate(typing: false, keys: keys, observation, focus: focus, pinned: pinned, terminalHost: terminalHost,
                          approved: approved, ax)
       if let refusal = gate.refusal { return refusal }
@@ -1662,9 +1789,10 @@ final class LiveInput {
     return found
   }
 
-  static func hitReading(at point: CGPoint, _ ax: AgentAX) -> HitReading? {
+  static func hitReading(at point: CGPoint, _ ax: AgentAX, share: AgentShare? = nil) -> HitReading? {
     guard let hit = hit(at: point, ax), let pid = AgentAX.pid(hit),
-          let reading = LiveElements.read(hit, ax) else { return nil }
+          share?.admits(pid: pid) != false,
+          let reading = LiveElements.read(hit, ax, restrictedTo: share == nil ? nil : pid) else { return nil }
     let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
     return HitReading(element: hit, pid: pid, bundleId: AgentText.line(bundle, max: 255), role: reading.role,
                       name: reading.secure ? "" : AgentText.line(reading.name, max: AgentWire.maxElementName),
@@ -1678,6 +1806,7 @@ final class LiveInput {
     -> (refusal: String?, control: AXUIElement?) {
     let ax = AgentAX(budget: 0.35)
     guard let hit = Self.hit(at: point, ax), let pid = AgentAX.pid(hit) else { return ("stale_target", nil) }
+    if !permitsHit(pid) { return ("other_app", nil) }
     if host(pid) { return ("persi_target", nil) }
     let elsewhere = draw ? "draw_off_window" : "stale_target"
     guard pid == observation.pid else { return (elsewhere, nil) }
@@ -1703,7 +1832,8 @@ final class LiveInput {
   /// inside the window (human check, signature, secure field, integrated terminal).
   private func dropRefusal(_ point: CGPoint, expect: AgentDropExpect?, _ observation: AgentObservation) -> String? {
     let ax = AgentAX(budget: 0.35)
-    guard let hit = Self.hitReading(at: point, ax) else { return "drop_target_changed" }
+    guard let hit = Self.hitReading(at: point, ax, share: restriction?.share) else { return "drop_target_changed" }
+    guard permitsHit(hit.pid) else { return "other_app" }
     if host(hit.pid) { return "persi_target" }
     if AgentPolicy.isDenied(hit.bundleId) || AgentPolicy.isTerminal(hit.bundleId) {
       return AgentPolicy.isTerminal(hit.bundleId) ? "terminal" : "denied_app"
@@ -1831,9 +1961,11 @@ final class LiveInput {
     // every such end as `released_mid_drag`.
     var why = "none"
     hooks.live = { [self] in
-      if self.token != token { why = "cancelled" } else if paused() { why = "takeover" }
-      else if AgentStopLatch.shared.tripped { why = "stop_latch" } else if IsSecureEventInputEnabled() { why = "secure_input" }
+      guard let reason = Self.gestureStop(current: self.token == token, paused: paused(),
+                                          latched: AgentStopLatch.shared.tripped,
+                                          secure: IsSecureEventInputEnabled(), inSharedApp: restrictionHolds())
       else { return true }
+      why = reason
       return false
     }
     var checks = 0
@@ -1844,6 +1976,16 @@ final class LiveInput {
       return false
     }
     hooks.point = { x, y in map.quartz(CGPoint(x: x + 0.5, y: y + 0.5)) }
+    if let restriction {
+      // By value: the binding ends with this operation, and a takeover may release later.
+      let pid = restriction.pid, app = restriction.app
+      hooks.outside = { app?.isTerminated != false || NSWorkspace.shared.frontmostApplication?.processIdentifier != pid }
+      hooks.owns = { [self] x, y in
+        let ax = AgentAX(budget: 0.2)
+        guard let hit = Self.hit(at: map.quartz(CGPoint(x: x + 0.5, y: y + 0.5)), ax), !ax.expired else { return false }
+        return restrictionHolds() && permitsHit(AgentAX.pid(hit))
+      }
+    }
     hooks.beforeDown = { [self] index, x, y in
       // Stroke 0 was checked above right before run(); every later stroke reads its pixel again.
       guard index > 0 else { return nil }
@@ -2492,6 +2634,12 @@ final class LiveInput {
     // are read again (no window list, no Accessibility): if either changed, nothing posts.
     var holding: SecureInputHold.Holding?
     if pointer {
+      if let restriction {
+        let ax = AgentAX(budget: 0.2)
+        guard let hit = Self.hit(at: event.location, ax), AgentAX.pid(hit) == restriction.pid, !ax.expired else {
+          return false
+        }
+      }
       let check = SecureInputHold.pointerCheck(at: event.location)
       if check.blocked { return false }
       holding = check.holding

@@ -18,7 +18,7 @@ enum AgentNames {
 // MARK: - Contract mirror
 
 enum AgentWire {
-  static let version = 6
+  static let version = 7
   static let maxRecordBytes = 4 * 1024 * 1024
   static let maxFrameEdge = 1280
   static let maxFrameBase64 = maxRecordBytes - 64 * 1024
@@ -55,7 +55,7 @@ enum AgentWire {
                              "localSpeech", "labels", "chords", "files", "showInput", "windowTargets",
                              "talkShortcut"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
-                         "no_frame", "stopped"]
+                         "no_frame", "stopped", "other_app", "shared_app_away"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
   static let confirmAnswers = ["approve", "cancel", "timeout"]
   static let handoffAnswers = ["send", "cancel"]
@@ -1112,7 +1112,7 @@ struct AgentRequest {
     /// local model, for `parakeet-v3` only.
     case hello(version: Int, mode: AgentMode, speechBackend: String? = nil, speechModel: String? = nil)
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
-    case start(mode: AgentMode, speak: Bool, recipients: [String], talkShortcut: String? = nil)
+    case start(mode: AgentMode, speak: Bool, recipients: [String], share: AgentShareRequest, talkShortcut: String? = nil)
     /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
     /// `document`: capability `files`, the desktop asks for a code editor's document. A desktop
     /// that never asks never receives one.
@@ -1198,11 +1198,12 @@ struct AgentRequest {
       if let sample { result["sample"] = sample.base64EncodedString() }
       result["action"] = action
       if let name { result["name"] = name.rawValue }
-    case .start(let mode, let speak, let recipients, let talkShortcut):
+    case .start(let mode, let speak, let recipients, let share, let talkShortcut):
       if let talkShortcut { result["talkShortcut"] = talkShortcut }
       result["mode"] = mode.rawValue
       result["speak"] = speak
       result["recipients"] = recipients
+      result["share"] = share.json
     case .observe(let elements, let scope, let document):
       result["elements"] = elements.json
       if let scope { result["yield"] = scope.rawValue }
@@ -1351,12 +1352,13 @@ struct AgentRequest {
             action != "reveal" || name.canReveal else { return nil }
       return make(.permissions(action: action, name: name, sample: sample, inline: inline))
     case "start":
-      guard J.keys(v, ["id", "op", "mode", "speak", "recipients"], ["talkShortcut"]),
+      guard J.keys(v, ["id", "op", "mode", "speak", "recipients", "share"], ["talkShortcut"]),
+            let share = AgentShareRequest.read(v["share"]),
             J.optional(v["talkShortcut"], { J.label($0, 64)?.range(of: #"^(?:[A-Za-z0-9]+\+)+[A-Za-z0-9]+$"#, options: .regularExpression) != nil }),
             let mode = J.oneOf(AgentWire.modes, v["mode"]).flatMap(AgentMode.init(rawValue:)),
             let speak = J.bool(v["speak"]), let recipients = recipients(v["recipients"]), !recipients.isEmpty
       else { return nil }
-      return make(.start(mode: mode, speak: speak, recipients: recipients, talkShortcut: v["talkShortcut"] as? String))
+      return make(.start(mode: mode, speak: speak, recipients: recipients, share: share, talkShortcut: v["talkShortcut"] as? String))
     case "observe":
       guard J.keys(v, ["id", "op", "elements"], ["yield", "document"]), let elements = AgentLookDetail(v["elements"]),
             J.optional(v["yield"], { J.oneOf(AgentYield.allCases.map(\.rawValue), $0) != nil }),
@@ -2881,12 +2883,16 @@ enum AgentRules {
 
   /// The withheld reason for a frame, checked in this order.
   static func withheld(stopped: Bool, screen: Bool, secureInput: Bool, unlocked: Bool, hostFront: Bool,
-                       deniedFront: Bool) -> String? {
+                       deniedFront: Bool, otherApp: Bool = false, sharedAway: Bool = false) -> String? {
     if stopped { return "stopped" }
     if !screen { return "no_permission" }
     if !unlocked { return "locked" }
     if secureInput { return "secure_input" }
+    if sharedAway { return "shared_app_away" }
     if hostFront { return "persi_front" }
+    // With one app shared, any other app in front is just that, a protected one too: which apps are
+    // protected is not told apart there.
+    if otherApp { return "other_app" }
     if deniedFront { return "denied_app" }
     return nil
   }
@@ -3268,6 +3274,8 @@ final class AgentController {
   private let access = LiveAccess()
   private let permissions = LivePermissions()
   private let capture = LiveCapture()
+  private var share: AgentShare?
+  private var grantScope: AgentShareRequest?
   private let webAccess = AgentWebAccess()
   private let input = LiveInput()
   private let takeover = LiveTakeover()
@@ -3584,9 +3592,9 @@ final class AgentController {
     switch request.body {
     case .hello: fail(id, op, "bad_request")
     case .permissions(let action, let name, let sample, let inline): permissionsRequest(id, action: action, name: name, sample: sample, inline: inline)
-    case .start(let mode, let speak, let recipients, let shortcut):
+    case .start(let mode, let speak, let recipients, let share, let shortcut):
       takeover.configureTalk(shortcut)
-      start(id, mode: mode, speak: speak, recipients: recipients)
+      start(id, mode: mode, speak: speak, recipients: recipients, scope: share)
     case .state(let state, let label, let transcript, let recipient):
       guard phase == .running else { return }
       if let transcript { textWindow.setRequest(transcript) }
@@ -3667,6 +3675,7 @@ final class AgentController {
         watchElement(id, target, obs: look.id, baseline: baseline, wait: wait, until: now + Double(timeout) / 1000)
       }
     case .apps(let since):
+      if share != nil { reply(id, "apps", ["generation": 0, "apps": []]); return }
       AgentAppIndex.shared.whenReady(timeout: 3) { [weak self] in
         guard let self, self.phase == .running else { return }
         let index = AgentAppIndex.shared.snapshot()
@@ -3678,6 +3687,7 @@ final class AgentController {
                                 "apps": index.entries.prefix(AgentAppNames.maxIndex).map(\.json)])
       }
     case .folders(let query, let limit):
+      if share != nil { reply(id, "folders", ["folders": [], "complete": false]); return }
       pending[id] = Pending(op: "folders") { [weak self] in self?.fail(id, "folders", "stopped") }
       DispatchQueue.global(qos: .userInitiated).async { [weak self] in
         let found = AgentFolders.search(query, limit: limit)
@@ -3688,6 +3698,7 @@ final class AgentController {
         }
       }
     case .facts(let bundle, let frontOnly):
+      if share != nil && bundle != nil { reply(id, "facts", ["withheld": "other_app"]); return }
       if bundle != nil || frontOnly { appIdentity(id, opening: bundle) }
       else { facts(id) }
     case .labels(let marks, let flags, let skips): labels(id, marks: marks, flags: flags, skips: skips)
@@ -3849,11 +3860,12 @@ final class AgentController {
       return
     }
     pending[id] = Pending(op: "hitTest") { [weak self] in self?.fail(id, "hitTest", "stopped") }
+    let selected = share
     let point = observation.map.quartz(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5))
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       // A background app holding secure input: its window at the point is never read.
       let holderOnTop = hold.holder.map { SecureInputHold.holderOwns(point, holder: $0) } ?? false
-      let reading = holderOnTop ? nil : LiveInput.hitReading(at: point, AgentAX(budget: 0.5))
+      let reading = holderOnTop ? nil : LiveInput.hitReading(at: point, AgentAX(budget: 0.5), share: selected)
       // Nothing readable through this helper's own panels: name the window below.
       let below = reading == nil ? AgentHitBelow.owner(at: point) : nil
       let pid = reading.flatMap { $0.pid == getpid() ? nil : $0.pid } ?? below?.pid
@@ -3864,6 +3876,11 @@ final class AgentController {
         } ?? false
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
+        if let selected, reading?.pid != observation.pid || !selected.admits(pid: observation.pid)
+            || self.withheldReason() != nil {
+          self.reply(id, "hitTest", ["withheld": "other_app"])
+          return
+        }
         let hit = reading.map {
           AgentHit(bundleId: $0.bundleId, role: $0.role, name: $0.name, pid: $0.pid, window: $0.window, secure: $0.secure)
         }
@@ -3949,8 +3966,13 @@ final class AgentController {
     let name = AgentText.line(front.localizedName, max: 200)
     let cursor = map.frame(fromAppKit: NSEvent.mouseLocation, primaryHeight: AgentDisplays.primaryHeight)
     let started = helperTime
+    let regions = share.map { CaptureOwners.read(map, share: $0)?.regions ?? [] }
+    if regions?.isEmpty == true {
+      reply(id, "facts", ["withheld": "shared_app_away"])
+      return
+    }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: false, budget: 0.3)
+      let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: false, budget: 0.3, regions: regions)
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
         if let reason = self.withheldReason() {
@@ -4353,7 +4375,13 @@ final class AgentController {
     }
   }
 
-  private func start(_ id: Int, mode requested: AgentMode, speak: Bool, recipients: [String]) {
+  private func start(_ id: Int, mode requested: AgentMode, speak: Bool, recipients: [String],
+                     scope: AgentShareRequest) {
+    let selected = AgentShare(scope)
+    guard (scope == .screen || selected != nil), grantScope == nil || grantScope == scope else {
+      fail(id, "start", "bad_request")
+      return
+    }
     switch phase {
     case .starting:
       fail(id, "start", "already_started")
@@ -4405,17 +4433,19 @@ final class AgentController {
       fail(id, "start", "no_permission")
       return
     }
-    // After consent and takeover checks, overlap the first local app index
-    // with capture preparation. Dispatch still waits for a running session.
-    AgentAppIndex.shared.start()
+    grantScope = scope
+    share = selected
+    companion.sharedAppName = selected?.name
+    capture.pin(selected)
+    if selected == nil { AgentAppIndex.shared.start() }
     prepareStart(id, recipients: recipients, retries: 1)
   }
 
   /// R3-2: a preparation that failed, for example because a protected app started during it, is
   /// tried once more with a fresh filter while the start is still waiting, then refused.
   private func prepareStart(_ id: Int, recipients: [String], retries: Int) {
-    capture.exclusions = AgentExclusions.current()
-    capture.prepare(display: AgentDisplays.underPointer()) { [weak self] ok in
+    capture.exclusions = capture.exclusionsNow()
+    capture.prepareStart(share: share) { [weak self] ok in
       guard let self else { return }
       // A cancel or stop already answered this start; a later start has its own preparation.
       guard self.phase == .starting, self.startingID == id else { return }
@@ -4464,7 +4494,9 @@ final class AgentController {
                                screen: !checkScreen || permissions.snapshot()[.screen] == .granted,
                                secureInput: SecureInputHold.now().blocksLook, unlocked: unlocked,
                                hostFront: host ?? false,
-                               deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle))
+                               deniedFront: front.map(AgentExclusions.isProtected) ?? AgentPolicy.isDenied(bundle),
+                               otherApp: share?.admits(front) == false,
+                               sharedAway: checkScreen && share != nil && share?.visibleOwner() == nil)
   }
 
   /// No screenshot, app launch or switch while considering a window. A protected foreground
@@ -4492,6 +4524,7 @@ final class AgentController {
     let persi = withheld == "persi_front"
     let choices = AgentYieldRules.choices(front: pid, persi: persi, recent: recentApps.pids, rows: rows,
       candidates: AgentYieldRules.candidates(), excluded: AgentExclusions.current().pids,
+      admits: { [share] in share?.admits(pid: $0) != false },
       name: { NSRunningApplication(processIdentifier: $0)?.localizedName })
     guard takeover.running, AgentPermissionReport.ready(.act, permissions.snapshot()),
           NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, withheldReason() == withheld,
@@ -4561,7 +4594,7 @@ final class AgentController {
     guard let chosen = offer.choices.first(where: { $0.id == target }),
           rows.first(where: { $0.0 == chosen.pid })?.1 == chosen.id,
           let app = NSRunningApplication(processIdentifier: chosen.pid), !app.isTerminated,
-          app.bundleIdentifier == chosen.bundle, app.activationPolicy == .regular,
+          app.bundleIdentifier == chosen.bundle, app.activationPolicy == .regular, share?.admits(app) != false,
           !AgentExclusions.current().pids.contains(chosen.pid), !AgentExclusions.isProtected(app),
           !AgentPolicy.isTerminal(chosen.bundle), !AgentExclusions.isHost(pid: chosen.pid, bundle: chosen.bundle, url: app.bundleURL),
           takeover.running, AgentPermissionReport.ready(.act, permissions.snapshot()), withheldReason() == hold,
@@ -4606,7 +4639,7 @@ final class AgentController {
     let started = now
     let front = NSWorkspace.shared.frontmostApplication
     if let reason = withheldReason() {
-      guard AgentYieldRules.yields(reason: reason, scope: scope) else {
+      guard (share == nil || reason == "persi_front"), AgentYieldRules.yields(reason: reason, scope: scope) else {
         // A frame cached before the withheld moment never goes out later.
         reply(id, "observe", ["withheld": reason])
         capture.flush()
@@ -4638,6 +4671,7 @@ final class AgentController {
 
   /// The name sent as `yieldedFrom`: the app that was in front, or Persi for this helper's own panel.
   private func yieldName(_ front: NSRunningApplication?) -> String {
+    if share != nil { return "Persi" }
     let own = front?.processIdentifier == getpid()
     let name = own ? NSRunningApplication(processIdentifier: getppid())?.localizedName : front?.localizedName
     let line = AgentText.line(name ?? "", max: 200)
@@ -4650,8 +4684,10 @@ final class AgentController {
     guard let target = AgentYieldRules.target(recent: recentApps.pids, windowOrder: AgentYieldRules.windowOrder(),
                                               candidates: AgentYieldRules.candidates(),
                                               finder: NSRunningApplication.runningApplications(
-                                                withBundleIdentifier: "com.apple.finder").first?.processIdentifier),
-          let app = NSRunningApplication(processIdentifier: target), !app.isTerminated else {
+                                                withBundleIdentifier: "com.apple.finder").first?.processIdentifier,
+                                              shared: capture.exclusionsNow().shared),
+          let app = NSRunningApplication(processIdentifier: target), !app.isTerminated,
+          share?.admits(app) != false else {
       completion(false)
       return
     }
@@ -4669,7 +4705,7 @@ final class AgentController {
         // A background helper may not be allowed to activate another app: ask Launch Services,
         // which brings a running app forward the way the Dock does.
         reopened = true
-        if let url = app.bundleURL {
+        if self.share == nil, let url = app.bundleURL {
           let configuration = NSWorkspace.OpenConfiguration()
           configuration.activates = true
           NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
@@ -4705,7 +4741,8 @@ final class AgentController {
       return
     }
     // t93: a browser in front gets its page published to accessibility first, once per session.
-    let warm = webAccess.prepare(NSWorkspace.shared.frontmostApplication, now: now)
+    let liveFront = NSWorkspace.shared.frontmostApplication
+    let warm = share?.admits(liveFront) == false ? 0 : webAccess.prepare(liveFront, now: now)
     if warm > 0, deadline - now - warm >= AgentObserveRetry.minimumTry {
       DispatchQueue.main.asyncAfter(deadline: .now() + warm) { [weak self] in
         self?.look(id, elements: elements, yieldedFrom: yieldedFrom, document: document, deadline: deadline,
@@ -4734,7 +4771,7 @@ final class AgentController {
                   baseline: baseline, acts: acts)
       }
     }
-    capture.exclusions = AgentExclusions.current()
+    capture.exclusions = capture.exclusionsNow()
     capture.prepare(display: display, within: AgentObserveRetry.prepareWithin(now: now, deadline: deadline)) {
       [weak self] ok in
       guard let self, self.phase == .running, self.pending[id] != nil else { return }
@@ -4781,10 +4818,11 @@ final class AgentController {
     let mouse = NSEvent.mouseLocation
     // Null when the pointer is on another display than the one observed.
     let cursor = map.frame(fromAppKit: mouse, primaryHeight: AgentDisplays.primaryHeight)
+    let regions = share == nil ? nil : (frame.view?.regions ?? [])
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let snapshot = LiveElements.snapshot(pid: pid, map: map, elements: read, budget: 0.45,
                                            keepWindowFrame: elements == .focus,
-                                           document: AgentFiles.readsDocument(asked: document, bundle: bundle))
+                                           document: AgentFiles.readsDocument(asked: document, bundle: bundle), regions: regions)
       let jpeg = LiveCapture.encode(frame.image, budget: AgentWire.maxFrameBase64 - 16 * 1024)
       DispatchQueue.main.async {
         guard let self, self.pending[id] != nil else { return }
@@ -4933,11 +4971,17 @@ final class AgentController {
     if hold.blocksLook { return refuse("secure_input") }
     if hold != .off && AgentRules.refusedUnderHeldInput(command) {
       var body: AgentJSONObject = ["outcome": "refused", "reason": AgentRules.heldInput, "t": t()]
-      if let name = hold.holderName { body["holder"] = name }
+      if share == nil, let name = hold.holderName { body["holder"] = name }
       reply(id, "act", body)
       return
     }
     guard let front = NSWorkspace.shared.frontmostApplication else { return refuse("no_front_app") }
+    if let share {
+      guard front.processIdentifier == observation.pid, share.admits(front),
+            AgentDisplays.frontWindow(pid: observation.pid) != nil, AgentShare.permits(command) else {
+        return refuse("other_app")
+      }
+    }
     let bundle = front.bundleIdentifier ?? ""
     if observation.openBundle != nil && (front.processIdentifier != observation.pid || bundle != observation.bundleID) {
       reply(id, "act", ["outcome": "stale_target", "reason": "front_changed", "t": t()])
@@ -5033,7 +5077,7 @@ final class AgentController {
     }
     // Posted clicks pass through the text window until the input queue is done with this act.
     textWindow.setPassThrough(true)
-    input.perform(command, observation: observation, simulate: admission.simulate, focus: focus,
+    input.perform(command, observation: observation, simulate: admission.simulate, share: share, focus: focus,
                   pinned: admission.simulate ? nil : expectedFocus?.focus,
                   terminalHost: AgentPolicy.isTerminalHost(bundle), approved: held != nil) {
       [weak self] outcome, reason, times in
@@ -5058,7 +5102,7 @@ final class AgentController {
         }
         var body: AgentJSONObject = ["outcome": outcome, "t": t()]
         if let reason { body["reason"] = reason }
-        if outcome == "refused", reason == AgentRules.heldInput, let name = SecureInputHold.now().holderName {
+        if self.share == nil, outcome == "refused", reason == AgentRules.heldInput, let name = SecureInputHold.now().holderName {
           body["holder"] = name
         }
         if let posted = times.posted { body["postT"] = (posted * 10_000).rounded() / 10 }
@@ -5230,7 +5274,8 @@ final class AgentController {
   /// warm-up before the next look.
   private func warmWebAccess() {
     guard phase == .running, withheldReason(checkScreen: false) == nil else { return }
-    _ = webAccess.prepare(NSWorkspace.shared.frontmostApplication, now: now)
+    let front = NSWorkspace.shared.frontmostApplication
+    if share?.admits(front) != false { _ = webAccess.prepare(front, now: now) }
   }
 
   /// Another app came forward while a confirmation pill was up: the step it shows may now land
@@ -5341,7 +5386,7 @@ final class AgentController {
     // Never while a step, a look or a change wait runs: a rebuilt stream would drop their frames.
     guard phase == .running, listeningEnabled, pending.isEmpty, input.inFlight == 0,
           withheldReason() == nil else { return }
-    capture.exclusions = AgentExclusions.current()
+    capture.exclusions = capture.exclusionsNow()
     capture.prepare(display: observeDisplay()) { _ in }
   }
 

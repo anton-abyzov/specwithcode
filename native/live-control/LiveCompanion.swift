@@ -1401,6 +1401,8 @@ private final class CompanionKeys: NSView {
 struct CompanionRecipients {
   var names: [String] = []
   var speechKeyAvailable = false
+  /// Set only while one app is shared. The pill then names that app instead of the screen.
+  var sharedApp: String?
 
   mutating func setPlanner(_ name: String) {
     if names.isEmpty { names = [name] } else { names[0] = name }
@@ -1408,15 +1410,19 @@ struct CompanionRecipients {
 
   func label(practicing: Bool) -> (text: String, detail: String) {
     if practicing { return ("Voice check", "Local voice practice") }
-    guard let planner = names.first else { return ("Local only", "Nothing leaves this Mac") }
+    guard let planner = names.first else {
+      if let app = sharedApp { return ("\(app) only", "Only \(app) is visible to Persi Jarvis on this Mac") }
+      return ("Local only", "Nothing leaves this Mac")
+    }
     let audio = speechKeyAvailable ? " · Audio → OpenAI" : ""
     // The grant deduplicates recipients. OpenAI may be approved for speech, checks or both.
     let others = names.dropFirst().filter { $0 != planner && !(speechKeyAvailable && $0 == "OpenAI") }
     let approved = others.isEmpty ? "" : " · Approved: " + others.joined(separator: ", ")
-    let detail = "Screen and requests go to \(planner)." +
+    let shared = sharedApp.map { "Only \($0) and requests go to \(planner)." } ?? "Screen and requests go to \(planner)."
+    let detail = shared +
       (speechKeyAvailable ? " OpenAI receives speech audio." : "") +
       (names.count > 1 ? " Approved recipients: " + names.joined(separator: ", ") : "")
-    return ("Screen → \(planner)" + audio + approved, detail)
+    return ("\(sharedApp ?? "Screen") → \(planner)" + audio + approved, detail)
   }
 }
 
@@ -1963,6 +1969,15 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     self.possible = possible
     updateRecipient(recipients)
     render()
+  }
+
+  var sharedAppName: String? {
+    get { destinations.sharedApp }
+    set {
+      guard destinations.sharedApp != newValue else { return }
+      destinations.sharedApp = newValue
+      refreshRecipient()
+    }
   }
 
   func setSpeechKeyAvailable(_ available: Bool) {

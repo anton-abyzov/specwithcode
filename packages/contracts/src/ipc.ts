@@ -1272,6 +1272,7 @@ export type DesktopLiveAgentResult =
  * already checked there with the shared parsers.
  */
 export interface DesktopLiveAgentBridge {
+  readonly shareableApps?: () => Promise<DesktopLiveAgentResult>;
   /** Redirect this Mac's talk shortcut to setup for the lifetime of the subscription. */
   readonly testShortcut?: (listener: (shortcut: string, taken: boolean) => void) => () => void;
   readonly onNotice?: (listener: (error: string) => void) => () => void;
@@ -1310,7 +1311,7 @@ export interface DesktopLiveAgentBridge {
   readonly cancelVoiceCheck?: (id: string) => Promise<DesktopLiveAgentResult>;
   readonly start: (
     options?:
-      | { readonly listen: boolean }
+      | { readonly listen?: boolean; readonly reviewedVersion?: number }
       | {
           readonly input: true;
           readonly card?: {

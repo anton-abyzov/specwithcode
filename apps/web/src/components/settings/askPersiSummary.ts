@@ -1,4 +1,5 @@
 import { liveAgentRoute } from "@specweave-studio/shared/liveAgent/modelRoutes";
+import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   speechAudioRecipients,
   type LiveAgentConfig,
@@ -7,6 +8,17 @@ import {
 import { hasSpeechKey, speechBilling, speechKeySource } from "./jarvisSpeech";
 
 type Tx = (phrase: string, values?: Record<string, string>) => string;
+
+export function modelShareText(share: LiveAgentConfig["share"] | undefined, tx: Tx) {
+  return share?.kind === "app"
+    ? tx(
+        "The model sees {app}’s windows, including parts hidden behind other windows. It gets control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
+        { app: share.name },
+      )
+    : tx(
+        "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
+      );
+}
 
 interface SummaryInput {
   config: LiveAgentConfig;
@@ -74,23 +86,42 @@ export function setupSummary(
   const incomplete = (decider === "jev" && !jev) || (!route.local && !route.recipient);
   const screen = incomplete
     ? tx("Nothing is sent until setup is finished.")
-    : route.recipient
-      ? (route.recipient.length > 75
-          ? tx("Your server gets screen images, app details, your request and prior steps.")
-          : tx("{name} gets screen images, app details, your request and prior steps.", {
-              name: route.recipient,
-            })) +
+    : config.share?.kind === "app"
+      ? tx(
+          "{name} gets a picture of {app}’s windows on this screen, including parts hidden behind other windows, plus control names, your request and prior steps. Everything else is black. {agent} acts only in {app}.",
+          {
+            name: route.local
+              ? tx("Your server on this Mac")
+              : route.recipient && route.recipient.length <= 75
+                ? route.recipient
+                : tx("Your server"),
+            app: config.share.name,
+            agent: LIVE_AGENT_NAME,
+          },
+        ) +
         (separate
           ? " " + tx("{name} gets your request and each step as text.", { name: separate })
-          : "")
-      : separate
-        ? tx(
-            "{name} gets your request and each step as text only. Screen images go to your local server.",
-            { name: separate },
-          )
-        : cloud
-          ? tx("Screen images go to your local server, which may forward requests.")
-          : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
+          : route.local && !cloud
+            ? " " + tx("Persi sends nothing off this Mac.")
+            : "") +
+        (route.local ? " " + tx("Your local server may forward requests.") : "")
+      : route.recipient
+        ? (route.recipient.length > 75
+            ? tx("Your server gets screen images, app details, your request and prior steps.")
+            : tx("{name} gets screen images, app details, your request and prior steps.", {
+                name: route.recipient,
+              })) +
+          (separate
+            ? " " + tx("{name} gets your request and each step as text.", { name: separate })
+            : "")
+        : separate
+          ? tx(
+              "{name} gets your request and each step as text only. Screen images go to your local server.",
+              { name: separate },
+            )
+          : cloud
+            ? tx("Screen images go to your local server, which may forward requests.")
+            : tx("Persi sends nothing off this Mac. Your local server may forward requests.");
   const leaves =
     cloud && !incomplete
       ? screen +

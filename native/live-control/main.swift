@@ -1,6 +1,14 @@
 import AppKit
 import Darwin
 
+// Lists regular apps with visible windows. There is no interactive session in this mode.
+if CommandLine.arguments.dropFirst().elementsEqual(["--agent-apps"]) {
+  let rows = AgentShare.shareableApps()
+  let data = try? JSONSerialization.data(withJSONObject: ["apps": rows])
+  print(data.flatMap { String(data: $0, encoding: .utf8) } ?? #"{"apps":[]}"#)
+  exit(0)
+}
+
 // The desktop owns an open, write-only liveness pipe. There are no commands.
 // Exit even if AppKit is inside a modal loop or a slow app is servicing AX.
 guard LiveParent.connected() else { _exit(0) }

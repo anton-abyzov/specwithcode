@@ -3,11 +3,14 @@ import type {
   LiveAgentConfig,
   LiveAgentConfigPatch,
   LiveAgentPermissionReport,
+  LiveAgentShare,
   LiveAgentStatus,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
+  sameLiveAgentShare,
 } from "@specweave-studio/shared/liveAgent/protocol";
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -95,6 +98,15 @@ vi.mock("../ui/select", () => ({
 }));
 // The info buttons are Base UI tooltips, which need a DOM this renderer does not have.
 vi.mock("./AskPersiInfoTip", () => ({ InfoTip: () => null }));
+// The picker's own list is tested with setup; here only what it saves.
+vi.mock("./SharePicker", () => ({
+  SharePicker: (props: { share: LiveAgentShare; choose: (share: LiveAgentShare) => void }) => (
+    <div
+      data-share-picker={props.share.kind === "app" ? props.share.name : "screen"}
+      data-choose={props.choose}
+    />
+  ),
+}));
 /** Jev's settings on this Mac, as the Decision model section saves them. */
 const jevSettings = vi.hoisted(() => ({
   value: { provider: "off", apiKey: "", model: "" } as {
@@ -149,12 +161,15 @@ function fakeBridge(initial: LiveAgentConfig) {
   const bridge = {
     getConfig: vi.fn(async () => ({ ok: true as const, value: config })),
     saveConfig: vi.fn(async (patch: LiveAgentConfigPatch) => {
-      const { apiKey, decisionsApiKey, ...rest } = patch;
-      // As the server does: any saved change ends the note about a retired mode.
+      const { apiKey, decisionsApiKey, expectedVersion: _expected, ...rest } = patch;
+      // As the server does: any saved change ends the note about a retired mode, and another
+      // sharing choice ends the agreement.
       const { modeChanged: _modeChanged, ...kept } = config;
+      const reshared = !!patch.share && !sameLiveAgentShare(patch.share, config.share);
       config = {
         ...kept,
         ...rest,
+        ...(reshared && !patch.consent ? { consent: null } : {}),
         version: config.version + 1,
         hasKey: apiKey === undefined ? config.hasKey : apiKey !== "",
         hasDecisionsKey:
@@ -683,7 +698,11 @@ describe("LiveAgentSettings", () => {
   it("never renders the key: shows Saved, and a replaced key leaves the screen at once", async () => {
     const bridge = fakeBridge({
       ...configured,
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     setBridge(bridge);
     await render();
@@ -707,7 +726,12 @@ describe("LiveAgentSettings", () => {
 
     await click("Agree and allow");
     expect(bridge.saveConfig).toHaveBeenCalledWith({
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      expectedVersion: expect.any(Number),
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     expect(button("Start").props.disabled).toBe(false);
     await click("Start");
@@ -715,10 +739,55 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain("Persi Jarvis started.");
   });
 
+  it("shows and changes what is shared, and asks to agree again for the new choice", async () => {
+    const safari = {
+      kind: "app",
+      name: "Safari",
+      bundleId: "com.apple.Safari",
+      path: "/Applications/Safari.app",
+    } as const;
+    const bridge = {
+      ...fakeBridge({
+        ...configured,
+        consent: {
+          recipients: ["OpenAI"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
+      }),
+      shareableApps: vi.fn(async () => ({ ok: true as const, value: [] })),
+    };
+    setBridge(bridge);
+    await render();
+    const picker = () => renderer.root.find((el) => el.props["data-share-picker"] !== undefined);
+    expect(picker().props["data-share-picker"]).toBe("screen");
+    expect(button("Start").props.disabled).toBe(false);
+    await act(async () => picker().props["data-choose"](safari));
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({ share: safari, expectedVersion: 3 });
+    expect(picker().props["data-share-picker"]).toBe("Safari");
+    expect(button("Start").props.disabled).toBe(true);
+    await click("Agree and allow");
+    expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+      expectedVersion: 4,
+      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, share: safari },
+    });
+    expect(button("Start").props.disabled).toBe(false);
+  });
+
+  it("shows no sharing choice on a desktop that cannot list apps", async () => {
+    setBridge(fakeBridge(configured));
+    await render();
+    expect(renderer.root.findAll((el) => el.props["data-share-picker"] !== undefined)).toEqual([]);
+  });
+
   it("asks again after a change of recipient", async () => {
     const bridge = fakeBridge({
       ...configured,
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     setBridge(bridge);
     await render();
@@ -761,7 +830,12 @@ describe("LiveAgentSettings", () => {
     expect(button("Start").props.disabled).toBe(true);
     await click("Agree and allow");
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      expectedVersion: expect.any(Number),
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     expect(button("Start").props.disabled).toBe(false);
   });
@@ -800,7 +874,11 @@ describe("LiveAgentSettings", () => {
     const bridge = fakeBridge({
       ...configured,
       speechBackend: "apple",
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     // The server clears consent when the speech choice changes.
     const saveConfig = bridge.saveConfig.getMockImplementation()!;
@@ -820,7 +898,13 @@ describe("LiveAgentSettings", () => {
     expect(button("Start").props.disabled).toBe(true);
     await click("Agree and allow");
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, audio: ["OpenAI"] },
+      expectedVersion: expect.any(Number),
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+        audio: ["OpenAI"],
+      },
     });
     expect(text()).not.toContain("You changed where speech becomes text.");
     expect(button("Start").props.disabled).toBe(false);
@@ -830,7 +914,12 @@ describe("LiveAgentSettings", () => {
     const bridge = fakeBridge({
       ...configured,
       speechBackend: "openai-realtime",
-      consent: { recipients: ["OpenAI"], audio: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        audio: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     const persist = bridge.saveConfig.getMockImplementation()!;
     bridge.saveConfig.mockImplementation((patch) =>
@@ -856,13 +945,24 @@ describe("LiveAgentSettings", () => {
       await click("Agree and allow");
       return bridge.saveConfig.mock.calls.at(-1)?.[0];
     };
-    const screenOnly = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION };
+    const screenOnly = {
+      recipients: ["OpenAI"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    };
     expect(await agree("openai-realtime", true)).toEqual({
+      expectedVersion: expect.any(Number),
       consent: { ...screenOnly, audio: ["OpenAI"] },
     });
     // The text said audio is never sent: the consent names no audio.
-    expect(await agree("apple", true)).toEqual({ consent: screenOnly });
-    expect(await agree("openai-realtime", false)).toEqual({ consent: screenOnly });
+    expect(await agree("apple", true)).toEqual({
+      expectedVersion: expect.any(Number),
+      consent: screenOnly,
+    });
+    expect(await agree("openai-realtime", false)).toEqual({
+      expectedVersion: expect.any(Number),
+      consent: screenOnly,
+    });
   });
 
   it("names Anthropic for the screen and OpenAI for the audio with Claude and OpenAI speech", async () => {
@@ -886,9 +986,11 @@ describe("LiveAgentSettings", () => {
     expect(text()).toContain(WITH_AUDIO);
     await click("Agree and allow");
     expect(bridge.saveConfig).toHaveBeenLastCalledWith({
+      expectedVersion: expect.any(Number),
       consent: {
         recipients: ["Anthropic", "OpenAI"],
         version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
         audio: ["OpenAI"],
       },
     });
@@ -899,7 +1001,11 @@ describe("LiveAgentSettings", () => {
       fakeBridge({
         ...configured,
         speechBackend: "openai-realtime",
-        consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+        consent: {
+          recipients: ["OpenAI"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
       }),
     );
     await render(true, true);
@@ -951,7 +1057,11 @@ describe("LiveAgentSettings", () => {
   it("finding 34: says a rules hold, not missing setup, when Start is refused", async () => {
     const bridge = fakeBridge({
       ...configured,
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     setBridge(bridge);
     await render();
@@ -1409,7 +1519,11 @@ describe("LiveAgentSettings", () => {
       ...configured,
       provider: "codex-plan" as const,
       model: "gpt-6.1-terra",
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     };
     const base = fakeBridge(consented);
     const models = [

@@ -16,6 +16,7 @@ import {
 import { deniedText, notDoneText, refusalCode } from "@specweave-studio/shared/liveAgent/progress";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_FOLLOW_UP_TTL_MS,
   LIVE_AGENT_PROTOCOL_VERSION,
   encodeHelperMessage,
@@ -31,6 +32,7 @@ import {
   type LiveAgentGrant,
   type LiveAgentMode,
   type LiveAgentPermissions,
+  type LiveAgentShare,
   type LiveAgentState,
   type LiveAgentStatus,
   type LiveAgentStreamChunk,
@@ -53,6 +55,7 @@ vi.mock("electron", () => ({ app, powerMonitor: power }));
 vi.mock("node:child_process", () => ({ spawn, execFile }));
 vi.mock("../electron/DesktopOffscreen.ts", () => ({ isDesktopOffscreenTest: () => false }));
 
+const { shareableApps } = await import("./liveAgentApps.ts");
 const { LiveAgentPipe, PipeClosedError } = await import("./LiveAgentPipe.ts");
 const { GrantKeeper, LiveAgentServer } = await import("./LiveAgentServer.ts");
 const {
@@ -114,6 +117,7 @@ const clearHeld = () => {
 };
 
 const grant: LiveAgentGrant = {
+  share: { kind: "screen" },
   session: "session-0001",
   expiresAtMs: Number.MAX_SAFE_INTEGER,
   configVersion: 1,
@@ -125,6 +129,13 @@ const grant: LiveAgentGrant = {
   grid: false,
   capUsd: 2,
 };
+
+const safariShare = {
+  kind: "app",
+  name: "Safari",
+  path: "/Applications/Safari.app",
+  bundleId: "com.apple.Safari",
+} as const;
 
 const granted: LiveAgentPermissions = {
   microphone: "granted",
@@ -3936,6 +3947,160 @@ describe("code review 2 fixes in the turn loop", () => {
   });
 });
 
+describe("sharing only one app", () => {
+  const grants = () => ({
+    grant: { ...grant, decider: "planner" as const, share: safariShare },
+    check: async () => true,
+  });
+  const says = (r: ReturnType<typeof loopRig>) =>
+    r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
+
+  it("treats a bad app list as empty before resolving any icons", async () => {
+    const icon = vi.fn(async () => null);
+    const { kind: _kind, ...app } = safariShare;
+    const read = (apps: unknown[]) =>
+      shareableApps(
+        async () => "helper",
+        icon,
+        async () => JSON.stringify({ apps }),
+      );
+    expect(await read([app, { ...app, path: "/tmp/../Notes.app" }])).toEqual([]);
+    expect(await read([app, { ...app, bundleId: "com.apple.keychainaccess" }])).toEqual([]);
+    expect(await read(Array(31).fill(app))).toEqual([]);
+    expect(
+      await shareableApps(
+        async () => "helper",
+        icon,
+        async () => {
+          throw new Error("timeout");
+        },
+      ),
+    ).toEqual([]);
+    expect(icon).not.toHaveBeenCalled();
+    expect(await read([app, app])).toEqual([{ ...app, icon: null }]);
+    expect(icon).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no picture, text or checks from another app, including when the helper withholds a look", async () => {
+    for (const [reply, line] of [
+      [{ withheld: "shared_app_away" }, "I can't see Safari right now."],
+      [{ withheld: "other_app" }, "I'm only using Safari."],
+      [
+        frameBody({ app: { name: "Notes", bundleId: "com.apple.Notes", pid: 28 } }),
+        "I'm only using Safari.",
+      ],
+    ] as const) {
+      const r = loopRig("act", { grants, answers: { observe: () => reply } });
+      r.typed("explain the colors on this page");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(says(r)).toContain(line);
+      expect(r.turnRequests).toEqual([]);
+      expect(r.server.decide).not.toHaveBeenCalled();
+      expect(r.count("act")).toBe(0);
+    }
+  });
+
+  it("does not look up installed apps, folders or files and blocks cross-app plans before checking them", async () => {
+    for (const task of ["open Notes", "open notes.txt", "make this look better"]) {
+      const installedApp = vi.fn(async () => true);
+      const r = loopRig("act", {
+        grants,
+        installedApp,
+        capabilities: ["apps", "files", "folders", "openContext"],
+        turns: [stream("press cmd+tab\ndone\n")],
+      });
+      r.typed(task);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(says(r)).toContain("I'm only using Safari.");
+      expect(r.turnRequests.length).toBe(task.startsWith("open") ? 0 : 1);
+      expect(installedApp).not.toHaveBeenCalled();
+      expect(r.ops()).not.toContain("apps");
+      expect(r.ops()).not.toContain("folders");
+      expect(r.count("act")).toBe(0);
+      expect(r.server.decide).not.toHaveBeenCalled();
+      expect(JSON.stringify([r.turnRequests, r.rows])).not.toContain(safariShare.path);
+    }
+  });
+
+  it("drops an in-flight observation if a re-grant changed the share before it returned", async () => {
+    const live: LoopGrants & { grant: LiveAgentGrant } = grants();
+    const r = loopRig("act", {
+      grants: () => live,
+      answers: {
+        observe: () => {
+          live.grant = grant;
+          return frameBody();
+        },
+      },
+    });
+    r.typed("explain what I am looking at");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(r.turnRequests).toEqual([]);
+    expect(r.server.decide).not.toHaveBeenCalled();
+    expect(r.count("act")).toBe(0);
+  });
+
+  // The first look, the check before the keys, and the look after a pointer move.
+  it.each([
+    ["the check before the keys", "press cmd+c\ndone\n", 1],
+    ["the look after a pointer move", "move 10 20\ndone\n", 1],
+    ["the first look", "done\n", 0],
+  ] as const)(
+    "ends cleanly outside the shared app when a protected app is in front at %s",
+    async (_, plan, at) => {
+      const safari = frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } });
+      let looks = 0;
+      const r = loopRig("act", {
+        grants,
+        turns: [stream(plan)],
+        answers: {
+          observe: () => (looks++ < at ? safari : { withheld: "denied_app" }),
+          facts: () => ({ withheld: "denied_app" }),
+        },
+      });
+      r.typed("copy this");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(says(r)).toContain("I'm only using Safari.");
+      expect(says(r).join(" ")).not.toContain("protected");
+      expect(says(r).join(" ")).not.toContain("could not be checked");
+      expect(r.rows[0]?.outcome).toBe("refused");
+      expect(JSON.stringify(r.rows)).not.toContain("denied_app");
+      r.loop.close();
+    },
+  );
+
+  it("says the same for a protected app as for any other app when asked to change a window", async () => {
+    const run = async (withheld: "denied_app" | "other_app") => {
+      const r = loopRig("act", {
+        grants,
+        capabilities: ["focusFrame", "windowTargets", "showInput"],
+        answers: { windowTargets: () => ({ withheld }) },
+      });
+      r.typed("Make it bigger");
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      r.loop.close();
+      return { says: says(r), labels: r.labels, rows: JSON.stringify(r.rows) };
+    };
+    const denied = await run("denied_app");
+    expect(denied).toEqual(await run("other_app"));
+    expect(denied.says).toEqual(["I'm only using Safari."]);
+    expect(denied.rows).not.toContain("denied_app");
+  });
+
+  it("ends a request on the native app boundary and never re-plans after refusal", async () => {
+    const r = loopRig("act", {
+      grants,
+      answers: { act: () => ({ outcome: "refused", reason: "other_app", t: 30 }) },
+    });
+    r.typed("next tab");
+    await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+    expect(says(r)).toEqual(["I'm only using Safari."]);
+    expect(r.count("act")).toBe(1);
+    expect(r.turnRequests).toEqual([]);
+    expect(r.rows[0]?.outcome).toBe("refused");
+  });
+});
+
 describe("pauses, memory and plans that do nothing", () => {
   const says = (r: ReturnType<typeof loopRig>) =>
     r.sent.flatMap((body) => (body.op === "say" ? [body.text] : []));
@@ -4541,6 +4706,25 @@ describe("the owner's first real test, replayed offline", () => {
         /Do you mean|Make it bigger|text reply|Notes/,
       );
       expect(r.count("selectWindow")).toBe(0);
+      r.loop.close();
+    }
+  });
+  it("never offers or brings forward another app's window with one app shared", async () => {
+    for (const words of ["Make Calendar bigger", "Make it bigger", "Make this window bigger"]) {
+      const r = loopRig("act", {
+        grants: () => ({ grant: { ...grant, share: safariShare }, check: async () => true }),
+        capabilities: ["focusFrame", "windowTargets", "showInput"],
+        answers: {
+          windowTargets: () => ({ persi: true, reply: false, windows: [notes, calendar] }),
+          selectWindow: () => ({ selected: true }),
+        },
+      });
+      r.typed(words);
+      await vi.waitFor(() => expect(r.rows).toHaveLength(1));
+      expect(r.count("selectWindow"), words).toBe(0);
+      expect(JSON.stringify(r.sent.filter((body) => body.op === "say")), words).not.toMatch(
+        /Notes|Calendar/,
+      );
       r.loop.close();
     }
   });
@@ -6023,6 +6207,7 @@ const mac = {
 } as const;
 
 const config: LiveAgentConfig = {
+  share: { kind: "screen" },
   version: 1,
   enabled: true,
   provider: "openai",
@@ -6036,7 +6221,11 @@ const config: LiveAgentConfig = {
   capUsd: 2,
   confirmSeconds: 8,
   shortcut: "Control+Alt+H",
-  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  consent: {
+    recipients: ["OpenAI"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
+  },
 };
 
 function helperWire(
@@ -6200,6 +6389,110 @@ describe("a session on this Mac", () => {
     expect(wire.ops()).toEqual(["hello", "start"]);
     return sessions;
   };
+
+  it("starts the helper with the pinned app, then stops when whole screen is selected", async () => {
+    server.getConfig.mockResolvedValueOnce({
+      ok: true,
+      value: { ...config, share: safariShare, consent: { ...config.consent!, share: safariShare } },
+    });
+    server.startSession.mockResolvedValueOnce({
+      ok: true,
+      value: { ...grant, share: safariShare },
+    });
+    const sessions = await started();
+    expect(wire.received[1]).toMatchObject({ op: "start", share: safariShare });
+    sessions.configSaved({ ...config, version: 2 });
+    await flush();
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+    expect(wire.ops().at(-1)).toBe("cancel");
+    cancel.resolve();
+  });
+
+  const mail = {
+    ...safariShare,
+    name: "Mail",
+    bundleId: "com.apple.mail",
+    path: "/Applications/Mail.app",
+  } as const;
+  it.each([
+    ["one app", "the whole screen", safariShare, LIVE_AGENT_SHARE_SCREEN],
+    ["another app", "Safari", mail, safariShare],
+    ["the whole screen", "Safari", LIVE_AGENT_SHARE_SCREEN, safariShare],
+  ] as const)("never starts %s on an agreement given for %s", async (_, __, share, agreed) => {
+    const saved = server.getConfig.getMockImplementation()!;
+    server.getConfig.mockImplementation(
+      async () =>
+        ({
+          ok: true,
+          value: { ...config, share, consent: { ...config.consent!, share: agreed } },
+        }) as const,
+    );
+    try {
+      server.startSession.mockResolvedValueOnce({ ok: true, value: { ...grant, share } });
+      const sessions = new LiveAgentSessions({
+        host: mac,
+        server: server as never,
+        notify,
+        record: () => undefined,
+      });
+      await sessions.start();
+      await flush();
+      expect(wire.ops()).not.toContain("start");
+      expect(server.endSession).toHaveBeenCalledWith(grant.session);
+      expect(notify).toHaveBeenCalledWith("Confirm who receives the screen in Settings first.");
+    } finally {
+      server.getConfig.mockImplementation(saved);
+      cancel.resolve();
+    }
+  });
+
+  it("does not start from an outdated review even if the saved recipients still match", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    expect(await sessions.startForPanel(true, false, config.version - 1)).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+  });
+
+  it("never turns the mic on for a shortcut's start under settings the setup page did not show", async () => {
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    const shortcut = sessions.start();
+    expect(await sessions.startForPanel(true, false, config.version - 1)).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect((await shortcut).ok).toBe(true);
+    expect(wire.ops()).not.toContain("listen");
+    cancel.resolve();
+  });
+
+  it("does not start the helper if the grant widens an app to the screen", async () => {
+    server.getConfig.mockResolvedValueOnce({ ok: true, value: { ...config, share: safariShare } });
+    const sessions = new LiveAgentSessions({
+      host: mac,
+      server: server as never,
+      notify,
+      record: () => undefined,
+    });
+    await sessions.start();
+    await flush();
+    expect(wire.ops()).not.toContain("start");
+    expect(server.endSession).toHaveBeenCalledWith(grant.session);
+    expect(notify).toHaveBeenCalledWith(SETTINGS_CHANGED);
+    cancel.resolve();
+  });
 
   it("shares one start across repeated presses before the helper connects", async () => {
     const sessions = new LiveAgentSessions({
@@ -11120,6 +11413,57 @@ describe("running tests in VS Code (1939)", () => {
         ],
       });
     r.loop.close();
+  });
+
+  it("runs tests with one app shared only when that app is VS Code", async () => {
+    const vscodeShare = {
+      kind: "app",
+      name: "Visual Studio Code",
+      path: "/Applications/Visual Studio Code.app",
+      bundleId: "com.microsoft.VSCode",
+    } as const;
+    const pinned = (share: LiveAgentShare, observe: Answer) => {
+      const queue = [IDLE, IDLE, RUNNING, PASS];
+      return loopRig("act", {
+        grants: () => ({ grant: { ...grant, share }, check: async () => true }),
+        capabilities: ["labels", "chords", "focusFrame"],
+        wallClock: (now) => now,
+        answers: {
+          observe,
+          labels: (body) =>
+            body.op === "labels" && "end" in body
+              ? { ended: true }
+              : queue.length > 1
+                ? queue.shift()!
+                : queue[0]!,
+        },
+      });
+    };
+    const shared = pinned(vscodeShare, () => vscodeFrame());
+    shared.typed("run the test");
+    await wait(shared, 1_600);
+    expect(acts(shared)).toHaveLength(1);
+    expect(said(shared)).toEqual(["test_adds_two_numbers passed."]);
+    shared.loop.close();
+    // Safari is the one shared app and VS Code is in front: no read, no keys, no planner.
+    const other = pinned(safariShare, () => vscodeFrame());
+    other.typed("run the test");
+    await vi.waitFor(() => expect(other.rows).toHaveLength(1));
+    expect(said(other)).toContain("I'm only using Safari.");
+    expect(acts(other)).toEqual([]);
+    expect(other.sent.filter((body) => body.op === "labels")).toEqual([]);
+    expect(other.server.turn).not.toHaveBeenCalled();
+    other.loop.close();
+    // Safari is shared and in front: test words are no app to launch, so the planner gets them.
+    const safari = pinned(safariShare, () =>
+      frameBody({ app: { name: "Safari", bundleId: "com.apple.Safari", pid: 7 } }),
+    );
+    safari.typed("launch the tests");
+    await vi.waitFor(() => expect(safari.rows).toHaveLength(1));
+    expect(said(safari)).not.toContain("I'm only using Safari.");
+    expect(safari.turnRequests[0]?.task).toBe("launch the tests");
+    expect(safari.sent.filter((body) => body.op === "labels" && !("end" in body))).toEqual([]);
+    safari.loop.close();
   });
 
   it("runs the test while a question about two windows is open, and asks nothing about windows", async () => {

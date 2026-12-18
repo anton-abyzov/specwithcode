@@ -40,6 +40,7 @@ import type { TurnResult } from "./LiveAgentServer.ts";
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 const grant: LiveAgentGrant = {
+  share: { kind: "screen" },
   session: "session-0001",
   expiresAtMs: Number.MAX_SAFE_INTEGER,
   configVersion: 1,

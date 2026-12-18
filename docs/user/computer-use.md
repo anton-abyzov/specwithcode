@@ -190,8 +190,8 @@ model, access, voice and the summary. Nothing opens Settings.
      reset, or choose another model. **Check again** runs a new check, and
      coming back to the window checks again too. A Codex signed in with an API
      key is refused, because it bills per use; no paid key is used in its
-     place. Each step sends OpenAI, through Codex, a picture of your screen,
-     the front app, the names and places of the controls on screen, what you
+     place. Each planning step sends OpenAI, through Codex, a picture of the
+     screen or app you shared, the app name, the controls and their positions, what you
      said or typed, the pointer position, the earlier steps of this task and
      your last few requests in this session, with the app's fixed
      instructions. The plan covers
@@ -306,7 +306,9 @@ model, access, voice and the summary. Nothing opens Settings.
    **Continue** takes you to review.
 
 5. Review the model, safety check, data sharing, cost and voice settings.
-   The model gets a screen image, the front app, control names and positions,
+   In **What leaves this Mac**, choose **Whole screen** or one running app.
+   A change saves immediately and stops any active session. The model gets
+   the shared picture, the app name, control names and positions,
    your request, the pointer, earlier steps and your last few requests in
    this session. A separate check gets the
    request, action, target and app as text only. With local speech, a local model and
@@ -320,7 +322,7 @@ model, access, voice and the summary. Nothing opens Settings.
    opens that choice in place. By measurement, Jev on OpenRouter takes about 0.1 s per
    checked step and OpenAI Decisions about 0.2 s, while Same model on a fast
    model adds about 1.4 s and stops no more than the built-in rules.
-   The model sees your screen and picks each step. The safety check never
+   The model sees what you share and picks each step. The safety check never
    picks a step: before each click, typing or key press it rates how likely
    the step is to be unwanted or hard to undo, and a risky one asks you
    first. If the check is late, fails or has no key, Persi Jarvis asks you
@@ -708,26 +710,63 @@ other checks that a person is there are yours. So is a signature or your
 initials. Persi Jarvis never clicks, drags, types or draws on them. It says
 "This one is yours." and stops.
 
+### Share one app or the whole screen
+
+Choose what to share in setup under **What leaves this Mac**, or on
+**Settings > Persi Jarvis** under **What Persi Jarvis sees**. The pill shows
+your choice. Your agreement names what you share, so any change (one app to
+the whole screen, the whole screen to one app, or one app to another) asks you
+to agree again before the next start, whether you start from setup, Settings,
+the sidebar, the shortcut or the menu. The providers you approved handle what they receive
+under their own terms. Your spoken request goes to the planner as text just
+like a typed request. Choosing an app does not change your voice settings:
+with OpenAI speech, OpenAI still receives microphone audio.
+
+| Choice                     | What the model can see                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Whole screen** (default) | The display under the pointer, with Persi and protected windows excluded.                                                                                        |
+| **Only one app**           | The selected app’s windows on that display, **including areas covered by other windows**. All other areas are black. The model gets controls only from this app. |
+
+If you close or minimize the app, or move it to another Space, the choice
+stays saved. Without a visible window there is no picture. If another app
+is in front, Persi Jarvis declines the request. It can bring the chosen app
+forward from Persi.
+
+With one app shared, use controls in that app or resize its front window.
+Persi Jarvis refuses to launch apps, open files or folders, visit sites by
+command, place several windows, offer or bring forward another app's window,
+or send a task to another agent. It also refuses paste and shortcuts for
+switching or hiding apps, quitting, locking the Mac, changing Spaces, Mission
+Control, Spotlight, the Dock, the menu bar and status menus, Show Desktop,
+VoiceOver, Force Quit, screenshots, logging out and the Fn key. An app can
+still open a window in another app when you use a control. Persi Jarvis will
+not act in that other app. Any other app in front, a protected one too, gets
+the same answer: Persi Jarvis is only using the app you chose.
+
+If the chosen app leaves the front during a drag or a drawing, Persi Jarvis
+lets go of the mouse button and any held key where the pointer is. It sends
+no Escape and no move back, so nothing lands in the app now in front.
+
 ### What is sent, to whom and when
 
 The microphone stays off until you start listening. With OpenAI speech,
 the app streams detected speech and a short lead-in to OpenAI. Background
 sounds can trigger recognition and incur charges while the mic stays on.
 Turn off the mic to end audio capture. During a session, requests that
-need the screen model send it the following information.
+need the screen model send it the following information. Instant commands
+run locally.
 
-- A picture of the display under the pointer, at most 1280 pixels on its
-  long edge.
-- The recognized text of your request.
-- The names and roles of controls on screen, and the name of the app in
-  front.
+- The shared picture, at most 1280 pixels on its long edge.
+- Your typed request or the recognized text of your spoken request.
+- The names and roles of controls in the shared view, and the app name.
 - A short list of the steps already taken. Typed text in it is replaced by
   its length.
 - Your last four requests in this session, what each did and what Persi Jarvis
   said, so "the other one" or "again" makes sense. They stay in memory and
   are never saved. A request that was never sent, because the screen was
   withheld or it ran on this Mac with no model, is left out.
-- For a follow-up such as "Open Chapter 3", the name of the app in front and,
+- With the whole screen shared, for a follow-up such as "Open Chapter 3",
+  the name of the app in front and,
   when its window title shows one, its workspace name. Both are already in
   the picture.
 

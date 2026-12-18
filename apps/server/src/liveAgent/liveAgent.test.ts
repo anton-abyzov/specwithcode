@@ -15,6 +15,7 @@ import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObserva
 import {
   LIVE_AGENT_CLOUD_SPEECH_MODEL,
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_ROUTES,
   LIVE_AGENT_VISION_MODELS,
@@ -397,7 +398,11 @@ const READY = {
   apiKey: `sk-${CANARY}-key`,
   prices: { inputPerM: 1, outputPerM: 1 },
   decider: "planner",
-  consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+  consent: {
+    recipients: ["OpenAI"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
+  },
 } as const;
 
 const turnBody = (session: string, task = "show me what matters here") => ({
@@ -814,6 +819,47 @@ it.effect(
   },
 );
 
+it.effect("gives a Claude planner only the masked picture of the one shared app", () => {
+  const h = harness();
+  return Effect.gen(function* () {
+    const { json, call, main } = yield* h.client;
+    h.provider.onCall((req) => {
+      req.push(
+        req.url.includes("/models?") ? JSON.stringify(claudeModels) : claudeStream("done\n"),
+      );
+      req.close();
+    });
+    const share = {
+      kind: "app",
+      bundleId: "org.example.Inkwell",
+      name: "Inkwell",
+      path: "/Apps/private/Inkwell.app",
+    };
+    yield* json("PUT", LIVE_AGENT_ROUTES.config, {
+      ...CLAUDE,
+      share,
+      consent: { ...CLAUDE.consent, share },
+    });
+    const session = yield* startGrant(json);
+    const request = {
+      ...turnBody(session),
+      app: { name: "Notes" },
+      drawingApps: ["Sketchbook"],
+    };
+    yield* Effect.promise(async () =>
+      (await call("POST", LIVE_AGENT_ROUTES.turn, request, main)).text(),
+    );
+    const turns = h.provider.calls.filter((c) => c.url.endsWith("/v1/messages"));
+    expect(turns).toHaveLength(1);
+    const prompt = turns[0]!.body;
+    expect(prompt).toContain('Only \\"Inkwell\\" is shared.');
+    expect(prompt).toContain("Everything else in the picture is black");
+    expect(prompt).not.toContain("Notes");
+    expect(prompt).not.toContain("Sketchbook");
+    expect(prompt).not.toContain(share.path);
+  }).pipe(Effect.provide(h.socket));
+});
+
 // Routes ------------------------------------------------------------------------------------
 
 it.effect(
@@ -1019,6 +1065,66 @@ it.effect(
         (yield* json("PUT", LIVE_AGENT_ROUTES.config, { baseUrl: "https://a.example/v1?key=1" }))
           .status,
       ).toBe(400);
+    }).pipe(Effect.provide(h.socket));
+  },
+);
+
+it.effect(
+  "pins the selected app, asks to agree again, revokes the old grant and keeps paths out of provider calls",
+  () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const { json, call, main } = yield* h.client;
+      const share = {
+        kind: "app",
+        bundleId: "org.example.Inkwell",
+        name: "Inkwell",
+        path: "/Apps/private/Inkwell.app",
+      };
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
+      const old = yield* startGrant(json, "guide");
+      const saved = yield* json("PUT", LIVE_AGENT_ROUTES.config, { share });
+      // The agreement was for the whole screen: one app is a new choice, agreed to again.
+      expect(saved.body).toMatchObject({ version: 2, share, consent: null, hasKey: true });
+      expect((yield* json("POST", LIVE_AGENT_ROUTES.turn, turnBody(old))).body.error).toBe(
+        "grant_revoked",
+      );
+      const refused = yield* json("POST", LIVE_AGENT_ROUTES.session, {
+        action: "start",
+        mode: "guide",
+      });
+      expect(refused.body.error).toBe("consent_required");
+      // Consent for the whole screen does not cover one app.
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: READY.consent });
+      expect(
+        (yield* json("POST", LIVE_AGENT_ROUTES.session, { action: "start", mode: "guide" })).body
+          .error,
+      ).toBe("consent_required");
+      yield* json("PUT", LIVE_AGENT_ROUTES.config, { consent: { ...READY.consent, share } });
+      for (const invalid of [
+        { ...share, path: "/AppTranslocation/Notes.app" },
+        { ...share, bundleId: "com.apple.keychainaccess" },
+      ])
+        expect((yield* json("PUT", LIVE_AGENT_ROUTES.config, { share: invalid })).status).toBe(400);
+      const grant = yield* json("POST", LIVE_AGENT_ROUTES.session, {
+        action: "start",
+        mode: "guide",
+      });
+      expect(grant.body).toMatchObject({ share, configVersion: 4 });
+      h.provider.onCall((upstream) => {
+        upstream.push(delta("done\n"));
+        upstream.push(completed(25, 1));
+        upstream.close();
+      });
+      const request = { ...turnBody(grant.body.session as string), app: { name: "Inkwell" } };
+      yield* Effect.promise(async () =>
+        (await call("POST", LIVE_AGENT_ROUTES.turn, request, main)).text(),
+      );
+      expect(h.provider.calls).toHaveLength(1);
+      const prompt = h.provider.calls[0]!.body;
+      expect(prompt).toContain("Everything else in the picture is black");
+      expect(prompt).not.toContain(share.path);
+      expect(h.logs.join("\n")).not.toContain(share.name);
     }).pipe(Effect.provide(h.socket));
   },
 );
@@ -1729,7 +1835,11 @@ it("refuses and interrupts a plan turn whose agent message has a delivery", asyn
 const JEV_READY = {
   ...READY,
   decider: "jev",
-  consent: { recipients: ["OpenAI", "OpenRouter"], version: LIVE_AGENT_CONSENT_VERSION },
+  consent: {
+    recipients: ["OpenAI", "OpenRouter"],
+    version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
+  },
 } as const;
 
 it.effect("asks the planner's risk check for the preset's reasoning effort", () => {
@@ -2124,7 +2234,11 @@ it.effect(
         baseUrl: "http://127.0.0.1:11434/v1",
       });
       yield* json("PUT", LIVE_AGENT_ROUTES.config, {
-        consent: { recipients: ["Local server"], version: LIVE_AGENT_CONSENT_VERSION },
+        consent: {
+          recipients: ["Local server"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
       });
       expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
       yield* json("PUT", LIVE_AGENT_ROUTES.config, { prices: { inputPerM: 10, outputPerM: 10 } });
@@ -2409,7 +2523,11 @@ it.effect("finding 23: OpenAI Decisions has its own OpenAI key beside another pl
       apiKey: "sk-router-key",
       prices: { inputPerM: 1, outputPerM: 1 },
       decider: "openai-decisions",
-      consent: { recipients: ["router.example", "OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["router.example", "OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     // No OpenAI key: the check is shown as unavailable, never silently skipped.
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
@@ -2444,7 +2562,11 @@ it.effect("OpenAI Decisions beside the ChatGPT plan with no key for checks start
     const moved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
       provider: "codex-plan",
       decider: "openai-decisions",
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     // The OpenAI key saved for the earlier planner is not a key for checks beside the plan.
     expect(moved.body).toMatchObject({ decider: "openai-decisions", hasDecisionsKey: false });
@@ -2512,7 +2634,11 @@ it.effect("review 2 H-04: a paid server elsewhere with prices of 0 and 0 is refu
       baseUrl: "https://router.example/v1",
       apiKey: "sk-router-key",
       prices: { inputPerM: 0, outputPerM: 0 },
-      consent: { recipients: ["router.example"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["router.example"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body.reason).toBe("no_price");
     // One paid side is not enough (round 5 L-01): the other side would run unmetered.
@@ -3036,7 +3162,11 @@ it.effect(
         apiKey: `sk-${CANARY}-router`,
         prices: { inputPerM: 1, outputPerM: 1 },
         decider: "planner",
-        consent: { recipients: ["router.example"], version: LIVE_AGENT_CONSENT_VERSION },
+        consent: {
+          recipients: ["router.example"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
       });
       const session = yield* startGrant(json, "guide");
       h.dns.answer = () => [{ address: "10.0.0.7", family: 4 }];
@@ -3069,6 +3199,7 @@ it.effect("round 3 H11: a key is handed out only for the config version publishe
 
 it("round 5 L-01: a server away from this Mac needs both prices, not one", () => {
   const remote = {
+    share: { kind: "screen" },
     version: 1,
     enabled: true,
     provider: "openai-compatible",
@@ -3432,10 +3563,16 @@ it.effect("loads an older file in Act with speech off once, then keeps the perso
     expect(published.speechDefault).toBe(LiveAgentConfig.SPEECH_DEFAULT);
     expect(published.speak).toBe(true);
     // A file written before this change: no marker, Guide chosen, replies spoken.
-    const { speechDefault: _marker, ...older } = published;
+    const { speechDefault: _marker, share: _share, ...older } = published;
     yield* fs.writeFileString(file, JSON.stringify({ ...older, mode: "guide" }));
     let store = yield* restartedStore;
-    expect(yield* store.read).toMatchObject({ mode: "act", speak: false });
+    expect(yield* store.read).toMatchObject({
+      mode: "act",
+      speak: false,
+      share: { kind: "screen" },
+      hasKey: true,
+      consent: READY.consent,
+    });
     // A save names the marker, and a later explicit choice is kept across a restart.
     expect(yield* store.save({ speak: true, mode: "dry-run" })).toMatchObject({
       mode: "act",
@@ -3997,7 +4134,11 @@ it.effect(
         yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
         const moved = yield* json("PUT", LIVE_AGENT_ROUTES.config, {
           provider: "codex-plan",
-          consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+          consent: {
+            recipients: ["OpenAI"],
+            version: LIVE_AGENT_CONSENT_VERSION,
+            share: LIVE_AGENT_SHARE_SCREEN,
+          },
         });
         expect(moved.status).toBe(200);
         // Moving to the plan names the plan model, not the OpenAI preset or Codex's own default.
@@ -4023,7 +4164,11 @@ it.effect("a capacity-gate limit refusal shows as the plan limit with its reset 
     yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
     yield* json("PUT", LIVE_AGENT_ROUTES.config, {
       provider: "codex-plan",
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     const session = yield* startGrant(json, "guide");
     const text = yield* Effect.promise(async () =>
@@ -4053,7 +4198,11 @@ it.effect("a plan grant ends when Codex moves to another home or is turned off",
     yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
     yield* json("PUT", LIVE_AGENT_ROUTES.config, {
       provider: "codex-plan",
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     // Another Codex home is another account: the grant issued for the first one is over.
     const first = yield* startGrant(json, "guide");
@@ -4124,7 +4273,11 @@ it.effect(
       yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
       yield* json("PUT", LIVE_AGENT_ROUTES.config, {
         provider: "codex-plan",
-        consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+        consent: {
+          recipients: ["OpenAI"],
+          version: LIVE_AGENT_CONSENT_VERSION,
+          share: LIVE_AGENT_SHARE_SCREEN,
+        },
       });
       const first = parsePlanStatus((yield* json("GET", LIVE_AGENT_PLAN_ROUTE)).body);
       // No speed file yet: the default, marked as never saved, so only a new setup suggests one.
@@ -4320,6 +4473,22 @@ it.effect("gives a check nobody picked OpenAI Decisions on OpenAI and Same model
   }).pipe(Effect.provide(h.socket));
 });
 
+it("never moves an unpicked check for a sharing choice, from setup or from Settings", () => {
+  const { hasKey: _k, hasDecisionsKey: _d, ...base } = LIVE_AGENT_DEFAULT_CONFIG;
+  const stored = { ...base, provider: "codex-plan" as const, decider: "openai-decisions" as const };
+  const share = {
+    kind: "app",
+    bundleId: "com.apple.Safari",
+    name: "Safari",
+    path: "/Applications/Safari.app",
+  } as const;
+  for (const patch of [{ share }, { share, expectedVersion: stored.version }])
+    expect(
+      LiveAgentConfig.applyPatch(stored, patch, { decisionsAllowed: true })?.decider,
+      Object.keys(patch).join(","),
+    ).toBe("openai-decisions");
+});
+
 it("gives the ChatGPT plan Same model when no check was picked, so it needs no OpenAI key", () => {
   const { hasKey: _k, hasDecisionsKey: _d, ...stored } = LIVE_AGENT_DEFAULT_CONFIG;
   expect(stored.decider).toBe("openai-decisions");
@@ -4493,7 +4662,11 @@ it.effect(
             provider: "codex-plan",
             decider: "planner",
             decisionsApiKey: `sk-${CANARY}-decisions`,
-            consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+            consent: {
+              recipients: ["OpenAI"],
+              version: LIVE_AGENT_CONSENT_VERSION,
+              share: LIVE_AGENT_SHARE_SCREEN,
+            },
           });
           expect(saved.body).toMatchObject({ decider: "planner", hasDecisionsKey: true });
           const session = yield* startGrant(json);
@@ -4527,7 +4700,11 @@ it.effect("a speed cue uses the fastest plan tier for just that task", () => {
     yield* json("PUT", LIVE_AGENT_ROUTES.config, READY);
     yield* json("PUT", LIVE_AGENT_ROUTES.config, {
       provider: "codex-plan",
-      consent: { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     const session = yield* startGrant(json, "guide");
     for (const [task, tier, extra] of [
@@ -4671,6 +4848,35 @@ it.effect("saves the speech choice, and loads a file written before it existed a
   }).pipe(Effect.provide(h.socket));
 });
 
+it("any other sharing choice clears consent, even a choice agreed to before", () => {
+  const { hasKey: _k, hasDecisionsKey: _d, ...base } = LIVE_AGENT_DEFAULT_CONFIG;
+  const safari = {
+    kind: "app",
+    bundleId: "com.apple.Safari",
+    name: "Safari",
+    path: "/Applications/Safari.app",
+  } as const;
+  const mail = {
+    ...safari,
+    bundleId: "com.apple.mail",
+    name: "Mail",
+    path: "/Applications/Mail.app",
+  };
+  const agreed = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION, share: safari };
+  const stored = { ...base, share: safari, consent: agreed };
+  for (const share of [LIVE_AGENT_SHARE_SCREEN, mail])
+    expect(LiveAgentConfig.applyPatch(stored, { share })?.consent).toBeNull();
+  // Safari to the whole screen and back: the first agreement is gone, not restored.
+  const wide = LiveAgentConfig.applyPatch(stored, { share: LIVE_AGENT_SHARE_SCREEN })!;
+  expect(LiveAgentConfig.applyPatch(wide, { share: safari })?.consent).toBeNull();
+  // The same choice again, or any other change, keeps it.
+  expect(LiveAgentConfig.applyPatch(stored, { share: { ...safari } })?.consent).toEqual(agreed);
+  expect(LiveAgentConfig.applyPatch(stored, { speak: true })?.consent).toEqual(agreed);
+  // A new choice saved with its own agreement keeps that agreement.
+  const both = { ...agreed, share: mail };
+  expect(LiveAgentConfig.applyPatch(stored, { share: mail, consent: both })?.consent).toEqual(both);
+});
+
 it("a speech choice moves a recipient: new version, consent cleared, unless it stays on this Mac", () => {
   const { hasKey: _k, hasDecisionsKey: _d, ...base } = LIVE_AGENT_DEFAULT_CONFIG;
   const stored = { ...base, consent: { recipients: ["OpenAI"], version: 2 } };
@@ -4706,6 +4912,7 @@ const SPEECH_READY = {
   consent: {
     recipients: ["router.example", "OpenAI"],
     version: LIVE_AGENT_CONSENT_VERSION,
+    share: LIVE_AGENT_SHARE_SCREEN,
     audio: ["OpenAI"],
   },
 } as const;
@@ -4845,6 +5052,7 @@ const openAISpeechOnDisk = (consent: unknown) =>
 const ON_DISK_CONSENT = {
   recipients: ["Local server", "OpenAI"],
   version: LIVE_AGENT_CONSENT_VERSION,
+  share: LIVE_AGENT_SHARE_SCREEN,
 } as const;
 
 it.effect("mints no speech secret while OpenAI speech is switched off", () => {
@@ -4999,7 +5207,11 @@ it.effect("OpenAI speech needs consent that names OpenAI, also for another plann
     yield* json("PUT", LIVE_AGENT_ROUTES.config, {
       ...SPEECH_READY,
       speechApiKey: SPEECH_KEY,
-      consent: { recipients: ["router.example"], version: LIVE_AGENT_CONSENT_VERSION },
+      consent: {
+        recipients: ["router.example"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
     });
     expect((yield* json("GET", LIVE_AGENT_ROUTES.status)).body).toMatchObject({
       ready: false,

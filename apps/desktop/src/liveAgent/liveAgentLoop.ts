@@ -156,6 +156,10 @@ import {
   type InkCommand,
   type LiveAgentDecideRequest,
   type LiveAgentGrant,
+  type LiveAgentShare,
+  sameLiveAgentShare,
+  chordLeavesSharedApp,
+  sharedAppLabel,
   type LiveAgentHandoffQuery,
   type LiveAgentHandoffRequest,
   type LiveAgentHandoffStatus,
@@ -921,7 +925,39 @@ export const WITHHELD_TEXT: Readonly<Record<WithheldReason, string>> = {
   no_display: "I can't find a display to look at. Wake the display and ask again.",
   no_frame: "I couldn't get a picture of the screen just now. Ask me again in a moment.",
   stopped: "Stopped.",
+  other_app: "I'm only using the app you chose.",
+  shared_app_away: "I can't see the app you chose right now.",
 };
+
+function withheldText(reason: WithheldReason, share: LiveAgentShare | undefined): string {
+  const name = share?.kind === "app" && spokenName(share.name);
+  if (name && reason === "other_app") return `I'm only using ${name}.`;
+  if (name && reason === "shared_app_away") return `I can't see ${name} right now.`;
+  return WITHHELD_TEXT[reason];
+}
+
+/** Keep even local commands and prefetched checks inside the helper's one-app scope. */
+function leavesApp(command: AgentCommand): boolean {
+  switch (command.verb) {
+    case "open":
+    case "openFile":
+    case "openFolder":
+    case "visit":
+      return true;
+    case "arrange":
+      return command.layout === "pair";
+    case "place":
+      return true;
+    case "press":
+      // A chord's second key can leave the app too.
+      return (
+        chordLeavesSharedApp(command.keys) ||
+        (command.then !== undefined && chordLeavesSharedApp(command.then.keys))
+      );
+    default:
+      return false;
+  }
+}
 
 /**
  * What the person hears when an app in the background holds secure keyboard entry (a password
@@ -1610,6 +1646,7 @@ export function speechFallbackText(
 
 export class LiveAgentLoop {
   readonly #deps: LoopDeps;
+  readonly #share: LiveAgentShare | undefined;
   readonly #voice: VoiceIntent;
   #generation = 0;
   #release: Promise<boolean> | null = null;
@@ -1703,10 +1740,51 @@ export class LiveAgentLoop {
     requested: LiveAgentMode = mode,
   ) {
     this.#deps = deps;
+    this.#share = deps.grants.grant?.share;
     this.#mode = mode;
     this.#requested = requested;
     this.#voice = voice;
-    this.#capabilities = new Set(deps.capabilities ?? []);
+    const capabilities = new Set(deps.capabilities ?? []);
+    // App and folder resolution inspect other applications, even for a failed lookup.
+    if (this.#share?.kind !== "screen") {
+      capabilities.delete("place");
+      capabilities.delete("apps");
+      capabilities.delete("openContext");
+      capabilities.delete("folders");
+      capabilities.delete("files");
+    }
+    this.#capabilities = capabilities;
+  }
+
+  #scopeCurrent(): boolean {
+    const grant = this.#deps.grants.grant;
+    return !!grant && !!this.#share && sameLiveAgentShare(this.#share, grant.share);
+  }
+
+  #inScope(bundleId: string): boolean {
+    return (
+      this.#scopeCurrent() &&
+      (this.#share?.kind === "screen" ||
+        this.#share?.bundleId.toLowerCase() === bundleId.toLowerCase())
+    );
+  }
+
+  /**
+   * Why a look or step ended outside the one shared app, or null. Any app in front but that one
+   * and Persi is `other_app`, a protected app too: what is protected is not told apart there.
+   */
+  #outsideReason(reason: string | undefined): "other_app" | "shared_app_away" | null {
+    if (reason === "other_app" || reason === "shared_app_away") return reason;
+    return reason === "denied_app" && this.#share?.kind === "app" ? "other_app" : null;
+  }
+
+  async #outside(task: Task, gen: number, reason: WithheldReason = "other_app"): Promise<void> {
+    if (this.#stale(gen) || task.finished || this.#dropSpeculative(task)) return;
+    const why = this.#outsideReason(reason) ?? reason;
+    task.withheld = why;
+    task.steps.push("refused");
+    await this.#say(withheldText(why, this.#share), gen).catch(() => null);
+    if (!this.#stale(gen)) this.#finish(task, "refused");
   }
 
   #can(capability: LiveAgentCapability): boolean {
@@ -2431,7 +2509,13 @@ export class LiveAgentLoop {
       if (this.#stale(gen) || task.finished) return;
       if (!released) return this.#finish(task, "unverified");
     }
+    if (!this.#scopeCurrent()) {
+      this.#finish(task, "stopped");
+      this.#deps.lost();
+      return;
+    }
     if (split) {
+      if (this.#share?.kind === "app") return this.#outside(task, gen);
       await this.#awaitSpeech(task, gen);
       if (this.#stale(gen) || task.finished) return;
       task.committed = true;
@@ -2585,6 +2669,15 @@ export class LiveAgentLoop {
       // Words that run tests never open an app or match a shortcut, in any mode and with any helper:
       // "launch the tests" is not an app called "tests".
       const testWords = testsLooked || request !== null;
+      // One app shared: words that open, launch or find a file would leave it. Words that run
+      // tests are no open request; they ran above only when the shared app is VS Code in front.
+      if (
+        this.#share?.kind === "app" &&
+        this.#mode !== "guide" &&
+        !testWords &&
+        (parseOpenRequest(task.text) || parseFileRequest(task.text) || onlyLaunches(task.text))
+      )
+        return this.#outside(task, gen);
       const indexed = this.#mode !== "guide" && this.#can("apps");
       const choice = task.choice;
       const answer = indexed && choice ? answerChoice(task.text, choice) : null;
@@ -2797,7 +2890,9 @@ export class LiveAgentLoop {
       // Without the helper's index, today's exact-name lookup decides "switch to". With it, an
       // open this lookup could not settle is never sent by its raw name: the planner looks.
       const installed =
-        candidate && !indexed ? await this.#deps.installedApp?.(candidate) : undefined;
+        candidate && !indexed && this.#share?.kind === "screen"
+          ? await this.#deps.installedApp?.(candidate)
+          : undefined;
       if (this.#stale(gen) || task.finished) return;
       const instantContext = (look: ObserveFrame) => ({
         ...(installed && candidate ? { installedApp: candidate } : {}),
@@ -2984,12 +3079,16 @@ export class LiveAgentLoop {
     if (this.#stale(gen) || task.finished) return;
     if (!listed || "error" in listed) return this.#windowMessage(task, NO_WINDOW, gen);
     if ("withheld" in listed) {
-      task.withheld = listed.withheld;
-      return this.#windowMessage(task, WITHHELD_TEXT[listed.withheld], gen);
+      // With one app shared, a protected app in front reads as any other app here too.
+      const why = this.#outsideReason(listed.withheld) ?? listed.withheld;
+      task.withheld = why;
+      return this.#windowMessage(task, withheldText(why, this.#share), gen);
     }
+    // With one app shared, only that app's windows are offered or brought forward.
+    const windows = listed.windows.filter((entry) => this.#inScope(entry.app.bundleId));
     const { options, ask } = proposeWindow(
       request,
-      listed,
+      { ...listed, windows },
       this.#deps.followUp?.latestWindow() ?? null,
     );
     const first = options[0];
@@ -3947,6 +4046,7 @@ export class LiveAgentLoop {
 
   /** Persi's projects on this Mac, on the live grant; empty when they cannot be had. */
   async #projectList(gen: number): Promise<readonly LiveAgentProject[]> {
+    if (this.#share?.kind !== "screen") return [];
     const now = this.#deps.now();
     if (this.#projects && now - this.#projects.at < PROJECTS_TTL_MS) return this.#projects.list;
     const grant = this.#deps.grants.grant;
@@ -4014,7 +4114,7 @@ export class LiveAgentLoop {
         return this.#finish(task, "stopped");
       await this.#say(
         reason
-          ? WITHHELD_TEXT[reason]
+          ? withheldText(this.#outsideReason(reason) ?? reason, this.#share)
           : "I couldn't check whether it was safe to open that app. Try again.",
         gen,
       ).catch(() => null);
@@ -4112,7 +4212,7 @@ export class LiveAgentLoop {
   async #grantOk(task: Task, gen: number): Promise<boolean> {
     const ok = await this.#deps.grants.check(undefined).catch(() => false);
     if (this.#stale(gen)) return false;
-    if (ok) return true;
+    if (ok && this.#scopeCurrent()) return true;
     this.#invalidate(false);
     this.#finish(task, "stopped");
     this.#deps.lost();
@@ -4193,6 +4293,12 @@ export class LiveAgentLoop {
     }
     if ("withheld" in reply) {
       if (reply.withheld !== "stopped" && this.#dropSpeculative(task)) return null;
+      // With one app shared, a protected app in front is any other app: the clean end outside it.
+      const outside = this.#share?.kind === "app" ? this.#outsideReason(reply.withheld) : null;
+      if (outside) {
+        await this.#outside(task, gen, outside);
+        return null;
+      }
       if (options.deniedPasses && reply.withheld === "denied_app" && offered === "persi") {
         // A protected app is in front, and a "persi" look never yields past it: the caller
         // decides, and the yield is still the request's to spend.
@@ -4212,8 +4318,12 @@ export class LiveAgentLoop {
       }
       // Never a request to switch apps: the helper already tried to look past Persi.
       task.withheld = reply.withheld;
-      await this.#say(WITHHELD_TEXT[reply.withheld]).catch(() => undefined);
+      await this.#say(withheldText(reply.withheld, this.#share), gen).catch(() => undefined);
       this.#finish(task, reply.withheld === "stopped" ? "stopped" : "refused");
+      return null;
+    }
+    if (!this.#inScope(reply.app.bundleId)) {
+      await this.#outside(task, gen);
       return null;
     }
     if (reply.yieldedFrom !== undefined) task.yieldedTo ??= reply.app.name;
@@ -4237,7 +4347,7 @@ export class LiveAgentLoop {
       .request({
         op: "observe",
         elements,
-        ...(yieldTo ? { yield: yieldTo } : {}),
+        ...(yieldTo ? { yield: this.#share?.kind === "app" ? ("persi" as const) : yieldTo } : {}),
         ...(document ? { document: true as const } : {}),
       })
       .catch(() => null);
@@ -4677,7 +4787,7 @@ export class LiveAgentLoop {
     const obs = first ?? (await this.#observe(task, gen));
     if (!obs || this.#stale(gen)) return "end";
     const grant = this.#deps.grants.grant;
-    if (!grant) {
+    if (!grant || !this.#inScope(obs.app.bundleId)) {
       this.#finish(task, "stopped");
       return "end";
     }
@@ -4717,6 +4827,7 @@ export class LiveAgentLoop {
     });
     const gestures = turnGestures((capability) => this.#can(capability));
     if (
+      grant.share.kind === "screen" &&
       task.drawingApps === undefined &&
       gestures.includes("draw") &&
       this.#mode === "act" &&
@@ -4749,7 +4860,7 @@ export class LiveAgentLoop {
         ageMs: obs.ageMs ?? 0,
       },
       cursor: obs.cursor,
-      app: { name: obs.app.name },
+      app: { name: grant.share.kind === "app" ? sharedAppLabel(grant.share) : obs.app.name },
       elements: obs.elements,
       history: task.history.slice(-LIVE_AGENT_MAX_HISTORY),
       ...(feedback ? { feedback } : {}),
@@ -4973,7 +5084,7 @@ export class LiveAgentLoop {
   /** The follow-up fact for this turn's picture; nothing when the picture shows another app. */
   #followUpFactFor(task: Task, obs: ObserveFrame): Pick<LiveAgentTurnRequest, "followUp"> {
     const followUp = task.followUp;
-    if (!followUp) return {};
+    if (!followUp || this.#share?.kind !== "screen") return {};
     const fact = followUpFact(
       followUp.target,
       followUp.source,
@@ -5296,7 +5407,16 @@ export class LiveAgentLoop {
       this.#finish(task, "stopped");
       return null;
     }
+    const outside = reply && "withheld" in reply ? this.#outsideReason(reply.withheld) : null;
+    if (outside) {
+      await this.#outside(task, gen, outside);
+      return null;
+    }
     if (!reply || "error" in reply || "withheld" in reply) return null;
+    if (!this.#inScope(reply.app.bundleId)) {
+      await this.#outside(task, gen);
+      return null;
+    }
     return reply;
   }
 
@@ -5404,14 +5524,21 @@ export class LiveAgentLoop {
     scored?: string,
   ): Promise<number | null> | null {
     const grant = this.#deps.grants.grant;
-    if (!grant || grant.decider === "off" || !needsRiskScore(line.command)) return null;
+    if (
+      !grant ||
+      grant.decider === "off" ||
+      !needsRiskScore(line.command) ||
+      !this.#inScope(turn.obs.app.bundleId) ||
+      (grant.share.kind === "app" && leavesApp(line.command))
+    )
+      return null;
     const command = decideLine(line, scored);
     if (command === null) return Promise.resolve(null);
     const request: LiveAgentDecideRequest = {
       session: grant.session,
       command,
       target: target ? { role: target.role, name: target.name } : null,
-      app: turn.obs.app.name,
+      app: grant.share.kind === "app" ? sharedAppLabel(grant.share) : turn.obs.app.name,
       task: task.text,
     };
     const signal = turn.abort.signal;
@@ -5420,7 +5547,7 @@ export class LiveAgentLoop {
     const asked = this.#lastDecide
       .catch(() => undefined)
       .then(async () => {
-        if (signal.aborted) return null;
+        if (signal.aborted || !this.#inScope(turn.obs.app.bundleId)) return null;
         const startedAt = this.#deps.now();
         this.#stamp(task, "riskStart", startedAt);
         const answer = await this.#deps.server.decide(request, signal);
@@ -5464,6 +5591,16 @@ export class LiveAgentLoop {
       // New speech may still finish the sentence: nothing runs or is said on half of it.
       await this.#awaitSpeech(task, gen);
       if (this.#stale(gen) || turn.halted || task.finished) return;
+    }
+    if (
+      this.#share?.kind === "app" &&
+      (line.kind === "openFolder" ||
+        line.kind === "handoff" ||
+        (line.kind === "command" && leavesApp(line.command)))
+    ) {
+      turn.halted = true;
+      turn.abort.abort();
+      return this.#outside(task, gen);
     }
     if (line.kind === "openFolder" && this.#mode === "guide") {
       // Guide only points the way: a folder is never opened, and nothing is looked up for it.
@@ -5595,6 +5732,7 @@ export class LiveAgentLoop {
     if (group.length === 0 || this.#stale(gen) || turn.halted || task.finished) return;
     task.committed = true;
     const first = group[0]!.line;
+    if (this.#share?.kind !== "screen") return this.#outside(task, gen);
     const index = this.#can("apps") ? await this.#appIndex(gen) : null;
     if (this.#stale(gen) || turn.halted || task.finished) return;
     const plan = resolvePlace(
@@ -6236,6 +6374,11 @@ export class LiveAgentLoop {
       this.#finish(task, "stopped");
       return null;
     }
+    const outside = reply && "withheld" in reply ? this.#outsideReason(reply.withheld) : null;
+    if (outside) {
+      await this.#outside(task, gen, outside);
+      return null;
+    }
     if (reply && "withheld" in reply && reply.withheld === "persi_front") {
       this.#halt(task, turn, "The person went to Persi before the step.", "failed", "persi_front");
       return null;
@@ -6248,6 +6391,10 @@ export class LiveAgentLoop {
         "failed",
         "no_screen",
       );
+      return null;
+    }
+    if (!this.#inScope(reply.app.bundleId)) {
+      await this.#outside(task, gen);
       return null;
     }
     // Focus, pointer and window were read afresh at this check. An older
@@ -6322,6 +6469,13 @@ export class LiveAgentLoop {
       .request({ op: "hitTest", obs: obs.obs, x: end.x, y: end.y })
       .catch(() => null);
     if (this.#stale(gen) || turn.halted || task.finished) return null;
+    if (
+      this.#share?.kind === "app" &&
+      (!hit || "error" in hit || "withheld" in hit || !this.#inScope(hit.bundleId))
+    ) {
+      await this.#outside(task, gen, hit && "withheld" in hit ? hit.withheld : "other_app");
+      return null;
+    }
     if (!hit || "error" in hit || "withheld" in hit) {
       if (inside === true) return { drop: fromTable() };
       this.#history(task, line, "refused", "drop_unchecked");
@@ -6382,6 +6536,11 @@ export class LiveAgentLoop {
     gen: number,
   ): Promise<void> {
     const command = line.command;
+    if (
+      !this.#inScope(turn.obs.app.bundleId) ||
+      (this.#share?.kind === "app" && leavesApp(command))
+    )
+      return this.#outside(task, gen);
     if (
       command.verb === "scroll" &&
       turn.scrollEnd !== 0 &&
@@ -7060,13 +7219,20 @@ export class LiveAgentLoop {
         }
         return;
       case "refused":
+        {
+          const outside = this.#outsideReason(reply.reason);
+          if (outside) return this.#outside(task, gen, outside);
+        }
         if (reply.reason !== undefined && yours(reply.reason) !== null)
           return this.#yours(task, turn, line, reply.reason, gen, "refused");
         this.#history(task, line, "refused", reply.reason);
         if (reply.reason === SECURE_INPUT_HELD_REASON) {
           // Another plan would only try the keyboard again; the holder has to let go first.
           task.steps.push("refused");
-          await this.#say(heldInputText(reply.holder, command.verb), gen).catch(() => null);
+          await this.#say(
+            heldInputText(this.#share?.kind === "screen" ? reply.holder : undefined, command.verb),
+            gen,
+          ).catch(() => null);
           if (!this.#stale(gen)) this.#finish(task, "refused");
           return;
         }

@@ -283,7 +283,7 @@ export function snapShotIconDataUrl(
   return icon.resize({ width: 64, height: 64, quality: "best" }).toDataURL({ scaleFactor: 2 });
 }
 
-async function appFileIcon(
+export async function appFileIcon(
   path: string,
   platform: NodeJS.Platform,
 ): Promise<Electron.NativeImage | undefined> {

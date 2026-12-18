@@ -33,6 +33,13 @@
  * plainly harmless (`scoreCounts`); it never removes a deny or confirm. A missing score adds one
  * only to a step that could plausibly be of a kept kind (`couldBeKept`).
  */
+import { DENYLIST_BUNDLE_IDS, PERSI_BUNDLE_PREFIXES, isDeniedApp } from "./protectedApps.ts";
+export {
+  DENYLIST_BUNDLE_IDS,
+  PERSI_BUNDLE_PREFIXES,
+  isDeniedApp,
+  isPersiBundleId,
+} from "./protectedApps.ts";
 import { BROWSER_BUNDLE_IDS, isFolderEditor } from "./appNames.ts";
 import { MODIFIER_KEYS as MODIFIER_LIST, type LineResult } from "./commandLines.ts";
 import { LIVE_AGENT_RISK_CONFIRM, type AgentCommand, type WindowAction } from "./protocol.ts";
@@ -163,22 +170,6 @@ export interface Assessment {
   readonly confirmText?: string;
 }
 
-export const DENYLIST_BUNDLE_IDS: ReadonlySet<string> = new Set([
-  "com.1password.1password",
-  "com.agilebits.onepassword7",
-  "com.agilebits.onepassword-osx",
-  "com.bitwarden.desktop",
-  "com.lastpass.LastPass",
-  "com.dashlane.Dashlane",
-  "com.dashlane.dashlanephonefinal",
-  "org.keepassxc.keepassxc",
-  "com.apple.keychainaccess",
-  "com.apple.Passwords",
-  "com.apple.systempreferences",
-  "com.apple.Settings",
-  "com.apple.SecurityAgent",
-]);
-
 /** App names `open` may not launch, for the same apps. Lower case. */
 export const DENYLIST_APP_NAMES: ReadonlySet<string> = new Set([
   "1password",
@@ -266,27 +257,7 @@ const MAIL_BUNDLE_IDS = new Set([
   "com.superhuman.electron",
 ]);
 
-export const PERSI_BUNDLE_PREFIXES: ReadonlyArray<string> = [
-  "com.specweave.studio",
-  "com.specweave.SpecWeaveStudio",
-];
-
 const lower = (value: string) => value.toLowerCase();
-
-/** Bundle ids compare without regard to case, as macOS treats them. */
-const DENYLIST_LOWER = new Set([...DENYLIST_BUNDLE_IDS].map(lower));
-
-export function isPersiBundleId(bundleId: string): boolean {
-  const id = lower(bundleId);
-  return PERSI_BUNDLE_PREFIXES.some((prefix) => {
-    const p = lower(prefix);
-    return id === p || id.startsWith(`${p}.`);
-  });
-}
-
-export function isDeniedApp(bundleId: string): boolean {
-  return DENYLIST_LOWER.has(lower(bundleId)) || isPersiBundleId(bundleId);
-}
 
 export function isTerminalApp(bundleId: string): boolean {
   return TERMINAL_BUNDLE_IDS.has(lower(bundleId));

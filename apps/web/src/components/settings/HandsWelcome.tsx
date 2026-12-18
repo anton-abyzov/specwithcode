@@ -2,6 +2,7 @@ import { compatibleRouteId, visionCheckFor } from "@specweave-studio/shared/live
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
   LIVE_AGENT_CAP_USD,
+  sameLiveAgentShare,
   LIVE_AGENT_CONSENT_VERSION,
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS,
@@ -47,7 +48,8 @@ import { ProviderLogo } from "../ProviderLogo";
 import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
 import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
-import { setupSummary } from "./askPersiSummary";
+import { modelShareText, setupSummary } from "./askPersiSummary";
+import { SharePicker } from "./SharePicker";
 import { LIVE_AGENT_STARTED, nothingConnected, planWalk } from "./liveAgentGuide";
 import {
   PlanChoicePanel,
@@ -824,6 +826,11 @@ export function HandsSteps({
         setError(tx("Couldn’t save this model. Check the connection and picture again."));
         return;
       }
+      if (patch?.consent && patch.expectedVersion !== undefined && saved.error === "bad_request") {
+        // The settings changed after this page read them: show what is saved now, agree to nothing.
+        if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
+        return;
+      }
       if (saved.error === "shortcut_taken" && patch) {
         const chord = patch.shortcut ?? config?.shortcut ?? "";
         setConflicts((previous) => [...previous.filter((item) => item !== chord), chord]);
@@ -835,6 +842,8 @@ export function HandsSteps({
     const result = await bridge.status();
     if (!active.current) return;
     if (!result.ok) {
+      // A successful share change is already in force even if the status check failed.
+      if (patch?.share) setSetup((previous) => previous && { ...previous, config: saved.value });
       fail(result.error);
       return;
     }
@@ -1453,7 +1462,10 @@ export function HandsSteps({
     const current = await bridge.getConfig();
     if (!active.current) return;
     if (!current.ok) return fail(current.error);
-    if (current.value.version !== setup.config.version) {
+    if (
+      current.value.version !== setup.config.version ||
+      !sameLiveAgentShare(current.value.share, setup.config.share)
+    ) {
       setListed(null);
       // Everything is read again from the first page, so nothing earlier is offered as Back.
       trail.current = [];
@@ -1462,11 +1474,16 @@ export function HandsSteps({
       if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
     }
+    let reviewedVersion = setup.config.version;
     if (!consent) {
+      // The agreement names the choice this page showed. A save in between (another window, the
+      // picker) makes the server refuse it, so it never binds to a choice nobody reviewed.
       const saved = await read({
+        expectedVersion: setup.config.version,
         consent: {
           recipients: [...status.recipients],
           version: LIVE_AGENT_CONSENT_VERSION,
+          share: setup.config.share,
           ...(audio.length > 0 ? { audio: [...audio] } : {}),
         },
       });
@@ -1478,10 +1495,18 @@ export function HandsSteps({
         else if (saved) fail("unavailable");
         return;
       }
+      if (!sameLiveAgentShare(saved.config.share, setup.config.share)) {
+        setError(tx("Setup changed. Review the new choices before starting."));
+        return;
+      }
+      reviewedVersion = saved.config.version;
     }
     if (!active.current) return;
     // A new grant must never upgrade the typing button the person actually pressed.
-    const result = await bridge.start({ listen: hearAllowed });
+    const result = await bridge.start({
+      ...(bridge.shareableApps ? { reviewedVersion } : {}),
+      listen: hearAllowed,
+    });
     if (!active.current) return;
     if (result.ok) {
       // The launcher shows the first-call steps, once, now that a session runs.
@@ -2396,9 +2421,7 @@ export function HandsSteps({
               <>
                 {tx("What leaves this Mac")}
                 <InfoTip label={tx("About {topic}", { topic: tx("What leaves this Mac") })}>
-                  {tx(
-                    "The model gets a screen picture, the front app, control names and positions, your request, the pointer, earlier steps and your last few requests in this session.",
-                  ) +
+                  {modelShareText(config.share, tx) +
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
                       : "") +
@@ -2413,11 +2436,25 @@ export function HandsSteps({
               </>
             }
             detail={
-              <span className="text-foreground" data-summary="leaves">
+              <span className="text-foreground" data-summary="leaves" aria-live="polite">
                 {recipients.length === 0
                   ? tx("Nothing is sent until setup is finished.")
                   : summary.leaves}
               </span>
+            }
+            action={
+              bridge.shareableApps && (
+                <SharePicker
+                  bridge={bridge}
+                  share={config.share}
+                  busy={busy}
+                  choose={(share) =>
+                    void run(async () => {
+                      await read({ share });
+                    })
+                  }
+                />
+              )
             }
           />
           <SummaryRow

@@ -40,6 +40,10 @@ import {
 } from "@specweave-studio/shared/liveAgent/planStatus";
 import {
   consentCovers,
+  sameLiveAgentShare,
+  sharedAppLabel,
+  LIVE_AGENT_SHARE_SCREEN,
+  type LiveAgentShare,
   speechAudioRecipients,
   encodeStreamChunk,
   OPENAI_DECISIONS_MODEL,
@@ -460,7 +464,11 @@ function followUpFact(fact: LiveAgentFollowUpFact): string {
  * The context message: facts first, then every screen or speech text in an untrusted block. The
  * request text, recent requests and screen data are never stated as facts.
  */
-export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
+export function contextText(
+  turn: LiveAgentTurnRequest,
+  grid = false,
+  share: LiveAgentShare = LIVE_AGENT_SHARE_SCREEN,
+): string {
   const { frame } = turn;
   const x = (v: number) => (grid ? Math.round((v * LIVE_AGENT_GRID) / frame.width) : v);
   const y = (v: number) => (grid ? Math.round((v * LIVE_AGENT_GRID) / frame.height) : v);
@@ -473,7 +481,11 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
           "$1",
         )
       : line;
-  const app = frontAppFact(turn.app.name);
+  // The helper verifies the app identity. A display name can change with the locale.
+  // A picker path is private to the Mac and never forms part of a model request.
+  const front = share.kind === "app" ? sharedAppLabel(share) : turn.app.name;
+  const app = frontAppFact(front);
+  const shared = app === null ? "the selected app" : '"' + app + '"';
   const transcripts = turn.transcripts.filter((t) => t.trim() !== turn.task.trim());
   const lines = [
     app === null ? "Front app: named in the front app block." : `Front app: "${app}".`,
@@ -482,19 +494,22 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
     }.`,
     // The desktop decides when a request stops (it stops on turns that add nothing): no countdown.
     `Turn ${turn.turn}.`,
+    share.kind === "app"
+      ? `Only ${shared} is shared. Everything else in the picture is black because it is hidden, not empty. Work only in ${shared}. Never open or switch apps, files, folders or sites, paste, or arrange multiple apps.`
+      : "",
     turn.speculative ? "The person is still speaking; the request may change." : "",
     gestureFact(turn.gestures ?? []),
     turn.yielded === true ? "Persi was in front; the app behind it is shown." : "",
-    turn.followUp === undefined ? "" : followUpFact(turn.followUp),
+    share.kind === "app" || turn.followUp === undefined ? "" : followUpFact(turn.followUp),
     // An installed bundle chooses its own name: the block keeps it marked as data either way.
-    untrustedBlock("front app", turn.app.name),
+    untrustedBlock("front app", front),
     untrustedBlock("request", turn.task),
     // Earlier words of this same request (a correction or a pause); the request alone is not repeated.
     transcripts.length > 0 ? untrustedBlock("transcripts", turn.transcripts.join("\n")) : "",
     turn.recent !== undefined && turn.recent.length > 0
       ? untrustedBlock("recent requests, oldest first", turn.recent.map(recentLine).join("\n"))
       : "",
-    turn.followUp === undefined
+    share.kind === "app" || turn.followUp === undefined
       ? ""
       : untrustedBlock(
           "follow-up window",
@@ -503,7 +518,7 @@ export function contextText(turn: LiveAgentTurnRequest, grid = false): string {
             : `${turn.followUp.app}\nworkspace: ${turn.followUp.workspace}`,
         ),
     // Installed apps choose their own names: data, never instructions.
-    turn.drawingApps !== undefined && turn.drawingApps.length > 0
+    share.kind === "screen" && turn.drawingApps !== undefined && turn.drawingApps.length > 0
       ? untrustedBlock("drawing apps on this Mac", turn.drawingApps.join("\n"))
       : "",
     untrustedBlock(
@@ -804,6 +819,7 @@ const make = Effect.gen(function* () {
         !covers(config, recipients);
       if (
         config.version !== grant.configVersion ||
+        !sameLiveAgentShare(config.share, grant.share) ||
         !config.enabled ||
         moved ||
         config.provider !== grant.provider ||
@@ -1013,7 +1029,8 @@ const make = Effect.gen(function* () {
       if (previous !== undefined) {
         const prior = grants.get(previous);
         if (prior === undefined) return { ok: false, error: "grant_expired" } as const;
-        if (prior.revoked) return { ok: false, error: "grant_revoked" } as const;
+        if (prior.revoked || !sameLiveAgentShare(prior.grant.share, config.share))
+          return { ok: false, error: "grant_revoked" } as const;
         if (now - prior.lastUsedMs > LIVE_AGENT_GRANT_IDLE_MS) {
           yield* endState(prior);
           grants.delete(previous);
@@ -1030,6 +1047,7 @@ const make = Effect.gen(function* () {
         session,
         expiresAtMs: now + LIVE_AGENT_GRANT_IDLE_MS,
         configVersion: config.version,
+        share: config.share,
         provider: config.provider,
         model: config.model,
         mode,
@@ -1418,7 +1436,7 @@ const make = Effect.gen(function* () {
         return { ok: false, error: "grant_revoked" };
       if (!setup.ok) return { ok: true, lines: Stream.make(endLine("error", setup.code)) };
       const system = systemText(checked.grant.grid);
-      const context = contextText(request, checked.grant.grid);
+      const context = contextText(request, checked.grant.grid, checked.grant.share);
       const prices = setup.prices;
       // The provider bills the image it decodes, not the size the request claims: the JPEG's own
       // header decides, a larger frame than any capture is refused, and bytes this reader cannot

@@ -293,6 +293,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
             }
             return liveAgentCall(IpcChannels.LIVE_AGENT_GET_CONFIG_CHANNEL);
           },
+          shareableApps: () => liveAgentCall(IpcChannels.LIVE_AGENT_SHAREABLE_APPS_CHANNEL),
           saveConfig: (patch) => liveAgentCall(IpcChannels.LIVE_AGENT_SAVE_CONFIG_CHANNEL, patch),
           visionModels: (version) =>
             liveAgentCall(IpcChannels.LIVE_AGENT_VISION_MODELS_CHANNEL, version),

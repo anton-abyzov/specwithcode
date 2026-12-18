@@ -41,6 +41,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   LIVE_AGENT_ACTIVATE_CHANNEL,
   LIVE_AGENT_GET_CONFIG_CHANNEL,
+  LIVE_AGENT_SHAREABLE_APPS_CHANNEL,
   LIVE_AGENT_PERMISSION_ACTION_CHANNEL,
   LIVE_AGENT_PERMISSIONS_CHANNEL,
   LIVE_AGENT_PLAN_CHOICE_CHANNEL,
@@ -56,6 +57,9 @@ import {
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import { MacPermissions } from "../permissions/MacPermissions.ts";
 import { appGlobalShortcuts } from "../quickEntry/appGlobalShortcuts.ts";
+import { listAgentApps, liveControlHelperPath } from "../window/LiveControl.ts";
+import { appFileIcon, snapShotIconDataUrl } from "../snapShot/DesktopSnapShot.ts";
+import { shareableApps } from "./liveAgentApps.ts";
 import { makeLiveAgentSettingsBridge } from "./liveAgentSettingsBridge.ts";
 import { LiveAgentServer } from "./LiveAgentServer.ts";
 import { LiveAgentSessions, timingLog, type StartResult } from "./LiveAgentSession.ts";
@@ -288,6 +292,14 @@ export const make = Effect.gen(function* () {
     });
     const unsubscribe = shortcut.onLost(lost);
     yield* method(LIVE_AGENT_GET_CONFIG_CHANNEL, settings.getConfig);
+    yield* method(LIVE_AGENT_SHAREABLE_APPS_CHANNEL, async () => ({
+      ok: true,
+      value: await shareableApps(
+        async (signal) => liveControlHelperPath(environment, signal),
+        async (path) => snapShotIconDataUrl(await appFileIcon(path, environment.platform)) ?? null,
+        listAgentApps,
+      ),
+    }));
     yield* method(LIVE_AGENT_SAVE_CONFIG_CHANNEL, settings.saveConfig);
     yield* method(LIVE_AGENT_VISION_MODELS_CHANNEL, (version) => server.visionModels(version));
     yield* method(LIVE_AGENT_ROUTE_CHECK_CHANNEL, (request) => server.routeCheck(request));
@@ -431,17 +443,25 @@ export const make = Effect.gen(function* () {
           ),
         );
       }
+      if (!input || typeof input !== "object" || Array.isArray(input))
+        return { ok: false, error: "bad_request" };
+      const keys = Object.keys(input);
+      const { listen, reviewedVersion } = input as Record<string, unknown>;
       if (
-        typeof input !== "object" ||
-        !input ||
-        Array.isArray(input) ||
-        !("listen" in input) ||
-        !Object.hasOwn(input, "listen") ||
-        typeof input.listen !== "boolean" ||
-        Object.keys(input).length !== 1
+        !keys.length ||
+        keys.some((key) => key !== "listen" && key !== "reviewedVersion") ||
+        (keys.includes("listen") && typeof listen !== "boolean") ||
+        (keys.includes("reviewedVersion") &&
+          (typeof reviewedVersion !== "number" ||
+            !Number.isSafeInteger(reviewedVersion) ||
+            reviewedVersion < 0))
       )
         return { ok: false, error: "bad_request" };
-      return sessions.startForPanel(input.listen);
+      return sessions.startForPanel(
+        keys.includes("listen") ? (listen as boolean) : undefined,
+        false,
+        keys.includes("reviewedVersion") ? (reviewedVersion as number) : undefined,
+      );
     });
 
     // The shortcut needs the app ready and this Mac's service up; try a few times.
