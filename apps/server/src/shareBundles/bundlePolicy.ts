@@ -140,6 +140,10 @@ iframe{width:100%;height:100%;min-width:0;min-height:0;border:0}
   nav{border-right:0;border-bottom:1px solid #d8dee7;padding:8px 12px}
 }
 </style></head><body><nav><h1><bdi>${label(title)}</bdi></h1>`;
+  if (view.appAncestors === undefined && view.permission === "copy") {
+    const link = view.wrapper + "/";
+    yield `<p><a href="${escapeHtml(link + "zip")}">Download zip</a></p><p><a href="studio://app/share?link=${encodeURIComponent(link)}">Open in Persi</a></p>`;
+  }
   let previous: string | undefined;
   for (const { path } of entries) {
     const current = folder(path);

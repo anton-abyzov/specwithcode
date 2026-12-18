@@ -370,7 +370,12 @@ const isMcpRequest = routeMatcher([
   ...Object.values(LIVE_AGENT_ROUTES),
   `${LIVE_AGENT_ROUTE_PREFIX}/*`,
 ]);
-const isContainedView = routeMatcher(["/api/snapshots/*", "/api/share-bundles/view/*"]);
+const isContainedView = routeMatcher([
+  "/s",
+  "/s/*",
+  "/api/snapshots/*",
+  "/api/share-bundles/view/*",
+]);
 
 export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
   global: true,
@@ -529,6 +534,8 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
 // Signed URLs (webhooks, assets, attachment uploads) carry bearer tokens in
 // the path itself, where query redaction cannot reach them.
 const SIGNED_URL_ROUTES = [
+  "/s",
+  "/s/*",
   "/api/snapshots/*",
   "/api/share-bundles/view/*",
   `${WEBHOOK_ROUTE_PREFIX}/*`,

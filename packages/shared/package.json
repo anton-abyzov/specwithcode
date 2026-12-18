@@ -955,6 +955,10 @@
       "types": "./src/previewEgressProxy.ts",
       "import": "./src/previewEgressProxy.ts"
     },
+    "./shareLink": {
+      "types": "./src/shareLink.ts",
+      "import": "./src/shareLink.ts"
+    },
     "./shareBundlePath": {
       "types": "./src/shareBundlePath.ts",
       "import": "./src/shareBundlePath.ts"

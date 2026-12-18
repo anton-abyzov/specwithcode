@@ -1,3 +1,5 @@
+import { linkSigner } from "./linkSigning.ts";
+import { makeStreamGate } from "./streamGate.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthSettingsWriteScope,
@@ -49,11 +51,16 @@ const store = {
       local: { origin: key === received ? "received" : "own" },
     } as ShareBundleDetail),
 };
+const testLinks = (enabled = true) => ({
+  origin: Effect.succeed(enabled ? "https://prod-0123456789abcdef.spec-weave.com" : null),
+  signer: Effect.succeed(linkSigner(Buffer.alloc(32, 42))),
+  gate: makeStreamGate(),
+});
 const fixture = Effect.gen(function* () {
   const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
   const sql = Context.get(db, SqlClient.SqlClient);
   yield* migrate.pipe(Effect.provide(db));
-  return { sql, sharing: makeGrants(sql, store, Effect.succeed(true)) };
+  return { sql, sharing: makeGrants(sql, store, testLinks()) };
 });
 const clientFor = (sharing: Grants, by: CardAnswerProvenance) =>
   RpcTest.makeClient(WsShareBundlesRpcGroup).pipe(
@@ -112,7 +119,7 @@ describe("grant history", () => {
           yield* sharing.grant({ ...input, rootHash: target.rootHash }).pipe(Effect.flip),
         ).toMatchObject({ code: "preview_mismatch" });
         expect(
-          yield* makeGrants(sql, store, Effect.succeed(true), () => false)
+          yield* makeGrants(sql, store, testLinks(), () => false)
             .grant(confirmed)
             .pipe(Effect.flip),
         ).toMatchObject({ code: "not-available" });
@@ -120,6 +127,7 @@ describe("grant history", () => {
         const grantId = grant.grantId;
         expect(grant.expiresAt - grant.createdAt).toBe(90 * dayMs);
         const move = { ...target, grantId, confirmedTitle: "Book" };
+        const ticket = yield* sharing.links.gate.register(grantId);
         for (const change of [
           { ...move, rootHash: input.rootHash },
           { ...target, grantId },
@@ -128,8 +136,13 @@ describe("grant history", () => {
         ])
           yield* sharing.moveGrant(change).pipe(Effect.flip);
         expect(yield* sharing.get(grantId)).toEqual(grant);
+        expect(ticket.stopped).toBe(false);
         expect(yield* sharing.moveGrant(move)).toEqual({ ...grant, ...target });
+        expect(ticket.stopped).toBe(true);
+        expect((yield* sharing.resolveLink(grantId))?.bundle.manifest.id).toBe(next);
+        const replacement = yield* sharing.links.gate.register(grantId);
         yield* sharing.revoke(grantId);
+        expect(replacement.stopped).toBe(true);
         yield* sharing.revoke(grantId);
         expect((yield* sharing.events({ grantId })).events.map((e) => e.kind)).toEqual([
           "revoked",
@@ -144,8 +157,10 @@ describe("grant history", () => {
       const { grant } = yield* sharing.grant(input);
       yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 0, "open");
       yield* TestClock.adjust("1 hour");
+      const pending = yield* sharing.links.gate.register(grant.grantId);
       const missing = new ShareBundleError({ code: "not_found", message: "Missing bundle." });
       expect(yield* sharing.remove(id, () => Effect.fail(missing)).pipe(Effect.flip)).toBe(missing);
+      expect(pending.stopped).toBe(true);
       expect((yield* sharing.get(grant.grantId)).revokedAt).toBe(3600000);
       expect(
         yield* sql`SELECT deleted_at FROM share_grants UNION ALL SELECT deleted_at FROM share_access_rollup`,
@@ -159,8 +174,13 @@ describe("grant history", () => {
       yield* shareEvents(sql).recordAccess(grant, "a".repeat(16), 0, "open");
       const failed = new ShareBundleError({ code: "failed", message: "Rename failed." });
       expect(yield* sharing.remove(id, () => Effect.fail(failed)).pipe(Effect.flip)).toBe(failed);
+      yield* sharing.access.recordAccess(grant, "a".repeat(16), 0, "bytes", 37);
       yield* shareEvents(sql).prune(91 * dayMs);
-      expect(yield* sharing.get(grant.grantId)).toMatchObject({ revokedAt: 0, opens: 1 });
+      expect(yield* sharing.get(grant.grantId)).toMatchObject({
+        revokedAt: 0,
+        opens: 1,
+        bytesSent: 37,
+      });
     }),
   );
   it.effect("undoes only the failed deletion when incarnations share a timestamp", () =>
@@ -232,9 +252,7 @@ describe("grant history", () => {
       const { grant } = yield* sharing.grant(input);
       const file = yield* sharing.grant({ ...input, channel: "file" });
       const account = yield* sharing.recordAccountGrant(input, "fixture", "view", 3600);
-      expect(
-        yield* makeGrants(sql, store, Effect.succeed(false)).resolveLink(grant.grantId),
-      ).toBeNull();
+      expect(yield* makeGrants(sql, store, testLinks(false)).resolveLink(grant.grantId)).toBeNull();
       yield* sharing.revoke(grant.grantId);
       for (const key of [grant.grantId, file.grant.grantId, account.grant.grantId, "f".repeat(32)])
         expect(yield* sharing.resolveLink(key)).toBeNull();
@@ -254,7 +272,7 @@ describe("grant history", () => {
       const sharing = makeGrants(
         sql,
         store,
-        Effect.succeed(true),
+        testLinks(),
         undefined,
         Effect.gen(function* () {
           yield* Deferred.succeed(scanned, undefined);
@@ -285,7 +303,7 @@ describe("grant history", () => {
       const sharing = makeGrants(
         sql,
         { get: () => Effect.suspend(() => Effect.succeed(current)) },
-        Effect.succeed(true),
+        testLinks(),
       );
       const { grant } = yield* sharing.grant(input);
       const lookup = sharing.resolveLink(grant.grantId);
@@ -325,7 +343,7 @@ describe("grant history", () => {
       const service = makeGrants(
         sql,
         store,
-        Effect.succeed(true),
+        testLinks(),
         undefined,
         Effect.sync(() => folders),
       );
@@ -416,7 +434,7 @@ describe("grant history", () => {
             Effect.flip,
           ),
         ).toMatchObject({ code: "not-available" });
-        const client = yield* clientFor(makeGrants(sql, store, Effect.succeed(false)), person);
+        const client = yield* clientFor(makeGrants(sql, store, testLinks(false)), person);
         for (const channel of ["account", "private-link", "public-link"] as const) {
           expect(
             yield* client[WS_METHODS.shareBundlesGrant]({
@@ -440,6 +458,10 @@ describe("grant history", () => {
     Effect.gen(function* () {
       const { sharing } = yield* fixture;
       const owner = yield* clientFor(sharing, person);
+      const issued = yield* owner[WS_METHODS.shareBundlesGrant](input);
+      expect(issued.url).toContain("/s/" + issued.grant.grantId + ".");
+      expect(issued.passcode).toBeTruthy();
+      expect((yield* owner[WS_METHODS.shareBundlesGrants]({})).grants[0]).not.toHaveProperty("url");
       const {
         grant: { grantId },
       } = yield* owner[WS_METHODS.shareBundlesGrant]({ ...input, channel: "file" });
@@ -469,3 +491,129 @@ describe("grant history", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect(
+  "issues a URL only once from one origin read and refuses a missing key before insert",
+  () =>
+    Effect.gen(function* () {
+      const { sql } = yield* fixture;
+      const links = testLinks();
+      let reads = 0;
+      const service = makeGrants(sql, store, {
+        ...links,
+        origin: Effect.sync(() => (++reads === 1 ? "https://example.test" : null)),
+      });
+      const pub = { ...input, channel: "public-link", confirmedTitle: "Book" } as const;
+      expect(
+        yield* makeGrants(sql, store, { ...links, signer: Effect.succeed(null) })
+          .grant(pub)
+          .pipe(Effect.flip),
+      ).toMatchObject({ code: "not-available" });
+      expect((yield* service.grants()).grants).toHaveLength(0);
+      const result = yield* service.grant(pub);
+      expect(reads).toBe(1);
+      expect(result.url).toBe(
+        "https://example.test/s/" + (yield* links.signer).token(result.grant.grantId) + "/",
+      );
+      expect(JSON.stringify([yield* service.grants(), yield* service.events({})])).not.toContain(
+        "https:",
+      );
+      expect(yield* service.grant({ ...input, channel: "file" })).not.toHaveProperty("url");
+    }),
+);
+it.effect("stops pending link requests on missing-folder reconciliation", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* fixture;
+    const links = testLinks();
+    const sharing = makeGrants(sql, store, links, undefined, Effect.succeed(new Set<string>()));
+    const { grant } = yield* sharing.grant(input);
+    const ticket = yield* links.gate.register(grant.grantId);
+    yield* sharing.sweep;
+    expect(ticket.stopped).toBe(true);
+  }),
+);
+
+it.effect.each([true, false])("stamps late bytes without a second deletion after move=%s", (move) =>
+  Effect.gen(function* () {
+    const { sql } = yield* fixture;
+    const sharing = makeGrants(
+      sql,
+      store,
+      testLinks(),
+      undefined,
+      Effect.succeed(new Set<string>([next])),
+    );
+    const { grant } = yield* sharing.grant(input);
+    if (move) yield* sharing.moveGrant({ ...target, grantId: grant.grantId });
+    yield* sharing.remove(id, () => Effect.void);
+    yield* sharing.access.recordAccess(grant, "a".repeat(16), 3600000, "bytes", 37);
+    yield* sharing.access.recordAccess(grant, "a".repeat(16), 3600000, "file");
+    yield* sharing.sweep;
+    expect(
+      yield* sql`SELECT bundle_id,deleted_at,bytes_sent,files FROM share_access_rollup`,
+    ).toEqual([{ bundle_id: id, deleted_at: 0, bytes_sent: 37, files: 0 }]);
+    expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(1);
+  }),
+);
+
+it.effect.each([true, false])(
+  "settles bytes during removal while unrelated access continues, success=%s",
+  (success) =>
+    Effect.gen(function* () {
+      const { sharing, sql } = yield* fixture;
+      const { grant } = yield* sharing.grant(input);
+      const other = (yield* sharing.grant({ ...input, ...target })).grant;
+      const entered = yield* Deferred.make<void>(),
+        resume = yield* Deferred.make<void>();
+      const removing = yield* Effect.forkChild(
+        sharing
+          .remove(id, () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(resume);
+              if (!success)
+                return yield* new ShareBundleError({ code: "failed", message: "Rename failed." });
+            }),
+          )
+          .pipe(Effect.result),
+      );
+      yield* Deferred.await(entered);
+      const late = yield* Effect.forkChild(
+        sharing.access.recordAccess(grant, "a".repeat(16), 0, "bytes", 43),
+      );
+      yield* sharing.access.recordAccess(other, "a".repeat(16), 0, "file");
+      yield* Fiber.join(late);
+      expect((yield* sharing.grant(input).pipe(Effect.flip)).code).toBe("not_found");
+      yield* Deferred.succeed(resume, undefined);
+      expect((yield* Fiber.join(removing))._tag).toBe(success ? "Success" : "Failure");
+      expect(
+        yield* sql`SELECT deleted_at,bytes_sent FROM share_access_rollup WHERE bundle_id=${id}`,
+      ).toEqual([{ deleted_at: success ? 0 : null, bytes_sent: 43 }]);
+      expect(yield* sql`SELECT * FROM share_events WHERE kind='deleted'`).toHaveLength(
+        success ? 1 : 0,
+      );
+    }),
+);
+it.effect("keeps a moved grant's late bytes live after the source was re-imported", () =>
+  Effect.gen(function* () {
+    const { sharing, sql } = yield* fixture;
+    yield* sharing.audit("deleted", id);
+    yield* sharing.audit("imported", id);
+    const { grant } = yield* sharing.grant(input);
+    yield* sharing.moveGrant({ ...target, grantId: grant.grantId });
+    yield* sharing.access.recordAccess(grant, "b".repeat(16), 0, "bytes", 11);
+    expect(yield* sql`SELECT deleted_at,bytes_sent FROM share_access_rollup`).toEqual([
+      { deleted_at: null, bytes_sent: 11 },
+    ]);
+  }),
+);
+it.effect("restores stamps and releases the bundle fence on a removal defect", () =>
+  Effect.gen(function* () {
+    const { sharing, sql } = yield* fixture;
+    yield* sharing.grant(input);
+    const result = yield* Effect.exit(sharing.remove(id, () => Effect.die("filesystem failure")));
+    expect(result._tag).toBe("Failure");
+    expect(yield* sql`SELECT deleted_at FROM share_grants`).toEqual([{ deleted_at: null }]);
+    expect((yield* sharing.grant(input)).grant.bundleId).toBe(id);
+  }),
+);

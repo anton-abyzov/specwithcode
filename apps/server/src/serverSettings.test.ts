@@ -231,6 +231,18 @@ const personSettings = ProjectRuntimeAccess.make.pipe(
 );
 
 it.layer(NodeServices.layer)("server settings", (it) => {
+  it.effect("a rapid Web links off/on cannot revive pending transfers", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      const toggle = yield* personSettings;
+      yield* toggle(true);
+      const ticket = yield* settings.shareStreamGate!.register("test");
+      yield* toggle(false);
+      yield* toggle(true);
+      assert.isTrue(ticket.stopped);
+      assert.isFalse((yield* settings.shareStreamGate!.register("test")).stopped);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("persists Web links off by default and records only transitions", () =>
     Effect.gen(function* () {
       const settings = yield* ServerSettingsModule.ServerSettingsService;
@@ -280,6 +292,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
             ),
           );
           assert.isTrue(yield* ServerSettingsModule.webLinksEnabled(restarted, sql));
+          const pending = yield* settings.shareStreamGate!.register("before-file-edit");
           yield* settings.start;
           const changes = yield* settings.subscribeChanges;
           const change = yield* writeUntilChanged(
@@ -288,6 +301,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
             '{"shareWebLinks":false}',
           );
           assert.isFalse(Option.getOrThrow(change).shareWebLinks);
+          assert.isTrue(pending.stopped);
           assert.deepEqual(
             yield* sql`SELECT outcome,toggle_source FROM share_events WHERE kind='web_links_toggled' ORDER BY id DESC LIMIT 1`,
             [{ outcome: "off", toggle_source: "file" }],

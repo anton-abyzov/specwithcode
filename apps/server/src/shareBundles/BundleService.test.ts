@@ -1,4 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off -- independently verify the stored hash and CRC.
+import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as ServerSettings from "../serverSettings.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import {
+  CLOUD_LINKED_USER_ID,
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  persistConnectOrigin,
+} from "../cloud/config.ts";
+import migrate from "../persistence/Migrations/082_ShareGrantsAndEvents.ts";
+import { makeStreamGate } from "./streamGate.ts";
 import * as NodeOS from "node:os";
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
@@ -626,4 +638,105 @@ it.effect("starts the store even when the rollback directory cannot be listed", 
     );
     expect(yield* store.list).toEqual([]);
   }).pipe(Effect.provide(config)),
+);
+
+it.effect(
+  "shares the settings gate, refreshes generations and isolates a failed Connect read",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrate;
+      yield* sql`INSERT INTO share_events(kind,outcome,at) VALUES ('web_links_toggled','on',0)`;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const env = yield* ServerEnvironment;
+      const first = "https://prod-0123456789abcdef.spec-weave.com",
+        second = "https://prod-fedcba9876543210.spec-weave.com";
+      yield* secrets.set(CLOUD_LINKED_USER_ID, Buffer.from("fixture"));
+      yield* secrets.set(
+        CLOUD_ENDPOINT_RUNTIME_CONFIG,
+        Buffer.from('{"providerKind":"cloudflare_tunnel","connectorToken":"fixture"}'),
+      );
+      yield* persistConnectOrigin(first, "link");
+      const gate = makeStreamGate();
+      let approval = 1;
+      let fail = false;
+      let reads = 0;
+      let unrelated = false,
+        slow = false;
+      const links = BundleService.linkAccess(
+        { ...settings, shareStreamGate: gate, approvedWebLinksEvent: Effect.sync(() => approval) },
+        {
+          ...secrets,
+          get: (name) => {
+            reads++;
+            if (slow) return TestClock.adjust(2100).pipe(Effect.andThen(secrets.get(name)));
+            if (unrelated) {
+              unrelated = false;
+              return secrets
+                .set("fixture-other", Buffer.from("fixture"))
+                .pipe(Effect.orDie, Effect.andThen(secrets.get(name)));
+            }
+            return fail
+              ? Effect.fail(
+                  new ServerSecretStore.SecretStoreReadError({
+                    resource: "fixture",
+                    cause: "unavailable",
+                  }),
+                )
+              : secrets.get(name);
+          },
+        },
+        env,
+        sql,
+      );
+      expect(links.gate).toBe(gate);
+      expect(yield* links.origin).toBe(first);
+      const count = reads;
+      expect(count).toBeGreaterThan(0);
+      expect(yield* links.origin).toBe(first);
+      expect(reads).toBe(count);
+      const ticket = yield* gate.register("peer");
+      yield* secrets.set(CLOUD_LINKED_USER_ID, Buffer.from("fixture"));
+      fail = true;
+      expect(yield* links.origin).toBeNull();
+      expect(ticket.stopped).toBe(false);
+      fail = false;
+      expect(yield* links.origin).toBe(first);
+      yield* persistConnectOrigin(second, "link");
+      expect(yield* links.origin).toBe(second);
+      expect(ticket.stopped).toBe(true);
+      const peer = yield* gate.register("external");
+      unrelated = true;
+      yield* TestClock.adjust("2 seconds");
+      const before = reads;
+      expect(yield* links.origin).toBe(second);
+      expect(reads - before).toBeGreaterThan(count);
+      yield* TestClock.adjust(2000);
+      slow = true;
+      expect(yield* links.origin).toBe(second);
+      expect(peer.stopped).toBe(false);
+      slow = false;
+      const afterSlow = reads;
+      expect(yield* links.origin).toBe(second);
+      expect(reads).toBeGreaterThan(afterSlow);
+      const independent = yield* ServerSecretStore.make;
+      yield* independent.remove(CLOUD_LINKED_USER_ID);
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* links.origin).toBeNull();
+      expect(peer.stopped).toBe(true);
+      yield* secrets.set(CLOUD_LINKED_USER_ID, Buffer.from("fixture"));
+      expect(yield* links.origin).toBe(second);
+      approval = 2;
+      expect(yield* links.origin).toBeNull();
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          ServerSettings.layerTest({ shareWebLinks: true }),
+          Layer.mock(ServerEnvironment)({}),
+          NodeSqliteClient.layer({ filename: ":memory:" }),
+          ServerSecretStore.layer,
+        ).pipe(Layer.provideMerge(config)),
+      ),
+    ),
 );

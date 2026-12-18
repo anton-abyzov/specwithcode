@@ -5,11 +5,14 @@
  * and scan (`Selection.ts`); a freeze streams each file into the store while it
  * is read, then refuses unless what it saw has the digest the owner confirmed.
  */
+import * as Clock from "effect/Clock";
 import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readConnectOrigin } from "../cloud/config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService, webLinksEnabled } from "../serverSettings.ts";
+import { storedLinkSigner } from "./linkSigning.ts";
+import { makeStreamGate } from "./streamGate.ts";
 import { makeGrants, type Grants } from "./Grants.ts";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -406,6 +409,66 @@ const machineIdentity = (): ScanIdentity => {
   return { homeDirs: [NodeOS.homedir()], userNames };
 };
 
+/** Share the settings gate and cache only a verified, generation-stable origin.
+ * A failed read denies its caller. Only confirmed unlink/replacement stops peers. */
+export function linkAccess(
+  settings: ServerSettingsService["Service"],
+  secrets: ServerSecretStore.ServerSecretStore["Service"],
+  environment: ServerEnvironment["Service"],
+  sql: SqlClient.SqlClient,
+) {
+  const gate = settings.shareStreamGate ?? makeStreamGate();
+  let last: string | null = null;
+  let cached: { at: number; generation: number; approval: number; value: string } | undefined;
+  const origin = Effect.gen(function* () {
+    // The CLI can unlink through a different store instance. Bound reuse even
+    // when this process has not observed a generation change.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const at = yield* Clock.currentTimeMillis;
+      const generation = secrets.generation?.();
+      const approval = yield* settings.approvedWebLinksEvent ?? Effect.succeed(null);
+      if (approval === null) return null;
+      if (
+        cached &&
+        at >= cached.at &&
+        at - cached.at < 2000 &&
+        cached.generation === generation &&
+        cached.approval === approval
+      )
+        return cached.value;
+      if (!(yield* webLinksEnabled(settings, sql))) return null;
+      // readConnectOrigin normally treats a read failure like an absent secret.
+      // Distinguish that case from an actual unlink, including its fallback path.
+      let failed = false;
+      const value = yield* readConnectOrigin.pipe(
+        Effect.provideService(ServerEnvironment, environment),
+        Effect.provideService(ServerSecretStore.ServerSecretStore, {
+          ...secrets,
+          get: (name) =>
+            secrets.get(name).pipe(
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  failed = true;
+                }),
+              ),
+            ),
+        }),
+      );
+      if (failed || approval !== (yield* settings.approvedWebLinksEvent!)) return null;
+      if (generation !== secrets.generation?.()) continue;
+      if (!value || (last && last !== value)) gate.invalidate();
+      last = value;
+      cached =
+        value && generation !== undefined && (yield* Clock.currentTimeMillis) - at < 2000
+          ? { at, generation, approval, value }
+          : undefined;
+      return value;
+    }
+    return null;
+  });
+  return { gate, origin };
+}
+
 export const layer = Layer.effect(
   BundleService,
   Effect.gen(function* () {
@@ -413,23 +476,18 @@ export const layer = Layer.effect(
     const environment = yield* ServerEnvironment;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const sql = yield* SqlClient.SqlClient;
-    const linksEnabled = webLinksEnabled(settings, sql).pipe(
-      Effect.flatMap((enabled) =>
-        enabled
-          ? readConnectOrigin.pipe(
-              Effect.provideService(ServerEnvironment, environment),
-              Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-              Effect.map((origin) => origin !== null),
-            )
-          : Effect.succeed(false),
-      ),
-      Effect.orElseSucceed(() => false),
-    );
+    const { gate, origin } = linkAccess(settings, secrets, environment, sql);
     const { shareBundlesDir } = yield* ServerConfig.ServerConfig;
     const sharing = makeGrants(
       sql,
       yield* BundleStore.BundleStore,
-      linksEnabled,
+      {
+        origin,
+        gate,
+        signer: storedLinkSigner.pipe(
+          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        ),
+      },
       undefined,
       Effect.tryPromise({
         try: async () => new Set(await NodeFSP.readdir(NodePath.join(shareBundlesDir, "bundles"))),

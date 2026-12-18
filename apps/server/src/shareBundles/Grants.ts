@@ -9,12 +9,17 @@ import {
   type ShareMoveGrantInput,
   type ShareEventsInput,
 } from "@specweave-studio/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { BundleStore } from "./BundleStore.ts";
 import * as Schema from "effect/Schema";
+import { shareLink } from "@specweave-studio/shared/shareLink";
+import type { StreamGate } from "./streamGate.ts";
+import type { linkSigner } from "./linkSigning.ts";
 import { shareEvents } from "./ShareEvents.ts";
 import { generatePasscode } from "./passcode.ts";
 
@@ -31,17 +36,59 @@ type Target = Pick<ShareGrantInput, "bundleId" | "rootHash" | "confirmedTitle">;
 export function makeGrants(
   sql: SqlClient.SqlClient,
   store: Pick<BundleStore["Service"], "get">,
-  linksEnabled: Effect.Effect<boolean>,
+  links: {
+    origin: Effect.Effect<string | null>;
+    signer: Effect.Effect<ReturnType<typeof linkSigner> | null>;
+    gate: StreamGate;
+  },
   allowed = sharingAllowed,
   bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
-  // Lock order: import/reconcile, grant changes, then the store writer. Imports
-  // never acquire the grant permit, and revocation only needs the grant permit.
+  // Import/reconcile is outermost. Deletion never holds the grant permit
+  // and the store writer together. Revocation needs only the grant permit.
   const withImportPermit = Semaphore.makeUnsafe(1).withPermits(1);
   const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
   const withBothPermits = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     withImportPermit(exclusive(work));
+  // Store removal owns its writer until the blob sweep finishes. While it
+  // runs, fence only this bundle and remember late stamps for compensation.
+  const deleting = new Map<ShareBundleId, { at: number; late: number[] }>();
+  const access = {
+    ...events,
+    recordAccess: (...args: Parameters<typeof events.recordAccess>) =>
+      exclusive(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const [{ grantId, bundleId }, key, at, kind] = args;
+            const [row] = yield* sql<{
+              deleted_at: number | null;
+            }>`SELECT deleted_at FROM share_grants WHERE grant_id=${grantId} AND bundle_id=${bundleId}`;
+            if (kind !== "bytes" && row?.deleted_at !== null) return undefined;
+            yield* events.recordAccess(...args);
+            if (kind === "bytes" && row?.deleted_at !== null) {
+              const pending = deleting.get(bundleId);
+              const deleted =
+                row?.deleted_at ??
+                pending?.at ??
+                (yield* sql<{ at: number }>`
+                SELECT at FROM (SELECT kind,at FROM share_events WHERE bundle_id=${bundleId}
+                AND kind IN ('made','imported','deleted') ORDER BY id DESC LIMIT 1) WHERE kind='deleted'`)[0]
+                  ?.at;
+              if (deleted !== undefined) {
+                const changed = yield* sql<{
+                  key: number;
+                }>`UPDATE share_access_rollup SET deleted_at=${deleted}
+                  WHERE grant_id=${grantId} AND bundle_id=${bundleId} AND client_key=${key}
+                  AND hour=${Math.floor(at / 3600000) * 3600000} AND deleted_at IS NULL RETURNING rowid AS key`;
+                for (const entry of changed) pending?.late.push(entry.key);
+              }
+            }
+            return undefined;
+          }),
+        ),
+      ),
+  };
   const rows = (bundleId?: ShareBundleId, grantId?: string) => sql<ShareGrant>`
  SELECT g.grant_id AS grantId,g.bundle_id AS bundleId,g.root_hash AS rootHash,g.channel,g.permission,
  g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,g.expired_at AS expiredAt,
@@ -57,8 +104,12 @@ export function makeGrants(
     }).pipe(Effect.mapError(failure));
   const validate = (input: Target, channel: ShareChannel) =>
     Effect.gen(function* () {
+      if (deleting.has(input.bundleId))
+        return yield* refuse("That bundle is being deleted.", "not_found");
       if (!allowed(channel)) return yield* refuse("Sharing is unavailable.", "not-available");
-      if ((channel === "public-link" || channel === "private-link") && !(yield* linksEnabled))
+      const link = channel === "public-link" || channel === "private-link";
+      const origin = link ? yield* links.origin : null;
+      if (link && !origin)
         return yield* refuse(
           "Enable Web links and link this machine to Connect first.",
           "not-available",
@@ -70,7 +121,7 @@ export function makeGrants(
         return yield* refuse("Preview this bundle again.", "preview_mismatch");
       if (channel === "public-link" && input.confirmedTitle !== manifest.title)
         return yield* refuse("Type the exact bundle title to confirm a public link.");
-      return manifest;
+      return { manifest, origin };
     });
   const create = (input: ShareGrantInput, principal: string | null) =>
     exclusive(
@@ -78,12 +129,15 @@ export function makeGrants(
         const seconds = input.expiresInSeconds === undefined ? 604800 : input.expiresInSeconds;
         if (!Number.isSafeInteger(seconds) || seconds < 3600 || seconds > 90 * 86400)
           return yield* refuse("Choose an expiry between one hour and 90 days.");
-        yield* validate(input, input.channel);
+        const { origin } = yield* validate(input, input.channel);
+        const grantId = NodeCrypto.randomBytes(16).toString("hex");
+        const signer = origin ? yield* links.signer : null;
+        if (origin && !signer) return yield* refuse("Sharing is unavailable.", "not-available");
+        const url = origin && signer ? shareLink(origin, signer.token(grantId)) : undefined;
         const verifier =
           input.channel === "private-link"
             ? yield* Effect.tryPromise({ try: generatePasscode, catch: failure })
             : undefined;
-        const grantId = NodeCrypto.randomBytes(16).toString("hex");
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
@@ -95,6 +149,7 @@ export function makeGrants(
             );
             return {
               grant: yield* get(grantId),
+              ...(url ? { url } : {}),
               ...(verifier ? { passcode: verifier.passcode } : {}),
             };
           }),
@@ -118,27 +173,32 @@ export function makeGrants(
     exclusive(
       Effect.gen(function* () {
         const old = yield* get(input.grantId);
-        const manifest = yield* validate(input, old.channel);
+        const { manifest } = yield* validate(input, old.channel);
         if (manifest.replaces !== old.bundleId)
           return yield* refuse("Choose a replacement for the shared bundle.");
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            const changed =
-              yield* sql`UPDATE share_grants SET bundle_id=${input.bundleId},root_hash=${input.rootHash}
+        return yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              const changed =
+                yield* sql`UPDATE share_grants SET bundle_id=${input.bundleId},root_hash=${input.rootHash}
  WHERE grant_id=${input.grantId} AND bundle_id=${old.bundleId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now} RETURNING grant_id`;
-            if (!changed.length) return yield* refuse("This grant is no longer active.");
-            yield* events.insertInTransaction(
-              {
-                kind: "grant_moved",
-                grantId: input.grantId,
-                bundleId: input.bundleId,
-              },
-              now,
-            );
-            return yield* get(input.grantId);
-          }),
-        );
+              if (!changed.length) return yield* refuse("This grant is no longer active.");
+              yield* events.insertInTransaction(
+                {
+                  kind: "grant_moved",
+                  grantId: input.grantId,
+                  bundleId: input.bundleId,
+                },
+                now,
+              );
+              return yield* get(input.grantId);
+            }),
+          )
+          .pipe(
+            Effect.tap(() => Effect.sync(() => links.gate.invalidate(input.grantId))),
+            Effect.uninterruptible,
+          );
       }).pipe(Effect.mapError(failure)),
     );
   const finish = (grantId?: string, bundleId?: ShareBundleId) =>
@@ -152,6 +212,7 @@ export function makeGrants(
             bundleId === undefined
               ? undefined
               : {
+                  at: now,
                   grants: yield* sql<{ key: number }>`UPDATE share_grants SET deleted_at=${now}
               WHERE bundle_id=${bundleId} AND deleted_at IS NULL RETURNING rowid AS key`,
                   rollups: yield* sql<{
@@ -181,10 +242,17 @@ export function makeGrants(
               now,
             );
           }
-          return stamped;
+          return { stamped, targets };
         }),
       )
-      .pipe(Effect.mapError(failure));
+      .pipe(
+        Effect.map(({ stamped, targets }) => {
+          for (const row of targets) links.gate.invalidate(row.grant_id);
+          return stamped;
+        }),
+        Effect.mapError(failure),
+        Effect.uninterruptible,
+      );
   const audit = (
     kind: "made" | "exported" | "imported" | "added_to_project" | "deleted",
     bundleId: ShareBundleId,
@@ -209,23 +277,26 @@ export function makeGrants(
   });
   return {
     grant,
+    access,
+    links,
     get,
     // History reads retain expired rows. A link lookup must recheck the local
     // record because an imported archive can reuse a deleted bundle id.
     resolveLink: (grantId: string) =>
       Effect.gen(function* () {
+        const origin = yield* links.origin;
         const grant = yield* get(grantId);
         if (
           (grant.channel !== "private-link" && grant.channel !== "public-link") ||
           grant.revokedAt !== null ||
           grant.expiredAt !== null ||
           grant.expiresAt <= (yield* Clock.currentTimeMillis) ||
-          !(yield* linksEnabled)
+          !origin
         )
           return null;
         const bundle = yield* store.get(grant.bundleId);
         return bundle.local.origin === "own" && bundle.manifest.rootHash === grant.rootHash
-          ? { grant, bundle }
+          ? { grant, bundle, origin }
           : null;
       }).pipe(Effect.orElseSucceed(() => null)),
     moveGrant,
@@ -235,29 +306,48 @@ export function makeGrants(
     audit,
     revoke: (grantId: string) => exclusive(finish(grantId).pipe(Effect.andThen(get(grantId)))),
     remove: (id: ShareBundleId, remove: BundleStore["Service"]["remove"]) =>
-      withBothPermits(
-        finish(undefined, id).pipe(
-          Effect.flatMap((stamped) =>
-            remove(id).pipe(
-              Effect.tapError((error) =>
-                error.code === "not_found" || !stamped
-                  ? Effect.void
-                  : sql
-                      .withTransaction(
-                        Effect.gen(function* () {
-                          yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
-                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.grants.map((row) => row.key))}))`;
-                          yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
-                            AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.rollups.map((row) => row.key))}))`;
-                        }),
-                      )
-                      .pipe(Effect.mapError(failure)),
+      withImportPermit(
+        Effect.gen(function* () {
+          const stamped = yield* exclusive(
+            finish(undefined, id).pipe(
+              Effect.tap((rows) =>
+                Effect.sync(() => {
+                  if (rows) deleting.set(id, { at: rows.at, late: [] });
+                }),
               ),
             ),
-          ),
-          Effect.tap(() => audit("deleted", id)),
-          Effect.uninterruptible,
-        ),
+          );
+          const result = yield* Effect.exit(Effect.suspend(() => remove(id)));
+          yield* exclusive(
+            Effect.gen(function* () {
+              if (result._tag === "Success") return yield* audit("deleted", id);
+              const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+              if (error?.code !== "not_found" && stamped) {
+                const rollups = [
+                  ...stamped.rollups.map((row) => row.key),
+                  ...(deleting.get(id)?.late ?? []),
+                ];
+                yield* sql
+                  .withTransaction(
+                    Effect.gen(function* () {
+                      yield* sql`UPDATE share_grants SET deleted_at=NULL WHERE bundle_id=${id}
+              AND rowid IN (SELECT value FROM json_each(${encodeRowIds(stamped.grants.map((row) => row.key))}))`;
+                      yield* sql`UPDATE share_access_rollup SET deleted_at=NULL WHERE bundle_id=${id}
+              AND rowid IN (SELECT value FROM json_each(${encodeRowIds(rollups)}))`;
+                    }),
+                  )
+                  .pipe(Effect.mapError(failure));
+              }
+              return yield* Effect.failCause(result.cause);
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  deleting.delete(id);
+                }),
+              ),
+            ),
+          );
+        }).pipe(Effect.uninterruptible),
       ),
     sweep: withBothPermits(
       finish().pipe(
