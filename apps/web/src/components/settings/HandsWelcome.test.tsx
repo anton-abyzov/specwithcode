@@ -1668,7 +1668,7 @@ const resumeAt = (initial: Partial<LiveAgentConfig>, granted = true, answer = {}
 it("keeps Welcome for a first run, even when opened by a refused start", async () => {
   const { bridge } = await resumeAt({});
   expect(text()).toContain("Turn on Persi Jarvis");
-  expect(text()).not.toContain("can’t open yet");
+  expect(text()).not.toContain("One step before");
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.permissions).not.toHaveBeenCalled();
 });
@@ -1681,7 +1681,7 @@ it("opens a finished setup whose consent was cleared on the last page with one l
   expect(text()).not.toContain("Try the mic");
   const why = tree.root.findAllByProps({ "data-resume-reason": "consent_required" });
   expect(why).toHaveLength(1);
-  expect(textOf(why[0]!)).toBe("Persi Jarvis can’t open yet. check setup");
+  expect(textOf(why[0]!)).toBe("One step before Persi Jarvis opens. check setup");
   // Nothing was agreed or started for the person: only the button does that.
   expect(bridge.saveConfig).not.toHaveBeenCalled();
   expect(bridge.start).not.toHaveBeenCalled();

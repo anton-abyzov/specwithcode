@@ -2390,7 +2390,7 @@ export function HandsSteps({
               data-resume-reason={why}
               className="text-sm font-medium text-warning-foreground"
             >
-              {tx("{name} can’t open yet.", { name: LIVE_AGENT_NAME })}{" "}
+              {tx("One step before {name} opens.", { name: LIVE_AGENT_NAME })}{" "}
               {statusReasonText(why, config.decider, tx)}
             </p>
           )}
