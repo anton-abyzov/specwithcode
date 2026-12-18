@@ -4,7 +4,7 @@ import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
 import type * as NodeHttp from "node:http";
-import { isLocal } from "../htmlRender/publicProxy.ts";
+import { isLocal, nat64Target } from "../htmlRender/publicProxy.ts";
 
 const special = new NodeNet.BlockList();
 for (const [ip, bits] of [
@@ -29,6 +29,9 @@ globalV6.addSubnet("2000::", 3, "ipv6");
 export function publicAddress(address: string) {
   const family = NodeNet.isIP(address);
   if (!family || address.includes("%") || isLocal(address, family)) return false;
+  // isLocal also checked the embedded address. Apply the same special-use list.
+  const target = family === 6 ? nat64Target(address) : undefined;
+  if (target) return !special.check(target, "ipv4");
   return family === 4
     ? !special.check(address, "ipv4")
     : globalV6.check(address, "ipv6") && !special.check(address, "ipv6");

@@ -28,6 +28,19 @@ it("refuses non-public, metadata, mapped and mixed answers before dialing", asyn
     "100.64.0.1",
     "168.63.129.16",
     "192.0.0.1",
+    "192.0.2.1",
+    "192.88.99.1",
+    "198.51.100.1",
+    "203.0.113.1",
+    "255.255.255.255",
+    "2001:10::1",
+    "3fff::1",
+    "2002:808:808::1",
+    "100::1",
+    "64:ff9b:1::1",
+    "2001:4860::1%en0",
+    "64:ff9b::192.0.2.1",
+    "64:ff9b::169.254.169.254",
     "::ffff:127.0.0.1",
     "64:ff9b::a00:1",
     "fe80::1",
@@ -46,17 +59,29 @@ it("refuses non-public, metadata, mapped and mixed answers before dialing", asyn
       guardedClient(async () => ["8.8.8.8", address], dial)(url, get, signal, () => 2),
     ).rejects.toBeInstanceOf(UnsafeResponse);
   }
+  for (const address of [
+    "8.8.8.8",
+    "1.1.1.1",
+    "2606:4700:4700::1111",
+    "64:ff9b::808:808",
+    "64:ff9b::8.8.8.8",
+  ])
+    expect(publicAddress(address), address).toBe(true);
   for (const value of [
+    "https://:pass@example.test",
+    "https://example.test/?q",
+    "https://example.test/#h",
+    "https://" + "a".repeat(254),
     "http://example.test",
     "https://127.0.0.1",
     "https://user@example.test",
     "https://example.test:44",
   ])
     await expect(
-      guardedClient(async () => [], dial)(new URL(value), get, signal, () => 2),
+      guardedClient(async () => ["8.8.8.8"], dial)(new URL(value), get, signal, () => 2),
     ).rejects.toBeInstanceOf(UnsafeResponse);
   await expect(
-    guardedClient(async () => [], dial)(url, { form: "a".repeat(4097) }, signal, () => 0),
+    guardedClient(async () => ["8.8.8.8"], dial)(url, { form: "a".repeat(4097) }, signal, () => 0),
   ).rejects.toBeInstanceOf(UnsafeResponse);
   expect(dial).not.toHaveBeenCalled();
 });
@@ -69,6 +94,13 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
   const server = NodeHttps.createServer(
     { key: cert.keyPem, cert: cert.certificatePem },
     (req, res) => {
+      if (req.url === "/unsized") {
+        res.write("ok");
+        res.end();
+        return;
+      }
+      if (req.url === "/encoded") res.setHeader("content-encoding", "gzip");
+      if (req.url === "/length") res.setHeader("content-length", "2");
       if (req.url === "/large") res.setHeader("x-large", "x".repeat(17000));
       if (req.url === "/chunked") {
         res.write("abc");
@@ -99,6 +131,18 @@ it("pins the checked address, verifies the hostname and checks DNS again per con
     for (const invalid of [new URL("https://wrong.test/"), new URL("/large", url)]) {
       answer = "8.8.8.8";
       await expect(client(invalid, get, signal, () => 2)).rejects.toBeInstanceOf(TransportFailure);
+    }
+    for (const [path, size] of [
+      ["/encoded", 2],
+      ["/length", 3],
+      ["/unsized", 16 * 1024 ** 2 + 1],
+      ["/unsized", -1],
+      ["/unsized", 1.5],
+    ] as const) {
+      answer = "8.8.8.8";
+      await expect(client(new URL(path, url), get, signal, () => size)).rejects.toBeInstanceOf(
+        UnsafeResponse,
+      );
     }
     answer = "8.8.8.8";
     await expect(client(new URL("/chunked", url), get, signal, () => 2)).rejects.toBeInstanceOf(

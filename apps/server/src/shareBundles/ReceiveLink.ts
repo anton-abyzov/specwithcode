@@ -10,7 +10,7 @@ import {
   type ShareReceiveLinkResult,
 } from "@specweave-studio/contracts";
 import { parseShareLink } from "@specweave-studio/shared/shareLink";
-import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { publicHttpsGet, TransportFailure } from "../network/publicHttpsGet.ts";
@@ -36,6 +36,7 @@ type Options = {
   client?: typeof publicHttpsGet;
   pause?: (seconds: number, signal: AbortSignal) => Promise<void>;
   temp?: string;
+  statfs?: (path: string) => Promise<{ bavail: number; bsize: number }>;
 };
 async function retry<T>(
   work: (attempt: number) => Promise<T>,
@@ -58,14 +59,14 @@ async function retry<T>(
     }
   }
 }
-function statusCheck(status: number, after?: string) {
+function statusCheck(clock: Clock.Clock, status: number, after?: string) {
   if (status === 429) {
     const seconds =
       after === undefined
         ? 15
         : /^\d+$/.test(after)
           ? Number(after)
-          : Math.ceil((Date.parse(after) - DateTime.toEpochMillis(DateTime.nowUnsafe())) / 1000);
+          : Math.ceil((Date.parse(after) - clock.currentTimeMillisUnsafe()) / 1000);
     if (!Number.isFinite(seconds) || seconds > 60)
       throw refusal("This share is busy. Try again later.");
     throw new Busy(Math.max(1, seconds));
@@ -76,7 +77,8 @@ async function download(
   passcode: string | undefined,
   path: string,
   signal: AbortSignal,
-  { client = publicHttpsGet, pause = wait }: Options,
+  clock: Clock.Clock,
+  { client = publicHttpsGet, pause = wait, statfs = NodeFSP.statfs }: Options,
 ) {
   const wrapper = new URL(link);
   const zip = new URL("zip", wrapper);
@@ -84,14 +86,20 @@ async function download(
   if (passcode !== undefined) {
     if (!passcode || passcode.length > 512) throw refusal("Check the passcode.", "invalid");
     const form = new URLSearchParams({ passcode }).toString();
+    let retriedBusyPost = false;
     await retry(
       () =>
         client(wrapper, { form }, signal, (status, headers) => {
-          if (status === 429 && !headers["retry-after"])
+          if (status === 429 && headers["retry-after"] === undefined) {
+            if (!retriedBusyPost) {
+              retriedBusyPost = true;
+              throw new Busy(1);
+            }
             throw refusal("Too many attempts. Try again later.");
-          statusCheck(status, headers["retry-after"]);
+          }
+          statusCheck(clock, status, headers["retry-after"]);
           if (status === 403) throw refusal("Check the passcode.", "invalid");
-          const cookies = headers["set-cookie"];
+          const cookies = headers["set-cookie"]?.filter((value) => /^persi-share\s*=/.test(value));
           if (status !== 303 || headers.location !== link || cookies?.length !== 1) throw refusal();
           const [pair, ...attributes] = cookies[0]!.split(/;\s*/);
           if (
@@ -130,7 +138,7 @@ async function download(
             },
             signal,
             (status, headers) => {
-              statusCheck(status, headers["retry-after"]);
+              statusCheck(clock, status, headers["retry-after"]);
               if (status === 403)
                 throw refusal("A copy link and its passcode may be required.", "invalid");
               if (
@@ -161,7 +169,7 @@ async function download(
       );
       signal.throwIfAborted();
       if (!offset && total !== undefined) {
-        const space = await NodeFSP.statfs(path);
+        const space = await statfs(path);
         if (space.bavail * space.bsize < total)
           throw refusal("Not enough space to receive this share.", "quota");
       }
@@ -198,10 +206,11 @@ export function receiveLink(
           NodeFSP.rm(folder, { recursive: true, force: true, maxRetries: 3 }),
         ).pipe(Effect.catch(() => Effect.logWarning("shareBundles.receive.cleanup.failed"))),
     );
+    const clock = yield* Clock.Clock;
     const path = NodePath.join(dir, "bundle.zip");
     // Await the writer's close even on interruption, before removing the directory.
     yield* Effect.callback<void, ShareBundleError>((resume, signal) => {
-      const finished = download(input.link, input.passcode, path, signal, options).then(
+      const finished = download(input.link, input.passcode, path, signal, clock, options).then(
         () => resume(Effect.void),
         (error: unknown) => resume(Effect.fail(isShareError(error) ? error : refusal())),
       );

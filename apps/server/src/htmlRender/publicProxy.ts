@@ -68,6 +68,10 @@ const embeddedIPv4 = (address: string) => {
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 };
 
+/** Only the well-known NAT64 prefix, never 6to4 or local-use translation. */
+export const nat64Target = (address: string) =>
+  NAT64.check(address, "ipv6") ? embeddedIPv4(address) : undefined;
+
 /** The addresses this machine's interfaces hold right now. */
 const ownAddresses = () => {
   const own = new NodeNet.BlockList();

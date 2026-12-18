@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- synthetic signed archive and isolated loopback transport.
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Tracer from "effect/Tracer";
+import * as TestClock from "effect/testing/TestClock";
 import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpRouter } from "effect/http";
@@ -20,8 +22,10 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it, vi } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
+  AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   ProjectId,
   ShareBundleId,
@@ -36,7 +40,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Fiber from "effect/Fiber";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import {
+  RpcInstrumentation,
+  rpcInstrumentationLayer,
+} from "../observability/RpcInstrumentation.ts";
 import { BundleService } from "./BundleService.ts";
 import { layerRpcHandlers } from "./BundleRpc.ts";
 import { guardedClient } from "../network/publicHttpsGet.ts";
@@ -48,6 +55,11 @@ import { zipRange } from "./ZipWriter.ts";
 import { importZip } from "./ZipImport.ts";
 import { receiveLink } from "./ReceiveLink.ts";
 
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof NodeFSP>();
+  return { ...fs, open: vi.fn(fs.open) };
+});
+
 const host = "sender.example.test";
 const path = "/s/" + "a".repeat(32) + "." + "b".repeat(64) + "/";
 const link = "https://" + host + path;
@@ -58,7 +70,7 @@ const block = 16 * 1024 ** 2;
 const config = ServerConfig.layerTest(process.cwd(), { prefix: "receive-" }).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
-async function sample(size: number) {
+async function sample(size: number, replaces?: ShareBundleManifest["id"]) {
   const data = Buffer.alloc(size, 65);
   const entries = [
     {
@@ -72,7 +84,8 @@ async function sample(size: number) {
   ] as const;
   const manifest: ShareBundleManifest = {
     version: 1,
-    id: ShareBundleId.make("a".repeat(32)),
+    id: ShareBundleId.make((replaces ? "b" : "a").repeat(32)),
+    ...(replaces ? { replaces } : {}),
     title: "Book",
     createdAt: "2026-12-18T00:00:00.000Z",
     entries,
@@ -110,7 +123,7 @@ const fixture = (mode: string) =>
       importZip(path, { home, stateDir, guard }, store),
     );
     const { archive, etag } = yield* Effect.promise(() =>
-      sample(["drop", "changed", "whole"].includes(mode) ? block : 123),
+      sample(["drop", "changed", "whole", "total", "private"].includes(mode) ? block : 123),
     );
     const requests: {
       method: string | undefined;
@@ -126,6 +139,26 @@ const fixture = (mode: string) =>
               requests.push({ method: req.method, url: req.url, headers: req.headers });
               if (mode === "hang") {
                 waiting.resolve();
+                return;
+              }
+              if (mode === "postDrop") {
+                req.socket.destroy();
+                return;
+              }
+              if ((mode === "bareFirst" || mode === "bareSecond") && requests.length <= 2) {
+                const bare = (mode === "bareFirst") === (requests.length === 1);
+                res.writeHead(429, bare ? {} : { "retry-after": "4" });
+                res.end();
+                return;
+              }
+              const retryAfter: Record<string, string> = {
+                zero: "0",
+                date: "Thu, 01 Jan 1970 00:00:10 GMT",
+                badDate: "abc",
+              };
+              if (requests.length === 1 && (mode === "postBusy" || retryAfter[mode])) {
+                res.writeHead(429, mode === "postBusy" ? {} : { "retry-after": retryAfter[mode] });
+                res.end();
                 return;
               }
               if (mode === "locked" || mode === "alwaysBusy" || mode === "later") {
@@ -162,13 +195,24 @@ const fixture = (mode: string) =>
                     res.end(passcode);
                     return;
                   }
-                  res.writeHead(303, {
+                  const valid =
+                    cookie + "; Path=" + path + "; HttpOnly; Secure; SameSite=Lax; Max-Age=43200";
+                  const proxy =
+                    "__cf_bm=synthetic; Domain=sender.example.test; Secure; HttpOnly; Path=/";
+                  const variants: Record<string, string[]> = {
+                    private: [proxy, valid, "__cflb=other; Secure"],
+                    missing: [proxy],
+                    duplicate: [valid, valid],
+                    path: [valid.replace(path, "/")],
+                    noSecure: [valid.replace("; Secure", "")],
+                    noHttpOnly: [valid.replace("; HttpOnly", "")],
+                    domain: [valid + "; Domain=" + host],
+                    twoPaths: [valid + "; Path=/"],
+                    malformed: [valid.replace(cookie, "persi-share=bad")],
+                  };
+                  res.writeHead(mode === "okCookie" ? 200 : 303, {
                     location: mode === "host" ? link.replace(host, "other.example.test") : link,
-                    "set-cookie":
-                      cookie +
-                      "; Path=" +
-                      (mode === "path" ? "/" : path) +
-                      "; HttpOnly; Secure; SameSite=Lax; Max-Age=43200",
+                    "set-cookie": variants[mode] ?? [valid],
                   });
                   res.end();
                 });
@@ -192,11 +236,27 @@ const fixture = (mode: string) =>
                 res.end();
                 return;
               }
-              const total = mode === "huge" ? 5 * 1024 ** 3 : archive.length;
+              const total =
+                mode === "huge"
+                  ? 5 * 1024 ** 3
+                  : archive.length + (mode === "total" && start ? 1 : 0);
+              const first = mode === "shifted" ? start + 1 : start;
+              const final = mode === "short" ? end - 2 : end - 1;
               res.writeHead(206, {
                 "content-length": end - start,
-                "content-range": "bytes " + start + "-" + (end - 1) + "/" + total,
-                etag: start && mode === "changed" ? '"' + "9".repeat(64) + '"' : etag,
+                ...(mode === "missingRange"
+                  ? {}
+                  : { "content-range": "bytes " + first + "-" + final + "/" + total }),
+                ...(mode === "missingTag"
+                  ? {}
+                  : {
+                      etag:
+                        start && mode === "changed"
+                          ? '"' + "9".repeat(64) + '"'
+                          : mode === "weak"
+                            ? "W/" + etag
+                            : etag,
+                    }),
               });
               if ((mode === "drop" && requests.length === 1) || mode === "broken") {
                 res.write(archive.subarray(0, 10), () => res.destroy());
@@ -226,7 +286,11 @@ const fixture = (mode: string) =>
     const pause = vi.fn(async (_seconds: number) => {});
     const options = { client, temp: home, pause };
     const fetch = (code?: string) =>
-      receiveLink({ ...input, ...(code ? { passcode: code } : {}) }, publish, options);
+      receiveLink(
+        { ...input, ...(code !== undefined ? { passcode: code } : {}) },
+        publish,
+        options,
+      );
     const clean = Effect.gen(function* () {
       expect(yield* Effect.promise(() => NodeFSP.readdir(home))).toEqual([]);
     });
@@ -237,6 +301,7 @@ it.effect("looks offline and binds confirmation to the parsed host", () =>
     const { publish, options, lookup } = yield* fixture("public");
     expect(yield* receiveLink({ link, step: "look" }, publish, options)).toEqual({ host });
     for (const value of [
+      "https://" + "a".repeat(513 - 8 - path.length) + path,
       link + "zip",
       link + "?x",
       link.replace("https", "http"),
@@ -253,13 +318,16 @@ it.effect.each(["public", "private", "drop", "busy"])(
   (mode) =>
     Effect.gen(function* () {
       const { requests, fetch, clean, pause, etag } = yield* fixture(mode);
+      vi.mocked(NodeFSP.open).mockClear();
       const result = yield* fetch(mode === "private" ? passcode : undefined);
       expect(result).toMatchObject({
         local: { origin: "received", signerFingerprint: expect.any(String) },
       });
+      expect(NodeFSP.open).toHaveBeenCalledWith(expect.stringContaining("bundle.zip"), "wx", 0o600);
       if (mode === "private") {
         expect(requests.map((r) => [r.method, r.url, r.headers.cookie, r.headers.host])).toEqual([
           ["POST", path, undefined, host],
+          ["GET", path + "zip", cookie, host],
           ["GET", path + "zip", cookie, host],
         ]);
       }
@@ -276,6 +344,13 @@ it.effect.each(["public", "private", "drop", "busy"])(
     }).pipe(Effect.provide(config)),
 );
 it.effect.each([
+  "shifted",
+  "short",
+  "missingRange",
+  "total",
+  "weak",
+  "missingTag",
+  "badDate",
   "wrong",
   "host",
   "path",
@@ -291,14 +366,73 @@ it.effect.each([
     const error = yield* fetch(
       mode === "wrong" ? "incorrect" : mode === "host" || mode === "path" ? passcode : undefined,
     ).pipe(Effect.flip);
-    if (mode === "changed" || mode === "whole")
+    if (mode === "changed" || mode === "whole" || mode === "total")
       expect(error.message).toBe("The share changed, start again.");
     if (mode === "huge") expect(error.code).toBe("too_large");
+    if (mode === "badDate") expect(requests).toHaveLength(1);
     if (mode === "broken") expect(requests).toHaveLength(3);
     if (["host", "path", "redirect", "wrong"].includes(mode)) expect(requests).toHaveLength(1);
     for (const value of [passcode, cookie, path, "incorrect"])
       expect(String(error)).not.toContain(value);
     expect(yield* store.list).toEqual([]);
+    yield* clean;
+  }).pipe(Effect.provide(config)),
+);
+it.effect.each([
+  "missing",
+  "duplicate",
+  "noSecure",
+  "noHttpOnly",
+  "domain",
+  "twoPaths",
+  "malformed",
+  "okCookie",
+  "postDrop",
+])("stops after one POST for %s", (mode) =>
+  Effect.gen(function* () {
+    const { fetch, requests, clean } = yield* fixture(mode);
+    yield* fetch(passcode).pipe(Effect.flip);
+    expect(requests.map((r) => r.method)).toEqual(["POST"]);
+    yield* clean;
+  }).pipe(Effect.provide(config)),
+);
+it.effect.each(["bareFirst", "bareSecond"])(
+  "keeps the short POST retry separate from Retry-After for %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const { fetch, requests, pause, clean } = yield* fixture(mode);
+      yield* fetch(passcode);
+      expect(pause.mock.calls.map(([seconds]) => seconds)).toEqual(
+        mode === "bareFirst" ? [1, 4] : [4, 1],
+      );
+      expect(requests.map((r) => r.method)).toEqual(["POST", "POST", "POST", "GET"]);
+      yield* clean;
+    }).pipe(Effect.provide(config)),
+);
+it.effect.each(["zero", "date", "postBusy"])("waits once on %s", (mode) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(0);
+    const { fetch, requests, pause, clean } = yield* fixture(mode);
+    yield* fetch(mode === "postBusy" ? passcode : undefined);
+    expect(pause.mock.calls).toEqual([[mode === "date" ? 10 : 1, expect.any(AbortSignal)]]);
+    expect(requests.map((r) => r.method)).toEqual(
+      mode === "postBusy" ? ["POST", "POST", "GET"] : ["GET", "GET"],
+    );
+    yield* clean;
+  }).pipe(Effect.provide(config)),
+);
+it.effect("rejects invalid passcodes before dialing and removes a transfer refused for space", () =>
+  Effect.gen(function* () {
+    const { fetch, options, lookup, publish, clean } = yield* fixture("public");
+    for (const code of ["", "a".repeat(513)])
+      expect((yield* fetch(code).pipe(Effect.flip)).code).toBe("invalid");
+    expect(lookup).not.toHaveBeenCalled();
+    const failure = yield* receiveLink(input, publish, {
+      ...options,
+      statfs: async () => ({ bavail: 0, bsize: 4096 }),
+    }).pipe(Effect.flip);
+    expect(failure.code).toBe("quota");
+    expect(publish).not.toHaveBeenCalled();
     yield* clean;
   }).pipe(Effect.provide(config)),
 );
@@ -312,6 +446,39 @@ it.effect.each(["hang", "midbody"])(
       yield* Fiber.interrupt(fiber);
       yield* clean;
     }).pipe(Effect.provide(config)),
+);
+it.effect("records the list RPC span but no receiveLink application span", () =>
+  Effect.gen(function* () {
+    const spans: string[] = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span.name);
+        return span;
+      },
+    });
+    yield* Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(
+        WsShareBundlesRpcGroup.middleware(RpcInstrumentation),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerRpcHandlers(Effect.succeed({ presence: "person", route: "own-app" })),
+            RpcAuthorization.layer([AuthFilesystemReadScope, AuthFilesystemWriteScope]),
+          ).pipe(
+            Layer.provideMerge(rpcInstrumentationLayer),
+            Layer.provide(Layer.mock(BundleService)({ list: Effect.succeed({ bundles: [] }) })),
+          ),
+        ),
+      );
+      yield* client[WS_METHODS.shareBundlesList]({});
+      expect(spans).toContain("ws.rpc." + WS_METHODS.shareBundlesList);
+      spans.length = 0;
+      yield* client[WS_METHODS.shareBundlesReceiveLink]({ step: "look", link });
+      // RpcTest adds transport spans which the production websocket disables.
+      expect(spans.filter((name) => !/^Rpc(Server|Client)\./.test(name))).toEqual([]);
+    }).pipe(Effect.withTracer(tracer));
+  }),
 );
 it.effect("allows only a person in the own app with filesystem write access", () =>
   Effect.gen(function* () {
@@ -349,17 +516,21 @@ it.effect.each(["locked", "alwaysBusy", "later"])("bounds 429 waits on %s", (mod
     const { requests, fetch, clean, pause } = yield* fixture(mode);
     const error = yield* fetch(mode === "locked" ? passcode : undefined).pipe(Effect.flip);
     expect(error.message).toMatch(/Try again later/);
-    expect(requests).toHaveLength(mode === "alwaysBusy" ? 3 : 1);
-    expect(pause).toHaveBeenCalledTimes(mode === "alwaysBusy" ? 2 : 0);
+    expect(requests).toHaveLength(mode === "alwaysBusy" ? 3 : mode === "locked" ? 2 : 1);
+    if (mode === "locked") {
+      expect(pause.mock.calls[0]?.[0]).toBe(1);
+      expect(error.message).toContain("Too many attempts");
+    }
+    expect(pause).toHaveBeenCalledTimes(mode === "alwaysBusy" ? 2 : mode === "locked" ? 1 : 0);
     yield* clean;
   }).pipe(Effect.provide(config)),
 );
 
-it.live(
-  "receives two ranges from the private share router through the real temporary path guard",
-  () =>
+it.live.each(["private", "public", "move", "wrong", "resume"])(
+  "receives two ranges from the real share router with the guarded importer: %s",
+  (mode) =>
     Effect.gen(function* () {
-      const { archive, manifest } = yield* Effect.promise(() => sample(block));
+      const { archive, manifest } = yield* Effect.promise(() => sample(block + 1024 ** 2));
       const fs = yield* FileSystem.FileSystem;
       const home = yield* fs.makeTempDirectoryScoped().pipe(Effect.flatMap(fs.realPath));
       const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -367,6 +538,10 @@ it.live(
         Effect.provideService(SensitivePathsHomeDirectory, home),
       );
       const policy = { home, stateDir, guard };
+      const temp = home + "/incoming";
+      yield* fs.makeDirectory(temp);
+      const replacement =
+        mode === "move" ? yield* Effect.promise(() => sample(200, manifest.id)) : undefined;
       const received = yield* make({ maxStoreBytes: 3 * block, maxBundles: 10 });
       const senderConfig = yield* Layer.build(
         ServerConfig.layerTest(process.cwd(), { prefix: "sender-" }),
@@ -377,6 +552,11 @@ it.live(
         const source = home + "/source.zip";
         yield* fs.writeFile(source, archive);
         yield* importZip(source, policy, store);
+        if (replacement) {
+          const next = home + "/next.zip";
+          yield* fs.writeFile(next, replacement.archive);
+          yield* importZip(next, policy, store);
+        }
         // Only the synthetic sender's lookup owns the fixture. Keep both stores separate.
         const own = {
           ...store,
@@ -414,7 +594,8 @@ it.live(
         signer: Effect.succeed(linkSigner(Buffer.alloc(32, 3))),
       });
       const sent = yield* sharing.grant({
-        channel: "private-link",
+        channel: mode === "public" ? "public-link" : "private-link",
+        confirmedTitle: manifest.title,
         permission: "copy",
         bundleId: manifest.id,
         rootHash: manifest.rootHash,
@@ -441,7 +622,8 @@ it.live(
       const address = server.address();
       if (!address || typeof address === "string") return yield* Effect.die("Missing port");
       const methods: string[] = [];
-      const client = guardedClient(
+      const ranges: string[] = [];
+      const transport = guardedClient(
         async () => ["8.8.8.8"],
         (options, reply) => {
           methods.push(options.method!);
@@ -452,19 +634,63 @@ it.live(
               port: address.port,
               headers: { ...options.headers, "cf-connecting-ip": "192.0.2.1" },
             },
-            reply,
+            (response) => {
+              if (options.method === "GET") {
+                ranges.push(String((options.headers as NodeHttp.OutgoingHttpHeaders).range));
+                if (mode === "resume" && ranges.length === 2)
+                  response.once("data", () => response.destroy());
+              }
+              reply(response);
+            },
           );
         },
       );
-      const result = yield* receiveLink(
-        { ...input, link: sent.url!, passcode: sent.passcode! },
+      const client: typeof transport = async (...args) => {
+        const bytes = await transport(...args);
+        if (replacement && ranges.length === 1)
+          await Effect.runPromise(
+            sharing.moveGrant({
+              grantId: sent.grant.grantId,
+              bundleId: replacement.manifest.id,
+              rootHash: replacement.manifest.rootHash,
+            }),
+          );
+        return bytes;
+      };
+      const pause = vi.fn(async (_seconds: number) => {});
+      const receive = receiveLink(
+        {
+          ...input,
+          link: sent.url!,
+          ...(sent.passcode ? { passcode: mode === "wrong" ? "wrong" : sent.passcode } : {}),
+        },
         ({ path }) => importZip(path, policy, received),
-        { client },
+        { client, pause, ...(mode === "private" ? {} : { temp }) },
       );
-      expect(result).toMatchObject({
-        manifest: { rootHash: manifest.rootHash },
-        local: { origin: "received" },
-      });
-      expect(methods).toEqual(["POST", "GET", "GET"]);
+      if (mode === "move" || mode === "wrong") {
+        const error = yield* receive.pipe(Effect.flip);
+        expect(error.code).toBe(mode === "move" ? "changed" : "invalid");
+        expect(methods).toEqual(mode === "move" ? ["POST", "GET", "GET"] : ["POST"]);
+        expect(yield* received.list).toEqual([]);
+      } else {
+        const result = yield* receive;
+        expect(result).toMatchObject({
+          manifest: { rootHash: manifest.rootHash },
+          local: { origin: "received" },
+        });
+        expect(methods).toEqual(
+          mode === "public"
+            ? ["GET", "GET"]
+            : mode === "resume"
+              ? ["POST", "GET", "GET", "GET"]
+              : ["POST", "GET", "GET"],
+        );
+        if (mode === "resume") {
+          expect(ranges[1]).toMatch(/^bytes=16777216-/);
+          expect(ranges[2]).toBe(ranges[1]);
+          expect(pause).toHaveBeenCalledTimes(1);
+        }
+      }
+      if (mode !== "private") expect(yield* fs.readDirectory(temp)).toEqual([]);
     }).pipe(Effect.provide(config), Effect.scoped),
 );
