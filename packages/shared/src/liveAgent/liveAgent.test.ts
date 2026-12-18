@@ -1365,6 +1365,17 @@ describe("server routes", () => {
     expect(agreed(LIVE_AGENT_SHARE_SCREEN, safari)).toBe(false);
     expect(agreed(safari, mail)).toBe(false);
     expect(agreed(undefined, LIVE_AGENT_SHARE_SCREEN)).toBe(false);
+    // Version 5 is the text that names the choice: an agreement to version 4 covers no start.
+    expect(LIVE_AGENT_CONSENT_VERSION).toBe(5);
+    expect(
+      consentCovers(
+        {
+          ...LIVE_AGENT_DEFAULT_CONFIG,
+          consent: { recipients: ["OpenAI"], version: 4, share: LIVE_AGENT_SHARE_SCREEN },
+        },
+        ["OpenAI"],
+      ),
+    ).toBe(false);
     // A consent saved before it named the choice still loads; it just covers nothing.
     const older = { recipients: ["OpenAI"], version: LIVE_AGENT_CONSENT_VERSION - 1 };
     expect(parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, consent: older })?.consent).toEqual(older);
