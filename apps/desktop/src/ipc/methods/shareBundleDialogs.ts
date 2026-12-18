@@ -125,6 +125,7 @@ export function shareDownloads() {
     const result = yield* Deferred.make<ShareZipDownloadResult>();
     let active: Electron.DownloadItem | undefined;
     let headersReceived = false;
+    let interrupted = false;
     const finish = (state: ShareZipDownloadResult) => {
       Deferred.doneUnsafe(started, Effect.void);
       Deferred.doneUnsafe(result, Effect.succeed(state));
@@ -138,11 +139,10 @@ export function shareDownloads() {
     }
     function done(_event: Electron.Event, state: "completed" | "cancelled" | "interrupted") {
       detach();
-      finish(state === "interrupted" ? "failed" : state);
+      finish(interrupted || state === "interrupted" ? "failed" : state);
     }
     function stop() {
       const item = detach();
-      finish("failed");
       // Electron can emit done(cancelled) synchronously from cancel.
       if (item) {
         try {
@@ -151,9 +151,16 @@ export function shareDownloads() {
           // Destruction may already have invalidated the native handle.
         }
       }
+      finish("failed");
     }
     function updated(_event: Electron.Event, state: "progressing" | "interrupted") {
-      if (state === "interrupted") stop();
+      if (state !== "interrupted" || interrupted) return;
+      interrupted = true;
+      // Cancelling inside Chromium's update observer re-enters its observer list.
+      // Wait one event-loop turn, unless Electron already ended the download.
+      setImmediate(() => {
+        if (active) stop();
+      });
     }
     function accept(event: Electron.Event, item: Electron.DownloadItem) {
       if (Deferred.isDoneUnsafe(started)) {
