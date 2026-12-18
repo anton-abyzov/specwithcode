@@ -1,0 +1,210 @@
+// @effect-diagnostics nodeBuiltinImport:off -- process-local HMACs and the stored signed manifest.
+import * as Crypto from "node:crypto";
+import * as Path from "node:path";
+import {
+  SHARE_BUNDLE_LIMITS,
+  type ShareBundleId,
+  type ShareBundleManifest,
+  type ShareBundleOrigin,
+} from "@specweave-studio/contracts";
+import {
+  shareBundlePath,
+  SHARE_BUNDLE_MAX_PATH_BYTES,
+} from "@specweave-studio/shared/shareBundlePath";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { appAncestors } from "../artifactSnapshots/snapshotPolicy.ts";
+import { openMediaFile } from "../assets/MediaFile.ts";
+import * as ServerConfig from "../config.ts";
+import { BundleStore, shareBundleRootHash } from "./BundleStore.ts";
+import { canonicalJson, verifyManifest } from "./BundleSigning.ts";
+import {
+  byFolder,
+  commonHeaders,
+  entryDestination,
+  entryHeaders,
+  openAddress,
+  wrapperDocument,
+  wrapperHeaders,
+  type Viewing,
+} from "./bundlePolicy.ts";
+import { bundleType } from "./bundleTypes.ts";
+import { rangeResponse } from "./rangeStream.ts";
+import { readBlobs } from "./ZipWriter.ts";
+import { zipLayout } from "./zipLayout.ts";
+
+const prefix = "/api/share-bundles/view";
+const key = Crypto.randomBytes(32);
+const sign = (claim: string) => Crypto.createHmac("sha256", key).update(claim).digest("hex");
+
+export function mintView(
+  manifest: Pick<ShareBundleManifest, "id" | "rootHash">,
+  origin: ShareBundleOrigin,
+  runScripts: boolean,
+  now: number,
+) {
+  const scripts = origin === "own" || runScripts;
+  const expiresAt = now + 300_000;
+  const claim = [manifest.id, manifest.rootHash, origin, Number(scripts), expiresAt].join(".");
+  return { relativeUrl: prefix + "/" + claim + "." + sign(claim) + "/", scripts, expiresAt };
+}
+
+// Use the raw target. URL.pathname would first remove encoded dot segments.
+function parseTarget(target: string, now: number) {
+  const query = target.indexOf("?");
+  const path = query < 0 ? target : target.slice(0, query);
+  if (!path.startsWith(prefix + "/")) return null;
+  const match =
+    /^(([a-f0-9]{32})\.([a-f0-9]{64})\.(own|received)\.([01])\.(\d{13}))\.([a-f0-9]{64})\/(.*)$/.exec(
+      path.slice(prefix.length + 1),
+    );
+  if (!match) return null;
+  const [, claim, id, rootHash, origin, flag, expiry, mac, tail] = match;
+  if (
+    !claim ||
+    !mac ||
+    tail === undefined ||
+    Number(expiry) <= now ||
+    !Crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(sign(claim)))
+  )
+    return null;
+  const base = prefix + "/" + claim + "." + mac;
+  const route =
+    tail === "" ? "wrapper" : tail === "zip" ? "zip" : tail.startsWith("f/") ? "entry" : null;
+  if (!route) return null;
+  let selected: string | undefined;
+  if (route === "entry" || query >= 0) {
+    if (route !== "entry" && (route !== "wrapper" || !target.startsWith("?open=", query)))
+      return null;
+    const raw = route === "entry" ? tail.slice(2) : target.slice(query + 6);
+    if (
+      raw.length > 3 * SHARE_BUNDLE_MAX_PATH_BYTES ||
+      /%2f|[\\#]/i.test(raw) ||
+      (route === "wrapper" && raw.includes("&"))
+    )
+      return null;
+    try {
+      selected = decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
+    if (!shareBundlePath(selected).ok) return null;
+  }
+  return {
+    id: id as ShareBundleId,
+    rootHash,
+    origin,
+    scripts: flag === "1",
+    route,
+    base,
+    selected,
+  };
+}
+const unavailable = (status = 404) =>
+  HttpServerResponse.empty({
+    status,
+    headers: { ...commonHeaders, ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
+  });
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const store = yield* BundleStore;
+    const config = yield* ServerConfig.ServerConfig;
+    const ancestors = appAncestors(
+      config.devUrl ? [config.devUrl.origin, ...config.devAllowedOrigins] : [],
+    );
+    return HttpRouter.add("*", `${prefix}/*`, (request) =>
+      Effect.gen(function* () {
+        if (request.method !== "GET" && request.method !== "HEAD") return unavailable(405);
+        const parsed = parseTarget(request.url, yield* Clock.currentTimeMillis);
+        if (!parsed) return unavailable();
+        const url = HttpServerRequest.toURL(request);
+        if (
+          Option.isNone(url) ||
+          !/^https?:$/.test(url.value.protocol) ||
+          url.value.username ||
+          url.value.password ||
+          !/^[a-z0-9.\-\[\]:]+$/i.test(url.value.host)
+        )
+          return unavailable();
+        const { manifest, local } = yield* store.get(parsed.id);
+        if (
+          local.origin !== parsed.origin ||
+          manifest.id !== parsed.id ||
+          manifest.rootHash !== parsed.rootHash ||
+          manifest.entries.length > SHARE_BUNDLE_LIMITS.maxEntries ||
+          manifest.entries.some(
+            (e) => !Number.isSafeInteger(e.size) || !shareBundlePath(e.path).ok,
+          ) ||
+          shareBundleRootHash(manifest.entries) !== parsed.rootHash
+        )
+          return unavailable();
+        const base = url.value.origin + parsed.base;
+        const view: Viewing = {
+          wrapper: base,
+          files: base,
+          origin: local.origin,
+          runScripts: parsed.scripts,
+          appAncestors: ancestors,
+          permission: "copy",
+        };
+        if (parsed.route === "zip") {
+          const signature = yield* openMediaFile(
+            Path.join(config.shareBundlesDir, "bundles", manifest.id, "persi-share.json"),
+          );
+          if (!signature || signature.info.size > 64n * 1024n * 1024n) return unavailable();
+          const signed = yield* Effect.tryPromise(() => signature.handle.readFile());
+          const verified = verifyManifest(signed);
+          if (!verified || canonicalJson(verified) !== canonicalJson(manifest))
+            return unavailable();
+          return rangeResponse(
+            request,
+            {
+              ...commonHeaders,
+              "content-type": "application/zip",
+              "content-disposition": "attachment",
+            },
+            manifest.rootHash,
+            { layout: zipLayout(manifest, signed), read: readBlobs(store.blobPath) },
+          );
+        }
+        const path = parsed.selected ?? manifest.startPage ?? manifest.entries[0]?.path;
+        const entry = manifest.entries.find((e) => e.path === path);
+        if (!entry) return unavailable();
+        if (parsed.route === "wrapper") {
+          const headers = wrapperHeaders(view);
+          if (request.method === "HEAD") return HttpServerResponse.empty({ status: 200, headers });
+          // Store.get decodes a fresh manifest per request. Reuse its array only on
+          // the wrapper branch, after verification, never changing zip member order.
+          const rows = manifest.entries as Array<(typeof manifest.entries)[number]>;
+          rows.sort(byFolder);
+          const html = wrapperDocument(view, manifest.title, rows, entry.path);
+          return HttpServerResponse.stream(
+            Stream.fromIterable(html, { chunkSize: 32 }).pipe(Stream.encodeText),
+            { headers },
+          );
+        }
+        const destination = entryDestination(request.headers["sec-fetch-dest"]);
+        if (destination === 302)
+          return HttpServerResponse.redirect(openAddress(view, entry.path), {
+            status: 302,
+            headers: commonHeaders,
+          });
+        const type = bundleType(entry.path, parsed.scripts, view.permission);
+        if (destination === 403 || !type.allowed) return unavailable(403);
+        const blob = store.blobPath(entry.sha256);
+        if (!blob) return unavailable();
+        const file = yield* openMediaFile(blob);
+        if (!file || file.info.size !== BigInt(entry.size)) return unavailable();
+        return rangeResponse(request, entryHeaders(view, type), manifest.rootHash, {
+          file,
+          ranged: type.ranged,
+        });
+      }).pipe(Effect.catch(() => Effect.succeed(unavailable()))),
+    );
+  }),
+);

@@ -135,6 +135,7 @@ import * as ComposerDrafts from "./composerDrafts/ComposerDrafts.ts";
 import * as SnapshotViewHttp from "./artifactSnapshots/SnapshotViewHttp.ts";
 import * as SnapshotStore from "./artifactSnapshots/SnapshotStore.ts";
 import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
+import * as BundleViewHttp from "./shareBundles/BundleViewHttp.ts";
 import * as BundleStore from "./shareBundles/BundleStore.ts";
 import * as BundleService from "./shareBundles/BundleService.ts";
 import * as HtmlRender from "./htmlRender/HtmlRender.ts";
@@ -1358,6 +1359,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerAssetRoute,
+    BundleViewHttp.layer.pipe(Layer.provide(BundleStore.layer)),
     SnapshotViewHttp.layer.pipe(Layer.provide(SnapshotStore.layer)),
     ServerHttp.layerAttachmentUploadRoute,
     FolderTransferRoute.layer,

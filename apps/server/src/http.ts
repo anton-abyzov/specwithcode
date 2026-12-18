@@ -370,11 +370,20 @@ const isMcpRequest = routeMatcher([
   ...Object.values(LIVE_AGENT_ROUTES),
   `${LIVE_AGENT_ROUTE_PREFIX}/*`,
 ]);
+const isBundleView = routeMatcher(["/api/share-bundles/view/*"]);
 const isSnapshotRequest = routeMatcher(["/api/snapshots/*"]);
 
-export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
-  global: true,
-});
+export const layerHttpCompression = HttpRouter.middleware(
+  (httpEffect) => {
+    const compressed = HttpMiddleware.compression()(httpEffect);
+    return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      isBundleView(request) ? httpEffect : compressed,
+    );
+  },
+  {
+    global: true,
+  },
+);
 
 export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
@@ -404,7 +413,9 @@ export const layerBrowserApiCors = Layer.unwrap(
       (httpEffect) => {
         const withCors = cors(httpEffect);
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-          isMcpRequest(request) || isSnapshotRequest(request) ? httpEffect : withCors,
+          isMcpRequest(request) || isSnapshotRequest(request) || isBundleView(request)
+            ? httpEffect
+            : withCors,
         );
       },
       { global: true },
@@ -530,6 +541,7 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
 // the path itself, where query redaction cannot reach them.
 const SIGNED_URL_ROUTES = [
   "/api/snapshots/*",
+  "/api/share-bundles/view/*",
   `${WEBHOOK_ROUTE_PREFIX}/*`,
   `${ASSET_ROUTE_PREFIX}/*`,
   `${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/*`,
