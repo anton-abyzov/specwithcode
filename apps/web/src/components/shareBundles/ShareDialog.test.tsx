@@ -19,10 +19,10 @@ import {
   type WhiteboardFrameApi,
 } from "../office/whiteboard/bridge";
 import { whiteboardExports } from "./whiteboardExports";
+import { LinkReceipts } from "./LinkGrantDialog";
 import { PreviewDetails, ShareDialog, SharePageButton } from "./ShareDialog";
 
 const calls = vi.hoisted(() => ({
-  cancelClose: vi.fn(),
   links: false,
   grant: vi.fn(),
   preview: vi.fn(),
@@ -78,10 +78,7 @@ vi.mock("../ui/dialog", () => {
       onOpenChange?: (open: boolean, details: { cancel: () => void }) => void;
     }) => (
       <div>
-        <button
-          data-close-parent
-          onClick={() => onOpenChange?.(false, { cancel: calls.cancelClose })}
-        >
+        <button data-close-parent onClick={() => onOpenChange?.(false, { cancel: () => {} })}>
           Dismiss parent
         </button>
         {children}
@@ -181,7 +178,7 @@ const next = () =>
     await vi.advanceTimersByTimeAsync(260);
   });
 async function render(node: ReactNode = <ShareDialog {...target} />) {
-  await act(async () => root.render(node));
+  await act(async () => root.render(<LinkReceipts>{node}</LinkReceipts>));
   await next();
 }
 const buttons = () => Array.from(host.querySelectorAll("button"));
@@ -798,8 +795,9 @@ it("freezes one reviewed bundle and grants its exact root hash", async () => {
   expect(calls.freeze).toHaveBeenCalledOnce();
   expect(calls.grant).toHaveBeenCalledOnce();
   await act(async () => host.querySelector<HTMLButtonElement>("[data-close-parent]")!.click());
-  expect(calls.cancelClose).toHaveBeenCalledOnce();
-  expect(target.onClose).not.toHaveBeenCalled();
+  expect(target.onClose).toHaveBeenCalledOnce();
+  await render(null);
+  expect(host.textContent).not.toContain("Share files");
   expect(
     Array.from(
       host.querySelectorAll("textarea[readonly]"),

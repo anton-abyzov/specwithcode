@@ -58,6 +58,7 @@ import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstall
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+import { LinkReceipts } from "../components/shareBundles/LinkGrantDialog";
 import { DesktopOpenFileCoordinator } from "../components/desktop/DesktopOpenFileCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { KeepAwakeWhileWorking } from "../components/desktop/KeepAwakeWhileWorking";
@@ -357,7 +358,7 @@ function RootRouteView() {
   // whose welcome payload navigates into a thread — until the first-run
   // decision is known, so a fresh install renders nothing (not the shell,
   // not a flash of threads) before landing on the welcome wizard.
-  return (
+  const authenticatedShell = (
     <ToastProvider>
       <AnchoredToastProvider>
         <DocumentTitleSync />
@@ -429,6 +430,8 @@ function RootRouteView() {
       </AnchoredToastProvider>
     </ToastProvider>
   );
+  // Page switches can unmount the dialog before a one-time passcode is copied.
+  return <LinkReceipts>{authenticatedShell}</LinkReceipts>;
 }
 
 /**

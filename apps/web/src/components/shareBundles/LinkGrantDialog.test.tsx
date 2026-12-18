@@ -245,3 +245,20 @@ it.each([
   expect(host.textContent).not.toMatch(/may already exist|zip destination/);
   expect(run).not.toHaveBeenCalled();
 });
+it("keeps the settings receipt at the shell when the machine panel unmounts", async () => {
+  run.mockResolvedValueOnce({ _tag: "Success", value: { url: "first", passcode: "second" } });
+  await render(
+    <LinkReceipts>
+      <LinkActions {...props} />
+    </LinkReceipts>,
+  );
+  await click("Private link");
+  await click("Create link");
+  await render(null);
+  expect(Array.from(host.querySelectorAll("textarea"), (field) => field.value)).toEqual([
+    "first",
+    "second",
+  ]);
+  await click("Close");
+  expect(host.querySelector("textarea")).toBeNull();
+});

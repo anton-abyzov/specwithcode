@@ -55,14 +55,14 @@ type Props = {
 type Receipt = { title: string; url: string; passcode?: string };
 type GrantNotice = Receipt | { warning: string };
 const ReceiptContext = createContext<((receipt: GrantNotice) => void) | null>(null);
-const ReceiptOpen = createContext(false);
-export function useReceiptOpen() {
-  return useContext(ReceiptOpen);
-}
-
 // The one-time result must survive the machine panel or preview unmounting
 // during reconnect. Keep it in memory only until the owner closes it.
 export function LinkReceipts({ children }: { children: ReactNode }) {
+  // A standalone Sharing panel owns its queue only outside the authenticated shell.
+  const parent = useContext(ReceiptContext);
+  return parent ? <>{children}</> : <ReceiptQueue>{children}</ReceiptQueue>;
+}
+function ReceiptQueue({ children }: { children: ReactNode }) {
   const tx = useTx();
   const [queue, setQueue] = useState<{ id: number; notice: GrantNotice }[]>([]);
   const next = useRef(0);
@@ -77,7 +77,7 @@ export function LinkReceipts({ children }: { children: ReactNode }) {
   }
   return (
     <ReceiptContext.Provider value={enqueue}>
-      <ReceiptOpen.Provider value={!!result}>{children}</ReceiptOpen.Provider>
+      {children}
       {result &&
         ("warning" in result ? (
           <Dialog
@@ -94,7 +94,7 @@ export function LinkReceipts({ children }: { children: ReactNode }) {
                 <p role="alert">{result.warning}</p>
               </DialogPanel>
               <DialogFooter>
-                <Button onClick={() => dismiss()}>{tx("Close")}</Button>
+                <Button onClick={dismiss}>{tx("Close")}</Button>
               </DialogFooter>
             </DialogPopup>
           </Dialog>

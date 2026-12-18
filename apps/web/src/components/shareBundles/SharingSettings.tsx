@@ -100,10 +100,11 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   const query = useEnvironmentQuery(read ? shareBundles.list({ environmentId, input: {} }) : null);
   const grants = useEnvironmentQuery(read ? grantsFor({ environmentId, input: {} }) : null);
   const now = useExpiryClock(grants.data?.grants);
+  const [pending, setPending] = useState(false);
   const revoke = grants.data?.grants.find(
     (g) => g.grantId === revokeId && grantState(g, now) === "active",
   );
-  if (revokeId && !revoke && grants.data) setRevoke(null);
+  if (revokeId && !revoke && grants.data && !pending) setRevoke(null);
   async function confirmRevoke() {
     if (!revoke || !canManage || revoking.current || grantState(revoke, now) !== "active") return;
     revoking.current = true;
@@ -123,7 +124,6 @@ export function BundleList({ environmentId }: { environmentId: EnvironmentId }) 
   }
   const remove = useAtomCommand(shareBundles.delete, { reportFailure: false });
   const [target, setTarget] = useState<Row | null>(null);
-  const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const view = (bundle: ShareBundleId) =>
     void navigate({ to: "/shared", search: { machine: environmentId, bundle } });

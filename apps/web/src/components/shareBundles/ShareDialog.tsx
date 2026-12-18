@@ -61,7 +61,7 @@ import {
   removeFile,
   confirmedPreview,
 } from "./sharePreviewModel";
-import { LinkReceipts, LinkActions, useReceiptOpen } from "./LinkGrantDialog";
+import { LinkActions } from "./LinkGrantDialog";
 import { type DrawingCache, whiteboardExports } from "./whiteboardExports";
 
 type Target = { environmentId: EnvironmentId; projectId: ProjectId; workspaceRoot: string };
@@ -538,12 +538,10 @@ function startBrowserDownload(url: string, title: string) {
 
 export function ShareDialog(props: Request) {
   return (
-    <LinkReceipts key={props.environmentId}>
-      <ShareSession
-        key={JSON.stringify([props.environmentId, props.projectId, props.workspaceRoot])}
-        {...props}
-      />
-    </LinkReceipts>
+    <ShareSession
+      key={JSON.stringify([props.environmentId, props.projectId, props.workspaceRoot])}
+      {...props}
+    />
   );
 }
 
@@ -597,7 +595,7 @@ function ShareSession({
     input: typeof input;
     code: ShareBundleErrorCode;
   } | null>(null);
-  const receiptOpen = useReceiptOpen();
+
   const frozen = useRef<{ receipt: Receipt; id: ShareBundleId; rootHash: string } | null>(null);
   const [readyDownload, setReadyDownload] = useState<{
     receipt: Receipt;
@@ -805,8 +803,7 @@ function ShareSession({
   return (
     <Dialog
       open
-      onOpenChange={(open, details) => {
-        if (!open && receiptOpen) return details.cancel();
+      onOpenChange={(open) => {
         if (!open && !saving) onClose();
       }}
     >
