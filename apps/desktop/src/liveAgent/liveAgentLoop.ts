@@ -1087,12 +1087,14 @@ function windowDoneText(reason: string, action: WindowAction): string | null {
 }
 
 /**
- * "Make this window bigger" (any "this window" step of the instant grammar) on an app a look
- * brought forward from behind Persi. The person said "this window" while looking at Persi, so
- * the window is not one they chose. "refuse" stops before any input and names the app, which is
- * now in front; "act" resizes it and names it after. The owner decides; flip this one line. A
- * request that names the app ("maximize Chrome"), close, quit, keys and named controls still act
- * past Persi (owner's decision of December 16).
+ * "Make this window bigger" (a "this window" resize of the instant grammar, or a planned window
+ * step whose words do not name the app) on an app a look brought forward from behind Persi. The
+ * person said "this window" while looking at Persi, so the window is not one they chose.
+ * "refuse" stops before any input and names the app, which is now in front; "act" resizes it and
+ * names it after. The owner decides; flip this one line. "Put it back" always runs, since the
+ * helper restores only a window it resized itself. A request that names the app ("maximize
+ * Chrome"), close, quit, keys and named controls still act past Persi (owner's decision of
+ * December 16).
  */
 export const YIELDED_WINDOW_STEP: "refuse" | "act" = "refuse";
 

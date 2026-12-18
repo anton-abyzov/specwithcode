@@ -4268,6 +4268,26 @@ describe("the owner's first real test, replayed offline", () => {
       answers: { observe: calendarBehindPersi() },
       turns: [stream("window bigger\n"), stream("done\n")],
     });
+    // Spoken: nothing is said or refused on half of the sentence, then the same one line.
+    const spoken = loopRig("act", {
+      answers: { observe: calendarBehindPersi() },
+      turns: [stream("window bigger\n"), stream("done\n")],
+    });
+    spoken.loop.handle({ event: "partial", utterance: 1, revision: 1, text: "make this window" });
+    spoken.advance(360);
+    expect(said(spoken)).toEqual([]);
+    expect(spoken.rows).toHaveLength(0);
+    spoken.loop.handle({
+      event: "final",
+      utterance: 1,
+      revision: 2,
+      text: "make this window wider",
+    });
+    await vi.waitFor(() => expect(spoken.rows).toHaveLength(1));
+    expect(spoken.count("act")).toBe(0);
+    expect(spoken.rows[0]?.outcome).toBe("refused");
+    expect(said(spoken)).toEqual([yieldedWindowText("Calendar", "bigger")]);
+
     named.typed("make the Calendar window wider");
     await vi.waitFor(() => expect(named.rows).toHaveLength(1));
     expect(
