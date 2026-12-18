@@ -19,6 +19,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   ProjectId,
+  ProjectEnvironmentError,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   OrchestrationV2DomainEvent,
@@ -56,6 +57,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   ProviderAdapterEventStreamError,
   ProviderAdapterOpenSessionError,
+  ProviderAdapterTurnStartError,
 } from "./ProviderAdapter.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
@@ -514,6 +516,7 @@ function makeLocalCommandHarness(input: {
   readonly failReadsAfterRunning?: boolean;
   /** Starts the root run without failing later state reads. */
   readonly startsRootRun?: boolean;
+  readonly bindFolders?: boolean | "denied";
   readonly realCreditExecution?: boolean;
   readonly projectContext?: ProjectContextDelivery.ProjectContextDelivery["Service"];
   /** What the run's provider instance lists as slash commands. */
@@ -827,6 +830,33 @@ function makeLocalCommandHarness(input: {
                     lastError: null,
                   },
                   ensureThread: () => Effect.succeed(providerThread),
+                  ...(input.bindFolders
+                    ? {
+                        bindProjectFolders: () =>
+                          input.bindFolders === "denied"
+                            ? Effect.fail(
+                                new ProviderAdapterTurnStartError({
+                                  driver: providerThread.driver,
+                                  threadId,
+                                  providerThreadId,
+                                  runId,
+                                  cause: new ProjectEnvironmentError({
+                                    projectId: ProjectId.make("folder-project"),
+                                    code: "unsupported_provider",
+                                    detail: "Select a provider that supports these folders.",
+                                  }),
+                                }),
+                              )
+                            : Effect.succeed({
+                                ...providerThread,
+                                nativeThreadRef: {
+                                  driver: providerThread.driver,
+                                  nativeId: "bound-session",
+                                  strength: "strong",
+                                },
+                              }),
+                      }
+                    : {}),
                   startTurn: nativeStarts,
                   subscribeEvents: Effect.succeed({ events: Stream.never, close: Effect.void }),
                 } as never)
@@ -1062,6 +1092,43 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect("settles a folder policy refusal without retrying the provider load", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      startsRootRun: true,
+      bindFolders: "denied",
+    });
+    yield* harness.startWithRetry;
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+    expect(harness.projection().turnItems).toMatchObject([
+      {
+        type: "error",
+        failure: {
+          class: "provider_error",
+          code: "unsupported_provider",
+          message: "Select a provider that supports these folders.",
+        },
+      },
+    ]);
+  }),
+);
+
+effectIt.effect("records the folder-bound native identity before the attempt and handoff run", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      startsRootRun: true,
+      bindFolders: true,
+    });
+    yield* harness.start;
+    const execution = harness.startRootRun.mock.calls[0]?.[0];
+    expect(execution?.attempt.nativeThreadId).toBe("bound-session");
+    expect(execution?.providerThread.nativeThreadRef?.nativeId).toBe("bound-session");
+    expect(harness.projection().attempts.at(-1)?.nativeThreadId).toBe("bound-session");
+  }),
+);
 
 effectIt.effect("fails a start that hung opening as an open failure, never as an interrupt", () =>
   Effect.gen(function* () {

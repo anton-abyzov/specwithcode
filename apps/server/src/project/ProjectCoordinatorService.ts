@@ -6,6 +6,9 @@ import {
   type ChatAttachment,
   type MessageId,
   ProjectWorkspaceError,
+  projectFolderAccessErrorMessage,
+  type ProjectFolderRuntimePolicy,
+  type ServerProvider,
   ThreadId,
   type ModelSelection,
   type ProjectCoordinatorResult,
@@ -120,6 +123,25 @@ export class ProjectCoordinatorService extends Context.Service<
   }
 >()("specweave-studio/project/ProjectCoordinatorService") {}
 
+function coordinatorFolderError(
+  projectId: ProjectId,
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+  runtimePolicy: ProjectFolderRuntimePolicy | undefined,
+) {
+  const provider = providers.find((entry) => entry.instanceId === selection.instanceId);
+  return new ProjectWorkspaceError({
+    projectId,
+    code: "unsupported_provider",
+    detail: projectFolderAccessErrorMessage({
+      driver: provider?.driver,
+      providerLabel: provider?.displayName,
+      runtimePolicy,
+      supportedRuntimeModes: provider?.supportedRuntimeModes,
+    }),
+  });
+}
+
 const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -204,8 +226,14 @@ const make = Effect.gen(function* () {
               selection: modelSelection,
               runtimePolicy,
             })
-          )
-            return yield* fail(input.projectId, "unsupported_provider");
+          ) {
+            return yield* coordinatorFolderError(
+              input.projectId,
+              providers,
+              modelSelection,
+              runtimePolicy,
+            );
+          }
           // Persist the reservation before launch. Both IDs survive a lost response or server restart.
           if (settings.coordinatorThreadId === null) {
             const bind = projects.update({
@@ -432,8 +460,14 @@ const make = Effect.gen(function* () {
       if (
         effectiveSelection &&
         !isProjectModelSelectionCompatible({ ...compatibility, selection: effectiveSelection })
-      )
-        return yield* fail(projectId, "unsupported_provider");
+      ) {
+        return yield* coordinatorFolderError(
+          projectId,
+          providers,
+          effectiveSelection,
+          compatibility.runtimePolicy,
+        );
+      }
       // A coordinator routes and replies: an effort above High, saved before the cap or
       // carried by the thread, runs at High. Saved settings are left as they are.
       const capped = effectiveSelection
