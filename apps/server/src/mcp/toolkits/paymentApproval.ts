@@ -107,11 +107,9 @@ function question(
 ): OrchestrationV2UserInputQuestion {
   return {
     id: "allow",
-    header: page.unreadable ? "Page unavailable" : "Payment review",
+    header: "Payment review",
     question: [
-      page.unreadable
-        ? "Persi could not read this page."
-        : "This page looks like a checkout. Check the details on the site before continuing.",
+      "This page looks like a checkout. Check the details on the site before continuing.",
       `Site: ${page.site}\nAmount: ${page.amount}\nPayee: ${page.payee}`,
       `Requested action: ${action}. Only enter card details yourself, directly on the site.`,
       canAllow
@@ -169,7 +167,9 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
   const waiting = refuse(
     blockedPreview
       ? "Preview could not read the page. The action was blocked. End your turn. Do not retry or use another route."
-      : "Action held for a person-only payment card. End your turn. Only retry this exact action if the user selects Allow once. Never enter card details or use another route.",
+      : page.unreadable
+        ? "Persi could not read the page, so the action is held for the user. End your turn. Read the page with chrome_snapshot or chrome_screenshot instead, or leave this step to the user."
+        : "Action held for a person-only payment card. End your turn. Only retry this exact action if the user selects Allow once. Never enter card details or use another route.",
   );
   if (cards.some((c) => c.status === "pending")) return yield* waiting;
   const last = cards
@@ -194,6 +194,8 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
       }
     } else if (blockedPreview) {
       return yield* refuse("The Preview action remains blocked. Leave this step to the user.");
+    } else if (page.unreadable) {
+      return yield* refuse("The user stopped this action. Leave this step to them.");
     } else
       return yield* refuse("The user did not authorize this action. Leave the payment to them.");
   }
@@ -212,7 +214,8 @@ export const checkPayment = Effect.fn("mcp.checkPayment")(function* (
       requestId: RuntimeRequestId.make(id),
       turnItemId: TurnItemId.make("turn-item:" + id),
       questions: [
-        blockedPreview ? blockedPreviewQuestion(action) : question(page, action, canAllow),
+        // An unreadable page shows no checkout: never word it as a payment.
+        page.unreadable ? blockedPreviewQuestion(action) : question(page, action, canAllow),
       ],
     })
     .pipe(Effect.mapError(() => fail));
