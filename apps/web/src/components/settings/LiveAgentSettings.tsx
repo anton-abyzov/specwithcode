@@ -8,6 +8,7 @@ import {
   LIVE_AGENT_CAP_USD,
   LIVE_AGENT_CLOUD_SPEECH,
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_LIVE_VOICE,
   LIVE_AGENT_PERMISSION_NAMES,
   LIVE_AGENT_REVEAL_PERMISSIONS,
   consentCovers,
@@ -82,7 +83,13 @@ import {
 } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { JarvisSpeechWave } from "./JarvisSpeechWave";
-import { speechBilling, speechKeySource } from "./jarvisSpeech";
+import {
+  liveVoiceBilling,
+  liveVoiceConsent,
+  speechBilling,
+  speechKeySource,
+  usesSpeechKey,
+} from "./jarvisSpeech";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
 import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
 import { voiceGrantMet } from "./speechAccess";
@@ -207,6 +214,8 @@ export function LiveAgentSettings(props: {
   readonly onThisMac: boolean;
   /** Whether this build offers OpenAI speech; tests set it so they do not depend on the build. */
   readonly cloud?: boolean;
+  /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
+  readonly live?: boolean;
 }) {
   const tx = useTx();
   const bridge = props.onThisMac ? readLiveAgentBridge() : null;
@@ -227,7 +236,11 @@ export function LiveAgentSettings(props: {
           })}
         />
       ) : (
-        <LiveAgentControls bridge={bridge} cloud={props.cloud ?? LIVE_AGENT_CLOUD_SPEECH} />
+        <LiveAgentControls
+          bridge={bridge}
+          cloud={props.cloud ?? LIVE_AGENT_CLOUD_SPEECH}
+          live={props.live ?? LIVE_AGENT_LIVE_VOICE}
+        />
       )}
     </SettingsSection>
   );
@@ -236,9 +249,11 @@ export function LiveAgentSettings(props: {
 function LiveAgentControls({
   bridge,
   cloud,
+  live,
 }: {
   readonly bridge: HandsBridge;
   readonly cloud: boolean;
+  readonly live: boolean;
 }) {
   const tx = useTx();
   // Callbacks read the translator through a ref, so a language change never reloads the bridge.
@@ -638,20 +653,19 @@ function LiveAgentControls({
   }
 
   const recipients = status?.recipients ?? [];
-  const speech = speechBackendOf(config, cloud);
-  // OpenAI speech also needs consent that named it for the microphone audio.
-  const consented =
-    recipients.length > 0 &&
-    consentCovers(config, recipients, speechAudioRecipients(config, cloud));
-  // Replacing the model key can change the API account that pays for transcription.
+  const speech = speechBackendOf(config, cloud, false, live);
+  const audio = speechAudioRecipients(config, cloud, live);
+  // OpenAI speech and GPT-Live also need consent that named them for the microphone audio.
+  const consented = recipients.length > 0 && consentCovers(config, recipients, audio);
+  // Replacing the model key can change the API account that pays for speech. Changing only the
+  // GPT-Live model keeps the recipient and the price, so it is not a speech change.
   const saveSpeechChoice = async (patch: LiveAgentConfigPatch) => {
     const saved = await save(patch);
     if (
       saved &&
       consented &&
       (patch.speechBackend !== undefined ||
-        (speech === "openai-realtime" &&
-          (patch.speechApiKey !== undefined || patch.apiKey !== undefined)))
+        (usesSpeechKey(speech) && (patch.speechApiKey !== undefined || patch.apiKey !== undefined)))
     ) {
       setSpeechChanged(true);
       setModelChanged(false);
@@ -700,7 +714,7 @@ function LiveAgentControls({
                       : !consented
                         ? ([
                             "consent",
-                            speech === "openai-realtime"
+                            audio.length > 0
                               ? tx("Review screen and audio sharing")
                               : tx("Review screen sharing"),
                           ] as const)
@@ -828,6 +842,7 @@ function LiveAgentControls({
             config={config}
             busy={busy}
             cloud={cloud}
+            live={live}
             save={saveSpeechChoice}
             extra={local ? [localSpeechOption(local, config, tx)] : []}
           />
@@ -1203,7 +1218,9 @@ function LiveAgentControls({
                 })) +
             (speech === "openai-realtime"
               ? " " + tx("OpenAI transcription is billed separately.")
-              : "")
+              : speech === "openai-live"
+                ? " " + tx("GPT-Live voice time counts toward it.")
+                : "")
           }
           key={String(config.capUsd)}
           saved={String(config.capUsd)}
@@ -1320,13 +1337,14 @@ function LiveAgentControls({
                   },
                 },
                 recipients,
-                speechAudioRecipients(config, cloud),
+                audio,
               )
             }
             checks={config.decider !== "off"}
             modelChanged={modelChanged && !consented}
             speechChanged={speechChanged && !consented}
             speech={speech}
+            audio={audio}
             speechKeyNote={speechKeySource(config, tx)}
             statusRead={status !== null}
             disabled={busy || choosingClaude || !!claude}
@@ -2103,6 +2121,8 @@ export function ConsentRow(props: {
   readonly speechChanged?: boolean;
   /** Where speech becomes text: OpenAI speech adds microphone audio to what is sent. */
   readonly speech: LiveAgentSpeechBackend;
+  /** Who receives microphone audio for this choice (`speechAudioRecipients`). */
+  readonly audio: readonly string[];
   readonly speechKeyNote?: string;
   readonly statusRead: boolean;
   readonly disabled: boolean;
@@ -2115,9 +2135,11 @@ export function ConsentRow(props: {
     <SettingsRow
       id="live-agent-consent"
       title={
-        props.speech === "openai-realtime"
-          ? tx("Who receives your screen and audio")
-          : tx("Who receives your screen")
+        props.speech === "openai-live"
+          ? tx("Who receives your screen, audio and replies")
+          : props.speech === "openai-realtime"
+            ? tx("Who receives your screen and audio")
+            : tx("Who receives your screen")
       }
       literal
       description={
@@ -2127,18 +2149,27 @@ export function ConsentRow(props: {
           ? " " + tx("Checks get the request, action, target and app as text only.")
           : "") +
         " " +
-        (props.speech === "openai-realtime"
+        (props.speech === "openai-live"
           ? [
-              tx(
-                "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
-              ),
-              speechBilling(tx),
-              tx("Your ChatGPT subscription does not cover transcription."),
+              liveVoiceConsent(tx),
+              tx("Persi's own windows and password fields are never sent."),
+              liveVoiceBilling(tx),
               props.speechKeyNote,
             ]
               .filter(Boolean)
               .join(" ")
-          : tx("Audio, Persi's own windows and password fields are never sent."))
+          : props.speech === "openai-realtime"
+            ? [
+                tx(
+                  "The microphone audio of each spoken request goes to OpenAI for speech to text. Persi's own windows and password fields are never sent.",
+                ),
+                speechBilling(tx),
+                tx("Your ChatGPT subscription does not cover transcription."),
+                props.speechKeyNote,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : tx("Audio, Persi's own windows and password fields are never sent."))
       }
     >
       <div className="grid gap-2 pb-2">
@@ -2180,9 +2211,8 @@ export function ConsentRow(props: {
                 <Button
                   size="xs"
                   disabled={props.disabled || props.recipients.length === 0}
-                  onClick={() =>
-                    props.onAgree(props.speech === "openai-realtime" ? ["OpenAI"] : [])
-                  }
+                  // The agreement names the audio recipients the text above named.
+                  onClick={() => props.onAgree(props.audio)}
                 >
                   {tx("Agree and allow")}
                 </Button>

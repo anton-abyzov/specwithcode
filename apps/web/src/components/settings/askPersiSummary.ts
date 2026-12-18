@@ -1,11 +1,20 @@
 import { liveAgentRoute } from "@specweave-studio/shared/liveAgent/modelRoutes";
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import {
+  LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
+  LIVE_AGENT_LIVE_VOICE,
   speechAudioRecipients,
   type LiveAgentConfig,
 } from "@specweave-studio/shared/liveAgent/protocol";
 
-import { hasSpeechKey, speechBilling, speechKeySource } from "./jarvisSpeech";
+import {
+  hasSpeechKey,
+  liveVoiceBilling,
+  liveVoiceConsent,
+  speechBilling,
+  speechKeySource,
+} from "./jarvisSpeech";
 
 type Tx = (phrase: string, values?: Record<string, string>) => string;
 
@@ -28,19 +37,23 @@ interface SummaryInput {
   /** Jev's actual destination from the server, if connected. */
   jev: string | null;
   cap: string;
+  /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
+  live?: boolean;
 }
 
 /** Display names only. Consent uses the server's exact recipient strings, including local servers. */
 export function setupSummary(
-  { config, model: label, jev, cap, hearAllowed }: SummaryInput,
+  { config, model: label, jev, cap, hearAllowed, live = LIVE_AGENT_LIVE_VOICE }: SummaryInput,
   tx: Tx,
 ) {
   const route = liveAgentRoute(config);
   const { decider, prices } = config;
   const check = decider === "openai-decisions" ? "OpenAI" : decider === "jev" ? jev : null;
   const separate = check && check !== route.recipient ? check : null;
-  const audio = speechAudioRecipients(config);
+  const audio = speechAudioRecipients(config, LIVE_AGENT_CLOUD_SPEECH, live);
   const cloud = audio.length > 0;
+  // GPT-Live hears the whole open session and speaks Persi's replies: its own price and text.
+  const talking = audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT);
   const destinations = [
     ...new Set([route.recipient, separate, ...audio].filter((name): name is string => !!name)),
   ];
@@ -126,7 +139,9 @@ export function setupSummary(
     cloud && !incomplete
       ? screen +
         " " +
-        tx("OpenAI receives microphone audio for each spoken request when a key is available.")
+        (talking
+          ? liveVoiceConsent(tx)
+          : tx("OpenAI receives microphone audio for each spoken request when a key is available."))
       : screen;
 
   const priced = prices && (prices.inputPerM > 0 || prices.outputPerM > 0);
@@ -172,29 +187,39 @@ export function setupSummary(
   const cost = [
     modelCost,
     checkCost,
-    metered || decider === "jev" || decider === "openai-decisions"
+    metered || decider === "jev" || decider === "openai-decisions" || talking
       ? tx("Limit {cap} per session.", { cap })
       : "",
-    cloud
+    talking
       ? (hearAllowed
           ? ""
-          : tx("If you enable the microphone later, OpenAI can transcribe your speech.") + " ") +
-        speechBilling(tx) +
-        " " +
-        tx("Your ChatGPT subscription does not cover transcription.")
-      : "",
+          : tx("If you enable the microphone later, OpenAI GPT-Live can hear and answer you.") +
+            " ") + liveVoiceBilling(tx)
+      : cloud
+        ? (hearAllowed
+            ? ""
+            : tx("If you enable the microphone later, OpenAI can transcribe your speech.") + " ") +
+          speechBilling(tx) +
+          " " +
+          tx("Your ChatGPT subscription does not cover transcription.")
+        : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   const input = !hearAllowed
     ? tx("Type your request.")
-    : cloud && hasSpeechKey(config)
-      ? tx("GPT-Live Transcribe, with this Mac as backup.")
-      : tx("Speech to text on this Mac.");
-  const replies = config.speak
-    ? tx("Replies spoken with your Mac voice.")
-    : tx("Text replies only.");
+    : talking && hasSpeechKey(config)
+      ? tx("GPT-Live voice, with this Mac as backup.")
+      : cloud && hasSpeechKey(config)
+        ? tx("GPT-Live Transcribe, with this Mac as backup.")
+        : tx("Speech to text on this Mac.");
+  const replies =
+    talking && hearAllowed
+      ? tx("GPT-Live speaks replies, with your Mac voice as backup.")
+      : config.speak
+        ? tx("Replies spoken with your Mac voice.")
+        : tx("Text replies only.");
   const voice = [input, hearAllowed && cloud ? speechKeySource(config, tx) : "", replies]
     .filter(Boolean)
     .join(" ");

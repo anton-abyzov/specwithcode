@@ -2,6 +2,9 @@ import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
 import type { ReactNode } from "react";
 import {
   LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LIVE_VOICE,
+  LIVE_AGENT_LIVE_VOICE_BACKEND,
+  liveModelOf,
   speechBackendOf,
   type LiveAgentConfig,
   type LiveAgentConfigPatch,
@@ -10,10 +13,17 @@ import {
 
 import { useTx } from "../../i18n";
 import {
+  LIVE_MODEL_OPTIONS,
+  LIVE_VOICE_DETAIL,
+  LIVE_VOICE_LABEL,
+  liveVoiceBilling,
+  liveVoiceFallback,
+  liveVoiceMinimum,
   OPENAI_SPEECH_DETAIL,
   OPENAI_SPEECH_LABEL,
   speechBilling,
   speechKeySource,
+  usesSpeechKey,
 } from "./jarvisSpeech";
 import { ChoiceRow, KeyRow } from "./LiveAgentSettings";
 import { SettingsRow } from "./settingsLayout";
@@ -36,16 +46,24 @@ const BACKENDS: ReadonlyArray<{
   },
 ];
 
+const LIVE_VOICE = {
+  value: LIVE_AGENT_LIVE_VOICE_BACKEND,
+  label: LIVE_VOICE_LABEL,
+  hint: LIVE_VOICE_DETAIL,
+} as const;
+
 /**
- * Speech to text: Apple's recognizer on this Mac, or OpenAI's real-time transcription by an
- * explicit choice. With cloud speech off in this build there is nothing to choose, so the row
- * only states where speech runs.
+ * Speech to text: Apple's recognizer on this Mac, OpenAI's real-time transcription, or GPT-Live
+ * voice, each only by an explicit choice. With every other choice off in this build there is
+ * nothing to choose, so the row only states where speech runs.
  */
 export function SpeechBackendChoice(props: {
   readonly config: LiveAgentConfig;
   readonly busy: boolean;
   readonly save: (patch: LiveAgentConfigPatch) => Promise<boolean>;
   readonly cloud?: boolean;
+  /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
+  readonly live?: boolean;
   /**
    * More options after "On this Mac", such as the local model where it can work. Each `below`
    * shows under the choice, outside the radio labels.
@@ -60,9 +78,10 @@ export function SpeechBackendChoice(props: {
 }) {
   const tx = useTx();
   const cloud = props.cloud ?? LIVE_AGENT_CLOUD_SPEECH;
+  const live = props.live ?? LIVE_AGENT_LIVE_VOICE;
   const extra = props.extra ?? [];
   const title = tx("Speech to text");
-  if (!cloud && extra.length === 0)
+  if (!cloud && !live && extra.length === 0)
     return (
       <SettingsRow
         id="live-agent-speech"
@@ -72,28 +91,37 @@ export function SpeechBackendChoice(props: {
         control={<span className="text-sm font-medium">{tx(ON_THIS_MAC.label)}</span>}
       />
     );
-  const saved: string = speechBackendOf(props.config, cloud, extra.length > 0);
+  const saved: string = speechBackendOf(props.config, cloud, extra.length > 0, live);
   // A saved option that cannot run now (the local model is missing) is not what runs: Apple's
   // recognizer is, and the option's `below` says why.
   const backend = extra.some((option) => option.value === saved && option.disabled === true)
     ? "apple"
     : saved;
   const openai = backend === "openai-realtime";
+  const talking = backend === LIVE_AGENT_LIVE_VOICE_BACKEND;
+  const keyed = cloud || live;
   const [apple, ...others] = BACKENDS;
   const options = [
     apple!,
     ...extra.map(({ below: _below, ...option }) => option),
     ...(cloud ? others : []),
+    ...(live ? [LIVE_VOICE] : []),
   ];
+  const model = liveModelOf(props.config);
   return (
     <>
       <ChoiceRow
         id="live-agent-speech"
         title={title}
-        description={tx(
-          "Choose how {name} hears you. Your model and spoken replies stay the same.",
-          { name: LIVE_AGENT_NAME },
-        )}
+        description={
+          live
+            ? tx("Choose how {name} hears you. Your model stays the same.", {
+                name: LIVE_AGENT_NAME,
+              })
+            : tx("Choose how {name} hears you. Your model and spoken replies stay the same.", {
+                name: LIVE_AGENT_NAME,
+              })
+        }
         value={backend}
         options={options.map((option) => ({
           ...option,
@@ -101,7 +129,9 @@ export function SpeechBackendChoice(props: {
           hint:
             option.value === "openai-realtime"
               ? [tx(option.hint), speechBilling(tx)].join(" ")
-              : tx(option.hint),
+              : option.value === LIVE_AGENT_LIVE_VOICE_BACKEND
+                ? [tx(option.hint), liveVoiceBilling(tx)].join(" ")
+                : tx(option.hint),
         }))}
         disabled={props.busy}
         onChange={(speechBackend) => void props.save({ speechBackend })}
@@ -113,8 +143,25 @@ export function SpeechBackendChoice(props: {
           </div>
         ) : null,
       )}
+      {talking ? (
+        // The model is saved alone: it keeps the recipient, the audio and the price, so it never
+        // asks for consent again.
+        <ChoiceRow
+          id="live-agent-live-model"
+          title={tx("GPT-Live model")}
+          description={tx("Both cost the same. You can change it at any time.")}
+          value={model}
+          options={LIVE_MODEL_OPTIONS.map((option) => ({
+            ...option,
+            label: tx(option.label),
+            hint: tx(option.hint),
+          }))}
+          disabled={props.busy}
+          onChange={(liveModel) => void props.save({ liveModel })}
+        />
+      ) : null}
       {/* A saved key stays visible and removable after switching back to this Mac. */}
-      {cloud && (openai || props.config.hasSpeechKey === true) ? (
+      {keyed && (usesSpeechKey(backend) || props.config.hasSpeechKey === true) ? (
         <KeyRow
           id="live-agent-speech-key"
           title={tx("OpenAI API key for speech")}
@@ -131,20 +178,23 @@ export function SpeechBackendChoice(props: {
           onSave={(speechApiKey) => props.save({ speechApiKey })}
         />
       ) : null}
-      {openai ? (
+      {openai || talking ? (
         <div
           data-speech-notes
           className="max-w-xl space-y-1 px-3 pb-3 text-xs leading-normal text-muted-foreground sm:px-4"
         >
           <p>{speechKeySource(props.config, tx)}</p>
+          {talking ? <p>{liveVoiceMinimum(tx)}</p> : null}
           <p>
-            {tx(
-              "When OpenAI cannot transcribe a request, {name} uses speech recognition on this Mac for that request and shows a note.",
-              { name: LIVE_AGENT_NAME },
-            )}
+            {talking
+              ? liveVoiceFallback(tx)
+              : tx(
+                  "When OpenAI cannot transcribe a request, {name} uses speech recognition on this Mac for that request and shows a note.",
+                  { name: LIVE_AGENT_NAME },
+                )}
           </p>
         </div>
-      ) : cloud && props.config.hasSpeechKey === true ? (
+      ) : keyed && props.config.hasSpeechKey === true ? (
         <p className="max-w-xl px-3 pb-3 text-xs leading-normal text-muted-foreground sm:px-4">
           {tx("Not used now: speech runs on this Mac. Remove it if you no longer need it.")}
         </p>

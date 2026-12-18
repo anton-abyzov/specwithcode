@@ -193,3 +193,40 @@ it("says one app's picture stays on this Mac with a local server, as the whole s
   expect(cloud.leaves).toContain("OpenAI gets a picture of Safari’s windows");
   expect(cloud.leaves).not.toContain("nothing off this Mac");
 });
+
+it("describes GPT-Live voice by its own price, cap and audio, never as transcription", () => {
+  const live = (patch: Partial<LiveAgentConfig>, hearAllowed = true, on = true) =>
+    setupSummary(
+      {
+        config: { ...LIVE_AGENT_DEFAULT_CONFIG, ...patch },
+        model: "Vision",
+        cap: "$8",
+        jev: null,
+        hearAllowed,
+        live: on,
+      },
+      tx,
+    );
+  const row = live({
+    provider: "anthropic",
+    hasKey: true,
+    decider: "planner",
+    speechBackend: "openai-live",
+  });
+  expect(row.destinations).toEqual(["Anthropic", "OpenAI GPT-Live"]);
+  expect(row.leaves).toContain("for the whole open session");
+  expect(row.cost).toContain("$0.05 a minute while the session is open");
+  expect(row.cost).toContain("Limit $8 per session.");
+  expect(row.cost).not.toMatch(/\$0\.017|transcription/);
+  expect(row.voice).not.toContain("GPT-Live Transcribe");
+  expect(row.voice).toContain("GPT-Live speaks replies");
+  // While the switch is off, a saved choice reads as this Mac and names no audio recipient.
+  const off = live(
+    { provider: "anthropic", hasKey: true, decider: "planner", speechBackend: "openai-live" },
+    true,
+    false,
+  );
+  expect(off.destinations).toEqual(["Anthropic"]);
+  expect(off.cost).not.toContain("GPT-Live");
+  expect(off.voice).toContain("Speech to text on this Mac.");
+});

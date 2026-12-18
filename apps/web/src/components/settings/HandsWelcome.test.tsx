@@ -116,6 +116,7 @@ async function mount(
   answer: Partial<LiveAgentStatus> = {},
   extra: Pick<HandsBridge, "planStatus" | "planChoose" | "testShortcut" | "shareableApps"> = {},
   resume = false,
+  live = false,
 ) {
   const events = new EventTarget();
   const suppress = vi.fn(async (_on: boolean) => {});
@@ -179,7 +180,11 @@ async function mount(
         ...config,
         session: null,
         spentUsd: 0,
-        recipients: ["OpenAI"],
+        // As the server's `recipientsOf` while the build offers GPT-Live voice.
+        recipients: [
+          "OpenAI",
+          ...(live && config.speechBackend === "openai-live" ? ["OpenAI GPT-Live"] : []),
+        ],
         ready: !!config.consent,
         ...(config.consent ? {} : { reason: config.model ? "consent_required" : "no_model" }),
         ...answer,
@@ -202,7 +207,13 @@ async function mount(
   const stepBack = { current: null as ((how?: "close") => boolean) | null };
   await act(async () => {
     tree = create(
-      <HandsSteps bridge={bridge} onClose={close} stepBack={stepBack} resume={resume} />,
+      <HandsSteps
+        bridge={bridge}
+        onClose={close}
+        stepBack={stepBack}
+        resume={resume}
+        live={live}
+      />,
     );
   });
   /** What Close, Escape and a click outside do: true when an inner page was left instead. */
@@ -2475,6 +2486,73 @@ it("keeps a screen-only agreement separate from microphone audio even with the s
     },
   });
   expect(bridge.start).toHaveBeenCalledOnce();
+});
+
+it("offers GPT-Live voice on the voice step only while its switch is on, never by default", async () => {
+  const offered = async (live: boolean) => {
+    const mounted = await mount(chosen, true, {}, {}, false, live);
+    await mounted.click("Continue");
+    await changeVoice();
+    return mounted;
+  };
+  await offered(false);
+  expect(tree.root.findAllByProps({ "data-speech-model": "openai-live" })).toHaveLength(0);
+  expect(text()).not.toContain("GPT-Live voice");
+  act(() => tree.unmount());
+  const { bridge } = await offered(true);
+  expect(
+    tree.root.findByProps({ "data-speech-model": "apple-on-device" }).props["data-state"],
+  ).toBe("in-use");
+  const row = tree.root.find(
+    (el) => el.type === "li" && el.props["data-speech-model"] === "openai-live",
+  );
+  expect(textOf(row)).toContain("GPT-Live voice");
+  expect(textOf(row)).toContain(
+    "$0.05 a minute while the session is open, billed to your OpenAI API key, not your ChatGPT plan.",
+  );
+  expect(textOf(row)).not.toMatch(/fast|speed|experimental|beta/i);
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  const use = row.findAll((el) => el.type === "button" && textOf(el) === "Use")[0]!;
+  await act(async () => use.props.onClick());
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ speechBackend: "openai-live" });
+});
+
+it("asks for a GPT-Live agreement that names its audio, its price and the replies it hears", async () => {
+  const { bridge, click } = await mount(
+    {
+      ...chosen,
+      speechBackend: "openai-live",
+      // An agreement to transcription names only "OpenAI" for the audio: it does not cover this.
+      consent: {
+        recipients: ["OpenAI"],
+        audio: ["OpenAI"],
+        version: LIVE_AGENT_CONSENT_VERSION,
+        share: LIVE_AGENT_SHARE_SCREEN,
+      },
+    },
+    true,
+    {},
+    {},
+    true,
+    true,
+  );
+  expect(text()).toContain(
+    "Microphone audio streams to OpenAI GPT-Live for the whole open session",
+  );
+  expect(text()).toContain("go to OpenAI as text to be spoken");
+  expect(text()).toContain("$0.05 a minute while the session is open");
+  expect(text()).not.toContain("$0.017");
+  expect(text()).not.toContain("does not cover transcription");
+  await click("Agree and listen once");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    expectedVersion: expect.any(Number),
+    consent: {
+      recipients: ["OpenAI", "OpenAI GPT-Live"],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+      audio: ["OpenAI GPT-Live"],
+    },
+  });
 });
 
 it("asks only to agree again when the consent text changed since the person agreed", async () => {

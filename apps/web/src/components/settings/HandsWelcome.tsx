@@ -7,6 +7,9 @@ import {
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS,
   consentCovers,
+  LIVE_AGENT_CLOUD_SPEECH,
+  LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
+  LIVE_AGENT_LIVE_VOICE,
   speechAudioRecipients,
   parseConfigPatch,
   practicePhase,
@@ -49,6 +52,7 @@ import { InfoTip } from "./AskPersiInfoTip";
 import { ReadinessNote } from "./AskPersiReadinessNote";
 import { canStart, mergeVoiceGrants, setupReadiness } from "./askPersiReadiness";
 import { modelShareText, setupSummary } from "./askPersiSummary";
+import { liveVoiceConsent } from "./jarvisSpeech";
 import { SharePicker } from "./SharePicker";
 import { LIVE_AGENT_STARTED, nothingConnected, planWalk } from "./liveAgentGuide";
 import {
@@ -439,6 +443,7 @@ export function HandsSteps({
   environmentId,
   flight = null,
   resume = false,
+  live = LIVE_AGENT_LIVE_VOICE,
 }: {
   bridge: HandsBridge;
   onClose: () => void;
@@ -453,6 +458,8 @@ export function HandsSteps({
    * open on that step with one line on why, not on Welcome. A first run keeps Welcome.
    */
   resume?: boolean;
+  /** Whether this build offers GPT-Live voice; tests set it so they do not depend on the build. */
+  live?: boolean;
 }) {
   const tx = useTx();
   const startHint = useId();
@@ -590,7 +597,7 @@ export function HandsSteps({
     (chord) => setConflicts(chord ? [chord] : []),
   );
   const status = setup?.status;
-  const audio = speechAudioRecipients(config ?? null);
+  const audio = speechAudioRecipients(config ?? null, LIVE_AGENT_CLOUD_SPEECH, live);
   const consent = !!setup && consentCovers(setup.config, setup.status.recipients, audio);
   // The ChatGPT plan is offered once this Mac can check it; a saved plan the server still lets
   // run is shown too. A build without the check never names it.
@@ -2122,6 +2129,7 @@ export function HandsSteps({
           hearAllowed,
           jev: jevRecipient ?? null,
           cap: usd.format(config.capUsd),
+          live,
         },
         tx,
       )
@@ -2425,12 +2433,14 @@ export function HandsSteps({
                     (config.decider !== "off"
                       ? " " + tx("Checks get the request, action, target and app as text only.")
                       : "") +
-                    (audio.length > 0
-                      ? " " +
-                        tx(
-                          "After setup, OpenAI receives microphone audio for spoken requests when a key is available.",
-                        )
-                      : "") +
+                    (audio.includes(LIVE_AGENT_LIVE_AUDIO_RECIPIENT)
+                      ? " " + liveVoiceConsent(tx)
+                      : audio.length > 0
+                        ? " " +
+                          tx(
+                            "After setup, OpenAI receives microphone audio for spoken requests when a key is available.",
+                          )
+                        : "") +
                     (summary.local ? " " + tx("A local server may forward data.") : "")}
                 </InfoTip>
               </>
@@ -2607,6 +2617,7 @@ export function HandsSteps({
               config={config}
               local={local}
               busy={busy}
+              live={live}
               save={(patch) => void run(() => read(patch))}
             />
           )}
