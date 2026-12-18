@@ -4465,6 +4465,7 @@ final class AgentController {
     DispatchQueue.global(qos: .userInteractive).async { _ = AgentInputLedger.shared.releaseAll() }
     phase = .stopped
     turn.end()
+    micSilentSent = false
     voiceRequested = false
     listeningEnabled = false
     abortPending(before: Int.max)
