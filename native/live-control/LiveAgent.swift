@@ -51,7 +51,8 @@ enum AgentWire {
   static let states = ["idle", "listening", "thinking", "working", "waiting", "paused", "error", "done"]
   static let capabilities = ["capture", "elements", "ink", "input", "speech", "voice", "takeover", "companion",
                              "handoff", "apps", "folders", "openContext", "focusFrame", "facts", "waitTarget",
-                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech"]
+                             "micWatch", "quiet", "recordable", "listen", "textWindow", "cloudSpeech",
+                             "localSpeech"]
   static let withheld = ["secure_input", "locked", "persi_front", "denied_app", "no_permission", "no_display",
                          "no_frame", "stopped"]
   static let actOutcomes = ["done", "refused", "stale_target", "unknown_effect", "stopped"]
@@ -109,7 +110,8 @@ enum AgentWire {
   static let changeKinds = ["frame", "region", "element"]
   static let utteranceEnds = ["silence", "noise", "cap", "finish"]
   /// Why one utterance used the recognizer on this Mac in place of the chosen backend.
-  static let speechFallbackReasons = ["no_key", "connect_failed", "timeout", "provider_error", "expired", "lost"]
+  static let speechFallbackReasons = ["no_key", "connect_failed", "timeout", "provider_error", "expired", "lost",
+                                      "model_missing", "model_failed", "not_built"]
   /// Why the OpenAI speech secret needs renewing.
   static let speechKeyLostReasons = ["expired", "no_key"]
 
@@ -117,6 +119,13 @@ enum AgentWire {
   static func speechBackend(_ value: Any?) -> String? {
     guard let text = value as? String,
           text.range(of: #"^[a-z0-9][a-z0-9-]{0,39}\z"#, options: .regularExpression) != nil else { return nil }
+    return text
+  }
+
+  /// An absolute folder with no control characters, as protocol.ts `speechModelFolder` reads it.
+  static func speechModel(_ value: Any?) -> String? {
+    guard let text = value as? String, text.utf16.count <= 1024,
+          text.range(of: #"^/[^\x00-\x1f\x7f]+\z"#, options: .regularExpression) != nil else { return nil }
     return text
   }
   static let maxFolderResults = 20
@@ -407,7 +416,7 @@ enum AgentPermissionReport {
 
   /// In Act, try the control grant before offering another permission for the stop tap.
   static func checklist(_ mode: AgentMode, _ map: AgentPermissionMap) -> [AgentPermission] {
-    if ready(mode, map) { return [.microphone, .speech] }
+    if ready(mode, map) { return [.microphone, .speech].filter { map[$0] != .notRequired } }
     return mode.required.filter { name in
       guard name == .inputMonitoring else { return true }
       if map[name] == .notRequired { return false }
@@ -422,7 +431,7 @@ enum AgentPermissionReport {
   static func update(_ mode: AgentMode, _ map: AgentPermissionMap, listening: Bool,
                      settingUp: Bool) -> Update {
     guard ready(mode, map) else { return .stopSession }
-    let granted = map[.microphone] == .granted && map[.speech] == .granted
+    let granted = map[.microphone] == .granted && map[.speech]?.met == true
     if listening && !granted { return .disableVoice }
     if !listening && settingUp && granted { return .finishVoiceSetup }
     return .keep
@@ -1015,8 +1024,9 @@ enum AgentLookDetail {
 
 struct AgentRequest {
   enum Body {
-    /// `speechBackend`: the speech to text the desktop chose; only `openai-realtime` changes anything.
-    case hello(version: Int, mode: AgentMode, speechBackend: String? = nil)
+    /// `speechBackend`: the speech to text the desktop chose. `speechModel`: the folder of the
+    /// local model, for `parakeet-v3` only.
+    case hello(version: Int, mode: AgentMode, speechBackend: String? = nil, speechModel: String? = nil)
     case permissions(action: String, name: AgentPermission?, sample: Data? = nil, inline: String? = nil)
     case start(mode: AgentMode, speak: Bool, recipients: [String])
     /// `yield`: when Persi (or with `any` a protected app) is in front, bring the app used last forward.
@@ -1042,7 +1052,7 @@ struct AgentRequest {
     case listen(on: Bool)
     /// The separate text window: shown or not, font, size and the reset counter (display only).
     case textWindow(visible: Bool, font: String, size: Int, reset: Int)
-    /// A short-lived OpenAI client secret. Held in memory only; never logged or echoed.
+    /// Capability `cloudSpeech`: a short-lived secret for a cloud speech backend. Never logged.
     case speechKey(secret: String, model: String)
   }
 
@@ -1079,10 +1089,11 @@ struct AgentRequest {
   var json: AgentJSONObject {
     var result: AgentJSONObject = ["id": id, "op": op]
     switch body {
-    case .hello(let version, let mode, let speechBackend):
+    case .hello(let version, let mode, let speechBackend, let speechModel):
       result["version"] = version
       result["mode"] = mode.rawValue
       if let speechBackend { result["speechBackend"] = speechBackend }
+      if let speechModel { result["speechModel"] = speechModel }
     case .permissions(let action, let name, let sample, let inline):
       if let inline { result["inline"] = inline }
       if let sample { result["sample"] = sample.base64EncodedString() }
@@ -1190,11 +1201,13 @@ struct AgentRequest {
     let make = { (body: Body) in AgentRequest(id: id, body: body) }
     switch v["op"] as? String {
     case "hello":
-      guard J.keys(v, ["id", "op", "version", "mode"], ["speechBackend"]),
+      guard J.keys(v, ["id", "op", "version", "mode"], ["speechBackend", "speechModel"]),
             let version = J.int(v["version"], 1, AgentWire.maxID),
             let mode = J.oneOf(AgentWire.modes, v["mode"]).flatMap(AgentMode.init(rawValue:)),
-            v["speechBackend"] == nil || AgentWire.speechBackend(v["speechBackend"]) != nil else { return nil }
-      return make(.hello(version: version, mode: mode, speechBackend: AgentWire.speechBackend(v["speechBackend"])))
+            v["speechBackend"] == nil || AgentWire.speechBackend(v["speechBackend"]) != nil,
+            v["speechModel"] == nil || AgentWire.speechModel(v["speechModel"]) != nil else { return nil }
+      return make(.hello(version: version, mode: mode, speechBackend: AgentWire.speechBackend(v["speechBackend"]),
+                         speechModel: AgentWire.speechModel(v["speechModel"])))
     case "speechKey":
       // Printable ASCII without spaces, as protocol.ts `SPEECH_SECRET` and `SPEECH_MODEL` read them.
       guard J.keys(v, ["id", "op", "secret", "model"]), let secret = v["secret"] as? String,
@@ -2682,9 +2695,11 @@ struct VoiceCheckHearing {
     case LiveAgentSpeech.noAccess,
          "Allow microphone access or type.",
          "Allow Speech Recognition or type.",
+         LiveAgentSpeech.noFallback,
          "Voice is unavailable in this build. Type instead.":
       return "noPermission"
     case LiveAgentSpeech.noRecognizer,
+         LiveAgentSpeech.localNotReady,
          "Speech is unavailable for this language. Type instead.",
          "Set up on-device Dictation in Keyboard or type.",
          "Speech is unavailable. Try again or type.":
@@ -3048,6 +3063,20 @@ final class AgentController {
       self.companion.showMic(self.turn)
       self.companion.setListening(listening)
       if !listening { self.micSilent(false) }
+      // Listening clears the pill's note, so the fallback is said once it has started.
+      if listening, self.fallbackNoteOwed {
+        self.fallbackNoteOwed = false
+        self.companion.voiceUnavailable(LiveAgentSpeech.fallbackNote)
+      }
+    }
+    LiveAgentSpeech.onFallback = { [weak self] from, reason in
+      guard let self else { return }
+      self.fallbackNoteOwed = true
+      // During hello the reply goes first; `hello` sends this after it. Apple's recognizer now
+      // needs Speech Recognition, so the desktop hears that first and words its note by it.
+      guard self.phase != .hello else { return }
+      if self.phase != .stopped { self.reportPermissions() }
+      self.emit(["event": "speechFallback", "from": from, "reason": reason])
     }
     speech.onSpeechStart = { [weak self] in
       guard let self, self.phase == .running, self.listeningEnabled else { return }
@@ -3122,7 +3151,7 @@ final class AgentController {
         // Only the activating panel click may be cleared. A newer input always wins.
         self.takeover.finishDictation()
         self.enableVoice(self.turn.clickMode)
-      } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech] != .granted {
+      } else if self.lastPermissions[.microphone] != .granted || self.lastPermissions[.speech]?.met != true {
         self.permissions.showChecklist(mode: self.mode, map: self.lastPermissions)
       } else {
         self.endVoice(.failure(LiveAgentSpeech.unavailableReason, access: self.lastPermissions))
@@ -3227,6 +3256,9 @@ final class AgentController {
 
   private func fail(_ id: Int, _ op: String, _ error: String) { reply(id, op, ["error": error]) }
 
+  /// Apple's recognizer took over from the chosen backend and the person has not been told yet.
+  private var fallbackNoteOwed = false
+
   private func emit(_ event: AgentJSONObject) {
     guard phase != .stopped || event["event"] as? String == "stop" else { return }
     send(event)
@@ -3280,12 +3312,12 @@ final class AgentController {
       return
     }
     if phase == .hello {
-      guard case .hello(let version, let mode, let speechBackend) = request.body else {
+      guard case .hello(let version, let mode, let speechBackend, let speechModel) = request.body else {
         if case .state = request.body { return }
         fail(id, op, "not_started")
         return
       }
-      hello(id, version: version, mode: mode, speechBackend: speechBackend)
+      hello(id, version: version, mode: mode, speechBackend: speechBackend, speechModel: speechModel)
       return
     }
     switch request.body {
@@ -3694,6 +3726,42 @@ final class AgentController {
   // MARK: Hello, permissions, start
 
   /// What `hello` offers. AgentTests pins it, so a capability the desktop needs is never left out.
+  static var localSpeechBuilt: Bool {
+    #if LIVE_LOCAL_SPEECH
+    return true
+    #else
+    return false
+    #endif
+  }
+
+  /// The desktop's choice of speech backend, before anything listens. A choice this helper cannot
+  /// run falls back to Apple's recognizer and says so; it never becomes a cloud service.
+  @discardableResult
+  func chooseSpeech(_ backend: String?, model: String?) -> String? {
+    guard let backend, backend != "apple" else {
+      LiveAgentSpeech.choose(nil)
+      return nil
+    }
+    #if LIVE_LOCAL_SPEECH
+    if backend == LocalSpeechBackend.name, let model, model.hasPrefix("/"), LocalSpeechBackend.installed(model) {
+      let local = LocalSpeechBackend(directory: model)
+      // Apple's recognizer takes over at once, also in a session already listening for this model.
+      local.onFailed = { [weak self, weak local] in
+        guard let local, LiveAgentSpeech.chosen === local else { return }
+        LiveAgentSpeech.fallBack("model_failed")
+        self?.speech.chosenFailed()
+      }
+      LiveAgentSpeech.choose(local)
+      local.prepare()
+      return nil
+    }
+    #endif
+    let reason = backend == "parakeet-v3" && Self.localSpeechBuilt ? "model_missing" : "not_built"
+    LiveAgentSpeech.choose(MissingSpeechBackend(id: backend))
+    LiveAgentSpeech.fallBack(reason)
+    return reason
+  }
+
   static func helloCapabilities(speech: Bool) -> [String] {
     var capabilities = ["capture", "elements", "ink", "input"]
     if speech { capabilities.append("speech") }
@@ -3701,18 +3769,24 @@ final class AgentController {
     if speech { capabilities += ["micWatch", "quiet"] }
     // cloudSpeech: the desktop may choose OpenAI; every turn still has the recognizer here to fall back on.
     capabilities += ["recordable", "listen", "textWindow", "cloudSpeech"]
+    // The local speech model is in this build. Without it the desktop never offers the choice.
+    if AgentController.localSpeechBuilt { capabilities.append("localSpeech") }
     // t83: drag, draw, text and path ink that can stay, window places, the drop hit test and the
     // window frame. Held keys, insert and zoom are not in this helper.
     return capabilities + AgentWire.gestureCapabilities
   }
 
-  private func hello(_ id: Int, version: Int, mode: AgentMode, speechBackend: String?) {
+  private func hello(_ id: Int, version: Int, mode: AgentMode, speechBackend: String?, speechModel: String?) {
     guard version == AgentWire.version else {
       fail(id, "hello", "version_mismatch")
       return
     }
-    // Before anything listens. Any other id keeps the recognizer here, as without the key.
+    // Before anything listens and before the permission snapshot: a local model needs no Speech
+    // Recognition grant, so the report below already says so. OpenAI keeps the recognizer here
+    // under it, so it is not a choice that replaces Apple's.
+    var fellBack: String?
     if speechBackend == OpenAISpeechBackend.id {
+      LiveAgentSpeech.choose(nil)
       let backend = OpenAISpeechBackend(apple: speech.apple, link: makeSpeechLink(speech.queue))
       // Whatever became of the utterance: the desktop renews the secret.
       backend.link.onKeyLost = { [weak self] reason in
@@ -3720,6 +3794,8 @@ final class AgentController {
       }
       cloudSpeech = backend
       speech.backend = backend
+    } else {
+      fellBack = chooseSpeech(speechBackend, model: speechModel)
     }
     self.mode = mode
     chosenMode = mode
@@ -3729,6 +3805,8 @@ final class AgentController {
     let capabilities = Self.helloCapabilities(speech: LiveAgentSpeech.available)
     reply(id, "hello", ["version": AgentWire.version, "capabilities": capabilities,
                         "permissions": AgentPermissionReport.json(map)])
+    // After the reply, so the desktop knows the helper before it hears why its choice is not in use.
+    if let fellBack, let speechBackend { emit(["event": "speechFallback", "from": speechBackend, "reason": fellBack]) }
     // Nothing listens, captures or shows before the desktop asks: a settings probe sends only
     // hello. A session asks for the checklist with `permissions check`.
     poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -3752,13 +3830,20 @@ final class AgentController {
     }
   }
 
-  private func checkPermissions() {
-    guard phase != .stopped else { return }
+  /// Sends the permission report when it changed. Nothing else follows from it here.
+  @discardableResult
+  private func reportPermissions() -> AgentPermissionMap {
     let map = permissions.snapshot()
     if map != lastPermissions {
       lastPermissions = map
       emit(["event": "permissions", "permissions": AgentPermissionReport.json(map)])
     }
+    return map
+  }
+
+  private func checkPermissions() {
+    guard phase != .stopped else { return }
+    let map = reportPermissions()
     permissions.updateChecklist(mode: mode, map: map)
     guard phase == .running else { return }
     switch AgentPermissionReport.update(mode, map, listening: listeningEnabled, settingUp: voiceRequested && permissions.checklistVisible) {

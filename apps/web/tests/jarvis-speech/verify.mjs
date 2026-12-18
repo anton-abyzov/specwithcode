@@ -1,4 +1,5 @@
-// Headless screenshots and text checks of Speech to text in Settings > Persi Jarvis. Run after
+// Headless screenshots and text checks of Speech to text in Settings > Persi Jarvis, with the
+// local speech model in each state where it is offered. Run after
 // building:
 //   node node_modules/vite-plus/bin/vp build --config apps/web/tests/jarvis-speech/vite.config.ts --outDir /abs/site
 //   node apps/web/tests/jarvis-speech/verify.mjs /abs/site /abs/screenshots
@@ -54,6 +55,11 @@ const SENDS_AUDIO =
 const SPEECH_AGAIN = "You changed where speech becomes text. Agree again.";
 const PLANNER = "Uses the OpenAI API key saved above.";
 const NO_KEY = "Until then Persi Jarvis uses speech recognition on this Mac.";
+const LOCAL = "On this Mac (local model)";
+const MISSING =
+  "The local speech model is missing. Speech recognition on this Mac is used until it is downloaded again.";
+const NOT_PUBLISHED =
+  "This model is no longer published where the app expects it. Update Persi to download it.";
 const STATES = {
   "flag-off": {
     expect: ["Speech to text", "On this Mac", "Your audio never leaves this Mac.", "Speak replies"],
@@ -99,6 +105,72 @@ const STATES = {
     reject: [NEVER_AUDIO],
     checked: OPENAI_LABEL,
   },
+  // The local speech model (1923) beside the Mac's recognizer, cloud speech off. `local` is the
+  // model's state in the stand-in host; `localDisabled` whether its option can be chosen yet.
+  "local-absent": {
+    query: "state=flag-off&localmodel=absent",
+    expect: [LOCAL, "NVIDIA Parakeet", "Needs a one-time 671 MB download.", "Download"],
+    reject: ["OpenAI", MISSING],
+    checked: "Apple speech recognition",
+    localDisabled: true,
+    // Download is the only way a download starts; one click asks the host once.
+    after: async (page, where) => {
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      await page.getByRole("progressbar").waitFor({ timeout: 3_000 });
+      const calls = await page.evaluate(() => window.__localSpeech);
+      if (calls?.download !== 1) problems.push(`${where}: download asked ${calls?.download} times`);
+    },
+  },
+  "local-partial": {
+    query: "state=flag-off&localmodel=partial",
+    expect: [LOCAL, "Stopped at 288 MB of 671 MB. Download continues from there.", "Download"],
+    reject: [MISSING],
+    localDisabled: true,
+  },
+  "local-downloading": {
+    query: "state=flag-off&localmodel=downloading",
+    expect: [LOCAL, "42% of 671 MB", "Cancel"],
+    reject: [MISSING],
+    localDisabled: true,
+  },
+  "local-verifying": {
+    query: "state=flag-off&localmodel=verifying",
+    expect: [LOCAL, "Checking the download"],
+    reject: ["Cancel", "Download"],
+    localDisabled: true,
+  },
+  "local-failed": {
+    query: "state=flag-off&localmodel=failed",
+    expect: [LOCAL, NOT_PUBLISHED, "Try again"],
+    reject: ["connection", "Connection"],
+    localDisabled: true,
+    error: NOT_PUBLISHED,
+  },
+  "local-ready": {
+    query: "state=flag-off&localmodel=ready",
+    expect: [LOCAL, "Uses 671 MB.", "Downloaded to this Mac.", "Remove"],
+    reject: [MISSING, "Needs a one-time"],
+    checked: "Apple speech recognition",
+    localDisabled: false,
+  },
+  "local-ready-in-use": {
+    query: "state=flag-off&localmodel=ready&localsaved=1",
+    expect: [LOCAL, "Uses 671 MB."],
+    reject: [MISSING, "Remove"],
+    checked: "NVIDIA Parakeet",
+    localDisabled: false,
+  },
+  "local-missing": {
+    query: "state=flag-off&localmodel=absent&localsaved=1",
+    expect: [MISSING, "Download"],
+    localDisabled: true,
+  },
+  "local-no-access": {
+    query: "state=flag-off&localmodel=absent&localscope=read",
+    expect: [LOCAL, "Your access to this Mac does not include downloading the model."],
+    reject: ["Download"],
+    localDisabled: true,
+  },
 };
 
 const problems = [];
@@ -112,7 +184,7 @@ for (const theme of ["light", "dark"]) {
     });
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    await page.goto(`${origin}/?state=${state}&theme=${theme}`);
+    await page.goto(`${origin}/?${spec.query ?? `state=${state}`}&theme=${theme}`);
     await page.locator("#live-agent-speech").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(300);
     const text = await page.evaluate(() => document.body.innerText);
@@ -120,7 +192,7 @@ for (const theme of ["light", "dark"]) {
     const seen = (want) => (want === "radio" ? radios > 0 : text.includes(want));
     for (const want of spec.expect)
       if (!seen(want)) problems.push(`${theme} ${state}: missing "${want}"`);
-    for (const reject of spec.reject)
+    for (const reject of spec.reject ?? [])
       if (seen(reject)) problems.push(`${theme} ${state}: unexpected "${reject}"`);
     if (spec.checked) {
       const checked = await page
@@ -130,6 +202,24 @@ for (const theme of ["light", "dark"]) {
       if (!checked.includes(spec.checked))
         problems.push(`${theme} ${state}: selected "${checked}", want "${spec.checked}"`);
     }
+    if (spec.localDisabled !== undefined) {
+      const radio = page
+        .locator("#live-agent-speech label", { hasText: LOCAL })
+        .locator("[role=radio]");
+      const disabled =
+        (await radio.getAttribute("aria-disabled").catch(() => null)) === "true" ||
+        (await radio.getAttribute("data-disabled").catch(() => null)) !== null;
+      if (disabled !== spec.localDisabled)
+        problems.push(`${theme} ${state}: local option disabled ${disabled}`);
+    }
+    if (spec.error) {
+      const color = await page
+        .getByText(spec.error)
+        .evaluate((el) => el.className)
+        .catch(() => "");
+      if (!color.includes("text-error-foreground"))
+        problems.push(`${theme} ${state}: the error is not in the error colour`);
+    }
     const sideways = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
@@ -138,6 +228,7 @@ for (const theme of ["light", "dark"]) {
     const file = NodePath.join(output, `jarvis-speech-${state}-${theme}.png`);
     await page.screenshot({ path: file, fullPage: true });
     shots.push(file);
+    if (spec.after) await spec.after(page, `${theme} ${state}`);
     console.log(theme, state, JSON.stringify(text.split("\n").filter(Boolean)));
     await page.close();
   }

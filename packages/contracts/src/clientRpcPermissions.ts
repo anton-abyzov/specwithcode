@@ -374,6 +374,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.writingStyleLearn]: AuthSettingsWriteScope,
   [WS_METHODS.writingStyleUpdate]: AuthSettingsWriteScope,
   [WS_METHODS.writingStyleDelete]: AuthSettingsWriteScope,
+  // Persi Jarvis's local speech model (1923): status reads the machine (a folder path) like
+  // Check readiness; download, cancel, verify and remove change it like a machine tool install.
+  [WS_METHODS.speechModelStatus]: AuthFilesystemReadScope,
+  [WS_METHODS.speechModelDownload]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.speechModelCancel]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.speechModelVerify]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.speechModelRemove]: AuthEnvironmentMaintainScope,
   // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,

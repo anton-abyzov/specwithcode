@@ -4,9 +4,9 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 
 /**
- * A speech-to-text model the voice step can offer. Today only the Mac's own recognizer is listed;
- * downloadable models fit the same row once one can be used: its size, a progress bar while it
- * downloads, Cancel, and Use when it is on this Mac.
+ * A speech-to-text model the voice step can offer: the Mac's own recognizer, and the local model
+ * where this build and this Mac can run it. A downloadable model shows its size, a progress bar
+ * while it downloads, Cancel, and Use once it is on this Mac.
  */
 export interface SpeechModel {
   readonly id: string;
@@ -15,11 +15,15 @@ export interface SpeechModel {
   readonly kind: "builtin" | "download";
   /** Download size in bytes; only for `download`. */
   readonly sizeBytes?: number;
-  readonly state: "ready" | "available" | "downloading" | "failed";
+  readonly state: "ready" | "available" | "downloading" | "verifying" | "failed";
   /** 0 to 1 while downloading. */
   readonly progress?: number;
   /** Why the last download stopped, in one sentence. */
   readonly error?: string;
+  /** One more line under the detail, such as where a stopped download continues from. */
+  readonly note?: string;
+  /** Why this person cannot download or cancel here; shown in place of the button. */
+  readonly blocked?: string;
 }
 
 /** The recognizer every Mac has. Speech is turned into text on this Mac; nothing is uploaded. */
@@ -31,12 +35,12 @@ export const MAC_SPEECH_MODEL: SpeechModel = {
   state: "ready",
 };
 
-/** Models that can be used today. A model that cannot run yet is never listed. */
+/** The models every Mac can use. A model that cannot run on this Mac is never listed. */
 export const SPEECH_MODELS: readonly SpeechModel[] = [MAC_SPEECH_MODEL];
 
 const bytes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
-function size(value: number): string {
+export function speechModelSize(value: number): string {
   return value >= 1e9
     ? `${(value / 1e9).toFixed(1)} GB`
     : `${bytes.format(Math.max(1, Math.round(value / 1e6)))} MB`;
@@ -67,6 +71,7 @@ export function SpeechModelList({
       {models.map((model) => {
         const inUse = model.id === current;
         const downloading = model.state === "downloading";
+        const verifying = model.state === "verifying";
         const progress = Math.min(1, Math.max(0, model.progress ?? 0));
         return (
           <li
@@ -91,21 +96,34 @@ export function SpeechModelList({
                   <span className="text-xs font-normal text-muted-foreground">{tx("Default")}</span>
                 )}
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span
+                className={cn(
+                  "text-xs",
+                  model.state === "failed" && model.error
+                    ? "text-error-foreground"
+                    : "text-muted-foreground",
+                )}
+              >
                 {model.state === "failed" && model.error
                   ? model.error
-                  : model.kind === "download" && model.sizeBytes && model.state === "available"
-                    ? tx("{detail} {size} download.", {
-                        detail: tx(model.detail),
-                        size: size(model.sizeBytes),
-                      })
-                    : model.kind === "download" && model.sizeBytes && model.state === "ready"
-                      ? tx("{detail} Uses {size}.", {
+                  : verifying
+                    ? tx("Checking the download")
+                    : model.kind === "download" && model.sizeBytes && model.state === "available"
+                      ? tx("{detail} {size} download.", {
                           detail: tx(model.detail),
-                          size: size(model.sizeBytes),
+                          size: speechModelSize(model.sizeBytes),
                         })
-                      : tx(model.detail)}
+                      : model.kind === "download" && model.sizeBytes && model.state === "ready"
+                        ? tx("{detail} Uses {size}.", {
+                            detail: tx(model.detail),
+                            size: speechModelSize(model.sizeBytes),
+                          })
+                        : tx(model.detail)}
               </span>
+              {model.note && <span className="text-xs text-muted-foreground">{model.note}</span>}
+              {model.blocked && !inUse && model.state !== "ready" && (
+                <span className="text-xs text-muted-foreground">{model.blocked}</span>
+              )}
               {downloading && (
                 <span className="mt-1 flex items-center gap-2">
                   <span
@@ -123,7 +141,7 @@ export function SpeechModelList({
                   </span>
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {percent.format(progress)}
-                    {model.sizeBytes ? ` · ${size(model.sizeBytes)}` : ""}
+                    {model.sizeBytes ? ` · ${speechModelSize(model.sizeBytes)}` : ""}
                   </span>
                 </span>
               )}
@@ -133,7 +151,7 @@ export function SpeechModelList({
                 <CheckIcon aria-hidden className="size-4" />
                 {tx("In use")}
               </span>
-            ) : downloading ? (
+            ) : verifying || (model.blocked && model.state !== "ready") ? null : downloading ? (
               <Button
                 size="sm"
                 variant="outline"

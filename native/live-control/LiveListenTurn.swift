@@ -170,7 +170,7 @@ enum MicStatus: Equatable {
 
   static func missing(_ access: AgentPermissionMap) -> Self? {
     if access[.microphone] != .granted { return .microphone }
-    if access[.speech] != .granted { return .speech }
+    if access[.speech]?.met != true { return .speech }
     return nil
   }
 

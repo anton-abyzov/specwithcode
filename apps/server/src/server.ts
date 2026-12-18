@@ -141,6 +141,7 @@ import * as TelegramChannel from "./channels/TelegramChannel.ts";
 import * as StatusMonitor from "./statusPage/StatusMonitor.ts";
 import * as GoogleAccountService from "./integrations/google/GoogleAccountService.ts";
 import * as WritingStyleService from "./writingStyle/WritingStyleService.ts";
+import * as SpeechModelService from "./speechModel/SpeechModelService.ts";
 import * as GoogleApi from "./integrations/google/GoogleApi.ts";
 import * as GoogleOAuthRoute from "./integrations/google/googleOAuthRoute.ts";
 import * as GoogleSendApproval from "./mcp/toolkits/google/sendApproval.ts";
@@ -1139,6 +1140,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   // Its RPC handlers are registered here, not in ws.ts, for the same reason as Slack's.
   WritingStyleService.layerRpcHandlers,
+  // Persi Jarvis's local speech model (1923): downloads only on the owner's click, one at a time.
+  SpeechModelService.layerRpcHandlers.pipe(Layer.provide(SpeechModelService.layer)),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
   ProviderUsageLimitsIngestion.layer,

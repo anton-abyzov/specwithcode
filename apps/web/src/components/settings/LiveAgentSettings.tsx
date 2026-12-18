@@ -63,6 +63,8 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
 import { LiveAgentTextWindowRows } from "./LiveAgentTextWindowRows";
 import { SpeechBackendChoice } from "./SpeechBackendChoice";
+import { localSpeechOption, WithLocalSpeech } from "./LocalSpeechModel";
+import { voiceGrantMet } from "./speechAccess";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 type Tx = ReturnType<typeof useTx>;
@@ -1031,21 +1033,26 @@ function LiveAgentControls({
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
           {tx("More options")}
         </summary>
-        <SpeechBackendChoice
-          config={config}
-          busy={busy}
-          cloud={cloud}
-          save={async (patch) => {
-            const agreed = config.consent !== null;
-            const saved = await save(patch);
-            // The server clears consent when speech moves: the consent row says why it asks again.
-            if (saved && agreed && patch.speechBackend !== undefined) {
-              setSpeechChanged(true);
-              setModelChanged(false);
-            }
-            return saved;
-          }}
-        />
+        <WithLocalSpeech>
+          {(local) => (
+            <SpeechBackendChoice
+              config={config}
+              busy={busy}
+              cloud={cloud}
+              save={async (patch) => {
+                const agreed = config.consent !== null;
+                const saved = await save(patch);
+                // The server clears consent when speech moves: the consent row says why it asks again.
+                if (saved && agreed && patch.speechBackend !== undefined) {
+                  setSpeechChanged(true);
+                  setModelChanged(false);
+                }
+                return saved;
+              }}
+              extra={local ? [localSpeechOption(local, config, tx)] : []}
+            />
+          )}
+        </WithLocalSpeech>
         <SettingsRow
           id="live-agent-speak"
           title={tx("Speak replies")}
@@ -1219,7 +1226,7 @@ function VoiceIllustration() {
 const VOICE_ACCESS = ["microphone", "speech"] as const;
 
 function hasVoiceAccess(report: LiveAgentPermissionReport): boolean {
-  return VOICE_ACCESS.every((name) => report.permissions[name] === "granted");
+  return VOICE_ACCESS.every((name) => voiceGrantMet(report.permissions[name]));
 }
 
 function VoiceIntroduction(props: {
@@ -1246,7 +1253,7 @@ function VoiceIntroduction(props: {
   const opened = props.practice === "opened";
   const missing =
     props.practice === "access" && props.report
-      ? VOICE_ACCESS.filter((name) => props.report?.permissions[name] !== "granted")
+      ? VOICE_ACCESS.filter((name) => !voiceGrantMet(props.report?.permissions[name]))
       : [];
   const sample = tx("Open a new tab in Safari.");
   return (
@@ -1681,9 +1688,15 @@ function PermissionsRow(props: {
       id="live-agent-permissions"
       title={tx("Permissions")}
       literal
-      description={tx(
-        "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
-      )}
+      description={
+        report?.permissions.speech === "notRequired"
+          ? tx(
+              "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone is only needed for voice.",
+            )
+          : tx(
+              "Allow control and screen recording so Persi can see and act. On older Macs, control is called Accessibility. Microphone and Speech Recognition are only needed for voice.",
+            )
+      }
       control={
         <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onCheck}>
           {tx("Check again")}
@@ -1759,6 +1772,8 @@ function PermissionsRow(props: {
             const state = report.permissions[name];
             const voice = name === "microphone" || name === "speech";
             const needed = !voice && report.required.includes(name);
+            // The local speech model needs no Speech Recognition grant: no row asks for it.
+            if (name === "speech" && state === "notRequired") return null;
             if (
               name === "inputMonitoring" &&
               (state === "notRequired" ||

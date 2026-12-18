@@ -23,6 +23,7 @@ import { USAGE_LIMIT_HISTORY_RPC_METHODS, usageLimitHistoryRpcs } from "./usageL
 import { TEAM_USAGE_RPC_METHODS, teamUsageRpcs } from "./teamUsage.ts";
 import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 import { WRITING_STYLE_RPC_METHODS, writingStyleRpcs } from "./writingStyle.ts";
+import { SPEECH_MODEL_RPC_METHODS, speechModelRpcs } from "./speechModel.ts";
 import { USAGE_MACHINE_REPORT_RPC_METHODS, usageMachineReportRpcs } from "./usageMachineReport.ts";
 import { USAGE_DELIVERED_RPC_METHODS, usageDeliveredRpcs } from "./usageDelivered.ts";
 import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageResetLedger.ts";
@@ -516,6 +517,7 @@ export const WS_METHODS = {
   ...TEAM_USAGE_RPC_METHODS,
   ...SLACK_RPC_METHODS,
   ...WRITING_STYLE_RPC_METHODS,
+  ...SPEECH_MODEL_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
   ...USAGE_RESET_LEDGER_RPC_METHODS,
@@ -2758,6 +2760,11 @@ export const WsWritingStyleRpcGroup = RpcGroup.make(...writingStyleRpcs).middlew
   RpcScopeAuthorization,
 );
 
+/** Persi Jarvis's local speech model download (1923); its own group for the same depth reason. */
+export const WsSpeechModelRpcGroup = RpcGroup.make(...speechModelRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
 /** Old app versions in `runtime/versions`; its own group for the same depth reason. */
 export const WsAppVersionsRpcGroup = RpcGroup.make(WsServerCleanOldAppVersionsRpc).middleware(
   RpcScopeAuthorization,
@@ -2823,6 +2830,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsDesignSystemImportRpcGroup)
   .merge(WsPersonalDataRpcGroup)
   .merge(WsWritingStyleRpcGroup)
+  .merge(WsSpeechModelRpcGroup)
   .merge(WsAppVersionsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
   .merge(WsCoordinatorMessagesRpcGroup)
