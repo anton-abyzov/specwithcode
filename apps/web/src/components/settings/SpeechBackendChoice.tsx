@@ -185,6 +185,9 @@ export function SpeechBackendChoice(props: {
         >
           <p>{speechKeySource(props.config, tx)}</p>
           {talking ? <p>{liveVoiceMinimum(tx)}</p> : null}
+          {talking && !props.config.speak ? (
+            <p>{tx("Speak replies is off, so GPT-Live only listens. Replies show as text.")}</p>
+          ) : null}
           <p>
             {talking
               ? liveVoiceFallback(tx)

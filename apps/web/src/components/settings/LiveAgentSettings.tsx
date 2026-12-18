@@ -851,9 +851,15 @@ function LiveAgentControls({
       <SettingsRow
         id="live-agent-speak"
         title={tx("Speak replies")}
-        description={tx(
-          "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
-        )}
+        description={
+          speech === "openai-live"
+            ? tx(
+                "Off by default. GPT-Live reads short replies aloud. Listening pauses while it speaks.",
+              )
+            : tx(
+                "Off by default. Reads short replies aloud with your Mac voice. Listening pauses while it speaks.",
+              )
+        }
         control={
           <Switch
             checked={config.speak}

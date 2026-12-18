@@ -213,6 +213,7 @@ it("describes GPT-Live voice by its own price, cap and audio, never as transcrip
     hasSpeechKey: true,
     decider: "planner",
     speechBackend: "openai-live",
+    speak: true,
   });
   expect(row.destinations).toEqual(["Anthropic", "OpenAI GPT-Live"]);
   expect(row.leaves).toContain("for the whole open session");
@@ -222,6 +223,16 @@ it("describes GPT-Live voice by its own price, cap and audio, never as transcrip
   expect(row.voice).not.toContain("GPT-Live Transcribe");
   expect(row.voice).toContain("GPT-Live voice, with this Mac as backup.");
   expect(row.voice).toContain("GPT-Live speaks replies");
+  // With Speak replies off, GPT-Live only listens.
+  const quiet = live({
+    provider: "anthropic",
+    hasKey: true,
+    hasSpeechKey: true,
+    decider: "planner",
+    speechBackend: "openai-live",
+  });
+  expect(quiet.voice).toContain("Text replies only.");
+  expect(quiet.voice).not.toContain("GPT-Live speaks replies");
   // Without a key that can pay, speech and replies stay on this Mac.
   const unpaid = live({
     provider: "anthropic",
