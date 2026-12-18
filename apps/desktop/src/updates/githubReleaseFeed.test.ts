@@ -398,12 +398,10 @@ describe("githubReleaseFeed", () => {
     ]);
   });
 
-  it("follows pagination beyond 5 pages and stops on Link cycles", async () => {
-    const cache = createReleaseFeedCache();
+  it("caps default pagination at 5 pages, honors maxPages, and stops on Link cycles", async () => {
     const feed = { owner: "acme", repo: "studio", token: null };
     const base = "https://api.github.com/repos/acme/studio/releases?per_page=30";
-    const seen: string[] = [];
-    const fetchImpl = async (url: string) => {
+    const makeFetch = (seen: string[]) => async (url: string) => {
       seen.push(url);
       const page = Number(new URL(url).searchParams.get("page") ?? "1");
       if (page <= 5) {
@@ -427,13 +425,27 @@ describe("githubReleaseFeed", () => {
       );
     };
 
-    const releases = await fetchReleases(feed, fetchImpl, {
-      cache,
-      stopWhen: (list) =>
-        list.some((release) => release.assets.some((asset) => asset.name === "latest-mac.yml")),
+    const hasManifest = (list: ReadonlyArray<{ assets: ReadonlyArray<{ name: string }> }>) =>
+      list.some((release) => release.assets.some((asset) => asset.name === "latest-mac.yml"));
+
+    // Default cap bounds anonymous walks to 5 pages even when stopWhen never matches.
+    const defaultSeen: string[] = [];
+    const defaultReleases = await fetchReleases(feed, makeFetch(defaultSeen), {
+      cache: createReleaseFeedCache(),
+      stopWhen: hasManifest,
     });
-    expect(seen).toHaveLength(6);
-    expect(releases).toHaveLength(151);
+    expect(defaultSeen).toHaveLength(5);
+    expect(defaultReleases).toHaveLength(150);
+
+    // An explicit maxPages override still reaches deeper pages.
+    const explicitSeen: string[] = [];
+    const explicitReleases = await fetchReleases(feed, makeFetch(explicitSeen), {
+      cache: createReleaseFeedCache(),
+      maxPages: 6,
+      stopWhen: hasManifest,
+    });
+    expect(explicitSeen).toHaveLength(6);
+    expect(explicitReleases).toHaveLength(151);
 
     // Cyclic next link stops after visiting each URL once.
     const cyclicCache = createReleaseFeedCache();

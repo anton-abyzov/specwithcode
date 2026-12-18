@@ -142,6 +142,7 @@ export function FeaturedAcpProviderCards({
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <ProviderInstanceIcon
+                  openModelPreset={null}
                   driverKind={ProviderDriverKind.make("acpRegistry")}
                   displayName={label}
                   acpRegistryAgentId={id}

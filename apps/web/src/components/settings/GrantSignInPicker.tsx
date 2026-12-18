@@ -50,13 +50,16 @@ export function grantSignInRows(
 
 function AccountLogo({ account }: { account: Account }) {
   const brand =
-    providerBrandFor({ driverKind: account.driver }) ??
-    providerBrandForName(account.label, account.driver);
+    providerBrandFor({
+      driverKind: account.driver,
+      openModelPreset: account.openModelPreset ?? null,
+    }) ?? providerBrandForName(account.label, account.driver);
   if (brand) return <ProviderLogo brand={brand} className="size-3.5" />;
   // No bundled mark: the neutral initials, never an empty gap beside the name.
   return (
     <ProviderInstanceIcon
       driverKind={ProviderDriverKind.make(account.driver || "unknown")}
+      openModelPreset={account.openModelPreset ?? null}
       displayName={account.label}
       className="size-3.5"
       iconClassName="size-3.5"

@@ -5,7 +5,7 @@
  * collecting answers that hands coordination to a copy on the release before.
  */
 import { assert, it } from "@effect/vitest";
-import type { ScheduledTask } from "@specweave-studio/contracts";
+import { EnvironmentId, ProviderInstanceId, type ScheduledTask } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -399,6 +399,48 @@ const renameFrom = (client: "mcp" | "mobile", machine: Machine, shown: Scheduled
           },
     )
     .pipe(Effect.result);
+
+it.effect(
+  "rejects a newly pinned snapshot outside the runner's grant, but preserves a track edit",
+  () =>
+    Effect.gen(function* () {
+      yield* at(NOON);
+      const { machines, network } = yield* fleet(["alpha", "beta"]);
+      const [alpha, beta] = machines as [Machine, Machine];
+      yield* alpha.seed({ modelTrack: "daily" });
+      yield* beta.seed();
+      yield* settle(alpha);
+      const shown = yield* listed(beta);
+      network.grant = (from) => ({
+        coordinatorEnvironmentId: EnvironmentId.make(from),
+        projects: { kind: "all" },
+        accounts: { kind: "listed", instanceIds: [ProviderInstanceId.make("claude")] },
+        owner: "self",
+        hopLimit: 2,
+        revoked: false,
+        routines: true,
+        kind: "own",
+      });
+      const save = (modelPinned: boolean) =>
+        beta.service
+          .upsert(
+            taskInput({
+              id: shown.id,
+              projectId: shown.projectId,
+              modelSelection: shown.modelSelection,
+              modelPinned,
+              modelTrack: "lightweight",
+              ...seenOn(shown),
+            }),
+          )
+          .pipe(Effect.result);
+      assert.include(messageOf(yield* save(true)) ?? "", "does not allow that routine's sign-in");
+      assert.isNotTrue((yield* listed(alpha)).modelPinned);
+      assert.equal((yield* save(false))._tag, "Success");
+      assert.equal((yield* listed(alpha)).modelTrack, "lightweight");
+      assert.equal(alpha.fires() + beta.fires(), 0);
+    }),
+);
 
 for (const client of ["mcp", "mobile"] as const)
   it.effect(`a rename from a capped copy keeps how its runner runs the routine (${client})`, () =>

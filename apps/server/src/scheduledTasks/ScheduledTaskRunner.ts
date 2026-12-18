@@ -959,6 +959,7 @@ export const makeRoutineRunner = (deps: RoutineRunnerDeps) =>
                 interactionMode: copy.interactionMode,
                 createdBy: copy.createdBy,
                 creationSource: "server",
+                modelTrack: copy.modelTrack,
                 modelPinned: copy.modelPinned ?? false,
                 check: copy.check ?? null,
                 brief: copy.brief ?? null,
@@ -1332,6 +1333,7 @@ export const makeRoutineRunner = (deps: RoutineRunnerDeps) =>
               runtimeMode: input.runtimeMode,
               interactionMode: input.interactionMode,
               createdBy: input.createdBy ?? existing.createdBy,
+              modelTrack: input.modelTrack ?? existing.modelTrack,
               ...(input.modelPinned === undefined
                 ? existing.modelPinned === undefined
                   ? {}

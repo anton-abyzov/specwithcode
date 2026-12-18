@@ -814,6 +814,7 @@ export function ProviderInstanceCard({
         instanceId,
         driverKind: driverKind ?? instance.driver,
         displayName,
+        openModelPreset: openModelPresetOfEnvironment(instance.environment)?.id,
       })
     : null;
   const titleIconNode = (

@@ -378,7 +378,7 @@ describe("thread notifications", () => {
     await complete();
     expect(state.add).toHaveBeenCalledTimes(1);
     expect(state.add.mock.calls[0]?.[0]?.title).toBe("Thread completed");
-    expect(state.add.mock.calls[0]?.[0]?.description).toBe("Fix the login form");
+    expect(state.add.mock.calls[0]?.[0]?.description).toBe("Another thread: Fix the login form");
   });
 
   it("keeps nested subagents and advisors silent on non-action events and lead-handled questions", async () => {
@@ -522,7 +522,7 @@ describe("thread notifications", () => {
     expect(state.add).toHaveBeenCalledTimes(1);
     const toast = state.add.mock.calls[0]?.[0];
     expect(toast?.title).toBe("Thread completed");
-    expect(toast?.description).toBe("Fix the login form");
+    expect(toast?.description).toBe("Another thread: Fix the login form");
     toast?.actionProps.onClick();
     expect(state.close).toHaveBeenCalledWith("toast-1");
     expect(state.navigate).toHaveBeenCalledWith({

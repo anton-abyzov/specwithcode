@@ -190,6 +190,22 @@ export function selectReleaseCandidates(input: {
   return candidates.sort((a, b) => compareSemverVersions(b.version, a.version));
 }
 
+/**
+ * True once the release list reaches `currentVersion` or an older build.
+ * GitHub lists releases newest first and the updater never downgrades, so
+ * nothing on later pages can beat `currentVersion`.
+ */
+export function hasReleaseAtOrBelow(
+  releases: ReadonlyArray<GitHubRelease>,
+  currentVersion: string,
+): boolean {
+  return releases.some((release) => {
+    if (release.draft) return false;
+    const version = versionFromTag(release.tagName);
+    return version !== null && compareSemverVersions(version, currentVersion) <= 0;
+  });
+}
+
 /** The newest of selectReleaseCandidates, or null. */
 export function selectNewestRelease(input: {
   readonly releases: ReadonlyArray<GitHubRelease>;
@@ -332,6 +348,7 @@ const defaultReleaseFeedCache = createReleaseFeedCache();
 
 const MIN_RATE_LIMIT_BACKOFF_MS = 60_000;
 const MAX_RATE_LIMIT_BACKOFF_MS = 60 * 60_000;
+const DEFAULT_MAX_RELEASE_PAGES = 5;
 
 /** A 429, or a 403 GitHub marks as a rate limit (no requests left, or Retry-After). */
 export function isRateLimitResponse(status: number, headers: Headers): boolean {
@@ -471,8 +488,7 @@ export async function fetchReleases(
     if (etag) cache.answers.set(key, { etag, releases: pageOne, nextUrl });
     else cache.answers.delete(key);
   }
-  const maxPages =
-    options.maxPages !== undefined ? Math.max(1, options.maxPages) : Number.POSITIVE_INFINITY;
+  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_RELEASE_PAGES);
   if (
     !options.stopWhen ||
     options.stopWhen(pageOne) ||

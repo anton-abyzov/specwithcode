@@ -343,6 +343,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.artifactSnapshotsDelete]: AuthFilesystemWriteScope,
   [WS_METHODS.artifactSnapshotsCopyToProject]: AuthFilesystemWriteScope,
 
+  // Share bundles (1930 AC-18): a preview reads the picked files; a freeze keeps a copy of them.
+  [WS_METHODS.shareBundlesPreview]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesList]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesGet]: AuthFilesystemReadScope,
+  [WS_METHODS.shareBundlesFreeze]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesExportZip]: AuthFilesystemWriteScope,
+  [WS_METHODS.shareBundlesDelete]: AuthFilesystemWriteScope,
+
   // Approving a mod lets its code run in every client of this host.
   [WS_METHODS.modsApprove]: AuthSettingsWriteScope,
   [WS_METHODS.modsDisable]: AuthSettingsWriteScope,

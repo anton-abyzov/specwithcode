@@ -104,11 +104,11 @@ export const ghDownload = (key: ToolPlatformKey): PinnedDownload & { file: strin
 };
 
 /** Claude Code's native build, the layout its own installer writes (~/.local/share/claude/versions). */
-export const CLAUDE_VERSION = "2.1.304";
+export const CLAUDE_VERSION = "2.1.346";
 const CLAUDE_SHA256: Record<ProvisionPlatformKey, string> = {
-  "darwin-arm64": "b9ac5374839f14abf3f1f45610637c332b5daee5ce0d1634726cef87aab78e6a",
-  "linux-x64": "ea0f135784631619a7a409d07322ecec964f9cc4fd377508ed1ba3f141f27912",
-  "linux-arm64": "c487117526509ab6d2ee6013e14f181faf68d6d6afe6bb0d4b2b4a9feca5ecb3",
+  "darwin-arm64": "65f4f3b6c732e4207d2aec33a56242f7d56174de531c76ac7ac5af402dc62136",
+  "linux-x64": "b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06",
+  "linux-arm64": "da5e5a2b886c5d1322ceaeb7f187007f7fb43bed5420e570d8de7f136d2f9efb",
 };
 export const claudeDownload = (key: ProvisionPlatformKey): PinnedDownload => ({
   url: `https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/${key}/claude`,

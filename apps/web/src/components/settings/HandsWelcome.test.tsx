@@ -1486,6 +1486,47 @@ it("checks the plan again by itself while the person signs in, and stops once it
   }
 });
 
+it("keeps the sign-in step when a check it runs by itself cannot finish", async () => {
+  vi.useFakeTimers();
+  try {
+    let state = "signed_out";
+    const planStatus = vi.fn(async (_recheck: boolean) =>
+      ok({
+        state,
+        sentence: "",
+        next: "",
+        action: state === "ready" ? "none" : state === "signed_out" ? "sign_in" : "recheck",
+        model: "gpt-6.1-terra",
+        effort: state === "ready" ? "low" : null,
+        version: state === "check_failed" ? null : "0.177.3",
+        resetsAtMs: null,
+        checkedAtMs: 1,
+        tier: "standard",
+        models: [],
+      }),
+    );
+    const { click } = await mount({ enabled: true }, true, {}, { planStatus });
+    await click("Continue");
+    const next = () =>
+      tree.root.findAllByType("button").find((el) => el.children.includes("Continue"))!;
+    expect(next().props.disabled).toBe(true);
+    // Codex slow to answer: the quiet check changes nothing, and the page keeps checking.
+    state = "check_failed";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PLAN_WATCH_MS);
+    });
+    expect(planStatus).toHaveBeenCalledTimes(2);
+    state = "ready";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PLAN_WATCH_MS);
+    });
+    expect(planStatus).toHaveBeenCalledTimes(3);
+    expect(next().props.disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("picks the plan's model and speed on the model page, Terra first, and saves them with Continue", async () => {
   const models = [
     {

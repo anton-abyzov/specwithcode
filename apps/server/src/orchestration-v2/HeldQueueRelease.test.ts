@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { contextCompactCommand, contextRetryCommand } from "./ContextOverflowRecoveryWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
@@ -294,4 +295,136 @@ it.effect("accepts a notice sent to an idle thread, and the same notice sent aga
     assert.equal(again.message.id, sent.message.id);
     assert.deepEqual(yield* runs(threadId), ["completed"]);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "Resolve refuses running work, then preserves a person's Stop and the order of held messages",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:resolve-stopped");
+      yield* createThread(threadId);
+      yield* send(threadId, "request", "start_immediately", "user");
+      yield* send(threadId, "one", "queue_after_active", "schedule");
+      yield* send(threadId, "two", "queue_after_active", "user");
+      const settle = {
+        type: "thread.settle" as const,
+        threadId,
+        commandId: CommandId.make("refuse:active"),
+        directResolve: true,
+      };
+      yield* orchestrator.dispatch(settle).pipe(Effect.flip);
+      assert.deepEqual((yield* runs(threadId)).slice(1), ["queued", "queued"]);
+      yield* stop(threadId);
+      const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.slice(1);
+      yield* orchestrator.dispatch({ ...settle, commandId: CommandId.make("resolve:stopped") });
+      yield* send(threadId, "scheduled", "queue_after_active", "schedule").pipe(Effect.flip);
+      assert.deepEqual(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.slice(1),
+        queued.map((r) => ({ ...r, queueHeldForResolution: true })),
+      );
+      assert.deepEqual(yield* runs(threadId), ["interrupted", "queued:held", "queued:held"]);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        threadId,
+        commandId: CommandId.make("reopen"),
+        reason: "user",
+      });
+      assert.deepEqual(yield* runs(threadId), ["interrupted", "queued:held", "queued:held"]);
+      yield* send(threadId, "go on", "start_immediately", "user");
+      assert.deepEqual(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.slice(1, 3).map((r) => r.id),
+        queued.map((r) => r.id),
+      );
+      assert.deepEqual((yield* runs(threadId)).slice(1, 3), ["queued", "queued"]);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["settled", "active"])(
+  "rejects delayed automatic recovery and resume while the Resolve hold is %s",
+  (stage) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:recovery-" + stage);
+      yield* createThread(threadId);
+      yield* send(threadId, "work", "start_immediately", "user");
+      yield* send(threadId, "guard", "queue_after_active", "schedule");
+      yield* stop(threadId);
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        threadId,
+        directResolve: true,
+        commandId: CommandId.make("resolve:" + stage),
+      });
+      if (stage === "active") {
+        yield* orchestrator.dispatch({
+          type: "thread.unsettle",
+          threadId,
+          reason: "user",
+          commandId: CommandId.make("reopen:" + stage),
+        });
+      }
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const stopped = before.runs[0]!;
+      const compact = contextCompactCommand(threadId, stopped.id);
+      const retry = contextRetryCommand(threadId, stopped.id, null);
+      for (const command of [
+        compact,
+        retry,
+        {
+          ...retry,
+          commandId: CommandId.make("route-escalate:" + threadId),
+          messageId: MessageId.make("route-escalate:" + threadId),
+          manualContinuationOfRunId: stopped.id,
+        },
+        {
+          ...retry,
+          createdBy: "agent" as const,
+          commandId: CommandId.make("command:lost-work-wake:" + stopped.id),
+          messageId: MessageId.make("lost-work-wake:" + stopped.id),
+        },
+        {
+          ...compact,
+          commandId: CommandId.make("server:idle-compact:" + threadId),
+          messageId: MessageId.make("message:idle-compact:" + threadId),
+        },
+        {
+          type: "queue.resume" as const,
+          threadId,
+          commandId: CommandId.make("command:restart-queue-resume:" + stopped.id),
+        },
+        {
+          type: "queue.resume" as const,
+          threadId,
+          commandId: CommandId.make("command:away-hold-released:" + threadId),
+        },
+      ]) {
+        const refusal = yield* orchestrator.dispatch(command).pipe(Effect.flip);
+        assert.include(
+          String("cause" in refusal ? refusal.cause : ""),
+          "Resolve kept this queue on hold",
+        );
+      }
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.thread.settledOverride, stage);
+      assert.deepEqual(after.runs, before.runs);
+      assert.deepEqual(after.messages, before.messages);
+      if (stage === "active") {
+        const resume = {
+          type: "queue.resume" as const,
+          threadId,
+          commandId: CommandId.make("explicit-resume"),
+        };
+        yield* orchestrator.dispatch(resume);
+        yield* orchestrator.dispatch(resume);
+        const resumed = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.deepEqual(
+          resumed.map((r) => r.id),
+          before.runs.map((r) => r.id),
+        );
+        assert.isNotTrue(resumed[1]!.queueHeld);
+        assert.isUndefined(resumed[1]!.queueHeldForResolution);
+        assert.notEqual(resumed[1]!.status, "queued");
+      }
+    }).pipe(Effect.provide(layerTest)),
 );

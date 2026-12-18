@@ -1237,6 +1237,19 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
 });
 
 describe("ClaudeAdapterV2 native protocol logging", () => {
+  it("explains an incompatible CLI without repeating the SDK error", () => {
+    assert.include(
+      ClaudeAdapterV2.claudeProcessEndedMessage(
+        "This Claude Code is too old to read MCP servers from the initialize request",
+      ),
+      "Update Claude Code",
+    );
+    assert.equal(
+      ClaudeAdapterV2.claudeProcessEndedMessage("unrelated"),
+      ClaudeAdapterV2.CLAUDE_PROCESS_ENDED_MESSAGE,
+    );
+  });
+
   it("injects thread-scoped MCP configuration without logging the credential", () => {
     const threadId = ThreadId.make("thread-claude-mcp");
     McpProviderSession.setMcpProviderSession({
@@ -1300,6 +1313,65 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
       assert.equal(
         options.env?.SPECWITHCODE_STUDIO_MCP_AUTHORIZATION,
         "Bearer secret-claude-token",
+      );
+      assert.strictEqual(ClaudeAdapterV2.claudeMcpDeliveryOptions(options), options);
+      const scrubbed = {
+        ...options,
+        env: { ...options.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" },
+      };
+      const launch = ClaudeAdapterV2.claudeMcpDeliveryOptions(scrubbed);
+      assert.equal(launch.mcpServersDelivery, "initialize");
+      assert.deepInclude(launch.mcpServers?.["studio-code"], {
+        headers: { Authorization: "Bearer secret-claude-token" },
+      });
+      assert.equal(launch.env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+      assert.isUndefined(launch.env?.SPECWITHCODE_STUDIO_MCP_AUTHORIZATION);
+      assert.notInclude(
+        JSON.stringify(ClaudeAdapterV2.loggedClaudeQueryOptions(launch)),
+        "secret-claude-token",
+      );
+      assert.notInclude(JSON.stringify(scrubbed.mcpServers), "secret-claude-token");
+      for (const scrub of ["true", "yes", "on", "TRUE"]) {
+        for (const override of [
+          { env: { ...options.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: scrub } },
+          { settings: { env: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: scrub } } },
+        ]) {
+          assert.equal(
+            ClaudeAdapterV2.claudeMcpDeliveryOptions({ ...options, ...override })
+              .mcpServersDelivery,
+            "initialize",
+          );
+        }
+      }
+      for (const key of ["sdk-url", "sdk-url=ws://localhost"]) {
+        assert.throws(
+          () =>
+            ClaudeAdapterV2.claudeMcpDeliveryOptions({
+              ...scrubbed,
+              extraArgs: { [key]: "ws://localhost" },
+            }),
+          /Remove --sdk-url/,
+        );
+      }
+      assert.throws(
+        () =>
+          ClaudeAdapterV2.claudeMcpDeliveryOptions({
+            ...scrubbed,
+            executableArgs: ["--sdk-url=ws://localhost"],
+          }),
+        /Remove --sdk-url/,
+      );
+      ClaudeAdapterV2.assertPrivateMcpArgs(
+        ["--mcp-config", JSON.stringify(options.mcpServers)],
+        "Bearer secret-claude-token",
+      );
+      assert.throws(
+        () =>
+          ClaudeAdapterV2.assertPrivateMcpArgs(
+            ["--mcp-config", JSON.stringify(launch.mcpServers)],
+            "Bearer secret-claude-token",
+          ),
+        /private MCP header/,
       );
     } finally {
       McpProviderSession.clearMcpProviderSession(threadId);
@@ -3038,6 +3110,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     });
 
   const makeWakeHarnessWithOptions = (options?: {
+    readonly reconnect?: (queue: Queue.Queue<SDKMessage>) => Effect.Effect<boolean>;
     readonly settings?: ClaudeSettings;
     readonly close?: (sdkMessages: Queue.Queue<SDKMessage>) => Effect.Effect<void>;
     readonly interrupt?: Effect.Effect<void, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
@@ -3109,6 +3182,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               openedOptions = input.options;
               openCount += 1;
               return {
+                ...(options?.reconnect
+                  ? { reconnectMcpServerIfDown: () => options.reconnect!(sdkMessages) }
+                  : {}),
                 messages: Stream.fromQueue(sdkMessages).pipe(
                   Stream.flatMap((message) =>
                     Stream.make(message).pipe(
@@ -3211,6 +3287,51 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         hasPendingBackgroundWork,
       };
     });
+  it.effect("does not enqueue a prompt on a prepared process that exits during reconnect", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let reconnects = 0;
+        const harness = yield* makeWakeHarnessWithOptions({
+          reconnect: (queue) =>
+            Effect.gen(function* () {
+              reconnects++;
+              yield* Queue.shutdown(queue);
+              yield* Effect.yieldNow;
+              return false;
+            }),
+        });
+        const { threadId, providerThread, runtime } = harness;
+        McpProviderSession.setMcpProviderSession({
+          environmentId: EnvironmentId.make("environment-reconnect"),
+          threadId,
+          providerSessionId: "prepared-reconnect",
+          providerInstanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:1/mcp",
+          authorizationHeader: "Bearer fixture-only",
+          browserToolsAvailable: true,
+        });
+        try {
+          const turn = makeClaudeTestTurnInput({
+            threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-dead-reconnect"),
+            text: "List threads.",
+            attachments: [],
+          });
+          yield* runtime.prepareTurn!(turn);
+          const exit = yield* Effect.exit(runtime.startTurn(turn));
+          assert.equal(reconnects, 1);
+          assert.equal(exit._tag, "Failure");
+          assert.equal(harness.offeredMessages.length, 0);
+          assert.equal(harness.getOpenCount(), 1);
+        } finally {
+          McpProviderSession.clearMcpProviderSession(threadId);
+        }
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+    ),
+  );
+
   const makeWakeHarness = makeWakeHarnessWithOptions();
 
   it.effect("asks for prompt suggestions and offers the one after result for that run", () =>

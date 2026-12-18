@@ -12,6 +12,8 @@ import {
   LIVE_AGENT_PLAN_TIERS,
   LIVE_AGENT_PLAN_WARM_SENTENCE,
   parsePlanStatus,
+  planCodexOlderThanTested,
+  planCodexTestedPhrase,
   planFastestModel,
   planModelStepMs,
   planTierRuns,
@@ -98,7 +100,9 @@ export function usePlanStatus(bridge: HandsBridge, wanted: boolean) {
         const result = await bridge.planStatus(recheck);
         if (ticket.current !== mine) return;
         const status = result.ok ? parsePlanStatus(result.value) : null;
-        if (status) return setCheck({ kind: "read", status });
+        // A check that could not finish (Codex slow to answer) is a failed one too.
+        if (status && !(quiet && status.state === "check_failed"))
+          return setCheck({ kind: "read", status });
         if (!quiet) setCheck({ kind: "failed", error: result.ok ? "unavailable" : result.error });
       } catch {
         if (ticket.current === mine && !quiet) setCheck({ kind: "failed", error: "unavailable" });
@@ -452,14 +456,21 @@ export function planText(status: LiveAgentPlanStatus, tx: Tx): PlanText {
         tone: "problem",
         label: tx("Untested Codex version"),
         sentence: status.version
-          ? tx("Codex {version} has not been tested with {name}.", {
+          ? tx("Codex {version} has not been tested with {name}. It was tested with {tested}.", {
               version: status.version,
               name,
+              tested: planCodexTestedPhrase(),
             })
-          : tx("This Codex version has not been tested with {name}.", { name }),
-        next: tx(
-          "Update Persi, or install the Codex version it was tested with. Then check again.",
-        ),
+          : tx("This Codex version has not been tested with {name}. It was tested with {tested}.", {
+              name,
+              tested: planCodexTestedPhrase(),
+            }),
+        // Persi's own Codex is not installed while another Codex is on this Mac, so the way out
+        // is Codex itself (when it is older) or another model.
+        next:
+          status.version && planCodexOlderThanTested(status.version)
+            ? tx("Update Codex, or choose another model. Then check again.")
+            : tx("Choose another model, or check again after a Persi update."),
       };
     case "no_model":
       return {

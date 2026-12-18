@@ -15,7 +15,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { accountInGrant, projectInGrant } from "../fleet/workGrantPolicy.ts";
+import { routineDefinitionAllowed } from "./ScheduledTaskGrantGate.ts";
+import { projectInGrant } from "../fleet/workGrantPolicy.ts";
 import type { ReceiverCaller } from "../handoff/HandoffReceiver.ts";
 import { exceededDispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
 import {
@@ -166,7 +167,12 @@ export const makeTransferIn = (deps: TransferInDeps) => {
           "This machine's work grant for that machine leaves this project out.",
         );
       const routine = request.routine;
-      if (!accountInGrant(grant.accounts, routine.modelSelection.instanceId))
+      if (
+        !(yield* routineDefinitionAllowed(grant.accounts, project.id, {
+          ...routine,
+          ownThread: request.ownThread,
+        }))
+      )
         return yield* refuse(
           403,
           "This machine's work grant does not allow that routine's sign-in.",
@@ -202,6 +208,7 @@ export const makeTransferIn = (deps: TransferInDeps) => {
         interactionMode: routine.interactionMode,
         createdBy: routine.createdBy,
         creationSource: "server",
+        modelTrack: routine.modelTrack,
         modelPinned: routine.modelPinned ?? false,
         check: routine.check ?? null,
         brief: routine.brief ?? null,

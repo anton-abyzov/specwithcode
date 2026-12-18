@@ -2,6 +2,7 @@ import { assert, beforeEach, describe, it } from "@effect/vitest";
 import {
   type AccessRequestSubject,
   accessGrantKey,
+  ComputerUseActionResult,
   ComputerUseToolError,
   type DeviceSummary,
   EnvironmentId,
@@ -10,6 +11,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as ComputerUseBroker from "../computerUse/ComputerUseBroker.ts";
 import type { McpThreadInvocationScope } from "../mcp/McpInvocationContext.ts";
@@ -148,6 +150,177 @@ describe("appSubject", () => {
         detail: AccessGate.APP_ACCESS_DETAIL,
         icon: { mimeType: "image/png", data: "iVBORw0KGgo=" },
       });
+    }),
+  );
+
+  const appNamed = (application: { name: string; displayName?: string }) =>
+    withBroker(() =>
+      Effect.succeed({
+        platform: "darwin",
+        permissions: { screenRecording: true, accessibility: true },
+        application,
+      }),
+    );
+
+  it.effect("labels a running app by the running name the grant covers, then its full name", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Visual Studio Code").pipe(
+        appNamed({ name: "Code", displayName: "Visual Studio Code" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Code"));
+      assert.strictEqual(subject.key, AccessGate.appGrantKey("Code"));
+      assert.strictEqual(subject.label, "Code (Visual Studio Code)");
+      assert.strictEqual(AccessGate.accessTitle([subject]), "Use Code (Visual Studio Code)");
+    }),
+  );
+
+  it.effect("labels the app once when its full name is its running name", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("notes").pipe(
+        appNamed({ name: "Notes", displayName: " notes " }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Notes"));
+      assert.strictEqual(subject.label, "Notes");
+      assert.strictEqual(AccessGate.accessTitle([subject]), "Use Notes");
+    }),
+  );
+
+  it.effect("names the running app a crafted full name would hide", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Notes Terminal Helper").pipe(
+        appNamed({ name: "Terminal", displayName: "Notes Terminal Helper" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Terminal"));
+      assert.isTrue(subject.label.startsWith("Terminal"));
+      assert.strictEqual(subject.label, "Terminal (Notes Terminal Helper)");
+    }),
+  );
+
+  it.effect("drops a full name that could hide, reverse or push out the running name", () =>
+    Effect.gen(function* () {
+      for (const displayName of [
+        "Notes (Terminal)\u202E", // right-to-left override
+        "Notes Terminal\u202E",
+        "Terminal \u2066Notes\u2069", // directional isolate
+        "Terminal\u200B", // zero-width space
+        "Terminal\uFEFF Tools",
+        "Terminal\u0007 Tools", // control character
+        "Terminal\tTools",
+        "Terminal \uE000 Tools", // private use
+        "Terminal \u0378 Tools", // unassigned
+        "Terminal\u3164 Tools", // a letter that renders blank
+        "Terminal Tools (Beta)",
+        "Notes\uFF09 Terminal \uFF08Notes", // fullwidth parentheses
+        "Terminal \u2768Tools\u2769", // ornamental parentheses
+        "Terminal [Tools]",
+        "Terminal \u17B4 Tools", // an invisible vowel sign
+        "Terminal x\u0301\u0301\u0301", // stacked combining marks
+        `Terminal ${"x".repeat(40)}`, // 49 characters
+      ]) {
+        AccessGate.clearAppSubjectCache();
+        const subject = yield* AccessGate.appSubject("Terminal").pipe(
+          appNamed({ name: "Terminal", displayName }),
+        );
+        assert.strictEqual(subject.label, "Terminal", JSON.stringify(displayName));
+        assert.strictEqual(subject.key, accessGrantKey("app", "Terminal"));
+      }
+    }),
+  );
+
+  it.effect("compares names in one Unicode form, spaces collapsed, as whole words", () =>
+    Effect.gen(function* () {
+      const label = (name: string, displayName: string) => {
+        AccessGate.clearAppSubjectCache();
+        return AccessGate.appSubject(name).pipe(
+          appNamed({ name, displayName }),
+          Effect.map((subject) => subject.label),
+        );
+      };
+      assert.strictEqual(
+        yield* label("Code", "Visual\u00A0Studio   Code"),
+        "Code (Visual Studio Code)",
+      );
+      assert.strictEqual(yield* label("Caf\u00E9", "Cafe\u0301"), "Caf\u00E9");
+      assert.strictEqual(yield* label("Caf\u00E9", "Cafe\u0301 Pro"), "Caf\u00E9 (Caf\u00E9 Pro)");
+      assert.strictEqual(yield* label("Arc", "Search"), "Arc");
+      assert.strictEqual(yield* label("Arc", "Archive Utility"), "Arc");
+      assert.strictEqual(yield* label("Arc", "The Arc Browser"), "Arc (The Arc Browser)");
+      const longest = `Terminal ${"x".repeat(39)}`;
+      assert.strictEqual(yield* label("Terminal", longest), `Terminal (${longest})`);
+    }),
+  );
+
+  it("caps the full name the desktop app may send", () => {
+    const decode = Schema.decodeUnknownSync(ComputerUseActionResult);
+    const result = (displayName: string) => ({
+      platform: "darwin",
+      permissions: { screenRecording: true, accessibility: true },
+      application: { name: "Code", displayName },
+    });
+    assert.strictEqual(decode(result("x".repeat(80))).application?.displayName, "x".repeat(80));
+    assert.throws(() => decode(result("x".repeat(81))));
+  });
+
+  const counted = (answers: ReadonlyArray<ComputerUseActionResult["application"]>) => {
+    let lookups = 0;
+    const lookUp = withBroker(() =>
+      Effect.sync(() => ({
+        platform: "darwin",
+        permissions: { screenRecording: true, accessibility: true },
+        application: answers[Math.min(lookups++, answers.length - 1)],
+      })),
+    );
+    return { lookUp, lookups: () => lookups };
+  };
+
+  it.effect("looks an app up once and answers the next ask from memory", () =>
+    Effect.gen(function* () {
+      const { lookUp, lookups } = counted([
+        { name: "Code", displayName: "Visual Studio Code", bundleId: "com.microsoft.VSCode" },
+      ]);
+      const first = yield* AccessGate.appTarget("Visual Studio Code").pipe(lookUp);
+      const again = yield* AccessGate.appTarget(" visual studio code ").pipe(lookUp);
+      assert.strictEqual(lookups(), 1);
+      assert.deepEqual(again, first);
+      assert.strictEqual(again.name, "Code");
+      assert.strictEqual(again.subject.label, "Code (Visual Studio Code)");
+    }),
+  );
+
+  it.effect("asks again after a lookup that found no installed app", () =>
+    Effect.gen(function* () {
+      const { lookUp, lookups } = counted([
+        { name: "Visual Studio Code" },
+        { name: "Code", displayName: "Visual Studio Code", bundleId: "com.microsoft.VSCode" },
+      ]);
+      const first = yield* AccessGate.appTarget("Visual Studio Code").pipe(lookUp);
+      assert.strictEqual(first.name, "Visual Studio Code");
+      const again = yield* AccessGate.appTarget("Visual Studio Code").pipe(lookUp);
+      assert.strictEqual(lookups(), 2);
+      assert.strictEqual(again.name, "Code");
+      assert.strictEqual(again.subject.key, accessGrantKey("app", "Code"));
+    }),
+  );
+
+  it.effect("labels the app by its running name when the desktop app sends no full name", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Visual Studio Code").pipe(
+        appNamed({ name: "Code" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Code"));
+      assert.strictEqual(subject.label, "Code");
+      assert.strictEqual(AccessGate.accessTitle([subject]), "Use Code");
+    }),
+  );
+
+  it.effect("keeps the app's own running name as the label, so it is still refused", () =>
+    Effect.gen(function* () {
+      const subject = yield* AccessGate.appSubject("Persi Helper Tools").pipe(
+        appNamed({ name: "Persi", displayName: "Persi Helper Tools" }),
+      );
+      assert.strictEqual(subject.key, accessGrantKey("app", "Persi"));
+      assert.strictEqual(subject.label, "Persi");
+      assert.isTrue(AccessGate.isSpecWithCodeApp(subject.label));
     }),
   );
 

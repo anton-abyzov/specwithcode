@@ -254,8 +254,10 @@ const requireAppAccess = (
     if (missing.length === 0) return names;
 
     const subjects: Array<AccessRequestSubject> = [];
+    // The names computer_open takes, not the card's labels.
+    const runningNames: Array<string> = [];
     for (const name of missing) {
-      const subject = yield* AccessGate.appSubject(name);
+      const { subject, name: runningName } = yield* AccessGate.appTarget(name);
       // A bundle filename can resolve to a different localized name from the
       // window owner. Do not ask for one app and dispatch to the other.
       if (action.kind !== "open" && subject.key !== AccessGate.appGrantKey(name)) {
@@ -265,9 +267,11 @@ const requireAppAccess = (
         });
       }
       subjects.push(subject);
+      runningNames.push(runningName);
     }
     const title = AccessGate.accessTitle(subjects);
     const labels = title.replace(/^Use /, "");
+    const bringBack = `Bring ${AccessGate.joinNames(runningNames)} forward with computer_open, then try again.`;
     const verb =
       action.kind === "open" ? "open" : action.kind === "screenshot" ? "capture" : "work in";
     const result = yield* AccessGate.ensureAccess({
@@ -296,12 +300,12 @@ const requireAppAccess = (
     for (const name of now) {
       if (AccessGate.isSpecWithCodeApp(name)) {
         return yield* new ComputerUseToolError({
-          reason: `The app in front changed while the user was answering: Persi is there now. ${AccessGate.SELF_CONTROL_REFUSAL} Bring ${labels} forward with computer_open, then try again.`,
+          reason: `The app in front changed while the user was answering: Persi is there now. ${AccessGate.SELF_CONTROL_REFUSAL} ${bringBack}`,
         });
       }
       if (grantedKeys.has(AccessGate.appGrantKey(name)) || (yield* isAllowed(name))) continue;
       return yield* new ComputerUseToolError({
-        reason: `The app in front changed while the user was answering: ${name} is there now, not ${labels}, which the user allowed. Bring ${labels} forward with computer_open, then try again.`,
+        reason: `The app in front changed while the user was answering: ${name} is there now, not ${labels}, which the user allowed. ${bringBack}`,
       });
     }
     return now;

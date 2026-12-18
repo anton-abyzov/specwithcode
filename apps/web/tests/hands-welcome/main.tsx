@@ -140,7 +140,10 @@ const PLAN_MODELS = [
 ] as const;
 /** What the server's plan check answers, with a reset in two hours for a reached limit. */
 function planStatus() {
-  const text = describePlanState(planState);
+  // An untested Codex is a newer release than any tested one, as after a Codex update.
+  const version =
+    planState === "codex_missing" ? null : planState === "untested_version" ? "0.180.0" : "0.177.3";
+  const text = describePlanState(planState, undefined, version);
   return {
     state: planState,
     sentence: text.sentence,
@@ -148,7 +151,7 @@ function planStatus() {
     action: text.action,
     model: planPicked.model,
     effort: planState === "ready" || planState === "limit_reached" ? "low" : null,
-    version: planState === "codex_missing" ? null : "0.177.3",
+    version,
     resetsAtMs: planState === "limit_reached" ? Date.now() + 2 * 3_600_000 : null,
     checkedAtMs: Date.now(),
     tier: planPicked.tier,

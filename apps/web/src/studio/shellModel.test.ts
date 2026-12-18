@@ -16,6 +16,7 @@ import {
   parseThreadSort,
   providerShortLabel,
   shortModelName,
+  threadAttentionOpenTarget,
   threadAttentionWord,
   threadRowLead,
   threadsSummary,
@@ -87,6 +88,13 @@ describe("model and provider names", () => {
     expect(providerShortLabel({ driverKind: "claudeAgent", displayName: "Work" }, "work")).toBe(
       "Claude Code",
     );
+    // An open model run through Claude Code is named for its vendor.
+    expect(
+      providerShortLabel(
+        { driverKind: "claudeAgent", displayName: "My route", openModelPreset: "deepseek" },
+        "claudeAgent_deepseek",
+      ),
+    ).toBe("DeepSeek");
     expect(providerShortLabel({ driverKind: "codex", displayName: "Codex 2" }, "codex2")).toBe(
       "Codex",
     );
@@ -600,6 +608,49 @@ describe("a project's Threads pane", () => {
     expect(threadAttentionWord(parent, attention([action("parent", "Worker")]))).toBeNull();
     expect(threadAttentionWord(parent, attention([]))).toBeNull();
     expect(threadAttentionWord(parent)).toBeNull();
+  });
+  it("opens the subagent whose ask alone puts its parent under Needs you", () => {
+    const parent = thread({ id: "parent" });
+    const action = (threadId: string, environmentId = "host-1") => ({
+      key: threadId,
+      environmentId,
+      projectId: "project-1",
+      threadId,
+      reason: "approval" as const,
+      generation: "g",
+      revision: "r",
+      title: threadId,
+      freshness: "live" as const,
+    });
+    const attention = (actions: ReturnType<typeof action>[]): ProjectAttention => ({
+      roots: [
+        {
+          key: "parent",
+          thread: parent,
+          coordinator: false,
+          freshness: "live",
+          actions,
+          working: false,
+          descendantWorking: false,
+        },
+      ],
+      count: actions.length > 0 ? 1 : 0,
+      working: 0,
+      complete: true,
+      staleCount: 0,
+      label: "1 needs you",
+    });
+    expect(threadAttentionOpenTarget(parent, attention([action("child")]))).toBe("child");
+    // Several subagents ask: the first to ask opens.
+    expect(threadAttentionOpenTarget(parent, attention([action("a"), action("b")]))).toBe("a");
+    // The thread's own ask is answered on the thread itself.
+    expect(
+      threadAttentionOpenTarget(parent, attention([action("child"), action("parent")])),
+    ).toBeNull();
+    // A subagent on another machine is not one the pane can open beside its parent.
+    expect(threadAttentionOpenTarget(parent, attention([action("child", "host-2")]))).toBeNull();
+    expect(threadAttentionOpenTarget(parent, attention([]))).toBeNull();
+    expect(threadAttentionOpenTarget(parent)).toBeNull();
   });
   it("gives each row one status tone", () => {
     expect(threadTone(thread({ hasPendingUserInput: true }))).toBe("waiting");

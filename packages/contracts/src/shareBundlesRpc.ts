@@ -1,0 +1,47 @@
+import { Rpc } from "effect/rpc";
+import * as Schema from "effect/Schema";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import {
+  ShareBundleDeleteResult,
+  ShareBundleDetail,
+  ShareBundleError,
+  ShareBundleIdInput,
+  ShareBundleList,
+  ShareBundleListInput,
+  ShareFreezeInput,
+  ShareExportInput,
+  SharePreview,
+  SharePreviewInput,
+} from "./shareBundles.ts";
+
+export const SHARE_BUNDLES_RPC_METHODS = {
+  shareBundlesPreview: "shareBundles.preview",
+  shareBundlesFreeze: "shareBundles.freeze",
+  shareBundlesList: "shareBundles.list",
+  shareBundlesGet: "shareBundles.get",
+  shareBundlesExportZip: "shareBundles.exportZip",
+  shareBundlesDelete: "shareBundles.delete",
+} as const;
+
+const M = SHARE_BUNDLES_RPC_METHODS;
+const error = Schema.Union([ShareBundleError, EnvironmentAuthorizationError]);
+
+/** Share bundles (1930), registered as their own group (see `WsShareBundlesRpcGroup`). */
+export const shareBundlesRpcs = [
+  // Reads the picked files and writes nothing.
+  Rpc.make(M.shareBundlesPreview, { payload: SharePreviewInput, success: SharePreview, error }),
+  Rpc.make(M.shareBundlesFreeze, { payload: ShareFreezeInput, success: ShareBundleDetail, error }),
+  Rpc.make(M.shareBundlesList, { payload: ShareBundleListInput, success: ShareBundleList, error }),
+  Rpc.make(M.shareBundlesGet, { payload: ShareBundleIdInput, success: ShareBundleDetail, error }),
+  Rpc.make(M.shareBundlesExportZip, {
+    payload: ShareExportInput,
+    success: ShareBundleIdInput,
+    error,
+  }),
+  Rpc.make(M.shareBundlesDelete, {
+    payload: ShareBundleIdInput,
+    success: ShareBundleDeleteResult,
+    error,
+  }),
+] as const;

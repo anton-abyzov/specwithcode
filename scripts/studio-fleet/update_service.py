@@ -16,7 +16,7 @@ import time
 
 from installation_descriptor import owned_path
 import live_database
-from quiescence import managed_tunnel_pids, server_browser_pids
+from quiescence import managed_tunnel_pids, resource_monitor_pids, server_browser_pids
 from update_read import TERMINAL_RUNS, run_work
 
 
@@ -198,7 +198,7 @@ def _name(value):
 def descendant_names(pid, processes, home=None):
     """Executable basenames beneath the service, with counts; the one supervisor is left out, and
     with the service's `home` its own server browser (which an update stops itself) and its own
-    tunnel (which never keeps it waiting) unless nothing else is there. Only `ps comm` is read, never argv, so no argument or secret can appear."""
+    tunnel and resource monitor (which never keep it waiting) unless nothing else is there. Only `ps comm` is read, never argv, so no argument or secret can appear."""
     names, pending, seen, supervisor, tree = {}, [pid], {pid}, False, []
     while pending:
         parent = pending.pop()
@@ -212,6 +212,7 @@ def descendant_names(pid, processes, home=None):
                 continue
             tree.append(child)
     spared = (server_browser_pids(processes, pid, home, tree) | managed_tunnel_pids(processes, pid, home, tree)
+              | resource_monitor_pids(processes, pid, home, tree)
               if home and tree and pid in processes else set())
     for child in [item for item in tree if item['pid'] not in spared] or tree:
         name = _name(child['executable'])

@@ -9,6 +9,10 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { TeamRules, teamRulesOf } from "../teamRules/TeamRules.ts";
+import { parseTeamRulesText } from "@specweave-studio/shared/teamRules";
+import { routineCopyOf } from "./ScheduledTaskCopies.ts";
+import { definitionHashOf } from "./ScheduledTaskDefinitionHash.ts";
 import { followOccurrence } from "./ScheduledTaskOccurrence.ts";
 import { fallbackOrigin, readRouteState } from "./ScheduledTaskProviderRoute.ts";
 import {
@@ -787,7 +791,7 @@ it.effect("follows the newest occurrences first, and gives up on a run that neve
     yield* run((service) =>
       Effect.gen(function* () {
         const { task } = yield* service.upsert(taskInput());
-        // Sixty earlier occurrences whose runs sit held in their queue.
+        // A manual run tests follow order while scheduled ticks coalesce behind a queued occurrence.
         for (let index = 0; index < 60; index++) {
           const at = DateTime.formatIso(DateTime.makeUnsafe(START - (61 - index) * 60_000));
           const messageId = `scheduled-task-message:held-${index}`;
@@ -818,6 +822,8 @@ it.effect("follows the newest occurrences first, and gives up on a run that neve
           });
         }
         yield* fireNext;
+        assert.deepEqual(state.sent, []);
+        yield* service.runNow({ id: task.id });
         yield* insertRun({
           runId: "run-scheduled",
           ordinal: 100,
@@ -1227,6 +1233,339 @@ it.effect("fails an unpinned routine instead of starting it on a per-token model
         const row = yield* taskRow;
         assert.equal(row.last_run_status, "failed");
         assert.include(String(row.last_run_error), "billed per use");
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+const daily = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
+const backup = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+const routineSettings = {
+  ...DEFAULT_SERVER_SETTINGS,
+  threadModelMode: "tracks" as const,
+  modelLanes: { routine: [daily, backup], complex: [backup] },
+};
+const haikuReady = withModel(
+  provider("claudeAgent_2", "claudeAgent", {
+    auth: { status: "authenticated", type: "subscription" },
+  }),
+  "claude-haiku-4-5",
+);
+
+it.effect(
+  "persists the routine track through an older edit, rechecks it on a reused thread, and respects a pin",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { state, run, fireNext } = yield* harness(
+        [claudeReady, codexWithModel, haikuReady],
+        routineSettings,
+      );
+      yield* run((service) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(taskInput({ modelTrack: "lightweight" }));
+          assert.equal(task.modelTrack, "lightweight");
+          const copy = routineCopyOf({ ...task, ownThread: true });
+          assert.equal(copy?.modelTrack, "lightweight");
+          assert.notEqual(
+            definitionHashOf(task),
+            definitionHashOf({ ...task, modelTrack: "complex" }),
+          );
+          yield* service.upsert(taskInput({ id: task.id, title: "Edited" }));
+          assert.equal((yield* service.list()).tasks[0]?.modelTrack, "lightweight");
+          yield* fireNext;
+          yield* service.upsert(taskInput({ id: task.id, modelTrack: "complex" }));
+          yield* fireNext;
+          yield* service.upsert(
+            taskInput({
+              id: task.id,
+              modelTrack: "daily",
+              modelPinned: true,
+              modelSelection: backup,
+            }),
+          );
+          yield* fireNext;
+          assert.deepEqual(
+            state.sent.map((s) => s.instanceId),
+            ["claudeAgent_2", "codex", "codex"],
+          );
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "resolves Daily on each occurrence, remembering a limit across another model's success and a restart",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { state, run, fireNext } = yield* harness(
+        [claudeReady, codexWithModel],
+        routineSettings,
+      );
+      yield* run((service) =>
+        Effect.gen(function* () {
+          yield* service.upsert(taskInput({ check: { command: "check-only" } }));
+          state.checkExit = 1;
+          yield* fireNext;
+          assert.deepEqual(state.sent, []);
+          state.checkExit = 0;
+          yield* fireNext;
+          assert.deepEqual(state.sent, [{ threadId: THREAD, instanceId: "claudeAgent" }]);
+          yield* insertRun({
+            runId: "limit",
+            ordinal: 1,
+            instanceId: daily.instanceId,
+            model: daily.model,
+            status: "failed",
+            completedAt: "2026-10-21T07:00:02.000Z",
+            userMessageId: state.messageIds[0]!,
+            failure: { class: "usage_limit", message: "Limit", retryable: false },
+          });
+          yield* insertRun({
+            runId: "other",
+            ordinal: 2,
+            instanceId: backup.instanceId,
+            model: backup.model,
+            status: "completed",
+            completedAt: "2026-10-21T07:02:00.000Z",
+            userMessageId: "other",
+          });
+        }),
+      );
+      yield* run(() =>
+        Effect.gen(function* () {
+          yield* fireNext;
+          assert.equal(state.sent.at(-1)?.instanceId, "codex");
+          yield* insertRun({
+            runId: "recovered",
+            ordinal: 3,
+            instanceId: daily.instanceId,
+            model: daily.model,
+            status: "completed",
+            completedAt: "2026-10-21T07:12:00.000Z",
+            startedAt: "2026-10-21T07:11:00.000Z",
+            userMessageId: "recovered",
+          });
+          yield* fireNext;
+          assert.deepEqual(
+            state.sent.map((s) => s.instanceId),
+            ["claudeAgent", "codex", "claudeAgent"],
+          );
+          assert.equal(new Set(state.messageIds).size, 3);
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "waits on a pinned limit, keeps one occurrence, checks again only on recovery, and leaves Stop held",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const sql = yield* SqlClient.SqlClient;
+      const { state, run, fireNext, taskRow } = yield* harness(
+        [claudeReady, codexWithModel],
+        routineSettings,
+      );
+      yield* insertRun({
+        runId: "limit",
+        ordinal: 1,
+        instanceId: daily.instanceId,
+        model: daily.model,
+        status: "failed",
+        completedAt: "2026-10-21T06:39:00.000Z",
+        userMessageId: "other",
+        failure: { class: "usage_limit", message: "Limit", retryable: false },
+      });
+      yield* run((service) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(
+            taskInput({
+              check: { command: "synthetic" },
+              modelSelection: daily,
+              modelPinned: true,
+            }),
+          );
+          yield* fireNext;
+          const reason = (yield* taskRow).last_run_error;
+          assert.match(reason ?? "", /usage limit/);
+          yield* fireNext;
+          assert.equal((yield* taskRow).last_run_error, reason);
+          assert.equal(state.checks, 1);
+          assert.equal((yield* occurrences).length, 1);
+          assert.equal(state.sent.length, 0);
+          yield* insertRun({
+            runId: "queue",
+            ordinal: 2,
+            instanceId: backup.instanceId,
+            model: backup.model,
+            status: "queued",
+            completedAt: null,
+            userMessageId: "held",
+          });
+          yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json=json_set(payload_json,'$.queueHeld',1) WHERE run_id='queue'`;
+          yield* TestClock.setTime(START + 90 * 60_000);
+          yield* state.poll!;
+          assert.equal(state.checks, 1);
+          assert.equal(state.sent.length, 0);
+          yield* sql`UPDATE orchestration_v2_projection_runs SET status='cancelled' WHERE run_id='queue'`;
+          yield* state.poll!;
+          assert.equal(state.checks, 2);
+          assert.deepEqual(state.messageIds, [
+            `scheduled-task-message:${task.id}:${task.createdAt}:${task.nextRunAt}:scheduled`,
+          ]);
+          assert.equal(state.sent[0]?.instanceId, "claudeAgent");
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "honors a person's Stop before the check even with no queued message, allowing an explicit re-arm",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const sql = yield* SqlClient.SqlClient;
+      const { state, run, fireNext } = yield* harness(
+        [claudeReady, codexWithModel],
+        routineSettings,
+      );
+      yield* insertRun({
+        runId: "stopped",
+        ordinal: 1,
+        instanceId: backup.instanceId,
+        status: "interrupted",
+        completedAt: "2026-10-21T06:39:00.000Z",
+        userMessageId: "manual",
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items ${sql.insert({
+        turn_item_id: "stop",
+        thread_id: THREAD,
+        run_id: "stopped",
+        node_id: null,
+        provider_thread_id: null,
+        provider_turn_id: null,
+        parent_item_id: null,
+        ordinal: 1,
+        type: "run_interrupt_request",
+        status: "completed",
+        updated_at: "2026-10-21T06:39:00.000Z",
+        payload_json: JSON.stringify({ cause: "user", message: "Stop" }),
+      })}`;
+      yield* run((service) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(taskInput({ check: { command: "synthetic" } }));
+          yield* fireNext;
+          assert.equal(state.checks, 0);
+          assert.deepEqual(state.sent, []);
+          const manual = yield* service.runNow({ id: task.id }).pipe(Effect.flip);
+          assert.include(manual.message, "thread was stopped");
+          assert.equal(state.checks, 0);
+          yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=${JSON.stringify({ limitRecovery: { runId: "stopped", autoResume: true, explicitArm: true } })} WHERE thread_id=${THREAD}`;
+          yield* state.poll!;
+          assert.equal(state.checks, 1);
+          assert.equal(state.sent.length, 1);
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("team rules judge the resolved Daily account, not the creation snapshot", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(START);
+    const parsed = parseTeamRulesText(
+      JSON.stringify({ version: 1, owner: "Acme", ai: { providers: ["codex"] } }),
+    );
+    if (!parsed.ok) throw new Error(parsed.issues.join());
+    const rules = teamRulesOf({
+      status: "active",
+      rules: parsed.rules,
+      fingerprint: "r",
+      warnings: [],
+    });
+    const { state, run } = yield* harness([claudeReady, codexWithModel], routineSettings);
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const { task } = yield* service.upsert(
+          taskInput({ modelTrack: "daily", modelPinned: false }),
+        );
+        const result = yield* service
+          .runNow({ id: task.id })
+          .pipe(Effect.provideService(TeamRules, rules));
+        assert.equal(result.task.lastRunStatus, "succeeded", result.task.lastRunError ?? "");
+        assert.equal(state.sent[0]?.instanceId, "codex");
+      }),
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "a successful turn on another thread clears an older weekly stop on the same account and model",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { state, run, fireNext } = yield* harness(
+        [claudeReady, codexWithModel],
+        routineSettings,
+      );
+      yield* run((service) =>
+        Effect.gen(function* () {
+          yield* service.upsert(taskInput({ modelTrack: "daily" }));
+          yield* insertRun({
+            runId: "weekly",
+            ordinal: 1,
+            instanceId: daily.instanceId,
+            model: daily.model,
+            status: "failed",
+            completedAt: "2026-10-19T07:00:00.000Z",
+            userMessageId: "guard",
+            failure: {
+              class: "usage_limit",
+              resetAt: "2026-10-25T00:00:00.000Z",
+              message: "Limit",
+              retryable: false,
+            },
+          });
+          yield* fireNext;
+          assert.equal(state.sent.at(-1)?.instanceId, "codex");
+          yield* insertRun({
+            runId: "success",
+            threadId: "other-thread",
+            ordinal: 1,
+            instanceId: daily.instanceId,
+            model: daily.model,
+            status: "completed",
+            startedAt: "2026-10-21T06:51:00.000Z",
+            completedAt: "2026-10-21T06:51:04.000Z",
+            userMessageId: "recovered",
+          });
+          yield* fireNext;
+          assert.equal(state.sent.at(-1)?.instanceId, daily.instanceId);
+        }),
+      );
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("refuses an enabled per-token pin before it can schedule a check", () =>
+  Effect.gen(function* () {
+    const paid = {
+      ...claudeReady,
+      auth: { status: "authenticated" as const, type: "apiKey", apiKeyBilling: true },
+    };
+    const { state, run } = yield* harness([paid], routineSettings);
+    yield* run((service) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .upsert(taskInput({ modelPinned: true, modelSelection: daily }))
+          .pipe(Effect.flip);
+        assert.include(error.message, "bills per use");
+        const { task } = yield* service.upsert(
+          taskInput({ modelPinned: true, modelSelection: daily, enabled: false }),
+        );
+        const toggle = yield* service.setEnabled({ id: task.id, enabled: true }).pipe(Effect.flip);
+        assert.include(toggle.message, "bills per use");
+        assert.deepEqual(state.sent, []);
       }),
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),

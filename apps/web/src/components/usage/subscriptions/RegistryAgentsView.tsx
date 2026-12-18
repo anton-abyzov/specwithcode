@@ -158,6 +158,7 @@ function AgentRow({
       data-agent-row={agent.group.key}
     >
       <ProviderInstanceIcon
+        openModelPreset={null}
         driverKind={agent.group.driver}
         displayName={agent.group.label}
         acpRegistryIconUrl={agent.group.iconUrl ?? undefined}

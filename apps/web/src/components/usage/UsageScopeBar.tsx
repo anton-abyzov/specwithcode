@@ -33,6 +33,7 @@ export function providerMenuOption(option: ProviderFilterOption): MenuOption {
     icon: (
       <ProviderInstanceIcon
         driverKind={option.driver as Parameters<typeof ProviderInstanceIcon>[0]["driverKind"]}
+        openModelPreset={option.openModelPreset}
         displayName={option.label}
         {...(option.iconUrl ? { acpRegistryIconUrl: option.iconUrl } : {})}
         className="size-4"

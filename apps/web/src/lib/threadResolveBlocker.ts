@@ -2,7 +2,10 @@ import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/mo
 
 import type { ThreadShell } from "../types";
 
-type ResolveBlockerShell = Pick<ThreadShell, "title" | "runtime" | "hasPendingApprovals">;
+type ResolveBlockerShell = Pick<
+  ThreadShell,
+  "title" | "runtime" | "hasPendingApprovals" | "heldQueuedCount"
+>;
 
 function elapsedLabel(startedAt: string | null | undefined, nowMs: number): string | null {
   if (startedAt == null) return null;
@@ -27,7 +30,11 @@ export function describeThreadResolveBlocker(
 ): string | null {
   const parts: string[] = [];
   const runtime = thread.runtime;
-  if (threadRuntimeIsActive(runtime)) {
+  // A held queue is parked by Resolve. It is not a running turn to interrupt.
+  if (
+    threadRuntimeIsActive(runtime) &&
+    !(runtime?.status === "queued" && (thread.heldQueuedCount ?? 0) > 0)
+  ) {
     if (runtime?.status === "running") {
       const elapsed = elapsedLabel(runtime.activityStartedAt, nowMs);
       parts.push(
