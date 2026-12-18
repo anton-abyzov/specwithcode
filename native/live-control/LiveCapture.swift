@@ -175,7 +175,8 @@ struct AgentShare: Equatable {
     switch command {
     case .open, .visit, .openFile, .openFolder, .place: return false
     case .arrange(let layout, let names): return layout != .pair && names.isEmpty
-    case .press(let keys): return !leavesApp(keys)
+    // A chord's second key can leave the app too.
+    case .press(let keys, let then): return !leavesApp(keys) && !(then.map { leavesApp($0.keys) } ?? false)
     case .click, .move, .type, .scroll, .wait, .draw, .drag, .window, .pressElement, .typeElement, .focusElement:
       return true
     }

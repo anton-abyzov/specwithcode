@@ -29,6 +29,7 @@ import {
   type LiveAgentGrant,
   type LiveAgentMode,
   type LiveAgentPermissions,
+  type LiveAgentShare,
   type LiveAgentState,
   type LiveAgentStatus,
   type LiveAgentStreamChunk,
