@@ -6,6 +6,8 @@ import type {
 } from "@specweave-studio/contracts";
 import { Badge } from "../ui/badge";
 import {
+  DEV_RUN_REASON,
+  devResultSentence,
   failColumnLabel,
   FAIL_COLUMNS,
   failCounts,
@@ -13,6 +15,7 @@ import {
   formatPoints,
   formatRate,
   intervalPlotGeometry,
+  isDevResult,
   runCallProgress,
   runStatusLabel,
   runStopLabel,
@@ -124,7 +127,8 @@ export function SkillEvalRunResults({
   summary: SkillEvalRunSummary;
 }) {
   const holdout = run.config.stage === "holdout";
-  const tone = VERDICT_TONE[summary.verdict ?? "none"];
+  const devResult = isDevResult(run, summary);
+  const tone = VERDICT_TONE[devResult ? "none" : (summary.verdict ?? "none")];
   const counts = failCounts(run.cells);
   const stopped = runStopLabel(run) !== null;
   return (
@@ -132,7 +136,12 @@ export function SkillEvalRunResults({
       {stopped ? (
         <SkillEvalIncomplete run={run} />
       ) : (
-        <SkillEvalVerdictBanner summary={summary} holdout={holdout} tone={tone} />
+        <SkillEvalVerdictBanner
+          summary={summary}
+          holdout={holdout}
+          devResult={devResult}
+          tone={tone}
+        />
       )}
       <SkillEvalNumbers summary={summary} />
 
@@ -154,20 +163,33 @@ export function SkillEvalRunResults({
   );
 }
 
+/**
+ * The verdict, or for a dev run of a split suite the dev result: the
+ * difference and its interval with no verdict word, since the holdout run
+ * gives the verdict.
+ */
 function SkillEvalVerdictBanner({
   summary,
   holdout,
+  devResult,
   tone,
 }: {
   summary: SkillEvalRunSummary;
   holdout: boolean;
+  devResult: boolean;
   tone: string;
 }) {
+  // The dev line already says to run the holdout; the same reason is not repeated.
+  const reasons = devResult
+    ? summary.reasons.filter((reason) => reason !== DEV_RUN_REASON)
+    : summary.reasons;
   return (
     <div className={`space-y-1 rounded-md border p-3 ${tone}`} data-testid="eval-verdict">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-base font-semibold">{verdictLabel(summary.verdict)}</p>
-        {summary.directional ? <Badge variant="outline">Directional</Badge> : null}
+        <p className="text-base font-semibold">
+          {devResult ? "Dev result" : verdictLabel(summary.verdict)}
+        </p>
+        {summary.directional && !devResult ? <Badge variant="outline">Directional</Badge> : null}
         {summary.syntheticOnly ? <Badge variant="warning">Synthetic only</Badge> : null}
         <Badge variant="outline">{holdout ? "Holdout" : "Dev"}</Badge>
         <span className="text-xs">Holdout looked at {timesLabel(summary.holdoutLooks)}</span>
@@ -177,10 +199,12 @@ function SkillEvalVerdictBanner({
           </span>
         ) : null}
       </div>
-      <p className="text-sm">{verdictSentence(summary.verdict)}</p>
-      {summary.reasons.length > 0 ? (
+      <p className="text-sm">
+        {devResult ? devResultSentence(summary) : verdictSentence(summary.verdict)}
+      </p>
+      {reasons.length > 0 ? (
         <ul className="list-disc ps-5 text-xs" aria-label="Verdict reasons">
-          {summary.reasons.map((reason) => (
+          {reasons.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>

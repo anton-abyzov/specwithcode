@@ -39,6 +39,7 @@ import {
   casesKey,
   evalRunAgents,
   holdoutGate,
+  latestDevFloor,
   mergeLiveRuns,
   nextCaseId,
   sameSkill,
@@ -239,14 +240,7 @@ export function SkillEvalsView({
     : { enabled: false, reason: null, looks: 0, earlierLooks: 0 };
   const stage = settings.stage === "holdout" && !holdout.enabled ? "dev" : settings.stage;
   const budget = budgetPlan(cases, settings.repeats, stage);
-  const latestFloor =
-    runs.find(
-      (run) =>
-        run.config.stage === "dev" &&
-        run.caseSetDigest === data?.caseSet.digest &&
-        run.summary?.measuredFloor !== null &&
-        run.summary?.measuredFloor !== undefined,
-    )?.summary?.measuredFloor ?? null;
+  const latestFloor = latestDevFloor(runs, data?.caseSet.digest);
   const blocker = startBlocker({
     cases,
     unsaved,

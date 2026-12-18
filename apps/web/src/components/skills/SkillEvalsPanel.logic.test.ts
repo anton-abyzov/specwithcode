@@ -8,12 +8,15 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   budgetPlan,
+  devResultSentence,
   evalRunAgents,
   formatInterval,
   formatPoints,
   formatRate,
   holdoutGate,
+  isDevResult,
   isSyntheticOnly,
+  latestDevFloor,
   nearDuplicatePairs,
   parseFieldChecks,
   runCallProgress,
@@ -160,6 +163,14 @@ describe("holdout gate", () => {
     const stopped = { ...devRun("d", 5), cells: [cellOf("not-run")] } as SkillEvalRun;
     expect(holdoutGate({ cases, frozenSplit: true, digest: "d" }, [stopped]).enabled).toBe(false);
   });
+  it("takes the repeats hint floor only from a cleanly completed dev run", () => {
+    const cancelled = { ...devRun("d", 9), status: "cancelled" } as SkillEvalRun;
+    const budgetStop = { ...devRun("d", 8), cells: [cellOf("not-run")] } as SkillEvalRun;
+    // Newest first: the stopped runs come before the clean one.
+    expect(latestDevFloor([cancelled, budgetStop, devRun("d", 5)], "d")).toBe(5);
+    expect(latestDevFloor([cancelled, budgetStop], "d")).toBeNull();
+    expect(latestDevFloor([devRun("other", 5)], "d")).toBeNull();
+  });
   it("keeps looks on earlier versions of the cases apart from the new count", () => {
     const gate = holdoutGate({ cases, frozenSplit: true, digest: "d", earlierHoldoutLooks: 3 }, [
       devRun("d", 5),
@@ -205,12 +216,17 @@ describe("run status", () => {
   });
 
   it("counts holdout progress from the planned calls, since finished cells are not sent", () => {
-    const holdout = (status: SkillEvalRun["status"], outcomes: SkillEvalCell["outcome"][]) =>
+    const holdout = (
+      status: SkillEvalRun["status"],
+      outcomes: SkillEvalCell["outcome"][],
+      used = 8,
+    ) =>
       ({
         status,
         config: { stage: "holdout" },
-        budget: { planned: 10, used: 4, cap: 10 },
+        budget: { planned: 10, used, cap: 10 },
         cells: outcomes.map(cellOf),
+        summary: null,
       }) as unknown as SkillEvalRun;
     expect(runCallProgress(holdout("running", ["running", "pending", "pending"]))).toEqual({
       done: 7,
@@ -224,6 +240,24 @@ describe("run status", () => {
       running: 0,
       notRun: 2,
     });
+  });
+
+  it("never counts more finished holdout calls than a stopped run made", () => {
+    const holdout = (status: SkillEvalRun["status"], used: number) =>
+      ({
+        status,
+        config: { stage: "holdout" },
+        budget: { planned: 60, used, cap: 60 },
+        cells: [],
+        summary: null,
+      }) as unknown as SkillEvalRun;
+    // A run the server lost on a restart arrives failed with no cells.
+    expect(runCallProgress(holdout("failed", 0)).done).toBe(0);
+    expect(runCallProgress(holdout("failed", 12)).done).toBe(12);
+    expect(runCallProgress(holdout("stopped-usage-limit", 5)).done).toBe(5);
+    expect(runCallProgress(holdout("cancelled", 0)).done).toBe(0);
+    // A clean completion shows every planned call.
+    expect(runCallProgress(holdout("completed", 60)).done).toBe(60);
   });
 });
 
@@ -258,6 +292,7 @@ describe("run with picker", () => {
       entry("key", { type: "apiKey" }),
       entry("bedrock", { type: "bedrock" }),
       entry("route", {}, { openModelPreset: "deepseek" }),
+      entry("target", { vertexTarget: { project: "p", location: "us-east5" } }),
       entry("mixed", {}, {}, [{ slug: "m" }, { slug: "paid", billing: "api" }]),
       { ...entry("codex"), driverKind: "codex" },
       { ...entry("off"), enabled: false },
@@ -307,6 +342,33 @@ describe("cases", () => {
       makeCase("d2", { split: "dev", prompt: "Something else entirely here" }),
     ]);
     expect(pairs.map((p) => `${p.dev.id}:${p.holdout.id}`).sort()).toEqual(["d1:h1", "d2:h2"]);
+  });
+});
+
+describe("dev result", () => {
+  const dev = { config: { stage: "dev" } } as SkillEvalRun;
+  const holdoutRun = { config: { stage: "holdout" } } as SkillEvalRun;
+  it("marks only a dev run of a split suite", () => {
+    expect(isDevResult(dev, { devOfSplit: true, reasons: [] })).toBe(true);
+    expect(isDevResult(dev, { devOfSplit: false, reasons: [] })).toBe(false);
+    expect(isDevResult(holdoutRun, { devOfSplit: true, reasons: [] })).toBe(false);
+    expect(
+      isDevResult(dev, {
+        reasons: ["Dev runs guide your edits. Run the holdout for the verdict."],
+      }),
+    ).toBe(true);
+    expect(isDevResult(dev, { reasons: ["Only 10 cases."] })).toBe(false);
+  });
+  it("states the dev difference with its interval and the next step", () => {
+    expect(devResultSentence({ delta: 98, intervalLow: 94, intervalHigh: 100 })).toBe(
+      "With the skill: +98 points on dev (95% interval +94 to +100). This is a directional result. Run the holdout for the verdict.",
+    );
+    expect(devResultSentence({ delta: 5, intervalLow: null, intervalHigh: null })).toBe(
+      "With the skill: +5 points on dev. This is a directional result. Run the holdout for the verdict.",
+    );
+    expect(devResultSentence({ delta: null, intervalLow: null, intervalHigh: null })).toBe(
+      "There is no difference to show on dev yet. This is a directional result. Run the holdout for the verdict.",
+    );
   });
 });
 

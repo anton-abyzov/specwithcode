@@ -121,6 +121,40 @@ describe("skill eval results", () => {
     expect(banner.textContent).toContain("Below 15 cases.");
   });
 
+  it("shows a dev run of a split suite as a dev result with no verdict word", async () => {
+    const devReason = "Dev runs guide your edits. Run the holdout for the verdict.";
+    const patch: Partial<SkillEvalRunSummary> = {
+      verdict: "cannot-tell",
+      directional: true,
+      devOfSplit: true,
+      delta: 98,
+      intervalLow: 94,
+      intervalHigh: 100,
+      reasons: [devReason],
+    };
+    await render([run("dev", patch)]);
+    const banner = host.querySelector('[data-testid="eval-verdict"]')!;
+    expect(banner.querySelector("p")?.textContent).toBe("Dev result");
+    expect(banner.textContent).toContain(
+      "With the skill: +98 points on dev (95% interval +94 to +100). This is a directional result. Run the holdout for the verdict.",
+    );
+    expect(banner.textContent).not.toContain("Cannot tell");
+    expect(banner.textContent).not.toContain("Directional");
+    expect(banner.querySelector('[aria-label="Verdict reasons"]')).toBeNull();
+    // A run saved before the field existed is told apart by the dev reason.
+    await render([run("dev", { ...patch, devOfSplit: undefined })]);
+    expect(host.querySelector('[data-testid="eval-verdict"] p')?.textContent).toBe("Dev result");
+  });
+
+  it("keeps the verdict word on holdout and on a suite with no split", async () => {
+    await render([run("holdout", { verdict: "cannot-tell", devOfSplit: false, cases: [] })]);
+    expect(host.querySelector('[data-testid="eval-verdict"] p')?.textContent).toBe("Cannot tell");
+    await render([run("dev", { verdict: "helps", directional: true, devOfSplit: false })]);
+    const banner = host.querySelector('[data-testid="eval-verdict"]')!;
+    expect(banner.querySelector("p")?.textContent).toBe("Helps");
+    expect(banner.textContent).toContain("Directional");
+  });
+
   it("shows the numbers line with the interval, groups and floor", async () => {
     await render([run("dev")]);
     const numbers = host.querySelector('[data-testid="eval-numbers"]')!.textContent;

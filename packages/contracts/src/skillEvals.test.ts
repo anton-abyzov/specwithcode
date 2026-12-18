@@ -189,6 +189,8 @@ describe("skill eval schemas", () => {
   it("decodes an unfinished run: not-run count, budget stop and an outside read", () => {
     ok(SkillEvalRunSummary, { ...summary, verdict: null, notRunCells: 41 });
     ok(SkillEvalRunSummary, { ...summary, earlierHoldoutLooks: 3 });
+    ok(SkillEvalRunSummary, { ...summary, devOfSplit: true });
+    bad(SkillEvalRunSummary, { ...summary, devOfSplit: "yes" });
     bad(SkillEvalRunSummary, { ...summary, earlierHoldoutLooks: 1.5 });
     bad(SkillEvalRunSummary, { ...summary, notRunCells: -1 });
     ok(SkillEvalRun, { ...run, status: "stopped-budget" });

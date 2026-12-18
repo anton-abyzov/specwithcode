@@ -136,7 +136,13 @@ describe("draftBatchLimit", () => {
 describe("mergeRuns", () => {
   it("prefers the live copy, marks orphaned runs failed and lists newest first", () => {
     const run = (runId: string, startedAt: string, status: SkillEvalRun["status"]) =>
-      ({ runId, startedAt, status, config: { stage: "dev" } }) as SkillEvalRun;
+      ({
+        runId,
+        startedAt,
+        status,
+        config: { stage: "dev" },
+        cells: [],
+      }) as unknown as SkillEvalRun;
     const merged = mergeRuns(
       [run("b", "2026-12-17T11:00:00.000Z", "running")],
       [
@@ -148,6 +154,36 @@ describe("mergeRuns", () => {
       ["b", "running"],
       ["a", "failed"],
     ]);
+  });
+
+  it("marks the unfinished cells of an orphaned run as not run", () => {
+    const cell = (caseId: string, outcome: SkillEvalRun["cells"][number]["outcome"]) => ({
+      caseId,
+      arm: "with" as const,
+      repeat: 0,
+      outcome,
+      outputTokens: 0,
+      durationMs: 0,
+      skillInvoked: false,
+    });
+    const orphan = (stage: "dev" | "holdout") =>
+      ({
+        runId: stage,
+        startedAt: "2026-12-17T10:00:00.000Z",
+        status: "running",
+        config: { stage },
+        budget: { planned: 3, used: 0, cap: 3 },
+        refusal: null,
+        summary: null,
+        cells: [cell("a", "pass"), cell("b", "running"), cell("c", "pending")],
+      }) as unknown as SkillEvalRun;
+    const [dev, holdout] = mergeRuns([], [orphan("holdout"), orphan("dev")]).toSorted((a, b) =>
+      a.runId.localeCompare(b.runId),
+    ) as [SkillEvalRun, SkillEvalRun];
+    expect(dev.status).toBe("failed");
+    expect(dev.cells.map((c) => c.outcome)).toEqual(["pass", "not-run", "not-run"]);
+    // The holdout copy keeps only its not-run cells, so the client counts them.
+    expect(holdout.cells.map((c) => c.outcome)).toEqual(["not-run", "not-run"]);
   });
 });
 
@@ -270,6 +306,22 @@ describe("scrubHoldoutText", () => {
     );
     expect(scrubHoldoutText("Only 10 cases, 7 groups.", ids)).toBe("Only 10 cases, 7 groups.");
     expect(scrubHoldoutText("Case case.b timed out.", ids)).toBe(
+      "A reason that names a holdout case is hidden.",
+    );
+  });
+  it("keeps normal sentences when a case id is a common word", () => {
+    const words = new Set(["skill", "groups", "holdout"]);
+    const reason =
+      "The difference is +20 points, but the holdout has 8 groups, fewer than 10; the skill fails 2 must-pass cases.";
+    expect(scrubHoldoutText(reason, words)).toBe(reason);
+    expect(scrubHoldoutText("The skill was used in 60% of with-arm repeats.", words)).toBe(
+      "The skill was used in 60% of with-arm repeats.",
+    );
+    // A legacy must-pass list still becomes a count, and an id in a case position is hidden.
+    expect(scrubHoldoutText("x, but the skill fails must-pass cases: skill, groups.", words)).toBe(
+      "x, but the skill fails 2 must-pass cases.",
+    );
+    expect(scrubHoldoutText("Case skill timed out.", words)).toBe(
       "A reason that names a holdout case is hidden.",
     );
   });

@@ -601,6 +601,7 @@ export function summariseSkillEvalRun(input: SkillEvalStatsInput): SkillEvalRunS
     controlDelta,
     verdict: verdict.verdict,
     directional: verdict.directional,
+    devOfSplit: input.stage === "dev" && input.suite.length >= SKILL_EVAL_MIN_CASES_FOR_SPLIT,
     syntheticOnly,
     reasons: verdict.reasons.map((r) => (r.length <= 300 ? r : `${r.slice(0, 297)}...`)),
     engagedRate,

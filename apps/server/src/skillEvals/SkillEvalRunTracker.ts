@@ -508,7 +508,14 @@ export const makeSkillEvalRunTracker = Effect.fn("SkillEvalRunTracker.make")(fun
       );
       const digest = tracked.run.caseSetDigest;
       const holdout = input.config.stage === "holdout";
-      const looked = holdout && cells.some((cell) => isGraded(cell.outcome));
+      // A look counts only when the results are shown: a holdout run that
+      // completed with every cell run (the rule `redactHoldoutRun` uses). A
+      // cancelled, stopped or refused run shows nothing, so it is not a look.
+      const looked =
+        holdout &&
+        status === "completed" &&
+        !cells.some((cell) => cell.outcome === "not-run") &&
+        cells.some((cell) => isGraded(cell.outcome));
       const looks = yield* (
         looked ? deps.store.addHoldoutLook(digest) : deps.store.holdoutLooks(digest)
       ).pipe(Effect.orElseSucceed(() => 0));

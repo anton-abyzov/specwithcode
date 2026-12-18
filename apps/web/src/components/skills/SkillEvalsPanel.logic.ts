@@ -82,6 +82,35 @@ export function verdictSentence(verdict: SkillEvalVerdict | null): string {
   }
 }
 
+/** The server's dev reason, the fallback signal for runs saved before `devOfSplit`. */
+export const DEV_RUN_REASON = "Dev runs guide your edits. Run the holdout for the verdict.";
+
+/**
+ * True for a dev run of a suite with a split. Its banner reads "Dev result"
+ * with no verdict word, since only the holdout run gives the verdict. A suite
+ * under 15 cases has no split and keeps its verdict word, tagged directional.
+ */
+export function isDevResult(
+  run: Pick<SkillEvalRun, "config">,
+  summary: Pick<SkillEvalRunSummary, "devOfSplit" | "reasons">,
+): boolean {
+  if (run.config.stage !== "dev") return false;
+  return summary.devOfSplit ?? summary.reasons.includes(DEV_RUN_REASON);
+}
+
+/** The plain line under "Dev result": the difference, its interval and what to do next. */
+export function devResultSentence(
+  summary: Pick<SkillEvalRunSummary, "delta" | "intervalLow" | "intervalHigh">,
+): string {
+  const next = "This is a directional result. Run the holdout for the verdict.";
+  if (summary.delta === null) return `There is no difference to show on dev yet. ${next}`;
+  const interval =
+    summary.intervalLow === null || summary.intervalHigh === null
+      ? ""
+      : ` (${formatInterval(summary.intervalLow, summary.intervalHigh)})`;
+  return `With the skill: ${formatPoints(summary.delta)} on dev${interval}. ${next}`;
+}
+
 export function armLabel(arm: SkillEvalArm): string {
   return arm === "with" ? "With skill" : arm === "without" ? "Without skill" : "Control";
 }
@@ -429,6 +458,33 @@ export function budgetPlan(
   return { calls, cases: count, arms, upperBound, line };
 }
 
+/**
+ * A dev run that completed with every cell run and measured a floor: the only
+ * dev run the holdout gate and the repeats hint trust.
+ */
+export function isCleanDevRun(
+  run: Pick<SkillEvalRun, "config" | "status" | "cells" | "summary">,
+): boolean {
+  return (
+    run.config.stage === "dev" &&
+    run.status === "completed" &&
+    runStopLabel(run) === null &&
+    run.summary !== null &&
+    run.summary.measuredFloor !== null
+  );
+}
+
+/** The floor of the newest clean dev run on `digest`, or null. Runs are newest first. */
+export function latestDevFloor(
+  runs: ReadonlyArray<SkillEvalRun>,
+  digest: string | undefined,
+): number | null {
+  const run = runs.find(
+    (candidate) => candidate.caseSetDigest === digest && isCleanDevRun(candidate),
+  );
+  return run?.summary?.measuredFloor ?? null;
+}
+
 export interface HoldoutGate {
   readonly enabled: boolean;
   readonly reason: string | null;
@@ -459,14 +515,7 @@ export function holdoutGate(
       looks,
       earlierLooks,
     };
-  const devDone = sameDigest.some(
-    (run) =>
-      run.config.stage === "dev" &&
-      runStopLabel(run) === null &&
-      run.status === "completed" &&
-      run.summary !== null &&
-      run.summary.measuredFloor !== null,
-  );
+  const devDone = sameDigest.some(isCleanDevRun);
   if (!devDone)
     return {
       enabled: false,
@@ -551,18 +600,22 @@ export function runProgress(cells: ReadonlyArray<Pick<SkillEvalCell, "outcome">>
 /**
  * Progress of a run as the client sees it. A holdout run sends only the cells
  * that tell no outcome (unfinished while live, not-run once stopped), so the
- * total comes from the planned calls and the rest are finished calls.
+ * total comes from the planned calls and the rest are finished calls. A
+ * holdout run that stopped or failed may arrive with no cells at all (one the
+ * server lost on a restart), so its finished calls never exceed the calls it
+ * actually made (`budget.used`).
  */
 export function runCallProgress(
-  run: Pick<SkillEvalRun, "cells" | "budget" | "config" | "summary">,
+  run: Pick<SkillEvalRun, "status" | "cells" | "budget" | "config" | "summary">,
 ): RunProgress {
   const counted = runProgress(run.cells);
   const notRun = notRunCount(run);
   if (run.config.stage !== "holdout") return { ...counted, notRun };
   const total = Math.max(run.budget.planned, run.cells.length);
   const pending = run.cells.filter((cell) => cell.outcome === "pending").length;
-  const done = total - counted.running - pending - notRun;
-  return { done: Math.max(0, done), total, running: counted.running, notRun };
+  const left = Math.max(0, total - counted.running - pending - notRun);
+  const done = runStopLabel(run) === null ? left : Math.min(left, run.budget.used);
+  return { done, total, running: counted.running, notRun };
 }
 
 export interface ProgressRow {
@@ -711,7 +764,8 @@ export function mergeLiveRuns(
  * The instances the "Run with" picker offers: enabled, ready Claude instances
  * on a Claude subscription, each with only the models not billed per token.
  * The rule is the one the server applies (`isPaidModelOn`, open-model routes
- * refused), so the picker never offers a choice the server would refuse.
+ * refused, a Vertex target refused), so the picker never offers a choice the
+ * server would refuse.
  */
 export function evalRunAgents<
   Entry extends {
@@ -728,6 +782,7 @@ export function evalRunAgents<
     if (entry.driverKind !== "claudeAgent" || !entry.enabled) continue;
     if (!entry.installed || !entry.isAvailable) continue;
     if (isOpenModelRoute(entry.snapshot)) continue;
+    if (entry.snapshot.auth.vertexTarget !== undefined) continue;
     const models = entry.models.filter((model) => !isPaidModelOn(entry.snapshot, model.slug));
     if (models.length === 0) continue;
     eligible.push(models.length === entry.models.length ? entry : { ...entry, models });

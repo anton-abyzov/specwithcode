@@ -481,6 +481,8 @@ describe("AC-06: the split and holdout gates read the whole suite", () => {
       if (reason) expect(text).toContain(reason);
       else expect(text).not.toContain("directional");
       if (stage === "dev" && size >= 15) expect(summary.reasons).toContain(DEV_REASON);
+      // Only a dev run of a split suite is a dev result with no verdict word on screen.
+      expect(summary.devOfSplit).toBe(stage === "dev" && size >= 15);
     },
   );
 

@@ -697,6 +697,32 @@ describe("SkillEvalRunTracker", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  it.effect("counts a holdout look only when the holdout run completes", () =>
+    Effect.gen(function* () {
+      let limitAt: number | null = null;
+      const h = yield* harness((request, call) =>
+        Effect.succeed(
+          limitAt !== null && call >= limitAt
+            ? { _tag: "UsageLimit", detail: "You hit your limit." }
+            : answer(request),
+        ),
+      );
+      yield* h.save(distinctCases(15));
+      const dev = yield* startRun(h);
+      expect(dev.status).toBe("completed");
+      // The holdout stops on a usage limit after a few graded cells.
+      limitAt = h.calls.length + 4;
+      const stopped = yield* startRun(h, { stage: "holdout" }, dev.caseSetDigest);
+      expect(stopped.status).toBe("stopped-usage-limit");
+      expect(stopped.cells.some((c) => c.outcome === "pass" || c.outcome === "fail")).toBe(true);
+      expect(yield* h.store.holdoutLooks(dev.caseSetDigest)).toBe(0);
+      limitAt = null;
+      const completed = yield* startRun(h, { stage: "holdout" }, dev.caseSetDigest);
+      expect(completed.status).toBe("completed");
+      expect(completed.summary?.holdoutLooks).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.effect("refuses a holdout run with no dev floor on the frozen digest", () =>
     Effect.gen(function* () {
       const h = yield* harness();

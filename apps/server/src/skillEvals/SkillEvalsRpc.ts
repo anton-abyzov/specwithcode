@@ -181,11 +181,18 @@ const tokensOf = (text: string) =>
     .map((token) => token.replace(/\.+$/, ""))
     .filter((token) => token.length > 0);
 
+/** An id that cannot be read as a plain word or a plain number, such as "case.b" or "c7". */
+const looksLikeId = (id: string) => /[^A-Za-z]/.test(id) && /[^0-9]/.test(id);
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
- * A verdict reason without holdout case ids: the must-pass list becomes a
- * count, and any other sentence that still names a holdout case is replaced.
- * Ids made only of digits are matched only inside the must-pass list, so a
- * number such as "10 groups" is not taken for a case.
+ * A verdict reason without holdout case ids. The server no longer writes a
+ * holdout case id into a reason (the must-pass blocker is a count); this is
+ * the safety net for runs recorded before that. A must-pass list becomes a
+ * count. Any other sentence that names a holdout case is replaced, where
+ * "names" means a whole token equal to an id right after "case" or "cases",
+ * or anywhere for an id that is not a plain word or number. A case called
+ * "skill" or "10" is not taken for the word "skill" or "10 groups".
  */
 export function scrubHoldoutText(text: string, caseIds: ReadonlySet<string>): string {
   let scrubbed = text;
@@ -202,7 +209,13 @@ export function scrubHoldoutText(text: string, caseIds: ReadonlySet<string>): st
     const count = list.split(", ").filter((id) => id.length > 0).length;
     scrubbed = `${scrubbed.slice(0, at)}${count} must-pass ${count === 1 ? "case" : "cases"}${tail}`;
   }
-  const namesCase = tokensOf(scrubbed).some((token) => /[^0-9]/.test(token) && caseIds.has(token));
+  const namesCase =
+    tokensOf(scrubbed).some((token) => looksLikeId(token) && caseIds.has(token)) ||
+    [...caseIds].some(
+      (id) =>
+        !looksLikeId(id) &&
+        new RegExp(`\\bcases?:?\\s+${escapeRegExp(id)}(?=$|[\\s,;:.()"'\`])`, "i").test(scrubbed),
+    );
   return namesCase ? "A reason that names a holdout case is hidden." : scrubbed;
 }
 
@@ -256,6 +269,8 @@ export function draftBatchLimit(count: number): number {
   return Math.ceil(count / MAX_DRAFT_COUNT) + 1;
 }
 
+const ORPHANED_DETAIL = "The server stopped before this call ran.";
+
 /** Runs from memory (fresher) over runs from disk, newest first. */
 export function mergeRuns(
   live: ReadonlyArray<SkillEvalRun>,
@@ -263,9 +278,21 @@ export function mergeRuns(
   limit = SkillEvalStore.SKILL_EVAL_RUNS_LISTED,
 ): ReadonlyArray<SkillEvalRun> {
   const byId = new Map<string, SkillEvalRun>();
-  // A run on disk that says running but is not live here stopped with the server.
+  // A run on disk that says running but is not live here stopped with the
+  // server: its unfinished cells did not run.
   for (const run of stored)
-    byId.set(run.runId, run.status === "running" ? { ...run, status: "failed" } : run);
+    byId.set(
+      run.runId,
+      run.status === "running"
+        ? {
+            ...run,
+            status: "failed",
+            cells: run.cells.map((cell) =>
+              isLive(cell) ? { ...cell, outcome: "not-run", detail: ORPHANED_DETAIL } : cell,
+            ),
+          }
+        : run,
+    );
   for (const run of live) byId.set(run.runId, run);
   return [...byId.values()]
     .sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0))

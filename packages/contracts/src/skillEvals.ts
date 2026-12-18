@@ -298,6 +298,12 @@ export const SkillEvalRunSummary = Schema.Struct({
    * holdout run under 10 groups; and for a synthetic-only suite.
    */
   directional: Schema.Boolean,
+  /**
+   * A dev run of a suite with a split. Its numbers guide edits and show no
+   * final verdict word; the holdout run gives the verdict. Absent on runs
+   * saved before the field existed.
+   */
+  devOfSplit: Schema.optional(Schema.Boolean),
   /** No hand-written or production-derived case (AC-02). */
   syntheticOnly: Schema.Boolean,
   /** Plain sentences explaining the verdict or why it is withheld. */
