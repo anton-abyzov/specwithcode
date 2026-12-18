@@ -41,16 +41,20 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
   const files = new Map<Ticket, Client>();
   const smallFiles = new Map<Ticket, Client>();
   const queue = new Set<Waiter>();
-  const visitorCount = (pool: Map<Ticket, Client>, id: string, at: number, client: Client) => {
+  // Zero means ineligible. A grant at half capacity may still use spare slots.
+  const priority = (pool: Map<Ticket, Client>, id: string, at: number, client: Client) => {
+    const small = pool === smallFiles;
     let count = 0;
     const key = client(at);
     let grantCount = 0;
     for (const [owner, keyAt] of pool) {
       if (owner.id !== id) continue;
-      if (++grantCount >= (pool === smallFiles ? 128 : 4)) return null;
-      if (keyAt(at) === key) count++;
+      grantCount++;
+      if (small && grantCount >= 128) return 0;
+      if (keyAt(at) === key && ++count >= (small ? 64 : 3)) return 0;
     }
-    return count;
+    if (count > 0) return 1;
+    return grantCount < (small ? 128 : 4) ? 3 : 2;
   };
   // Look at the visitor's own active transfers only. Recompute on wakeup,
   // not on every chunk. A release also carries forward its last progress.
@@ -69,19 +73,21 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
     if (!client) return;
     pool.delete(ticket);
     let next: Waiter | undefined;
-    let newcomer = false;
+    let best = 0;
     for (const w of queue) {
       if (w.small !== (pool === smallFiles)) continue;
       extend(w, at, ticket, client);
       if (at >= w.until && at < w.cap) {
         for (const [holder, keyAt] of pool) extend(w, at, holder, keyAt);
       }
-      if (newcomer || w.ticket.stopped || at >= w.until) continue;
-      const count = visitorCount(pool, w.ticket.id, at, w.client);
-      if (count === null || count >= (w.small ? 64 : 3)) continue;
-      // First give an idle visitor a turn. Preserve FIFO within each group.
-      if (!next || count === 0) next = w;
-      newcomer = count === 0;
+      // Still extend every waiter above, even after finding the top priority.
+      if (best === 3 || w.ticket.stopped || at >= w.until) continue;
+      const rank = priority(pool, w.ticket.id, at, w.client);
+      // Equal ranks keep insertion order.
+      if (rank > best) {
+        next = w;
+        best = rank;
+      }
     }
     if (next) {
       queue.delete(next);
@@ -96,24 +102,19 @@ export function makeStreamGate(budget = 5 * 1024 ** 3) {
       if (ticket.stopped) return false;
       const pool = small ? smallFiles : files;
       if (pool.has(ticket)) return true;
-      const holders = visitorCount(pool, ticket.id, now, client);
-      if (pool.size < (small ? 256 : 8) && holders !== null && holders < (small ? 64 : 3)) {
+      if (pool.size < (small ? 256 : 8) && priority(pool, ticket.id, now, client) > 0) {
         pool.set(ticket, client);
         return true;
       }
       const key = client(now);
       let count = 0,
-        grantWaiting = 0,
         waiting = 0;
       for (const w of queue)
         if (w.small === small) {
           waiting++;
-          if (w.ticket.id === ticket.id) {
-            grantWaiting++;
-            if (w.client(now) === key) count++;
-          }
+          if (w.ticket.id === ticket.id && w.client(now) === key) count++;
         }
-      if (waiting >= 64 || grantWaiting >= 48 || count >= 32) {
+      if (waiting >= 64 || count >= 32) {
         ticket.busy = true;
         return false;
       }

@@ -926,12 +926,12 @@ it.effect(
       const timeout = yield* Fiber.join(timed);
       expect(timeout.status).toBe(429);
       expect(timeout.headers.get("retry-after")).toBe("15");
-      held.push(yield* hold(2));
-      expect(gate.occupied).toBe(4);
-      const fifth = yield* Effect.forkChild(request(big, headers(4)));
+      for (const client of [2, 2, 2, 3, 3]) held.push(yield* hold(client));
+      expect(gate.occupied).toBe(8);
+      const ninth = yield* Effect.forkChild(request(big, headers(4)));
       yield* waitFor(1);
       expect(yield* held.pop()!).toBe(200);
-      expect((yield* Fiber.join(fifth)).status).toBe(200);
+      expect((yield* Fiber.join(ninth)).status).toBe(200);
       const waiting = yield* Effect.forkChild(request(zip, headers(1)));
       yield* waitFor(1);
       yield* sharing.revoke(link.grant.grantId);

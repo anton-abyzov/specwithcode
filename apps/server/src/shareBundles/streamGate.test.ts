@@ -336,17 +336,17 @@ it.effect("bounds the waiting queue, exempts 1 MiB and interrupts on expiry", ()
           deadline,
         );
       });
-    for (let i = 0; i < 4; i++) expect(yield* start(String(i % 3))).not.toBeNull();
+    for (let i = 0; i < 8; i++) expect(yield* start(String(i % 3))).not.toBeNull();
     expect(yield* start("0", 120000, 1048576)).not.toBeNull();
     const expires = yield* Effect.forkChild(start("0", 100), { startImmediately: true });
     yield* TestClock.adjust(100);
     expect(yield* Fiber.join(expires)).toBeNull();
     expect(gate.waiting).toBe(0);
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 64; i++) {
       yield* Effect.forkChild(start(String(Math.floor(i / 32))), { startImmediately: true });
       if (i === 31) expect(yield* start("0")).toBeNull();
     }
-    expect(gate.waiting).toBe(48);
+    expect(gate.waiting).toBe(64);
     expect(yield* start("another")).toBeNull();
   }),
 );
@@ -541,47 +541,55 @@ it.effect("completed and active small responses cannot extend a large wait", () 
     expect(yield* Fiber.join(waiting)).toBeNull();
   }),
 );
-it.effect("admits B then both A waiters in order when A is at its client cap", () =>
-  Effect.gen(function* () {
-    const { start, gate } = yield* poolFixture;
-    const order: string[] = [];
-    const hold = (client: string, label?: string) =>
-      Effect.gen(function* () {
-        const release = yield* Deferred.make<void>();
-        const ready = yield* Deferred.make<void>();
-        const fiber = yield* Effect.forkChild(
-          Effect.scoped(
-            Effect.gen(function* () {
-              expect(yield* start(client)).not.toBeNull();
-              if (label) order.push(label);
-              yield* Deferred.succeed(ready, undefined);
-              yield* Deferred.await(release);
-            }),
-          ),
-          { startImmediately: true },
-        );
-        return {
-          ready: Deferred.await(ready),
-          end: Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(fiber))),
-        };
-      });
-    const first = yield* hold("a");
-    const second = yield* hold("a");
-    yield* start("a");
-    const extra = yield* hold("c");
+it.effect.each([false, true])(
+  "serves idle visitors before FIFO peers, preferring a second grant when present (%s)",
+  (secondGrant) =>
+    Effect.gen(function* () {
+      const { start, gate } = yield* poolFixture;
+      const order: string[] = [];
+      const hold = (client: string, label?: string, id = grant.grantId) =>
+        Effect.gen(function* () {
+          const release = yield* Deferred.make<void>();
+          const ready = yield* Deferred.make<void>();
+          const fiber = yield* Effect.forkChild(
+            Effect.scoped(
+              Effect.gen(function* () {
+                expect(yield* start(client, 3145728, id)).not.toBeNull();
+                if (label) order.push(label);
+                yield* Deferred.succeed(ready, undefined);
+                yield* Deferred.await(release);
+              }),
+            ),
+            { startImmediately: true },
+          );
+          return {
+            ready: Deferred.await(ready),
+            end: Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(fiber))),
+          };
+        });
+      const first = yield* hold("a");
+      const second = yield* hold("a");
+      yield* start("a");
+      const extra = yield* hold("c");
+      for (const client of ["c", "c", "d", "d"]) yield* start(client);
+      expect(gate.occupied).toBe(8);
 
-    const a = yield* hold("a", "A1"),
-      b = yield* hold("b", "B"),
-      last = yield* hold("a", "A2");
-    expect(gate.waiting).toBe(3);
-    yield* extra.end;
-    yield* b.ready;
-    yield* first.end;
-    yield* a.ready;
-    yield* second.end;
-    yield* last.ready;
-    expect(order).toEqual(["B", "A1", "A2"]);
-  }),
+      const a = yield* hold("a", "A1"),
+        b = yield* hold("b", "B"),
+        last = yield* hold("a", "A2");
+      const idle = yield* hold("e", "E", secondGrant ? "b".repeat(32) : grant.grantId);
+      expect(gate.waiting).toBe(4);
+      yield* extra.end;
+      yield* TestClock.adjust(1);
+      expect(order).toEqual([secondGrant ? "E" : "B"]);
+      yield* (secondGrant ? idle : b).end;
+      yield* (secondGrant ? b : idle).ready;
+      yield* first.end;
+      yield* a.ready;
+      yield* second.end;
+      yield* last.ready;
+      expect(order).toEqual(secondGrant ? ["E", "B", "A1", "A2"] : ["B", "E", "A1", "A2"]);
+    }),
 );
 
 it.effect("does not charge read-ahead after a writer accepts just one chunk", () =>
@@ -638,11 +646,11 @@ it.effect("admits a different visitor before a 65th small response and hands off
     expect(gate.waiting).toBe(0);
   }),
 );
-it.effect.each([1, 3145728])("bounds slots and waiters per grant and per pool at size %i", (size) =>
+it.effect("caps small slots per grant but allows one grant to fill the waiting queue", () =>
   Effect.gen(function* () {
     const { gate, start, events } = yield* poolFixture;
-    const cap = size === 1 ? 128 : 4;
-    const occupied = () => (size === 1 ? gate.smallOccupied : gate.occupied);
+    const size = 1,
+      cap = 128;
     const other = "b".repeat(32);
     const wrapper = () =>
       Effect.scoped(
@@ -665,16 +673,14 @@ it.effect.each([1, 3145728])("bounds slots and waiters per grant and per pool at
         for (let i = 0; i < cap; i++) expect(yield* start("abcd"[i % 4]!, size, id)).not.toBeNull();
       });
     yield* fill(grant.grantId);
-    for (let i = 0; i < 48; i++)
+    for (let i = 0; i < 64; i++)
       yield* Effect.forkChild(start("abcd"[i % 4]!, size), { startImmediately: true });
-    expect(occupied()).toBe(cap);
-    expect(gate.waiting).toBe(48);
+    expect(gate.smallOccupied).toBe(cap);
+    expect(gate.waiting).toBe(64);
     expect(yield* start("e", size)).toBeNull();
     yield* wrapper();
     yield* fill(other);
-    expect(occupied()).toBe(cap * 2);
-    for (let i = 0; i < 16; i++)
-      yield* Effect.forkChild(start("a", size, other), { startImmediately: true });
+    expect(gate.smallOccupied).toBe(cap * 2);
     expect(gate.waiting).toBe(64);
     expect(yield* start("e", size, other)).toBeNull();
     yield* wrapper();
@@ -758,7 +764,7 @@ it.effect("retains the in-memory charge after a failed byte settlement", () =>
     expect(yield* start(7)).not.toBeNull();
   }),
 );
-it.effect("gives a fourth visitor the next free slot while three 17-photo pages finish", () =>
+it.effect("gives a fourth visitor the next free slot while three 24-photo pages finish", () =>
   Effect.gen(function* () {
     const { gate, start, events } = yield* poolFixture;
     const order: string[] = [];
@@ -781,20 +787,20 @@ it.effect("gives a fourth visitor the next free slot while three 17-photo pages 
         { startImmediately: true },
       );
     const jobs = [];
-    for (let n = 0; n < 17; n++) for (const key of ["a", "b", "c"]) jobs.push(yield* load(key));
-    expect(gate.waiting).toBe(47);
-    for (let i = 0; i < 52; i++) {
+    for (let n = 0; n < 24; n++) for (const key of ["a", "b", "c"]) jobs.push(yield* load(key));
+    expect(gate.waiting).toBe(64);
+    for (let i = 0; i < 73; i++) {
       yield* TestClock.adjust(1000);
       if (i === 1) {
-        expect(gate.waiting).toBe(46);
+        expect(gate.waiting).toBe(63);
         jobs.push(yield* load("d"));
-        expect(gate.waiting).toBe(47);
+        expect(gate.waiting).toBe(64);
       }
-      if (i === 2) expect(order[5]).toBe("d");
+      if (i === 2) expect(order[9]).toBe("d");
       yield* Deferred.succeed(releases[i]!, undefined);
     }
     for (const job of jobs) expect(yield* Fiber.join(job)).toBe(true);
-    expect(yield* events.dailyBytes(grant.grantId, 0)).toBe(52 * image.length);
+    expect(yield* events.dailyBytes(grant.grantId, 0)).toBe(73 * image.length);
     expect(gate.occupied).toBe(0);
   }),
 );
