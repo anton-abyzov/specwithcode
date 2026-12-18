@@ -495,7 +495,7 @@ export function PreviewDetails({
               {file.source || file.attachment || includeFlagged?.includes(file.path) ? (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="destructive-outline"
                   disabled={busy}
                   data-choice=""
                   onClick={() =>
@@ -906,7 +906,7 @@ function ShareSession({
             {browserDownload ? tx("Download zip") : tx("Save as zip")}
           </Button>
           {channels.map((label) => (
-            <Button size="sm" variant="ghost-muted" key={label} disabled>
+            <Button size="sm" variant="outline" key={label} disabled>
               {tx(label)}
             </Button>
           ))}

@@ -41,6 +41,7 @@ vi.mock("~/assets/assetUrls", () => ({
 }));
 vi.mock("~/state/filesystem", () => ({ useFilesystemReadAccess: () => ({ canReadFiles: false }) }));
 vi.mock("../artifactApps/InstallAsAppButton", () => ({ InstallAsAppButton: () => null }));
+vi.mock("../shareBundles/ShareDialog", () => ({ SharePageButton: () => null }));
 vi.mock("../files/HtmlFileScriptsNotice", () => ({ HtmlFileScriptsNotice: () => null }));
 vi.mock("~/viewerOverlayStore", () => ({
   useViewerOverlay: () => null,
@@ -136,5 +137,4 @@ describe("PinnedPageTab", () => {
     expect(env.asks).toBe(1);
     expect(container.textContent).toContain("This page is no longer available");
   });
-
 });
