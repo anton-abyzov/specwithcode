@@ -562,6 +562,21 @@ describe("the step limit is a progress rule", () => {
     });
   });
 
+  it("never runs longer because a refusal names its target (1884 review)", () => {
+    // A turn that did something new also met a refusal; then the same refusal on other targets.
+    // Without targets the second turn added nothing and the third stalled; it must stay so.
+    const stale = (target: string) =>
+      outcomeKey("click", "stale_target", "stale_target", { target, detail: "no_hit" });
+    const progress = new TurnProgress();
+    const first = { proven: ["open@a"], outcomes: [outcomeKey("open", "ok"), stale("t1")] };
+    expect(progress.record({ ...first, front: "a" }).go).toBe(true);
+    expect(progress.record({ proven: [], outcomes: [stale("t2")], front: "a" }).go).toBe(true);
+    expect(progress.record({ proven: [], outcomes: [stale("t3")], front: "a" })).toEqual({
+      go: false,
+      reason: "stalled",
+    });
+  });
+
   it("keeps going while turns make progress, up to the hard limit", () => {
     const progress = new TurnProgress();
     const steps = (n: number) => Array.from({ length: n }, (_, i) => `step-${i}`);

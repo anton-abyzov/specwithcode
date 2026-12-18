@@ -193,6 +193,9 @@ export function outcomeKey(
 /** An outcome key with a refusal code (`verb:outcome:code`): something did not run or work. */
 const isRefusalKey = (key: string) => key.split(":").length >= 3;
 
+/** An outcome key without its target and detail: `verb:outcome:code`. */
+const outcomeKind = (key: string) => key.split(":").slice(0, 3).join(":");
+
 /**
  * Refusals that may clear on their own between two fast turns, or whose code is a bucket of
  * unrelated reasons: one repeat of these never stops a request (the stall rule still does). The
@@ -248,8 +251,11 @@ export class TurnProgress {
 
   record(facts: TurnFacts): TurnVerdict {
     this.#turns += 1;
-    const fresh = facts.outcomes.filter((key) => !this.#seen.has(key));
-    for (const key of facts.outcomes) this.#seen.add(key);
+    // What is new is judged without the target: a refusal on another target is not new progress,
+    // so naming the target only ever stops a request sooner, never later.
+    const kinds = facts.outcomes.map(outcomeKind);
+    const fresh = kinds.filter((key) => !this.#seen.has(key));
+    for (const key of kinds) this.#seen.add(key);
     const newStep = facts.proven.some((key) => !this.#provenSeen.has(key));
     for (const key of facts.proven) this.#provenSeen.add(key);
     const newFront =
