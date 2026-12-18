@@ -532,6 +532,9 @@ const SHARE_BUNDLE_PERSON_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.shareBundlesExportZip,
   WS_METHODS.shareBundlesImportZip,
   WS_METHODS.shareBundlesAddToProject,
+  WS_METHODS.shareBundlesGrant,
+  WS_METHODS.shareBundlesRevoke,
+  WS_METHODS.shareBundlesMoveGrant,
   WS_METHODS.shareBundlesDelete,
 ];
 
@@ -582,7 +585,7 @@ const ownerOnlyRpcMessage = (method: string) => {
     return "Open both machines through Persi on an approved device. A machine pairing alone cannot copy a personal chat.";
   }
   if (SHARE_BUNDLE_PERSON_RPC_METHODS.includes(method)) {
-    return "Only a person using this machine can preview, make or delete a share bundle.";
+    return "Only a person using this machine can preview, make, share or delete a bundle.";
   }
   if (method === WS_METHODS.serverRunMachineResourceAction) {
     return "Only a person using this machine can close, pause or stop its work from the leaderboard.";
