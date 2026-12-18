@@ -150,9 +150,15 @@ export function askWindow(options: readonly Pick[]): string {
 /** The native helper forwards explicit adjustments during a question so that
  * selectWindow can restore the answer that preceded the question. */
 export function replyResize(text: string): "bigger" | "smaller" | null {
+  // The same courtesy and punctuation answerWindow accepts, so a "reply" answer keeps its direction.
+  const phrase = text
+    .trim()
+    .replace(/[.!]+$/, "")
+    .replace(/[,.!]? please$/i, "")
+    .replace(/[.!]+$/, "");
   const result =
-    /^(?:please,? )?make (?:the |my |your )?(?:text )?(?:reply|answer|response)(?: window)? (larger|bigger|smaller)(?:,? please)?[.!]*$/i.exec(
-      text.trim(),
+    /^(?:please,? )?make (?:the |my |your )?(?:text )?(?:reply|answer|response)(?: window)? (larger|bigger|smaller)$/i.exec(
+      phrase,
     );
   return result ? (result[1]!.toLowerCase() === "smaller" ? "smaller" : "bigger") : null;
 }

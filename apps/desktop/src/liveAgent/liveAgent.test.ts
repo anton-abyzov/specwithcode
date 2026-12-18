@@ -4555,6 +4555,8 @@ describe("the owner's first real test, replayed offline", () => {
     for (const words of [
       "Make the reply smaller, please.",
       "Please make the reply smaller please",
+      "Make the reply smaller. Please.",
+      "Make the reply smaller please!",
     ]) {
       const r = windows();
       r.typed("Make this window bigger.");
