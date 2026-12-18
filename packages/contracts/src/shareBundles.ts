@@ -567,6 +567,7 @@ export const ShareGrant = Schema.Struct({
   createdAt: NonNegativeInt,
   expiresAt: NonNegativeInt,
   revokedAt: Schema.NullOr(NonNegativeInt),
+  expiredAt: Schema.NullOr(NonNegativeInt),
   lastOpenedAt: Schema.NullOr(NonNegativeInt),
   opens: NonNegativeInt,
   bytesSent: NonNegativeInt,

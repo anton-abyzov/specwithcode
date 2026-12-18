@@ -89,9 +89,10 @@ it.effect("keeps history for 90 days from deletion and preserves re-imports", ()
     yield* log.recordAccess(target, key, 0, "open", 10);
     yield* TestClock.setTime(120 * dayMs);
     yield* log.append({ kind: "deleted", bundleId });
+    yield* log.append({ ...target, kind: "refused", clientKey: key, outcome: "denied" });
     yield* log.append({ kind: "imported", bundleId });
     yield* log.prune(210 * dayMs - 1);
-    expect(yield* log.list({ bundleId })).toHaveLength(7);
+    expect(yield* log.list({ bundleId })).toHaveLength(8);
     expect(yield* log.dailyBytes(grantId, 0)).toBe(10);
     yield* log.prune(210 * dayMs);
     expect((yield* log.list({ bundleId })).map((r) => r.kind)).toEqual(["imported"]);

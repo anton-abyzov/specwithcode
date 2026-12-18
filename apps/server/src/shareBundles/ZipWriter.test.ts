@@ -302,20 +302,23 @@ it.each([true, false])(
       const info = await handle.stat({ bigint: true }).finally(() => handle.close());
       const pathInfo = await NodeFSP.lstat(file, { bigint: true });
       pathInfo.ino = same ? 0n : 1n;
-      const lstat = vi.mocked(NodeFSP.lstat).mockResolvedValueOnce(pathInfo);
+      const lstat = vi.mocked(NodeFSP.lstat);
+      const original = lstat.getMockImplementation()!;
+      lstat.mockClear().mockResolvedValueOnce(pathInfo);
       info.ino = 0n;
       const stat = vi.spyOn(prototype, "stat").mockResolvedValueOnce(info);
       try {
         const read = Array.fromAsync(readBlobs(() => file)("blob", 0, 5, 5));
         if (!same) {
           await expect(read).rejects.toThrow("Bundle file changed.");
-          return;
+        } else {
+          const chunks = await read;
+          expect(Buffer.concat(chunks)).toEqual(files[0]);
         }
-        const chunks = await read;
-        expect(Buffer.concat(chunks)).toEqual(files[0]);
+        expect(lstat).toHaveBeenCalledWith(file, { bigint: true });
         expect(stat).toHaveBeenCalledWith({ bigint: true });
       } finally {
-        lstat.mockReset();
+        lstat.mockReset().mockImplementation(original);
         stat.mockRestore();
       }
     });

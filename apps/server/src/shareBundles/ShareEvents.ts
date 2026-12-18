@@ -106,12 +106,18 @@ export function shareEvents(sql: SqlClient.SqlClient) {
         const cutoff = at - 90 * dayMs;
         yield* sql`DELETE FROM share_access_rollup WHERE deleted_at<=${cutoff}`;
         yield* sql`DELETE FROM share_grants WHERE deleted_at<=${cutoff}`;
+        yield* sql`DELETE FROM share_link_misses WHERE
+          NOT EXISTS (SELECT 1 FROM share_grants g WHERE g.grant_id=share_link_misses.grant_id AND g.revoked_at IS NULL AND g.expired_at IS NULL)
+          OR (blocked_until<=${at} AND window_start<=${at - hourMs})`;
         const deleted = yield* sql<{ id: number; bundle_id: string }>`
           SELECT id,bundle_id FROM share_events WHERE kind='deleted' AND at<=${cutoff}`;
         for (const row of deleted) {
-          yield* sql`DELETE FROM share_events WHERE bundle_id=${row.bundle_id} AND id<=${row.id}`;
+          // Include late refusals until the next incarnation of this bundle.
+          yield* sql`DELETE FROM share_events WHERE bundle_id=${row.bundle_id}
+            AND id < coalesce((SELECT min(id) FROM share_events WHERE bundle_id=${row.bundle_id}
+              AND id>${row.id} AND kind IN ('made','imported')),9223372036854775807)`;
         }
       }),
     );
-  return { append, list, recordAccess, dailyBytes, prune };
+  return { append, insertInTransaction: insert, list, recordAccess, dailyBytes, prune };
 }

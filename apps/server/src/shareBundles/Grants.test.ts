@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   AuthSettingsWriteScope,
   AuthFilesystemReadScope,
@@ -9,6 +9,7 @@ import {
   WS_METHODS,
 } from "@specweave-studio/contracts";
 import * as NodeSqliteClient from "@specweave-studio/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -46,8 +47,9 @@ const store = {
     } as ShareBundleDetail),
 };
 const fixture = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* migrate;
+  const db = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+  const sql = Context.get(db, SqlClient.SqlClient);
+  yield* migrate.pipe(Effect.provide(db));
   return { sql, sharing: makeGrants(sql, store, Effect.succeed(true)) };
 });
 const clientFor = (sharing: Grants, by: CardAnswerProvenance) =>
@@ -63,7 +65,7 @@ const clientFor = (sharing: Grants, by: CardAnswerProvenance) =>
     ),
   );
 const person = { presence: "person", route: "own-app" } as const;
-it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("grant history", (it) => {
+describe("grant history", () => {
   it.effect("shows a private code once, stores only the verifier and returns access totals", () =>
     Effect.gen(function* () {
       const { sql, sharing } = yield* fixture;
@@ -126,6 +128,52 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("grant history", (it)
         ]);
       }),
   );
+  it.effect("recovers a missing deletion receipt without treating damaged folders as deleted", () =>
+    Effect.gen(function* () {
+      const { sql } = yield* fixture;
+      const folders = new Set<string>([id]);
+      const service = makeGrants(
+        sql,
+        store,
+        Effect.succeed(true),
+        undefined,
+        Effect.sync(() => folders),
+      );
+      const { grant } = yield* service.grant({ ...input, channel: "file" });
+      yield* service.revoke(grant.grantId);
+      yield* service.sweep;
+      expect((yield* service.get(grant.grantId)).revokedAt).not.toBeNull();
+      expect((yield* service.events({ bundleId: id })).events[0]?.kind).toBe("revoked");
+      folders.delete(id);
+      yield* service.sweep;
+      yield* service.sweep;
+      expect(
+        (yield* service.events({ bundleId: id })).events.filter((e) => e.kind === "deleted"),
+      ).toHaveLength(1);
+      yield* TestClock.adjust("90 days");
+      yield* service.sweep;
+      yield* service.get(grant.grantId).pipe(Effect.flip);
+    }),
+  );
+  it.effect("removes inactive miss buckets without dropping a live block", () =>
+    Effect.gen(function* () {
+      const { sql, sharing } = yield* fixture;
+      const {
+        grant: { grantId },
+      } = yield* sharing.grant(input);
+      yield* sql`INSERT INTO share_link_misses VALUES
+      (${grantId},'0000000000000001',0,5,4000000),
+      (${grantId},'0000000000000002',0,1,0),
+      ('orphan','0000000000000003',0,1,4000000)`;
+      yield* TestClock.adjust("1 hour");
+      yield* sharing.sweep;
+      expect(yield* sql`SELECT client_key FROM share_link_misses`).toEqual([
+        { client_key: "0000000000000001" },
+      ]);
+      yield* sharing.revoke(grantId);
+      expect(yield* sql`SELECT * FROM share_link_misses`).toEqual([]);
+    }),
+  );
   it.effect("expires once and revokes before removing a bundle", () =>
     Effect.gen(function* () {
       const { sharing } = yield* fixture;
@@ -136,6 +184,9 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("grant history", (it)
       expect((yield* sharing.events({ grantId: grant.grantId })).events.map((e) => e.kind)).toEqual(
         ["expired", "granted"],
       );
+      yield* TestClock.setTime(0);
+      yield* sharing.moveGrant({ ...target, grantId: grant.grantId }).pipe(Effect.flip);
+      expect((yield* sharing.get(grant.grantId)).expiredAt).toBe(3600000);
       const active = yield* sharing.grant({ ...input, channel: "file" });
       yield* sharing.remove(id, (key, end) =>
         Effect.gen(function* () {

@@ -422,10 +422,16 @@ export const layer = Layer.effect(
       ),
       Effect.orElseSucceed(() => false),
     );
+    const { shareBundlesDir } = yield* ServerConfig.ServerConfig;
     const sharing = makeGrants(
       yield* SqlClient.SqlClient,
       yield* BundleStore.BundleStore,
       linksEnabled,
+      undefined,
+      Effect.tryPromise({
+        try: async () => new Set(await NodeFSP.readdir(NodePath.join(shareBundlesDir, "bundles"))),
+        catch: () => refuse("failed", "The bundle folders could not be listed."),
+      }),
     );
     yield* sharing.sweep.pipe(
       Effect.catch(() => Effect.logWarning("shareBundles.sweep.failed")),

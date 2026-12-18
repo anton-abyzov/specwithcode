@@ -31,13 +31,14 @@ export function makeGrants(
   store: Pick<BundleStore["Service"], "get">,
   linksEnabled: Effect.Effect<boolean>,
   allowed = sharingAllowed,
+  bundleFolders?: Effect.Effect<ReadonlySet<string>, ShareBundleError>,
 ) {
   const events = shareEvents(sql);
   // Serialize validation through commit with the entire revoke-before-remove operation.
   const exclusive = Semaphore.makeUnsafe(1).withPermits(1);
   const rows = (bundleId?: ShareBundleId, grantId?: string) => sql<ShareGrant>`
  SELECT g.grant_id AS grantId,g.bundle_id AS bundleId,g.root_hash AS rootHash,g.channel,g.permission,
- g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,
+ g.created_at AS createdAt,g.expires_at AS expiresAt,g.revoked_at AS revokedAt,g.expired_at AS expiredAt,
  max(r.last_opened_at) AS lastOpenedAt,coalesce(sum(r.opens),0) AS opens,coalesce(sum(r.bytes_sent),0) AS bytesSent
  FROM share_grants g LEFT JOIN share_access_rollup r ON g.grant_id=r.grant_id
  WHERE ${bundleId ? sql`g.bundle_id=${bundleId}` : sql`1`} AND ${grantId ? sql`g.grant_id=${grantId}` : sql`1`}
@@ -82,7 +83,10 @@ export function makeGrants(
             const now = yield* Clock.currentTimeMillis;
             yield* sql`INSERT INTO share_grants(grant_id,bundle_id,root_hash,channel,permission,principal_ref,created_at,expires_at,passcode_hash)
  VALUES(${grantId},${input.bundleId},${input.rootHash},${input.channel},${input.permission},${principal},${now},${now + seconds * 1000},${verifier?.hash ?? null})`;
-            yield* events.append({ kind: "granted", grantId, bundleId: input.bundleId });
+            yield* events.insertInTransaction(
+              { kind: "granted", grantId, bundleId: input.bundleId },
+              now,
+            );
             return {
               grant: yield* get(grantId),
               ...(verifier ? { passcode: verifier.passcode } : {}),
@@ -116,13 +120,16 @@ export function makeGrants(
             const now = yield* Clock.currentTimeMillis;
             const changed =
               yield* sql`UPDATE share_grants SET bundle_id=${input.bundleId},root_hash=${input.rootHash}
- WHERE grant_id=${input.grantId} AND bundle_id=${old.bundleId} AND revoked_at IS NULL AND expires_at>${now} RETURNING grant_id`;
+ WHERE grant_id=${input.grantId} AND bundle_id=${old.bundleId} AND revoked_at IS NULL AND expired_at IS NULL AND expires_at>${now} RETURNING grant_id`;
             if (!changed.length) return yield* refuse("This grant is no longer active.");
-            yield* events.append({
-              kind: "grant_moved",
-              grantId: input.grantId,
-              bundleId: input.bundleId,
-            });
+            yield* events.insertInTransaction(
+              {
+                kind: "grant_moved",
+                grantId: input.grantId,
+                bundleId: input.bundleId,
+              },
+              now,
+            );
             return yield* get(input.grantId);
           }),
         );
@@ -144,12 +151,17 @@ export function makeGrants(
  WHERE revoked_at IS NULL AND expired_at IS NULL
  AND ${expiring ? sql`expires_at<=${now}` : grantId ? sql`grant_id=${grantId}` : sql`bundle_id=${bundleId!}`}
  RETURNING grant_id,bundle_id,expires_at`;
-          for (const row of targets)
-            yield* events.append({
-              kind: row.expires_at <= now ? "expired" : "revoked",
-              grantId: row.grant_id,
-              bundleId: row.bundle_id,
-            });
+          for (const row of targets) {
+            yield* sql`DELETE FROM share_link_misses WHERE grant_id=${row.grant_id}`;
+            yield* events.insertInTransaction(
+              {
+                kind: row.expires_at <= now ? "expired" : "revoked",
+                grantId: row.grant_id,
+                bundleId: row.bundle_id,
+              },
+              now,
+            );
+          }
         }),
       )
       .pipe(Effect.mapError(failure));
@@ -157,6 +169,21 @@ export function makeGrants(
     kind: "made" | "exported" | "imported" | "added_to_project" | "deleted",
     bundleId: ShareBundleId,
   ) => events.append({ kind, bundleId }).pipe(Effect.mapError(failure));
+  // The filesystem rename cannot share a transaction with SQLite. Recover
+  // deletion receipts after a crash, counting damaged folders as present too.
+  const reconcile = Effect.gen(function* () {
+    if (!bundleFolders) return;
+    const candidates = yield* sql<{ bundle_id: ShareBundleId }>`
+      SELECT bundle_id FROM share_grants WHERE deleted_at IS NULL AND (revoked_at IS NOT NULL OR expired_at IS NOT NULL)
+      UNION SELECT bundle_id FROM share_access_rollup WHERE deleted_at IS NULL
+      UNION SELECT bundle_id FROM share_events WHERE kind IN ('made','imported','deleted')
+        GROUP BY bundle_id HAVING max(id) = max(CASE WHEN kind!='deleted' THEN id END)`;
+    if (!candidates.length) return;
+    const folders = yield* bundleFolders;
+    for (const { bundle_id } of candidates) {
+      if (!folders.has(bundle_id)) yield* audit("deleted", bundle_id);
+    }
+  });
   return {
     grant,
     get,
@@ -173,6 +200,7 @@ export function makeGrants(
       ),
     sweep: exclusive(
       finish().pipe(
+        Effect.andThen(reconcile),
         Effect.andThen(Clock.currentTimeMillis),
         Effect.flatMap(events.prune),
         Effect.mapError(failure),

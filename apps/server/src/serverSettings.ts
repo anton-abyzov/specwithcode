@@ -2431,6 +2431,22 @@ const make = Effect.gen(function* () {
         yield* pendingOverrides.saved;
         yield* Cache.set(settingsCache, cacheKey, next);
         yield* emitChange(next);
+        if (current.shareWebLinks !== next.shareWebLinks) {
+          yield* shareEvents(sql)
+            .append({ kind: "web_links_toggled", outcome: next.shareWebLinks ? "on" : "off" })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({
+                    settingsPath,
+                    refusal: "Web links were saved, but the history could not be written.",
+                    operation: "write-file",
+                    cause,
+                  }),
+              ),
+            );
+        }
+
         // The instance outlived its tombstone: keep its sign-in, drop the tombstone.
         yield* Effect.forEach(
           stale,
@@ -2584,20 +2600,6 @@ const make = Effect.gen(function* () {
         patch,
         mutation,
       );
-      if (written && written.before.shareWebLinks !== saved.shareWebLinks) {
-        yield* shareEvents(sql)
-          .append({ kind: "web_links_toggled", outcome: saved.shareWebLinks ? "on" : "off" })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ServerSettingsError({
-                  settingsPath: "Web links saved, but the history could not be written",
-                  operation: "write-file",
-                  cause,
-                }),
-            ),
-          );
-      }
       if (written !== undefined && (yield* currentTeamRules).status !== "none") {
         yield* recordTeamRulesSettingsChange(
           changedSettingPaths(written.before, written.after),
