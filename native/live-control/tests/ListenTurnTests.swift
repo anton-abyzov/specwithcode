@@ -336,8 +336,9 @@ extension AgentTests {
     expect(!CompanionLine.ends(keep, on: .draftGone), "clearing typed words does not end the keep-on line")
     expect(CompanionLine.ends(draft, on: .draftGone) && CompanionLine.ends(draft, on: .micOn),
            "clearing or sending the words, or the mic listening, ends the typed-words line")
-    expect(!CompanionLine.ends("Approved by you", on: .words) && !CompanionLine.ends("Text size 120 percent", on: .micOn),
-           "other flashes keep their time")
+    expect(CompanionLine.ends(keep, on: .warning) && CompanionLine.ends(draft, on: .warning), "a mic warning ends either line")
+    expect(!CompanionLine.ends("Approved by you", on: .words) && !CompanionLine.ends("Text size 120 percent", on: .micOn)
+           && !CompanionLine.ends("Approved by you", on: .warning), "other flashes keep their time")
 
     // The mic control names what a click does: in Voice Check it starts the mic once.
     expect(CompanionLine.micControl(practicing: true, on: false, retry: false).label == "Start microphone",
@@ -411,6 +412,25 @@ extension AgentTests {
     expect(draft.line.detail == ListenTurn.draftNotice, "the caller renders after ending a notice")
     draft.showMic(ListenTurn())
     expect(draft.line.detail != ListenTurn.draftNotice, "the next render drops the ended typed-words line")
+
+    // A mic warning is newer than a mic notice: it shows with its tone, never behind the notice.
+    let access: AgentPermissionMap = [.microphone: .granted, .speech: .granted]
+    let silent = LiveCompanion()
+    var kept = ListenTurn()
+    kept.begin(.continuous, at: 1, access: access)
+    kept.engine(true, at: 1.2)
+    silent.showMic(kept)
+    silent.setListening(true)
+    silent.notice(ListenTurn.keepOnNotice)
+    silent.setMicSilent(true)
+    expect(silent.line.tone == .warn && silent.line.detail == CompanionLine.micSilent, "no audio shows over the keep-on line")
+    let refused = LiveCompanion()
+    refused.notice(ListenTurn.draftNotice)
+    var denied = ListenTurn()
+    denied.begin(.once, at: 1, access: [.microphone: .denied, .speech: .granted])
+    refused.showMic(denied)
+    expect(refused.line.tone == .warn && refused.line.detail == MicStatus.microphone.detail,
+           "a refused mic shows over the typed-words line")
   }
 
   /// The endpoint and the recognizer read every buffer, the meter one in five: either is sound.

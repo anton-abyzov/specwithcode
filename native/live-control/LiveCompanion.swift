@@ -347,16 +347,19 @@ struct CompanionLine: Equatable {
     case micOn
     /// The typed words in the bar were cleared or sent.
     case draftGone
+    /// A mic warning arrived: no audio, or a mic that could not start.
+    case warning
   }
 
   /// A mic notice gives way to anything newer the line must show: words, a new reply or
-  /// question, a click Persi needs, an error, or the mic it asked for. Other flashes keep their time.
+  /// question, a click Persi needs, an error, a mic warning, or the mic it asked for. Other flashes
+  /// keep their time.
   static func ends(_ notice: String, on change: NoticeChange) -> Bool {
     guard notice == ListenTurn.keepOnNotice || notice == ListenTurn.draftNotice else { return false }
     switch change {
     case let .state(state, label, was, wasLabel):
       return (label != nil && label != wasLabel) || (state != was && (state == .waiting || state == .error))
-    case .words, .micOn: return true
+    case .words, .micOn, .warning: return true
     case .draftGone: return notice == ListenTurn.draftNotice
     }
   }
@@ -1871,6 +1874,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     micStatus = turn.status
     continuous = turn.mode == .continuous
     if micStatus.warning && !confirming && !handingOff { expanded = true }
+    if micStatus.warning { endNotice(on: .warning) }
     render()
     if changed && panel.isVisible && (micStatus.warning || [.listening, .continuous, .off].contains(micStatus)) {
       NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
@@ -2390,6 +2394,7 @@ final class LiveCompanion: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     guard micSilent != on else { return }
     micSilent = on
     if on && !listening { voiceNotice = "Reconnecting microphone…" }
+    if on { endNotice(on: .warning) }
     render()
   }
 
