@@ -5,7 +5,6 @@ import {
   LIVE_AGENT_CONSENT_VERSION,
   FASTEST_VISION_MODEL,
   LIVE_AGENT_VISION_MODELS,
-  OPENAI_DECISIONS_MODEL,
   consentCovers,
   LIVE_AGENT_CLOUD_SPEECH,
   parseConfigPatch,
@@ -104,7 +103,19 @@ import { macShortcut } from "./HandsArtwork";
 import { holdAppShortcuts } from "./appShortcutHold";
 import { ShortcutWorks, TalkKeys, useShortcutTest } from "./TalkShortcut";
 import { statusReasonText } from "./LiveAgentSettings";
-import { DECIDER_MEASURED, JEV_SUGGESTED, suggestsJev } from "./liveAgentDeciderText";
+import {
+  DECIDER_MEASURED,
+  DECIDER_ORDER,
+  JEV_SUGGESTED,
+  MISSING_DECISIONS_KEY,
+  MODEL_ROLE,
+  SAFETY_CHECK_ROLE,
+  deciderNote,
+  deciderTitle,
+  friendlyModel,
+  missingKeyAlternatives,
+  suggestsJev,
+} from "./liveAgentDeciderText";
 import {
   HANDS_WELCOME_CLOSED,
   readLiveAgentBridge,
@@ -121,6 +132,18 @@ import {
  * review's More options, where a spoken reply can be tried.
  */
 type Page = "welcome" | "model" | "access" | "voice" | "review" | "sample";
+/** The last page shows the summary, or one of its choices in its place. */
+type View = "summary" | "check" | "more";
+/**
+ * A screen the person came from, and the control that opened the next one, so Back goes to the
+ * screen actually seen before and puts focus back on that control.
+ */
+type Spot = { readonly page: Page; readonly view: View; readonly opener?: string | undefined };
+/**
+ * Leaves an inner screen for the one that opened it and answers true, or answers false on a main
+ * page. With "close" the window is about to close: a typed limit is saved and nothing moves.
+ */
+type StepBack = (how?: "close") => boolean;
 type Setup = { config: LiveAgentConfig; status: LiveAgentStatus };
 type Tx = ReturnType<typeof useTx>;
 const descriptions = {
@@ -160,38 +183,16 @@ const wholeDollars = new Intl.NumberFormat("en-US", {
 /** `$8`, `$0.75`: no cents on a whole amount. */
 const usd = { format: (n: number) => (Number.isInteger(n) ? wholeDollars : dollars).format(n) };
 
-/** A model's name for people: the preset's label, or the id a custom server uses. */
-export function friendlyModel(id: string): string {
-  if (id === OPENAI_DECISIONS_MODEL) return "GPT-6 Luna";
-  return LIVE_AGENT_VISION_MODELS.find((preset) => preset.value === id)?.label ?? id;
-}
+export { friendlyModel };
 
-/** What each safety check does, in one line. */
+/** What each safety check does, in one line, with the planner named for Same model. */
 function deciderLine(decider: LiveAgentDecider, config: LiveAgentConfig, tx: Tx): string {
-  switch (decider) {
-    case "openai-decisions":
-      return tx("{model} takes a quick second look before each click.", {
-        model: friendlyModel(OPENAI_DECISIONS_MODEL),
-      });
-    case "jev":
-      return tx("A very fast, low-cost check through OpenRouter or TypeSafe.");
-    case "planner":
-      return tx("{model} checks its own steps. Nothing extra is sent.", {
-        model: friendlyModel(config.model) || tx("Your model"),
-      });
-    case "off":
-      return tx(
-        "No second look. It still asks before it sends, pays, deletes, types a password or submits a sign-in.",
-      );
-  }
+  return deciderNote(
+    decider,
+    { provider: config.provider, model: friendlyModel(config.model) || tx("Your model") },
+    tx,
+  );
 }
-const DECIDER_LABELS: Readonly<Record<LiveAgentDecider, string>> = {
-  "openai-decisions": "OpenAI Decisions",
-  jev: "Jev",
-  planner: "Same model",
-  off: "Built-in rules only",
-};
-const DECIDER_ORDER: readonly LiveAgentDecider[] = ["openai-decisions", "jev", "planner", "off"];
 
 export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   const primary = usePrimaryEnvironment();
@@ -201,8 +202,9 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
     primary?.entry.target._tag === "PrimaryConnectionTarget" && isThisMachineTarget(primary.entry);
   // The chevron left the sidebar button to open this window; it goes home when the window closes.
   const [flight] = useState(takeHandsFlight);
-  // Close, Escape and a click outside leave an inner page first; only the main pages end the setup.
-  const stepBack = useRef<(() => boolean) | null>(null);
+  // Escape and a click outside leave an inner page for the screen that opened it; on a main page
+  // they end the setup. The close button always ends it, after saving a limit still being typed.
+  const stepBack = useRef<StepBack | null>(null);
   const popup = useRef<HTMLDivElement>(null);
   useEffect(
     () => () => {
@@ -213,8 +215,12 @@ export default function HandsWelcome({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && !stepBack.current?.()) onClose();
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (details.reason === "close-press") {
+          stepBack.current?.("close");
+          onClose();
+        } else if (!stepBack.current?.()) onClose();
       }}
     >
       <DialogPopup
@@ -400,7 +406,7 @@ export function HandsSteps({
   bridge: HandsBridge;
   onClose: () => void;
   /** Set to this window's way back while it is open; it answers whether there was one. */
-  stepBack?: RefObject<(() => boolean) | null>;
+  stepBack?: RefObject<StepBack | null>;
   /** Where Jev's provider and key are saved; without it the window cannot set up Jev. */
   environmentId?: EnvironmentId;
   /** Where the chevron was on screen when the sidebar button opened this window. */
@@ -420,6 +426,23 @@ export function HandsSteps({
   // A page change removes the button that had focus. Put focus on the window at once: left on
   // the page body, the dialog moves it there a frame later, after a quick Tab may have reached
   // the next control, and the Enter meant for that control is lost.
+  // Back to a screen puts focus on the control that opened the one just left, such as More
+  // options. It waits until that control is drawn and enabled, and never takes focus from a
+  // control the person moved to meanwhile.
+  const returnFocus = useRef<Spot | null>(null);
+  useLayoutEffect(() => {
+    const want = returnFocus.current;
+    const root = pageMotion.current;
+    if (!want?.opener || !root || typeof root.querySelector !== "function") return;
+    if (want.page !== spot.current.page || want.view !== spot.current.view) return;
+    const control = root.querySelector<HTMLElement>(`[data-return="${want.opener}"]`);
+    if (!control || control.matches(":disabled")) return;
+    const popup = root.closest<HTMLElement>("[data-slot=dialog-popup]");
+    const now = document.activeElement;
+    returnFocus.current = null;
+    if (now === document.body || now === popup || now === null || !root.contains(now))
+      control.focus({ preventScroll: false });
+  });
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
     const popup = pageMotion.current?.closest<HTMLElement>("[data-slot=dialog-popup]");
@@ -453,8 +476,35 @@ export function HandsSteps({
   const routes = useServerRoutes(choice, setup?.config);
   // Last page.
   // The last page shows the summary, or one of its choices in its place.
-  const [view, setView] = useState<"summary" | "check" | "more">("summary");
+  const [view, setView] = useState<View>("summary");
   const editing = view !== "summary";
+  // Where the person is now, read by navigation that finishes after an await.
+  const spot = useRef<Spot>({ page, view });
+  spot.current = { page, view: page === "review" ? view : "summary" };
+  // The screens that led here, newest last: Back walks them in reverse.
+  const trail = useRef<Spot[]>([]);
+  /**
+   * Notes a move forward to `next`. Going on to the screen just left (Allow Hear on the voice step,
+   * then Continue on access; Continue after a Change) counts as going back to it, so Back never
+   * loops between two screens.
+   */
+  function record(next: Spot, opener?: string) {
+    const here = spot.current;
+    if (here.page === next.page && here.view === next.view) return;
+    const last = trail.current.at(-1);
+    returnFocus.current = null;
+    if (last && last.page === next.page && last.view === next.view) {
+      trail.current = trail.current.slice(0, -1);
+      returnFocus.current = last;
+      return;
+    }
+    trail.current = [...trail.current, { ...here, opener }];
+  }
+  /** Opens a choice of the last page in its place: More options or the safety check. */
+  function openView(next: View, opener: string) {
+    record({ page: "review", view: next }, opener);
+    setView(next);
+  }
   // The model page opened from the last page's Change, so leaving it goes back there.
   const [changing, setChanging] = useState(false);
   const [checkKey, setCheckKey] = useState("");
@@ -600,7 +650,12 @@ export function HandsSteps({
     // Another provider: the OpenAI key's model list does not apply.
     if (isServerRoute(next) || next === PLAN) setListed(null);
   }
-  function go(next: Page) {
+  /**
+   * Shows `next`. A move forward is noted for Back, with the control that opened it; `back` is a
+   * move Back already took off the trail.
+   */
+  function go(next: Page, options: { readonly back?: boolean; readonly opener?: string } = {}) {
+    if (!options.back) record({ page: next, view: "summary" }, options.opener);
     // A rejected replacement belongs to its editor. Only a lost saved binding follows us.
     setConflicts((previous) => previous.filter((chord) => chord === config?.shortcut));
     setVoiceOpen(false);
@@ -626,7 +681,8 @@ export function HandsSteps({
             : (savedPreset(config)?.value ?? ""),
       );
     }
-    if (next === "review" && config) setCap(String(config.capUsd));
+    // Back keeps a limit still being typed on More options; arriving anew shows the saved one.
+    if (next === "review" && config && !options.back) setCap(String(config.capUsd));
     if (next === "voice") setSpeakDraft(!!config?.speak);
     setPage(next);
   }
@@ -749,11 +805,14 @@ export function HandsSteps({
    * Shows the access page with a fresh reading; never a checklist from a previous one, even for
    * one frame. `orReview` goes on to the summary when everything needed is already allowed.
    */
-  async function openAccess(orReview = false) {
+  async function openAccess(orReview = false, back = false) {
     const current = await refresh();
     if (!active.current) return;
-    if (!current) return setPage("access");
-    go(orReview && current.ready ? "review" : "access");
+    if (!current) {
+      if (!back) record({ page: "access", view: "summary" });
+      return setPage("access");
+    }
+    go(orReview && current.ready ? "review" : "access", { back });
   }
   /** The last page, with macOS read again: it never judges access from an earlier page's reading. */
   async function openReview() {
@@ -764,8 +823,11 @@ export function HandsSteps({
   async function openSample() {
     const current = await refresh();
     if (!active.current) return;
-    if (!current) return setPage("sample");
-    go("sample");
+    if (!current) {
+      record({ page: "sample", view: "summary" }, "voice-options");
+      return setPage("sample");
+    }
+    go("sample", { opener: "voice-options" });
   }
   /** The voice step's Change shortcut: saved at once, with the same conflict choices. */
   async function changeShortcut(shortcut: string) {
@@ -814,35 +876,63 @@ export function HandsSteps({
     if (active.current) then?.();
     if (active.current && recheckQueued.current) recheckSoon();
   }
-  /** Leaves an inner page for the one that opened it. False on a main page. */
-  function back(): boolean {
-    if (page === "review" && editing) {
-      // Escape does not blur the field, so a typed limit is saved here too.
-      if (view === "more") saveCap();
-      setView("summary");
-      recheckSoon();
-      return true;
-    }
+  /**
+   * Goes back to the screen seen before this one, puts focus on the control that opened this one,
+   * and keeps every choice made. False when there is no earlier screen on record.
+   */
+  function goBack(): boolean {
     if (showPlanOptions) {
+      // Back restores the pick from before the inner view opened; Done keeps the new one.
       setPlanDraft(planDraftBefore.current);
       setPlanOptions(false);
       return true;
     }
-    if (page === "model" && changing) {
-      go("review");
+    const to = trail.current.at(-1);
+    if (!to) return false;
+    // A check or a permission read is still running: stay until it ends. Close still works.
+    if (lock.current) return true;
+    const from = spot.current;
+    // Escape does not blur the field, so a typed limit is saved here too.
+    if (from.page === "review" && from.view === "more") saveCap();
+    trail.current = trail.current.slice(0, -1);
+    const arrive = () => {
+      returnFocus.current = to;
+      if (to.page === from.page) setView(to.view);
+      // Access is shown from a fresh reading, as when it was first reached.
+      else if (to.page === "access") void run(() => openAccess(false, true));
+      else {
+        go(to.page, { back: true });
+        if (to.page === "review") setView(to.view);
+      }
+      if (to.page === "review") recheckSoon();
+    };
+    if (from.page === "sample" || practiceTask.current) void leavePractice(arrive);
+    else arrive();
+    return true;
+  }
+  /**
+   * Escape and a click outside: an inner screen (a choice of the last page, Voice options, the
+   * model opened from Change, the plan's model and speed) goes back; a main page answers false and
+   * the window closes. With "close" only a typed limit is saved.
+   */
+  function back(how?: "close"): boolean {
+    if (how === "close") {
+      if (page === "review" && view === "more") saveCap();
+      return false;
+    }
+    const inner =
+      showPlanOptions ||
+      (page === "review" && editing) ||
+      page === "sample" ||
+      (page === "model" && changing);
+    if (!inner) return false;
+    if (goBack()) return true;
+    // Nothing on record (an inner screen reached some other way): the summary is its parent.
+    void leavePractice(() => {
+      go("review", { back: true });
       recheckSoon();
-      return true;
-    }
-    // While macOS or a check still holds the sample page, closing must stay possible.
-    if (page === "sample" && canReview && !lock.current) {
-      void leavePractice(() => {
-        go("review");
-        setView("more");
-        recheckSoon();
-      });
-      return true;
-    }
-    return false;
+    });
+    return true;
   }
   useEffect(() => {
     if (!stepBack) return;
@@ -1131,7 +1221,9 @@ export function HandsSteps({
     if (!current.ok) return fail(current.error);
     if (current.value.version !== setup.config.version) {
       setListed(null);
-      go("welcome");
+      // Everything is read again from the first page, so nothing earlier is offered as Back.
+      trail.current = [];
+      go("welcome", { back: true });
       if (await read()) setError(tx("Setup changed. Review the new choices before starting."));
       return;
     }
@@ -1404,7 +1496,7 @@ export function HandsSteps({
         : tx("The model sees your screen and decides each step."),
     review:
       view === "check"
-        ? tx("A quick second look before each click, typing or key press.")
+        ? tx(SAFETY_CHECK_ROLE)
         : view === "more"
           ? tx("Optional. Nothing here is needed to start.")
           : tx(
@@ -1730,6 +1822,40 @@ export function HandsSteps({
       </div>
     </form>
   );
+  // OpenAI Decisions with no key: nothing starts, so nothing is sent or charged. The way on is a
+  // key, or another check picked here in one click with what it costs. The check is never switched
+  // by itself, and Built-in rules only is not offered as a way around a missing key.
+  const jevReady = jevSettings.provider !== "off" && jevSettings.apiKey.length > 0;
+  const missingKey = config && (
+    <div className="grid gap-3" data-missing-check-key>
+      <p className="text-sm text-muted-foreground">{tx(MISSING_DECISIONS_KEY)}</p>
+      {checkKeyField}
+      <div className="grid gap-2">
+        {missingKeyAlternatives({ provider: config.provider, jevReady }).map((decider) => (
+          <div key={decider} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+              {deciderLine(decider, config, tx)}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await read({ decider });
+                })
+              }
+            >
+              {tx("Use {check}", { check: deciderTitle(decider, tx) })}
+            </Button>
+          </div>
+        ))}
+        <p className="text-xs text-muted-foreground">
+          {tx("Another check asks you to agree again before the next start.")}
+        </p>
+      </div>
+    </div>
+  );
   const jevConnection = (hint = true) =>
     environmentId ? (
       <JevConnection
@@ -1763,17 +1889,20 @@ export function HandsSteps({
                 await read({ decider });
               });
             }}
-            title={
-              decider === "openai-decisions"
-                ? `${tx(DECIDER_LABELS[decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
-                : tx(DECIDER_LABELS[decider])
-            }
+            title={deciderTitle(decider, tx)}
             note={deciderLine(decider, config, tx)}
           />
         ))}
       </div>
       {config.decider === "jev" && jevConnection()}
-      {needsCheckKey && checkKeyField}
+      {needsCheckKey && (
+        <>
+          <p role="alert" className="text-sm text-muted-foreground">
+            {tx(MISSING_DECISIONS_KEY)}
+          </p>
+          {checkKeyField}
+        </>
+      )}
     </div>
   );
   const deciderDetail = needsCheckKey ? (
@@ -1785,63 +1914,77 @@ export function HandsSteps({
   ) : (
     summary?.safety
   );
+  // Voice settings sit together, the spending limit apart. Each row wraps on a narrow window.
+  const optionRow = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2";
   const moreOptions = config && (
     <div className="grid gap-5">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium">{tx("Speak replies")}</p>
-          <p className="text-sm text-muted-foreground">
-            {tx("Off by default. Replies are read aloud with your Mac voice.")}
-          </p>
+      <section aria-labelledby="ask-persi-more-voice" className="grid gap-3">
+        <h3 id="ask-persi-more-voice" className="text-sm font-semibold">
+          {tx("Voice")}
+        </h3>
+        <div className={optionRow}>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{tx("Speak replies")}</p>
+            <p className="text-sm text-muted-foreground">
+              {tx("Off by default. Replies are read aloud with your Mac voice.")}
+            </p>
+          </div>
+          <Switch
+            checked={config.speak}
+            disabled={busy}
+            aria-label={tx("Speak replies")}
+            onCheckedChange={(speak) =>
+              void run(async () => {
+                await read({ speak });
+              })
+            }
+          />
         </div>
-        <Switch
-          checked={config.speak}
-          disabled={busy}
-          aria-label={tx("Speak replies")}
-          onCheckedChange={(speak) =>
-            void run(async () => {
-              await read({ speak });
-            })
-          }
-        />
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium">{tx("Spending limit")}</p>
-          <p className="text-sm text-muted-foreground">
-            {tx("For each time you call it, in US dollars, from {min} to {max}.", {
-              min: usd.format(LIVE_AGENT_CAP_USD.min),
-              max: usd.format(LIVE_AGENT_CAP_USD.max),
-            })}
-          </p>
+        <div className={optionRow}>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{tx("Hear a sample")}</p>
+            <p className="text-sm text-muted-foreground">
+              {tx("Hear how replies sound. Nothing plays until you press a button.")}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            data-return="voice-options"
+            onClick={() => void leavePractice(() => void run(openSample))}
+          >
+            {tx("Voice options")}
+            <ChevronRightIcon aria-hidden className="size-4" />
+          </Button>
         </div>
-        <Input
-          aria-label={tx("Spending limit")}
-          className="w-24"
-          inputMode="decimal"
-          autoComplete="off"
-          disabled={busy}
-          value={cap}
-          onChange={(event) => setCap(event.target.value)}
-          onBlur={saveCap}
-        />
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium">{tx("Voice")}</p>
-          <p className="text-sm text-muted-foreground">
-            {tx("Hear how replies sound. Nothing plays until you press a button.")}
-          </p>
+      </section>
+      <section aria-labelledby="ask-persi-more-spending" className="grid gap-3">
+        <h3 id="ask-persi-more-spending" className="text-sm font-semibold">
+          {tx("Spending")}
+        </h3>
+        <div className={optionRow}>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{tx("Spending limit")}</p>
+            <p className="text-sm text-muted-foreground">
+              {tx("For each time you call it, in US dollars, from {min} to {max}.", {
+                min: usd.format(LIVE_AGENT_CAP_USD.min),
+                max: usd.format(LIVE_AGENT_CAP_USD.max),
+              })}
+            </p>
+          </div>
+          <Input
+            aria-label={tx("Spending limit")}
+            className="w-24"
+            inputMode="decimal"
+            autoComplete="off"
+            disabled={busy}
+            value={cap}
+            onChange={(event) => setCap(event.target.value)}
+            onBlur={saveCap}
+          />
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void leavePractice(() => void run(openSample))}
-        >
-          {tx("Voice options")}
-        </Button>
-      </div>
+      </section>
     </div>
   );
   const reviewPage = config && status && summary && (
@@ -1853,7 +1996,14 @@ export function HandsSteps({
       ) : (
         <dl className="divide-y divide-border/70 border-y border-border/70">
           <SummaryRow
-            label={tx("Model")}
+            label={
+              <>
+                {tx("Model")}
+                <InfoTip label={tx("About {topic}", { topic: tx("Model") })}>
+                  {tx(MODEL_ROLE)}
+                </InfoTip>
+              </>
+            }
             value={
               config.provider === "codex-plan" ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
@@ -1878,8 +2028,9 @@ export function HandsSteps({
                 size="sm"
                 variant="link"
                 disabled={busy}
+                data-return="change-model"
                 onClick={() => {
-                  go("model");
+                  go("model", { opener: "change-model" });
                   setChanging(true);
                 }}
               >
@@ -1894,27 +2045,27 @@ export function HandsSteps({
                 <InfoTip label={tx("About {topic}", { topic: tx("Safety check") })}>
                   {config.decider === "off"
                     ? tx("Built-in rules still ask before risky steps.")
-                    : tx(
-                        "A second look checks that each step matches your request. Risky steps still need your approval.",
-                      )}
+                    : tx(SAFETY_CHECK_ROLE)}
                 </InfoTip>
               </>
             }
-            value={
-              config.decider === "openai-decisions"
-                ? `${tx(DECIDER_LABELS[config.decider])} (${friendlyModel(OPENAI_DECISIONS_MODEL)})`
-                : tx(DECIDER_LABELS[config.decider])
-            }
+            value={deciderTitle(config.decider, tx)}
             detail={deciderDetail}
             action={
-              <Button size="sm" variant="link" disabled={busy} onClick={() => setView("check")}>
+              <Button
+                size="sm"
+                variant="link"
+                disabled={busy}
+                data-return="change-check"
+                onClick={() => openView("check", "change-check")}
+              >
                 {tx("Change")}
               </Button>
             }
           >
-            {needsCheckKey && checkKeyField}
+            {needsCheckKey && missingKey}
             {needsJev && jevConnection(false)}
-            {jevSuggested && (
+            {jevSuggested && !needsCheckKey && (
               <div className="grid justify-items-start gap-1.5">
                 <p className="text-sm text-muted-foreground">
                   {tx("Jev on OpenRouter stopped 32 of 33 risky test steps.")}
@@ -1972,6 +2123,18 @@ export function HandsSteps({
                 {summary.voice}
               </span>
             }
+            action={
+              // The talk shortcut, speech to text and spoken replies, on the voice step.
+              <Button
+                size="sm"
+                variant="link"
+                disabled={busy}
+                data-return="change-voice"
+                onClick={() => go("voice", { opener: "change-voice" })}
+              >
+                {tx("Change")}
+              </Button>
+            }
           />
           <SummaryRow
             label={tx("It asks first")}
@@ -1988,7 +2151,8 @@ export function HandsSteps({
           size="sm"
           variant="ghost-muted"
           className="mt-2 -ml-2"
-          onClick={() => setView("more")}
+          data-return="more-options"
+          onClick={() => openView("more", "more-options")}
         >
           {tx("More options")}
           <ChevronRightIcon aria-hidden className="size-4" />
@@ -2172,6 +2336,15 @@ export function HandsSteps({
     if (active.current) await openReview();
   }
 
+  // Back names where it goes when that is an inner screen's parent, for screen readers.
+  const backTo = trail.current.at(-1);
+  const backLabel =
+    backTo?.page === "review" && backTo.view === "more"
+      ? tx("Back to More options")
+      : backTo?.page === "review" && (editing || page !== "review")
+        ? tx("Back to the summary")
+        : undefined;
+
   // Each grant makes the voice ring pulse once.
   const grants = page === "access" ? access.allowed : 0;
   const leftAligned = page === "model" || page === "review" || page === "voice";
@@ -2314,25 +2487,26 @@ export function HandsSteps({
       >
         {page === "welcome" ? (
           <span />
-        ) : editing ? (
-          <span />
         ) : (
           <Button
             disabled={busy}
             variant="ghost"
+            aria-label={backLabel}
             onClick={() => {
-              if (back()) return;
+              if (goBack() || back()) return;
+              // Nothing on record: the step before this one in the setup's order.
               const earlier: Partial<Record<Page, Page>> = {
                 model: "welcome",
                 access: "model",
                 voice: "access",
                 review: "voice",
+                sample: "review",
               };
               void leavePractice(() => {
                 const to = earlier[page] ?? "welcome";
                 // Access is shown from a fresh reading, as when it was first reached.
-                if (to === "access") void run(() => openAccess());
-                else go(to);
+                if (to === "access") void run(() => openAccess(false, true));
+                else go(to, { back: true });
               });
             }}
           >
@@ -2394,9 +2568,14 @@ export function HandsSteps({
               {tx("Continue")}
             </Button>
           ))}
+        {page === "sample" && (
+          <Button disabled={busy} onClick={() => back()}>
+            {tx("Done")}
+          </Button>
+        )}
         {page === "review" &&
           (editing ? (
-            <Button disabled={busy} onClick={back}>
+            <Button disabled={busy} onClick={() => back()}>
               {tx("Done")}
             </Button>
           ) : (

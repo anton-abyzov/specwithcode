@@ -82,6 +82,10 @@ const chosen = {
   decider: "openai-decisions" as const,
 };
 const text = () => JSON.stringify(tree.toJSON());
+/** Presses a control by the `data-return` name it is found again by after Back. */
+const opener = (name: string) => tree.root.find((el) => el.props["data-return"] === name);
+/** The summary's Voice row opens the voice step: shortcut, speech to text, spoken replies. */
+const changeVoice = () => act(async () => opener("change-voice").props.onClick());
 const textOf = (el: ReactTestInstance): string =>
   el.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
 
@@ -165,18 +169,22 @@ async function mount(
     ...extra,
   };
   const close = vi.fn();
-  const stepBack = { current: null as (() => boolean) | null };
+  const stepBack = { current: null as ((how?: "close") => boolean) | null };
   await act(async () => {
     tree = create(<HandsSteps bridge={bridge} onClose={close} stepBack={stepBack} />);
   });
   /** What Close, Escape and a click outside do: true when an inner page was left instead. */
-  const dismiss = async () => {
-    let stepped = false;
-    await act(async () => {
-      stepped = stepBack.current!();
-    });
-    return stepped;
-  };
+  const dismiss = Object.assign(
+    async () => {
+      let stepped = false;
+      await act(async () => {
+        stepped = stepBack.current!();
+      });
+      return stepped;
+    },
+    /** The window's close button. */
+    { close: () => stepBack.current!("close") },
+  );
   const click = (label: string) =>
     act(async () => {
       const button = tree.root
@@ -950,14 +958,86 @@ it("closes an inner page back to the page that opened it, and the setup only fro
   await change(0);
   await click("Back");
   expect(text()).toContain("Ready when you are");
-  // Back walks the steps in order: voice, access, then the model, a main page.
+  // Access was already allowed, so this summary came straight from the first page: Back goes
+  // there, never to a step the person did not see.
+  await click("Back");
+  expect(text()).toContain("Welcome to Persi Jarvis");
+  expect(await dismiss()).toBe(false);
+});
+
+it("walks Back through the screens actually seen, inner pages first, keeping every choice", async () => {
+  const { bridge, events, click, report } = await mount(chosen, false);
+  await click("Continue");
+  expect(text()).toContain("Allow access on this Mac");
+  bridge.permissions.mockResolvedValue(
+    ok({ ...report, ready: true, permissions: { ...report.permissions, screen: "granted" } }),
+  );
+  await act(async () => {
+    events.dispatchEvent(new Event("focus"));
+  });
+  await click("Continue");
+  expect(text()).toContain("Talk to Persi Jarvis");
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  // Summary, More options, Voice options: each inner page has Back and Done.
+  await click("More options");
+  const footer = () =>
+    tree.root
+      .findAll((el) => el.props["data-slot"] === "hands-footer")[0]!
+      .findAllByType("button")
+      .map((el) => `${textOf(el)}|${el.props["aria-label"] ?? ""}`);
+  expect(footer()).toEqual(["Back|Back to the summary", "Done|"]);
+  const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit.props.onChange({ target: { value: "8" } }));
+  await click("Voice options");
+  expect(text()).toContain("Hear a sample reply");
+  expect(footer()).toEqual(["Back|Back to More options", "Done|"]);
+  await click("Back");
+  expect(text()).toContain("More options");
+  // The limit typed before Voice options is still there.
+  expect(tree.root.findByProps({ "aria-label": "Spending limit" }).props.value).toBe("8");
+  await click("Done");
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ capUsd: 8 });
+  expect(text()).toContain("Ready when you are");
+  // Then the main steps in reverse: voice, access, the first page.
   await click("Back");
   expect(text()).toContain("Talk to Persi Jarvis");
   await click("Back");
   expect(text()).toContain("All set on this Mac");
   await click("Back");
-  expect(text()).toContain("Choose a model");
-  expect(await dismiss()).toBe(false);
+  expect(text()).toContain("Welcome to Persi Jarvis");
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("ends the setup from the close button on any page, after saving a limit still being typed", async () => {
+  const { bridge, dismiss, toReview, click } = await mount(chosen);
+  await toReview();
+  await click("More options");
+  const limit = tree.root.findByProps({ "aria-label": "Spending limit" });
+  await act(async () => limit.props.onChange({ target: { value: "6" } }));
+  // The window's close button: nothing steps back, the window is told to close.
+  let stepped = true;
+  await act(async () => {
+    stepped = (dismiss as unknown as { close: () => boolean }).close();
+  });
+  expect(stepped).toBe(false);
+  expect(bridge.saveConfig).toHaveBeenLastCalledWith({ capUsd: 6 });
+});
+
+it("opens the voice step from the summary and comes back to it on Continue", async () => {
+  const { bridge, click, toReview } = await mount(chosen);
+  await toReview();
+  await changeVoice();
+  expect(text()).toContain("Talk to Persi Jarvis");
+  await click("Back");
+  expect(text()).toContain("Ready when you are");
+  await changeVoice();
+  await click("Continue");
+  expect(text()).toContain("Ready when you are");
+  // Back from the summary still goes where the summary came from, not to the voice step again.
+  await click("Back");
+  expect(text()).toContain("Welcome to Persi Jarvis");
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
 });
 
 it("checks a replaced key even when the chosen model is already saved", async () => {
@@ -1271,6 +1351,43 @@ it("asks for a separate OpenAI key for checks only beside another server, and sa
   expect(bridge.saveConfig).toHaveBeenLastCalledWith({ decisionsApiKey: "sk-check" });
 });
 
+it("blocks OpenAI Decisions without a key, never switches the check by itself and offers checks that keep the gate", async () => {
+  jevSettings.value = { provider: "openrouter", apiKey: "saved", model: "" };
+  const { bridge, click, buttons } = await mount(
+    { ...chosen, provider: "codex-plan", model: "gpt-6.1-terra", hasKey: false, prices: null },
+    true,
+    { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
+  );
+  await click("Continue");
+  expect(text()).toContain(
+    "OpenAI Decisions needs an OpenAI API key. Nothing is sent or charged until you add one or pick another check.",
+  );
+  // One click each, with what it costs. Built-in rules only is never the way around a missing key.
+  expect(buttons("Use Jev")).toHaveLength(1);
+  expect(buttons("Use Same model")).toHaveLength(1);
+  expect(buttons("Use Built-in rules only")).toHaveLength(0);
+  expect(text()).toContain("Each checked step uses one more turn of your plan.");
+  expect(text()).toContain("OpenRouter or TypeSafe, as set for Jev, gets the step and bills it.");
+  expect(text()).toContain("Another check asks you to agree again before the next start.");
+  // Nothing was saved or started while the key is missing.
+  expect(bridge.saveConfig).not.toHaveBeenCalled();
+  expect(bridge.start).not.toHaveBeenCalled();
+  await click("Use Same model");
+  expect(bridge.saveConfig).toHaveBeenCalledExactlyOnceWith({ decider: "planner" });
+  expect(bridge.start).not.toHaveBeenCalled();
+});
+
+it("offers Jev for a missing key only once Jev has a provider and key", async () => {
+  const { buttons, click } = await mount(
+    { ...chosen, provider: "codex-plan", model: "gpt-6.1-terra", hasKey: false, prices: null },
+    true,
+    { ready: false, reason: "no_decision_key", recipients: ["OpenAI"] },
+  );
+  await click("Continue");
+  expect(buttons("Use Jev")).toHaveLength(0);
+  expect(buttons("Use Same model")).toHaveLength(1);
+});
+
 it("offers an explicit restart instead of asking for an applied grant again", async () => {
   const { bridge, click, report } = await mount(chosen, false);
   const restart = vi.fn(async () => {});
@@ -1315,7 +1432,7 @@ it("names revoked access after voice options and opens only the affected pane", 
 it("rechecks on review entry after a failed voice read, then queues focus while checking", async () => {
   const { bridge, report, events, buttons, click, toReview } = await mount(chosen);
   await toReview();
-  await click("Back");
+  await changeVoice();
   const focus = () =>
     act(async () => {
       events.dispatchEvent(new Event("focus"));
@@ -1582,7 +1699,7 @@ it("picks the plan's model and speed on the model page, Terra first, and saves t
 it("saves spoken replies from the voice step on Continue, its one way on", async () => {
   const { bridge, click, buttons } = await mount(chosen);
   await click("Continue");
-  await click("Back");
+  await changeVoice();
   expect(text()).toContain("On this Mac");
   // Without local speech in this build the list is the Mac's own recognizer alone.
   expect(tree.root.findAll((el) => el.props["data-speech-model"] !== undefined)).toHaveLength(1);

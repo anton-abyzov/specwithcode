@@ -599,7 +599,13 @@ createRoot(document.getElementById("root")!).render(
     <Sidebar />
   ) : (
     <LocalSpeechHost>
-      <HandsWelcome onClose={() => {}} />
+      <HandsWelcome
+        onClose={() => {
+          // Kept open, so verify.mjs can count a close and go on from the same page.
+          const counted = window as unknown as { __handsClosed?: number };
+          counted.__handsClosed = (counted.__handsClosed ?? 0) + 1;
+        }}
+      />
     </LocalSpeechHost>
   ),
 );
