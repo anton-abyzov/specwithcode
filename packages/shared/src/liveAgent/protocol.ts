@@ -634,9 +634,18 @@ export const LIVE_AGENT_GESTURE_CAPABILITIES = [
   "hitTest",
   "windowFrame",
 ] as const;
+/**
+ * Capabilities of GPT-Live voice (1953), kept in their own list until the helper lane joins it to
+ * `LIVE_AGENT_CAPABILITIES` (which the Swift helper mirrors exactly). `liveVoice`: with hello
+ * `speechBackend: "openai-live"` the helper sends `voiceIn` microphone frames, answers
+ * `voicePlay` and `voiceStop`, sends `voicePlaying`, and sends no `voiceIn` while reply audio
+ * plays (half duplex). Without it the desktop never offers or sends that choice.
+ */
+export const LIVE_AGENT_VOICE_CAPABILITIES = ["liveVoice"] as const;
 export type LiveAgentCapability =
   | (typeof LIVE_AGENT_CAPABILITIES)[number]
-  | (typeof LIVE_AGENT_GESTURE_CAPABILITIES)[number];
+  | (typeof LIVE_AGENT_GESTURE_CAPABILITIES)[number]
+  | (typeof LIVE_AGENT_VOICE_CAPABILITIES)[number];
 
 /**
  * Machine reasons a helper refuses a drag, draw or place with, or reports with `unknown_effect`
@@ -1055,6 +1064,20 @@ export type HelperRequest =
    */
   | Req<"speechKey", { readonly secret: string; readonly model: string }>
   /**
+   * Capability `liveVoice` (1953): one chunk of GPT-Live reply audio to play, in `seq` order
+   * (1, 2, ... per voice session). `pcm` is base64 of 24 kHz mono PCM16 little endian, at most
+   * `LIVE_AGENT_VOICE_MAX_CHUNK_BYTES` bytes. The helper queues it, sends `voicePlaying` on when
+   * the first queued chunk starts and off when the queue drains, and sends no `voiceIn` between.
+   */
+  | Req<"voicePlay", { readonly seq: number; readonly pcm: string }>
+  /**
+   * Capability `liveVoice`: drop queued reply audio and stop playing now (Stop, a new talk press,
+   * the session closing). With `fallback`, GPT-Live cannot serve this turn: the helper's own
+   * recognizer on this Mac gives the utterance's text and `say` lines speak through the system
+   * voice until the next `hello`.
+   */
+  | Req<"voiceStop", { readonly fallback?: true }>
+  /**
    * Capability `showInput`: an explicit "Show the bar" request. The pill opens its field on the
    * tutorial card’s display (or under the pointer when there is no card), takes the keyboard and rings
    * briefly. The microphone is left as it is. With `hold`, replies stay until the next request.
@@ -1114,6 +1137,11 @@ export const LIVE_AGENT_HELPER_OPS = [
 ] as const satisfies readonly HelperOp[];
 /** Ops behind the t83 capabilities; the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
 export const LIVE_AGENT_GESTURE_OPS = ["hitTest"] as const satisfies readonly HelperOp[];
+/** Ops behind capability `liveVoice` (1953); the helper lane joins them to `LIVE_AGENT_HELPER_OPS`. */
+export const LIVE_AGENT_VOICE_OPS = [
+  "voicePlay",
+  "voiceStop",
+] as const satisfies readonly HelperOp[];
 
 export type ObserveFrame = Req<
   "observe",
@@ -1325,6 +1353,10 @@ export type HelperReply =
   | Req<"textWindow", { readonly visible: boolean }>
   /** The secret is in use for the next connection. */
   | Req<"speechKey", { readonly ok: true }>
+  /** Capability `liveVoice`: the chunk is queued (or dropped as late after a `voiceStop`). */
+  | Req<"voicePlay", { readonly ok: true }>
+  /** Capability `liveVoice`: nothing is queued or playing now. */
+  | Req<"voiceStop", { readonly ok: true }>
   | LabelsReply
   | Req<"labels", { readonly withheld: WithheldReason }>
   /** Every switch the helper set is back. */
@@ -1414,6 +1446,19 @@ export type HelperEvent =
    * with none. Sent once per key state, whatever became of the utterance; the desktop renews it.
    */
   | { readonly event: "speechKeyLost"; readonly reason: LiveAgentSpeechKeyLostReason }
+  /**
+   * Capability `liveVoice` (1953): one frame of microphone audio for GPT-Live while listening,
+   * `seq` 1, 2, ... per `hello`. `pcm` is base64 of 24 kHz mono PCM16 little endian, a whole
+   * number of samples, at most `LIVE_AGENT_VOICE_MAX_CHUNK_BYTES` bytes
+   * (`LIVE_AGENT_VOICE_FRAME_MS` per frame is the helper's pace). Never sent while reply audio
+   * plays (half duplex), after `voiceStop` with `fallback`, or outside listening.
+   */
+  | { readonly event: "voiceIn"; readonly seq: number; readonly pcm: string }
+  /**
+   * Capability `liveVoice`: reply audio started (`on`) or the queue drained or was stopped. The
+   * desktop forwards it as `mute` or `unmute`, so GPT-Live hears nothing while it talks.
+   */
+  | { readonly event: "voicePlaying"; readonly on: boolean }
   /**
    * Capability `quiet` (fix 4): the first quiet after speech in this utterance, at `revision`.
    * The desktop may start a speculative turn; nothing runs before the final.
@@ -2116,6 +2161,10 @@ function readRequest(v: Rec): HelperRequest | null {
           typeof v.model === "string" &&
           SPEECH_MODEL.test(v.model)
         );
+      case "voicePlay":
+        return keys(v, ["id", "op", "seq", "pcm"]) && int(v.seq, 1, MAX_ID) && isVoicePcm(v.pcm);
+      case "voiceStop":
+        return keys(v, ["id", "op"], ["fallback"]) && optional(v.fallback, (x) => x === true);
       case "permissions": {
         if (
           !keys(v, ["id", "op", "action"], ["name", "sample", "inline"]) ||
@@ -2511,7 +2560,10 @@ function readReply(v: Rec): HelperReply | null {
           int(v.version, 1, MAX_ID) &&
           Array.isArray(v.capabilities) &&
           (v.capabilities as unknown[]).every(
-            (c) => oneOf(LIVE_AGENT_CAPABILITIES, c) || oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c),
+            (c) =>
+              oneOf(LIVE_AGENT_CAPABILITIES, c) ||
+              oneOf(LIVE_AGENT_GESTURE_CAPABILITIES, c) ||
+              oneOf(LIVE_AGENT_VOICE_CAPABILITIES, c),
           ) &&
           new Set(v.capabilities as unknown[]).size === (v.capabilities as unknown[]).length &&
           readPermissions(v.permissions) !== null
@@ -2611,6 +2663,8 @@ function readReply(v: Rec): HelperReply | null {
       case "textWindow":
         return keys(v, ["id", "op", "visible"]) && bool(v.visible);
       case "speechKey":
+      case "voicePlay":
+      case "voiceStop":
         return keys(v, ["id", "op", "ok"]) && v.ok === true;
       case "cancel":
         return (
@@ -2710,6 +2764,10 @@ function readEvent(v: Rec): HelperEvent | null {
         );
       case "speechKeyLost":
         return keys(v, ["event", "reason"]) && oneOf(LIVE_AGENT_SPEECH_KEY_LOST_REASONS, v.reason);
+      case "voiceIn":
+        return keys(v, ["event", "seq", "pcm"]) && int(v.seq, 1, MAX_ID) && isVoicePcm(v.pcm);
+      case "voicePlaying":
+        return keys(v, ["event", "on"]) && bool(v.on);
       case "mic":
         return keys(v, ["event", "state"]) && oneOf(["silent", "flowing"] as const, v.state);
       case "typed":
@@ -2826,6 +2884,15 @@ export const LIVE_AGENT_ROUTES = {
    * the speech key. Answers a `LiveAgentSpeechSecret`. Only while OpenAI speech is chosen and on.
    */
   speechSecret: `${LIVE_AGENT_ROUTE_PREFIX}/speech-secret`,
+  /**
+   * POST a `LiveAgentVoiceOpen` on a live grant, only while GPT-Live voice is chosen and on
+   * (1953): opens one GPT-Live session and answers NDJSON `LiveAgentVoiceChunk` lines until it
+   * ends. A refusal past the grant check (switch off, team rule, no key, consent, spend limit,
+   * OpenAI) streams `fallback` then `end`, so the person sees why; the turn uses Apple.
+   */
+  voice: `${LIVE_AGENT_ROUTE_PREFIX}/voice`,
+  /** POST a `LiveAgentVoiceSend` into an open voice session; answers `{ok: true}`. */
+  voiceSend: `${LIVE_AGENT_ROUTE_PREFIX}/voice-send`,
 } as const;
 export const LIVE_AGENT_TURN_PATH = LIVE_AGENT_ROUTES.turn;
 export const LIVE_AGENT_DECIDE_PATH = LIVE_AGENT_ROUTES.decide;
@@ -3105,6 +3172,12 @@ export interface LiveAgentConfig {
    */
   readonly speechBackend?: string;
   /**
+   * The GPT-Live model for `speechBackend: "openai-live"` (1953). Absent means
+   * `LIVE_AGENT_LIVE_DEFAULT_MODEL`; read it only through `liveModelOf`, which maps a value this
+   * build does not know to the default. Changing it moves no recipient, so consent stays.
+   */
+  readonly liveModel?: string;
+  /**
    * Whether an OpenAI key for speech is saved apart from the planner's key. Optional on the wire;
    * a server that has no such key slot leaves it out.
    */
@@ -3160,6 +3233,8 @@ export type LiveAgentConfigPatch = {
   /** Write-only like `apiKey`: the OpenAI key used only for speech to text. */
   readonly speechApiKey?: string;
   readonly speechBackend?: string;
+  /** Only a model this build offers (`LIVE_AGENT_LIVE_MODELS`). */
+  readonly liveModel?: LiveAgentLiveModel;
   readonly prices?: LiveAgentPrices | null;
   readonly decider?: LiveAgentDecider;
   readonly mode?: LiveAgentMode;
@@ -3425,6 +3500,12 @@ const DISPLAY_FIELDS = Object.keys(DISPLAY_CHECKS) as (keyof typeof DISPLAY_CHEC
  */
 const SPEECH_BACKEND = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const speechBackend = (v: unknown) => typeof v === "string" && SPEECH_BACKEND.test(v);
+/**
+ * A saved GPT-Live model id: any short model id loads, so a file from a build that offers another
+ * model still reads here; `liveModelOf` decides what this build runs.
+ */
+const savedLiveModel = (v: unknown) =>
+  typeof v === "string" && /^[a-z0-9][a-z0-9.-]{0,39}$/.test(v);
 /** An absolute folder on this Mac, with no control characters. */
 const speechModelFolder = (v: unknown) =>
   typeof v === "string" && v.length <= 1024 && /^\/[^\0-\x1f\x7f]+$/.test(v);
@@ -3446,6 +3527,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
         "hasDecisionsKey",
         "hasSpeechKey",
         "speechBackend",
+        "liveModel",
         "modeChanged",
         "visionCheck",
         ...DISPLAY_FIELDS,
@@ -3456,6 +3538,7 @@ export function parseConfig(value: unknown): LiveAgentConfig | null {
   if (value.provider === "anthropic" && value.baseUrl !== "") return null;
   if (value.hasSpeechKey !== undefined && !bool(value.hasSpeechKey)) return null;
   if (!optional(value.speechBackend, speechBackend)) return null;
+  if (!optional(value.liveModel, savedLiveModel)) return null;
   if (value.visionCheck !== undefined && !isVisionCheck(value.visionCheck)) return null;
   if (!int(value.version, 0, MAX_T) || !bool(value.hasKey)) return null;
   if (value.hasDecisionsKey !== undefined && !bool(value.hasDecisionsKey)) return null;
@@ -3480,6 +3563,7 @@ export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
         "decisionsApiKey",
         "speechApiKey",
         "speechBackend",
+        "liveModel",
         "requireVision",
         "expectedVersion",
       ],
@@ -3498,6 +3582,8 @@ export function parseConfigPatch(value: unknown): LiveAgentConfigPatch | null {
       if (typeof item !== "string" || !API_KEY.test(item)) return null;
     } else if (field === "speechBackend") {
       if (!speechBackend(item)) return null;
+    } else if (field === "liveModel") {
+      if (!oneOf(LIVE_AGENT_LIVE_MODELS, item)) return null;
     } else if (!fieldCheck(field)?.(item)) return null;
   }
   return value as LiveAgentConfigPatch;
@@ -3542,12 +3628,52 @@ export const LIVE_AGENT_LOCAL_SPEECH: boolean = false;
 /** The backend id of the local model, also the model id of the download. */
 export const LIVE_AGENT_LOCAL_SPEECH_BACKEND = "parakeet-v3";
 
-export const LIVE_AGENT_SPEECH_BACKENDS = ["apple", "openai-realtime", "parakeet-v3"] as const;
+export const LIVE_AGENT_SPEECH_BACKENDS = [
+  "apple",
+  "openai-realtime",
+  "parakeet-v3",
+  "openai-live",
+] as const;
 export type LiveAgentSpeechBackend = (typeof LIVE_AGENT_SPEECH_BACKENDS)[number];
 
 /** The OpenAI streaming transcription model and its published price per minute of audio sent. */
 export const LIVE_AGENT_CLOUD_SPEECH_MODEL = "gpt-live-transcribe";
 export const LIVE_AGENT_CLOUD_SPEECH_USD_PER_MINUTE = 0.017;
+
+/**
+ * GPT-Live voice for Persi Jarvis (1953): OpenAI hears the person and speaks the lines the planner
+ * released; the planner still plans and acts. Offered only while this is true. It stays false
+ * until the owner's live microphone check passes; while false the choice is not shown, cannot be
+ * saved, and a saved choice reads as `apple`.
+ */
+export const LIVE_AGENT_LIVE_VOICE: boolean = false;
+/** The backend id of GPT-Live voice. */
+export const LIVE_AGENT_LIVE_VOICE_BACKEND = "openai-live";
+/**
+ * The GPT-Live models Persi Jarvis offers. 1.2 is the default and "Recommended": on the paid
+ * measurement of December 18, 2026 it made 8 word errors in 188 against 15 for 1.1. The phone's
+ * port keeps its own default (`GPT_LIVE_DEFAULT_MODEL`, 1.1).
+ */
+export const LIVE_AGENT_LIVE_MODELS = ["gpt-live-1.2", "gpt-live-1.1"] as const;
+export type LiveAgentLiveModel = (typeof LIVE_AGENT_LIVE_MODELS)[number];
+export const LIVE_AGENT_LIVE_DEFAULT_MODEL: LiveAgentLiveModel = "gpt-live-1.2";
+/**
+ * Published price of both models for audio, per minute while the session is open (silence
+ * included), billed per second to the OpenAI API key. It counts toward the Jarvis session cap.
+ */
+export const LIVE_AGENT_LIVE_USD_PER_MINUTE = 0.05;
+/** OpenAI charges at least this much of every started session, even one closed sooner. */
+export const LIVE_AGENT_LIVE_MIN_SECONDS = 15;
+/** The audio recipient consent names for GPT-Live. Consent naming only "OpenAI" never covers it. */
+export const LIVE_AGENT_LIVE_AUDIO_RECIPIENT = "OpenAI GPT-Live";
+/** The team rules provider id that turns GPT-Live off, for the phone and Persi Jarvis alike. */
+export const LIVE_AGENT_LIVE_TEAM_RULE = "openaiLive";
+
+/** The GPT-Live model this build runs for a config: the saved one when offered, else the default. */
+export function liveModelOf(config: Pick<LiveAgentConfig, "liveModel"> | null): LiveAgentLiveModel {
+  const saved = config?.liveModel;
+  return oneOf(LIVE_AGENT_LIVE_MODELS, saved) ? saved : LIVE_AGENT_LIVE_DEFAULT_MODEL;
+}
 
 /**
  * The speech backend this build runs for a config. The one reader of `speechBackend`: an absent
@@ -3559,8 +3685,11 @@ export function speechBackendOf(
   cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
   /** Whether the local model can run here: `LIVE_AGENT_LOCAL_SPEECH` and the helper's `localSpeech`. */
   local: boolean = false,
+  /** Whether GPT-Live voice is offered: `LIVE_AGENT_LIVE_VOICE` (and, on the desktop, `liveVoice`). */
+  live: boolean = LIVE_AGENT_LIVE_VOICE,
 ): LiveAgentSpeechBackend {
   if (cloud && config?.speechBackend === "openai-realtime") return "openai-realtime";
+  if (live && config?.speechBackend === LIVE_AGENT_LIVE_VOICE_BACKEND) return "openai-live";
   if (local && config?.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) return "parakeet-v3";
   return "apple";
 }
@@ -3605,12 +3734,39 @@ export function consentCovers(
   );
 }
 
-/** Who receives microphone audio for this config: OpenAI with OpenAI speech, else nobody. */
+/**
+ * Who receives microphone audio for this config: "OpenAI" with OpenAI transcription, "OpenAI
+ * GPT-Live" with GPT-Live voice, else nobody. The names differ, so an agreement to transcription
+ * never covers GPT-Live, which also hears the whole open session and gets Persi's replies as text.
+ */
 export function speechAudioRecipients(
   config: Pick<LiveAgentConfig, "speechBackend"> | null,
   cloud: boolean = LIVE_AGENT_CLOUD_SPEECH,
+  live: boolean = LIVE_AGENT_LIVE_VOICE,
 ): readonly string[] {
-  return speechBackendOf(config, cloud) === "openai-realtime" ? ["OpenAI"] : [];
+  const backend = speechBackendOf(config, cloud, false, live);
+  return backend === "openai-realtime"
+    ? ["OpenAI"]
+    : backend === "openai-live"
+      ? [LIVE_AGENT_LIVE_AUDIO_RECIPIENT]
+      : [];
+}
+
+/**
+ * Whether a settings save may name this speech choice: the recognizer on this Mac always, any
+ * other only while this build offers it. The config route and the store both ask, so no consent
+ * given while a choice is off covers one that only works later.
+ */
+export function speechChoiceOffered(
+  backend: string,
+  offered: { readonly cloud: boolean; readonly local: boolean; readonly live: boolean },
+): boolean {
+  return (
+    backend === "apple" ||
+    (offered.cloud && backend === "openai-realtime") ||
+    (offered.local && backend === LIVE_AGENT_LOCAL_SPEECH_BACKEND) ||
+    (offered.live && backend === LIVE_AGENT_LIVE_VOICE_BACKEND)
+  );
 }
 
 // Session ------------------------------------------------------------------------------------
@@ -4015,6 +4171,230 @@ export function encodeStreamChunk(chunk: LiveAgentStreamChunk): string | null {
   if (!readChunk(chunk)) return null;
   const line = JSON.stringify(chunk);
   return line.length > LIVE_AGENT_MAX_STREAM_LINE ? null : `${line}\n`;
+}
+
+// GPT-Live voice (1953) ----------------------------------------------------------------------
+//
+// Helper (fd 3)            desktop                               server            OpenAI
+// voiceIn {seq, pcm}  ->   voiceSend {m: "audio"}           ->   input_audio.append
+// voicePlaying on/off ->   voiceSend {m: "mute" | "unmute"} ->   input_audio.mute / unmute
+//                          voiceSend {m: "say"} (released)  ->   commentary.append
+//                          voiceSend {m: "close"} (Stop)    ->   session.close
+// voicePlay {seq,pcm} <-   chunk {t: "audio"}               <-   output_audio.delta
+//                          chunk {t: "transcript"}          <-   input_transcript.delta
+// voiceStop {fallback} <-  chunk {t: "fallback"}            <-   refusal, limit, error
+//
+// The transcript is shown in the bubble and enters the existing turn entry; a turn starts only
+// from the talk shortcut or the helper's own endpoint, never from GPT-Live. Only lines the planner
+// released after the turn's effects are known go up as `say`.
+
+/** Every PCM chunk on both wires: 24 kHz mono PCM16 little endian. */
+export const LIVE_AGENT_VOICE_SAMPLE_RATE = 24_000;
+/** The helper's microphone frame: 20 ms, 960 bytes. */
+export const LIVE_AGENT_VOICE_FRAME_MS = 20;
+/** At most 200 ms of audio in one chunk, either way: 9,600 bytes, 12,800 base64 characters. */
+export const LIVE_AGENT_VOICE_MAX_CHUNK_BYTES = 9_600;
+const VOICE_MAX_PCM_BASE64 = Math.ceil(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES / 3) * 4;
+/** One NDJSON voice line or `voiceSend` body, with room for the largest chunk. */
+export const LIVE_AGENT_VOICE_MAX_LINE = 16 * 1024;
+/** The server closes a session after this long with no voiced frame; the next press reopens. */
+export const LIVE_AGENT_VOICE_IDLE_SECONDS = 60;
+/** A voice session id: the server's, never OpenAI's. */
+const VOICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Base64 of a non-empty whole number of PCM16 samples, within the chunk cap. */
+export function isVoicePcm(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > VOICE_MAX_PCM_BASE64 ||
+    value.length % 4 !== 0 ||
+    !BASE64.test(value)
+  )
+    return false;
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  const bytes = (value.length / 4) * 3 - padding;
+  return bytes > 0 && bytes % 2 === 0 && bytes <= LIVE_AGENT_VOICE_MAX_CHUNK_BYTES;
+}
+
+/**
+ * Why GPT-Live cannot serve this turn. Each one sends the turn to the recognizer on this Mac and
+ * the system voice, with a note; after `budget` nothing bills.
+ */
+export const LIVE_AGENT_VOICE_FALLBACK_REASONS = [
+  /** `LIVE_AGENT_LIVE_VOICE` is off, or the helper lacks `liveVoice`. */
+  "not_built",
+  /** The team rule `openaiLive` (or the model rules) refuse GPT-Live. */
+  "team_rules",
+  /** No speech key and no OpenAI planner key is saved. */
+  "no_key",
+  /** OpenAI refused the key. */
+  "key_rejected",
+  /** The consent on file does not name "OpenAI GPT-Live". */
+  "consent_required",
+  /** The Jarvis session cap is reached, or the next minute would cross it. */
+  "budget",
+  /** Another voice session is open for this grant. */
+  "busy",
+  /** OpenAI could not be reached, or the socket dropped. */
+  "unreachable",
+  /** OpenAI refused the session start. */
+  "refused",
+  /** OpenAI answered something the port does not accept. */
+  "invalid_response",
+] as const;
+export type LiveAgentVoiceFallbackReason = (typeof LIVE_AGENT_VOICE_FALLBACK_REASONS)[number];
+
+/** Why a voice stream ended. `fallback` follows a `fallback` chunk. */
+export const LIVE_AGENT_VOICE_END_REASONS = [
+  /** The desktop sent `close` (Stop, the session ending). */
+  "closed",
+  /** `LIVE_AGENT_VOICE_IDLE_SECONDS` with no voiced frame. */
+  "idle",
+  "fallback",
+  /** The grant ended or was revoked. */
+  "revoked",
+] as const;
+export type LiveAgentVoiceEndReason = (typeof LIVE_AGENT_VOICE_END_REASONS)[number];
+
+/** The `voice` route body. The model and key come from the saved config the grant pins. */
+export interface LiveAgentVoiceOpen {
+  /** The live grant id. */
+  readonly session: string;
+}
+
+/** One NDJSON line of the `voice` stream, server to desktop. */
+export type LiveAgentVoiceChunk =
+  /** First line of a served session: its id for `voiceSend`, and the model it runs. */
+  | { readonly t: "open"; readonly voice: string; readonly model: LiveAgentLiveModel }
+  /**
+   * What the person said in utterance `item` (1, 2, ... per voice session), the whole text so
+   * far, not a delta. `final` once it settled (no new words for 500 ms): only a final enters the
+   * turn entry, and only on a turn the shortcut or the helper's endpoint started.
+   */
+  | {
+      readonly t: "transcript";
+      readonly item: number;
+      readonly text: string;
+      readonly final: boolean;
+    }
+  /** Reply audio to forward as `voicePlay`, in `seq` order (1, 2, ...). */
+  | { readonly t: "audio"; readonly seq: number; readonly pcm: string }
+  /** Cumulative billed seconds and dollars of this voice session, counted in the session cap. */
+  | { readonly t: "spend"; readonly seconds: number; readonly usd: number }
+  /** GPT-Live cannot serve this turn: send `voiceStop` with `fallback` and show the note. */
+  | { readonly t: "fallback"; readonly reason: LiveAgentVoiceFallbackReason }
+  /** Last line. The session is closed and bills nothing more. */
+  | { readonly t: "end"; readonly reason: LiveAgentVoiceEndReason };
+
+/** The `voiceSend` body, desktop to server, into the open session `voice`. */
+export type LiveAgentVoiceSend = {
+  readonly session: string;
+  readonly voice: string;
+} &
+  /** A helper `voiceIn` frame, passed on unchanged. */
+  (
+    | { readonly m: "audio"; readonly seq: number; readonly pcm: string }
+    /** Reply audio started or stopped playing on the Mac (`voicePlaying`). */
+    | { readonly m: "mute" }
+    | { readonly m: "unmute" }
+    /**
+     * A line the planner released for utterance `item`, after the turn's effects are known. The
+     * server drops it when a later utterance superseded `item`; a refused command is never sent as
+     * done. GPT-Live paraphrases it; the bubble text stays the record.
+     */
+    | { readonly m: "say"; readonly item: number; readonly text: string }
+    /** Stop: drop queued audio and send `session.close`. */
+    | { readonly m: "close" }
+  );
+
+export function parseVoiceOpen(value: unknown): LiveAgentVoiceOpen | null {
+  return isRecord(value) && keys(value, ["session"]) && label(value.session, 128)
+    ? (value as unknown as LiveAgentVoiceOpen)
+    : null;
+}
+
+function readVoiceChunk(v: unknown): LiveAgentVoiceChunk | null {
+  if (!isRecord(v)) return null;
+  const ok = (() => {
+    switch (v.t) {
+      case "open":
+        return (
+          keys(v, ["t", "voice", "model"]) &&
+          typeof v.voice === "string" &&
+          VOICE_ID.test(v.voice) &&
+          oneOf(LIVE_AGENT_LIVE_MODELS, v.model)
+        );
+      case "transcript":
+        return (
+          keys(v, ["t", "item", "text", "final"]) &&
+          int(v.item, 1, MAX_ID) &&
+          label(v.text, LIVE_AGENT_MAX_TEXT, true) &&
+          bool(v.final)
+        );
+      case "audio":
+        return keys(v, ["t", "seq", "pcm"]) && int(v.seq, 1, MAX_ID) && isVoicePcm(v.pcm);
+      case "spend":
+        return (
+          keys(v, ["t", "seconds", "usd"]) &&
+          num(v.seconds, 0, MAX_MS / 1000) &&
+          num(v.usd, 0, 1000)
+        );
+      case "fallback":
+        return keys(v, ["t", "reason"]) && oneOf(LIVE_AGENT_VOICE_FALLBACK_REASONS, v.reason);
+      case "end":
+        return keys(v, ["t", "reason"]) && oneOf(LIVE_AGENT_VOICE_END_REASONS, v.reason);
+      default:
+        return false;
+    }
+  })();
+  return ok ? (v as LiveAgentVoiceChunk) : null;
+}
+
+/** One NDJSON line of the voice stream, without its newline. */
+export function parseVoiceChunk(line: string): LiveAgentVoiceChunk | null {
+  if (typeof line !== "string" || line.length > LIVE_AGENT_VOICE_MAX_LINE) return null;
+  return readVoiceChunk(parseJson(line));
+}
+
+/** The newline-terminated line, or null when the chunk is invalid or would not fit the parser. */
+export function encodeVoiceChunk(chunk: LiveAgentVoiceChunk): string | null {
+  if (!readVoiceChunk(chunk)) return null;
+  const line = JSON.stringify(chunk);
+  return line.length > LIVE_AGENT_VOICE_MAX_LINE ? null : `${line}\n`;
+}
+
+export function parseVoiceSend(value: unknown): LiveAgentVoiceSend | null {
+  if (
+    !isRecord(value) ||
+    !label(value.session, 128) ||
+    typeof value.voice !== "string" ||
+    !VOICE_ID.test(value.voice)
+  )
+    return null;
+  const base = ["session", "voice", "m"];
+  const ok = (() => {
+    switch (value.m) {
+      case "audio":
+        return (
+          keys(value, [...base, "seq", "pcm"]) && int(value.seq, 1, MAX_ID) && isVoicePcm(value.pcm)
+        );
+      case "say":
+        return (
+          keys(value, [...base, "item", "text"]) &&
+          int(value.item, 1, MAX_ID) &&
+          label(value.text, LIVE_AGENT_MAX_SAY_TEXT) &&
+          value.text.trim() !== ""
+        );
+      case "mute":
+      case "unmute":
+      case "close":
+        return keys(value, base);
+      default:
+        return false;
+    }
+  })();
+  return ok ? (value as unknown as LiveAgentVoiceSend) : null;
 }
 
 // Projects -----------------------------------------------------------------------------------

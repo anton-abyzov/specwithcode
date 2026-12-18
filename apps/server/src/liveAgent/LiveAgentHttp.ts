@@ -26,7 +26,7 @@ import {
   parseTurnRequest,
   isDisplayOnlyPatch,
   isFolderPath,
-  LIVE_AGENT_LOCAL_SPEECH_BACKEND,
+  speechChoiceOffered,
   speechBackendOf,
   type LiveAgentMode,
   type LiveAgentProject,
@@ -65,6 +65,7 @@ import * as LiveAgentConfigLayer from "./LiveAgentConfig.ts";
 import * as LiveAgentDeciderLayer from "./LiveAgentDecider.ts";
 import * as LiveAgentModelsLayer from "./LiveAgentModels.ts";
 import * as LiveAgentSpendLayer from "./LiveAgentSpend.ts";
+import { LiveAgentLiveVoice } from "./LiveAgentLiveVoice.ts";
 import { LiveAgentLocalSpeech } from "./LiveAgentLocalSpeech.ts";
 import { LiveAgentCloudSpeech, mintSpeechSecret } from "./LiveAgentSpeechSecret.ts";
 
@@ -154,6 +155,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const send = yield* LiveAgentModelsLayer.LiveAgentFetch;
     const cloudSpeech = yield* LiveAgentCloudSpeech;
     const localSpeech = yield* LiveAgentLocalSpeech;
+    const liveVoice = yield* LiveAgentLiveVoice;
 
     /** The refusal for this request, or null when it is the desktop main process of this Mac. */
     const authorize = Effect.gen(function* () {
@@ -324,12 +326,14 @@ export const routeLayer = HttpRouter.use((router) =>
             return refuse("codex_unavailable");
           // Only a speech choice this build offers can be saved: OpenAI speech needs the cloud
           // route on, so no consent given while it is off covers a choice that only works later.
+          // The local model runs on this Mac and sends no audio anywhere.
           if (
             patch.speechBackend !== undefined &&
-            patch.speechBackend !== "apple" &&
-            !(cloudSpeech && patch.speechBackend === "openai-realtime") &&
-            // The local model runs on this Mac and sends no audio anywhere.
-            !(localSpeech && patch.speechBackend === LIVE_AGENT_LOCAL_SPEECH_BACKEND)
+            !speechChoiceOffered(patch.speechBackend, {
+              cloud: cloudSpeech,
+              local: localSpeech,
+              live: liveVoice,
+            })
           )
             return refuse("bad_request");
           // A check nobody picked follows the planner: OpenAI Decisions where the rules allow it.

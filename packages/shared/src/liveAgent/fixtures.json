@@ -1,5 +1,5 @@
 {
-  "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline. The Next lists hold additions behind new hello capabilities (contract t80); the helper lane moves them into the main lists when the Swift wire reads them. The Gestures lists hold the t83 drag, draw, ink text and path, place and hitTest shapes; the helper lane moves them into the main lists when the Swift wire reads them, and gesturePlans holds the event plans both sides must agree on.",
+  "$comment": "Protocol fixtures shared by packages/shared/src/liveAgent/liveAgent.test.ts and the Swift helper tests. Each helper line is exactly what crosses fd 3, without its newline. The Next lists hold additions behind new hello capabilities (contract t80); the helper lane moves them into the main lists when the Swift wire reads them. The Gestures lists hold the t83 drag, draw, ink text and path, place and hitTest shapes; the helper lane moves them into the main lists when the Swift wire reads them, and gesturePlans holds the event plans both sides must agree on. The Voice lists hold the GPT-Live voice lines behind capability liveVoice (1953); the helper lane moves them into the main lists when the Swift wire reads them.",
   "protocolVersion": 7,
   "credentialLabels": {
     "confirm": [
@@ -3700,6 +3700,95 @@
       }
     ]
   },
+  "helperRequestsVoice": [
+    {
+      "name": "hello GPT-Live voice",
+      "line": "{\"id\":160,\"op\":\"hello\",\"version\":7,\"mode\":\"act\",\"speechBackend\":\"openai-live\"}",
+      "valid": true
+    },
+    {
+      "name": "voicePlay chunk",
+      "line": "{\"id\":161,\"op\":\"voicePlay\",\"seq\":1,\"pcm\":\"AAAAAAAAAAA=\"}",
+      "valid": true
+    },
+    {
+      "name": "voicePlay odd byte count",
+      "line": "{\"id\":162,\"op\":\"voicePlay\",\"seq\":2,\"pcm\":\"AAAA\"}",
+      "valid": false
+    },
+    {
+      "name": "voicePlay seq zero",
+      "line": "{\"id\":164,\"op\":\"voicePlay\",\"seq\":0,\"pcm\":\"AAAAAAAAAAA=\"}",
+      "valid": false
+    },
+    {
+      "name": "voiceStop",
+      "line": "{\"id\":165,\"op\":\"voiceStop\"}",
+      "valid": true
+    },
+    {
+      "name": "voiceStop to fallback",
+      "line": "{\"id\":166,\"op\":\"voiceStop\",\"fallback\":true}",
+      "valid": true
+    },
+    {
+      "name": "voiceStop fallback false",
+      "line": "{\"id\":167,\"op\":\"voiceStop\",\"fallback\":false}",
+      "valid": false
+    }
+  ],
+  "helperMessagesVoice": [
+    {
+      "name": "hello with liveVoice",
+      "line": "{\"id\":160,\"op\":\"hello\",\"version\":7,\"capabilities\":[\"capture\",\"cloudSpeech\",\"liveVoice\"],\"permissions\":{\"microphone\":\"granted\",\"speech\":\"granted\",\"screen\":\"relaunch\",\"accessibility\":\"missing\",\"inputMonitoring\":\"notRequired\"}}",
+      "type": "reply"
+    },
+    {
+      "name": "voicePlay queued",
+      "line": "{\"id\":161,\"op\":\"voicePlay\",\"ok\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "voiceStop done",
+      "line": "{\"id\":165,\"op\":\"voiceStop\",\"ok\":true}",
+      "type": "reply"
+    },
+    {
+      "name": "voiceStop refused shape",
+      "line": "{\"id\":165,\"op\":\"voiceStop\",\"ok\":false}",
+      "type": null
+    },
+    {
+      "name": "voiceIn frame",
+      "line": "{\"event\":\"voiceIn\",\"seq\":1,\"pcm\":\"AAAAAAAAAAA=\"}",
+      "type": "event"
+    },
+    {
+      "name": "voiceIn not base64",
+      "line": "{\"event\":\"voiceIn\",\"seq\":1,\"pcm\":\"not audio!\"}",
+      "type": null
+    },
+    {
+      "name": "voiceIn with text",
+      "line": "{\"event\":\"voiceIn\",\"seq\":1,\"pcm\":\"AAAAAAAAAAA=\",\"text\":\"open zoom\"}",
+      "type": null
+    },
+    {
+      "name": "voicePlaying on",
+      "line": "{\"event\":\"voicePlaying\",\"on\":true}",
+      "type": "event"
+    },
+    {
+      "name": "voicePlaying off",
+      "line": "{\"event\":\"voicePlaying\",\"on\":false}",
+      "type": "event"
+    },
+    {
+      "name": "speechFallback from GPT-Live",
+      "line": "{\"event\":\"speechFallback\",\"from\":\"openai-live\",\"reason\":\"connect_failed\"}",
+      "type": "event"
+    }
+  ],
   "oneAppChords": {
     "$comment": "Key chords a one-app session refuses: they leave the shared app or reach system UI (another Space, the Dock, the menu bar, Show Desktop, VoiceOver). AgentShare.leavesApp in Swift and chordLeavesSharedApp in TypeScript read the same rows.",
     "rows": [

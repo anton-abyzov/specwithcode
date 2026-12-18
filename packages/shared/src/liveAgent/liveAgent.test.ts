@@ -21,6 +21,15 @@ import {
 } from "./instantCommands.ts";
 import {
   LIVE_AGENT_CONSENT_VERSION,
+  LIVE_AGENT_LIVE_AUDIO_RECIPIENT,
+  LIVE_AGENT_VOICE_MAX_CHUNK_BYTES,
+  encodeVoiceChunk,
+  isVoicePcm,
+  liveModelOf,
+  parseVoiceChunk,
+  parseVoiceSend,
+  speechChoiceOffered,
+  type LiveAgentVoiceChunk,
   LIVE_AGENT_SHARE_SCREEN,
   LIVE_AGENT_DEFAULT_CONFIG,
   LIVE_AGENT_MAX_ELEMENT_NAME,
@@ -1234,6 +1243,112 @@ describe("speech backend choice", () => {
     expect(speechBackendOf({ speechBackend: "openai-realtime" }, false, true)).toBe("apple");
     expect(speechBackendOf({ speechBackend: "local-model-2" }, true, true)).toBe("apple");
     expect(speechBackendOf(null, true, true)).toBe("apple");
+  });
+});
+
+describe("GPT-Live voice choice (1953)", () => {
+  const live = { speechBackend: "openai-live" };
+  const pcm = (bytes: number) => Buffer.from(new Uint8Array(bytes)).toString("base64");
+
+  it("runs only while its switch is on, and is never offered or saved while it is off", () => {
+    expect(speechBackendOf(live)).toBe("apple");
+    expect(speechBackendOf(live, true, true, false)).toBe("apple");
+    expect(speechBackendOf(live, false, false, true)).toBe("openai-live");
+    expect(speechAudioRecipients(live)).toEqual([]);
+    expect(speechAudioRecipients(live, true, true)).toEqual([LIVE_AGENT_LIVE_AUDIO_RECIPIENT]);
+    const off = { cloud: true, local: true, live: false };
+    expect(speechChoiceOffered("openai-live", off)).toBe(false);
+    expect(speechChoiceOffered("openai-live", { ...off, live: true })).toBe(true);
+    expect(speechChoiceOffered("apple", { cloud: false, local: false, live: false })).toBe(true);
+  });
+
+  it("asks again for GPT-Live: an agreement to OpenAI transcription does not cover it", () => {
+    const consent = {
+      recipients: ["OpenAI", LIVE_AGENT_LIVE_AUDIO_RECIPIENT],
+      version: LIVE_AGENT_CONSENT_VERSION,
+      share: LIVE_AGENT_SHARE_SCREEN,
+    };
+    const config = { ...LIVE_AGENT_DEFAULT_CONFIG, ...live };
+    const audio = speechAudioRecipients(config, true, true);
+    const recipients = ["OpenAI", LIVE_AGENT_LIVE_AUDIO_RECIPIENT];
+    expect(
+      consentCovers({ ...config, consent: { ...consent, audio: ["OpenAI"] } }, recipients, audio),
+    ).toBe(false);
+    expect(
+      consentCovers(
+        { ...config, consent: { ...consent, audio: [LIVE_AGENT_LIVE_AUDIO_RECIPIENT] } },
+        recipients,
+        audio,
+      ),
+    ).toBe(true);
+  });
+
+  it("runs 1.2 unless 1.1 was picked, and saves only a model this build offers", () => {
+    expect(liveModelOf(null)).toBe("gpt-live-1.2");
+    expect(liveModelOf({ liveModel: "gpt-live-1.1" })).toBe("gpt-live-1.1");
+    // A file from a build that offers another model still loads, and runs the default here.
+    const later = parseConfig({ ...LIVE_AGENT_DEFAULT_CONFIG, ...live, liveModel: "gpt-live-9" });
+    expect(later).not.toBeNull();
+    expect(liveModelOf(later)).toBe("gpt-live-1.2");
+    expect(parseConfigPatch({ liveModel: "gpt-live-1.1" })).toEqual({ liveModel: "gpt-live-1.1" });
+    expect(parseConfigPatch({ liveModel: "gpt-live-9" })).toBeNull();
+  });
+
+  it("reads every helper voice fixture the same way", () => {
+    for (const row of fixtures.helperRequestsVoice) {
+      const parsed = parseHelperRequest(row.line);
+      expect(parsed !== null, row.name).toBe(row.valid);
+      if (parsed)
+        expect(JSON.parse(encodeRequest(parsed)!), row.name).toEqual(JSON.parse(row.line));
+    }
+    for (const row of fixtures.helperMessagesVoice) {
+      const parsed = parseHelperMessage(row.line);
+      expect(parsed?.type ?? null, row.name).toBe(row.type);
+      if (parsed)
+        expect(
+          encodeHelperMessage(parsed.type === "reply" ? parsed.reply : parsed.event),
+          row.name,
+        ).not.toBeNull();
+    }
+  });
+
+  it("caps each PCM chunk at 200 ms of whole samples", () => {
+    expect(isVoicePcm(pcm(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES))).toBe(true);
+    expect(isVoicePcm(pcm(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES + 2))).toBe(false);
+    expect(isVoicePcm(pcm(3))).toBe(false);
+    expect(isVoicePcm("")).toBe(false);
+  });
+
+  it("carries the voice stream and the desktop's sends, and nothing else", () => {
+    const chunks: LiveAgentVoiceChunk[] = [
+      { t: "open", voice: "voice_1", model: "gpt-live-1.2" },
+      { t: "transcript", item: 1, text: "open main dot py", final: true },
+      { t: "audio", seq: 1, pcm: pcm(LIVE_AGENT_VOICE_MAX_CHUNK_BYTES) },
+      { t: "spend", seconds: 15, usd: 0.0125 },
+      { t: "fallback", reason: "team_rules" },
+      { t: "end", reason: "fallback" },
+    ];
+    for (const chunk of chunks)
+      expect(parseVoiceChunk(encodeVoiceChunk(chunk)!.trimEnd())).toEqual(chunk);
+    for (const bad of [
+      { t: "open", voice: "voice_1", model: "gpt-live-9" },
+      { t: "transcript", item: 1, text: "line\nbreak", final: true },
+      { t: "fallback", reason: "provider said no" },
+      { t: "delegation", id: "d1" },
+    ])
+      expect(encodeVoiceChunk(bad as LiveAgentVoiceChunk)).toBeNull();
+    const base = { session: "grant-1", voice: "voice_1" };
+    expect(parseVoiceSend({ ...base, m: "say", item: 1, text: "Opened main.py." })).not.toBeNull();
+    expect(parseVoiceSend({ ...base, m: "audio", seq: 1, pcm: pcm(960) })).not.toBeNull();
+    expect(parseVoiceSend({ ...base, m: "mute" })).not.toBeNull();
+    for (const bad of [
+      { ...base, m: "say", item: 1, text: "  " },
+      { ...base, m: "say", text: "no item" },
+      { ...base, m: "approve" },
+      { ...base, m: "close", text: "extra" },
+      { session: "grant-1", m: "close" },
+    ])
+      expect(parseVoiceSend(bad)).toBeNull();
   });
 });
 

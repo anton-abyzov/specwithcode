@@ -487,6 +487,8 @@ const defaults: Record<HelperReplyOp, Answer> = {
   recordable: (body) => ({ on: body.op === "recordable" && body.on }),
   textWindow: (body) => ({ visible: body.op === "textWindow" && body.visible }),
   speechKey: () => ({ error: "unsupported" }),
+  voicePlay: () => ({ error: "unsupported" }),
+  voiceStop: () => ({ error: "unsupported" }),
   labels: () => ({ error: "unsupported" }),
 };
 
