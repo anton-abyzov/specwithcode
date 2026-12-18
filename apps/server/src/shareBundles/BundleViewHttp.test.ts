@@ -373,14 +373,12 @@ it.live(
     expect(await entry.text()).toBe(payload);
     const zip = await request(base + "zip", {}, "HEAD");
     expect(zip.status).toBe(200);
-    if (process.platform !== "win32") {
-      await NodeFSP.rename(path, path + ".original");
-      await NodeFSP.symlink(path + ".original", path);
-      expect((await request(base + "f/a.pdf", dest)).status).toBe(404);
-      expect((await request(base + "zip")).status).toBe(404);
-      await NodeFSP.unlink(path);
-      await NodeFSP.rename(path + ".original", path);
-    }
+    await NodeFSP.rename(path, path + ".original");
+    await NodeFSP.symlink(path + ".original", path);
+    expect((await request(base + "f/a.pdf", dest)).status).toBe(404);
+    expect((await request(base + "zip")).status).toBe(404);
+    await NodeFSP.unlink(path);
+    await NodeFSP.rename(path + ".original", path);
     await NodeFSP.rename(shard, original);
     await NodeFSP.symlink(original, shard, "junction");
     expect((await request(base + "f/a.pdf", dest)).status).toBe(404);
