@@ -1,4 +1,5 @@
 import { LIVE_AGENT_NAME } from "@specweave-studio/shared/liveAgent/names";
+import { LIVE_AGENT_SETUP_REFUSALS } from "@specweave-studio/shared/liveAgent/protocol";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 import { isThisMachineTarget } from "../../connection/desktopLocal";
@@ -204,20 +205,20 @@ export function SidebarHands() {
     );
   }
 
-  // The Mac bridge owns setup checks, consent and focusing an existing session.
-  // Never probe the helper or read the user's settings just to render the sidebar.
+  // The Mac bridge owns setup checks, consent and focusing an existing session: this button
+  // goes through the same activation as the File menu and the talk shortcut. Never probe the
+  // helper or read the user's settings just to render the sidebar.
   const open = async () => {
     if (starting.current) return;
     starting.current = true;
     setOpening(true);
     if (guide === "new" || hint) dismissHint();
     try {
-      const result = await bridge.start();
+      const result = bridge.activate ? await bridge.activate() : await bridge.start();
       if (result.ok) return started();
       // Each of these has its next step in the setup window: a model, consent or macOS access.
-      if (
-        ["disabled", "not_configured", "consent_required", "permissions"].includes(result.error)
-      ) {
+      // The window opens on that step, never on Welcome again once setup was done.
+      if (LIVE_AGENT_SETUP_REFUSALS.includes(result.error)) {
         if (isMobile) setOpenMobile(false);
         // The chevron flies from here into the window, unless the sidebar is closing on a phone.
         // The light and the dark mark each have one; only the one on screen has a size.
@@ -229,8 +230,8 @@ export function SidebarHands() {
         lean.rest();
         if (box && box.width > 0 && !reducedMotion()) {
           setAway(true);
-          showHandsWelcome(box);
-        } else showHandsWelcome();
+          showHandsWelcome(box, { resume: true });
+        } else showHandsWelcome(undefined, { resume: true });
         return;
       }
       report(result.error);
