@@ -2663,7 +2663,10 @@ export function HandsSteps({
           )}
         </div>
       </div>
+      {/* A reused Back or Done button would keep focus when the destination has its own
+          footer. Let the returning screen restore focus to the control that opened it. */}
       <div
+        key={`${page}-${view}`}
         data-slot="hands-footer"
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pt-3 pb-5"
       >
