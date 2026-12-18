@@ -197,7 +197,8 @@ export function makeLiveAgentActivation(options: {
     }
     if (opening) {
       // A shortcut may join a pending menu launch. The menu and the sidebar never listen. The
-      // first caller decides who tells a refusal, so it is told once.
+      // first caller decides whether main tells a refusal; a sidebar click that joins a shortcut
+      // start may tell it again, which is rare and harmless.
       opening.talk ||= talk;
       return opening.done;
     }
