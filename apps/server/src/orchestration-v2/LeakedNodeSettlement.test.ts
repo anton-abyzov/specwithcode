@@ -799,6 +799,7 @@ describe("planLeakedNodeSettlement", () => {
     );
     assert.equal(LeakedNodeSettlement.endedOwnerOutcome("failed"), "interrupted");
     assert.equal(LeakedNodeSettlement.endedOwnerOutcome("completed"), "completed");
+    assert.equal(LeakedNodeSettlement.endedOwnerOutcome("rolled_back"), "cancelled");
   });
 
   it("keeps an item's later update time", () => {

@@ -44,7 +44,8 @@ export const LEAKED_NODE_SWEEP_INTERVAL = "5 minutes";
 export const LEAKED_NODE_MIN_AGE = Duration.minutes(10);
 export const LEAKED_NODE_BATCH = 200;
 
-type EndedStatus = "completed" | "interrupted" | "failed" | "cancelled";
+// A rolled-back run owns only request cards here; they settle as cancelled.
+type EndedStatus = "completed" | "interrupted" | "failed" | "cancelled" | "rolled_back";
 type SettledStatus = "completed" | "interrupted" | "failed" | "cancelled";
 
 const ENDED_STATUSES: ReadonlySet<string> = new Set([
@@ -282,6 +283,7 @@ export const selectLeakedOpenItems = (
 
 /** A run or root that failed does not mean each step in it failed. */
 export function endedOwnerOutcome(status: EndedStatus): SettledStatus {
+  if (status === "rolled_back") return "cancelled";
   return status === "failed" ? "interrupted" : status;
 }
 
