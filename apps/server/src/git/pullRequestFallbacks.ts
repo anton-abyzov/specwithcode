@@ -9,7 +9,11 @@
  * @module pullRequestFallbacks
  */
 import * as Effect from "effect/Effect";
-import type { ModelSelection, ServerProvider } from "@specweave-studio/contracts";
+import {
+  isProviderTextGenerationCapable,
+  type ModelSelection,
+  type ServerProvider,
+} from "@specweave-studio/contracts";
 import { fallbackSelectionKey } from "@specweave-studio/shared/modelTiers";
 import { describeFallbackOrder } from "@specweave-studio/shared/providerFallback";
 
@@ -36,7 +40,14 @@ export function textFallbackModels(input: {
     rule: input.rule,
     nowMs: input.nowMs,
   })
-    .filter((entry) => entry.unavailable === null)
+    // A provider that cannot write application text (an ACP agent, some Antigravity profiles)
+    // would only use up a fallback slot.
+    .filter(
+      (entry) =>
+        entry.unavailable === null &&
+        entry.provider !== undefined &&
+        isProviderTextGenerationCapable(entry.provider),
+    )
     .map((entry) => entry.selection);
   return input.general === null ? usable : [input.general, ...usable];
 }

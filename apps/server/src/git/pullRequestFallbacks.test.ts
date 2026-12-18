@@ -100,6 +100,19 @@ describe("textFallbackModels", () => {
       [],
     );
   });
+
+  it("drops a fallback whose provider cannot write application text", () => {
+    assert.deepStrictEqual(
+      textFallbackModels({
+        rule: rule("model"),
+        providers: [{ ...codex, supportsTextGeneration: false }],
+        chosen,
+        general: null,
+        nowMs: now,
+      }),
+      [],
+    );
+  });
 });
 
 describe("firstGenerated", () => {

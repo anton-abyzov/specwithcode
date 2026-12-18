@@ -774,8 +774,13 @@ export const make = Effect.gen(function* () {
     );
     if (!ownerMatch) return rows;
     const headOwner = ownerMatch[1]!.toLowerCase();
+    // A transferred repository's rows also answer to the owner the checkout still names.
     return rows
-      .filter((row) => row.headRepositoryOwnerLogin?.toLowerCase() === headOwner)
+      .filter(
+        (row) =>
+          row.headRepositoryOwnerLogin?.toLowerCase() === headOwner ||
+          row.headRepositoryPreviousNameWithOwner?.split("/")[0]?.toLowerCase() === headOwner,
+      )
       .slice(0, limit);
   });
 

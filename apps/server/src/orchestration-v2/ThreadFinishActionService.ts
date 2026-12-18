@@ -690,10 +690,12 @@ export const make = Effect.gen(function* () {
   const resolveBlocked = (threadId: ThreadId, branch: string, outcome: string) =>
     resolveBlockedNow(threadId, branch, outcome).pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("Could not mark earlier blocked notices resolved", {
-          threadId,
-          cause: Cause.pretty(cause),
-        }),
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause)
+          : Effect.logWarning("Could not mark earlier blocked notices resolved", {
+              threadId,
+              cause: Cause.pretty(cause),
+            }),
       ),
     );
 

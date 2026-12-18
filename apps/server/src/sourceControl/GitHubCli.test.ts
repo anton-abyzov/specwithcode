@@ -411,6 +411,47 @@ describe("GitHubCli.listPullRequestsByHead", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect(
+    "finds a transferred repository's pull request under the owner the remote names",
+    () => {
+      // `acme/web` moved to `neworg/site`; `acme:feature/a` still names its branch.
+      const moved = {
+        ...node(1782, "feature/a", "neworg"),
+        isCrossRepository: false,
+        url: "https://github.com/neworg/site/pull/1782",
+        headRepository: { name: "site", nameWithOwner: "neworg/site" },
+      };
+      const { layer } = harness({
+        remotes,
+        api: {
+          graphql: () =>
+            Effect.succeed(
+              encodeJson({
+                data: { repository: { nameWithOwner: "neworg/site", h0: { nodes: [moved] } } },
+              }),
+            ),
+        },
+      });
+      return Effect.gen(function* () {
+        const gh = yield* GitHubCli.GitHubCli;
+        const listed = yield* gh
+          .listPullRequestsByHead({
+            cwd: "/repo",
+            headSelector: "acme:feature/a",
+            state: "open",
+            limit: 5,
+          })
+          .pipe(Effect.forkChild);
+        yield* TestClock.adjust("50 millis");
+        const rows = yield* Fiber.join(listed);
+        assert.deepStrictEqual(
+          rows.map((pr) => [pr.number, pr.headRepositoryPreviousNameWithOwner]),
+          [[1782, "acme/web"]],
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("maps API failures onto the errors callers handle", () => {
     const { layer } = harness({
       remotes,

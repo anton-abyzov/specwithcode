@@ -504,6 +504,11 @@ export function matchesBranchHeadContext(
   }
 
   if (headContext.isCrossRepository) {
+    // Remotes naming a renamed repository under its old and new names read as two
+    // repositories here; GitHub's own same-repository answer, under the name asked, settles it.
+    if (pr.isCrossRepository === false && previousHead !== null) {
+      return true;
+    }
     if (pr.isCrossRepository === false) {
       return false;
     }

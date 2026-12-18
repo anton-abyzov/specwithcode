@@ -65,6 +65,22 @@ describe("withPreviousHeadName", () => {
     assert.strictEqual(withPreviousHeadName(unchanged, queried, null), unchanged);
   });
 
+  it("accepts remotes that name the repository under its old and new names", () => {
+    // The base remote says `specwithcode`, the branch's remote says `persi`: one repository.
+    const mixed = { ...newRemote, isCrossRepository: true };
+    const raw = row("anton-abyzov/persi", false);
+    assert.isFalse(matchesBranchHeadContext(raw, mixed));
+    const [marked] = withPreviousHeadName([raw], queried, "anton-abyzov/persi");
+    assert.isTrue(matchesBranchHeadContext(marked!, mixed));
+    // A real fork's branch still never matches the base repository's own pull request.
+    assert.isFalse(
+      matchesBranchHeadContext(marked!, {
+        ...remoteNamed("someone/persi"),
+        isCrossRepository: true,
+      }),
+    );
+  });
+
   it("reads the repository's current name next to its aliases", () => {
     assert.strictEqual(
       repositoryCurrentName({ nameWithOwner: " anton-abyzov/persi ", h0: { nodes: [] } }),
