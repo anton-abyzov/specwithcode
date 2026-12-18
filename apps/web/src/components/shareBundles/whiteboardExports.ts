@@ -4,7 +4,11 @@ import {
   type SharePreviewInput,
 } from "@specweave-studio/contracts";
 import { parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
-import type { BinaryFiles } from "@excalidraw/excalidraw/types";
+import {
+  WHITEBOARD_HOST_PROPERTY,
+  whiteboardFrameUrl,
+  type WhiteboardFrameElement,
+} from "../office/whiteboard/bridge";
 
 async function encode(blob: Blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -12,6 +16,57 @@ async function encode(blob: Blob) {
   for (let i = 0; i < bytes.length; i += 8192)
     data += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(data);
+}
+
+// The editor frame installs its own asset path and local font filter before
+// loading Excalidraw. Never change the application's global FontFace.
+async function draw(text: string, signal: AbortSignal) {
+  const parsed = parseWhiteboard(text);
+  if (!parsed.ok || Object.keys(parsed.file.heldFiles).length) return null;
+  const frame: WhiteboardFrameElement = document.createElement("iframe");
+  frame.inert = true;
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText =
+    "position:fixed;left:-2000px;top:0;width:800px;height:600px;visibility:hidden";
+  const scene = JSON.stringify({
+    ...parsed.file.raw,
+    elements: parsed.file.elements.map((el) => ({ ...el, link: null })),
+    files: parsed.file.files,
+  });
+  let timer: number | undefined;
+  let cancel = () => {};
+  try {
+    return await new Promise<{ png: Blob; svg: Blob } | null>((resolve, reject) => {
+      cancel = () => resolve(null);
+      timer = window.setTimeout(cancel, 15000);
+      signal.addEventListener("abort", cancel, { once: true });
+      frame[WHITEBOARD_HOST_PROPERTY] = {
+        text: scene,
+        theme: "light",
+        viewOnly: true,
+        onEdit: () => {},
+        onError: cancel,
+        onReady(api) {
+          api.load(scene);
+          void Promise.all([api.exportPng(), api.exportSvg()]).then(
+            ([png, svg]) =>
+              resolve({
+                png: new Blob([png], { type: "image/png" }),
+                svg: new Blob([svg], { type: "image/svg+xml" }),
+              }),
+            reject,
+          );
+        },
+      };
+      frame.src = whiteboardFrameUrl();
+      document.body.append(frame);
+    });
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
+    delete frame[WHITEBOARD_HOST_PROPERTY];
+    frame.remove();
+  }
 }
 
 export async function whiteboardExports(
@@ -26,26 +81,12 @@ export async function whiteboardExports(
     try {
       const text = await read(file.sourcePath);
       if (!text || signal.aborted) continue;
-      const parsed = parseWhiteboard(text);
-      if (!parsed.ok || Object.keys(parsed.file.heldFiles).length) continue;
-      const { exportScene, restoreElements, getNonDeletedElements } =
-        await import("@excalidraw/excalidraw");
-      const elements = getNonDeletedElements(
-        restoreElements(parsed.file.elements as never, null, { repairBindings: true }),
-      );
-      const color = parsed.file.appState.viewBackgroundColor;
-      const background = typeof color === "string" ? color : "#ffffff";
-      const data = {
-        elements,
-        files: parsed.file.files as unknown as BinaryFiles,
-        appState: { viewBackgroundColor: background },
-      };
-      const config = { padding: 16, canvasBackgroundColor: background };
-      const png = await exportScene({ data, config, type: "png" });
-      const svg = new Blob([
-        new XMLSerializer().serializeToString(await exportScene({ data, config, type: "svg" })),
-      ]);
+      const drawing = await draw(text, signal);
+      if (!drawing || signal.aborted) continue;
+      const { png, svg } = drawing;
       if (
+        !png.size ||
+        !svg.size ||
         png.size > limits.maxPngBytes ||
         svg.size > limits.maxSvgBytes ||
         png.size + svg.size > budget

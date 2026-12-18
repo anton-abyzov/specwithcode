@@ -10,6 +10,8 @@ import {
   AuthFilesystemWriteScope,
   type DesignSummary,
   type EnvironmentId,
+  ThreadId,
+  type ProjectLibraryReport,
   type ProjectEntry,
   type ProjectId,
   type ProjectLibrarySnapshot,
@@ -39,6 +41,9 @@ import { useId, useMemo, useRef, useState } from "react";
 
 import { isWebUrl } from "../../../browser/browserLinkTarget";
 import { useOpenLink } from "../../../browser/useOpenLink";
+import { useThreadShellsForProjectRefs } from "../../../state/entities";
+import { isThreadPageId } from "../../../pinnedPages";
+import { useRightPanelStore } from "../../../rightPanelStore";
 import { useShareSelection } from "../../shareBundles/ShareDialog";
 import { pathRow, type PickRow } from "../../shareBundles/selectionModel";
 import { useTx } from "../../../i18n";
@@ -99,6 +104,7 @@ interface LibraryRow {
   readonly expandable: boolean;
   readonly expanded: boolean;
   readonly note?: string;
+  readonly report?: ProjectLibraryReport;
   readonly design?: DesignSummary;
   /** A row that leads to another tab, with the count it shows there. */
   readonly shortcut?: number;
@@ -185,6 +191,9 @@ export function LibraryPane({
     });
   };
 
+  const projectThreads = useThreadShellsForProjectRefs(
+    useMemo(() => [{ projectId, environmentId }], [projectId, environmentId]),
+  );
   const rows = useMemo(() => {
     const result: LibraryRow[] = [];
     const childrenOf = (path: string, depth: number) => {
@@ -260,6 +269,25 @@ export function LibraryPane({
       });
     }
     if (!data) return result;
+    const threads = new Set<string>(
+      projectThreads
+        .filter((t) => t.environmentId === environmentId && t.deletedAt === null)
+        .map((t) => t.id),
+    );
+    for (const report of data.reports ?? []) {
+      if (threads.has(report.threadId) && isThreadPageId(report.threadId, report.attachmentId))
+        result.push({
+          id: "report:" + report.attachmentId,
+          name: report.title,
+          kind: "file",
+          depth: 0,
+          location: null,
+          modifiedAt: report.publishedAt,
+          expandable: false,
+          expanded: false,
+          report,
+        });
+    }
     const usesSpecWeave = data.specweave || data.hub !== null || data.folders.length > 0;
     if (!usesSpecWeave) {
       childrenOf("", 0);
@@ -311,7 +339,16 @@ export function LibraryPane({
       if (open) childrenOf(folder.path, 1);
     }
     return result;
-  }, [artifactCount, data, designs.designs, directory.directories, expanded, onShowArtifacts]);
+  }, [
+    projectThreads,
+    environmentId,
+    artifactCount,
+    data,
+    designs.designs,
+    directory.directories,
+    expanded,
+    onShowArtifacts,
+  ]);
 
   const txShare = useTx();
   const needle = query.trim().toLowerCase();
@@ -327,7 +364,21 @@ export function LibraryPane({
   const share = useShareSelection(
     { environmentId, projectId, workspaceRoot },
     visible.flatMap((row): PickRow[] =>
-      row.missing || row.kind === "link" ? [] : pathRow(row.id, row.name, row.location),
+      row.report
+        ? [
+            {
+              id: row.id,
+              name: row.name,
+              item: {
+                kind: "html-render",
+                threadId: ThreadId.make(row.report.threadId),
+                attachmentId: row.report.attachmentId,
+              },
+            },
+          ]
+        : row.missing || row.kind === "link"
+          ? []
+          : pathRow(row.id, row.name, row.location),
     ),
   );
   const shareMenu = (row: LibraryRow) => {
@@ -352,6 +403,13 @@ export function LibraryPane({
   );
 
   const open = (row: LibraryRow) => {
+    if (row.report)
+      return useRightPanelStore
+        .getState()
+        .openPage(
+          { environmentId, threadId: ThreadId.make(row.report.threadId) },
+          { attachmentId: row.report.attachmentId, title: row.name, height: 600 },
+        );
     if (row.design) return openDesign(row.design);
     if (row.shortcut !== undefined) return onShowArtifacts?.();
     if (row.kind === "directory") return toggle(row);

@@ -22,9 +22,11 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
   WsShareBundlesRpcGroup.middleware(RpcInstrumentation).toLayer(
     Effect.gen(function* () {
       const bundles = yield* BundleService;
+      const hostPath = (method: string) =>
+        method === WS_METHODS.shareBundlesImportZip || method === WS_METHODS.shareBundlesExportZip;
       const personOnly = (method: string) =>
         requirePerson(
-          method === WS_METHODS.shareBundlesImportZip
+          hostPath(method)
             ? session.pipe(Effect.map((by) => (by?.route === "own-app" ? by : undefined)))
             : session,
           {
@@ -33,10 +35,9 @@ export const layerRpcHandlers = (session: Effect.Effect<CardAnswerProvenance | u
             refusal: () =>
               new ShareBundleError({
                 code: "person_only",
-                message:
-                  method === WS_METHODS.shareBundlesImportZip
-                    ? "Only a person using the Persi desktop app on this machine can import a bundle."
-                    : "Only a person using Persi on this machine can do this.",
+                message: hostPath(method)
+                  ? "Only a person using the Persi desktop app on this machine can choose a zip path."
+                  : "Only a person using Persi on this machine can do this.",
               }),
           },
         );

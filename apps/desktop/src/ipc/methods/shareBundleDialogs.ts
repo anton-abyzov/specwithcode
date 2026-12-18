@@ -17,7 +17,9 @@ export function zipSuggestion(title: string) {
   )
     .slice(0, 60)
     .join("");
-  return (name || "bundle") + ".zip";
+  const safe = name.trimEnd().replace(/[. ]+$/g, "") || "bundle";
+  const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?=\.|$)/i;
+  return safe.replace(device, (base) => base.trimEnd() + "-bundle") + ".zip";
 }
 export const pickSaveFile = makeIpcMethod({
   channel: PICK_SAVE_FILE_CHANNEL,

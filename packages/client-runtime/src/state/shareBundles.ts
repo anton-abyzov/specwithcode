@@ -19,6 +19,10 @@ export function createShareBundleAtoms<R, E>(
       label: "share:freeze",
       tag: WS_METHODS.shareBundlesFreeze,
     }),
+    open: createEnvironmentRpcCommand(runtime, {
+      label: "share:open",
+      tag: WS_METHODS.shareBundlesOpen,
+    }),
     exportZip: createEnvironmentRpcCommand(runtime, {
       label: "share:zip",
       tag: WS_METHODS.shareBundlesExportZip,

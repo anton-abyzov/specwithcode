@@ -314,6 +314,9 @@ describe.each(Object.entries(PHRASE_CATALOGS))("%s sidebar labels", (_locale, ca
 // First-run setup and the shared screens it shows: every literal phrase in a
 // `tx(...)` call there must have a translation in every phrase catalog.
 const FIRST_RUN_PHRASE_FILES = [
+  ...NodeFS.readdirSync(NodePath.join(SRC_DIR, "components", "shareBundles"))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
+    .map((file) => NodePath.join("components", "shareBundles", file)),
   ...NodeFS.readdirSync(NodePath.join(SRC_DIR, "components", "onboarding"))
     .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
     .map((file) => NodePath.join("components", "onboarding", file)),

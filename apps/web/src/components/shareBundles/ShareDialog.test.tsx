@@ -1,51 +1,339 @@
-import { whiteboardExports } from "./whiteboardExports";
+// @vitest-environment jsdom
+import * as Cause from "effect/Cause";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vite-plus/test";
-import type { SharePreview } from "@specweave-studio/contracts";
-import { PreviewDetails } from "./ShareDialog";
-it("shows the exact inventory, omissions, findings and four scan counts", () => {
-  const preview: SharePreview = {
-    digest: "a".repeat(64),
-    base: "",
-    conflict: null,
-    pages: [],
-    files: [
-      { path: "notes.md", sourcePath: "notes.md", type: "markdown", size: 37, scan: "checked" },
-    ],
-    count: 1,
-    totalBytes: 37,
-    noImage: ["board.excalidraw"],
-    generated: [],
-    excluded: [
-      { path: "private.md", reason: "token", override: "type-name" },
-      { path: "secret.env", reason: "secret-name", override: "never" },
-    ],
-    findings: [
-      { path: "private.md", finding: "token", scan: "checked", included: false, detail: "API key" },
-    ],
-    scan: { checked: 2, partlyChecked: 0, notCheckedBinary: 0, notCheckedBudget: 0 },
-  };
-  const html = renderToStaticMarkup(
-    <PreviewDetails preview={preview} remove={() => {}} restore={() => {}} />,
-  );
-  for (const label of [
-    "notes.md",
-    "37 B",
-    "markdown",
-    "private.md",
-    "API key",
-    "Sensitive name",
-    "Checked",
-    "Partly checked",
-    "Not checked (binary)",
-    "Not checked (limit)",
-    "No image",
-  ])
-    expect(html).toContain(label);
-  expect(html).not.toMatch(/clean/i);
-  expect(html.match(/>Include</g)).toHaveLength(1);
-});
+import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type SharePreview,
+  AuthFilesystemWriteScope,
+} from "@specweave-studio/contracts";
+import { emptyWhiteboardText } from "@specweave-studio/shared/officeWhiteboard";
+import * as NodeBuffer from "node:buffer";
+import {
+  WHITEBOARD_HOST_PROPERTY,
+  type WhiteboardFrameElement,
+  type WhiteboardFrameApi,
+} from "../office/whiteboard/bridge";
+import { whiteboardExports } from "./whiteboardExports";
+import { PreviewDetails, ShareDialog, SharePageButton } from "./ShareDialog";
 
+const calls = vi.hoisted(() => ({
+  preview: vi.fn(),
+  freeze: vi.fn(),
+  exportZip: vi.fn(),
+  open: vi.fn(),
+  readBoard: vi.fn(),
+  pick: vi.fn(),
+  write: true,
+  personal: false,
+}));
+vi.mock("../../studio/shareBundles", () => ({ shareBundles: calls }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: (command: unknown) => command }));
+vi.mock("../../state/entities", () => ({
+  useThreadShell: () => ({ projectId: "project" }),
+  useProject: () => ({ workspaceSettings: { kind: calls.personal ? "personal" : "code" } }),
+}));
+vi.mock("../../state/session", () => ({
+  useEnvironmentScope: (_: unknown, scope: string) =>
+    scope !== AuthFilesystemWriteScope || calls.write,
+  readPreparedConnection: () => ({ httpBaseUrl: "https://files.example.test/base" }),
+}));
+vi.mock("../../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
+vi.mock("../../localApi", () => ({
+  ensureLocalApi: () => ({ dialogs: { pickSaveFile: calls.pick } }),
+}));
+vi.mock("../ui/dialog", () => {
+  const part = ({ children }: { children: ReactNode }) => <div>{children}</div>;
+  return {
+    Dialog: part,
+    DialogPopup: part,
+    DialogHeader: part,
+    DialogTitle: part,
+    DialogPanel: part,
+    DialogFooter: part,
+  };
+});
+const data: SharePreview = {
+  digest: "a".repeat(64),
+  base: "",
+  conflict: null,
+  pages: [],
+  files: [
+    {
+      path: "notes.md",
+      sourcePath: "docs/notes.md",
+      type: "markdown",
+      size: 3700,
+      scan: "checked",
+    },
+  ],
+  count: 1,
+  totalBytes: 3700,
+  noImage: ["board.excalidraw"],
+  generated: [],
+  excluded: [
+    { path: "private.md", reason: "token", override: "type-name" },
+    { path: "secret.env", reason: "secret-name", override: "never" },
+  ],
+  findings: [
+    { path: "private.md", finding: "token", scan: "checked", included: false, detail: "API key" },
+    {
+      path: "docs/notes.md",
+      finding: "home-path",
+      scan: "partly-checked",
+      included: true,
+      detail: null,
+    },
+  ],
+  scan: { checked: 4, partlyChecked: 3, notCheckedBinary: 2, notCheckedBudget: 1 },
+};
+const success = (value: unknown) => ({ _tag: "Success", value });
+const target = {
+  environmentId: EnvironmentId.make("primary"),
+  projectId: ProjectId.make("project"),
+  workspaceRoot: "/project",
+  items: [{ kind: "path", relativePath: "docs/notes.md" }],
+  name: "Workshop",
+  onClose: vi.fn(),
+} as const;
+let root: Root, host: HTMLDivElement;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("desktopBridge", { pickSaveFile: calls.pick });
+  vi.clearAllMocks();
+  calls.write = true;
+  calls.personal = false;
+  calls.preview.mockResolvedValue(success(data));
+  calls.freeze.mockResolvedValue(success({ manifest: { id: "frozen" } }));
+  calls.exportZip.mockResolvedValue(success({}));
+  calls.open.mockResolvedValue(success({ relativeUrl: "/view/abc/" }));
+  calls.pick.mockResolvedValue("/tmp/a.zip");
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+const next = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(260);
+  });
+async function render(node: ReactNode = <ShareDialog {...target} />) {
+  await act(async () => root.render(node));
+  await next();
+}
+const buttons = () => Array.from(host.querySelectorAll("button"));
+const button = (label: string) => buttons().find((b) => b.textContent === label)!;
+const click = (label: string) => act(async () => button(label).click());
+const type = (input: HTMLInputElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+it("labels each count, findings and size and requires a case-sensitive name", async () => {
+  const restore = vi.fn();
+  await render(<PreviewDetails preview={data} remove={() => {}} restore={restore} />);
+  for (const value of [
+    "4Fully scanned",
+    "3Partly checked",
+    "2Not checked (binary)",
+    "1Not checked (limit)",
+  ])
+    expect(
+      Array.from(host.querySelectorAll("strong")).some(
+        (el) => el.parentElement?.textContent === value,
+      ),
+    ).toBe(true);
+  expect(host.textContent).toContain("Included (1) · 3.7 kB");
+  for (const label of [
+    "Names your home folder",
+    "Sensitive name",
+    "Token",
+    "No image",
+    "File partly scanned",
+  ])
+    expect(host.textContent).toContain(label);
+  expect(host.textContent).not.toMatch(/clean|API key/i);
+  const input = host.querySelector("input")!;
+  expect(button("Include").disabled).toBe(true);
+  await type(input, "Private.md");
+  expect(button("Include").disabled).toBe(true);
+  await type(input, "private.md");
+  expect(button("Include").disabled).toBe(false);
+  await click("Include");
+  expect(restore).toHaveBeenCalledWith(data.excluded[0], "private.md");
+});
+it("bounds the DOM for 20,000 files", () => {
+  const files = Array.from({ length: 20000 }, (_, i) => ({ ...data.files[0]!, path: i + ".md" }));
+  const html = renderToStaticMarkup(
+    <PreviewDetails
+      preview={{ ...data, files, count: files.length }}
+      remove={() => {}}
+      restore={() => {}}
+    />,
+  );
+  expect(html.match(/Leave out/g)).toHaveLength(200);
+  expect(html).toContain("Show more");
+  expect(html).toContain("Filter paths");
+});
+it("orders the channels, cancels before freeze and saves exactly the confirmed preview", async () => {
+  await render();
+  expect(
+    buttons()
+      .slice(-4)
+      .map((b) => [b.textContent, b.disabled]),
+  ).toEqual([
+    ["Save as zip", false],
+    ["Private link", true],
+    ["Public link", true],
+    ["Share with a person", true],
+  ]);
+  calls.pick.mockResolvedValueOnce(null);
+  await click("Save as zip");
+  expect(calls.freeze).not.toHaveBeenCalled();
+  expect(calls.exportZip).not.toHaveBeenCalled();
+  await click("Save as zip");
+  expect(calls.freeze).toHaveBeenCalledExactlyOnceWith({
+    ...calls.preview.mock.calls[0]![0],
+    input: { ...calls.preview.mock.calls[0]![0].input, digest: data.digest },
+  });
+  expect(calls.exportZip).toHaveBeenCalledExactlyOnceWith({
+    environmentId: "primary",
+    input: { id: "frozen", path: "/tmp/a.zip" },
+  });
+  expect(calls.freeze).toHaveBeenCalledBefore(calls.exportZip);
+});
+it("retries a failed export without creating a second bundle", async () => {
+  calls.exportZip.mockRejectedValueOnce({ code: "integrity" });
+  await render();
+  await click("Save as zip");
+  expect(host.textContent).toContain("The zip could not be verified.");
+  await click("Retry");
+  expect(calls.freeze).toHaveBeenCalledTimes(1);
+  expect(calls.exportZip).toHaveBeenCalledTimes(2);
+  expect(calls.exportZip.mock.calls[1]).toEqual(calls.exportZip.mock.calls[0]);
+});
+it("previews again on a mismatch and waits for fresh consent", async () => {
+  calls.freeze.mockRejectedValueOnce({ code: "preview_mismatch" });
+  await render();
+  calls.preview.mockResolvedValue(success({ ...data, digest: "b".repeat(64) }));
+  await click("Save as zip");
+  expect(button("Save as zip").disabled).toBe(true);
+  await next();
+  expect(host.textContent).toContain("The files changed. Check the new list and save again.");
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(calls.exportZip).not.toHaveBeenCalled();
+  await click("Save as zip");
+  expect(calls.freeze.mock.calls[1]![0].input.digest).toBe("b".repeat(64));
+});
+it.each(["browser", "remote", "local-off"])(
+  "downloads the environment zip for %s",
+  async (mode) => {
+    if (mode === "browser") vi.stubGlobal("desktopBridge", undefined);
+    if (mode === "local-off")
+      vi.stubGlobal("desktopBridge", {
+        pickSaveFile: calls.pick,
+        getLocalEnvironmentEnabled: () => false,
+      });
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await render(
+      <ShareDialog
+        {...target}
+        environmentId={EnvironmentId.make(mode === "remote" ? "remote" : "primary")}
+      />,
+    );
+    await click("Save as zip");
+    expect(calls.pick).not.toHaveBeenCalled();
+    expect(calls.exportZip).not.toHaveBeenCalled();
+    expect(calls.open.mock.calls[0]![0].input).toEqual({ id: "frozen" });
+    expect(anchor.mock.instances[0]?.href).toBe("https://files.example.test/view/abc/zip");
+  },
+);
+it("explains missing write access", async () => {
+  calls.write = false;
+  await render();
+  expect(button("Save as zip").disabled).toBe(true);
+  expect(host.textContent).toContain("Write access is required");
+});
+it("keeps the inventory while a title is empty", async () => {
+  await render();
+  await type(host.querySelector("input")!, " ");
+  await next();
+  expect(host.textContent).toContain("A title is required");
+  expect(host.textContent).toContain("notes.md");
+  expect(button("Save as zip").disabled).toBe(true);
+  expect(calls.preview).toHaveBeenCalledTimes(1);
+});
+it("shares the owning thread's page and hides personal projects", async () => {
+  const node = (
+    <SharePageButton
+      threadRef={{ environmentId: target.environmentId, threadId: ThreadId.make("thread") }}
+      title="Brief"
+      attachmentId="sheet"
+    />
+  );
+  calls.personal = true;
+  await render(node);
+  expect(host.textContent).toBe("");
+  calls.personal = false;
+  await render(<div>{node}</div>);
+  await click("Share…");
+  await next();
+  expect(calls.preview.mock.calls[0]![0].input.items).toEqual([
+    { kind: "html-render", threadId: "thread", attachmentId: "sheet" },
+  ]);
+});
+const board = { ...data.files[0]!, type: "whiteboard" as const, path: "a.excalidraw" };
+function drawing(size = 16) {
+  vi.stubGlobal("Blob", NodeBuffer.Blob);
+  const load = vi.fn();
+  vi.spyOn(document.body, "append").mockImplementation((node) => {
+    const frame = node as WhiteboardFrameElement;
+    frame[WHITEBOARD_HOST_PROPERTY]!.onReady({
+      load,
+      exportPng: async () =>
+        new NodeBuffer.Blob([new Uint8Array([137, 80, 78, 71]), new Uint8Array(size - 4)]),
+      exportSvg: async () => "<svg/>",
+    } as unknown as WhiteboardFrameApi);
+  });
+  return load;
+}
+it("encodes paired drawings and enforces the total byte budget", async () => {
+  drawing(4 * 1024 * 1024);
+  const exports = await whiteboardExports(
+    Array.from({ length: 5 }, (_, i) => ({ ...board, path: i + ".excalidraw" })),
+    async () => emptyWhiteboardText(),
+    new AbortController().signal,
+  );
+  expect(exports).toHaveLength(3);
+  expect(exports[0]!.pngBase64.startsWith("iVBORw")).toBe(true);
+  expect(atob(exports[0]!.svgBase64)).toBe("<svg/>");
+});
+it("drops a declined pair once and caches the drawing across title edits", async () => {
+  const load = drawing();
+  calls.readBoard.mockResolvedValue(success({ contents: emptyWhiteboardText() }));
+  calls.preview.mockImplementation(async ({ input }) => {
+    if (input.whiteboards)
+      return { _tag: "Failure", cause: Cause.fail({ code: "invalid", path: board.path }) };
+    return success({ ...data, files: [board], noImage: [board.path] });
+  });
+  await render();
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("No image");
+  await type(host.querySelector("input")!, "Updated");
+  await next();
+  expect(load).toHaveBeenCalledTimes(1);
+});
 it("attempts at most twenty boards and omits failed drawings", async () => {
   const files = Array.from({ length: 21 }, (_, i) => ({
     path: i + ".excalidraw",
@@ -65,4 +353,46 @@ it("attempts at most twenty boards and omits failed drawings", async () => {
   );
   expect(reads).toEqual(files.slice(0, 20).map((file) => file.sourcePath));
   expect(pairs).toEqual([]);
+});
+it("lists a rendered page once and drops its item without removing other files", async () => {
+  const page = { kind: "html-render" as const, threadId: ThreadId.make("t"), attachmentId: "page" };
+  calls.preview.mockResolvedValueOnce(
+    success({
+      ...data,
+      pages: [{ ...page, size: 2300 }],
+      count: 3,
+      generated: [
+        { path: "page-1.html", role: "view", size: 2300 },
+        { path: "index.html", role: "index", size: 100 },
+      ],
+    }),
+  );
+  await render(
+    <ShareDialog
+      {...target}
+      items={[...target.items, page]}
+      pageTitles={new Map([["page", "Report"]])}
+    />,
+  );
+  expect(host.textContent).toContain("Report · page-1.html");
+  expect(host.textContent).toContain("2.3 kB");
+  expect(buttons().filter((b) => b.textContent === "Leave out")).toHaveLength(2);
+  expect(host.textContent).toContain("Follows the selection");
+  await act(async () =>
+    buttons()
+      .filter((b) => b.textContent === "Leave out")[1]!
+      .click(),
+  );
+  await next();
+  expect(calls.preview.mock.calls[1]![0].input.items).toEqual(target.items);
+});
+it("retries preview separately and never displays raw exceptions", async () => {
+  calls.preview.mockRejectedValueOnce(new Error("internal details"));
+  await render();
+  expect(host.textContent).not.toContain("internal details");
+  await click("Retry");
+  await next();
+  expect(calls.preview).toHaveBeenCalledTimes(2);
+  expect(calls.freeze).not.toHaveBeenCalled();
+  expect(button("Save as zip").disabled).toBe(false);
 });

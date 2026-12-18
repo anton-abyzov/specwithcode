@@ -132,7 +132,10 @@ export const make = ElectronDialog.of({
           cause,
         }),
     });
-    return result.canceled ? Option.none() : Option.fromNullishOr(result.filePath);
+    if (result.canceled || !result.filePath) return Option.none();
+    return Option.some(
+      /\.zip$/i.test(result.filePath) ? result.filePath : result.filePath + ".zip",
+    );
   }),
   pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
     const ownerWindowId = Option.match(input.owner, {

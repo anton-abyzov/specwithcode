@@ -38,6 +38,22 @@ describe("ElectronDialog", () => {
       ]);
     }),
   );
+  it.effect.each([
+    ["notes", "notes.zip"],
+    ["notes.ZIP", "notes.ZIP"],
+    ["notes.zip", "notes.zip"],
+  ])("handles the suffix on %s", ([filePath, expected]) =>
+    Effect.gen(function* () {
+      showOpenDialogMock.mockResolvedValueOnce({ canceled: false, filePath });
+      assert.deepStrictEqual(
+        yield* ElectronDialog.make.pickSaveFile({
+          owner: Option.none(),
+          defaultPath: "example.zip",
+        }),
+        Option.some(expected),
+      );
+    }),
+  );
   beforeEach(() => {
     showMessageBoxMock.mockReset();
     showOpenDialogMock.mockReset();
