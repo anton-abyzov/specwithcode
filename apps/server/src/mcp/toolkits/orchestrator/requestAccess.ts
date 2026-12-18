@@ -135,7 +135,8 @@ export const requestAccess = (
     const names: Array<string> = [];
     for (const app of apps) {
       const { subject, name } = yield* AccessGate.appTarget(app);
-      if (AccessGate.isSpecWithCodeApp(subject.label)) return yield* selfApp(subject.label);
+      const self = [name, subject.label].find(AccessGate.isSpecWithCodeApp);
+      if (self !== undefined) return yield* selfApp(self);
       subjects.push(subject);
       names.push(name);
     }

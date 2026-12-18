@@ -7,6 +7,7 @@
 import {
   type AccessRequestSubject,
   accessGrantKey,
+  appFullName,
   type DeviceSummary,
 } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
@@ -51,15 +52,16 @@ export function isSpecWithCodeApp(name: string): boolean {
 }
 
 /**
- * What the card calls an app. A full name that differs from the running name
- * shows both, "Visual Studio Code (Code)", so the card always names the app
- * the grant covers and a bundle's own name cannot hide it. Persi under any
- * name keeps the name that marks it, so the self-control check still refuses it.
+ * What the card calls an app: its running name, the one the grant covers,
+ * then its full name when that differs and is plain text, "Code (Visual
+ * Studio Code)". The running name comes first, so a long full name cannot
+ * push it out of view; an unsafe one is dropped (`appFullName`). Persi under
+ * any name keeps the name that marks it, so the self-control check refuses it.
  */
 function appLabel(name: string, displayName: string | undefined): string {
-  const full = displayName?.trim();
-  if (full === undefined || full === "" || isSpecWithCodeApp(name)) return name;
-  return full.toLowerCase() === name.trim().toLowerCase() ? name : `${full} (${name})`;
+  if (isSpecWithCodeApp(name)) return name;
+  const full = appFullName(name, displayName);
+  return full === undefined ? name : `${name} (${full})`;
 }
 
 /** The grant key an app name maps to, before any lookup. */
@@ -80,14 +82,12 @@ export function clearAppSubjectCache(): void {
 }
 
 /**
- * An app as the card shows it. The desktop app reports the name macOS uses
- * (the same name it reports as frontmost) and the app's own icon; without it
- * the name is used as given and the card draws a generic app glyph. Looked-up
- * apps are remembered for ten minutes, so repeated asks skip the lookup.
- */
-/**
  * An app's card subject and its running name, the name the grant covers and
- * the one an agent passes to the computer tools.
+ * the one an agent passes to the computer tools. The desktop app reports the
+ * name macOS uses (the same name it reports as frontmost), the app's full name
+ * and its icon; without it the name is used as given and the card draws a
+ * generic app glyph. Found apps are remembered for ten minutes, so repeated
+ * asks skip the lookup.
  */
 export const appTarget = (name: string) =>
   Effect.gen(function* () {
@@ -101,21 +101,26 @@ export const appTarget = (name: string) =>
     if (cached !== undefined && now - cached.at < APP_SUBJECT_TTL_MS)
       return { subject: onThisMachine(cached.subject), name: cached.name };
     const broker = yield* ComputerUseBroker.ComputerUseBroker;
-    const info = yield* broker.invoke({ kind: "appInfo", application: name }).pipe(
-      Effect.map((result) => ({ found: true as const, application: result.application })),
-      Effect.orElseSucceed(() => ({ found: false as const, application: undefined })),
+    const application = yield* broker.invoke({ kind: "appInfo", application: name }).pipe(
+      Effect.map((result) => result.application),
+      Effect.orElseSucceed(() => undefined),
     );
     // The grant is keyed by the running name, the one the gate later sees.
-    const keyName = info.application?.name ?? name.trim();
+    const keyName = application?.name ?? name.trim();
     const subject: AppSubject = {
       kind: "app",
       key: accessGrantKey("app", keyName),
-      label: appLabel(keyName, info.application?.displayName),
+      label: appLabel(keyName, application?.displayName),
       detail: APP_ACCESS_DETAIL,
-      ...(info.application?.icon === undefined ? {} : { icon: info.application.icon }),
+      ...(application?.icon === undefined ? {} : { icon: application.icon }),
     };
-    // A failed lookup (no desktop app) is asked again next time.
-    if (info.found) {
+    // A failed lookup (no desktop app), or one that found no installed app or
+    // ran out of time and so knows only the name, is asked again next time.
+    if (
+      application?.bundleId !== undefined ||
+      application?.icon !== undefined ||
+      application?.displayName !== undefined
+    ) {
       appSubjectCache.delete(cacheKey);
       if (appSubjectCache.size >= APP_SUBJECT_CACHE_MAX) {
         const oldest = appSubjectCache.keys().next();
@@ -126,6 +131,7 @@ export const appTarget = (name: string) =>
     return { subject: onThisMachine(subject), name: keyName };
   });
 
+/** An app as the card shows it; `appTarget` without the running name. */
 export const appSubject = (name: string) =>
   appTarget(name).pipe(Effect.map((target) => target.subject));
 
@@ -145,7 +151,8 @@ export const deviceSubject = (device: DeviceSummary): AccessRequestSubject => ({
   ...(device.hostId === "local" ? {} : { hostLabel: device.hostId }),
 });
 
-const joinNames = (names: ReadonlyArray<string>) =>
+/** "Notes", "Notes and Mail", "Notes, Mail and Calendar". */
+export const joinNames = (names: ReadonlyArray<string>) =>
   names.length <= 1
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

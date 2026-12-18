@@ -23,6 +23,7 @@ import {
   MIRRORING_REPEAT_HOLD_MS,
   JXA_AX_ACTION_SCRIPT,
   JXA_INPUT_SCRIPT,
+  JXA_RUNNING_APP_NAME_SCRIPT,
   JXA_WINDOWS_SCRIPT,
   latinKeystroke,
   type MirroringScene,
@@ -240,55 +241,79 @@ describe("applicationName", () => {
 });
 
 describe("applicationDisplayName", () => {
-  it("names the app by its full name when the running name is a short form of it", () => {
-    expect(
-      applicationDisplayName({
-        name: "Code",
-        displayName: "Code",
-        fileName: "Visual Studio Code",
-      }),
-    ).toBe("Visual Studio Code");
-    expect(applicationDisplayName({ name: "Code", displayName: "Visual Studio Code" })).toBe(
-      "Visual Studio Code",
-    );
-  });
+  const full = (name: string, displayName?: string, fileName?: string) =>
+    applicationDisplayName({ name, displayName, fileName });
 
-  it("returns nothing when the full name is the running name", () => {
-    expect(
-      applicationDisplayName({
-        name: "Google Chrome",
-        displayName: "Google Chrome",
-        fileName: "Google Chrome",
-      }),
-    ).toBeUndefined();
-    expect(applicationDisplayName({ name: "Notes", fileName: " notes " })).toBeUndefined();
-    expect(applicationDisplayName({ name: "Notes" })).toBeUndefined();
-  });
-
-  it("ignores a name that does not include the running name", () => {
-    // A localized running name next to the English bundle file name.
-    expect(applicationDisplayName({ name: "Rechner", fileName: "Calculator" })).toBeUndefined();
-  });
-
-  it("takes the longest name that includes the running name", () => {
+  it("names the app in full when its running name is a whole word of that name", () => {
+    expect(full("Code", "Code", "Visual Studio Code")).toBe("Visual Studio Code");
+    expect(full("Code", "Visual Studio Code")).toBe("Visual Studio Code");
+    // The longest name that holds the running name.
     for (const fileName of ["VS Insiders Build", "Visual Studio Insiders Build"]) {
-      expect(
-        applicationDisplayName({ name: "Code", displayName: "Visual Studio Code", fileName }),
-      ).toBe("Visual Studio Code");
+      expect(full("Code", "Visual Studio Code", fileName)).toBe("Visual Studio Code");
+    }
+    expect(full("Code", "Visual\u00A0Studio  Code")).toBe("Visual Studio Code");
+    expect(full("Caf\u00E9", undefined, "Cafe\u0301 Pro")).toBe("Caf\u00E9 Pro");
+  });
+
+  it("returns nothing for the running name itself or a name that does not hold it", () => {
+    expect(full("Google Chrome", "Google Chrome", "Google Chrome")).toBeUndefined();
+    expect(full("Notes", undefined, " notes ")).toBeUndefined();
+    expect(full("Caf\u00E9", "Cafe\u0301")).toBeUndefined();
+    // A localized running name next to the English bundle file name.
+    expect(full("Rechner", undefined, "Calculator")).toBeUndefined();
+    expect(full("Arc", "Search", "Archive Utility")).toBeUndefined();
+  });
+
+  it("drops a name that could hide, reverse or push out the running name", () => {
+    for (const unsafe of [
+      "Visual Studio Code\u202E",
+      "Visual \u2066Studio\u2069 Code",
+      "Visual Studio Code\u200B",
+      "Visual Studio Code (Insiders)",
+      `Visual Studio Code ${"x".repeat(30)}`,
+    ]) {
+      expect(full("Code", unsafe), JSON.stringify(unsafe)).toBeUndefined();
+      expect(full("Code", unsafe, "Visual Studio Code")).toBe("Visual Studio Code");
     }
   });
 });
 
 describe("applicationNames", () => {
+  const bundle = { requested: "Visual Studio Code", displayName: "Code", bundleName: "Code" };
+  const fromBundle = { ...bundle, runningName: "Code", runsFromBundle: true };
+
   it("keys the app by its running name and adds its full name only when it differs", () => {
-    const bundle = { requested: "Visual Studio Code", displayName: "Code", bundleName: "Code" };
-    expect(
-      applicationNames({ ...bundle, runningName: "Code", fileName: "Visual Studio Code" }),
-    ).toEqual({ name: "Code", displayName: "Visual Studio Code" });
-    expect(applicationNames({ ...bundle, runningName: "Code", fileName: "Code" })).toEqual({
-      name: "Code",
-    });
+    const vscode = applicationNames({ ...fromBundle, fileName: "Visual Studio Code" });
+    expect(vscode).toEqual({ name: "Code", displayName: "Visual Studio Code" });
+    expect(applicationNames({ ...fromBundle, fileName: "Code" })).toEqual({ name: "Code" });
     expect(applicationNames({ requested: " Notes " })).toEqual({ name: "Notes" });
+  });
+
+  it("adds the full name only when the running app runs from the bundle looked up", () => {
+    const named = { ...bundle, fileName: "Visual Studio Code" };
+    // Another bundle with the same id, then an app that is not running.
+    const other = { ...named, runningName: "Code", runsFromBundle: false };
+    expect(applicationNames(other)).toEqual({ name: "Code" });
+    expect(applicationNames(named)).toEqual({ name: "Code" });
+  });
+
+  it("reads the running app's own bundle path along with its name", () => {
+    const value = (js: string) => ({ isNil: () => false, js });
+    const path = "/System/Applications/Utilities/Terminal.app";
+    const terminal = {
+      bundleIdentifier: value("com.apple.Terminal"),
+      bundleURL: { isNil: () => false, path: value(path) },
+      localizedName: value("Terminal"),
+    };
+    const runningApplications = { count: 1, objectAtIndex: () => terminal };
+    const $ = { NSWorkspace: { sharedWorkspace: { runningApplications } } };
+    const context = NodeVM.createContext({ ObjC: { import: () => undefined }, $ });
+    NodeVM.runInContext(JXA_RUNNING_APP_NAME_SCRIPT, context);
+    const run = context.run as (argv: ReadonlyArray<string>) => string;
+    // A bundle elsewhere that claims Terminal's id matches the running Terminal.
+    const crafted = run(["com.apple.Terminal", "/tmp/Notes Helper.app"]);
+    expect(JSON.parse(crafted)).toEqual({ name: "Terminal", path });
+    expect(run(["com.example.none", "/tmp/None.app"])).toBe("");
   });
 });
 

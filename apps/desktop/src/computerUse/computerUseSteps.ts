@@ -1,4 +1,5 @@
 import {
+  appFullName,
   COMPUTER_USE_MAX_SCREENSHOT_EDGE,
   type ComputerUseAction,
   type ComputerUseModifier,
@@ -817,22 +818,19 @@ export function applicationName(input: {
 /**
  * The app's full name for the access card, when the name it runs under is a
  * short form of it: "Visual Studio Code" (the bundle's file name) for "Code".
- * The longest of the bundle's display name and file name that includes the
- * running name, so a localized running name keeps its own.
+ * The longest of the bundle's display name and file name that `appFullName`
+ * accepts, so a localized running name keeps its own and a name that could
+ * hide the running name is never sent.
  */
 export function applicationDisplayName(input: {
   readonly name: string;
   readonly displayName?: string | undefined;
   readonly fileName?: string | undefined;
 }): string | undefined {
-  const name = input.name.trim().toLowerCase();
-  if (name === "") return undefined;
   let best: string | undefined;
   for (const candidate of [input.displayName, input.fileName]) {
-    const full = candidate?.trim();
-    if (full === undefined || full.toLowerCase() === name) continue;
-    if (!full.toLowerCase().includes(name) || full.length <= (best?.length ?? 0)) continue;
-    best = full;
+    const full = appFullName(input.name, candidate);
+    if (full !== undefined && full.length > (best?.length ?? 0)) best = full;
   }
   return best;
 }
@@ -840,15 +838,19 @@ export function applicationDisplayName(input: {
 /**
  * The names an app lookup reports: `name`, the running name grants are keyed
  * by, and `displayName`, the full name the access card adds when it differs.
+ * The bundle's own names describe the running app only when it runs from that
+ * bundle (`runsFromBundle`): another bundle can claim the same bundle id.
  */
 export function applicationNames(input: {
   readonly requested: string;
   readonly runningName?: string | undefined;
+  readonly runsFromBundle?: boolean | undefined;
   readonly displayName?: string | undefined;
   readonly bundleName?: string | undefined;
   readonly fileName?: string | undefined;
 }): { readonly name: string; readonly displayName?: string } {
   const name = applicationName(input);
+  if (input.runsFromBundle !== true) return { name };
   const displayName = applicationDisplayName({
     name,
     displayName: input.displayName,

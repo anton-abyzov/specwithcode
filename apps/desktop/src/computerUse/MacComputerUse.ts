@@ -683,15 +683,31 @@ async function readBundleInfo(bundle: string) {
   }
 }
 
-/** The running app's own name, by bundle id or path; undefined when it is not running. */
-async function runningApplicationName(bundleId: string | undefined, bundle: string) {
+/**
+ * The running app with this bundle id or path: its own name and the bundle it
+ * runs from. Undefined when it is not running.
+ */
+async function runningApplication(bundleId: string | undefined, bundle: string) {
   const output = await execFile(
     "/usr/bin/osascript",
     ["-l", "JavaScript", "-e", JXA_RUNNING_APP_NAME_SCRIPT, bundleId ?? "", bundle],
     APP_INFO_TIMEOUT_MS,
   ).catch(() => "");
-  const name = output.trim();
-  return name === "" ? undefined : name;
+  try {
+    const parsed = JSON.parse(output) as { readonly name?: unknown; readonly path?: unknown };
+    const text = (value: unknown) =>
+      typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+    return { name: text(parsed.name), path: text(parsed.path) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether two paths are the same bundle on disk, after links and letter case. */
+async function sameBundle(path: string, other: string) {
+  const real = (value: string) => NodeFSP.realpath(value).catch(() => undefined);
+  const [a, b] = await Promise.all([real(path), real(other)]);
+  return a !== undefined && a === b;
 }
 
 async function appIcon(bundle: string) {
@@ -714,17 +730,24 @@ type ApplicationInfo = NonNullable<ComputerUseActionResult["application"]>;
 async function lookUpApplication(name: string): Promise<ApplicationInfo> {
   const bundle = await findAppBundle(name);
   if (bundle === undefined) return { name };
-  const [info, icon] = await Promise.all([readBundleInfo(bundle), appIcon(bundle)]);
+  const [info, bundleIcon] = await Promise.all([readBundleInfo(bundle), appIcon(bundle)]);
   // Grants are keyed by this name, so it is the one the gate later sees as the
   // frontmost app or a window's owner: the running app's own name first.
-  const runningName = await runningApplicationName(info.bundleId, bundle);
+  const running = await runningApplication(info.bundleId, bundle);
+  // A bundle elsewhere can claim a running app's id: its names and icon then
+  // describe another app, so the card takes the running app's own icon.
+  const runsFromBundle = running?.path !== undefined && (await sameBundle(running.path, bundle));
+  const icon =
+    running?.path === undefined || runsFromBundle ? bundleIcon : await appIcon(running.path);
   return {
     ...applicationNames({
       requested: name,
-      runningName,
+      runningName: running?.name,
+      runsFromBundle,
       displayName: info.displayName,
       bundleName: info.bundleName,
-      fileName: NodePath.basename(bundle, ".app"),
+      // A link in an app folder can carry any name; the bundle the app runs from cannot.
+      fileName: NodePath.basename(runsFromBundle ? (running?.path ?? bundle) : bundle, ".app"),
     }),
     ...(info.bundleId === undefined ? {} : { bundleId: info.bundleId }),
     ...(icon === undefined ? {} : { icon }),

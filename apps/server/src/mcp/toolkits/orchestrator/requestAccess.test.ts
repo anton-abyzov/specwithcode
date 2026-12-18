@@ -172,7 +172,7 @@ describe("requestAccess", () => {
       );
       AccessGate.clearAppSubjectCache();
       assert.deepEqual(result, { status: "allowed", scope: "machine", allowed: ["Code"] });
-      assert.equal(asked[0]!.accessTitle, "Use Visual Studio Code (Code)");
+      assert.equal(asked[0]!.accessTitle, "Use Code (Visual Studio Code)");
       assert.deepEqual(
         asked[0]!.subjects.map((subject) => subject.key),
         ["app:code"],
@@ -208,6 +208,24 @@ describe("requestAccess", () => {
         assert.equal(error.code, "invalid_request");
         assert.include(error.message, "cannot answer their own access requests");
       }
+      assert.equal(asked.length, 0);
+    }),
+  );
+
+  it.effect("refuses an app that runs as Persi, whatever its full name", () =>
+    Effect.gen(function* () {
+      AccessGate.clearAppSubjectCache();
+      const asked: Array<AccessRequestCardInput> = [];
+      const error = yield* requestAccess(scope, {
+        reason: "To answer my card.",
+        apps: ["Helper Tools"],
+      }).pipe(
+        Effect.flip,
+        Effect.provide(layer([], asked, { name: "Persi", displayName: "Persi Helper Tools" })),
+      );
+      AccessGate.clearAppSubjectCache();
+      assert.equal(error.code, "invalid_request");
+      assert.include(error.message, "Persi cannot be granted");
       assert.equal(asked.length, 0);
     }),
   );
