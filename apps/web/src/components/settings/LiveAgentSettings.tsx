@@ -70,6 +70,7 @@ import {
   SAFETY_CHECK_ROLE,
   SAFETY_CHECK_ROLE_SHORT,
   deciderNote,
+  deciderSends,
   deciderTitle,
   friendlyModel,
   suggestsJev,
@@ -969,7 +970,12 @@ function LiveAgentControls({
           options={DECIDER_ORDER.map((value) => ({
             value,
             label: deciderTitle(value, tx),
-            hint: deciderNote(value, { provider: config.provider, model: plannerName }, tx),
+            hint: [
+              deciderNote(value, { provider: config.provider, model: plannerName }, tx),
+              deciderSends(value, tx),
+            ]
+              .filter(Boolean)
+              .join(" "),
           }))}
           disabled={busy}
           onChange={(decider) => void save({ decider })}

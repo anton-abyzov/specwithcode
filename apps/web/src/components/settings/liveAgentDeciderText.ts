@@ -92,6 +92,26 @@ export function deciderNote(
 }
 
 /**
+ * What a check's company receives for each rated step (`riskState`: the action, its target, the
+ * app and the request). Empty for a check that sends nothing to another company. Settings saves a
+ * check at once, so it says this beside each choice.
+ */
+export function deciderSends(
+  decider: LiveAgentDecider,
+  tx: (text: string, values?: Record<string, string>) => string,
+): string {
+  switch (decider) {
+    case "openai-decisions":
+      return tx("OpenAI gets the step, its target, the app and your request.");
+    case "jev":
+      return tx("OpenRouter or TypeSafe gets the step, its target, the app and your request.");
+    case "planner":
+    case "off":
+      return "";
+  }
+}
+
+/**
  * With OpenAI Decisions chosen and no OpenAI key, nothing starts: no step is sent and nothing is
  * charged. These are the other checks offered in one click, each with its cost. Built-in rules
  * only is never offered here: it would weaken the check to get past a missing key.

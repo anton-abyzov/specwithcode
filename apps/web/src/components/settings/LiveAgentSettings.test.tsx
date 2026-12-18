@@ -833,6 +833,11 @@ describe("LiveAgentSettings", () => {
     );
     expect(text()).toContain("Billed to your OpenAI key, not your plan.");
     expect(text()).toContain("Each checked step uses one more turn of your plan.");
+    // Each check saves at once here, so each says who gets the step before it is chosen.
+    expect(text()).toContain("OpenAI gets the step, its target, the app and your request.");
+    expect(text()).toContain(
+      "OpenRouter or TypeSafe gets the step, its target, the app and your request.",
+    );
     expect(button("Start").props.disabled).toBe(true);
     expect(bridge.saveConfig).not.toHaveBeenCalled();
     expect(bridge.start).not.toHaveBeenCalled();
